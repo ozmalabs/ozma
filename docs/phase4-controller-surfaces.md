@@ -368,8 +368,10 @@ Stable codes:
 Routes:
 
 - guarded control routers (`controller_compat::rpa_router`):
-  `/api/v1/rpa/type`, `/api/v1/rpa/key`, coordinate `/api/v1/rpa/click`,
-  `/api/v1/rpa/wait_for_text`, `/api/v1/rpa/screen`, screenshot, and OCR
+  `/api/v1/rpa/type`, `/api/v1/rpa/key`, coordinate `/click`, `/click_text`,
+  bounded `/script`, `/enter_bios`, `/wait_for_text`,
+  `/wait_for_any_text`, `/screen`, `/screenshot`, and `/ocr`; the controller
+  exposes node proxies for each implemented operation
 - guarded implemented backup router (`backup::router`) and typed 501 fallback
   (`controller_compat::legacy_router`): `/backup/{status,init,run,snapshots,restore,stats,verify,estimate}`
   and `DELETE /backup/snapshots/{id}` are implemented; remaining `/backup/*`
@@ -393,7 +395,9 @@ state.
 
 `GET /api/v1/connection` carries `controller_surfaces`, generated from
 `controller_compat::RPA_IMPLEMENTED_SURFACES` (now also carrying the local
-backup core endpoints) plus `controller_compat::CONTROLLER_ONLY_SURFACES`. A
+backup core endpoints) plus `controller_compat::CONTROLLER_ONLY_SURFACES`. The
+controller node proxy includes `POST /api/v1/nodes/{id}/rpa/ocr` with optional
+`console` and `regions`. A
 configured serial service adds `controller_compat::SERIAL_IMPLEMENTED_SURFACES`,
 and a configured Bluetooth service adds its seven surfaces:
 
