@@ -47,18 +47,10 @@ struct Window {
 }
 
 /// Maps decoded Xpra-like fixture events to complete Ozma image overlay commits.
+#[derive(Default)]
 pub struct XpraSceneMapper {
     revision: u64,
     windows: BTreeMap<u32, Window>,
-}
-
-impl Default for XpraSceneMapper {
-    fn default() -> Self {
-        Self {
-            revision: 0,
-            windows: BTreeMap::new(),
-        }
-    }
 }
 
 impl XpraSceneMapper {
@@ -280,7 +272,7 @@ mod rencode_tests {
             serde_json::json!([1, 2, 3])
         );
         assert_eq!(
-            decode_rencodeplus(&[b'3', b':', b'a', b'b', b'c']).unwrap(),
+            decode_rencodeplus(b"3:abc").unwrap(),
             serde_json::json!("abc")
         );
     }

@@ -131,7 +131,7 @@ pub struct H264SoftwareEncoder {
 }
 
 enum Mode {
-    Software(Encoder),
+    Software(Box<Encoder>),
     Passthrough,
 }
 
@@ -289,7 +289,7 @@ impl H264SoftwareEncoder {
                     )
                 },
             )?;
-            ("openh264-software-h264".to_owned(), Mode::Software(encoder))
+            ("openh264-software-h264".to_owned(), Mode::Software(Box::new(encoder)))
         };
 
         Ok(Self {
@@ -639,7 +639,7 @@ pub(crate) struct I420Frame {
 
 impl I420Frame {
     fn new(width: usize, height: usize) -> Self {
-        debug_assert!(width % 2 == 0 && height % 2 == 0);
+        debug_assert!(width.is_multiple_of(2) && height.is_multiple_of(2));
         Self {
             data: vec![0u8; width * height * 3 / 2],
             width,
@@ -813,7 +813,7 @@ fn bgra_to_i420(
 }
 
 fn nv12_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, String> {
-    if width % 2 != 0 || height % 2 != 0 {
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
         return Err(format!(
             "NV12 requires even dimensions, got {width}x{height}"
         ));
@@ -835,7 +835,7 @@ fn nv12_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, S
 }
 
 fn yuyv_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, String> {
-    if width % 2 != 0 || height % 2 != 0 {
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
         return Err(format!(
             "YUYV requires even dimensions, got {width}x{height}"
         ));
@@ -854,8 +854,8 @@ fn yuyv_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, S
         for x in (0..width).step_by(2) {
             let top_u = (y * width + x) * 2 + 1;
             let bottom_u = ((y + 1) * width + x) * 2 + 1;
-            let u = (u32::from(data[top_u]) + u32::from(data[bottom_u]) + 1) / 2;
-            let v = (u32::from(data[top_u + 2]) + u32::from(data[bottom_u + 2]) + 1) / 2;
+            let u = (u32::from(data[top_u]) + u32::from(data[bottom_u])).div_ceil(2);
+            let v = (u32::from(data[top_u + 2]) + u32::from(data[bottom_u + 2])).div_ceil(2);
             frame.set_chroma(x, y, u as u8, v as u8);
         }
     }

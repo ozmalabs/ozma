@@ -455,11 +455,10 @@ pub struct BatteryInfo {
 
 impl BatteryInfo {
     pub fn health_percent(&self) -> u32 {
-        if self.capacity_design_mwh > 0 {
-            (self.capacity_full_mwh * 100 / self.capacity_design_mwh).min(100)
-        } else {
-            0
-        }
+        (self.capacity_full_mwh * 100)
+            .checked_div(self.capacity_design_mwh)
+            .unwrap_or(0)
+            .min(100)
     }
 
     pub fn charge_percent(&self) -> f32 {
@@ -1475,167 +1474,165 @@ impl LinuxHardwareCollector {
         let mut idx = 0;
 
         if let Ok(paths) = fs::read_dir(hwmon_base) {
-            for entry in paths {
-                if let Ok(entry) = entry {
-                    let path = entry.path();
-                    if !path.is_dir() {
-                        continue;
-                    }
+            for entry in paths.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
 
-                    let name_path = path.join("name");
-                    if !name_path.exists() {
-                        continue;
-                    }
+                let name_path = path.join("name");
+                if !name_path.exists() {
+                    continue;
+                }
 
-                    let name = self
-                        .read_file_to_string(name_path.to_str().unwrap_or(""))?
-                        .trim()
-                        .to_string();
+                let name = self
+                    .read_file_to_string(name_path.to_str().unwrap_or(""))?
+                    .trim()
+                    .to_string();
 
-                    if name != "amdgpu" {
-                        continue;
-                    }
+                if name != "amdgpu" {
+                    continue;
+                }
 
-                    let mut gpu = GpuInfo {
-                        index: idx,
-                        vendor: "AMD".to_string(),
-                        ..Default::default()
-                    };
+                let mut gpu = GpuInfo {
+                    index: idx,
+                    vendor: "AMD".to_string(),
+                    ..Default::default()
+                };
 
-                    // Model from device/product_name or PCI subsystem
-                    let device_path = path.join("device");
-                    for fname in &["product_name", "label"] {
-                        let p = device_path.join(fname);
-                        if p.exists() {
-                            if let Ok(model) = self.read_file_to_string(p.to_str().unwrap_or("")) {
-                                gpu.model = model.trim().to_string();
-                                break;
-                            }
+                // Model from device/product_name or PCI subsystem
+                let device_path = path.join("device");
+                for fname in &["product_name", "label"] {
+                    let p = device_path.join(fname);
+                    if p.exists() {
+                        if let Ok(model) = self.read_file_to_string(p.to_str().unwrap_or("")) {
+                            gpu.model = model.trim().to_string();
+                            break;
                         }
                     }
+                }
 
-                    // Temperature sensors
-                    if let Ok(temp_entries) = fs::read_dir(&path) {
-                        for temp_entry in temp_entries.flatten() {
-                            let temp_path = temp_entry.path();
-                            if !temp_path
+                // Temperature sensors
+                if let Ok(temp_entries) = fs::read_dir(&path) {
+                    for temp_entry in temp_entries.flatten() {
+                        let temp_path = temp_entry.path();
+                        if !temp_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .ends_with("_input")
+                        {
+                            continue;
+                        }
+
+                        let label_path = temp_path.with_file_name(
+                            temp_path
                                 .file_name()
                                 .unwrap_or_default()
                                 .to_string_lossy()
-                                .ends_with("_input")
-                            {
-                                continue;
-                            }
+                                .replace("_input", "_label"),
+                        );
 
-                            let label_path = temp_path.with_file_name(
-                                temp_path
-                                    .file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .replace("_input", "_label"),
-                            );
+                        let label = if label_path.exists() {
+                            self.read_file_to_string(label_path.to_str().unwrap_or(""))?
+                                .trim()
+                                .to_lowercase()
+                        } else {
+                            String::new()
+                        };
 
-                            let label = if label_path.exists() {
-                                self.read_file_to_string(label_path.to_str().unwrap_or(""))?
-                                    .trim()
-                                    .to_lowercase()
-                            } else {
-                                String::new()
-                            };
+                        if let Ok(temp_str) =
+                            self.read_file_to_string(temp_path.to_str().unwrap_or(""))
+                        {
+                            if let Ok(temp) = temp_str.trim().parse::<f32>() {
+                                let temp_c = temp / 1000.0;
 
-                            if let Ok(temp_str) =
-                                self.read_file_to_string(temp_path.to_str().unwrap_or(""))
-                            {
-                                if let Ok(temp) = temp_str.trim().parse::<f32>() {
-                                    let temp_c = temp / 1000.0;
-
-                                    if label.contains("edge") || !label.contains("junction") {
-                                        gpu.temperature_c = temp_c;
-                                    } else if label.contains("junction")
-                                        || label.contains("hotspot")
-                                    {
-                                        gpu.hotspot_temp_c = temp_c;
-                                    } else if label.contains("mem") {
-                                        gpu.vram_temp_c = temp_c;
-                                    }
+                                if label.contains("edge") || !label.contains("junction") {
+                                    gpu.temperature_c = temp_c;
+                                } else if label.contains("junction")
+                                    || label.contains("hotspot")
+                                {
+                                    gpu.hotspot_temp_c = temp_c;
+                                } else if label.contains("mem") {
+                                    gpu.vram_temp_c = temp_c;
                                 }
                             }
                         }
                     }
-
-                    // Power
-                    let power_path = device_path.join("power1_average");
-                    if power_path.exists() {
-                        if let Ok(power_str) =
-                            self.read_file_to_string(power_path.to_str().unwrap_or(""))
-                        {
-                            if let Ok(power) = power_str.trim().parse::<f32>() {
-                                gpu.power_w = power / 1_000_000.0;
-                            }
-                        }
-                    }
-
-                    // Fan
-                    let fan_path = path.join("fan1_input");
-                    if fan_path.exists() {
-                        if let Ok(fan_str) =
-                            self.read_file_to_string(fan_path.to_str().unwrap_or(""))
-                        {
-                            if let Ok(fan_rpm) = fan_str.trim().parse::<u32>() {
-                                gpu.fan_rpm = fan_rpm;
-                            }
-                        }
-                    }
-
-                    // GPU clock via pp_dpm_sclk
-                    let sclk_path = device_path.join("pp_dpm_sclk");
-                    if sclk_path.exists() {
-                        if let Ok(sclk_content) =
-                            self.read_file_to_string(sclk_path.to_str().unwrap_or(""))
-                        {
-                            for line in sclk_content.lines() {
-                                if line.contains("*") {
-                                    if let Some(freq_str) =
-                                        line.split_whitespace().find(|s| s.contains("Mhz"))
-                                    {
-                                        if let Ok(freq_num) =
-                                            freq_str.replace("Mhz", "").parse::<f32>()
-                                        {
-                                            gpu.core_clock_mhz = freq_num;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // VRAM
-                    let vram_total_path = device_path.join("mem_info_vram_total");
-                    let vram_used_path = device_path.join("mem_info_vram_used");
-
-                    if vram_total_path.exists() {
-                        if let Ok(vram_str) =
-                            self.read_file_to_string(vram_total_path.to_str().unwrap_or(""))
-                        {
-                            if let Ok(vram) = vram_str.trim().parse::<f32>() {
-                                gpu.vram_gb = vram / 1_000_000_000.0;
-                            }
-                        }
-                    }
-
-                    if vram_used_path.exists() {
-                        if let Ok(vram_str) =
-                            self.read_file_to_string(vram_used_path.to_str().unwrap_or(""))
-                        {
-                            if let Ok(vram) = vram_str.trim().parse::<f32>() {
-                                gpu.vram_used_gb = vram / 1_000_000_000.0;
-                            }
-                        }
-                    }
-
-                    gpus.push(gpu);
-                    idx += 1;
                 }
+
+                // Power
+                let power_path = device_path.join("power1_average");
+                if power_path.exists() {
+                    if let Ok(power_str) =
+                        self.read_file_to_string(power_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(power) = power_str.trim().parse::<f32>() {
+                            gpu.power_w = power / 1_000_000.0;
+                        }
+                    }
+                }
+
+                // Fan
+                let fan_path = path.join("fan1_input");
+                if fan_path.exists() {
+                    if let Ok(fan_str) =
+                        self.read_file_to_string(fan_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(fan_rpm) = fan_str.trim().parse::<u32>() {
+                            gpu.fan_rpm = fan_rpm;
+                        }
+                    }
+                }
+
+                // GPU clock via pp_dpm_sclk
+                let sclk_path = device_path.join("pp_dpm_sclk");
+                if sclk_path.exists() {
+                    if let Ok(sclk_content) =
+                        self.read_file_to_string(sclk_path.to_str().unwrap_or(""))
+                    {
+                        for line in sclk_content.lines() {
+                            if line.contains("*") {
+                                if let Some(freq_str) =
+                                    line.split_whitespace().find(|s| s.contains("Mhz"))
+                                {
+                                    if let Ok(freq_num) =
+                                        freq_str.replace("Mhz", "").parse::<f32>()
+                                    {
+                                        gpu.core_clock_mhz = freq_num;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // VRAM
+                let vram_total_path = device_path.join("mem_info_vram_total");
+                let vram_used_path = device_path.join("mem_info_vram_used");
+
+                if vram_total_path.exists() {
+                    if let Ok(vram_str) =
+                        self.read_file_to_string(vram_total_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(vram) = vram_str.trim().parse::<f32>() {
+                            gpu.vram_gb = vram / 1_000_000_000.0;
+                        }
+                    }
+                }
+
+                if vram_used_path.exists() {
+                    if let Ok(vram_str) =
+                        self.read_file_to_string(vram_used_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(vram) = vram_str.trim().parse::<f32>() {
+                            gpu.vram_used_gb = vram / 1_000_000_000.0;
+                        }
+                    }
+                }
+
+                gpus.push(gpu);
+                idx += 1;
             }
         }
 
@@ -1653,136 +1650,134 @@ impl LinuxHardwareCollector {
         let now = self.get_timestamp();
 
         if let Ok(entries) = fs::read_dir(block_path) {
-            for entry in entries {
-                if let Ok(entry) = entry {
-                    let dev_path = entry.path();
-                    let name = if let Some(name) = dev_path.file_name() {
-                        name.to_string_lossy().to_string()
-                    } else {
-                        continue;
-                    };
+            for entry in entries.flatten() {
+                let dev_path = entry.path();
+                let name = if let Some(name) = dev_path.file_name() {
+                    name.to_string_lossy().to_string()
+                } else {
+                    continue;
+                };
 
-                    // Skip loop, ram, dm, sr, fd, zram devices
-                    if name.starts_with("loop")
-                        || name.starts_with("ram")
-                        || name.starts_with("dm-")
-                        || name.starts_with("sr")
-                        || name.starts_with("fd")
-                        || name.starts_with("zram")
-                    {
-                        continue;
-                    }
-
-                    let size_path = dev_path.join("size");
-                    if !size_path.exists() {
-                        continue;
-                    }
-
-                    let size_sectors = match self.read_file_to_int(size_path.to_str().unwrap_or(""))
-                    {
-                        Ok(size) => size,
-                        Err(_) => continue,
-                    };
-
-                    if size_sectors == 0 {
-                        continue;
-                    }
-
-                    let mut dev = StorageInfo {
-                        device: format!("/dev/{}", name),
-                        capacity_bytes: (size_sectors * 512) as u64,
-                        ..Default::default()
-                    };
-
-                    // Model, serial, rotational, interface
-                    let device_path = dev_path.join("device");
-                    for (fname, attr) in &[
-                        ("model", "model"),
-                        ("serial", "serial"),
-                        ("vendor", ""),
-                        ("firmware_rev", "firmware"),
-                    ] {
-                        let p = device_path.join(fname);
-                        if p.exists() {
-                            if let Ok(val) = self.read_file_to_string(p.to_str().unwrap_or("")) {
-                                let val = val.trim().to_string();
-                                match *attr {
-                                    "model" => dev.model = val,
-                                    "serial" => dev.serial = val,
-                                    "firmware" => dev.firmware = val,
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-
-                    let rotational_path = dev_path.join("queue/rotational");
-                    if rotational_path.exists() {
-                        if let Ok(rot_str) =
-                            self.read_file_to_string(rotational_path.to_str().unwrap_or(""))
-                        {
-                            dev.rotational = rot_str.trim() == "1";
-                        }
-                    }
-
-                    // Interface detection
-                    if name.starts_with("nvme") {
-                        dev.interface = "NVMe".to_string();
-                    } else {
-                        let transport_path = device_path.join("transport");
-                        if transport_path.exists() {
-                            if let Ok(transport) =
-                                self.read_file_to_string(transport_path.to_str().unwrap_or(""))
-                            {
-                                dev.interface = transport.trim().to_uppercase();
-                            }
-                        } else {
-                            dev.interface = if dev.rotational {
-                                "HDD/SATA".to_string()
-                            } else {
-                                "SATA".to_string()
-                            };
-                        }
-                    }
-
-                    // Read/write rates from /sys/block/*/stat
-                    let stat_path = dev_path.join("stat");
-                    if stat_path.exists() {
-                        if let Ok(stat_content) =
-                            self.read_file_to_string(stat_path.to_str().unwrap_or(""))
-                        {
-                            let stat_parts: Vec<&str> = stat_content.split_whitespace().collect();
-                            if stat_parts.len() >= 7 {
-                                if let (Ok(r_sectors), Ok(w_sectors)) =
-                                    (stat_parts[2].parse::<u64>(), stat_parts[6].parse::<u64>())
-                                {
-                                    if let Some(prev) = self.prev_disk.get(&name) {
-                                        let (pr, pw, pt) = *prev;
-                                        let dt = now - pt;
-                                        if dt > 0.0 {
-                                            dev.read_rate_mbs = ((r_sectors - pr) * 512) as f32
-                                                / 1_000_000.0
-                                                / dt as f32;
-                                            dev.write_rate_mbs = ((w_sectors - pw) * 512) as f32
-                                                / 1_000_000.0
-                                                / dt as f32;
-                                        }
-                                    }
-                                    self.prev_disk
-                                        .insert(name.clone(), (r_sectors, w_sectors, now));
-                                }
-                            }
-                        }
-                    }
-
-                    // SMART data
-                    dev.smart = self.collect_smart(&name, &dev.interface)?;
-                    if let Some(ref smart) = dev.smart {
-                        dev.temperature_c = smart.temperature_c;
-                    }
-
-                    devices.push(dev);
+                // Skip loop, ram, dm, sr, fd, zram devices
+                if name.starts_with("loop")
+                    || name.starts_with("ram")
+                    || name.starts_with("dm-")
+                    || name.starts_with("sr")
+                    || name.starts_with("fd")
+                    || name.starts_with("zram")
+                {
+                    continue;
                 }
+
+                let size_path = dev_path.join("size");
+                if !size_path.exists() {
+                    continue;
+                }
+
+                let size_sectors = match self.read_file_to_int(size_path.to_str().unwrap_or(""))
+                {
+                    Ok(size) => size,
+                    Err(_) => continue,
+                };
+
+                if size_sectors == 0 {
+                    continue;
+                }
+
+                let mut dev = StorageInfo {
+                    device: format!("/dev/{}", name),
+                    capacity_bytes: (size_sectors * 512) as u64,
+                    ..Default::default()
+                };
+
+                // Model, serial, rotational, interface
+                let device_path = dev_path.join("device");
+                for (fname, attr) in &[
+                    ("model", "model"),
+                    ("serial", "serial"),
+                    ("vendor", ""),
+                    ("firmware_rev", "firmware"),
+                ] {
+                    let p = device_path.join(fname);
+                    if p.exists() {
+                        if let Ok(val) = self.read_file_to_string(p.to_str().unwrap_or("")) {
+                            let val = val.trim().to_string();
+                            match *attr {
+                                "model" => dev.model = val,
+                                "serial" => dev.serial = val,
+                                "firmware" => dev.firmware = val,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+
+                let rotational_path = dev_path.join("queue/rotational");
+                if rotational_path.exists() {
+                    if let Ok(rot_str) =
+                        self.read_file_to_string(rotational_path.to_str().unwrap_or(""))
+                    {
+                        dev.rotational = rot_str.trim() == "1";
+                    }
+                }
+
+                // Interface detection
+                if name.starts_with("nvme") {
+                    dev.interface = "NVMe".to_string();
+                } else {
+                    let transport_path = device_path.join("transport");
+                    if transport_path.exists() {
+                        if let Ok(transport) =
+                            self.read_file_to_string(transport_path.to_str().unwrap_or(""))
+                        {
+                            dev.interface = transport.trim().to_uppercase();
+                        }
+                    } else {
+                        dev.interface = if dev.rotational {
+                            "HDD/SATA".to_string()
+                        } else {
+                            "SATA".to_string()
+                        };
+                    }
+                }
+
+                // Read/write rates from /sys/block/*/stat
+                let stat_path = dev_path.join("stat");
+                if stat_path.exists() {
+                    if let Ok(stat_content) =
+                        self.read_file_to_string(stat_path.to_str().unwrap_or(""))
+                    {
+                        let stat_parts: Vec<&str> = stat_content.split_whitespace().collect();
+                        if stat_parts.len() >= 7 {
+                            if let (Ok(r_sectors), Ok(w_sectors)) =
+                                (stat_parts[2].parse::<u64>(), stat_parts[6].parse::<u64>())
+                            {
+                                if let Some(prev) = self.prev_disk.get(&name) {
+                                    let (pr, pw, pt) = *prev;
+                                    let dt = now - pt;
+                                    if dt > 0.0 {
+                                        dev.read_rate_mbs = ((r_sectors - pr) * 512) as f32
+                                            / 1_000_000.0
+                                            / dt as f32;
+                                        dev.write_rate_mbs = ((w_sectors - pw) * 512) as f32
+                                            / 1_000_000.0
+                                            / dt as f32;
+                                    }
+                                }
+                                self.prev_disk
+                                    .insert(name.clone(), (r_sectors, w_sectors, now));
+                            }
+                        }
+                    }
+                }
+
+                // SMART data
+                dev.smart = self.collect_smart(&name, &dev.interface)?;
+                if let Some(ref smart) = dev.smart {
+                    dev.temperature_c = smart.temperature_c;
+                }
+
+                devices.push(dev);
             }
         }
 
@@ -2014,92 +2009,90 @@ impl LinuxHardwareCollector {
         let hwmon_base = "/sys/class/hwmon";
         if Path::new(hwmon_base).exists() {
             if let Ok(paths) = fs::read_dir(hwmon_base) {
-                for entry in paths {
-                    if let Ok(entry) = entry {
-                        let path = entry.path();
-                        if !path.is_dir() {
-                            continue;
-                        }
+                for entry in paths.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
 
-                        let name_path = path.join("name");
-                        if !name_path.exists() {
-                            continue;
-                        }
+                    let name_path = path.join("name");
+                    if !name_path.exists() {
+                        continue;
+                    }
 
-                        let valid_names = [
-                            "nct6775",
-                            "nct6779",
-                            "nct6776",
-                            "nct6791",
-                            "nct6792",
-                            "nct6793",
-                            "nct6795",
-                            "nct6796",
-                            "nct6797",
-                            "nct6798",
-                            "asus_ec",
-                            "it8720f",
-                            "it8728f",
-                            "it8771e",
-                            "w83627ehf",
-                        ];
+                    let valid_names = [
+                        "nct6775",
+                        "nct6779",
+                        "nct6776",
+                        "nct6791",
+                        "nct6792",
+                        "nct6793",
+                        "nct6795",
+                        "nct6796",
+                        "nct6797",
+                        "nct6798",
+                        "asus_ec",
+                        "it8720f",
+                        "it8728f",
+                        "it8771e",
+                        "w83627ehf",
+                    ];
 
-                        let name = self
-                            .read_file_to_string(name_path.to_str().unwrap_or(""))?
-                            .trim()
-                            .to_string();
+                    let name = self
+                        .read_file_to_string(name_path.to_str().unwrap_or(""))?
+                        .trim()
+                        .to_string();
 
-                        if !valid_names.contains(&name.as_str()) {
-                            continue;
-                        }
+                    if !valid_names.contains(&name.as_str()) {
+                        continue;
+                    }
 
-                        // Check temperature inputs
-                        if let Ok(temp_entries) = fs::read_dir(&path) {
-                            for temp_entry in temp_entries.flatten() {
-                                let temp_path = temp_entry.path();
-                                if !temp_path
+                    // Check temperature inputs
+                    if let Ok(temp_entries) = fs::read_dir(&path) {
+                        for temp_entry in temp_entries.flatten() {
+                            let temp_path = temp_entry.path();
+                            if !temp_path
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .ends_with("_input")
+                            {
+                                continue;
+                            }
+
+                            let label_path = temp_path.with_file_name(
+                                temp_path
                                     .file_name()
                                     .unwrap_or_default()
                                     .to_string_lossy()
-                                    .ends_with("_input")
-                                {
-                                    continue;
-                                }
+                                    .replace("_input", "_label"),
+                            );
 
-                                let label_path = temp_path.with_file_name(
-                                    temp_path
-                                        .file_name()
-                                        .unwrap_or_default()
-                                        .to_string_lossy()
-                                        .replace("_input", "_label"),
-                                );
+                            let label = if label_path.exists() {
+                                self.read_file_to_string(label_path.to_str().unwrap_or(""))?
+                                    .trim()
+                                    .to_lowercase()
+                            } else {
+                                String::new()
+                            };
 
-                                let label = if label_path.exists() {
-                                    self.read_file_to_string(label_path.to_str().unwrap_or(""))?
-                                        .trim()
-                                        .to_lowercase()
-                                } else {
-                                    String::new()
-                                };
+                            if let Ok(temp_str) =
+                                self.read_file_to_string(temp_path.to_str().unwrap_or(""))
+                            {
+                                if let Ok(temp) = temp_str.trim().parse::<f32>() {
+                                    let temp_c = temp / 1000.0;
+                                    let ll = label.to_lowercase();
 
-                                if let Ok(temp_str) =
-                                    self.read_file_to_string(temp_path.to_str().unwrap_or(""))
-                                {
-                                    if let Ok(temp) = temp_str.trim().parse::<f32>() {
-                                        let temp_c = temp / 1000.0;
-                                        let ll = label.to_lowercase();
-
-                                        if ll.contains("vrm") || ll.contains("vcore") {
-                                            mb.vrm_temp_c = temp_c;
-                                        } else if ll.contains("pch") {
-                                            mb.pch_temp_c = temp_c;
-                                        } else if (ll.contains("ambient")
-                                            || ll.contains("system")
-                                            || ll.contains("board"))
-                                            && mb.ambient_temp_c == 0.0
-                                        {
-                                            mb.ambient_temp_c = temp_c;
-                                        }
+                                    if ll.contains("vrm") || ll.contains("vcore") {
+                                        mb.vrm_temp_c = temp_c;
+                                    } else if ll.contains("pch") {
+                                        mb.pch_temp_c = temp_c;
+                                    } else if (ll.contains("ambient")
+                                        || ll.contains("system")
+                                        || ll.contains("board"))
+                                        && mb.ambient_temp_c == 0.0
+                                    {
+                                        mb.ambient_temp_c = temp_c;
                                     }
                                 }
                             }
@@ -2212,157 +2205,153 @@ impl LinuxHardwareCollector {
         }
 
         if let Ok(paths) = fs::read_dir(hwmon_base) {
-            for entry in paths {
-                if let Ok(entry) = entry {
-                    let path = entry.path();
-                    if !path.is_dir() {
-                        continue;
-                    }
+            for entry in paths.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
 
-                    let name_path = path.join("name");
-                    if !name_path.exists() {
-                        continue;
-                    }
+                let name_path = path.join("name");
+                if !name_path.exists() {
+                    continue;
+                }
 
-                    let chip_name = self
-                        .read_file_to_string(name_path.to_str().unwrap_or(""))?
-                        .trim()
-                        .to_string();
+                let chip_name = self
+                    .read_file_to_string(name_path.to_str().unwrap_or(""))?
+                    .trim()
+                    .to_string();
 
-                    // Fan inputs
-                    if let Ok(fan_entries) = fs::read_dir(&path) {
-                        for fan_entry in fan_entries {
-                            if let Ok(fan_entry) = fan_entry {
-                                let fan_path = fan_entry.path();
-                                if !fan_path
-                                    .file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .ends_with("_input")
-                                {
-                                    continue;
-                                }
+                // Fan inputs
+                if let Ok(fan_entries) = fs::read_dir(&path) {
+                    for fan_entry in fan_entries.flatten() {
+                        let fan_path = fan_entry.path();
+                        if !fan_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .ends_with("_input")
+                        {
+                            continue;
+                        }
 
-                                let file_name =
-                                    fan_path.file_name().unwrap_or_default().to_string_lossy();
-                                if let Some(n) = file_name
-                                    .strip_suffix("_input")
-                                    .and_then(|s| s.strip_prefix("fan"))
-                                {
-                                    let label_path = path.join(format!("fan{}_label", n));
-                                    let label = if label_path.exists() {
-                                        self.read_file_to_string(label_path.to_str().unwrap_or(""))?
-                                            .trim()
-                                            .to_string()
-                                    } else {
-                                        format!("{} Fan{}", chip_name, n)
-                                    };
+                        let file_name =
+                            fan_path.file_name().unwrap_or_default().to_string_lossy();
+                        if let Some(n) = file_name
+                            .strip_suffix("_input")
+                            .and_then(|s| s.strip_prefix("fan"))
+                        {
+                            let label_path = path.join(format!("fan{}_label", n));
+                            let label = if label_path.exists() {
+                                self.read_file_to_string(label_path.to_str().unwrap_or(""))?
+                                    .trim()
+                                    .to_string()
+                            } else {
+                                format!("{} Fan{}", chip_name, n)
+                            };
 
-                                    if let Ok(rpm_str) =
-                                        self.read_file_to_string(fan_path.to_str().unwrap_or(""))
-                                    {
-                                        if let Ok(rpm) = rpm_str.trim().parse::<u32>() {
-                                            if rpm > 0 && rpm <= 20000 {
-                                                // Target RPM for controllable fans
-                                                let target_path =
-                                                    path.join(format!("fan{}_target", n));
-                                                let target = if target_path.exists() {
-                                                    self.read_file_to_int(
-                                                        target_path.to_str().unwrap_or(""),
-                                                    )
-                                                    .unwrap_or(0)
-                                                        as u32
-                                                } else {
-                                                    0
-                                                };
+                            if let Ok(rpm_str) =
+                                self.read_file_to_string(fan_path.to_str().unwrap_or(""))
+                            {
+                                if let Ok(rpm) = rpm_str.trim().parse::<u32>() {
+                                    if rpm > 0 && rpm <= 20000 {
+                                        // Target RPM for controllable fans
+                                        let target_path =
+                                            path.join(format!("fan{}_target", n));
+                                        let target = if target_path.exists() {
+                                            self.read_file_to_int(
+                                                target_path.to_str().unwrap_or(""),
+                                            )
+                                            .unwrap_or(0)
+                                                as u32
+                                        } else {
+                                            0
+                                        };
 
-                                                fans.push(FanReading {
-                                                    name: label,
-                                                    rpm,
-                                                    percent: 0.0,
-                                                    target_rpm: target,
-                                                    controllable: target_path.exists(),
-                                                });
-                                            }
-                                        }
+                                        fans.push(FanReading {
+                                            name: label,
+                                            rpm,
+                                            percent: 0.0,
+                                            target_rpm: target,
+                                            controllable: target_path.exists(),
+                                        });
                                     }
                                 }
                             }
                         }
                     }
+                }
 
-                    // Voltage inputs
-                    if let Ok(volt_entries) = fs::read_dir(&path) {
-                        for volt_entry in volt_entries.flatten() {
-                            let volt_path = volt_entry.path();
-                            if !volt_path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .ends_with("_input")
+                // Voltage inputs
+                if let Ok(volt_entries) = fs::read_dir(&path) {
+                    for volt_entry in volt_entries.flatten() {
+                        let volt_path = volt_entry.path();
+                        if !volt_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .ends_with("_input")
+                        {
+                            continue;
+                        }
+
+                        let file_name =
+                            volt_path.file_name().unwrap_or_default().to_string_lossy();
+                        if let Some(n) = file_name
+                            .strip_suffix("_input")
+                            .and_then(|s| s.strip_prefix("in"))
+                        {
+                            let label_path = path.join(format!("in{}_label", n));
+                            let label = if label_path.exists() {
+                                self.read_file_to_string(label_path.to_str().unwrap_or(""))?
+                                    .trim()
+                                    .to_string()
+                            } else {
+                                format!("{} V{}", chip_name, n)
+                            };
+
+                            if let Ok(mv_str) =
+                                self.read_file_to_string(volt_path.to_str().unwrap_or(""))
                             {
-                                continue;
-                            }
+                                if let Ok(mv) = mv_str.trim().parse::<f32>() {
+                                    let v = mv / 1000.0;
+                                    if v > 0.0 && v <= 25.0 {
+                                        let min_v = {
+                                            let min_path = path.join(format!("in{}_min", n));
+                                            if min_path.exists() {
+                                                self.read_file_to_string(
+                                                    min_path.to_str().unwrap_or(""),
+                                                )
+                                                .ok()
+                                                .and_then(|s| s.trim().parse::<f32>().ok())
+                                                .map(|v| v / 1000.0)
+                                                .unwrap_or(0.0)
+                                            } else {
+                                                0.0
+                                            }
+                                        };
 
-                            let file_name =
-                                volt_path.file_name().unwrap_or_default().to_string_lossy();
-                            if let Some(n) = file_name
-                                .strip_suffix("_input")
-                                .and_then(|s| s.strip_prefix("in"))
-                            {
-                                let label_path = path.join(format!("in{}_label", n));
-                                let label = if label_path.exists() {
-                                    self.read_file_to_string(label_path.to_str().unwrap_or(""))?
-                                        .trim()
-                                        .to_string()
-                                } else {
-                                    format!("{} V{}", chip_name, n)
-                                };
+                                        let max_v = {
+                                            let max_path = path.join(format!("in{}_max", n));
+                                            if max_path.exists() {
+                                                self.read_file_to_string(
+                                                    max_path.to_str().unwrap_or(""),
+                                                )
+                                                .ok()
+                                                .and_then(|s| s.trim().parse::<f32>().ok())
+                                                .map(|v| v / 1000.0)
+                                                .unwrap_or(0.0)
+                                            } else {
+                                                0.0
+                                            }
+                                        };
 
-                                if let Ok(mv_str) =
-                                    self.read_file_to_string(volt_path.to_str().unwrap_or(""))
-                                {
-                                    if let Ok(mv) = mv_str.trim().parse::<f32>() {
-                                        let v = mv / 1000.0;
-                                        if v > 0.0 && v <= 25.0 {
-                                            let min_v = {
-                                                let min_path = path.join(format!("in{}_min", n));
-                                                if min_path.exists() {
-                                                    self.read_file_to_string(
-                                                        min_path.to_str().unwrap_or(""),
-                                                    )
-                                                    .ok()
-                                                    .and_then(|s| s.trim().parse::<f32>().ok())
-                                                    .map(|v| v / 1000.0)
-                                                    .unwrap_or(0.0)
-                                                } else {
-                                                    0.0
-                                                }
-                                            };
-
-                                            let max_v = {
-                                                let max_path = path.join(format!("in{}_max", n));
-                                                if max_path.exists() {
-                                                    self.read_file_to_string(
-                                                        max_path.to_str().unwrap_or(""),
-                                                    )
-                                                    .ok()
-                                                    .and_then(|s| s.trim().parse::<f32>().ok())
-                                                    .map(|v| v / 1000.0)
-                                                    .unwrap_or(0.0)
-                                                } else {
-                                                    0.0
-                                                }
-                                            };
-
-                                            voltages.push(VoltageReading {
-                                                name: label,
-                                                voltage_v: v,
-                                                min_v,
-                                                max_v,
-                                                nominal_v: 0.0,
-                                            });
-                                        }
+                                        voltages.push(VoltageReading {
+                                            name: label,
+                                            voltage_v: v,
+                                            min_v,
+                                            max_v,
+                                            nominal_v: 0.0,
+                                        });
                                     }
                                 }
                             }
@@ -2384,74 +2373,72 @@ impl LinuxHardwareCollector {
         }
 
         if let Ok(entries) = fs::read_dir(ps_base) {
-            for entry in entries {
-                if let Ok(entry) = entry {
-                    let ps_path = entry.path();
+            for entry in entries.flatten() {
+                let ps_path = entry.path();
 
-                    let type_path = ps_path.join("type");
-                    if !type_path.exists() {
-                        continue;
-                    }
-
-                    let ps_type = self
-                        .read_file_to_string(type_path.to_str().unwrap_or(""))?
-                        .trim()
-                        .to_string();
-
-                    if ps_type != "Battery" {
-                        continue;
-                    }
-
-                    let name = if let Some(name) = ps_path.file_name() {
-                        name.to_string_lossy().to_string()
-                    } else {
-                        continue;
-                    };
-
-                    let mut bat = BatteryInfo {
-                        name,
-                        ..Default::default()
-                    };
-
-                    let read_int = |fname: &str| -> i64 {
-                        let p = ps_path.join(fname);
-                        self.read_file_to_int(p.to_str().unwrap_or("")).unwrap_or(0)
-                    };
-
-                    let read_string = |fname: &str| -> String {
-                        let p = ps_path.join(fname);
-                        self.read_file_to_string(p.to_str().unwrap_or(""))
-                            .unwrap_or_default()
-                            .trim()
-                            .to_string()
-                    };
-
-                    bat.status = read_string("status");
-                    bat.technology = read_string("technology");
-                    bat.cycle_count = read_int("cycle_count") as u32;
-                    bat.voltage_mv = (read_int("voltage_now") / 1000) as u32;
-
-                    // Energy units (preferred) or charge units
-                    if ps_path.join("energy_full_design").exists() {
-                        bat.capacity_design_mwh = (read_int("energy_full_design") / 1000) as u32;
-                        bat.capacity_full_mwh = (read_int("energy_full") / 1000) as u32;
-                        bat.capacity_now_mwh = (read_int("energy_now") / 1000) as u32;
-                        bat.charge_rate_mw = (read_int("power_now") / 1000) as u32;
-                    } else if ps_path.join("charge_full_design").exists() {
-                        // Convert charge (µAh) to energy (mWh) using voltage
-                        let v_uv = read_int("voltage_now").max(3_700_000);
-                        bat.capacity_design_mwh =
-                            (read_int("charge_full_design") * v_uv / 1_000_000_000) as u32;
-                        bat.capacity_full_mwh =
-                            (read_int("charge_full") * v_uv / 1_000_000_000) as u32;
-                        bat.capacity_now_mwh =
-                            (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
-                        bat.charge_rate_mw =
-                            (read_int("current_now") * v_uv / 1_000_000_000) as u32;
-                    }
-
-                    bats.push(bat);
+                let type_path = ps_path.join("type");
+                if !type_path.exists() {
+                    continue;
                 }
+
+                let ps_type = self
+                    .read_file_to_string(type_path.to_str().unwrap_or(""))?
+                    .trim()
+                    .to_string();
+
+                if ps_type != "Battery" {
+                    continue;
+                }
+
+                let name = if let Some(name) = ps_path.file_name() {
+                    name.to_string_lossy().to_string()
+                } else {
+                    continue;
+                };
+
+                let mut bat = BatteryInfo {
+                    name,
+                    ..Default::default()
+                };
+
+                let read_int = |fname: &str| -> i64 {
+                    let p = ps_path.join(fname);
+                    self.read_file_to_int(p.to_str().unwrap_or("")).unwrap_or(0)
+                };
+
+                let read_string = |fname: &str| -> String {
+                    let p = ps_path.join(fname);
+                    self.read_file_to_string(p.to_str().unwrap_or(""))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                };
+
+                bat.status = read_string("status");
+                bat.technology = read_string("technology");
+                bat.cycle_count = read_int("cycle_count") as u32;
+                bat.voltage_mv = (read_int("voltage_now") / 1000) as u32;
+
+                // Energy units (preferred) or charge units
+                if ps_path.join("energy_full_design").exists() {
+                    bat.capacity_design_mwh = (read_int("energy_full_design") / 1000) as u32;
+                    bat.capacity_full_mwh = (read_int("energy_full") / 1000) as u32;
+                    bat.capacity_now_mwh = (read_int("energy_now") / 1000) as u32;
+                    bat.charge_rate_mw = (read_int("power_now") / 1000) as u32;
+                } else if ps_path.join("charge_full_design").exists() {
+                    // Convert charge (µAh) to energy (mWh) using voltage
+                    let v_uv = read_int("voltage_now").max(3_700_000);
+                    bat.capacity_design_mwh =
+                        (read_int("charge_full_design") * v_uv / 1_000_000_000) as u32;
+                    bat.capacity_full_mwh =
+                        (read_int("charge_full") * v_uv / 1_000_000_000) as u32;
+                    bat.capacity_now_mwh =
+                        (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
+                    bat.charge_rate_mw =
+                        (read_int("current_now") * v_uv / 1_000_000_000) as u32;
+                }
+
+                bats.push(bat);
             }
         }
 
@@ -2537,101 +2524,99 @@ impl LinuxHardwareCollector {
         let now = self.get_timestamp();
 
         if let Ok(entries) = fs::read_dir(net_base) {
-            for entry in entries {
-                if let Ok(entry) = entry {
-                    let iface_path = entry.path();
-                    let name = if let Some(name) = iface_path.file_name() {
-                        name.to_string_lossy().to_string()
-                    } else {
-                        continue;
-                    };
+            for entry in entries.flatten() {
+                let iface_path = entry.path();
+                let name = if let Some(name) = iface_path.file_name() {
+                    name.to_string_lossy().to_string()
+                } else {
+                    continue;
+                };
 
-                    if name == "lo" {
-                        continue;
-                    }
-
-                    let mut nic = NetworkInfo {
-                        name: name.clone(),
-                        ..Default::default()
-                    };
-
-                    // MAC
-                    let addr_path = iface_path.join("address");
-                    if addr_path.exists() {
-                        if let Ok(mac) = self.read_file_to_string(addr_path.to_str().unwrap_or(""))
-                        {
-                            nic.mac = mac.trim().to_string();
-                        }
-                    }
-
-                    // Speed
-                    let speed_path = iface_path.join("speed");
-                    if speed_path.exists() {
-                        if let Ok(speed_str) =
-                            self.read_file_to_string(speed_path.to_str().unwrap_or(""))
-                        {
-                            if let Ok(speed) = speed_str.trim().parse::<u32>() {
-                                nic.speed_mbps = speed;
-                            }
-                        }
-                    }
-
-                    // Link state
-                    let state_path = iface_path.join("operstate");
-                    if state_path.exists() {
-                        if let Ok(state) =
-                            self.read_file_to_string(state_path.to_str().unwrap_or(""))
-                        {
-                            nic.link_up = state.trim() == "up";
-                        }
-                    }
-
-                    // Driver
-                    let driver_link = iface_path.join("device/driver");
-                    if driver_link.is_symlink() {
-                        if let Ok(driver_path) = fs::read_link(&driver_link) {
-                            if let Some(driver_name) = driver_path.file_name() {
-                                nic.driver = driver_name.to_string_lossy().to_string();
-                            }
-                        }
-                    }
-
-                    // RX/TX bytes and rates
-                    let rx_path = iface_path.join("statistics/rx_bytes");
-                    let tx_path = iface_path.join("statistics/tx_bytes");
-                    let rx_err_path = iface_path.join("statistics/rx_errors");
-                    let tx_err_path = iface_path.join("statistics/tx_errors");
-
-                    let rx = self
-                        .read_file_to_int(rx_path.to_str().unwrap_or(""))
-                        .unwrap_or(0) as u64;
-                    let tx = self
-                        .read_file_to_int(tx_path.to_str().unwrap_or(""))
-                        .unwrap_or(0) as u64;
-                    let rx_err = self
-                        .read_file_to_int(rx_err_path.to_str().unwrap_or(""))
-                        .unwrap_or(0) as u64;
-                    let tx_err = self
-                        .read_file_to_int(tx_err_path.to_str().unwrap_or(""))
-                        .unwrap_or(0) as u64;
-
-                    nic.rx_bytes = rx;
-                    nic.tx_bytes = tx;
-                    nic.rx_errors = rx_err;
-                    nic.tx_errors = tx_err;
-
-                    if let Some(prev) = self.prev_net.get(&name) {
-                        let (prx, ptx, pt) = *prev;
-                        let dt = now - pt;
-                        if dt > 0.0 {
-                            nic.rx_rate_mbs = ((rx - prx) as f32) / 1_000_000.0 / dt as f32;
-                            nic.tx_rate_mbs = ((tx - ptx) as f32) / 1_000_000.0 / dt as f32;
-                        }
-                    }
-
-                    self.prev_net.insert(name, (rx, tx, now));
-                    nics.push(nic);
+                if name == "lo" {
+                    continue;
                 }
+
+                let mut nic = NetworkInfo {
+                    name: name.clone(),
+                    ..Default::default()
+                };
+
+                // MAC
+                let addr_path = iface_path.join("address");
+                if addr_path.exists() {
+                    if let Ok(mac) = self.read_file_to_string(addr_path.to_str().unwrap_or(""))
+                    {
+                        nic.mac = mac.trim().to_string();
+                    }
+                }
+
+                // Speed
+                let speed_path = iface_path.join("speed");
+                if speed_path.exists() {
+                    if let Ok(speed_str) =
+                        self.read_file_to_string(speed_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(speed) = speed_str.trim().parse::<u32>() {
+                            nic.speed_mbps = speed;
+                        }
+                    }
+                }
+
+                // Link state
+                let state_path = iface_path.join("operstate");
+                if state_path.exists() {
+                    if let Ok(state) =
+                        self.read_file_to_string(state_path.to_str().unwrap_or(""))
+                    {
+                        nic.link_up = state.trim() == "up";
+                    }
+                }
+
+                // Driver
+                let driver_link = iface_path.join("device/driver");
+                if driver_link.is_symlink() {
+                    if let Ok(driver_path) = fs::read_link(&driver_link) {
+                        if let Some(driver_name) = driver_path.file_name() {
+                            nic.driver = driver_name.to_string_lossy().to_string();
+                        }
+                    }
+                }
+
+                // RX/TX bytes and rates
+                let rx_path = iface_path.join("statistics/rx_bytes");
+                let tx_path = iface_path.join("statistics/tx_bytes");
+                let rx_err_path = iface_path.join("statistics/rx_errors");
+                let tx_err_path = iface_path.join("statistics/tx_errors");
+
+                let rx = self
+                    .read_file_to_int(rx_path.to_str().unwrap_or(""))
+                    .unwrap_or(0) as u64;
+                let tx = self
+                    .read_file_to_int(tx_path.to_str().unwrap_or(""))
+                    .unwrap_or(0) as u64;
+                let rx_err = self
+                    .read_file_to_int(rx_err_path.to_str().unwrap_or(""))
+                    .unwrap_or(0) as u64;
+                let tx_err = self
+                    .read_file_to_int(tx_err_path.to_str().unwrap_or(""))
+                    .unwrap_or(0) as u64;
+
+                nic.rx_bytes = rx;
+                nic.tx_bytes = tx;
+                nic.rx_errors = rx_err;
+                nic.tx_errors = tx_err;
+
+                if let Some(prev) = self.prev_net.get(&name) {
+                    let (prx, ptx, pt) = *prev;
+                    let dt = now - pt;
+                    if dt > 0.0 {
+                        nic.rx_rate_mbs = ((rx - prx) as f32) / 1_000_000.0 / dt as f32;
+                        nic.tx_rate_mbs = ((tx - ptx) as f32) / 1_000_000.0 / dt as f32;
+                    }
+                }
+
+                self.prev_net.insert(name, (rx, tx, now));
+                nics.push(nic);
             }
         }
 

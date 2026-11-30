@@ -109,7 +109,7 @@ pub fn to_rgb24(format: FrameFormat, data: &[u8]) -> Result<Vec<u8>, ConvertErro
 }
 
 fn yuyv_to_rgb24(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>, ConvertError> {
-    if width % 2 != 0 || height % 2 != 0 {
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
         return Err(ConvertError::OddDimensions {
             format: PixelFormat::Yuyv,
             width,
@@ -136,7 +136,7 @@ fn yuyv_to_rgb24(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>, Conver
 }
 
 fn nv12_to_rgb24(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>, ConvertError> {
-    if width % 2 != 0 || height % 2 != 0 {
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
         return Err(ConvertError::OddDimensions {
             format: PixelFormat::Nv12,
             width,
@@ -313,7 +313,7 @@ mod tests {
     fn mjpeg_is_decoded_to_rgb24() {
         let source = crate::encode_jpeg_rgb(&[200, 30, 40, 10, 220, 90], 2, 1, 95).unwrap();
         let rgb = to_rgb24(FrameFormat::new(PixelFormat::Mjpeg, 2, 1), &source).unwrap();
-        assert_eq!(rgb.len(), 2 * 1 * 3);
+        assert_eq!(rgb.len(), 2 * 3);
         assert!(rgb[0] > 170 && rgb[1] < 70 && rgb[2] < 90, "{rgb:?}");
         assert!(rgb[3] < 70 && rgb[4] > 180 && rgb[5] > 50, "{rgb:?}");
     }

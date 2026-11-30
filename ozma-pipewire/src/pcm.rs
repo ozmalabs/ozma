@@ -129,7 +129,7 @@ impl PcmFrame {
 
     /// True when the sample count is an exact multiple of the channel count.
     pub fn is_aligned(&self) -> bool {
-        self.channels != 0 && self.samples.len() % self.channels as usize == 0
+        self.channels != 0 && self.samples.len().is_multiple_of(self.channels as usize)
     }
 }
 

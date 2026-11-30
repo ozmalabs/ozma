@@ -40,7 +40,6 @@ const ENCODER_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// access unit. NVENC is not in this set: a `/dev/nvidia*` device plus the
 /// ffmpeg listing is enough to advertise it, because the HLS path
 /// runtime-probes the exact argv before applying it.
-
 fn probe_key(capability: &EncodeCapability) -> (Codec, EncoderBackend) {
     (capability.codec, capability.backend)
 }
@@ -200,6 +199,7 @@ impl EncoderSelection {
 /// caller that only needs the real backend can use
 /// [`EncoderSelection::software_encoder`] instead.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum SelectedEncoder {
     /// A real OpenH264 software H.264 encoder.
     Software(H264SoftwareEncoder),

@@ -142,7 +142,7 @@ pub async fn build_router() -> anyhow::Result<Arc<dyn AudioRouter>> {
     #[cfg(target_os = "linux")]
     {
         let r = pipewire_backend::PipeWireRouter::new().await?;
-        return Ok(Arc::new(r));
+        Ok(Arc::new(r))
     }
 
     #[cfg(not(target_os = "linux"))]

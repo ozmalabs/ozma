@@ -15,6 +15,7 @@ use crate::transport::WireFormat;
 /// A JSON control frame on the reliable channel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum ControlMessage {
     /// First message from a client. The token carries the client identity and
     /// scoped permissions; the server must not trust a client id sent beside it.

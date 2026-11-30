@@ -533,7 +533,7 @@ pub fn build_video_format_pod(
             "1x1..16384x16384",
         ));
     }
-    let fps = fps.max(1).min(1_000);
+    let fps = fps.clamp(1, 1_000);
 
     let object = pod::object!(
         SpaTypes::ObjectParamFormat,
@@ -1123,6 +1123,7 @@ const FLAGS: StreamFlags = StreamFlags::AUTOCONNECT
     .union(StreamFlags::MAP_BUFFERS)
     .union(StreamFlags::RT_PROCESS);
 
+#[allow(clippy::too_many_arguments)]
 fn video_thread_main(
     config: VideoCaptureConfig,
     remote_fd: Option<OwnedFd>,

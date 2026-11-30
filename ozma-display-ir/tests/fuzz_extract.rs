@@ -182,7 +182,7 @@ fn deep_svg_nesting_stays_bounded() {
 fn huge_under_limit_gradients_stay_bounded() {
     let declaration = "background: linear-gradient(90deg, #112233 0%, #445566 100%);";
     let mut css = String::from(".a{");
-    while css.len() + declaration.len() + 1 <= MAX_TEXT_INPUT {
+    while css.len() + declaration.len() < MAX_TEXT_INPUT {
         css.push_str(declaration);
     }
     css.push('}');

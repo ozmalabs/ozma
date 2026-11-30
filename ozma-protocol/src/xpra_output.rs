@@ -386,9 +386,7 @@ impl XpraOutputEncoder {
         if stream && restart && !frame.keyframe {
             return Err(OutputError::VideoKeyframeRequired);
         }
-        let frame_index = if !stream {
-            0
-        } else if restart || frame.keyframe {
+        let frame_index = if !stream || restart || frame.keyframe {
             0
         } else {
             old.map_or(0, |old| old.next_frame)

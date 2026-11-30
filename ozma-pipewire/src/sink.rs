@@ -355,6 +355,7 @@ const FLAGS: StreamFlags = StreamFlags::AUTOCONNECT
     .union(StreamFlags::MAP_BUFFERS)
     .union(StreamFlags::RT_PROCESS);
 
+#[allow(clippy::too_many_arguments)]
 fn sink_thread_main(
     config: SinkConfig,
     queue: Arc<Mutex<PcmQueue>>,
