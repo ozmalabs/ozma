@@ -78,7 +78,11 @@ clap = { version = "4", features = ["derive", "env"] }
 
 # HTTP client (registration + heartbeat). rustls keeps the node portable and
 # avoids a system OpenSSL/native-tls dependency.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls",
+    "stream",
+] }
 
 # mDNS advertisement
 libmdns = "0.9"

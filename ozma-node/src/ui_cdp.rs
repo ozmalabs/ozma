@@ -13,12 +13,13 @@ use futures_util::{SinkExt, StreamExt};
 use ozma_display_ir::scene::{PhysicalScene, Rect};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{protocol::WebSocketConfig, Message};
 
 use crate::ui_scene::SceneProvider;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 const CDP_REQUEST_ID: u64 = 1;
+const MAX_CDP_TARGET_LIST_BYTES: usize = 256 * 1024;
 const MAX_CDP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// [`SceneProvider`] backed by a live Chrome DevTools Protocol endpoint.
@@ -84,7 +85,36 @@ impl CdpSceneProvider {
             }
         };
 
-        let targets: Vec<CdpTargetInfo> = match resp.json().await {
+        if resp
+            .content_length()
+            .and_then(|len| usize::try_from(len).ok())
+            .is_some_and(|len| len > MAX_CDP_TARGET_LIST_BYTES)
+        {
+            tracing::debug!(
+                limit_bytes = MAX_CDP_TARGET_LIST_BYTES,
+                "CDP target list exceeded the response size limit"
+            );
+            return None;
+        }
+
+        let mut body = Vec::new();
+        let mut chunks = resp.bytes_stream();
+        while let Some(chunk) = chunks.next().await {
+            let Ok(chunk) = chunk else {
+                tracing::debug!("CDP target list read failed");
+                return None;
+            };
+            if body.len().saturating_add(chunk.len()) > MAX_CDP_TARGET_LIST_BYTES {
+                tracing::debug!(
+                    limit_bytes = MAX_CDP_TARGET_LIST_BYTES,
+                    "CDP target list exceeded the response size limit"
+                );
+                return None;
+            }
+            body.extend_from_slice(&chunk);
+        }
+
+        let targets: Vec<CdpTargetInfo> = match serde_json::from_slice(&body) {
             Ok(t) => t,
             Err(_) => {
                 tracing::debug!("CDP /json/list invalid JSON");
@@ -100,7 +130,15 @@ impl CdpSceneProvider {
     async fn capture_via_ws(&self, ws_url: &str) -> Option<PhysicalScene> {
         let (mut ws, _) = match tokio::time::timeout(
             self.timeout,
-            tokio_tungstenite::connect_async(ws_url),
+            tokio_tungstenite::connect_async_with_config(
+                ws_url,
+                Some(WebSocketConfig {
+                    max_message_size: Some(MAX_CDP_RESPONSE_BYTES),
+                    max_frame_size: Some(MAX_CDP_RESPONSE_BYTES),
+                    ..WebSocketConfig::default()
+                }),
+                false,
+            ),
         )
         .await
         {
