@@ -19,6 +19,7 @@ use crate::ui_scene::SceneProvider;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 const CDP_REQUEST_ID: u64 = 1;
+const MAX_CDP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// [`SceneProvider`] backed by a live Chrome DevTools Protocol endpoint.
 #[derive(Debug, Clone)]
@@ -151,6 +152,13 @@ impl CdpSceneProvider {
                     Message::Close(_) => return None,
                     _ => continue,
                 };
+                if text.len() > MAX_CDP_RESPONSE_BYTES {
+                    tracing::debug!(
+                        limit_bytes = MAX_CDP_RESPONSE_BYTES,
+                        "CDP response exceeded the snapshot size limit"
+                    );
+                    return None;
+                }
 
                 let Ok(val) = serde_json::from_str::<Value>(&text) else {
                     continue;

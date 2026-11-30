@@ -58,7 +58,7 @@ ozma-node --profile desktop \
 
 The endpoint is never discovered automatically. It can expose the browser's
 page content through public `/ui/hints`, so use a trusted debugging endpoint
-and network.
+and network. Snapshot responses above 8 MiB are rejected.
 
 For a portal ScreenCast session (consent may appear at startup):
 
