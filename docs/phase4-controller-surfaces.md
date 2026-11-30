@@ -17,12 +17,13 @@ and the controller behaviour that preserves typed results.
 | `/api/v1/rpa/key` | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/key`) | **Implemented** | Named keys, printable characters, the Python node's integer `modifier` bitmask, `modifiers` names, and the `keys` hotkey form all dispatch HID events through the sink. |
 | `/api/v1/rpa/click` (coordinate) | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/click`) | **Implemented** | Pixel coordinates are scaled using known display dimensions and sent through the validated mouse input sink; element targeting is not inferred. |
 | `/api/v1/rpa/click_text` | `controller/api.py::node_rpa_click_text` | **Implemented (Tesseract)** | Matches case-insensitive text in measured line boxes and clicks the box center; returns `clicked:false` if no match is present. |
+| `/api/v1/rpa/script` | `controller/api.py::node_rpa_script` | **Implemented (bounded subset)** | Executes `key`, `type`, `click`, `click_text`, `wait`, and `wait_for_text`; 64-command/16 KiB/1024-character limits, 60-second cumulative wait cap; controller timeout is 85 seconds. No filesystem writes or BIOS automation. |
 | `/api/v1/rpa/wait_for_text` | `controller/api.py::node_rpa_wait_for_text` | **Implemented (Tesseract)** | Bounded case-insensitive substring polling over captured frames; the controller allows 65 seconds for the node's maximum 60-second wait. Bitmap BIOS OCR remains unsupported. |
 | `/api/v1/rpa/wait_for_any_text` | `controller/api.py::node_rpa_wait_for_any_text` | **Implemented (Tesseract)** | Bounded list of case-insensitive candidates over captured frames; controller allows 65 seconds for the node's maximum 60-second wait. |
 | `/api/v1/rpa/screen` | `controller/api.py::node_rpa_screen` | **Implemented (Tesseract)** | Returns actual OCR text and frame metadata; optional `?regions=true` returns measured TSV line boxes. Supports `?console=`. Bitmap BIOS OCR remains unsupported. |
 | `/api/v1/rpa/screenshot` (GET/POST) | `controller/api.py::node_rpa_screenshot` / `_node_rpa_proxy` | **Implemented** | Returns the real JPEG from the active capture source; `?console=` uses the same console broker as `/display/snapshot`. Missing sources stay typed errors. |
 | `/api/v1/rpa/ocr` (POST) | node-local / future controller callers | **Implemented when tesseract exists** | Captures one real frame and pipes it to the `tesseract` CLI. Without tesseract it returns 503 `rpa.ocr-unavailable`; it never invents text. |
-| remaining `/api/v1/rpa/*` (element click, `script`, `enter_bios`, `set_boot_usb`) | `controller/api.py::_node_rpa_proxy` | **Typed stub** (501) | Coordinate/text click, Tesseract screen read, and text waits are implemented by `ozma-node`; Python `node/rpa.py` also has bitmap BIOS OCR, foreground script execution, and heuristic BIOS navigation. Rust has no script runner or BIOS policy; those routes keep the stable `rpa.unsupported` body. |
+| remaining `/api/v1/rpa/*` (element click, `enter_bios`, `set_boot_usb`) | `controller/api.py::_node_rpa_proxy` | **Typed stub** (501) | Coordinate/text click, bounded scripts, Tesseract screen read, and text waits are implemented by `ozma-node`; Python `node/rpa.py` also has bitmap BIOS OCR and heuristic BIOS navigation. Rust does not claim element targeting or BIOS policy; those routes keep the stable `rpa.unsupported` body. |
 | `/backup/{status,init,run,snapshots,restore,stats,verify,estimate}` and `DELETE /backup/snapshots/{id}` | `controller/api.py` backup proxy routes | **Implemented (opt-in, local only)** | Opt-in `--backup-repo` + `--backup-password-file` (0600) provider wrapping the local `restic` CLI. Sources and restore targets are explicit allow-lists; stats/verify/estimate are local restic operations; no cloud destination, app inventory, DB hooks, scheduling, or retention policy. See [`phase4-backup-report.md`](phase4-backup-report.md). |
 | remaining `/backup/*` (`config`, `apps`, `apps/restore`, `onboarding`, cloud) | `controller/api.py` backup proxy routes | **Typed stub** (501) | Python `agent/backup.py` owns app inventory, cloud/S3/SFTP/REST destinations, scheduling, macOS Time Machine, and DB hooks. A restic repository cannot supply an OS app inventory, so the Rust node advertises and returns `backup.unsupported` for those sub-surfaces. |
 | `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit MAC addresses only, exact argv, no shell, no auto-trust, scan bounded to 1–15 s with `scan off` cleanup, lists bounded. Without the flag the routes return a typed 503 `bluetooth.not-configured`. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
@@ -340,10 +341,10 @@ Every unsupported surface answers `HTTP 501 Not Implemented` with
   "surface": "/api/v1/rpa/*",
   "capability": "rpa",
   "supported": false,
-  "reason": "This node has no RPA script runner, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation.",
-  "error": "This node has no RPA script runner, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation.",
+  "reason": "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation; a bounded command subset is supported.",
+  "error": "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation; a bounded command subset is supported.",
   "python_reference": "node/rpa.py (node/node.py:437-445)",
-  "remediation": "Use the implemented /api/v1/rpa/{type,key,click,click_text,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, ..."
+  "remediation": "Use the implemented /api/v1/rpa/{type,key,click,click_text,script,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, ..."
 }
 ```
 
@@ -408,7 +409,7 @@ and a configured Bluetooth service adds its seven surfaces:
     "surface": "/api/v1/rpa/*",
     "capability": "rpa",
     "supported": false,
-    "reason": "This node has no RPA script runner, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation.",
+    "reason": "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation; a bounded command subset is supported.",
     "python_reference": "node/rpa.py (node/node.py:437-445)"
   }
 ]
@@ -519,7 +520,7 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
 
 ## Remaining gaps
 
-- RPA script execution, bitmap BIOS OCR, and
+- unrestricted RPA script execution, bitmap BIOS OCR, and
   BIOS navigation (`enter_bios`, `set_boot_usb`) remain Python-node-only. The
   Rust node keeps the typed 501 body for those routes.
 - OCR requires the system `tesseract` binary and the `eng` language data. A node

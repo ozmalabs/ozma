@@ -3536,6 +3536,16 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         remediation: "",
     },
     ControllerSurface {
+        surface: "/api/v1/rpa/script",
+        capability: "rpa.script",
+        supported: true,
+        reason: "Runs a bounded local RPA command subset: key, type, coordinate/text click, wait, and wait_for_text. Limits: 64 commands, 16 KiB, 1024 typed characters, and 60 seconds cumulative wait. Filesystem writes and BIOS automation are excluded.",
+        python_reference: "node/rpa.py::NodeRPA.run_script (node/rpa.py:535-586; bounded subset)",
+        path_prefix: "/api/v1/rpa/script",
+        code: "rpa.script",
+        remediation: "",
+    },
+    ControllerSurface {
         surface: "/api/v1/rpa/wait_for_text",
         capability: "rpa.wait_for_text",
         supported: true,
@@ -3841,11 +3851,11 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         surface: "/api/v1/rpa/*",
         capability: "rpa",
         supported: false,
-        reason: "This node has no RPA script runner, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation.",
+        reason: "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation; a bounded command subset is supported.",
         python_reference: "node/rpa.py (node/node.py:437-445)",
         path_prefix: "/api/v1/rpa",
         code: "rpa.unsupported",
-        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, or keep \
+        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,script,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, or keep \
                       the Python hardware node for script/BIOS automation; this node does not \
                       claim an RPA action ran.",
     },
@@ -4621,6 +4631,7 @@ pub fn rpa_router(state: ConnectionState) -> Router {
         .route("/api/v1/rpa/key", post(rpa_key))
         .route("/api/v1/rpa/click", post(rpa_click))
         .route("/api/v1/rpa/click_text", post(rpa_click_text))
+        .route("/api/v1/rpa/script", post(rpa_script))
         .route("/api/v1/rpa/wait_for_text", post(rpa_wait_for_text))
         .route("/api/v1/rpa/wait_for_any_text", post(rpa_wait_for_any_text))
         .route("/api/v1/rpa/screen", get(rpa_screen))
@@ -6708,6 +6719,11 @@ struct RpaClickTextRequest {
     button: i64,
 }
 
+#[derive(Debug, Deserialize)]
+struct RpaScriptRequest {
+    script: String,
+}
+
 fn default_left_button() -> i64 {
     1
 }
@@ -7448,6 +7464,188 @@ async fn rpa_click_text(
         "confidence": region.confidence,
         "source_id": frame.source_id,
         "source_name": frame.source_name,
+    }))
+    .into_response()
+}
+
+async fn rpa_script(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaScriptRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.script.len() > 16 * 1024 {
+        return compat_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "script-too-large",
+            "RPA script is limited to 16384 UTF-8 bytes",
+        );
+    }
+    let commands: Vec<&str> = request
+        .script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    if commands.len() > 64 {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "too-many-script-commands",
+            "RPA scripts are limited to 64 commands",
+        );
+    }
+    let mut total_wait = 0.0f64;
+    let mut total_typed_chars = 0usize;
+    for (index, line) in commands.iter().enumerate() {
+        let mut parts = line.splitn(2, char::is_whitespace);
+        let command = parts.next().unwrap_or_default().to_ascii_lowercase();
+        let argument = parts.next().unwrap_or_default().trim();
+        let response = match command.as_str() {
+            "key" if !argument.is_empty() => {
+                rpa_key(
+                    State(state.clone()),
+                    Ok(Json(RpaKeyRequest {
+                        key: argument.to_owned(),
+                        ..RpaKeyRequest::default()
+                    })),
+                )
+                .await
+            }
+            "type" if !argument.is_empty() => {
+                total_typed_chars = total_typed_chars.saturating_add(argument.chars().count());
+                if total_typed_chars > 1024 {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "script-type-limit",
+                        "RPA scripts are limited to 1024 typed characters",
+                    );
+                }
+                rpa_type(
+                    State(state.clone()),
+                    Ok(Json(RpaTypeRequest {
+                        text: argument.to_owned(),
+                        delay: None,
+                    })),
+                )
+                .await
+            }
+            "click" => {
+                let coordinates: Vec<&str> = argument.split_whitespace().collect();
+                let parsed = if coordinates.len() == 2 {
+                    coordinates[0]
+                        .parse::<i64>()
+                        .ok()
+                        .zip(coordinates[1].parse::<i64>().ok())
+                } else {
+                    None
+                };
+                let Some((x, y)) = parsed else {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-script-command",
+                        format!("line {}: click requires two integer coordinates", index + 1),
+                    );
+                };
+                rpa_click(
+                    State(state.clone()),
+                    Ok(Json(RpaClickRequest {
+                        x,
+                        y,
+                        button: default_left_button(),
+                    })),
+                )
+                .await
+            }
+            "click_text" if !argument.is_empty() => {
+                rpa_click_text(
+                    State(state.clone()),
+                    Ok(Json(RpaClickTextRequest {
+                        text: argument.to_owned(),
+                        mode: default_rpa_wait_mode(),
+                        console: None,
+                        button: default_left_button(),
+                    })),
+                )
+                .await
+            }
+            "wait" => {
+                let Ok(seconds) = argument.parse::<f64>() else {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-script-command",
+                        format!("line {}: wait requires seconds", index + 1),
+                    );
+                };
+                total_wait += seconds;
+                if !seconds.is_finite() || !(0.0..=10.0).contains(&seconds) || total_wait > 60.0 {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-script-wait",
+                        "each wait must be 0-10 seconds and total scripted wait must not exceed 60 seconds",
+                    );
+                }
+                tokio::time::sleep(Duration::from_secs_f64(seconds)).await;
+                Json(serde_json::json!({"ok": true})).into_response()
+            }
+            "wait_for_text" => {
+                let (text, timeout) = if let Some((text, timeout)) = argument.split_once("timeout=") {
+                    let Ok(timeout) = timeout.trim().parse::<f64>() else {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid-script-command",
+                            format!("line {}: timeout must be seconds", index + 1),
+                        );
+                    };
+                    (text.trim().trim_matches('"').trim_matches('\''), timeout)
+                } else {
+                    (argument.trim_matches('"').trim_matches('\''), 60.0)
+                };
+                total_wait += timeout;
+                if !timeout.is_finite() || !(0.0..=60.0).contains(&timeout) || total_wait > 60.0 {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-script-wait",
+                        "wait_for_text timeout must be 0-60 seconds and total scripted wait must not exceed 60 seconds",
+                    );
+                }
+                if text.is_empty() {
+                    return compat_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-script-command",
+                        format!("line {}: wait_for_text requires text", index + 1),
+                    );
+                }
+                rpa_wait_for_text(
+                    State(state.clone()),
+                    Ok(Json(RpaWaitForTextRequest {
+                        text: text.to_owned(),
+                        timeout,
+                        interval: 1.0,
+                        mode: default_rpa_wait_mode(),
+                        console: None,
+                    })),
+                )
+                .await
+            }
+            _ => {
+                return compat_error(
+                    StatusCode::BAD_REQUEST,
+                    "unsupported-script-command",
+                    format!("line {}: unsupported or incomplete command {command:?}", index + 1),
+                );
+            }
+        };
+        if !response.status().is_success() {
+            return response;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "commands_executed": commands.len(),
+        "supported_commands": ["key", "type", "click", "click_text", "wait", "wait_for_text"],
     }))
     .into_response()
 }
@@ -12346,7 +12544,6 @@ mod tests {
             ("/current/history", "GET", "power.current_unsupported"),
             ("/session/init", "POST", "session.init_unsupported"),
             ("/serial/buffer?lines=50", "GET", "serial.unsupported"),
-            ("/api/v1/rpa/script", "POST", "rpa.unsupported"),
             ("/api/v1/rpa/enter_bios", "POST", "rpa.unsupported"),
             ("/backup/apps", "GET", "backup.unsupported"),
             ("/backup/config", "GET", "backup.unsupported"),
@@ -12458,6 +12655,7 @@ mod tests {
             ("/api/v1/rpa/key", "rpa.key"),
             ("/api/v1/rpa/click", "rpa.click"),
             ("/api/v1/rpa/click_text", "rpa.click_text"),
+            ("/api/v1/rpa/script", "rpa.script"),
             ("/api/v1/rpa/wait_for_text", "rpa.wait_for_text"),
             ("/api/v1/rpa/wait_for_any_text", "rpa.wait_for_any_text"),
             ("/api/v1/rpa/screen", "rpa.screen"),
@@ -12520,7 +12718,6 @@ mod tests {
 
         let app = compat_router(state.clone()).merge(public_router(state));
         for (uri, method, capability) in [
-            ("/api/v1/rpa/script", "POST", "rpa"),
             ("/api/v1/rpa/enter_bios", "POST", "rpa"),
             ("/api/v1/rpa/set_boot_usb", "POST", "rpa"),
             ("/backup/apps", "GET", "backup"),

@@ -24,7 +24,7 @@ controller's `/api/v1/rpa/*` surface to them.
 | `POST /api/v1/rpa/click_text` | Implemented (Tesseract) | matches a case-insensitive substring in measured line boxes and clicks the box center through `SharedSink` |
 | `POST /api/v1/rpa/wait_for_text` | Implemented (Tesseract) | bounded case-insensitive polling of real captured frames; BIOS bitmap OCR mode remains unsupported |
 | `POST /api/v1/rpa/wait_for_any_text` | Implemented (Tesseract) | bounded candidate list; returns the first matching candidate in caller order and actual frame metadata |
-| `POST /api/v1/rpa/script` | Typed 501 | script runner not ported |
+| `POST /api/v1/rpa/script` | Implemented (bounded subset) | accepts up to 64 local commands/16 KiB/1024 typed characters: `key`, `type`, `click`, `click_text`, `wait`, and `wait_for_text`; cumulative waits are capped at 60 s |
 | `POST /api/v1/rpa/enter_bios` | Typed 501 | BIOS heuristics not ported |
 | `POST /api/v1/rpa/set_boot_usb` | Typed 501 | BIOS navigation not ported |
 
@@ -213,7 +213,9 @@ The current worktree additions have not been tested.
 
 ## Remaining gaps
 
-- **Script engine:** no Rust execution of `node/rpa.py::run_script` commands.
+- **Script engine:** only the bounded command subset is ported. Screenshot file
+  writes, BIOS automation, unknown commands, and arbitrary script execution
+  remain unsupported; scripts are capped at 64 commands and 16 KiB.
 - **Text waits/click:** `wait_for_text` and `wait_for_any_text` poll Tesseract
   with hard timeout, input-size, and interval bounds. `click_text` uses TSV word
   boxes merged into line regions; bitmap BIOS text boxes and element targeting

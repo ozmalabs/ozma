@@ -1218,5 +1218,8 @@ uses the validated input sink to click the matched center; its TSV OCR path and
 controller proxy have not been test-run.
 Screen and OCR reads also accept `regions=true` to return measured TSV line
 boxes while preserving the existing plain-text default. This is untested.
+`POST /api/v1/rpa/script` now executes a bounded local subset (key/type/click/
+click_text/wait/wait_for_text), with command, byte, typed-character, and
+cumulative-wait caps. The controller proxy allows 85 seconds; this is untested.
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.

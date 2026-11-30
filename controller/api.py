@@ -5202,7 +5202,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.post("/api/v1/nodes/{node_id}/rpa/script")
     async def node_rpa_script(node_id: str, body: dict) -> dict[str, Any]:
         """Run an RPA script on the node locally (autonomous, no controller needed)."""
-        return await _node_rpa_proxy(node_id, "script", "POST", body)
+        return await _node_rpa_proxy(node_id, "script", "POST", body, timeout=85.0)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/enter_bios")
     async def node_rpa_enter_bios(node_id: str, body: dict = {}) -> dict[str, Any]:
