@@ -461,3 +461,109 @@ fn overlay_status_is_serializable_and_reports_no_persistence_when_ephemeral() {
         "read-only-media"
     );
 }
+
+#[test]
+fn server_session_file_overlay_write_read_round_trip_preserves_backing_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let base_path = temp.path().join("backing.raw");
+    let persistence = temp.path().join("backing.ozov");
+    let base = base_bytes();
+    std::fs::write(&base_path, &base).unwrap();
+
+    let source = NbdExportSource::overlay_file(
+        "cow",
+        &base_path,
+        config(512, 4096).with_persistence(&persistence),
+        NbdOverlayPolicy::default(),
+    )
+    .unwrap();
+    let catalog = NbdExportCatalog::new(vec![source.clone()]).unwrap();
+
+    let mut script = handshake_prefix();
+    script.extend(option(NBD_OPT_EXPORT_NAME, b"cow"));
+    script.extend(
+        NbdRequest::Write {
+            handle: 1,
+            offset: 512 + 8,
+            data: b"cow-payload".to_vec(),
+        }
+        .encode(),
+    );
+    script.extend(
+        NbdRequest::Read {
+            handle: 2,
+            offset: 512,
+            length: 24,
+        }
+        .encode(),
+    );
+    script.extend(NbdRequest::Flush { handle: 3 }.encode());
+    script.extend(NbdRequest::Disconnect { handle: 4 }.encode());
+
+    let (mut duplex, output) = Duplex::new(script);
+    let stop = AtomicBool::new(false);
+    let outcome = serve_session(
+        &mut duplex,
+        &catalog,
+        &configured(1024),
+        &ManualClock::new(0),
+        &stop,
+    )
+    .unwrap();
+    assert_eq!(outcome.write_requests, 1);
+    assert_eq!(outcome.read_requests, 1);
+    assert_eq!(outcome.flush_requests, 1);
+    assert_eq!(outcome.disconnect_requests, 1);
+
+    let output = output.lock().unwrap().clone();
+    let mut cursor = 18 + 10;
+    let (error, replied) = read_reply(&output, &mut cursor);
+    assert_eq!((error, replied), (0, 1));
+    let (error, replied) = read_reply(&output, &mut cursor);
+    assert_eq!((error, replied), (0, 2));
+
+    let mut expected = base[512..520].to_vec();
+    expected.extend_from_slice(b"cow-payload");
+    expected.extend_from_slice(&base[531..536]);
+    assert_eq!(&output[cursor..cursor + 24], expected.as_slice());
+    cursor += 24;
+
+    let (error, replied) = read_reply(&output, &mut cursor);
+    assert_eq!((error, replied), (0, 3));
+
+    assert!(persistence.exists(), "FLUSH should persist the overlay");
+    assert_eq!(
+        std::fs::read(&base_path).unwrap(),
+        base,
+        "backing file must remain byte-identical"
+    );
+
+    // Read-only export over the same backing file still rejects WRITE with EPERM (1).
+    let ro_catalog =
+        NbdExportCatalog::new(vec![NbdExportSource::file("ro", &base_path, true).unwrap()])
+            .unwrap();
+    let mut ro_script = handshake_prefix();
+    ro_script.extend(option(NBD_OPT_EXPORT_NAME, b"ro"));
+    ro_script.extend(
+        NbdRequest::Write {
+            handle: 10,
+            offset: 0,
+            data: b"nope".to_vec(),
+        }
+        .encode(),
+    );
+    ro_script.extend(NbdRequest::Disconnect { handle: 11 }.encode());
+    let (mut ro_duplex, ro_output) = Duplex::new(ro_script);
+    serve_session(
+        &mut ro_duplex,
+        &ro_catalog,
+        &configured(1024),
+        &ManualClock::new(0),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let ro_output = ro_output.lock().unwrap().clone();
+    let mut ro_cursor = 18 + 10;
+    let (error, replied) = read_reply(&ro_output, &mut ro_cursor);
+    assert_eq!((error, replied), (1, 10));
+}
