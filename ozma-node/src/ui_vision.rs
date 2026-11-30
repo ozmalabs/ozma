@@ -18,6 +18,8 @@ use crate::display_compat::SnapshotControl;
 use crate::ui_scene::SceneProvider;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const MAX_VISION_PIXELS: usize = 16_777_216;
+const MAX_VISION_CANDIDATES: usize = 8_192;
 
 /// Pure-visual detector that extracts UI bounding boxes from a raw RGB, PNG,
 /// or JPEG frame.
@@ -91,9 +93,21 @@ impl HeuristicUiDetector {
 
 impl VisionDetector for HeuristicUiDetector {
     fn detect(&self, jpeg_or_rgb: &[u8], width: u32, height: u32) -> Vec<PhysicalNode> {
+        let Some(pixel_count) = (width as usize).checked_mul(height as usize) else {
+            return Vec::new();
+        };
+        if pixel_count > MAX_VISION_PIXELS {
+            return Vec::new();
+        }
         let Some(img) = decode_to_rgb(jpeg_or_rgb, width, height) else {
             return Vec::new();
         };
+        let Some(decoded_pixels) = (img.width() as usize).checked_mul(img.height() as usize) else {
+            return Vec::new();
+        };
+        if decoded_pixels > MAX_VISION_PIXELS {
+            return Vec::new();
+        }
         detect_boxes_in_rgb(&img, &self.config)
     }
 }
@@ -232,6 +246,11 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
     if w < 2 || h < 2 {
         return Vec::new();
     }
+    if w.checked_mul(h).is_none_or(|pixels| pixels > MAX_VISION_PIXELS)
+        || config.max_nodes == 0
+    {
+        return Vec::new();
+    }
 
     let raw = img.as_raw();
     let total = w * h;
@@ -263,7 +282,7 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
     let mut candidates = Vec::new();
     let viewport_area = (w * h) as f32;
 
-    for start_y in 0..h {
+    'scan: for start_y in 0..h {
         for start_x in 0..w {
             let start = start_y * w + start_x;
             if edge_strength[start] == 0 || visited[start] {
@@ -331,6 +350,9 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
             let confidence = (0.45 * coverage + 0.55 * mean_strength).clamp(0.1, 0.99);
 
             candidates.push(CandidateBox { rect, confidence });
+            if candidates.len() >= MAX_VISION_CANDIDATES {
+                break 'scan;
+            }
         }
     }
 
@@ -352,7 +374,7 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
             continue;
         }
         kept.push(cand);
-        if kept.len() >= config.max_nodes {
+        if kept.len() >= config.max_nodes.min(ozma_display_ir::scene::MAX_SCENE_NODES) {
             break;
         }
     }
