@@ -5037,13 +5037,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _node_rpa_proxy(node_id, path, "POST", timeout=30.0)
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
-    async def node_rpa_screenshot(node_id: str) -> Any:
+    async def node_rpa_screenshot(node_id: str, console: str | None = None) -> Any:
         """Get a JPEG screenshot from a node's capture card.
 
         A typed 501 JSON body is returned as JSON, never labelled image/jpeg.
         """
+        from urllib.parse import quote
+        path = "/api/v1/rpa/screenshot"
+        if console is not None:
+            path += f"?console={quote(console, safe='')}"
         status, content_type, data = await _proxy_node_raw(
-            node_id, "/api/v1/rpa/screenshot", timeout=10.0
+            node_id, path, timeout=10.0
         )
         if status in (401, 403):
             raise HTTPException(status_code=502, detail=_node_auth_error(status))
