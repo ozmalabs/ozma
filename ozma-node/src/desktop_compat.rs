@@ -1613,22 +1613,34 @@ impl DesktopControls {
     }
 
     fn layout_availability(&self) -> ControlAvailability {
-        let tools = self.available_tools(&["xrandr"]);
-        if self.inner.display.is_none() {
+        if self.inner.display.is_some() {
+            let tools = self.available_tools(&["xrandr"]);
             return ControlAvailability {
-                available: false,
+                available: !tools.is_empty(),
                 tool: tools.first().cloned(),
+                reason: tools
+                    .is_empty()
+                    .then(|| "xrandr was not found in PATH".to_owned()),
                 tools,
-                reason: Some("no X11 display (set --x11-display or DISPLAY)".to_owned()),
             };
         }
+        if self.inner.wayland_display.is_some() {
+            let tools = self.available_tools(&["wlr-randr"]);
+            return ControlAvailability {
+                available: !tools.is_empty(),
+                tool: tools.first().cloned(),
+                reason: tools
+                    .is_empty()
+                    .then(|| "wlr-randr was not found in PATH".to_owned()),
+                tools,
+            };
+        }
+        let tools = self.available_tools(&["xrandr", "wlr-randr"]);
         ControlAvailability {
-            available: !tools.is_empty(),
+            available: false,
             tool: tools.first().cloned(),
-            reason: tools
-                .is_empty()
-                .then(|| "xrandr was not found in PATH".to_owned()),
             tools,
+            reason: Some("no X11 display (set --x11-display or DISPLAY) or Wayland display".to_owned()),
         }
     }
 
@@ -2142,8 +2154,18 @@ impl DesktopControls {
         }
     }
 
+    fn wayland_layout_backend(&self) -> WaylandLayoutBackend {
+        WaylandLayoutBackend::new(
+            self.inner.runner.clone(),
+            self.inner.wayland_display.clone(),
+        )
+    }
+
     /// Read every output and logical monitor.
     pub async fn layout(&self) -> Result<DisplayLayoutStatus, DesktopError> {
+        if self.inner.display.is_none() && self.inner.wayland_display.is_some() {
+            return self.wayland_layout_backend().query_layout().await;
+        }
         self.query_layout().await
     }
 
@@ -2348,7 +2370,12 @@ impl DesktopControls {
         &self,
         request: SetLayoutRequest,
     ) -> Result<LayoutChange, DesktopError> {
-        let before = self.query_layout().await?;
+        if self.inner.display.is_none() && self.inner.wayland_display.is_some() {
+            return self.wayland_layout_backend().set_layout(request).await;
+        }
+        let mut before = self.query_layout().await?;
+        self.ensure_requested_x11_modes(&mut before, &request)
+            .await?;
         let tracked_monitors = {
             let state = self
                 .inner
@@ -2573,6 +2600,181 @@ impl DesktopControls {
             monitor_ops,
             error: (!errors.is_empty()).then(|| errors.join("; ")),
         }
+    }
+
+    async fn ensure_requested_x11_modes(
+        &self,
+        status: &mut DisplayLayoutStatus,
+        request: &SetLayoutRequest,
+    ) -> Result<(), DesktopError> {
+        if self.inner.runner.lookup("cvt").is_none() {
+            return Ok(());
+        }
+        let display = status.display.clone();
+        for output_request in &request.outputs {
+            if output_request.enabled == Some(false) {
+                continue;
+            }
+            let Some(requested) = output_request.mode.as_deref() else {
+                continue;
+            };
+            let Some(output_idx) = status
+                .outputs
+                .iter()
+                .position(|output| output.name == output_request.output && output.connected)
+            else {
+                continue;
+            };
+            match resolve_layout_mode(&status.outputs[output_idx], Some(requested)) {
+                Ok(_) => continue,
+                Err(DesktopError::Invalid {
+                    code: "display.mode_rejected",
+                    ..
+                }) => {}
+                Err(other) => return Err(other),
+            }
+            let Some((width, height, refresh)) = parse_requested_mode(requested) else {
+                continue;
+            };
+            let created = self
+                .ensure_x11_mode(&display, &output_request.output, width, height, refresh)
+                .await?;
+            status.outputs[output_idx].modes.push(created);
+        }
+        Ok(())
+    }
+
+    /// Generate a modeline with `cvt` and register it on an X11 output via
+    /// `xrandr --newmode` and `xrandr --addmode`.
+    pub async fn ensure_x11_mode(
+        &self,
+        display: &str,
+        output: &str,
+        width: u32,
+        height: u32,
+        refresh_hz: Option<f64>,
+    ) -> Result<XrandrMode, DesktopError> {
+        let mut cvt_argv = vec![width.to_string(), height.to_string()];
+        if let Some(hz) = refresh_hz {
+            cvt_argv.push(format!("{hz:.2}"));
+        }
+        let cvt_out = self
+            .inner
+            .runner
+            .run(CommandRequest::new("cvt", cvt_argv.clone()))
+            .await
+            .map_err(|error| DesktopError::ApplyFailed {
+                code: "display.newmode_failed",
+                message: format!("Could not run cvt for {width}x{height}: {error}"),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "argv": cvt_argv,
+                }),
+            })?;
+        if !cvt_out.success() {
+            return Err(DesktopError::ApplyFailed {
+                code: "display.newmode_failed",
+                message: format!(
+                    "cvt failed ({}): {}",
+                    cvt_out.status_label(),
+                    cvt_out.stderr.trim()
+                ),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "argv": cvt_argv,
+                    "stderr": cvt_out.stderr.trim(),
+                }),
+            });
+        }
+        let cvt_text = String::from_utf8_lossy(&cvt_out.stdout);
+        let modeline = parse_cvt_modeline(&cvt_text).map_err(|reason| DesktopError::ApplyFailed {
+            code: "display.newmode_failed",
+            message: format!("Could not parse cvt modeline: {reason}"),
+            details: serde_json::json!({
+                "display": display,
+                "output": output,
+                "stdout": cvt_text,
+            }),
+        })?;
+
+        let newmode_argv = xrandr_newmode_argv(display, &modeline);
+        let newmode_out = self
+            .inner
+            .runner
+            .run(CommandRequest::new("xrandr", newmode_argv.clone()))
+            .await
+            .map_err(|error| DesktopError::ApplyFailed {
+                code: "display.newmode_failed",
+                message: format!("Could not run xrandr --newmode: {error}"),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "argv": newmode_argv,
+                }),
+            })?;
+        if !newmode_out.success() {
+            let stderr = newmode_out.stderr.trim();
+            let already_exists =
+                stderr.contains("BadName") || stderr.to_ascii_lowercase().contains("already exists");
+            if !already_exists {
+                return Err(DesktopError::ApplyFailed {
+                    code: "display.newmode_failed",
+                    message: format!(
+                        "xrandr --newmode failed ({}): {stderr}",
+                        newmode_out.status_label()
+                    ),
+                    details: serde_json::json!({
+                        "display": display,
+                        "output": output,
+                        "argv": newmode_argv,
+                        "stderr": stderr,
+                    }),
+                });
+            }
+        }
+
+        let addmode_argv = xrandr_addmode_argv(display, output, &modeline.name);
+        let addmode_out = self
+            .inner
+            .runner
+            .run(CommandRequest::new("xrandr", addmode_argv.clone()))
+            .await
+            .map_err(|error| DesktopError::ApplyFailed {
+                code: "display.addmode_failed",
+                message: format!("Could not run xrandr --addmode: {error}"),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "argv": addmode_argv,
+                }),
+            })?;
+        if !addmode_out.success() {
+            return Err(DesktopError::ApplyFailed {
+                code: "display.addmode_failed",
+                message: format!(
+                    "xrandr --addmode failed ({}): {}",
+                    addmode_out.status_label(),
+                    addmode_out.stderr.trim()
+                ),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "argv": addmode_argv,
+                    "stderr": addmode_out.stderr.trim(),
+                }),
+            });
+        }
+
+        Ok(XrandrMode {
+            name: modeline.name,
+            width: modeline.width,
+            height: modeline.height,
+            refresh_hz: modeline.refresh_hz,
+            current: false,
+            preferred: false,
+        })
     }
 
     /// Read UTF-8 text from the X11 clipboard.
@@ -5161,6 +5363,988 @@ fn detect_image_format(magic: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// Parsed `cvt` modeline suitable for `xrandr --newmode` and `--addmode`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CvtModeline {
+    /// Unquoted mode name (e.g. `"2560x1440_60.00"`).
+    pub name: String,
+    /// Timing parameters and sync flags following the mode name.
+    pub args: Vec<String>,
+    /// Horizontal active pixels.
+    pub width: u32,
+    /// Vertical active pixels.
+    pub height: u32,
+    /// Estimated or commented vertical refresh rate in Hz.
+    pub refresh_hz: Option<f64>,
+}
+
+/// Parse a `Modeline "..." ...` line from `cvt` stdout.
+pub fn parse_cvt_modeline(text: &str) -> Result<CvtModeline, String> {
+    let mut comment_refresh: Option<f64> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('#') {
+            // Example: `# 2560x1440 59.96 Hz (CVT 3.69M9) hsync: 89.52 kHz; pclk: 312.25 MHz`
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            for pair in tokens.windows(2) {
+                if pair[1].eq_ignore_ascii_case("hz") {
+                    if let Ok(hz) = pair[0].parse::<f64>() {
+                        if hz.is_finite() && hz > 0.0 {
+                            comment_refresh = Some(hz);
+                            break;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix("Modeline")
+            .or_else(|| line.strip_prefix("modeline"))
+        else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        if rest.is_empty() {
+            continue;
+        }
+        let (name, params_str) = if let Some(after_quote) = rest.strip_prefix('"') {
+            let Some(end_quote) = after_quote.find('"') else {
+                return Err("unterminated quoted modeline name".to_owned());
+            };
+            (
+                after_quote[..end_quote].to_owned(),
+                after_quote[end_quote + 1..].trim(),
+            )
+        } else {
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let name = parts.next().unwrap_or_default().to_owned();
+            let params = parts.next().unwrap_or_default().trim();
+            (name, params)
+        };
+        if name.is_empty() {
+            return Err("empty modeline name".to_owned());
+        }
+        let args: Vec<String> = params_str
+            .split_whitespace()
+            .map(ToOwned::to_owned)
+            .collect();
+        if args.len() < 9 {
+            return Err(format!(
+                "modeline {name:?} has {} timing tokens, expected at least 9",
+                args.len()
+            ));
+        }
+        let pclk: f64 = args[0]
+            .parse()
+            .map_err(|_| format!("invalid pixel clock {:?} in modeline", args[0]))?;
+        let width: u32 = args[1]
+            .parse()
+            .map_err(|_| format!("invalid hdisp {:?} in modeline", args[1]))?;
+        let htotal: f64 = args[4]
+            .parse()
+            .map_err(|_| format!("invalid htotal {:?} in modeline", args[4]))?;
+        let height: u32 = args[5]
+            .parse()
+            .map_err(|_| format!("invalid vdisp {:?} in modeline", args[5]))?;
+        let vtotal: f64 = args[8]
+            .parse()
+            .map_err(|_| format!("invalid vtotal {:?} in modeline", args[8]))?;
+        let refresh_hz = comment_refresh.or_else(|| {
+            if pclk > 0.0 && htotal > 0.0 && vtotal > 0.0 {
+                Some((pclk * 1_000_000.0) / (htotal * vtotal))
+            } else {
+                None
+            }
+        });
+        return Ok(CvtModeline {
+            name,
+            args,
+            width,
+            height,
+            refresh_hz,
+        });
+    }
+    Err("no Modeline line found in cvt output".to_owned())
+}
+
+/// Build the argv for `xrandr --newmode <name> <timings...>`.
+pub fn xrandr_newmode_argv(display: &str, modeline: &CvtModeline) -> Vec<String> {
+    let mut argv = vec![
+        "--display".to_owned(),
+        display.to_owned(),
+        "--newmode".to_owned(),
+        modeline.name.clone(),
+    ];
+    argv.extend(modeline.args.iter().cloned());
+    argv
+}
+
+/// Build the argv for `xrandr --addmode <output> <mode>`.
+pub fn xrandr_addmode_argv(display: &str, output: &str, mode_name: &str) -> Vec<String> {
+    vec![
+        "--display".to_owned(),
+        display.to_owned(),
+        "--addmode".to_owned(),
+        output.to_owned(),
+        mode_name.to_owned(),
+    ]
+}
+
+/// Wayland display layout backend using `wlr-randr`.
+#[derive(Clone)]
+pub struct WaylandLayoutBackend {
+    runner: Arc<dyn CommandRunner>,
+    wayland_display: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WlrRandrJsonOutput {
+    name: String,
+    #[serde(default)]
+    physical_size: Option<WlrRandrJsonSize>,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    modes: Vec<WlrRandrJsonMode>,
+    #[serde(default)]
+    position: Option<WlrRandrJsonPos>,
+    #[serde(default)]
+    transform: Option<String>,
+    #[serde(default)]
+    scale: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct WlrRandrJsonSize {
+    width: u32,
+    height: u32,
+}
+
+#[derive(Deserialize)]
+struct WlrRandrJsonPos {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Deserialize)]
+struct WlrRandrJsonMode {
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    refresh: Option<f64>,
+    #[serde(default)]
+    preferred: bool,
+    #[serde(default)]
+    current: bool,
+}
+
+fn wlr_transform_to_rotation(transform: &str) -> String {
+    match transform.trim() {
+        "normal" | "" => "normal".to_owned(),
+        "90" => "left".to_owned(),
+        "180" => "inverted".to_owned(),
+        "270" => "right".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn rotation_to_wlr_transform(rotation: &str) -> Option<&'static str> {
+    match rotation.trim() {
+        "normal" => Some("normal"),
+        "left" | "90" => Some("90"),
+        "inverted" | "180" => Some("180"),
+        "right" | "270" => Some("270"),
+        _ => None,
+    }
+}
+
+/// Parse `wlr-randr --json` output into [`LayoutOutput`] entries.
+pub fn parse_wlr_randr_json(text: &str) -> Result<Vec<LayoutOutput>, String> {
+    let raw: Vec<WlrRandrJsonOutput> =
+        serde_json::from_str(text).map_err(|error| format!("invalid wlr-randr JSON: {error}"))?;
+    let mut outputs = Vec::with_capacity(raw.len());
+    for entry in raw {
+        let modes: Vec<XrandrMode> = entry
+            .modes
+            .into_iter()
+            .map(|mode| XrandrMode {
+                name: format!("{}x{}", mode.width, mode.height),
+                width: mode.width,
+                height: mode.height,
+                refresh_hz: mode.refresh.filter(|hz| *hz > 0.0),
+                current: mode.current,
+                preferred: mode.preferred,
+            })
+            .collect();
+        let active_mode = modes
+            .iter()
+            .find(|mode| mode.current)
+            .or_else(|| entry.enabled.then(|| modes.first()).flatten());
+        let (mode_name, refresh_hz, width, height) = if entry.enabled {
+            match active_mode {
+                Some(mode) => (
+                    Some(mode.name.clone()),
+                    mode.refresh_hz,
+                    mode.width,
+                    mode.height,
+                ),
+                None => (None, None, 0, 0),
+            }
+        } else {
+            (None, None, 0, 0)
+        };
+        let scale = entry.scale.filter(|s| *s > 0.0).unwrap_or(1.0);
+        let rotation = wlr_transform_to_rotation(entry.transform.as_deref().unwrap_or("normal"));
+        let (x, y) = entry
+            .position
+            .map(|pos| (pos.x, pos.y))
+            .unwrap_or((0, 0));
+        let (mm_width, mm_height) = entry
+            .physical_size
+            .map(|size| (size.width, size.height))
+            .unwrap_or((0, 0));
+        outputs.push(LayoutOutput {
+            name: entry.name,
+            connected: true,
+            enabled: entry.enabled,
+            primary: false,
+            mode: mode_name,
+            refresh_hz,
+            width,
+            height,
+            x,
+            y,
+            rotation,
+            scale_x: scale,
+            scale_y: scale,
+            transform: [
+                scale, 0.0, 0.0, //
+                0.0, scale, 0.0, //
+                0.0, 0.0, 1.0,
+            ],
+            mm_width,
+            mm_height,
+            modes,
+        });
+    }
+    Ok(outputs)
+}
+
+/// Parse plain-text `wlr-randr` output into [`LayoutOutput`] entries.
+pub fn parse_wlr_randr_text(text: &str) -> Result<Vec<LayoutOutput>, String> {
+    let mut outputs: Vec<LayoutOutput> = Vec::new();
+    let mut current: Option<LayoutOutput> = None;
+    let mut in_modes = false;
+
+    for raw in text.lines() {
+        if raw.trim().is_empty() {
+            continue;
+        }
+        if !raw.starts_with(char::is_whitespace) {
+            if let Some(output) = current.take() {
+                outputs.push(output);
+            }
+            let name = raw
+                .split_whitespace()
+                .next()
+                .ok_or_else(|| "empty wlr-randr output header".to_owned())?
+                .to_owned();
+            in_modes = false;
+            current = Some(LayoutOutput {
+                name,
+                connected: true,
+                enabled: false,
+                primary: false,
+                mode: None,
+                refresh_hz: None,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                rotation: "normal".to_owned(),
+                scale_x: 1.0,
+                scale_y: 1.0,
+                transform: IDENTITY_TRANSFORM,
+                mm_width: 0,
+                mm_height: 0,
+                modes: Vec::new(),
+            });
+            continue;
+        }
+
+        let Some(output) = current.as_mut() else {
+            continue;
+        };
+        let trimmed = raw.trim();
+        if let Some(rest) = trimmed.strip_prefix("Physical size:") {
+            in_modes = false;
+            let dims = rest.trim().split_whitespace().next().unwrap_or_default();
+            if let Some((w, h)) = dims.split_once('x') {
+                output.mm_width = w.parse().unwrap_or(0);
+                output.mm_height = h.parse().unwrap_or(0);
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Enabled:") {
+            in_modes = false;
+            output.enabled = rest.trim().eq_ignore_ascii_case("yes");
+        } else if trimmed == "Modes:" {
+            in_modes = true;
+        } else if let Some(rest) = trimmed.strip_prefix("Position:") {
+            in_modes = false;
+            if let Some((x_str, y_str)) = rest.trim().split_once(',') {
+                if let (Ok(x), Ok(y)) = (x_str.trim().parse::<i32>(), y_str.trim().parse::<i32>()) {
+                    output.x = x;
+                    output.y = y;
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Transform:") {
+            in_modes = false;
+            output.rotation = wlr_transform_to_rotation(rest.trim());
+        } else if let Some(rest) = trimmed.strip_prefix("Scale:") {
+            in_modes = false;
+            if let Ok(scale) = rest.trim().parse::<f64>() {
+                if scale > 0.0 {
+                    output.scale_x = scale;
+                    output.scale_y = scale;
+                    output.transform = [
+                        scale, 0.0, 0.0, //
+                        0.0, scale, 0.0, //
+                        0.0, 0.0, 1.0,
+                    ];
+                }
+            }
+        } else if in_modes {
+            // Example: `1920x1080 px, 60.000000 Hz (preferred, current)`
+            let dims = trimmed.split_whitespace().next().unwrap_or_default();
+            if let Some((w_str, h_str)) = dims.split_once('x') {
+                if let (Ok(width), Ok(height)) = (w_str.parse::<u32>(), h_str.parse::<u32>()) {
+                    let refresh_hz = trimmed
+                        .split(',')
+                        .nth(1)
+                        .and_then(|part| part.trim().split_whitespace().next())
+                        .and_then(|num| num.parse::<f64>().ok())
+                        .filter(|hz| *hz > 0.0);
+                    let flags = trimmed
+                        .split_once('(')
+                        .and_then(|(_, rest)| rest.strip_suffix(')'))
+                        .unwrap_or_default();
+                    let is_current = flags.contains("current");
+                    let is_preferred = flags.contains("preferred");
+                    let mode_name = format!("{width}x{height}");
+                    if is_current {
+                        output.mode = Some(mode_name.clone());
+                        output.refresh_hz = refresh_hz;
+                        output.width = width;
+                        output.height = height;
+                    }
+                    output.modes.push(XrandrMode {
+                        name: mode_name,
+                        width,
+                        height,
+                        refresh_hz,
+                        current: is_current,
+                        preferred: is_preferred,
+                    });
+                }
+            }
+        } else if trimmed.starts_with("Adaptive sync:") || trimmed.starts_with("Make:") {
+            in_modes = false;
+        }
+    }
+    if let Some(output) = current {
+        outputs.push(output);
+    }
+    if outputs.is_empty() {
+        return Err("no outputs found in wlr-randr output".to_owned());
+    }
+    for output in &mut outputs {
+        if !output.enabled {
+            output.mode = None;
+            output.refresh_hz = None;
+            output.width = 0;
+            output.height = 0;
+        }
+    }
+    Ok(outputs)
+}
+
+/// Parse `wlr-randr` output (auto-detecting JSON vs plain text).
+pub fn parse_wlr_randr_outputs(text: &str) -> Result<Vec<LayoutOutput>, String> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('[') {
+        parse_wlr_randr_json(trimmed)
+    } else {
+        parse_wlr_randr_text(text)
+    }
+}
+
+impl WaylandLayoutBackend {
+    /// Create a Wayland layout backend using the given [`CommandRunner`] and
+    /// `WAYLAND_DISPLAY`.
+    pub fn new(runner: Arc<dyn CommandRunner>, wayland_display: Option<String>) -> Self {
+        Self {
+            runner,
+            wayland_display: normalize_session_name(wayland_display),
+        }
+    }
+
+    fn require_ready(&self) -> Result<(String, String), DesktopError> {
+        let display = self
+            .wayland_display
+            .clone()
+            .ok_or_else(|| DesktopError::NoDisplay {
+                reason: "No Wayland display is configured or present in WAYLAND_DISPLAY."
+                    .to_owned(),
+            })?;
+        let tool_path = self
+            .runner
+            .lookup("wlr-randr")
+            .ok_or_else(|| DesktopError::ToolMissing {
+                control: "layout",
+                candidates: vec!["wlr-randr".to_owned()],
+                reason: "wlr-randr was not found in PATH for the Wayland layout control."
+                    .to_owned(),
+            })?;
+        Ok((display, tool_path.to_string_lossy().into_owned()))
+    }
+
+    fn command_request(&self, display: &str, argv: Vec<String>) -> CommandRequest {
+        CommandRequest::new("wlr-randr", argv).with_env("WAYLAND_DISPLAY", display)
+    }
+
+    /// Query current Wayland outputs using `wlr-randr --json` (falling back to
+    /// plain-text `wlr-randr` if `--json` is unsupported).
+    pub async fn query_layout(&self) -> Result<DisplayLayoutStatus, DesktopError> {
+        let (display, tool_path) = self.require_ready()?;
+        let mut query_argv = vec!["--json".to_owned()];
+        let mut output = self
+            .runner
+            .run(self.command_request(&display, query_argv.clone()))
+            .await
+            .map_err(|error| {
+                self.query_command_error(&display, &query_argv, "wlr-randr --json", error)
+            })?;
+
+        if !output.success() {
+            let stderr_lower = output.stderr.to_ascii_lowercase();
+            if stderr_lower.contains("unknown")
+                || stderr_lower.contains("unrecognized")
+                || stderr_lower.contains("invalid option")
+            {
+                query_argv.clear();
+                output = self
+                    .runner
+                    .run(self.command_request(&display, query_argv.clone()))
+                    .await
+                    .map_err(|error| {
+                        self.query_command_error(&display, &query_argv, "wlr-randr", error)
+                    })?;
+            }
+        }
+
+        if !output.success() {
+            let stderr = output.stderr.trim();
+            if looks_like_no_display(stderr) {
+                return Err(DesktopError::NoDisplay {
+                    reason: format!("wlr-randr could not connect to Wayland {display}: {stderr}"),
+                });
+            }
+            return Err(DesktopError::QueryFailed {
+                code: "display.layout_query_failed",
+                message: format!("wlr-randr failed ({}).", output.status_label()),
+                details: serde_json::json!({
+                    "display": display,
+                    "argv": query_argv,
+                    "status": output.status,
+                    "stderr": stderr,
+                }),
+            });
+        }
+
+        if output.stdout_truncated {
+            return Err(DesktopError::QueryFailed {
+                code: "display.layout_query_failed",
+                message: format!(
+                    "wlr-randr exceeded the {MAX_COMMAND_STDOUT}-byte output bound."
+                ),
+                details: serde_json::json!({
+                    "display": display,
+                    "argv": query_argv,
+                    "limit": MAX_COMMAND_STDOUT,
+                }),
+            });
+        }
+
+        let text = String::from_utf8_lossy(&output.stdout);
+        let outputs = parse_wlr_randr_outputs(&text).map_err(|message| DesktopError::QueryFailed {
+            code: "display.layout_query_failed",
+            message: format!("Could not parse wlr-randr output: {message}"),
+            details: serde_json::json!({
+                "display": display,
+                "argv": query_argv,
+                "stdout": text,
+            }),
+        })?;
+
+        Ok(DisplayLayoutStatus {
+            ok: true,
+            available: true,
+            display,
+            tool: tool_path,
+            query_argv,
+            verbose_argv: Vec::new(),
+            monitors_argv: Vec::new(),
+            screen: None,
+            outputs,
+            monitors: Vec::new(),
+        })
+    }
+
+    fn query_command_error(
+        &self,
+        display: &str,
+        argv: &[String],
+        command: &str,
+        error: CommandError,
+    ) -> DesktopError {
+        match error {
+            CommandError::Timeout { .. } => DesktopError::QueryFailed {
+                code: "display.layout_query_failed",
+                message: format!("{command} timed out for Wayland display {display}."),
+                details: serde_json::json!({ "display": display, "argv": argv }),
+            },
+            CommandError::Spawn { message, .. } | CommandError::Io { message, .. } => {
+                if looks_like_no_display(&message) {
+                    DesktopError::NoDisplay {
+                        reason: format!(
+                            "wlr-randr could not connect to Wayland {display}: {message}"
+                        ),
+                    }
+                } else {
+                    DesktopError::QueryFailed {
+                        code: "display.layout_query_failed",
+                        message: format!("Could not run {command}: {message}"),
+                        details: serde_json::json!({ "display": display, "argv": argv }),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Build `wlr-randr` argv for a [`SetLayoutRequest`] against the queried
+    /// Wayland layout state.
+    pub fn build_apply_argv(
+        status: &DisplayLayoutStatus,
+        request: &SetLayoutRequest,
+    ) -> Result<Vec<String>, DesktopError> {
+        Ok(plan_wayland_layout(status, request)?.argv)
+    }
+
+    /// Build `wlr-randr` argv to restore a previous [`LayoutState`].
+    pub fn build_rollback_argv(previous: &LayoutState) -> Vec<String> {
+        let mut argv = Vec::new();
+        for output in &previous.outputs {
+            argv.push("--output".to_owned());
+            argv.push(output.name.clone());
+            if !output.enabled {
+                argv.push("--off".to_owned());
+                continue;
+            }
+            argv.push("--on".to_owned());
+            if output.width > 0 && output.height > 0 {
+                argv.push("--mode".to_owned());
+                if let Some(hz) = output.refresh_hz.filter(|hz| *hz > 0.0) {
+                    argv.push(format!("{}x{}@{hz:.2}Hz", output.width, output.height));
+                } else {
+                    argv.push(format!("{}x{}", output.width, output.height));
+                }
+            }
+            argv.push("--pos".to_owned());
+            argv.push(format!("{},{}", output.x, output.y));
+            let transform = rotation_to_wlr_transform(&output.rotation).unwrap_or("normal");
+            argv.push("--transform".to_owned());
+            argv.push(transform.to_owned());
+            if (output.scale_x - 1.0).abs() > 0.000_001 {
+                argv.push("--scale".to_owned());
+                argv.push(format_factor(output.scale_x));
+            }
+        }
+        argv
+    }
+
+    /// Validate, apply, verify, and (on failure) roll back a Wayland layout.
+    pub async fn set_layout(
+        &self,
+        request: SetLayoutRequest,
+    ) -> Result<LayoutChange, DesktopError> {
+        let before = self.query_layout().await?;
+        let plan = plan_wayland_layout(&before, &request)?;
+        let display = before.display.clone();
+        let previous = before.state();
+
+        let result = self
+            .runner
+            .run(self.command_request(&display, plan.argv.clone()))
+            .await;
+        let failure_reason = match result {
+            Err(error) => Some(format!("wlr-randr could not be run: {error}")),
+            Ok(output) if !output.success() => Some(format!(
+                "wlr-randr {} failed ({}): {}",
+                plan.argv.join(" "),
+                output.status_label(),
+                output.stderr.trim()
+            )),
+            Ok(_) => None,
+        };
+        if let Some(reason) = failure_reason {
+            let rollback = self.rollback_layout(&display, &previous).await;
+            return Err(DesktopError::ApplyFailed {
+                code: "display.layout_apply_failed",
+                message: format!("Display layout was not changed: {reason}"),
+                details: layout_failure_details(&display, &plan, &rollback, Value::Null),
+            });
+        }
+
+        let after = match self.query_layout().await {
+            Ok(after) => after,
+            Err(error) => {
+                let rollback = self.rollback_layout(&display, &previous).await;
+                return Err(DesktopError::ApplyFailed {
+                    code: "display.layout_apply_failed",
+                    message: format!(
+                        "wlr-randr exited zero but the new layout could not be read back: {}",
+                        error.api_error().message
+                    ),
+                    details: layout_failure_details(&display, &plan, &rollback, Value::Null),
+                });
+            }
+        };
+
+        let mismatches = verify_layout(&plan, &after);
+        if !mismatches.is_empty() {
+            let rollback = self.rollback_layout(&display, &previous).await;
+            return Err(DesktopError::ApplyFailed {
+                code: "display.layout_apply_failed",
+                message: "wlr-randr exited zero but the layout did not read back as requested."
+                    .to_owned(),
+                details: layout_failure_details(
+                    &display,
+                    &plan,
+                    &rollback,
+                    serde_json::json!({
+                        "mismatches": mismatches,
+                        "observed": after.state(),
+                    }),
+                ),
+            });
+        }
+
+        let applied_state = after.state();
+        Ok(LayoutChange {
+            ok: true,
+            applied: true,
+            changed: !layout_states_match(&previous, &applied_state),
+            display: before.display,
+            tool: before.tool,
+            argv: plan.argv,
+            previous,
+            layout: applied_state,
+            rolled_back: false,
+        })
+    }
+
+    async fn rollback_layout(
+        &self,
+        display: &str,
+        previous: &LayoutState,
+    ) -> LayoutRollbackReport {
+        let output_argv = Self::build_rollback_argv(previous);
+        if output_argv.is_empty() {
+            return LayoutRollbackReport {
+                attempted: false,
+                rolled_back: false,
+                output_argv,
+                monitor_ops: Vec::new(),
+                error: None,
+            };
+        }
+        let mut errors = Vec::new();
+        let mut output_ok = true;
+        match self
+            .runner
+            .run(self.command_request(display, output_argv.clone()))
+            .await
+        {
+            Ok(output) if output.success() => {}
+            Ok(output) => {
+                output_ok = false;
+                errors.push(format!(
+                    "output rollback {} failed: {}",
+                    output.status_label(),
+                    output.stderr.trim()
+                ));
+            }
+            Err(error) => {
+                output_ok = false;
+                errors.push(format!("output rollback could not be run: {error}"));
+            }
+        }
+
+        let mut verified = false;
+        if output_ok {
+            match self.query_layout().await {
+                Ok(after) => verified = layout_states_match(previous, &after.state()),
+                Err(error) => errors.push(format!(
+                    "layout rollback verification query failed: {}",
+                    error.api_error().message
+                )),
+            }
+        }
+
+        LayoutRollbackReport {
+            attempted: true,
+            rolled_back: verified,
+            output_argv,
+            monitor_ops: Vec::new(),
+            error: (!errors.is_empty()).then(|| errors.join("; ")),
+        }
+    }
+}
+
+fn plan_wayland_layout(
+    status: &DisplayLayoutStatus,
+    request: &SetLayoutRequest,
+) -> Result<LayoutPlan, DesktopError> {
+    if request.outputs.len() > MAX_LAYOUT_OUTPUTS {
+        return Err(layout_too_large(
+            format!(
+                "The layout lists {} outputs; the limit is {MAX_LAYOUT_OUTPUTS}.",
+                request.outputs.len()
+            ),
+            serde_json::json!({ "limit": MAX_LAYOUT_OUTPUTS }),
+        ));
+    }
+    if request.outputs.is_empty() {
+        return Err(layout_invalid(
+            "The Wayland layout request has no outputs.",
+            Value::Null,
+        ));
+    }
+    if request
+        .monitors
+        .as_ref()
+        .is_some_and(|monitors| !monitors.is_empty())
+    {
+        return Err(layout_invalid(
+            "Logical monitors are not supported by the wlr-randr Wayland backend.",
+            Value::Null,
+        ));
+    }
+
+    let mut seen_outputs = BTreeSet::new();
+    for output in &request.outputs {
+        if !seen_outputs.insert(output.output.as_str()) {
+            return Err(layout_invalid(
+                format!("Output {:?} is listed more than once.", output.output),
+                serde_json::json!({ "output": output.output }),
+            ));
+        }
+    }
+
+    let mut resolved: BTreeMap<String, PlannedOutput> = status
+        .outputs
+        .iter()
+        .map(|output| {
+            let mut planned = planned_from_current(output);
+            planned.primary = false;
+            (output.name.clone(), planned)
+        })
+        .collect();
+
+    let mut argv = Vec::new();
+    for output_request in &request.outputs {
+        if output_request.same_as.is_some() {
+            return Err(layout_invalid(
+                format!(
+                    "Output {:?} uses same_as, which is not supported by wlr-randr.",
+                    output_request.output
+                ),
+                serde_json::json!({ "output": output_request.output }),
+            ));
+        }
+        let Some(current) = status
+            .outputs
+            .iter()
+            .find(|output| output.name == output_request.output)
+        else {
+            return Err(layout_invalid(
+                format!(
+                    "Output {:?} is not advertised by wlr-randr on {}.",
+                    output_request.output, status.display
+                ),
+                serde_json::json!({
+                    "output": output_request.output,
+                    "outputs": status.outputs.iter().map(|output| output.name.clone()).collect::<Vec<_>>(),
+                }),
+            ));
+        };
+
+        let wants_enable = output_request.mode.is_some()
+            || output_request.x.is_some()
+            || output_request.y.is_some()
+            || output_request.rotation.is_some()
+            || output_request.scale.is_some();
+        let enabled = output_request
+            .enabled
+            .unwrap_or(wants_enable || current.enabled);
+
+        if !enabled {
+            if wants_enable {
+                return Err(layout_invalid(
+                    format!(
+                        "Output {:?} is disabled but the request also sets an active-only field.",
+                        output_request.output
+                    ),
+                    serde_json::json!({ "output": output_request.output }),
+                ));
+            }
+            argv.push("--output".to_owned());
+            argv.push(output_request.output.clone());
+            argv.push("--off".to_owned());
+            resolved.insert(
+                output_request.output.clone(),
+                PlannedOutput {
+                    name: output_request.output.clone(),
+                    enabled: false,
+                    mode: None,
+                    x: current.x,
+                    y: current.y,
+                    rotation: current.rotation.clone(),
+                    scale_x: current.scale_x.max(f64::EPSILON),
+                    scale_y: current.scale_y.max(f64::EPSILON),
+                    transform: current.transform,
+                    primary: false,
+                },
+            );
+            continue;
+        }
+
+        let mode = resolve_layout_mode(current, output_request.mode.as_deref())?;
+        let rotation = match output_request.rotation.as_deref() {
+            Some(rotation) => normalize_rotation(rotation).ok_or_else(|| {
+                layout_invalid(
+                    format!("Rotation {rotation:?} is not one of normal, left, inverted, right."),
+                    serde_json::json!({
+                        "output": output_request.output,
+                        "rotation": rotation,
+                    }),
+                )
+            })?,
+            None => current.rotation.clone(),
+        };
+        let wlr_transform = rotation_to_wlr_transform(&rotation).ok_or_else(|| {
+            layout_invalid(
+                format!("Rotation {rotation:?} has no wlr-randr transform."),
+                serde_json::json!({
+                    "output": output_request.output,
+                    "rotation": rotation,
+                }),
+            )
+        })?;
+        let (scale_x, scale_y, transform) = match output_request.scale.as_deref() {
+            Some(scale) => {
+                let (sx, sy) = parse_layout_scale(scale)?;
+                if (sx - sy).abs() > 0.000_001 {
+                    return Err(layout_invalid(
+                        format!(
+                            "Output {:?} requests non-uniform scale {scale:?}, which wlr-randr does not support.",
+                            output_request.output
+                        ),
+                        serde_json::json!({ "output": output_request.output, "scale": scale }),
+                    ));
+                }
+                (
+                    sx,
+                    sy,
+                    [
+                        sx, 0.0, 0.0, //
+                        0.0, sy, 0.0, //
+                        0.0, 0.0, 1.0,
+                    ],
+                )
+            }
+            None => (
+                current.scale_x.max(f64::EPSILON),
+                current.scale_y.max(f64::EPSILON),
+                current.transform,
+            ),
+        };
+        let x = output_request.x.unwrap_or(current.x);
+        let y = output_request.y.unwrap_or(current.y);
+        for (name, value) in [("x", x), ("y", y)] {
+            if !(0..=MAX_DISPLAY_COORDINATE).contains(&value) {
+                return Err(layout_invalid(
+                    format!("Position {name}={value} is outside 0..={MAX_DISPLAY_COORDINATE}."),
+                    serde_json::json!({ "output": output_request.output, name: value }),
+                ));
+            }
+        }
+
+        argv.push("--output".to_owned());
+        argv.push(output_request.output.clone());
+        argv.push("--on".to_owned());
+        argv.push("--mode".to_owned());
+        if output_request
+            .mode
+            .as_deref()
+            .is_some_and(|requested| requested.contains('@'))
+        {
+            if let Some(hz) = mode.refresh_hz.filter(|hz| *hz > 0.0) {
+                argv.push(format!("{}x{}@{hz:.2}Hz", mode.width, mode.height));
+            } else {
+                argv.push(format!("{}x{}", mode.width, mode.height));
+            }
+        } else {
+            argv.push(format!("{}x{}", mode.width, mode.height));
+        }
+        argv.push("--pos".to_owned());
+        argv.push(format!("{x},{y}"));
+        argv.push("--transform".to_owned());
+        argv.push(wlr_transform.to_owned());
+        if output_request.scale.is_some() || (scale_x - 1.0).abs() > 0.000_001 {
+            argv.push("--scale".to_owned());
+            argv.push(format_factor(scale_x));
+        }
+
+        resolved.insert(
+            output_request.output.clone(),
+            PlannedOutput {
+                name: output_request.output.clone(),
+                enabled: true,
+                mode: Some(mode),
+                x,
+                y,
+                rotation,
+                scale_x,
+                scale_y,
+                transform,
+                primary: false,
+            },
+        );
+    }
+
+    Ok(LayoutPlan {
+        argv,
+        outputs: resolved.into_values().collect(),
+        monitors: None,
+        deleted_monitors: Vec::new(),
+        created_monitors: Vec::new(),
+    })
+}
+
 #[cfg(test)]
 pub mod testing {
     use super::*;
@@ -7052,5 +8236,402 @@ mod tests {
             .any(|monitor| monitor.name == "ozma-test"));
 
         let _ = controls.shutdown();
+    }
+
+    const WLR_RANDR_JSON: &str = r#"[
+  {
+    "name": "DP-1",
+    "physical_size": { "width": 600, "height": 340 },
+    "enabled": true,
+    "modes": [
+      { "width": 1920, "height": 1080, "refresh": 60.0, "preferred": true, "current": true },
+      { "width": 1280, "height": 720, "refresh": 60.0, "preferred": false, "current": false }
+    ],
+    "position": { "x": 0, "y": 0 },
+    "transform": "normal",
+    "scale": 1.0
+  },
+  {
+    "name": "HDMI-A-1",
+    "physical_size": { "width": 340, "height": 200 },
+    "enabled": true,
+    "modes": [
+      { "width": 1280, "height": 720, "refresh": 60.0, "preferred": true, "current": true }
+    ],
+    "position": { "x": 1920, "y": 0 },
+    "transform": "90",
+    "scale": 1.5
+  }
+]"#;
+
+    const WLR_RANDR_JSON_AFTER: &str = r#"[
+  {
+    "name": "DP-1",
+    "physical_size": { "width": 600, "height": 340 },
+    "enabled": true,
+    "modes": [
+      { "width": 1920, "height": 1080, "refresh": 60.0, "preferred": true, "current": false },
+      { "width": 1280, "height": 720, "refresh": 60.0, "preferred": false, "current": true }
+    ],
+    "position": { "x": 0, "y": 0 },
+    "transform": "180",
+    "scale": 1.5
+  },
+  {
+    "name": "HDMI-A-1",
+    "physical_size": { "width": 340, "height": 200 },
+    "enabled": false,
+    "modes": [
+      { "width": 1280, "height": 720, "refresh": 60.0, "preferred": true, "current": false }
+    ],
+    "position": { "x": 1920, "y": 0 },
+    "transform": "90",
+    "scale": 1.5
+  }
+]"#;
+
+    const WLR_RANDR_TEXT: &str = r#"DP-1 "Dell Inc. DELL U2720Q"
+  Physical size: 600x340 mm
+  Enabled: yes
+  Modes:
+    1920x1080 px, 60.000000 Hz (preferred, current)
+    1280x720 px, 60.000000 Hz
+  Position: 0,0
+  Transform: normal
+  Scale: 1.000000
+HDMI-A-1 "Example HDMI"
+  Physical size: 340x200 mm
+  Enabled: no
+  Modes:
+    1280x720 px, 60.000000 Hz (preferred)
+  Position: 1920,0
+  Transform: 270
+  Scale: 1.500000
+"#;
+
+    #[test]
+    fn parses_wlr_randr_json_and_text_outputs() {
+        let json_outputs = parse_wlr_randr_outputs(WLR_RANDR_JSON).unwrap();
+        assert_eq!(json_outputs.len(), 2);
+        assert_eq!(json_outputs[0].name, "DP-1");
+        assert!(json_outputs[0].enabled && json_outputs[0].connected);
+        assert_eq!((json_outputs[0].width, json_outputs[0].height), (1920, 1080));
+        assert_eq!(json_outputs[0].rotation, "normal");
+        assert_eq!(json_outputs[0].scale_x, 1.0);
+        assert_eq!((json_outputs[0].mm_width, json_outputs[0].mm_height), (600, 340));
+
+        assert_eq!(json_outputs[1].name, "HDMI-A-1");
+        assert_eq!(json_outputs[1].rotation, "left");
+        assert_eq!(json_outputs[1].x, 1920);
+        assert!((json_outputs[1].scale_x - 1.5).abs() < 0.000_001);
+
+        let text_outputs = parse_wlr_randr_outputs(WLR_RANDR_TEXT).unwrap();
+        assert_eq!(text_outputs.len(), 2);
+        assert!(text_outputs[0].enabled);
+        assert_eq!((text_outputs[0].width, text_outputs[0].height), (1920, 1080));
+        assert_eq!(text_outputs[0].modes.len(), 2);
+        assert!(!text_outputs[1].enabled);
+        assert_eq!(text_outputs[1].rotation, "right");
+        assert_eq!(text_outputs[1].width, 0);
+        assert_eq!(text_outputs[1].modes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn wayland_layout_query_fallback_and_apply_uses_exact_argv() {
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wlr-randr"],
+            vec![
+                // First query tries `--json`; simulate older wlr-randr without `--json`
+                Script::Run(Ok(CommandOutput {
+                    status: Some(1),
+                    stdout: Vec::new(),
+                    stderr: "wlr-randr: unknown option '--json'\n".to_owned(),
+                    stdout_truncated: false,
+                    group_id: None,
+                })),
+                Script::Run(ok(WLR_RANDR_TEXT)),
+            ],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+        assert!(controls.status().layout.available);
+        assert_eq!(controls.status().layout.tool.as_deref(), Some("wlr-randr"));
+
+        let status = controls.layout().await.unwrap();
+        assert_eq!(status.display, "wayland-0");
+        assert_eq!(status.tool, "/usr/bin/wlr-randr");
+        assert_eq!(status.outputs.len(), 2);
+        assert_eq!(runner.calls()[0].args, ["--json"]);
+        assert_eq!(runner.calls()[1].args, Vec::<String>::new());
+        assert_eq!(
+            runner.calls()[0].env,
+            [("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())]
+        );
+
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wlr-randr"],
+            vec![
+                Script::Run(ok(WLR_RANDR_JSON)),
+                Script::Run(ok("")),
+                Script::Run(ok(WLR_RANDR_JSON_AFTER)),
+            ],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+        let change = controls
+            .set_layout(SetLayoutRequest {
+                outputs: vec![
+                    LayoutOutputRequest {
+                        output: "DP-1".to_owned(),
+                        enabled: Some(true),
+                        mode: Some("1280x720@60".to_owned()),
+                        x: Some(0),
+                        y: Some(0),
+                        rotation: Some("inverted".to_owned()),
+                        primary: None,
+                        same_as: None,
+                        scale: Some("1.5".to_owned()),
+                    },
+                    LayoutOutputRequest {
+                        output: "HDMI-A-1".to_owned(),
+                        enabled: Some(false),
+                        mode: None,
+                        x: None,
+                        y: None,
+                        rotation: None,
+                        primary: None,
+                        same_as: None,
+                        scale: None,
+                    },
+                ],
+                monitors: None,
+            })
+            .await
+            .unwrap();
+
+        assert!(change.ok && change.applied && change.changed);
+        assert_eq!(
+            change.argv,
+            [
+                "--output",
+                "DP-1",
+                "--on",
+                "--mode",
+                "1280x720@60.00Hz",
+                "--pos",
+                "0,0",
+                "--transform",
+                "180",
+                "--scale",
+                "1.5",
+                "--output",
+                "HDMI-A-1",
+                "--off",
+            ]
+        );
+        assert_eq!(runner.calls().len(), 3);
+        assert_eq!(runner.calls()[1].program, "wlr-randr");
+        assert_eq!(runner.calls()[1].args, change.argv);
+    }
+
+    #[tokio::test]
+    async fn wayland_layout_failure_and_mismatch_roll_back_to_previous_layout() {
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wlr-randr"],
+            vec![
+                Script::Run(ok(WLR_RANDR_JSON)),
+                // Apply fails
+                Script::Run(Ok(CommandOutput {
+                    status: Some(1),
+                    stdout: Vec::new(),
+                    stderr: "compositor rejected configuration\n".to_owned(),
+                    stdout_truncated: false,
+                    group_id: None,
+                })),
+                // Rollback apply succeeds
+                Script::Run(ok("")),
+                // Rollback verification readback matches initial state
+                Script::Run(ok(WLR_RANDR_JSON)),
+            ],
+        ));
+        let backend = WaylandLayoutBackend::new(runner.clone(), Some("wayland-1".to_owned()));
+        let err = backend
+            .set_layout(SetLayoutRequest {
+                outputs: vec![LayoutOutputRequest {
+                    mode: Some("1280x720".to_owned()),
+                    ..layout_output("DP-1")
+                }],
+                monitors: None,
+            })
+            .await
+            .unwrap_err();
+        let api = err.api_error();
+        assert_eq!(api.code, "display.layout_apply_failed");
+        assert_eq!(api.details["rolled_back"], true);
+        assert_eq!(
+            runner.calls()[2].args,
+            [
+                "--output",
+                "DP-1",
+                "--on",
+                "--mode",
+                "1920x1080@60.00Hz",
+                "--pos",
+                "0,0",
+                "--transform",
+                "normal",
+                "--output",
+                "HDMI-A-1",
+                "--on",
+                "--mode",
+                "1280x720@60.00Hz",
+                "--pos",
+                "1920,0",
+                "--transform",
+                "90",
+                "--scale",
+                "1.5",
+            ]
+        );
+
+        // Also verify rollback when wlr-randr exits 0 but readback does not match.
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wlr-randr"],
+            vec![
+                Script::Run(ok(WLR_RANDR_JSON)),
+                Script::Run(ok("")),
+                Script::Run(ok(WLR_RANDR_JSON)),
+                Script::Run(ok("")),
+                Script::Run(ok(WLR_RANDR_JSON)),
+            ],
+        ));
+        let backend = WaylandLayoutBackend::new(runner.clone(), Some("wayland-1".to_owned()));
+        let err = backend
+            .set_layout(SetLayoutRequest {
+                outputs: vec![LayoutOutputRequest {
+                    mode: Some("1280x720".to_owned()),
+                    ..layout_output("DP-1")
+                }],
+                monitors: None,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.api_error().code, "display.layout_apply_failed");
+        assert_eq!(err.api_error().details["rolled_back"], true);
+        assert_eq!(runner.calls().len(), 5);
+    }
+
+    #[test]
+    fn parses_cvt_modeline_and_builds_xrandr_newmode_addmode_argv() {
+        let cvt_stdout = "\
+# 2560x1440 59.96 Hz (CVT 3.69M9) hsync: 89.52 kHz; pclk: 312.25 MHz
+Modeline \"2560x1440_60.00\"  312.25  2560 2752 3024 3488  1440 1443 1448 1493 -hsync +vsync
+";
+        let modeline = parse_cvt_modeline(cvt_stdout).unwrap();
+        assert_eq!(modeline.name, "2560x1440_60.00");
+        assert_eq!((modeline.width, modeline.height), (2560, 1440));
+        assert!((modeline.refresh_hz.unwrap() - 59.96).abs() < 0.01);
+        assert_eq!(
+            xrandr_newmode_argv(":0", &modeline),
+            [
+                "--display",
+                ":0",
+                "--newmode",
+                "2560x1440_60.00",
+                "312.25",
+                "2560",
+                "2752",
+                "3024",
+                "3488",
+                "1440",
+                "1443",
+                "1448",
+                "1493",
+                "-hsync",
+                "+vsync",
+            ]
+        );
+        assert_eq!(
+            xrandr_addmode_argv(":0", "DP-1", &modeline.name),
+            ["--display", ":0", "--addmode", "DP-1", "2560x1440_60.00"]
+        );
+    }
+
+    #[tokio::test]
+    async fn x11_set_layout_creates_and_adds_missing_mode_via_cvt() {
+        const CVT_OUT: &str = "\
+# 2560x1440 59.96 Hz (CVT 3.69M9) hsync: 89.52 kHz; pclk: 312.25 MHz
+Modeline \"2560x1440_60.00\"  312.25  2560 2752 3024 3488  1440 1443 1448 1493 -hsync +vsync
+";
+        const QUERY_AFTER_NEWMODE: &str = r#"Screen 0: minimum 8 x 8, current 3840 x 1440, maximum 32767 x 32767
+DP-1 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 527mm x 296mm
+   1920x1080     60.00+  50.00
+   1280x720      60.00
+   2560x1440_60.00  59.96*
+HDMI-1 connected 1280x720+2560+0 (normal left inverted right x axis y axis) 338mm x 203mm
+   1920x1080     60.00
+   1280x720      60.00*+
+HDMI-2 disconnected (normal left inverted right x axis y axis)
+"#;
+        const VERBOSE_AFTER_NEWMODE: &str = r#"Screen 0: minimum 8 x 8, current 3840 x 1440, maximum 32767 x 32767
+DP-1 connected primary 2560x1440+0+0 (0x40) normal (normal left inverted right x axis y axis) 527mm x 296mm
+	Transform:  1.000000 0.000000 0.000000
+	            0.000000 1.000000 0.000000
+	            0.000000 0.000000 1.000000
+HDMI-1 connected 1280x720+2560+0 (0x41) normal (normal left inverted right x axis y axis) 338mm x 203mm
+	Transform:  1.000000 0.000000 0.000000
+	            0.000000 1.000000 0.000000
+	            0.000000 0.000000 1.000000
+HDMI-2 disconnected (normal left inverted right x axis y axis) 0mm x 0mm
+	Transform:  1.000000 0.000000 0.000000
+	            0.000000 1.000000 0.000000
+	            0.000000 0.000000 1.000000
+"#;
+        let mut scripts = layout_query_scripts(LAYOUT_VERBOSE, LAYOUT_QUERY, LAYOUT_MONITORS);
+        scripts.extend([
+            // cvt 2560 1440 60.00
+            Script::Run(ok(CVT_OUT)),
+            // xrandr --newmode ...
+            Script::Run(ok("")),
+            // xrandr --addmode DP-1 2560x1440_60.00
+            Script::Run(ok("")),
+            // xrandr apply layout
+            Script::Run(ok("")),
+        ]);
+        scripts.extend(layout_query_scripts(
+            VERBOSE_AFTER_NEWMODE,
+            QUERY_AFTER_NEWMODE,
+            LAYOUT_MONITORS,
+        ));
+
+        let (controls, runner) = fake_controls(&["xrandr", "cvt"], scripts);
+        let change = controls
+            .set_layout(SetLayoutRequest {
+                outputs: vec![
+                    LayoutOutputRequest {
+                        mode: Some("2560x1440@60".to_owned()),
+                        ..layout_output("DP-1")
+                    },
+                    LayoutOutputRequest {
+                        x: Some(2560),
+                        ..layout_output("HDMI-1")
+                    },
+                ],
+                monitors: None,
+            })
+            .await
+            .unwrap();
+
+        assert!(change.ok && change.applied && change.changed);
+        let calls = runner.calls();
+        assert_eq!(calls[3].program, "cvt");
+        assert_eq!(calls[3].args, ["2560", "1440", "60.00"]);
+        assert_eq!(calls[4].program, "xrandr");
+        assert_eq!(calls[4].args[..4], ["--display", ":0", "--newmode", "2560x1440_60.00"]);
+        assert_eq!(calls[5].program, "xrandr");
+        assert_eq!(
+            calls[5].args,
+            ["--display", ":0", "--addmode", "DP-1", "2560x1440_60.00"]
+        );
+        assert_eq!(calls[6].program, "xrandr");
+        assert!(calls[6].args.contains(&"2560x1440_60.00".to_owned()));
     }
 }
