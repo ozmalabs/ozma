@@ -47,11 +47,12 @@
 //!   keysyms are dropped with a diagnostic. Every disconnect calls
 //!   `release_all` so a vanished viewer cannot leave a guest key or button held.
 //! * Clipboard bridging is off by default. With `--vnc-clipboard`, a
-//!   desktop-profile X11 node writes viewer `ClientCutText` through the same
-//!   bounded `xclip`/`xsel` path as `/clipboard`, and sends one `ServerCutText`
-//!   snapshot to each viewer on connect. Unavailable, oversized, or non-Latin-1
-//!   text is ignored rather than claimed as synced, and a viewer's own cut text
-//!   is never echoed back.
+//!   desktop-profile node (X11 via `xclip`/`xsel` or Wayland via
+//!   `wl-copy`/`wl-paste`) writes viewer `ClientCutText` through the same
+//!   bounded path as `/clipboard`, and sends one `ServerCutText` snapshot to
+//!   each viewer on connect. Unavailable, oversized, or non-Latin-1 text is
+//!   ignored rather than claimed as synced, and a viewer's own cut text is
+//!   never echoed back.
 //!
 //! The controller sees the real bound endpoint only while the listener is
 //! running. [`start_if_configured`] does not invent a listener: with no capture
@@ -259,9 +260,11 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 /// Clipboard backend used by the opt-in RFB clipboard bridge.
 ///
 /// The server only ever sees text through this trait, so the runtime wiring can
-/// supply the desktop-profile X11 clipboard or (in tests) a fake. A backend that
-/// has no display or no `xclip`/`xsel` reports `available() == false`; the server
-/// then ignores cut text instead of claiming a sync.
+/// supply the desktop-profile clipboard (X11 `xclip`/`xsel` or Wayland
+/// `wl-copy`/`wl-paste` via [`DesktopClipboard`]) or (in tests) a fake. A
+/// backend that has no display or no clipboard tool reports
+/// `available() == false`; the server then ignores cut text instead of
+/// claiming a sync.
 #[async_trait]
 pub trait ClipboardAccess: Send + Sync {
     /// Whether a usable clipboard backend is currently advertised.
@@ -294,7 +297,8 @@ impl ClipboardAccessError {
     }
 }
 
-/// Adapter from the desktop-profile X11 clipboard to [`ClipboardAccess`].
+/// Adapter from the desktop-profile clipboard (X11 `xclip`/`xsel` or Wayland
+/// `wl-copy`/`wl-paste`) to [`ClipboardAccess`].
 ///
 /// The underlying [`crate::desktop_compat::DesktopControls`] already enforces a
 /// UTF-8-only, NUL-free, bounded payload and keeps exactly one selection owner.
@@ -6677,6 +6681,52 @@ mod tests {
         write_all(&mut client, &header).await;
         assert_connection_closed(&mut client).await;
         wait_for(|| server.stats().protocol_errors >= 1).await;
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn desktop_clipboard_adapter_bridges_wayland_controls() {
+        use crate::desktop_compat::testing::{ok, FakeCommandRunner, Script};
+        use crate::desktop_compat::DesktopControls;
+
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wl-paste", "wl-copy"],
+            vec![Script::Run(ok("wayland-seed")), Script::Run(ok(""))],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+        let clipboard = Arc::new(DesktopClipboard::new(controls));
+        assert!(clipboard.available());
+
+        let sink: SharedSink = Arc::new(FakeInputSink::new());
+        let server =
+            start_server_with_clipboard(Box::new(TestSource::new(2, 2)), sink, clipboard, 64).await;
+        let mut client = TcpStream::connect(server.bound_addr()).await.unwrap();
+        handshake_client(&mut client).await;
+
+        assert_eq!(read_server_cut_text(&mut client).await, b"wayland-seed");
+
+        write_client_cut_text(&mut client, b"from-viewer").await;
+        wait_for(|| runner.calls().len() == 2).await;
+
+        let calls = runner.calls();
+        assert_eq!(calls[0].program, "wl-paste");
+        assert_eq!(
+            calls[0].env,
+            [("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())]
+        );
+        assert_eq!(calls[1].program, "wl-copy");
+        assert_eq!(calls[1].stdin.as_deref(), Some(b"from-viewer".as_slice()));
+        assert!(calls[1]
+            .env
+            .contains(&("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())));
+        assert!(!calls[1].env.iter().any(|(key, _)| key == "DISPLAY"));
+
+        let status = server.clipboard_status();
+        assert!(status.enabled);
+        assert!(status.available);
+        assert_eq!(status.to_viewers, 1);
+        assert_eq!(status.from_viewers, 1);
+        assert_eq!(status.last_direction, ClipboardSyncDirection::ViewerToNode);
         server.shutdown().await;
     }
 
