@@ -17,17 +17,17 @@ use std::{
 
 use async_trait::async_trait;
 use pipewire::{
-    context::{Context, ContextRc},
+    context::ContextRc,
     core::Core,
     link::Link,
-    main_loop::{MainLoop, MainLoopRc},
+    main_loop::MainLoopRc,
     properties::properties,
     registry::GlobalObject,
     spa::utils::dict::DictRef,
     types::ObjectType,
 };
 use tokio::sync::{broadcast, oneshot};
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::types::{AudioEvent, AudioLink, AudioNode, GraphSnapshot, LinkRequest};
 use crate::AudioRouter;
@@ -44,6 +44,7 @@ enum PwCommand {
         link_id: u32,
         reply: oneshot::Sender<anyhow::Result<()>>,
     },
+    #[allow(dead_code)]
     Snapshot {
         reply: oneshot::Sender<GraphSnapshot>,
     },

@@ -6,8 +6,11 @@ pub struct VMDisplayOutput {
     pub index: usize,
     /// "dbus", "vnc", "ivshmem", "agent"
     pub source_type: String,
+    #[allow(dead_code)]
     pub vnc_port: u16,
+    #[allow(dead_code)]
     pub dbus_console: usize,
+    #[allow(dead_code)]
     pub ivshmem_path: String,
     pub resolution: (u32, u32),
     pub capture_source_id: String,
@@ -42,7 +45,9 @@ pub struct VMInfo {
     pub qmp_input_path: Option<String>,
     pub vnc_port: u16,
     pub vnc_host: String,
+    #[allow(dead_code)]
     pub state: String,
+    #[allow(dead_code)]
     pub pid: u32,
     pub has_guest_agent: bool,
     /// "windows", "linux", "" (unknown)
