@@ -3776,6 +3776,7 @@ dependencies = [
 name = "ozma-input"
 version = "0.1.0"
 dependencies = [
+ "core-graphics",
  "enigo",
  "evdev",
  "ozma-proto",

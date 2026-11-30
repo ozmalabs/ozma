@@ -129,6 +129,7 @@
 
 #![forbid(unsafe_code)]
 
+mod desktop_nonlinux;
 mod error;
 mod fake;
 mod gadget;
@@ -139,8 +140,12 @@ mod select;
 mod sink;
 mod state;
 mod uinput;
-mod windows_sink;
 
+pub use desktop_nonlinux::{
+    hid_usage_to_macos_cgkeycode, hid_usage_to_windows_vk, open_desktop_input_sink,
+    translate_desktop_event, DesktopInputOp, DesktopTarget, MacOsCgEventSink,
+    RecordingDesktopSink, WindowsSendInputSink,
+};
 pub use error::codes;
 pub use fake::FakeInputSink;
 pub use gadget::{GadgetOptions, HidGadgetSink, DEFAULT_KEYBOARD_PATH, DEFAULT_MOUSE_PATH};
@@ -159,4 +164,3 @@ pub use state::{HeldInput, MAX_KEYS};
 pub use uinput::{
     UinputOptions, UinputSink, DEFAULT_UINPUT_KEYBOARD_NAME, DEFAULT_UINPUT_POINTER_NAME,
 };
-pub use windows_sink::WindowsSendInputSink;

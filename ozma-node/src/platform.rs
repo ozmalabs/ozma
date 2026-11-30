@@ -558,7 +558,7 @@ pub fn input_capability_for(sink: Option<SinkKind>) -> InputCapability {
             release_all: true,
             ..InputCapability::default()
         },
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         Some(SinkKind::SendInput) => InputCapability {
             keyboard: true,
             mouse_absolute: true,
@@ -566,10 +566,37 @@ pub fn input_capability_for(sink: Option<SinkKind>) -> InputCapability {
             release_all: true,
             ..InputCapability::default()
         },
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         Some(SinkKind::SendInput) => InputCapability::default(),
         // A recording sink validates events but injects nothing.
         Some(SinkKind::Recording) | None => InputCapability::default(),
+    }
+}
+
+/// Open the native non-Linux desktop input sink when `--profile desktop`
+/// selects `sendinput` (`WindowsSendInputSink` on Windows, `MacOsCgEventSink`
+/// on macOS).
+pub fn open_desktop_input_sink() -> Result<ozma_input::SharedSink, String> {
+    #[cfg(target_os = "windows")]
+    {
+        ozma_input::WindowsSendInputSink::open()
+            .map(|sink| {
+                std::sync::Arc::new(ozma_input::RecordingSink::new(sink)) as ozma_input::SharedSink
+            })
+            .map_err(|error| format!("send-input unavailable: {error}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        ozma_input::MacOsCgEventSink::open()
+            .map(|sink| {
+                std::sync::Arc::new(ozma_input::RecordingSink::new(sink)) as ozma_input::SharedSink
+            })
+            .map_err(|error| format!("send-input unavailable: {error}"))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        ozma_input::open_desktop_input_sink()
+            .map_err(|error| format!("send-input unavailable: {error}"))
     }
 }
 
@@ -1370,7 +1397,14 @@ mod tests {
             assert!(win_caps.capture.is_empty());
             assert!(win_caps.encode.is_empty());
             assert!(!win_caps.display.supported);
-            assert_eq!(input_capability_for(Some(SinkKind::SendInput)), InputCapability::default());
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            assert_eq!(
+                input_capability_for(Some(SinkKind::SendInput)),
+                InputCapability::default()
+            );
+            assert!(open_desktop_input_sink().is_err());
         }
         #[cfg(not(target_os = "macos"))]
         {
