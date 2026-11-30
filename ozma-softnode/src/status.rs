@@ -638,10 +638,7 @@ mod tests {
     fn sample_status() -> SupervisorStatus {
         SupervisorStatus::new(
             2,
-            Some(NodePorts {
-                hid_udp: 7610,
-                http: 7710,
-            }),
+            Some(NodePorts::new(7610, 7710)),
             vec![
                 VmStatus {
                     name: "vm-a".to_owned(),

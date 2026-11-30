@@ -69,6 +69,11 @@ pub struct ManagerOptions {
     pub base_port: u16,
     /// First HTTP port.
     pub node_http_base: u16,
+    /// First RTSP port (`None` or `Some(0)` disables per-VM RTSP listeners).
+    pub node_rtsp_base: Option<u16>,
+    /// First WebTransport (HTTP/3) port (`None` or `Some(0)` disables per-VM
+    /// WebTransport listeners).
+    pub node_webtransport_base: Option<u16>,
     /// First restart delay after a failure.
     pub restart_backoff: Duration,
     /// Restart delay cap.
@@ -114,6 +119,8 @@ impl Default for ManagerOptions {
             node_bin: PathBuf::from(DEFAULT_NODE_BIN),
             base_port: DEFAULT_BASE_PORT,
             node_http_base: DEFAULT_NODE_HTTP_BASE,
+            node_rtsp_base: None,
+            node_webtransport_base: None,
             restart_backoff: Duration::from_millis(DEFAULT_RESTART_BACKOFF_MS),
             restart_backoff_max: Duration::from_millis(DEFAULT_RESTART_BACKOFF_MAX_MS),
             discovery_interval: DEFAULT_DISCOVERY_INTERVAL,
@@ -381,7 +388,12 @@ impl VirtualNodeManager {
             audio_provisioner,
             state: Mutex::new(SupervisorState {
                 vms: HashMap::new(),
-                ports: PortAllocator::new(options.base_port, options.node_http_base),
+                ports: PortAllocator::with_optional_bases(
+                    options.base_port,
+                    options.node_http_base,
+                    options.node_rtsp_base,
+                    options.node_webtransport_base,
+                ),
                 discovered: HashSet::new(),
                 excluded: HashSet::new(),
             }),
@@ -617,8 +629,13 @@ impl VirtualNodeManager {
         if self.options.auto_manage {
             info!("  Node binary: {}", self.options.node_bin.display());
             info!(
-                "  Ports:       HID UDP from {}, HTTP from {}",
-                self.options.base_port, self.options.node_http_base
+                "  Ports:       HID UDP from {}, HTTP from {}, RTSP {:?}, WebTransport {:?}",
+                self.options.base_port,
+                self.options.node_http_base,
+                self.options.node_rtsp_base.filter(|&port| port != 0),
+                self.options
+                    .node_webtransport_base
+                    .filter(|&port| port != 0),
             );
             info!(
                 "  Restart:     {:?} initial, {:?} max",
@@ -2863,31 +2880,16 @@ mod tests {
         let mut allocator = PortAllocator::new(7400, 7500);
         assert_eq!(
             allocator.allocate("vm-a").unwrap(),
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500
-            }
+            NodePorts::new(7400, 7500)
         );
     }
 
     #[test]
     fn port_allocator_reports_the_next_pair_and_bounds() {
         let mut allocator = PortAllocator::new(7400, 7500);
-        assert_eq!(
-            allocator.next_ports(),
-            Some(NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            })
-        );
+        assert_eq!(allocator.next_ports(), Some(NodePorts::new(7400, 7500)));
         allocator.allocate("vm-a").unwrap();
-        assert_eq!(
-            allocator.next_ports(),
-            Some(NodePorts {
-                hid_udp: 7401,
-                http: 7501,
-            })
-        );
+        assert_eq!(allocator.next_ports(), Some(NodePorts::new(7401, 7501)));
 
         let mut exhausted = PortAllocator::new(u16::MAX, u16::MAX);
         // Overlapping bases with no room for a distinct pair: reject instead

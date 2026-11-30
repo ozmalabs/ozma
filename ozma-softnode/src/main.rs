@@ -125,6 +125,14 @@ struct Args {
     #[arg(long, default_value_t = 7382)]
     node_http_base: u16,
 
+    /// First RTSP listener port; each VM gets node-rtsp-base + its allocation offset (0 disables)
+    #[arg(long, default_value_t = 0)]
+    node_rtsp_base: u16,
+
+    /// First WebTransport (HTTP/3) listener port; each VM gets node-webtransport-base + its allocation offset (0 disables)
+    #[arg(long, default_value_t = 0)]
+    node_webtransport_base: u16,
+
     /// Initial restart delay after a per-VM node failure, in milliseconds
     #[arg(long, default_value_t = 1000)]
     restart_backoff_ms: u64,
@@ -846,6 +854,9 @@ async fn main() -> anyhow::Result<()> {
         node_bin: args.node_bin,
         base_port: args.base_port,
         node_http_base: args.node_http_base,
+        node_rtsp_base: (args.node_rtsp_base != 0).then_some(args.node_rtsp_base),
+        node_webtransport_base: (args.node_webtransport_base != 0)
+            .then_some(args.node_webtransport_base),
         restart_backoff: Duration::from_millis(args.restart_backoff_ms),
         restart_backoff_max: Duration::from_millis(args.restart_backoff_max_ms),
         child_poll_interval: Duration::from_millis(args.child_poll_interval_ms),
@@ -957,6 +968,8 @@ mod tests {
         assert_eq!(args.node_bin, PathBuf::from("ozma-node"));
         assert_eq!(args.base_port, 7332);
         assert_eq!(args.node_http_base, 7382);
+        assert_eq!(args.node_rtsp_base, 0);
+        assert_eq!(args.node_webtransport_base, 0);
         assert_eq!(args.restart_backoff_ms, 1000);
         assert_eq!(args.restart_backoff_max_ms, 30000);
         assert_eq!(args.status_port, 0);
@@ -1259,8 +1272,15 @@ mod tests {
             "{\"id\":\"peer-b\"}",
             "--mesh-vm",
             "vm-a",
+            "--node-rtsp-base",
+            "8554",
+            "--node-webtransport-base",
+            "7443",
         ])
         .expect("parse new child feature flags");
+
+        assert_eq!(args.node_rtsp_base, 8554);
+        assert_eq!(args.node_webtransport_base, 7443);
 
         assert!(args.usb_uac2_bridge);
         assert_eq!(args.usb_uac2_sink_device.as_deref(), Some("default"));

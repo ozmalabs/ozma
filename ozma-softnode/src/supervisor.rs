@@ -726,6 +726,20 @@ pub struct NodeArgv {
 pub struct NodePorts {
     pub hid_udp: u16,
     pub http: u16,
+    pub rtsp: Option<u16>,
+    pub webtransport: Option<u16>,
+}
+
+impl NodePorts {
+    /// Construct a `NodePorts` with only the required HID UDP and HTTP ports.
+    pub fn new(hid_udp: u16, http: u16) -> Self {
+        Self {
+            hid_udp,
+            http,
+            rtsp: None,
+            webtransport: None,
+        }
+    }
 }
 
 /// Everything needed to launch one per-VM `ozma-node`.
@@ -736,6 +750,8 @@ pub struct NodeSpec {
     pub args: Vec<String>,
     pub hid_udp_port: u16,
     pub http_port: u16,
+    pub rtsp_port: Option<u16>,
+    pub webtransport_port: Option<u16>,
     pub qmp_socket: String,
     /// Sink name passed as `--audio-sink`, when per-VM audio provisioning
     /// succeeded. `None` means the node reports no sink.
@@ -920,6 +936,16 @@ pub fn build_child_argv(
 
     builder.core("--hid-udp-port", ports.hid_udp.to_string());
     builder.core("--http-port", ports.http.to_string());
+    if let Some(rtsp_port) = ports.rtsp.filter(|&port| port != 0) {
+        builder.push("rtsp-port", "--rtsp-port", Some(rtsp_port.to_string()));
+    }
+    if let Some(webtransport_port) = ports.webtransport.filter(|&port| port != 0) {
+        builder.push(
+            "webtransport-port",
+            "--webtransport-port",
+            Some(webtransport_port.to_string()),
+        );
+    }
 
     let looking_glass = vm
         .has_gpu_passthrough
@@ -1469,6 +1495,8 @@ pub fn build_node_spec_with_options(
         args: built.args,
         hid_udp_port: ports.hid_udp,
         http_port: ports.http,
+        rtsp_port: ports.rtsp.filter(|&port| port != 0),
+        webtransport_port: ports.webtransport.filter(|&port| port != 0),
         qmp_socket: vm.qmp_path.clone(),
         audio_sink,
         warnings: built.warnings,
@@ -1551,6 +1579,8 @@ fn discovered_display_outputs(vm: &VMInfo) -> Vec<String> {
 pub struct PortAllocator {
     hid_base: u16,
     http_base: u16,
+    rtsp_base: Option<u16>,
+    webtransport_base: Option<u16>,
     next_offset: u32,
     assigned: HashMap<String, NodePorts>,
     used: HashSet<u16>,
@@ -1558,43 +1588,88 @@ pub struct PortAllocator {
 
 impl PortAllocator {
     pub fn new(hid_base: u16, http_base: u16) -> Self {
+        Self::with_optional_bases(hid_base, http_base, None, None)
+    }
+
+    /// Construct a port allocator with optional per-VM RTSP and WebTransport
+    /// base ports. A base of `None` or `Some(0)` disables that port family.
+    pub fn with_optional_bases(
+        hid_base: u16,
+        http_base: u16,
+        rtsp_base: Option<u16>,
+        webtransport_base: Option<u16>,
+    ) -> Self {
         Self {
             hid_base,
             http_base,
+            rtsp_base: rtsp_base.filter(|&port| port != 0),
+            webtransport_base: webtransport_base.filter(|&port| port != 0),
             next_offset: 0,
             assigned: HashMap::new(),
             used: HashSet::new(),
         }
     }
 
-    /// Allocate or return the existing port pair for `vm_name`.
+    /// Allocate or return the existing port set for `vm_name`.
     pub fn allocate(&mut self, vm_name: &str) -> Result<NodePorts> {
         if let Some(ports) = self.assigned.get(vm_name) {
             return Ok(*ports);
         }
 
         loop {
-            let hid = self.hid_base as u32 + self.next_offset;
-            let http = self.http_base as u32 + self.next_offset;
+            let offset = self.next_offset;
+            let hid = self.hid_base as u32 + offset;
+            let http = self.http_base as u32 + offset;
+            let rtsp = self.rtsp_base.map(|base| base as u32 + offset);
+            let webtransport = self.webtransport_base.map(|base| base as u32 + offset);
             self.next_offset += 1;
 
-            if hid > u16::MAX as u32 || http > u16::MAX as u32 {
+            if hid > u16::MAX as u32
+                || http > u16::MAX as u32
+                || rtsp.is_some_and(|port| port > u16::MAX as u32)
+                || webtransport.is_some_and(|port| port > u16::MAX as u32)
+            {
                 anyhow::bail!(
-                    "no free per-VM port pair left (hid base {}, http base {})",
+                    "no free per-VM port set left (hid base {}, http base {}, rtsp base {:?}, webtransport base {:?})",
                     self.hid_base,
-                    self.http_base
+                    self.http_base,
+                    self.rtsp_base,
+                    self.webtransport_base
                 );
             }
 
             let hid = hid as u16;
             let http = http as u16;
-            if hid == http || self.used.contains(&hid) || self.used.contains(&http) {
+            let rtsp = rtsp.map(|port| port as u16);
+            let webtransport = webtransport.map(|port| port as u16);
+
+            let mut seen = [0u16; 4];
+            let mut seen_len = 0usize;
+            let mut collision = false;
+            for port in [Some(hid), Some(http), rtsp, webtransport]
+                .into_iter()
+                .flatten()
+            {
+                if self.used.contains(&port) || seen[..seen_len].contains(&port) {
+                    collision = true;
+                    break;
+                }
+                seen[seen_len] = port;
+                seen_len += 1;
+            }
+            if collision {
                 continue;
             }
 
-            let ports = NodePorts { hid_udp: hid, http };
-            self.used.insert(hid);
-            self.used.insert(http);
+            let ports = NodePorts {
+                hid_udp: hid,
+                http,
+                rtsp,
+                webtransport,
+            };
+            for &port in &seen[..seen_len] {
+                self.used.insert(port);
+            }
             self.assigned.insert(vm_name.to_owned(), ports);
             return Ok(ports);
         }
@@ -1605,6 +1680,12 @@ impl PortAllocator {
         if let Some(ports) = self.assigned.remove(vm_name) {
             self.used.remove(&ports.hid_udp);
             self.used.remove(&ports.http);
+            if let Some(port) = ports.rtsp {
+                self.used.remove(&port);
+            }
+            if let Some(port) = ports.webtransport {
+                self.used.remove(&port);
+            }
         }
     }
 
@@ -1614,16 +1695,30 @@ impl PortAllocator {
         self.next_offset = 0;
     }
 
-    /// The port pair the next new VM would receive, when one is still free.
+    /// The port set the next new VM would receive, when one is still free.
     pub fn next_ports(&self) -> Option<NodePorts> {
         let hid = u32::from(self.hid_base).checked_add(self.next_offset)?;
         let http = u32::from(self.http_base).checked_add(self.next_offset)?;
-        if hid > u32::from(u16::MAX) || http > u32::from(u16::MAX) {
+        let rtsp = match self.rtsp_base {
+            Some(base) => Some(u32::from(base).checked_add(self.next_offset)?),
+            None => None,
+        };
+        let webtransport = match self.webtransport_base {
+            Some(base) => Some(u32::from(base).checked_add(self.next_offset)?),
+            None => None,
+        };
+        if hid > u32::from(u16::MAX)
+            || http > u32::from(u16::MAX)
+            || rtsp.is_some_and(|port| port > u32::from(u16::MAX))
+            || webtransport.is_some_and(|port| port > u32::from(u16::MAX))
+        {
             return None;
         }
         Some(NodePorts {
             hid_udp: hid as u16,
             http: http as u16,
+            rtsp: rtsp.map(|port| port as u16),
+            webtransport: webtransport.map(|port| port as u16),
         })
     }
 }
@@ -1947,17 +2042,11 @@ mod tests {
 
         assert_eq!(
             a,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500
-            }
+            NodePorts::new(7400, 7500)
         );
         assert_eq!(
             b,
-            NodePorts {
-                hid_udp: 7401,
-                http: 7501
-            }
+            NodePorts::new(7401, 7501)
         );
         assert_eq!(a, a_again);
         assert_ne!(a.hid_udp, b.hid_udp);
@@ -1973,17 +2062,11 @@ mod tests {
         // Offset 0 would give a HTTP=7401 and b HID=7401, so b advances.
         assert_eq!(
             a,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7401
-            }
+            NodePorts::new(7400, 7401)
         );
         assert_eq!(
             b,
-            NodePorts {
-                hid_udp: 7402,
-                http: 7403
-            }
+            NodePorts::new(7402, 7403)
         );
     }
 
@@ -2003,10 +2086,7 @@ mod tests {
         let mut with_input = vm("vm-a", "/run/ozma/a.qmp");
         with_input.qmp_input_path = Some("/run/ozma/a-input.qmp".to_owned());
 
-        let ports = NodePorts {
-            hid_udp: 7332,
-            http: 7382,
-        };
+        let ports = NodePorts::new(7332, 7382);
         let spec = build_node_spec(
             &with_input,
             ports,
@@ -2057,10 +2137,7 @@ mod tests {
 
     #[test]
     fn argv_passes_audio_sink_only_when_provisioned() {
-        let ports = NodePorts {
-            hid_udp: 7332,
-            http: 7382,
-        };
+        let ports = NodePorts::new(7332, 7382);
         let spec = build_node_spec(
             &vm("vm-a", "/run/ozma/a.qmp"),
             ports,
@@ -2209,10 +2286,7 @@ mod tests {
         vm.has_gpu_passthrough = true;
         vm.vnc_port = 5901;
 
-        let ports = NodePorts {
-            hid_udp: 7400,
-            http: 7500,
-        };
+        let ports = NodePorts::new(7400, 7500);
         let argv = build_child_argv(
             &vm,
             ports,
@@ -2370,10 +2444,7 @@ mod tests {
         let vm = vm("vm-a", "/run/ozma/a.qmp");
         let argv = build_child_argv(
             &vm,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &ChildOptions::default(),
@@ -2454,10 +2525,7 @@ mod tests {
         };
         let argv = build_child_argv(
             &vm,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2475,10 +2543,7 @@ mod tests {
         passthrough.has_gpu_passthrough = true;
         let built = build_child_argv(
             &passthrough,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2533,10 +2598,7 @@ mod tests {
             ..ChildOptions::default()
         };
 
-        let ports = NodePorts {
-            hid_udp: 7400,
-            http: 7500,
-        };
+        let ports = NodePorts::new(7400, 7500);
         let build = |name: &str| {
             build_child_argv(
                 &vm(name, "/run/ozma/a.qmp"),
@@ -2627,10 +2689,7 @@ mod tests {
 
         let error = build_child_argv(
             &vm("vm-a", "/run/ozma/a.qmp"),
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2648,10 +2707,7 @@ mod tests {
 
         let warned = build_child_argv(
             &vm("vm-a", "/run/ozma/a.qmp"),
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2690,10 +2746,7 @@ mod tests {
 
         let error = build_child_argv(
             &vm("vm-a", "/run/ozma/a.qmp"),
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2711,10 +2764,7 @@ mod tests {
 
         let warned = build_child_argv(
             &vm("vm-a", "/run/ozma/a.qmp"),
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             "",
             None,
             &options,
@@ -2912,10 +2962,7 @@ mod tests {
         };
         let spec = build_node_spec_with_options(
             &vm,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             Path::new("ozma-node"),
             "",
             None,
@@ -2997,10 +3044,7 @@ mod tests {
         };
         let spec = build_node_spec_with_options(
             &vm,
-            NodePorts {
-                hid_udp: 7400,
-                http: 7500,
-            },
+            NodePorts::new(7400, 7500),
             &script,
             "http://10.0.0.1:7380",
             Some("ozma-vm-a"),
@@ -3029,5 +3073,165 @@ mod tests {
         assert_eq!(actual, spec.args);
 
         launcher.stop(handle).await.expect("stop fake child");
+    }
+
+    #[test]
+    fn port_allocator_allocates_distinct_rtsp_and_webtransport_ports() {
+        let mut allocator =
+            PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
+        let a = allocator.allocate("vm-a").unwrap();
+        let b = allocator.allocate("vm-b").unwrap();
+
+        assert_eq!(
+            a,
+            NodePorts {
+                hid_udp: 7400,
+                http: 7500,
+                rtsp: Some(8554),
+                webtransport: Some(7443),
+            }
+        );
+        assert_eq!(
+            b,
+            NodePorts {
+                hid_udp: 7401,
+                http: 7501,
+                rtsp: Some(8555),
+                webtransport: Some(7444),
+            }
+        );
+
+        // Zero bases disable optional port families.
+        let mut disabled = PortAllocator::with_optional_bases(7400, 7500, Some(0), Some(0));
+        assert_eq!(disabled.allocate("vm-a").unwrap(), NodePorts::new(7400, 7500));
+
+        // Overlapping bases across all 4 families never collide.
+        let mut overlapping =
+            PortAllocator::with_optional_bases(7400, 7401, Some(7402), Some(7403));
+        let p1 = overlapping.allocate("vm-1").unwrap();
+        let p2 = overlapping.allocate("vm-2").unwrap();
+        let all_ports: HashSet<u16> = [
+            p1.hid_udp,
+            p1.http,
+            p1.rtsp.unwrap(),
+            p1.webtransport.unwrap(),
+            p2.hid_udp,
+            p2.http,
+            p2.rtsp.unwrap(),
+            p2.webtransport.unwrap(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(all_ports.len(), 8);
+    }
+
+    #[test]
+    fn build_child_argv_forwards_rtsp_and_webtransport_without_collisions_and_omits_when_disabled()
+    {
+        let mut allocator =
+            PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
+        let ports_a = allocator.allocate("vm-a").unwrap();
+        let ports_b = allocator.allocate("vm-b").unwrap();
+
+        let vm_a = vm("vm-a", "/run/ozma/a.qmp");
+        let vm_b = vm("vm-b", "/run/ozma/b.qmp");
+
+        let argv_a = build_child_argv(
+            &vm_a,
+            ports_a,
+            "http://10.0.0.1:7380",
+            None,
+            &ChildOptions::default(),
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("vm-a argv")
+        .args;
+        let argv_b = build_child_argv(
+            &vm_b,
+            ports_b,
+            "http://10.0.0.1:7380",
+            None,
+            &ChildOptions::default(),
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("vm-b argv")
+        .args;
+
+        assert_eq!(value_after(&argv_a, "--rtsp-port"), Some("8554"));
+        assert_eq!(value_after(&argv_a, "--webtransport-port"), Some("7443"));
+        assert_eq!(value_after(&argv_b, "--rtsp-port"), Some("8555"));
+        assert_eq!(value_after(&argv_b, "--webtransport-port"), Some("7444"));
+        assert_ne!(
+            value_after(&argv_a, "--rtsp-port"),
+            value_after(&argv_b, "--rtsp-port")
+        );
+        assert_ne!(
+            value_after(&argv_a, "--webtransport-port"),
+            value_after(&argv_b, "--webtransport-port")
+        );
+
+        let spec_a = build_node_spec(
+            &vm_a,
+            ports_a,
+            Path::new("/usr/bin/ozma-node"),
+            "http://10.0.0.1:7380",
+            None,
+        );
+        assert_eq!(spec_a.rtsp_port, Some(8554));
+        assert_eq!(spec_a.webtransport_port, Some(7443));
+
+        // Disabled (None or Some(0)) omits both flags.
+        let disabled_argv = build_child_argv(
+            &vm_a,
+            NodePorts {
+                hid_udp: 7400,
+                http: 7500,
+                rtsp: None,
+                webtransport: Some(0),
+            },
+            "http://10.0.0.1:7380",
+            None,
+            &ChildOptions::default(),
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("disabled argv")
+        .args;
+        assert!(!disabled_argv.contains(&"--rtsp-port".to_owned()));
+        assert!(!disabled_argv.contains(&"--webtransport-port".to_owned()));
+
+        // Unsupported flag policy works for --rtsp-port and --webtransport-port.
+        let legacy_support = NodeFlagSupport::from_help("--profile --name --qmp-socket");
+        let rejected = build_child_argv(
+            &vm_a,
+            ports_a,
+            "",
+            None,
+            &ChildOptions::default(),
+            &legacy_support,
+            UnsupportedPolicy::Reject,
+        );
+        assert!(matches!(
+            rejected,
+            Err(ChildArgvError::UnsupportedFlag {
+                option: "rtsp-port",
+                ..
+            })
+        ));
+        let warned = build_child_argv(
+            &vm_a,
+            ports_a,
+            "",
+            None,
+            &ChildOptions::default(),
+            &legacy_support,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("warned argv");
+        assert!(!warned.args.contains(&"--rtsp-port".to_owned()));
+        assert!(!warned.args.contains(&"--webtransport-port".to_owned()));
+        assert_eq!(warned.warnings.len(), 2);
     }
 }
