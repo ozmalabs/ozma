@@ -44,7 +44,9 @@ use ozma_node::{
         DEFAULT_QMP_COMMAND_TIMEOUT_MS, DEFAULT_QMP_CONNECT_TIMEOUT_MS, DEFAULT_USB_CONFIGFS_ROOT,
         DEFAULT_USB_GADGET_NAME, DEFAULT_USB_MASS_STORAGE_INSTANCE,
     },
+    connect_relay::{ConnectRelayClient, ConnectRelayConfig},
     controller_compat::{self, AudioControl, CodecControl},
+    desktop_audio_provision::{DesktopAudioConfig, DesktopAudioProvisioner},
     display_broker::{ConsoleBroker, ConsoleBrokerConfig},
     display_compat::SnapshotControl,
     display_control::{
@@ -430,6 +432,13 @@ pub struct Args {
     /// Restore token from a previous portal session.
     #[arg(long, env = "OZMA_PORTAL_RESTORE_TOKEN", value_name = "TOKEN")]
     pub portal_restore_token: Option<String>,
+
+    /// Path to a persisted XDG Portal ScreenCast restore token file (`0600`).
+    /// When set, any saved token is loaded before connecting (unless
+    /// `--portal-restore-token` is already set) and a returned token is saved
+    /// atomically on success.
+    #[arg(long, env = "OZMA_PORTAL_RESTORE_TOKEN_FILE", value_name = "PATH")]
+    pub portal_restore_token_file: Option<PathBuf>,
 
     /// Bound on the portal consent/selection handshake in milliseconds
     /// (default 180000).
@@ -1764,6 +1773,28 @@ pub struct Args {
     )]
     pub webrtc_turn_password: Option<String>,
 
+    /// Opt-in Ozma Connect API base URL (for example
+    /// `https://connect.ozma.dev/api/v1`). Requires `--connect-token` to
+    /// enable Connect registration and heartbeat.
+    #[arg(long, env = "OZMA_CONNECT_URL", value_name = "URL")]
+    pub connect_url: Option<String>,
+
+    /// Bearer token for `--connect-url`. Empty or omitted leaves Connect
+    /// registration and heartbeat disabled.
+    #[arg(
+        long,
+        env = "OZMA_CONNECT_TOKEN",
+        value_name = "TOKEN",
+        hide_env_values = true
+    )]
+    pub connect_token: Option<String>,
+
+    /// Opt in to provisioning a per-seat `ozma-desktop-<seat>` virtual null
+    /// sink via `pactl` when running with `--profile desktop`. Created modules
+    /// are unloaded on shutdown; pre-existing sinks are reused and kept.
+    #[arg(long, env = "OZMA_DESKTOP_AUDIO_PROVISION")]
+    pub desktop_audio_provision: bool,
+
     /// Enable verbose debug logging.
     #[arg(long)]
     pub debug: bool,
@@ -2044,6 +2075,7 @@ async fn run() -> std::process::ExitCode {
     let portal_requested = args.portal_source_type.is_some()
         || args.portal_cursor.is_some()
         || args.portal_restore_token.is_some()
+        || args.portal_restore_token_file.is_some()
         || args.portal_timeout_ms.is_some();
     let audio_capture_target = match args.audio_capture_target.parse::<ozma_audio::AudioTarget>() {
         Ok(target) => target,
@@ -2224,6 +2256,49 @@ async fn run() -> std::process::ExitCode {
         }
     }
 
+    // Opt-in desktop virtual audio sink provisioning (`--desktop-audio-provision`).
+    // Creates (or reuses) `ozma-desktop-<seat>` via `pactl`, updates the
+    // advertised sink/capture target when unset/default, and tears down only
+    // modules created by this node on shutdown.
+    let desktop_audio_provisioner = if args.desktop_audio_provision {
+        if config.profile == NodeProfile::Desktop {
+            let seat = registration::seat_id_from_env().unwrap_or_else(|| "default".to_owned());
+            let provisioner = DesktopAudioProvisioner::system(DesktopAudioConfig::new(seat));
+            match provisioner.provision().await {
+                Ok(provisioned) => {
+                    info!(
+                        sink = %provisioned.sink_name,
+                        monitor = %provisioned.monitor_target,
+                        sink_created = provisioned.sink_created,
+                        "desktop audio sink provisioned"
+                    );
+                    if config.audio_sink.is_none() {
+                        config.audio_sink = Some(provisioned.sink_name.clone());
+                        if args.audio_sink.is_none() {
+                            args.audio_sink = Some(provisioned.sink_name.clone());
+                        }
+                    }
+                    if config.audio_capture_target == ozma_audio::AudioTarget::Default {
+                        config.audio_capture_target = provisioned.audio_target.clone();
+                    }
+                    Some(provisioner)
+                }
+                Err(error) => {
+                    warn!(
+                        error = %error,
+                        "desktop audio sink provisioning failed; continuing without provisioned sink"
+                    );
+                    None
+                }
+            }
+        } else {
+            warn!("--desktop-audio-provision is only supported with --profile desktop; ignoring");
+            None
+        }
+    } else {
+        None
+    };
+
     // A monitor capture target names an existing sink; advertise that sink to
     // the controller unless --audio-sink already did.
     if config.audio_sink.is_none() {
@@ -2386,18 +2461,54 @@ async fn run() -> std::process::ExitCode {
         };
         let portal_stream = match desktop_capture {
             Some(DesktopCaptureSelection::Portal(options)) => {
-                let portal_config = platform::portal_screencast_config(&options);
+                let restore_store = args
+                    .portal_restore_token_file
+                    .as_ref()
+                    .map(ozma_capture::RestoreTokenStore::new);
+                let mut portal_config = platform::portal_screencast_config(&options);
+                if let Some(store) = restore_store.as_ref() {
+                    match ozma_capture::PortalScreenCast::with_persisted_restore_token(
+                        portal_config.clone(),
+                        store,
+                    ) {
+                        Ok(updated) => portal_config = updated,
+                        Err(error) => {
+                            warn!(
+                                path = %store.path().display(),
+                                error = %error,
+                                "portal ScreenCast: failed to load persisted restore token; continuing without it"
+                            );
+                        }
+                    }
+                }
                 match ozma_capture::PortalScreenCast::connect(portal_config).await {
                     Ok(portal) => match platform::acquire_portal_stream(&portal).await {
                         Some(stream) => {
                             let node_id = stream.node_id().ok();
+                            let persisted = if let Some(store) = restore_store.as_ref() {
+                                match ozma_capture::PortalScreenCast::persist_restore_token(
+                                    &stream, store,
+                                ) {
+                                    Ok(saved) => saved,
+                                    Err(error) => {
+                                        warn!(
+                                            path = %store.path().display(),
+                                            error = %error,
+                                            "portal ScreenCast: failed to persist restore token"
+                                        );
+                                        false
+                                    }
+                                }
+                            } else {
+                                false
+                            };
                             info!(
                                 node_id = ?node_id,
                                 has_fd = stream.pipewire_fd.is_some(),
                                 restore_token = stream.restore_token.is_some(),
+                                restore_token_persisted = persisted,
                                 "portal ScreenCast: stream selected; the portal D-Bus session and \
-                                 fd are held for the capture source's lifetime. A restore token is \
-                                 reported but not persisted by this node."
+                                 fd are held for the capture source's lifetime."
                             );
                             Some(stream)
                         }
@@ -4295,6 +4406,55 @@ async fn run() -> std::process::ExitCode {
         ));
     }
 
+    let connect_relay_client = if let Some(ref connect_url) = args.connect_url {
+        let relay_cfg = ConnectRelayConfig {
+            api_base: connect_url.clone(),
+            token: args.connect_token.clone().unwrap_or_default(),
+            machine_id: node_id.to_string(),
+            capabilities: config.capabilities.clone(),
+            heartbeat_interval: Duration::from_secs(config.heartbeat_interval_secs.max(1)),
+            ..ConnectRelayConfig::default()
+        };
+        if !relay_cfg.is_enabled() {
+            warn!("--connect-url is set without a non-empty --connect-token; Connect relay disabled");
+            None
+        } else {
+            match ConnectRelayClient::new(relay_cfg) {
+                Ok(client) => {
+                    match client.register_once().await {
+                        Ok(Some(params)) => {
+                            info!(assigned_ip = %params.assigned_ip, "Connect registration succeeded");
+                        }
+                        Ok(None) => {
+                            info!("Connect registration succeeded");
+                        }
+                        Err(error) => {
+                            warn!(
+                                code = error.code(),
+                                error = %error,
+                                "Connect registration failed; starting heartbeat loop"
+                            );
+                        }
+                    }
+                    if let Some(handle) = client.spawn_heartbeat_loop() {
+                        background.push(("connect-relay-heartbeat", handle));
+                    }
+                    Some(client)
+                }
+                Err(error) => {
+                    warn!(
+                        code = error.code(),
+                        error = %error,
+                        "Connect relay client initialization failed; Connect relay disabled"
+                    );
+                    None
+                }
+            }
+        }
+    } else {
+        None
+    };
+
     #[cfg(target_os = "linux")]
     if config.has_capability("audio")
         && config.profile != NodeProfile::Desktop
@@ -4398,6 +4558,14 @@ async fn run() -> std::process::ExitCode {
     // token, so cancellation closes its socket instead of waiting for the next
     // packet or poll timeout.
     shutdown.cancel();
+    if let Some(client) = connect_relay_client.as_ref() {
+        if shutdown::with_timeout("connect-relay-stop", shutdown::TASK_STOP_TIMEOUT, client.stop())
+            .await
+            .is_none()
+        {
+            warn!("Connect relay client did not stop within its bound");
+        }
+    }
     if let Some(service) = serial_service.as_ref() {
         service.stop();
     }
@@ -4499,6 +4667,30 @@ async fn run() -> std::process::ExitCode {
     // process this node started. Best-effort and idempotent.
     if let Some(controls) = desktop_controls_shutdown.as_ref() {
         controls.shutdown();
+    }
+
+    if let Some(provisioner) = desktop_audio_provisioner.as_ref() {
+        match shutdown::with_timeout(
+            "desktop-audio-teardown",
+            shutdown::TASK_STOP_TIMEOUT,
+            provisioner.teardown(),
+        )
+        .await
+        {
+            Some(Ok(unloaded)) if !unloaded.is_empty() => {
+                info!(?unloaded, "unloaded provisioned desktop audio modules");
+            }
+            Some(Ok(_)) => {}
+            Some(Err(error)) => {
+                warn!(
+                    error = %error,
+                    "failed to unload provisioned desktop audio modules"
+                );
+            }
+            None => {
+                warn!("desktop audio teardown did not finish within its bound");
+            }
+        }
     }
 
     // Dropping the responder unregisters the mDNS record. It is a std thread
@@ -6419,5 +6611,37 @@ mod tests {
             .with_grace_secs(1)
             .validate()
             .is_err());
+    }
+
+    #[test]
+    fn parity_cli_flags_are_opt_in_and_parse_when_provided() {
+        let defaults = parse_args(["ozma-node"]);
+        assert!(defaults.connect_url.is_none());
+        assert!(defaults.connect_token.is_none());
+        assert!(!defaults.desktop_audio_provision);
+        assert!(defaults.portal_restore_token_file.is_none());
+
+        let parsed = parse_args([
+            "ozma-node",
+            "--profile",
+            "desktop",
+            "--connect-url",
+            "https://connect.example.invalid/api/v1",
+            "--connect-token",
+            "secret-connect-tok",
+            "--desktop-audio-provision",
+            "--portal-restore-token-file",
+            "/tmp/ozma-portal-restore-token",
+        ]);
+        assert_eq!(
+            parsed.connect_url.as_deref(),
+            Some("https://connect.example.invalid/api/v1")
+        );
+        assert_eq!(parsed.connect_token.as_deref(), Some("secret-connect-tok"));
+        assert!(parsed.desktop_audio_provision);
+        assert_eq!(
+            parsed.portal_restore_token_file.as_deref(),
+            Some(std::path::Path::new("/tmp/ozma-portal-restore-token"))
+        );
     }
 }
