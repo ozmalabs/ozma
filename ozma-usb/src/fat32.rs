@@ -330,6 +330,71 @@ impl Fat32ImageBuilder {
 
     /// Build the image.
     pub fn build(self) -> Result<Fat32Image, UsbError> {
+        let options = self.options.clone();
+        let root = self.prepare_tree()?;
+
+        let needed_clusters = root.next_cluster.saturating_sub(FAT32_ROOT_CLUSTER).max(1);
+        let mut total_clusters = needed_clusters.max(FAT32_MIN_CLUSTERS);
+        if let Some(total_size) = options.total_size_bytes {
+            let cluster_size = options.cluster_size as u64;
+            let wanted = total_size.saturating_add(cluster_size - 1) / cluster_size;
+            total_clusters = total_clusters.max(u32::try_from(wanted).unwrap_or(u32::MAX));
+        }
+
+        let sectors_per_cluster = u8::try_from(options.cluster_size / FAT32_SECTOR_SIZE)
+            .map_err(|_| invalid_fat32("cluster size does not fit FAT sectors-per-cluster"))?;
+        let fat_sectors = u32::try_from(
+            (u64::from(total_clusters) + 2)
+                .saturating_mul(4)
+                .saturating_add(FAT32_SECTOR_SIZE as u64 - 1)
+                / FAT32_SECTOR_SIZE as u64,
+        )
+        .map_err(|_| invalid_fat32("FAT is too large"))?;
+        let total_sectors = u64::from(FAT32_RESERVED_SECTORS)
+            + u64::from(FAT32_NUM_FATS) * u64::from(fat_sectors)
+            + u64::from(total_clusters) * u64::from(sectors_per_cluster);
+        let total_bytes = total_sectors * FAT32_SECTOR_SIZE as u64;
+        if total_bytes > options.max_image_bytes {
+            return Err(invalid_fat32(format!(
+                "image would be {total_bytes} bytes; max_image_bytes is {}",
+                options.max_image_bytes
+            )));
+        }
+        let total_sectors = u32::try_from(total_sectors)
+            .map_err(|_| invalid_fat32("image has too many sectors"))?;
+
+        let layout = Fat32Layout {
+            bytes_per_sector: FAT32_SECTOR_SIZE as u16,
+            sectors_per_cluster,
+            reserved_sectors: FAT32_RESERVED_SECTORS,
+            num_fats: FAT32_NUM_FATS,
+            fat_sectors,
+            total_sectors,
+            root_cluster: FAT32_ROOT_CLUSTER,
+            cluster_size: options.cluster_size,
+            total_clusters,
+            data_start_sector: u32::from(FAT32_RESERVED_SECTORS)
+                + u32::from(FAT32_NUM_FATS) * fat_sectors,
+            label: normalise_label(&options.label),
+            volume_id: options.volume_id,
+        };
+
+        let mut image = vec![0u8; total_bytes as usize];
+        write_boot_sector(&mut image, &layout);
+        write_fsinfo(&mut image, total_clusters.saturating_sub(needed_clusters));
+        write_fat(&mut image, &layout, &root)?;
+        write_data_region(&mut image, &layout, &root)?;
+
+        let info = parse_fat32_image(&image)?;
+        Ok(Fat32Image {
+            bytes: image,
+            layout,
+            info,
+            entries: collect_entries(&root),
+        })
+    }
+
+    fn prepare_tree(self) -> Result<Node, UsbError> {
         self.options.validate()?;
 
         let mut root = Node::directory(String::new());
@@ -357,66 +422,7 @@ impl Fat32ImageBuilder {
         assign_short_names(&mut root);
         compute_directory_clusters(&mut root, self.options.cluster_size);
         assign_clusters(&mut root, self.options.cluster_size)?;
-
-        let needed_clusters = root.next_cluster.saturating_sub(FAT32_ROOT_CLUSTER).max(1);
-        let mut total_clusters = needed_clusters.max(FAT32_MIN_CLUSTERS);
-        if let Some(total_size) = self.options.total_size_bytes {
-            let cluster_size = self.options.cluster_size as u64;
-            let wanted = total_size.saturating_add(cluster_size - 1) / cluster_size;
-            total_clusters = total_clusters.max(u32::try_from(wanted).unwrap_or(u32::MAX));
-        }
-
-        let sectors_per_cluster = u8::try_from(self.options.cluster_size / FAT32_SECTOR_SIZE)
-            .map_err(|_| invalid_fat32("cluster size does not fit FAT sectors-per-cluster"))?;
-        let fat_sectors = u32::try_from(
-            (u64::from(total_clusters) + 2)
-                .saturating_mul(4)
-                .saturating_add(FAT32_SECTOR_SIZE as u64 - 1)
-                / FAT32_SECTOR_SIZE as u64,
-        )
-        .map_err(|_| invalid_fat32("FAT is too large"))?;
-        let total_sectors = u64::from(FAT32_RESERVED_SECTORS)
-            + u64::from(FAT32_NUM_FATS) * u64::from(fat_sectors)
-            + u64::from(total_clusters) * u64::from(sectors_per_cluster);
-        let total_bytes = total_sectors * FAT32_SECTOR_SIZE as u64;
-        if total_bytes > self.options.max_image_bytes {
-            return Err(invalid_fat32(format!(
-                "image would be {total_bytes} bytes; max_image_bytes is {}",
-                self.options.max_image_bytes
-            )));
-        }
-        let total_sectors = u32::try_from(total_sectors)
-            .map_err(|_| invalid_fat32("image has too many sectors"))?;
-
-        let layout = Fat32Layout {
-            bytes_per_sector: FAT32_SECTOR_SIZE as u16,
-            sectors_per_cluster,
-            reserved_sectors: FAT32_RESERVED_SECTORS,
-            num_fats: FAT32_NUM_FATS,
-            fat_sectors,
-            total_sectors,
-            root_cluster: FAT32_ROOT_CLUSTER,
-            cluster_size: self.options.cluster_size,
-            total_clusters,
-            data_start_sector: u32::from(FAT32_RESERVED_SECTORS)
-                + u32::from(FAT32_NUM_FATS) * fat_sectors,
-            label: normalise_label(&self.options.label),
-            volume_id: self.options.volume_id,
-        };
-
-        let mut image = vec![0u8; total_bytes as usize];
-        write_boot_sector(&mut image, &layout);
-        write_fsinfo(&mut image, total_clusters.saturating_sub(needed_clusters));
-        write_fat(&mut image, &layout, &root)?;
-        write_data_region(&mut image, &layout, &root)?;
-
-        let info = parse_fat32_image(&image)?;
-        Ok(Fat32Image {
-            bytes: image,
-            layout,
-            info,
-            entries: collect_entries(&root),
-        })
+        Ok(root)
     }
 }
 
@@ -742,6 +748,124 @@ pub fn parse_fat32_image(bytes: &[u8]) -> Result<Fat32Info, UsbError> {
         total_bytes: boot.total_bytes,
         entries,
     })
+}
+
+/// Consistency summary produced by [`verify_fat32_layout`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fat32Summary {
+    /// Volume label.
+    pub label: String,
+    /// Volume serial number.
+    pub volume_id: u32,
+    /// Bytes per logical sector.
+    pub bytes_per_sector: u16,
+    /// Sectors per cluster.
+    pub sectors_per_cluster: u8,
+    /// Cluster size in bytes.
+    pub cluster_size: usize,
+    /// Reserved sectors before the first FAT.
+    pub reserved_sectors: u16,
+    /// Number of FAT copies.
+    pub num_fats: u8,
+    /// Sectors per FAT.
+    pub fat_sectors: u32,
+    /// Total logical sectors.
+    pub total_sectors: u32,
+    /// Total data clusters.
+    pub total_clusters: u32,
+    /// First cluster of the root directory.
+    pub root_cluster: u32,
+    /// First sector of the data region.
+    pub data_start_sector: u32,
+    /// Total image size in bytes.
+    pub total_bytes: u64,
+    /// Number of root directory entries parsed.
+    pub root_entries: usize,
+    /// Whether all FAT copies match the primary FAT.
+    pub fats_consistent: bool,
+}
+
+/// Verify BPB geometry, FAT mirror consistency, and root-cluster bounds.
+pub fn verify_fat32_layout(bytes: &[u8]) -> Result<Fat32Summary, UsbError> {
+    let boot = parse_fat32_boot_sector(bytes)?;
+    if boot.total_bytes > bytes.len() as u64 {
+        return Err(invalid_fat32(format!(
+            "image declares {} bytes but only {} are available",
+            boot.total_bytes,
+            bytes.len()
+        )));
+    }
+    if boot.root_cluster >= boot.total_clusters.saturating_add(FAT32_ROOT_CLUSTER) {
+        return Err(invalid_fat32("root cluster is outside the data region"));
+    }
+
+    let bytes_per_sector = usize::from(boot.bytes_per_sector);
+    let fat_offset = usize::from(boot.reserved_sectors)
+        .checked_mul(bytes_per_sector)
+        .ok_or_else(|| invalid_fat32("FAT offset overflows"))?;
+    let fat_bytes = usize::try_from(boot.fat_sectors)
+        .ok()
+        .and_then(|sectors| sectors.checked_mul(bytes_per_sector))
+        .ok_or_else(|| invalid_fat32("FAT size overflows"))?;
+    let total_fat_bytes = usize::from(boot.num_fats)
+        .checked_mul(fat_bytes)
+        .ok_or_else(|| invalid_fat32("FAT region overflows"))?;
+    let fat_region_end = fat_offset
+        .checked_add(total_fat_bytes)
+        .ok_or_else(|| invalid_fat32("FAT region overflows"))?;
+    if fat_region_end > bytes.len() {
+        return Err(invalid_fat32("FAT extends past the image"));
+    }
+
+    let primary_fat = &bytes[fat_offset..fat_offset + fat_bytes];
+    for copy in 1..usize::from(boot.num_fats) {
+        let start = fat_offset + copy * fat_bytes;
+        let mirror = &bytes[start..start + fat_bytes];
+        if mirror != primary_fat {
+            return Err(invalid_fat32(format!(
+                "FAT copy {copy} diverges from primary FAT"
+            )));
+        }
+    }
+
+    let info = parse_fat32_image(bytes)?;
+    let data_start_sector =
+        u32::from(boot.reserved_sectors) + u32::from(boot.num_fats) * boot.fat_sectors;
+    Ok(Fat32Summary {
+        label: info.label,
+        volume_id: info.volume_id,
+        bytes_per_sector: boot.bytes_per_sector,
+        sectors_per_cluster: boot.sectors_per_cluster,
+        cluster_size: boot.cluster_size,
+        reserved_sectors: boot.reserved_sectors,
+        num_fats: boot.num_fats,
+        fat_sectors: boot.fat_sectors,
+        total_sectors: boot.total_sectors,
+        total_clusters: boot.total_clusters,
+        root_cluster: boot.root_cluster,
+        data_start_sector,
+        total_bytes: boot.total_bytes,
+        root_entries: info.entries.len(),
+        fats_consistent: true,
+    })
+}
+
+/// Synthesize raw FAT32 directory-table bytes for multiple files or directories.
+///
+/// Reuses the builder's path validation, 8.3 short-name collision avoidance,
+/// LFN entry encoding, and cluster assignment, returning a sector-aligned
+/// directory buffer terminated with `0x00`.
+pub fn synthesize_directory_entries(nodes: &[Fat32Node]) -> Result<Vec<u8>, UsbError> {
+    let mut builder = Fat32ImageBuilder::new("OZMA");
+    add_nodes(&mut builder, Path::new(""), nodes)?;
+    let root = builder.prepare_tree()?;
+    let capacity = root.clusters.max(1) as usize * FAT32_DEFAULT_CLUSTER_SIZE;
+    let mut entries = Vec::with_capacity(capacity);
+    encode_directory_children(&mut entries, &root.children);
+    if entries.len() < capacity {
+        entries.resize(capacity, 0);
+    }
+    Ok(entries)
 }
 
 /// Validate a FAT32 image file's boot sector without reading its whole body.
@@ -1359,22 +1483,7 @@ fn write_directory(
             0,
         ));
     }
-    for child in &node.children {
-        if child.needs_lfn {
-            append_lfn_entries(&mut entries, &child.name, &child.short_name);
-        }
-        entries.extend_from_slice(&make_directory_entry(
-            &child.short_name,
-            if child.is_dir {
-                ATTR_DIRECTORY
-            } else {
-                ATTR_READ_ONLY
-            },
-            child.cluster,
-            u32::try_from(child.data.len()).unwrap_or(u32::MAX),
-        ));
-    }
-    entries.push(0x00);
+    encode_directory_children(&mut entries, &node.children);
     let capacity = node.clusters.max(1) as usize * layout.cluster_size;
     if entries.len() > capacity {
         return Err(invalid_fat32("directory entries exceed allocated clusters"));
@@ -1390,6 +1499,25 @@ fn write_directory(
         }
     }
     Ok(())
+}
+
+fn encode_directory_children(entries: &mut Vec<u8>, children: &[Node]) {
+    for child in children {
+        if child.needs_lfn {
+            append_lfn_entries(entries, &child.name, &child.short_name);
+        }
+        entries.extend_from_slice(&make_directory_entry(
+            &child.short_name,
+            if child.is_dir {
+                ATTR_DIRECTORY
+            } else {
+                ATTR_READ_ONLY
+            },
+            child.cluster,
+            u32::try_from(child.data.len()).unwrap_or(u32::MAX),
+        ));
+    }
+    entries.push(0x00);
 }
 
 fn make_directory_entry(

@@ -6,8 +6,8 @@
 use std::fs;
 
 use ozma_usb::fat32::{
-    build_fat32_image, fat32_image_from_directory, parse_fat32_image, Fat32ImageBuilder, Fat32Node,
-    Fat32Options,
+    build_fat32_image, fat32_image_from_directory, parse_fat32_image, synthesize_directory_entries,
+    verify_fat32_layout, Fat32ImageBuilder, Fat32Node, Fat32Options, FAT32_SECTOR_SIZE,
 };
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
@@ -255,6 +255,164 @@ fn parser_rejects_corrupt_boot_sectors() {
     bytes[82..90].copy_from_slice(b"FAT16   ");
     assert_eq!(
         parse_fat32_image(&bytes).unwrap_err().kind(),
+        "invalid-media"
+    );
+}
+
+#[test]
+fn verify_fat32_layout_accepts_valid_multi_file_image() {
+    let image = build_fat32_image(vec![
+        Fat32Node::file("alpha.txt", b"alpha".to_vec()),
+        Fat32Node::file("beta.bin", vec![0xAB; 1024]),
+        Fat32Node::directory("sub", vec![Fat32Node::file("gamma.log", b"gamma".to_vec())]),
+    ])
+    .unwrap();
+
+    let summary = verify_fat32_layout(image.as_bytes()).unwrap();
+    assert_eq!(summary.label, "OZMA");
+    assert_eq!(summary.bytes_per_sector, 512);
+    assert_eq!(summary.sectors_per_cluster, 1);
+    assert_eq!(summary.cluster_size, 512);
+    assert_eq!(summary.reserved_sectors, 32);
+    assert_eq!(summary.num_fats, 2);
+    assert_eq!(summary.fat_sectors, image.layout().fat_sectors);
+    assert_eq!(summary.total_sectors, image.layout().total_sectors);
+    assert_eq!(summary.total_clusters, image.layout().total_clusters);
+    assert_eq!(summary.root_cluster, 2);
+    assert_eq!(summary.data_start_sector, image.layout().data_start_sector);
+    assert_eq!(summary.total_bytes, image.layout().total_bytes());
+    assert_eq!(summary.root_entries, 3);
+    assert!(summary.fats_consistent);
+}
+
+#[test]
+fn verify_fat32_layout_rejects_corrupt_bpb_root_cluster_and_fat_mirrors() {
+    let image = build_fat32_image(vec![
+        Fat32Node::file("one.txt", b"one".to_vec()),
+        Fat32Node::file("two.txt", b"two".to_vec()),
+    ])
+    .unwrap();
+
+    // Corrupt 0xAA55 boot signature.
+    let mut bad_sig = image.as_bytes().to_vec();
+    bad_sig[510] = 0x00;
+    bad_sig[511] = 0x00;
+    assert_eq!(
+        verify_fat32_layout(&bad_sig).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Unsupported bytes-per-sector (e.g. 513).
+    let mut bad_bps = image.as_bytes().to_vec();
+    bad_bps[11..13].copy_from_slice(&513u16.to_le_bytes());
+    assert_eq!(
+        verify_fat32_layout(&bad_bps).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Non-power-of-two sectors-per-cluster.
+    let mut bad_spc = image.as_bytes().to_vec();
+    bad_spc[13] = 3;
+    assert_eq!(
+        verify_fat32_layout(&bad_spc).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Root cluster below 2.
+    let mut low_root = image.as_bytes().to_vec();
+    low_root[44..48].copy_from_slice(&1u32.to_le_bytes());
+    assert_eq!(
+        verify_fat32_layout(&low_root).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Root cluster outside data region.
+    let mut high_root = image.as_bytes().to_vec();
+    let oob_cluster = image.layout().total_clusters + 10;
+    high_root[44..48].copy_from_slice(&oob_cluster.to_le_bytes());
+    assert_eq!(
+        verify_fat32_layout(&high_root).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Divergent second FAT copy (mirror inconsistency).
+    let mut bad_mirror = image.as_bytes().to_vec();
+    let fat2_offset = (image.layout().reserved_sectors as usize
+        + image.layout().fat_sectors as usize)
+        * FAT32_SECTOR_SIZE;
+    bad_mirror[fat2_offset + 12] ^= 0xFF;
+    assert_eq!(
+        verify_fat32_layout(&bad_mirror).unwrap_err().kind(),
+        "invalid-media"
+    );
+
+    // Corrupt FAT[0] media descriptor in both copies.
+    let mut bad_fat0 = image.as_bytes().to_vec();
+    let fat1_offset = image.layout().reserved_sectors as usize * FAT32_SECTOR_SIZE;
+    bad_fat0[fat1_offset..fat1_offset + 4].copy_from_slice(&0u32.to_le_bytes());
+    bad_fat0[fat2_offset..fat2_offset + 4].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        verify_fat32_layout(&bad_fat0).unwrap_err().kind(),
+        "invalid-media"
+    );
+}
+
+#[test]
+fn synthesize_directory_entries_encodes_multiple_files_and_directories() {
+    let raw = synthesize_directory_entries(&[
+        Fat32Node::file("ALPHA.TXT", b"alpha".to_vec()),
+        Fat32Node::file("long-file-name.bin", vec![1u8; 600]),
+        Fat32Node::file("empty.dat", Vec::new()),
+        Fat32Node::directory(
+            "nested",
+            vec![Fat32Node::file("inner.txt", b"inner".to_vec())],
+        ),
+    ])
+    .unwrap();
+
+    assert!(raw.len() >= FAT32_SECTOR_SIZE);
+    assert_eq!(raw.len() % FAT32_SECTOR_SIZE, 0);
+
+    let mut short_entries = Vec::new();
+    let mut lfn_count = 0usize;
+    let mut saw_terminator = false;
+    for entry in raw.chunks_exact(32) {
+        if entry[0] == 0x00 {
+            saw_terminator = true;
+            break;
+        }
+        if entry[11] == 0x0F {
+            lfn_count += 1;
+            continue;
+        }
+        let name = fat_string(entry, 0, 11);
+        let attr = entry[11];
+        let cluster = ((u32::from(read_u16(entry, 20))) << 16) | u32::from(read_u16(entry, 26));
+        let size = read_u32(entry, 28);
+        short_entries.push((name, attr, cluster, size));
+    }
+
+    assert!(saw_terminator);
+    assert!(lfn_count > 0);
+    assert_eq!(short_entries.len(), 4);
+    assert!(short_entries
+        .iter()
+        .any(|(name, attr, cluster, size)| name.starts_with("ALPHA")
+            && (*attr & 0x01) != 0
+            && *cluster >= 2
+            && *size == 5));
+    assert!(short_entries
+        .iter()
+        .any(|(_, attr, cluster, size)| (*attr & 0x01) != 0 && *cluster == 0 && *size == 0));
+    assert!(short_entries
+        .iter()
+        .any(|(_, attr, cluster, size)| (*attr & 0x10) != 0 && *cluster >= 2 && *size == 0));
+
+    // Invalid names are rejected.
+    assert_eq!(
+        synthesize_directory_entries(&[Fat32Node::file("bad\0name", b"x".to_vec())])
+            .unwrap_err()
+            .kind(),
         "invalid-media"
     );
 }

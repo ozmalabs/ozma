@@ -169,8 +169,9 @@ pub use error::UsbError;
 pub use fake::FakeUsbGadgetController;
 pub use fat32::{
     build_fat32_image, fat32_image_from_directory, parse_fat32_boot_sector, parse_fat32_image,
-    validate_fat32_boot_sector, Fat32BootInfo, Fat32EntryInfo, Fat32Image, Fat32ImageBuilder,
-    Fat32Info, Fat32Layout, Fat32Node, Fat32Options, FAT32_DEFAULT_CLUSTER_SIZE,
+    synthesize_directory_entries, validate_fat32_boot_sector, verify_fat32_layout, Fat32BootInfo,
+    Fat32EntryInfo, Fat32Image, Fat32ImageBuilder, Fat32Info, Fat32Layout, Fat32Node, Fat32Options,
+    Fat32Summary, FAT32_DEFAULT_CLUSTER_SIZE,
 };
 pub use functionfs::{
     is_functionfs_function_dir, require_functionfs_ready, FunctionFsConfig, FunctionFsDaemon,
