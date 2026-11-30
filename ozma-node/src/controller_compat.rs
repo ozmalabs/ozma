@@ -3606,6 +3606,16 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         remediation: "",
     },
     ControllerSurface {
+        surface: "/api/v1/rpa/scene",
+        capability: "rpa.scene_ingest",
+        supported: true,
+        reason: "Accepts a bounded PhysicalScene or Chrome DevTools DOMSnapshot and supplies scene projections for /ui/hints and /ui/scene.",
+        python_reference: "Ozma PhysicalScene IR and CDP DOMSnapshot adapter",
+        path_prefix: "/api/v1/rpa/scene",
+        code: "rpa.scene_ingest",
+        remediation: "",
+    },
+    ControllerSurface {
         surface: "/backup/status",
         capability: "backup.status",
         supported: true,

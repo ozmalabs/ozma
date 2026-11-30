@@ -408,10 +408,11 @@ mutate hardware state.
 ## Discovery without probing
 
 `GET /api/v1/connection` carries `controller_surfaces`, generated from
-`controller_compat::RPA_IMPLEMENTED_SURFACES` (now also carrying the local
-backup core endpoints) plus `controller_compat::CONTROLLER_ONLY_SURFACES`. The
-controller node proxy includes `POST /api/v1/nodes/{id}/rpa/ocr` with optional
-`console` and `regions`. A
+`controller_compat::RPA_IMPLEMENTED_SURFACES` (including scene ingestion and
+the local backup core endpoints) plus `controller_compat::CONTROLLER_ONLY_SURFACES`.
+The controller node proxies include `POST /api/v1/nodes/{id}/rpa/ocr` with
+optional `console` and `regions`, plus write-scoped
+`POST /api/v1/nodes/{id}/rpa/scene` with a 2 MiB request bound. A
 configured serial service adds `controller_compat::SERIAL_IMPLEMENTED_SURFACES`,
 and a configured Bluetooth service adds its seven surfaces:
 
