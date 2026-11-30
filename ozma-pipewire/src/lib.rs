@@ -95,10 +95,21 @@ pub use status::{probe, probe_status, probe_with, PipeWireStatus, ProbeConfig, S
 #[cfg(target_os = "linux")]
 pub use video::{
     build_buffer_pod, build_video_format_pod, parse_video_format, probe_video_sources,
-    probe_video_sources_blocking, probe_video_sources_with, probe_video_status,
-    NegotiatedVideoFormat, PipeWireVideoSource, PlaneLayout, VideoCaptureConfig, VideoCaptureStats,
-    VideoFrame, VideoNode, VideoPixelFormat, VideoProbeConfig, VideoStatus,
+    probe_video_sources_blocking, probe_video_sources_blocking_with_fd, probe_video_sources_with,
+    probe_video_sources_with_fd, probe_video_status, NegotiatedVideoFormat, PipeWireVideoSource,
+    PlaneLayout, VideoCaptureConfig, VideoCaptureStats, VideoFrame, VideoNode, VideoPixelFormat,
+    VideoProbeConfig, VideoStatus,
 };
+
+/// Open a native PipeWire video capture stream over a pre-opened remote file
+/// descriptor (for example, XDG Desktop Portal's `OpenPipeWireRemote`).
+#[cfg(target_os = "linux")]
+pub fn connect_fd(
+    config: VideoCaptureConfig,
+    remote_fd: std::os::fd::OwnedFd,
+) -> Result<PipeWireVideoSource, PipeWireError> {
+    PipeWireVideoSource::connect_fd(config, remote_fd)
+}
 
 /// Core trait implemented by every audio routing backend.
 #[async_trait]

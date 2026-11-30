@@ -20,6 +20,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     env,
+    os::fd::OwnedFd,
     rc::Rc,
     sync::{
         atomic::{AtomicU32, AtomicU64, Ordering},
@@ -904,6 +905,27 @@ impl PipeWireVideoSource {
     /// by [`VideoCaptureConfig::startup_timeout`] and never blocks longer than
     /// that plus `stop_timeout` while cleaning up a failed start.
     pub fn open_blocking(config: VideoCaptureConfig) -> Result<Self, PipeWireError> {
+        Self::open_blocking_internal(config, None)
+    }
+
+    /// Open the configured target over an existing PipeWire remote fd
+    /// (such as XDG Desktop Portal's `OpenPipeWireRemote`) and wait for format
+    /// negotiation.
+    ///
+    /// Uses `pw_context_connect_fd` via `pipewire::context::ContextRc::connect_fd_rc`
+    /// so permission-scoped portal streams connect directly over the handed-off
+    /// socket without re-opening the session daemon by name.
+    pub fn connect_fd(
+        config: VideoCaptureConfig,
+        remote_fd: OwnedFd,
+    ) -> Result<Self, PipeWireError> {
+        Self::open_blocking_internal(config, Some(remote_fd))
+    }
+
+    fn open_blocking_internal(
+        config: VideoCaptureConfig,
+        remote_fd: Option<OwnedFd>,
+    ) -> Result<Self, PipeWireError> {
         let config = config.normalized();
         let startup_timeout = config.startup_timeout;
         let stop_timeout = config.stop_timeout;
@@ -928,6 +950,7 @@ impl PipeWireVideoSource {
             .spawn(move || {
                 video_thread_main(
                     config,
+                    remote_fd,
                     frame_tx,
                     thread_ready,
                     cmd_rx,
@@ -1102,6 +1125,7 @@ const FLAGS: StreamFlags = StreamFlags::AUTOCONNECT
 
 fn video_thread_main(
     config: VideoCaptureConfig,
+    remote_fd: Option<OwnedFd>,
     frame_tx: mpsc::Sender<VideoFrame>,
     ready: Arc<VideoReadySlot>,
     cmd_rx: pw::channel::Receiver<VideoCommand>,
@@ -1139,15 +1163,30 @@ fn video_thread_main(
             return;
         }
     };
-    let core = match context.connect_rc(None) {
+    let core = match crate::pw_common::connect_context(&context, remote_fd) {
         Ok(core) => core,
         Err(error) => {
-            let err = PipeWireError::unavailable(format!("connect to PipeWire: {error}"));
-            shared.set(err.clone());
-            ready.send(Err(err));
+            shared.set(error.clone());
+            ready.send(Err(error));
             return;
         }
     };
+    let core_shared = Arc::clone(&shared);
+    let core_ready = Arc::clone(&ready);
+    let core_counters = Arc::clone(&counters);
+    let core_quit = main_loop.clone();
+    let _core_listener = core
+        .add_listener_local()
+        .error(move |_id, _seq, res, message| {
+            core_counters.errors.fetch_add(1, Ordering::Relaxed);
+            let err = PipeWireError::stream_or_unavailable(format!(
+                "PipeWire core error ({res}): {message}"
+            ));
+            core_shared.set(err.clone());
+            core_ready.send(Err(err));
+            core_quit.quit();
+        })
+        .register();
 
     let mut stream_props = properties! {
         *pw::keys::MEDIA_TYPE => "Video",
@@ -1381,6 +1420,22 @@ fn process_video(
 pub fn probe_video_sources_blocking(
     config: VideoProbeConfig,
 ) -> Result<Vec<VideoNode>, PipeWireError> {
+    probe_video_sources_blocking_internal(config, None)
+}
+
+/// Probe `Video/Source` nodes over a pre-opened PipeWire remote fd (such as
+/// XDG Desktop Portal's `OpenPipeWireRemote`).
+pub fn probe_video_sources_blocking_with_fd(
+    config: VideoProbeConfig,
+    remote_fd: OwnedFd,
+) -> Result<Vec<VideoNode>, PipeWireError> {
+    probe_video_sources_blocking_internal(config, Some(remote_fd))
+}
+
+fn probe_video_sources_blocking_internal(
+    config: VideoProbeConfig,
+    remote_fd: Option<OwnedFd>,
+) -> Result<Vec<VideoNode>, PipeWireError> {
     let timeout = config.timeout;
     let stop_timeout = config.stop_timeout;
     let remote = configured_remote(config.remote.clone());
@@ -1392,7 +1447,7 @@ pub fn probe_video_sources_blocking(
     let thread = thread::Builder::new()
         .name("ozma-pw-video-probe".into())
         .spawn(move || {
-            video_probe_thread_main(config, cmd_rx, result_tx);
+            video_probe_thread_main(config, remote_fd, cmd_rx, result_tx);
             drop(done_tx);
         })
         .map_err(|error| PipeWireError::Thread {
@@ -1449,6 +1504,28 @@ pub async fn probe_video_sources_with(
     }
 }
 
+/// Async form of [`probe_video_sources_blocking_with_fd`].
+pub async fn probe_video_sources_with_fd(
+    config: VideoProbeConfig,
+    remote_fd: OwnedFd,
+) -> Result<Vec<VideoNode>, PipeWireError> {
+    let timeout = config
+        .timeout
+        .saturating_add(config.stop_timeout)
+        .saturating_add(Duration::from_secs(1));
+    let handle =
+        tokio::task::spawn_blocking(move || probe_video_sources_blocking_with_fd(config, remote_fd));
+    match tokio::time::timeout(timeout, handle).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(PipeWireError::Thread {
+            detail: format!("video probe task failed: {error}"),
+        }),
+        Err(_) => Err(PipeWireError::ProbeTimeout {
+            detail: format!("video probe exceeded {timeout:?}"),
+        }),
+    }
+}
+
 /// Probe for `Video/Source` nodes with a caller-supplied timeout.
 pub async fn probe_video_sources(timeout: Duration) -> Result<Vec<VideoNode>, PipeWireError> {
     probe_video_sources_with(VideoProbeConfig {
@@ -1490,6 +1567,7 @@ enum VideoProbeCommand {
 
 fn video_probe_thread_main(
     config: VideoProbeConfig,
+    remote_fd: Option<OwnedFd>,
     cmd_rx: pw::channel::Receiver<VideoProbeCommand>,
     result_tx: std_mpsc::SyncSender<Result<Vec<VideoNode>, PipeWireError>>,
 ) {
@@ -1523,12 +1601,10 @@ fn video_probe_thread_main(
             return;
         }
     };
-    let core = match context.connect_rc(None) {
+    let core = match crate::pw_common::connect_context(&context, remote_fd) {
         Ok(core) => core,
         Err(error) => {
-            let _ = result_tx.try_send(Err(PipeWireError::unavailable(format!(
-                "connect to PipeWire: {error}"
-            ))));
+            let _ = result_tx.try_send(Err(error));
             return;
         }
     };
@@ -1936,5 +2012,75 @@ mod tests {
             ..frame
         };
         assert!(!short.is_complete());
+    }
+
+    #[test]
+    fn connect_fd_with_non_pipewire_fd_fails_bounded_and_typed() {
+        let fd: OwnedFd = std::fs::File::open("/dev/null").expect("open /dev/null").into();
+        let config = VideoCaptureConfig {
+            target: StreamTarget::NodeId(42),
+            startup_timeout: Duration::from_millis(250),
+            stop_timeout: Duration::from_millis(250),
+            ..VideoCaptureConfig::default()
+        };
+        let error = PipeWireVideoSource::connect_fd(config, fd)
+            .err()
+            .expect("connect_fd on /dev/null should fail");
+        assert!(
+            matches!(
+                error,
+                PipeWireError::Unavailable { .. }
+                    | PipeWireError::StartTimeout { .. }
+                    | PipeWireError::Stream { .. }
+                    | PipeWireError::Disconnected { .. }
+            ),
+            "unexpected error variant: {error:?}"
+        );
+    }
+
+    #[test]
+    fn connect_fd_with_closed_socket_fails_bounded_and_typed() {
+        let (sock, peer) = std::os::unix::net::UnixStream::pair().expect("socketpair");
+        drop(peer);
+        let fd: OwnedFd = sock.into();
+        let config = VideoCaptureConfig {
+            target: StreamTarget::NodeId(7),
+            startup_timeout: Duration::from_millis(250),
+            stop_timeout: Duration::from_millis(250),
+            ..VideoCaptureConfig::default()
+        };
+        let error = crate::connect_fd(config, fd)
+            .err()
+            .expect("connect_fd on closed socket should fail");
+        assert!(
+            matches!(
+                error,
+                PipeWireError::Unavailable { .. }
+                    | PipeWireError::StartTimeout { .. }
+                    | PipeWireError::Stream { .. }
+                    | PipeWireError::Disconnected { .. }
+            ),
+            "unexpected error variant: {error:?}"
+        );
+    }
+
+    #[test]
+    fn probe_with_fd_on_closed_socket_fails_bounded() {
+        let (sock, peer) = std::os::unix::net::UnixStream::pair().expect("socketpair");
+        drop(peer);
+        let fd: OwnedFd = sock.into();
+        let config = VideoProbeConfig {
+            timeout: Duration::from_millis(250),
+            stop_timeout: Duration::from_millis(250),
+            ..VideoProbeConfig::default()
+        };
+        let error = probe_video_sources_blocking_with_fd(config, fd).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                PipeWireError::Unavailable { .. } | PipeWireError::ProbeTimeout { .. }
+            ),
+            "unexpected error variant: {error:?}"
+        );
     }
 }
