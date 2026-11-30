@@ -61,6 +61,10 @@ pub const MAX_STDERR_BYTES: usize = 32 * 1024;
 const MAX_ERROR_DETAIL: usize = 400;
 /// Overall budget for enriching a device list with per-device `info` calls.
 const DEVICE_DETAIL_BUDGET: Duration = Duration::from_secs(8);
+/// BlueZ A2DP Audio Sink profile UUID.
+const A2DP_SINK_UUID: &str = "0000110b-0000-1000-8000-00805f9b34fb";
+/// BlueZ A2DP Audio Source profile UUID.
+const A2DP_SOURCE_UUID: &str = "0000110a-0000-1000-8000-00805f9b34fb";
 
 /// Timeouts for the individual operations.
 #[derive(Debug, Clone)]
@@ -410,6 +414,20 @@ pub struct BluetoothAdvertisement {
     pub max_scan_seconds: u64,
 }
 
+/// A2DP profile status for a known Bluetooth device.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct A2dpProfileStatus {
+    pub ok: bool,
+    pub supported: bool,
+    pub address: String,
+    pub connected: bool,
+    pub a2dp_sink: bool,
+    pub a2dp_source: bool,
+    pub available_profiles: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_profile: Option<String>,
+}
+
 impl BluetoothService {
     /// Build a service with the production runner. This never probes the
     /// adapter; an unavailable host is reported by the first request.
@@ -726,6 +744,166 @@ impl BluetoothService {
             "action": "forget",
             "address": address,
             "forgotten": true,
+        }))
+    }
+
+    /// Power the default (or selected) Bluetooth adapter on or off.
+    pub async fn set_adapter_power(&self, powered: bool) -> Result<Value, BluetoothError> {
+        let state = if powered { "on" } else { "off" };
+        let action = if powered { "power-on" } else { "power-off" };
+        let output = self
+            .run(
+                &["power", state],
+                self.inner.config.timeouts.adapter_status,
+                MAX_STDOUT_BYTES,
+            )
+            .await?;
+        let text = combined_output(&output);
+        if output.code != Some(0) || !is_success(&text, action) || is_failure(&text, action) {
+            if is_no_adapter(&text) {
+                return Err(BluetoothError::NoAdapter);
+            }
+            return Err(BluetoothError::CommandFailed {
+                operation: "power",
+                detail: detail(&text),
+            });
+        }
+        Ok(json!({
+            "ok": true,
+            "supported": true,
+            "action": "power",
+            "powered": powered,
+        }))
+    }
+
+    /// Explicitly trust or untrust one validated device MAC address.
+    ///
+    /// Never called automatically during `pair` or `connect`.
+    pub async fn set_device_trusted(
+        &self,
+        mac: &str,
+        trusted: bool,
+    ) -> Result<Value, BluetoothError> {
+        let address = normalize_address(mac)?;
+        let verb = if trusted { "trust" } else { "untrust" };
+        let output = self
+            .run(
+                &[verb, address.as_str()],
+                self.inner.config.timeouts.adapter_status,
+                MAX_STDOUT_BYTES,
+            )
+            .await?;
+        let text = combined_output(&output);
+        if output.code != Some(0) || !is_success(&text, verb) || is_failure(&text, verb) {
+            if is_no_adapter(&text) {
+                return Err(BluetoothError::NoAdapter);
+            }
+            return Err(BluetoothError::CommandFailed {
+                operation: verb,
+                detail: detail(&text),
+            });
+        }
+        Ok(json!({
+            "ok": true,
+            "supported": true,
+            "action": verb,
+            "address": address,
+            "trusted": trusted,
+        }))
+    }
+
+    /// Query A2DP profile availability and active status for one validated MAC.
+    pub async fn a2dp_profile_status(
+        &self,
+        mac: &str,
+    ) -> Result<A2dpProfileStatus, BluetoothError> {
+        let address = normalize_address(mac)?;
+        let output = self
+            .run(
+                &["info", address.as_str()],
+                self.inner.config.timeouts.device_info,
+                MAX_STDOUT_BYTES,
+            )
+            .await?;
+        let text = combined_output(&output);
+        if is_no_adapter(&text) {
+            return Err(BluetoothError::NoAdapter);
+        }
+        let Some(parsed) = (output.code == Some(0))
+            .then(|| parse_device_info(&output.stdout))
+            .flatten()
+        else {
+            return Err(BluetoothError::CommandFailed {
+                operation: "info",
+                detail: detail(&text),
+            });
+        };
+        let connected = parsed.connected.unwrap_or(false);
+        let (a2dp_sink, a2dp_source) = parse_a2dp_uuids(&output.stdout);
+        let mut available_profiles = Vec::new();
+        if a2dp_sink {
+            available_profiles.push("a2dp-sink".to_owned());
+        }
+        if a2dp_source {
+            available_profiles.push("a2dp-source".to_owned());
+        }
+        let active_profile = if connected {
+            if a2dp_sink {
+                Some("a2dp-sink".to_owned())
+            } else if a2dp_source {
+                Some("a2dp-source".to_owned())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(A2dpProfileStatus {
+            ok: true,
+            supported: true,
+            address,
+            connected,
+            a2dp_sink,
+            a2dp_source,
+            available_profiles,
+            active_profile,
+        })
+    }
+
+    /// Select and connect an A2DP profile (`a2dp-sink` or `a2dp-source`) for
+    /// one validated device MAC address.
+    pub async fn set_a2dp_profile(
+        &self,
+        mac: &str,
+        profile: &str,
+    ) -> Result<Value, BluetoothError> {
+        let address = normalize_address(mac)?;
+        let (canonical_profile, uuid) = normalize_a2dp_profile(profile)?;
+        let output = self
+            .run(
+                &["connect", address.as_str(), uuid],
+                self.inner.config.timeouts.connect,
+                MAX_STDOUT_BYTES,
+            )
+            .await?;
+        let text = combined_output(&output);
+        if output.code != Some(0) || !is_success(&text, "connect") || is_failure(&text, "connect") {
+            if is_no_adapter(&text) {
+                return Err(BluetoothError::NoAdapter);
+            }
+            return Err(BluetoothError::ConnectFailed {
+                address,
+                detail: detail(&text),
+            });
+        }
+        Ok(json!({
+            "ok": true,
+            "supported": true,
+            "action": "set-a2dp-profile",
+            "address": address,
+            "profile": canonical_profile,
+            "uuid": uuid,
+            "connected": true,
         }))
     }
 
@@ -1343,6 +1521,40 @@ fn detail(text: &str) -> String {
     }
 }
 
+fn normalize_a2dp_profile(profile: &str) -> Result<(&'static str, &'static str), BluetoothError> {
+    match profile.trim().to_ascii_lowercase().as_str() {
+        "a2dp-sink" | "a2dp_sink" | "sink" => Ok(("a2dp-sink", A2DP_SINK_UUID)),
+        "a2dp-source" | "a2dp_source" | "source" => Ok(("a2dp-source", A2DP_SOURCE_UUID)),
+        _ => Err(BluetoothError::CommandFailed {
+            operation: "a2dp-profile",
+            detail: "unsupported A2DP profile; expected a2dp-sink or a2dp-source".to_owned(),
+        }),
+    }
+}
+
+fn parse_a2dp_uuids(output: &str) -> (bool, bool) {
+    let text = strip_ansi(output);
+    let mut a2dp_sink = false;
+    let mut a2dp_source = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        if key.trim() != "UUID" {
+            continue;
+        }
+        let lower = value.to_ascii_lowercase();
+        if lower.contains("0000110b") || lower.contains("audio sink") {
+            a2dp_sink = true;
+        }
+        if lower.contains("0000110a") || lower.contains("audio source") {
+            a2dp_source = true;
+        }
+    }
+    (a2dp_sink, a2dp_source)
+}
+
 /// Require a positive BlueZ confirmation before reporting a mutation as
 /// successful. A zero exit with empty or unrecognised output is a typed failure,
 /// never a success-shaped response.
@@ -1363,6 +1575,18 @@ fn is_success(text: &str, action: &str) -> bool {
                 || lower.contains("removing device")
                 || lower.contains("[del]")
         }
+        "power-on" => {
+            lower.contains("changing power on succeeded")
+                || lower.contains("power on succeeded")
+                || lower.contains("powered: yes")
+        }
+        "power-off" => {
+            lower.contains("changing power off succeeded")
+                || lower.contains("power off succeeded")
+                || lower.contains("powered: no")
+        }
+        "trust" => lower.contains("trust succeeded") || lower.contains("trusted: yes"),
+        "untrust" => lower.contains("untrust succeeded") || lower.contains("trusted: no"),
         _ => false,
     }
 }
@@ -1394,6 +1618,17 @@ fn is_failure(text: &str, action: &str) -> bool {
         "disconnect" => lower.contains("failed to disconnect") || lower.contains("not connected"),
         "forget" => {
             lower.contains("failed to remove")
+                || lower.contains("does not exist")
+                || lower.contains("not available")
+        }
+        "power-on" | "power-off" => {
+            lower.contains("failed to set power")
+                || lower.contains("failed")
+                || lower.contains("not available")
+        }
+        "trust" | "untrust" => {
+            lower.contains("failed to set trust")
+                || lower.contains("failed")
                 || lower.contains("does not exist")
                 || lower.contains("not available")
         }
@@ -1945,6 +2180,198 @@ mod tests {
                 .collect::<String>(),
         );
         assert_eq!(adapters.len(), MAX_ADAPTERS);
+    }
+
+    #[tokio::test]
+    async fn adapter_power_on_and_off_use_exact_argv() {
+        let runner = Arc::new(FakeRunner::new(true));
+        let service = service_for(runner.clone());
+        runner.push(FakeResponse::ok("Changing power on succeeded\n"));
+        runner.push(FakeResponse::ok("Changing power off succeeded\n"));
+
+        let on = service.set_adapter_power(true).await.unwrap();
+        assert_eq!(on["ok"], true);
+        assert_eq!(on["action"], "power");
+        assert_eq!(on["powered"], true);
+
+        let off = service.set_adapter_power(false).await.unwrap();
+        assert_eq!(off["ok"], true);
+        assert_eq!(off["action"], "power");
+        assert_eq!(off["powered"], false);
+
+        assert_eq!(
+            runner.args(),
+            vec![
+                vec!["power".to_owned(), "on".to_owned()],
+                vec!["power".to_owned(), "off".to_owned()],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_trust_and_untrust_validate_mac_and_use_exact_argv() {
+        let runner = Arc::new(FakeRunner::new(true));
+        let service = service_for(runner.clone());
+        runner.push(FakeResponse::ok(
+            "Changing AA:BB:CC:DD:EE:FF trust succeeded\n",
+        ));
+        runner.push(FakeResponse::ok(
+            "Changing AA:BB:CC:DD:EE:FF untrust succeeded\n",
+        ));
+
+        let trusted = service
+            .set_device_trusted("aa:bb:cc:dd:ee:ff", true)
+            .await
+            .unwrap();
+        assert_eq!(trusted["ok"], true);
+        assert_eq!(trusted["action"], "trust");
+        assert_eq!(trusted["address"], ADDRESS);
+        assert_eq!(trusted["trusted"], true);
+
+        let untrusted = service.set_device_trusted(ADDRESS, false).await.unwrap();
+        assert_eq!(untrusted["ok"], true);
+        assert_eq!(untrusted["action"], "untrust");
+        assert_eq!(untrusted["address"], ADDRESS);
+        assert_eq!(untrusted["trusted"], false);
+
+        assert_eq!(
+            runner.args(),
+            vec![
+                vec!["trust".to_owned(), ADDRESS.to_owned()],
+                vec!["untrust".to_owned(), ADDRESS.to_owned()],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn trust_and_a2dp_reject_invalid_mac_before_spawning() {
+        let runner = Arc::new(FakeRunner::new(true));
+        let service = service_for(runner.clone());
+
+        let err = service
+            .set_device_trusted("not-a-mac", true)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "bluetooth.invalid-address");
+        assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+
+        let err = service.a2dp_profile_status("AA:BB:CC").await.unwrap_err();
+        assert_eq!(err.code(), "bluetooth.invalid-address");
+
+        let err = service
+            .set_a2dp_profile("AA:BB:CC:DD:EE:GG", "a2dp-sink")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "bluetooth.invalid-address");
+
+        assert!(runner.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a2dp_profile_status_and_selection_work_with_mock_runner() {
+        let runner = Arc::new(FakeRunner::new(true));
+        let service = service_for(runner.clone());
+        runner.push(FakeResponse::ok(
+            "Device AA:BB:CC:DD:EE:FF (public)\n\
+             \tName: Headphones\n\
+             \tPaired: yes\n\
+             \tTrusted: yes\n\
+             \tConnected: yes\n\
+             \tUUID: Audio Sink                (0000110b-0000-1000-8000-00805f9b34fb)\n\
+             \tUUID: A/V Remote Control        (0000110e-0000-1000-8000-00805f9b34fb)\n",
+        ));
+        runner.push(FakeResponse::ok("Connection successful\n"));
+        runner.push(FakeResponse::ok("Connection successful\n"));
+
+        let status = service
+            .a2dp_profile_status("aa:bb:cc:dd:ee:ff")
+            .await
+            .unwrap();
+        assert!(status.ok);
+        assert_eq!(status.address, ADDRESS);
+        assert!(status.connected);
+        assert!(status.a2dp_sink);
+        assert!(!status.a2dp_source);
+        assert_eq!(status.available_profiles, vec!["a2dp-sink".to_owned()]);
+        assert_eq!(status.active_profile.as_deref(), Some("a2dp-sink"));
+
+        let sink = service
+            .set_a2dp_profile(ADDRESS, "a2dp-sink")
+            .await
+            .unwrap();
+        assert_eq!(sink["ok"], true);
+        assert_eq!(sink["profile"], "a2dp-sink");
+        assert_eq!(sink["uuid"], A2DP_SINK_UUID);
+        assert_eq!(sink["connected"], true);
+
+        let source = service
+            .set_a2dp_profile(ADDRESS, "a2dp-source")
+            .await
+            .unwrap();
+        assert_eq!(source["ok"], true);
+        assert_eq!(source["profile"], "a2dp-source");
+        assert_eq!(source["uuid"], A2DP_SOURCE_UUID);
+
+        assert_eq!(
+            runner.args(),
+            vec![
+                vec!["info".to_owned(), ADDRESS.to_owned()],
+                vec![
+                    "connect".to_owned(),
+                    ADDRESS.to_owned(),
+                    A2DP_SINK_UUID.to_owned()
+                ],
+                vec![
+                    "connect".to_owned(),
+                    ADDRESS.to_owned(),
+                    A2DP_SOURCE_UUID.to_owned()
+                ],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn power_trust_and_a2dp_return_typed_failures_when_bluetoothctl_fails() {
+        let runner = Arc::new(FakeRunner::new(true));
+        let service = service_for(runner.clone());
+
+        runner.push(FakeResponse::stderr(
+            "Failed to set power: org.bluez.Error.Failed\n",
+        ));
+        let err = service.set_adapter_power(true).await.unwrap_err();
+        assert_eq!(err.code(), "bluetooth.command-failed");
+        assert_eq!(err.status(), StatusCode::BAD_GATEWAY);
+
+        runner.push(FakeResponse::ok(""));
+        let err = service.set_device_trusted(ADDRESS, true).await.unwrap_err();
+        assert_eq!(err.code(), "bluetooth.command-failed");
+
+        runner.push(FakeResponse::stderr(
+            "Device AA:BB:CC:DD:EE:FF not available\n",
+        ));
+        let err = service.a2dp_profile_status(ADDRESS).await.unwrap_err();
+        assert_eq!(err.code(), "bluetooth.command-failed");
+
+        runner.push(FakeResponse::stderr(
+            "Failed to connect: org.bluez.Error.NotAvailable\n",
+        ));
+        let err = service
+            .set_a2dp_profile(ADDRESS, "a2dp-sink")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "bluetooth.connect-failed");
+        assert_eq!(err.status(), StatusCode::BAD_GATEWAY);
+
+        runner.push(FakeResponse::stderr("No default controller available\n"));
+        let err = service.set_adapter_power(false).await.unwrap_err();
+        assert_eq!(err.code(), "bluetooth.unavailable");
+        assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let err = service
+            .set_a2dp_profile(ADDRESS, "invalid-profile")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "bluetooth.command-failed");
     }
 
     /// Live status + a two-second scan. It skips on hosts without hci0 so a
