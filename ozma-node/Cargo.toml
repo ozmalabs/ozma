@@ -91,6 +91,9 @@ flate2           = "1"
 # JFIF encoding for the RFB Tight JPEG sub-encoding (same crate ozma-encode
 # already uses; no new crate is downloaded).
 jpeg-encoder     = "0.6"
+# JPEG decoding and PNG/image handling for pure-visual UI box detection.
+jpeg-decoder     = "0.3"
+image            = { version = "0.25", default-features = false, features = ["png"] }
 # AIDA64-compatible system metrics (CPU load, memory use, uptime, processes).
 sysinfo          = "0.29"
 # SSE stream construction for the AIDA64 RemoteSensor endpoint.
@@ -150,6 +153,5 @@ path = "src/lib.rs"
 tokio = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-jpeg-decoder = "0.3"
 tempfile = "3"
 ozma-client = { path = "../ozma-client" }

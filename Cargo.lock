@@ -3860,6 +3860,7 @@ dependencies = [
  "hostname 0.4.2",
  "http-body-util",
  "i2cdev",
+ "image 0.25.5",
  "jpeg-decoder",
  "jpeg-encoder",
  "libc",

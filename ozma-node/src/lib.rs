@@ -45,6 +45,7 @@ pub mod software;
 pub mod thermal;
 pub mod transport;
 pub mod ui_scene;
+pub mod ui_vision;
 #[cfg(target_os = "linux")]
 pub mod usb_audio;
 #[cfg(target_os = "linux")]
