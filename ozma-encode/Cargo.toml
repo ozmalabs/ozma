@@ -6,6 +6,7 @@ description = "Encoder selection, probing, and real software and VAAPI H.264 bac
 license = "AGPL-3.0-only"
 
 [dependencies]
+ozma-display-ir = { path = "../ozma-display-ir" }
 ozma-protocol = { path = "../ozma-protocol" }
 ozma-media = { path = "../ozma-media" }
 async-trait = "0.1"
