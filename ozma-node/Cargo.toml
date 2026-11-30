@@ -95,6 +95,8 @@ jpeg-encoder     = "0.6"
 sysinfo          = "0.29"
 # SSE stream construction for the AIDA64 RemoteSensor endpoint.
 futures-util     = "0.3"
+# Direct Chrome DevTools Protocol (CDP) WebSocket client for `ui_cdp`.
+tokio-tungstenite = "0.24"
 # libc supports portable Unix process and filesystem operations used by the
 # node's host metrics and process-control surfaces.
 libc             = { workspace = true }
