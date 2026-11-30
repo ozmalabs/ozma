@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 /// Schema identifier for serialized [`PhysicalScene`] documents.
 pub const SCENE_IR_SCHEMA: &str = "org.ozma.physical-scene/1";
+/// Hard maximum number of physical nodes retained in a scene snapshot.
+pub const MAX_SCENE_NODES: usize = 2048;
 /// Hard maximum wireframe width, including query-driven projections.
 pub const MAX_WIREFRAME_COLS: usize = 240;
 /// Hard maximum wireframe height, including query-driven projections.
@@ -295,6 +297,36 @@ impl PhysicalScene {
         Self { viewport, nodes }
     }
 
+    /// Counts this scene's nodes, including nested children.
+    pub fn node_count(&self) -> usize {
+        fn count(nodes: &[PhysicalNode]) -> usize {
+            nodes.iter().fold(0usize, |total, node| {
+                total
+                    .saturating_add(1)
+                    .saturating_add(count(&node.children))
+            })
+        }
+        count(&self.nodes)
+    }
+
+    /// Retains at most `max_nodes` in preorder, including nested children.
+    pub fn truncate_to_node_limit(&mut self, max_nodes: usize) {
+        fn truncate(nodes: &mut Vec<PhysicalNode>, remaining: &mut usize) {
+            let mut kept = Vec::with_capacity(nodes.len().min(*remaining));
+            for mut node in std::mem::take(nodes) {
+                if *remaining == 0 {
+                    break;
+                }
+                *remaining -= 1;
+                truncate(&mut node.children, remaining);
+                kept.push(node);
+            }
+            *nodes = kept;
+        }
+        let mut remaining = max_nodes;
+        truncate(&mut self.nodes, &mut remaining);
+    }
+
     /// Clips all nodes recursively to `self.viewport`, dropping empty rects.
     pub fn clip_to_viewport(&mut self) {
         let viewport = self.viewport;
@@ -461,6 +493,9 @@ impl PhysicalScene {
 
         let mut physical_nodes = Vec::new();
         for (layout_idx, node_idx_val) in layout_node_indices.iter().enumerate() {
+            if physical_nodes.len() >= MAX_SCENE_NODES {
+                break;
+            }
             let Some(node_idx) = node_idx_val.as_u64().map(|v| v as usize) else {
                 continue;
             };

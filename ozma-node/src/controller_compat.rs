@@ -5664,6 +5664,7 @@ async fn ui_hints(
 ) -> Json<serde_json::Value> {
     let level = query.level.unwrap_or(2);
     if let Some(mut scene) = capture_configured_scene(&state, None).await {
+        scene.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
         scene.clip_to_viewport();
         scene.mark_occluded();
         scene.prune_occluded();
@@ -5745,6 +5746,9 @@ async fn ui_scene(
     let rows = query.rows.unwrap_or(24);
 
     let mut primary = capture_configured_scene(&state, query.console.as_deref()).await;
+    if let Some(scene) = primary.as_mut() {
+        scene.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
+    }
 
     let browser_commit = state
         .browser_scene
@@ -5755,7 +5759,7 @@ async fn ui_scene(
     } else {
         None
     };
-    let browser_scene = match (browser_commit, frame.as_ref()) {
+    let mut browser_scene = match (browser_commit, frame.as_ref()) {
         (Some(commit), Some(frame)) => Some(crate::browser_scene::scene_commit_to_physical_scene(
             frame.format.width,
             frame.format.height,
@@ -5779,8 +5783,13 @@ async fn ui_scene(
         _ => None,
     };
 
+    if let Some(scene) = browser_scene.as_mut() {
+        scene.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
+    }
+
     let mut combined = primary.take();
-    for secondary in [browser_scene, ocr_scene].into_iter().flatten() {
+    for mut secondary in [browser_scene, ocr_scene].into_iter().flatten() {
+        secondary.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
         match combined.as_mut() {
             Some(scene) => scene.fuse_from(&secondary, 0.3),
             None => combined = Some(secondary),
@@ -5788,6 +5797,7 @@ async fn ui_scene(
     }
 
     if let Some(mut scene) = combined {
+        scene.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
         scene.clip_to_viewport();
         scene.mark_occluded();
         scene.prune_occluded();
@@ -5838,7 +5848,18 @@ async fn ui_scene_ingest(
         );
     };
 
-    let node_count = scene.nodes.len();
+    if scene.node_count() > ozma_display_ir::scene::MAX_SCENE_NODES {
+        return compat_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "ui_scene.too_many_nodes",
+            format!(
+                "Physical scene exceeds the {} node limit.",
+                ozma_display_ir::scene::MAX_SCENE_NODES
+            ),
+        );
+    }
+
+    let node_count = scene.node_count();
     state.pushed_scene.set(Some(scene));
     Json(serde_json::json!({
         "ok": true,
