@@ -14,8 +14,15 @@ packaging/tests do not break, but it does not provide a real desktop media path.
 ## What `ozma-node --profile desktop` already covers
 
 - PipeWire video capture with a configurable `Video/Source` target.
-- `uinput`-first input with QMP only when configured, then HID gadget, then a
-  recording-only fallback that never claims injection.
+- `uinput`-first input on Linux with QMP only when configured, then HID gadget,
+  then a recording-only fallback that never claims injection; non-Linux desktop
+  sinks (`WindowsSendInputSink` / `MacOsCgEventSink` in
+  `ozma-input/src/desktop_nonlinux.rs`) wired via `SinkKind::SendInput` in
+  `ozma-node`.
+- Desktop compatibility controls for X11 (`xrandr`/`cvt`, `xclip`/`xsel`,
+  `feh`/`xwallpaper`) and Wayland (`wlr-randr`, `wl-copy`/`wl-paste`, `swaybg`).
+- RPA element targeting via `POST /api/v1/rpa/click_element` and
+  `click_element` inside `POST /api/v1/rpa/script`.
 - PipeWire audio capture target (`default`, named object/node, or existing sink
   monitor), `--audio-router pipewire|pulseaudio` for `/audio/*`, and opt-in
   `--desktop-audio-provision` for per-seat `ozma-desktop-<seat>` null sinks.
@@ -61,10 +68,12 @@ real provider or a documented product decision:
 6. **Tray, installer, and service integration.** The Python/Rust legacy agent
    owns tray UI, Windows/Linux installers, service units, and update hooks. The
    node is a daemon; packaging parity is not complete.
-7. **Windows and macOS capture/input.** The desktop profile's real capture is
-   Linux/PipeWire and input is Linux uinput/QMP/HID. The Python agent references
-   DXGI/`xcap`-style capture for Windows/macOS. There is no honest non-Linux
-   provider in `ozma-node` today.
+7. **Windows and macOS capture/input live validation.** `ozma-input/src/desktop_nonlinux.rs`
+   now provides `WindowsSendInputSink` (`SendInput`) and `MacOsCgEventSink`
+   (`CGEvent`) wired into `ozma-node` (`SinkKind::SendInput`), and
+   `ozma-node` wires `WindowsDisplayProvider` / `MacOsDisplayProvider` capture
+   selection (`cargo test -p ozma-input --offline`: 87 passed, 1 ignored). Live
+   Windows/macOS host validation remains external to Linux CI.
 8. **Mesh/Connect relay live validation.** `ozma-node` now wires opt-in
    `ConnectRelayClient` (`--connect-url` / `--connect-token`) for registration,
    heartbeat, metrics push, mesh peer fetch, and WireGuard relay setup, tested
@@ -74,8 +83,10 @@ real provider or a documented product decision:
    `{name, audio_sink, screen}` and `/snapshot` returned a bare JPEG/503. The Rust
    `/status` aliases the richer `/api/v1/connection` document; verify no
    controller consumer requires the old exact keys.
-10. **UI hints / accessibility.** `/ui/hints` is an honest empty document; the
-    Python agent had an in-guest/browser hint path. This remains unimplemented.
+10. **UI hints / accessibility.** `/ui/hints` and `/ui/scene` now project
+    `BrowserSceneHub`, opt-in Linux AT-SPI2 (`--ui-accessibility`), visual
+    detection (`--ui-vision`), and CDP (`--ui-cdp-endpoint`) scenes; Windows
+    and macOS accessibility adapters remain unimplemented.
 11. **Screen-capture HLS/MJPEG shape.** The Python agent exposed an MJPEG/HLS
     screen-capture backend. The node's `/display/mjpeg` is a typed 501; HLS is a
     separate opt-in pipeline over the same capture registry.
