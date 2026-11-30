@@ -108,7 +108,7 @@ pub async fn serve_with_scene_replay(
 /// are authenticated like the rest of the node API. `public_compat_router` is
 /// merged **after** the guard: it carries only the controller's read-only
 /// probes (`/display/snapshot`, `/display/info`, `/video`,
-/// `/display/mjpeg`, `/ui/hints`, `/ui/scene`, `/node/status`, `/agent/metrics`,
+/// `/display/mjpeg`, `/ui/hints`, `/node/status`, `/agent/metrics`,
 /// `/audio/nodes`) and the always-unsupported `POST /audio/sweep` stub, none of
 /// which change state or expose credentials. `/video` serves real MJPEG frames
 /// from the capture registry (it never fabricates a frame) and is bounded by a
@@ -139,6 +139,48 @@ pub async fn serve_with_scene_replay_and_sink(
     multi_console_hls: Option<crate::multi_hls::MultiConsoleHls>,
     shutdown: CancellationToken,
 ) -> Result<()> {
+    serve_with_scene_replay_and_sink_and_browser_scene(
+        port,
+        quic_port,
+        capabilities,
+        consent_policy,
+        scene_replay,
+        api_token,
+        rtsp_port,
+        webtransport,
+        input_sink,
+        compat_router,
+        public_compat_router,
+        capture_registry,
+        hls_dir,
+        multi_console_hls,
+        shutdown,
+        None,
+    )
+    .await
+}
+
+/// Version of [`serve_with_scene_replay_and_sink`] with a shared live browser
+/// scene hub for session transport and the `/ui/scene` compatibility route.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
+    port: u16,
+    quic_port: u16,
+    capabilities: NodeCapabilities,
+    consent_policy: ConsentPolicy,
+    scene_replay: Option<crate::scene_replay::JsonlSceneProducer>,
+    api_token: Option<String>,
+    rtsp_port: u16,
+    webtransport: Option<SocketAddr>,
+    input_sink: Option<SharedSink>,
+    compat_router: Option<Router>,
+    public_compat_router: Option<Router>,
+    capture_registry: Option<ozma_capture::CaptureRegistry>,
+    hls_dir: Option<std::path::PathBuf>,
+    multi_console_hls: Option<crate::multi_hls::MultiConsoleHls>,
+    shutdown: CancellationToken,
+    browser_scene_hub: Option<Arc<BrowserSceneHub>>,
+) -> Result<()> {
     let backend = backend_with_encoders(SessionBackend::new(capabilities, consent_policy)).await;
     let backend = match capture_registry {
         Some(captures) => backend.with_capture_registry(captures),
@@ -159,7 +201,7 @@ pub async fn serve_with_scene_replay_and_sink(
     // replay it is also the session scene producer. The replay option keeps the
     // trusted fixture path available; in that mode live commits are still
     // acknowledged but the replay remains the session's scene source.
-    let browser_scene = Arc::new(BrowserSceneHub::new());
+    let browser_scene = browser_scene_hub.unwrap_or_else(|| Arc::new(BrowserSceneHub::new()));
     let backend = match scene_replay {
         Some(replay) => {
             warn!("scene replay configured; live browser commits will not replace the replay producer");

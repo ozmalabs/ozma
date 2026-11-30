@@ -4038,6 +4038,8 @@ pub struct ConnectionState {
     /// Optional physical scene provider (OS accessibility, CDP `DOMSnapshot`,
     /// or pushed scene snapshots) backing `/ui/hints` and `/ui/scene`.
     pub scene_provider: Option<crate::ui_scene::SharedSceneProvider>,
+    /// Live browser scene commits shared with the API ingest websocket.
+    pub browser_scene: Option<Arc<crate::browser_scene::BrowserSceneHub>>,
 }
 
 /// Registration view of the optional internal RFB listener.
@@ -4130,6 +4132,7 @@ impl ConnectionState {
             serial: None,
             buses: crate::buses::BusState::default(),
             scene_provider: None,
+            browser_scene: None,
         }
     }
 
@@ -4373,6 +4376,15 @@ impl ConnectionState {
         self
     }
 
+    /// Attach the live browser scene hub used by the websocket ingest route.
+    pub fn with_browser_scene(
+        mut self,
+        browser_scene: Option<Arc<crate::browser_scene::BrowserSceneHub>>,
+    ) -> Self {
+        self.browser_scene = browser_scene;
+        self
+    }
+
     /// Attach the opt-in bounded application-control surface (`--app-control`).
     ///
     /// Without it, `/apps` stays read-only and every `/apps/{pid}/*` control
@@ -4547,12 +4559,18 @@ pub struct ConnectionResponse {
 /// be merged **after** the guard layer so the unmodified controller can poll
 /// them without a bearer token. Control surfaces (`/input/*`, `/power/*`,
 /// `/audio/*`, `/codec`, `/webrtc/*`, and the legacy mutating aliases) stay
-/// here and stay guarded.
+/// here and stay guarded. `GET /ui/scene` is also guarded because its OCR-backed
+/// projection reads guest screen content and can invoke Tesseract.
 pub fn compat_router(state: ConnectionState) -> Router {
     connection_router(state.clone())
         .merge(power_router(state.clone()))
         .merge(input_router(state.clone()))
         .merge(rpa_router(state.clone()))
+        .merge(
+            Router::new()
+                .route("/ui/scene", get(ui_scene))
+                .with_state(state.clone()),
+        )
         .merge(codec_router(state.clone()))
         .merge(webrtc_router(state.clone()))
         .merge(audio_router(state.clone()))
@@ -4596,7 +4614,6 @@ pub fn public_router(state: ConnectionState) -> Router {
         .route("/status", get(node_status))
         .route("/agent/metrics", get(agent_metrics))
         .route("/ui/hints", get(ui_hints))
-        .route("/ui/scene", get(ui_scene))
         .route("/ui/windows", get(ui_windows))
         .route("/audio/nodes", get(audio_nodes))
         .route("/audio/sweep", post(audio_sweep))
@@ -5706,35 +5723,46 @@ async fn ui_scene(
         None => None,
     };
 
-    let ocr_scene = if state.ocr.is_available() {
-        match capture_display_frame(&state, query.console.as_deref()).await {
-            Ok(frame) => state
-                .ocr
-                .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
-                .await
-                .ok()
-                .map(|regions| {
-                    crate::rpa::ocr_regions_to_scene(
-                        frame.format.width,
-                        frame.format.height,
-                        &regions,
-                    )
-                }),
-            Err(_) => None,
-        }
+    let browser_commit = state
+        .browser_scene
+        .as_ref()
+        .and_then(|hub| hub.latest_commit());
+    let frame = if browser_commit.is_some() || state.ocr.is_available() {
+        capture_display_frame(&state, query.console.as_deref()).await.ok()
     } else {
         None
     };
-
-    let combined = match (primary.take(), ocr_scene) {
-        (Some(mut scene), Some(ocr)) => {
-            scene.fuse_from(&ocr, 0.3);
-            Some(scene)
-        }
-        (Some(scene), None) => Some(scene),
-        (None, Some(ocr)) => Some(ocr),
-        (None, None) => None,
+    let browser_scene = match (browser_commit, frame.as_ref()) {
+        (Some(commit), Some(frame)) => Some(crate::browser_scene::scene_commit_to_physical_scene(
+            frame.format.width,
+            frame.format.height,
+            &commit,
+        )),
+        _ => None,
     };
+    let ocr_scene = match (state.ocr.is_available(), frame.as_ref()) {
+        (true, Some(frame)) => state
+            .ocr
+            .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+            .ok()
+            .map(|regions| {
+                crate::rpa::ocr_regions_to_scene(
+                    frame.format.width,
+                    frame.format.height,
+                    &regions,
+                )
+            }),
+        _ => None,
+    };
+
+    let mut combined = primary.take();
+    for secondary in [browser_scene, ocr_scene].into_iter().flatten() {
+        match combined.as_mut() {
+            Some(scene) => scene.fuse_from(&secondary, 0.3),
+            None => combined = Some(secondary),
+        }
+    }
 
     if let Some(mut scene) = combined {
         scene.clip_to_viewport();
@@ -12693,7 +12721,8 @@ mod tests {
             CompatStats::default(),
         );
         state.ocr = OcrControl::unavailable();
-        let (status, body) = get_json(&public_router(state), "/ui/scene?format=wireframe").await;
+        let guarded = compat_router(state.clone()).merge(public_router(state));
+        let (status, body) = get_json(&guarded, "/ui/scene?format=wireframe").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
         assert_eq!(body["available"], false);
@@ -12741,7 +12770,7 @@ mod tests {
         state.scene_provider = Some(Arc::new(crate::ui_scene::StaticSceneProvider::new(Some(
             scene,
         ))));
-        let router = public_router(state);
+        let router = compat_router(state.clone()).merge(public_router(state));
 
         let (status, hints) = get_json(&router, "/ui/hints?level=3").await;
         assert_eq!(status, StatusCode::OK);

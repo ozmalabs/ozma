@@ -28,7 +28,7 @@ and the controller behaviour that preserves typed results.
 | `/backup/{status,init,run,snapshots,restore,stats,verify,estimate}` and `DELETE /backup/snapshots/{id}` | `controller/api.py` backup proxy routes | **Implemented (opt-in, local only)** | Opt-in `--backup-repo` + `--backup-password-file` (0600) provider wrapping the local `restic` CLI. Sources and restore targets are explicit allow-lists; stats/verify/estimate are local restic operations; no cloud destination, app inventory, DB hooks, scheduling, or retention policy. See [`phase4-backup-report.md`](phase4-backup-report.md). |
 | remaining `/backup/*` (`config`, `apps`, `apps/restore`, `onboarding`, cloud) | `controller/api.py` backup proxy routes | **Typed stub** (501) | Python `agent/backup.py` owns app inventory, cloud/S3/SFTP/REST destinations, scheduling, macOS Time Machine, and DB hooks. A restic repository cannot supply an OS app inventory, so the Rust node advertises and returns `backup.unsupported` for those sub-surfaces. |
 | `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit MAC addresses only, exact argv, no shell, no auto-trust, scan bounded to 1–15 s with `scan off` cleanup, lists bounded. Without the flag the routes return a typed 503 `bluetooth.not-configured`. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
-| `/ui/scene` | `controller/api.py::node_ui_scene` → `controller_compat::ui_scene` | **Partial (OCR or injected provider)** | Returns a physical scene as JSON, region hints, or a bounded wireframe (240×100 maximum). Tesseract regions are available when OCR is configured; platform accessibility/browser providers are an injection seam, not installed by default. No source returns `available:false`. |
+| `/ui/scene` | `controller/api.py::node_ui_scene` → guarded `controller_compat::ui_scene` | **Partial (browser scene/OCR, optional provider)** | Returns a physical scene as JSON, region hints, or a bounded wireframe (240×100 maximum). The bearer-guarded route forwards through the controller. Live `BrowserSceneHub` placements use captured viewport dimensions and fuse with Tesseract regions; platform accessibility providers remain an injection seam. No source returns `available:false`. |
 | `/ui/windows` | Python desktop agent (`agent/ozma_desktop_agent.py:996`); the controller consumes `/ui/hints` | **Typed stub** (501, public read-only) | Python `agent/ozma_desktop_agent.py` uses an in-guest accessibility provider. `ozma-node` still has no built-in in-guest accessibility adapter and must not invent window titles or positions. `/ui/hints` can project a configured physical scene; without one it returns its empty-shape `available:false` response. `/ui/windows` remains explicitly unsupported. |
 | `/serial/{status,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` consumes cursor reads with a legacy line-buffer fallback | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed ring buffer, returns exact text/hex writes, and streams bounded SSE. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
 | remaining `/serial/*` (`buffer`, `send`, `state`, `text`, `setup`) | `controller/serial_console.py::_poll_node_serial` and legacy panels | **Typed stub** (501) | The Python node's legacy buffer/send/state/text/setup names are not aliased. Use `/serial/read` and `/serial/write`; a controller that still polls `/serial/buffer` sees the stable `serial.unsupported` body. |
@@ -392,12 +392,13 @@ Routes:
   `setup`), `/rgb/state`, `/rgb/effect`, `/rgb/set`, `/rgb/off`, `/current`,
   `/current/history`
 - public read-only router (`controller_compat::public_router`): `/ui/windows`,
-  `/ui/scene`
+  `/ui/hints`
 
 Auth is unchanged from the existing node routes: control surfaces, including all
-RPA routes, stay behind the node bearer guard; `/ui/windows`, `/ui/scene`, and
-`/ui/hints` are public read-only probes. The 501 stubs never inspect or mutate
-hardware state.
+RPA routes and `/ui/scene` stay behind the node bearer guard; `/ui/windows` and
+`/ui/hints` are public read-only probes. `/ui/scene` can invoke OCR on captured
+screen content, so it requires the node token. The 501 stubs never inspect or
+mutate hardware state.
 
 ## Discovery without probing
 

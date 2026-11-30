@@ -36,7 +36,7 @@ use tracing::{error, info, warn};
 #[cfg(target_os = "linux")]
 use ozma_node::usb_audio;
 use ozma_node::{
-    api, audio_runtime,
+    api, audio_runtime, browser_scene,
     config::{
         AudioRouterKind, DesktopCaptureSelection, DesktopCaptureTarget, NodeConfig, NodeProfile,
         PortalCursorKind, PortalSourceKind, PowerProvider, ProviderOverrides, ProviderSelection,
@@ -3734,6 +3734,7 @@ async fn run() -> std::process::ExitCode {
     } else {
         None
     };
+    let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
     let compat_state =
         controller_compat::ConnectionState::new(connection_info, compat_stats.clone())
             .with_power(power)
@@ -3767,7 +3768,8 @@ async fn run() -> std::process::ExitCode {
             .with_bluetooth(bluetooth_service)
             .with_serial(serial_service.clone())
             .with_buses(bus_state)
-            .with_app_control(app_control);
+            .with_app_control(app_control)
+            .with_browser_scene(Some(browser_scene_hub.clone()));
     // Control routes stay behind the bearer guard; the controller's read-only
     // probes are mounted after it so the unmodified controller works with
     // `--api-token`. See `controller_compat::{compat_router, public_router}`.
@@ -4253,7 +4255,7 @@ async fn run() -> std::process::ExitCode {
     background.push((
         "node-api",
         tokio::spawn(async move {
-            if let Err(error) = api::serve_with_scene_replay_and_sink(
+            if let Err(error) = api::serve_with_scene_replay_and_sink_and_browser_scene(
                 http_port,
                 quic_port,
                 api_capabilities,
@@ -4269,6 +4271,7 @@ async fn run() -> std::process::ExitCode {
                 hls_output_dir,
                 api_multi_console_hls,
                 api_shutdown,
+                Some(browser_scene_hub),
             )
             .await
             {

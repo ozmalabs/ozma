@@ -208,6 +208,11 @@ impl BrowserSceneHub {
         self.lock().commits.len()
     }
 
+    /// Returns the newest retained complete overlay revision, if any.
+    pub fn latest_commit(&self) -> Option<SceneCommit> {
+        self.lock().commits.back().cloned()
+    }
+
     pub fn video_frames(&self) -> Vec<VideoFrameMeta> {
         self.lock().video_frames.iter().cloned().collect()
     }
