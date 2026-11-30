@@ -4212,6 +4212,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             node_id, "/serial/write", method="POST", body=body
         )
 
+    @app.post("/api/v1/nodes/{node_id}/serial/control")
+    async def node_serial_control(request: Request, node_id: str) -> Any:
+        """Set DTR/RTS only when the node explicitly enabled serial control."""
+        _require_scope(request, SCOPE_WRITE)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Serial control body must be a JSON object")
+        return await _proxy_serial_surface(
+            node_id, "/serial/control", method="POST", body=body
+        )
+
     @app.get("/api/v1/nodes/{node_id}/serial/stream")
     async def node_serial_stream(request: Request, node_id: str) -> Any:
         """Stream a node's bounded serial SSE events without buffering."""

@@ -144,10 +144,12 @@ remediation}`. The status route keeps the most recent typed failure in
 - `GET /api/v1/nodes/{node_id}/serial/status`
 - `GET /api/v1/nodes/{node_id}/serial/read` (`max`, `since` forwarded)
 - `POST /api/v1/nodes/{node_id}/serial/write` (JSON body forwarded verbatim)
+- `POST /api/v1/nodes/{node_id}/serial/control` (DTR/RTS body; controller
+  `SCOPE_WRITE` and node `--serial-control` required)
 - `GET /api/v1/nodes/{node_id}/serial/stream` (`since`, `idle_ms` forwarded)
 
-`POST /serial/control` is node-only in this change; the controller proxy was
-not modified. It remains a bounded, guarded node endpoint.
+The node preserves the typed `serial.control-disabled` response when
+`--serial-control` is not enabled.
 
 `_proxy_serial_surface` preserves success JSON and `serial.*` typed errors.
 A typed `403 serial.permission-denied` is preserved rather than mistaken for a
@@ -156,7 +158,7 @@ token-free controller 502 explanation. The stream route uses
 `httpx.AsyncClient.stream` plus FastAPI `StreamingResponse`, so it does not
 buffer the whole serial stream. The node bearer token is only sent in the
 upstream request header; it never appears in a response or error detail.
-Status/read/stream require `SCOPE_READ`; write requires `SCOPE_WRITE`.
+Status/read/stream require `SCOPE_READ`; write/control require `SCOPE_WRITE`.
 
 ## Tests
 
@@ -226,7 +228,6 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   that cannot report CTS/DSR/DCD/RI shows `null`, not a guessed value.
 - The legacy Python `controller/serial_console.py` poller still requests
   `/serial/buffer`, which remains a typed 501; it has not been migrated to the
-  new `/serial/read` cursor API. The controller proxy does not expose
-  `/serial/control` yet.
+  new `/serial/read` cursor API.
 - `/serial/buffer`, `/serial/send`, `/serial/state`, `/serial/text`, and
   `/serial/setup` are intentionally not aliased.
