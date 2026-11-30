@@ -44,6 +44,7 @@ pub mod shutdown;
 pub mod software;
 pub mod thermal;
 pub mod transport;
+pub mod ui_a11y;
 pub mod ui_cdp;
 pub mod ui_scene;
 #[cfg(target_os = "linux")]
