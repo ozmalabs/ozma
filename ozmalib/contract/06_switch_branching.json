@@ -1,0 +1,61 @@
+{
+  "name": "switch_branching",
+  "description": "Switch node routes item to matching case branch and skips other branches",
+  "workflow": {
+    "id": "wf-switch-1",
+    "name": "Switch Branching",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      {
+        "id": "route",
+        "type": "switch",
+        "params": {
+          "field": "$json.tier",
+          "cases": {
+            "gold": "gold",
+            "silver": "silver"
+          },
+          "default": "standard"
+        }
+      },
+      {
+        "id": "on_gold",
+        "type": "set_variable",
+        "params": { "name": "priority", "value": 1 }
+      },
+      {
+        "id": "on_silver",
+        "type": "set_variable",
+        "params": { "name": "priority", "value": 2 }
+      },
+      {
+        "id": "on_default",
+        "type": "set_variable",
+        "params": { "name": "priority", "value": 3 }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "route" },
+      { "from": "route", "to": "on_gold", "branch": "gold" },
+      { "from": "route", "to": "on_silver", "branch": "silver" },
+      { "from": "route", "to": "on_default", "branch": "standard" }
+    ]
+  },
+  "event": {},
+  "initial_items": [{ "tier": "silver" }],
+  "expect": {
+    "status": "success",
+    "nodes": [
+      { "node_id": "trig", "status": "success" },
+      { "node_id": "route", "status": "success" },
+      { "node_id": "on_gold", "status": "skipped" },
+      {
+        "node_id": "on_silver",
+        "status": "success",
+        "output_items_contains": [{ "tier": "silver", "priority": 2 }]
+      },
+      { "node_id": "on_default", "status": "skipped" }
+    ]
+  }
+}

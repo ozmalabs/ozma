@@ -1,0 +1,38 @@
+{
+  "name": "set_variable_chain",
+  "description": "Chained set_variable preserves native JSON types via exact token interpolation",
+  "workflow": {
+    "id": "wf-setvar-1",
+    "name": "Set Variable Chain",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      {
+        "id": "s1",
+        "type": "set_variable",
+        "params": { "name": "count", "value": "$json.n" }
+      },
+      {
+        "id": "s2",
+        "type": "set_variable",
+        "params": { "name": "copied", "value": "{count}" }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "s1" },
+      { "from": "s1", "to": "s2" }
+    ]
+  },
+  "event": {},
+  "initial_items": [{ "n": 99 }],
+  "expect": {
+    "status": "success",
+    "nodes": [
+      {
+        "node_id": "s2",
+        "status": "success",
+        "output_items_contains": [{ "n": 99, "count": 99, "copied": 99 }]
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "dag_validation_valid",
+  "description": "Valid linear DAG: manual trigger -> set_variable succeeds",
+  "workflow": {
+    "id": "wf-valid-1",
+    "name": "Valid Linear Workflow",
+    "enabled": true,
+    "nodes": [
+      {
+        "id": "trig",
+        "type": "manual",
+        "params": {}
+      },
+      {
+        "id": "set1",
+        "type": "set_variable",
+        "params": {
+          "name": "greeting",
+          "value": "hello"
+        }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "set1" }
+    ]
+  },
+  "event": { "user": "alice" },
+  "initial_items": [{ "user": "alice" }],
+  "expect": {
+    "status": "success",
+    "nodes": [
+      {
+        "node_id": "trig",
+        "status": "success",
+        "truncated": false,
+        "output_items_contains": [{ "user": "alice" }]
+      },
+      {
+        "node_id": "set1",
+        "status": "success",
+        "truncated": false,
+        "output_items_contains": [{ "user": "alice", "greeting": "hello" }]
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "name": "if_branching",
+  "description": "If node routes item to true branch and skips false branch",
+  "workflow": {
+    "id": "wf-if-1",
+    "name": "If Branching",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      {
+        "id": "check",
+        "type": "if",
+        "params": { "field": "$json.temp", "op": "gt", "value": 30 }
+      },
+      {
+        "id": "hot",
+        "type": "set_variable",
+        "params": { "name": "alert", "value": "overheat" }
+      },
+      {
+        "id": "cool",
+        "type": "set_variable",
+        "params": { "name": "alert", "value": "normal" }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "check" },
+      { "from": "check", "to": "hot", "branch": "true" },
+      { "from": "check", "to": "cool", "branch": "false" }
+    ]
+  },
+  "event": {},
+  "initial_items": [{ "temp": 42 }],
+  "expect": {
+    "status": "success",
+    "nodes": [
+      { "node_id": "trig", "status": "success" },
+      { "node_id": "check", "status": "success" },
+      {
+        "node_id": "hot",
+        "status": "success",
+        "output_items_contains": [{ "temp": 42, "alert": "overheat" }]
+      },
+      { "node_id": "cool", "status": "skipped" }
+    ]
+  }
+}
