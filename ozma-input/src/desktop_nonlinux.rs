@@ -581,15 +581,9 @@ impl InputSink for WindowsSendInputSink {
                     })
                 }
                 (DesktopInputOp::PointerAbsolute { x, y }, _) => {
-                    inner
-                        .enigo
-                        .move_mouse(x, y, Coordinate::Abs)
-                        .map_err(|e| {
-                            ApiError::new(
-                                codes::INPUT_UNAVAILABLE,
-                                format!("SendInput move abs: {e}"),
-                            )
-                        })?;
+                    inner.enigo.move_mouse(x, y, Coordinate::Abs).map_err(|e| {
+                        ApiError::new(codes::INPUT_UNAVAILABLE, format!("SendInput move abs: {e}"))
+                    })?;
                     Ok(SubmitReport {
                         reports_written: 1,
                         state_changed: true,
@@ -788,16 +782,23 @@ impl InputSink for MacOsCgEventSink {
             use core_graphics::geometry::CGPoint;
 
             let op = translate_desktop_event(DesktopTarget::MacOs, event)?;
-            let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| {
-                ApiError::new(
-                    codes::INPUT_UNAVAILABLE,
-                    "failed to create macOS CGEventSource",
-                )
-            })?;
+            let source =
+                CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| {
+                    ApiError::new(
+                        codes::INPUT_UNAVAILABLE,
+                        "failed to create macOS CGEventSource",
+                    )
+                })?;
             let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
 
             match (op, event) {
-                (DesktopInputOp::Key { code: keycode, down }, InputEvent::Key { code, .. }) => {
+                (
+                    DesktopInputOp::Key {
+                        code: keycode,
+                        down,
+                    },
+                    InputEvent::Key { code, .. },
+                ) => {
                     let ev = CGEvent::new_keyboard_event(source, keycode, down).map_err(|_| {
                         ApiError::new(codes::INPUT_UNAVAILABLE, "CGEvent keyboard creation failed")
                     })?;

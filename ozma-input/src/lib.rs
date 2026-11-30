@@ -143,8 +143,8 @@ mod uinput;
 
 pub use desktop_nonlinux::{
     hid_usage_to_macos_cgkeycode, hid_usage_to_windows_vk, open_desktop_input_sink,
-    translate_desktop_event, DesktopInputOp, DesktopTarget, MacOsCgEventSink,
-    RecordingDesktopSink, WindowsSendInputSink,
+    translate_desktop_event, DesktopInputOp, DesktopTarget, MacOsCgEventSink, RecordingDesktopSink,
+    WindowsSendInputSink,
 };
 pub use error::codes;
 pub use fake::FakeInputSink;
