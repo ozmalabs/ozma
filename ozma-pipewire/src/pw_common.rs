@@ -2,6 +2,7 @@
 //!
 //! Everything here is Linux-only and safe Rust.
 
+use std::os::fd::OwnedFd;
 use std::sync::Mutex;
 
 use pipewire as pw;
@@ -63,6 +64,22 @@ impl StreamTarget {
     /// name construction; the sink and monitor must already exist in the graph.
     pub fn monitor_for_sink(sink: &str) -> Self {
         Self::Object(format!("{sink}.monitor"))
+    }
+}
+
+/// Connect a PipeWire context either to the configured session daemon or over a
+/// pre-opened remote file descriptor (such as XDG Portal's `OpenPipeWireRemote`).
+pub(crate) fn connect_context(
+    context: &pw::context::ContextRc,
+    remote_fd: Option<OwnedFd>,
+) -> Result<pw::core::CoreRc, PipeWireError> {
+    match remote_fd {
+        None => context
+            .connect_rc(None)
+            .map_err(|error| PipeWireError::unavailable(format!("connect to PipeWire: {error}"))),
+        Some(fd) => context.connect_fd_rc(fd, None).map_err(|error| {
+            PipeWireError::unavailable(format!("connect to PipeWire via remote fd: {error}"))
+        }),
     }
 }
 

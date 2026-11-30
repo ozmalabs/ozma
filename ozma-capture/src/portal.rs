@@ -48,8 +48,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::fs::{self, OpenOptions};
 use std::future::Future;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -108,6 +113,25 @@ pub const PORTAL_DEFAULT_FPS: u32 = 30;
 
 /// Largest width or height [`PortalCaptureConfig`] accepts.
 pub const MAX_PORTAL_DIMENSION: u32 = 16_384;
+
+/// Maximum byte length accepted for a portal restore token.
+pub const MAX_RESTORE_TOKEN_BYTES: usize = 4096;
+
+/// Validate a portal restore token before using or persisting it.
+fn validate_restore_token(token: &str) -> Result<&str, PortalError> {
+    if token.is_empty() || token.chars().any(|character| character.is_control()) {
+        return Err(PortalError::InvalidConfig(
+            "the portal restore token must be non-empty and contain no control characters"
+                .to_owned(),
+        ));
+    }
+    if token.len() > MAX_RESTORE_TOKEN_BYTES {
+        return Err(PortalError::InvalidConfig(format!(
+            "the portal restore token exceeds the {MAX_RESTORE_TOKEN_BYTES}-byte limit"
+        )));
+    }
+    Ok(token)
+}
 
 /// Portal source selection kind (`SelectSources.types`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -241,12 +265,7 @@ impl PortalConfig {
             ));
         }
         if let Some(token) = &self.restore_token {
-            if token.is_empty() || token.chars().any(|character| character.is_control()) {
-                return Err(PortalError::InvalidConfig(
-                    "the portal restore token must be non-empty and contain no control characters"
-                        .to_owned(),
-                ));
-            }
+            validate_restore_token(token)?;
         }
         Ok(())
     }
@@ -330,6 +349,328 @@ impl PortalStream {
     /// PipeWire target for the first selected node.
     pub fn target(&self) -> Result<StreamTarget, PortalError> {
         self.node_id().map(StreamTarget::NodeId)
+    }
+}
+
+/// Atomic, `0600`-permissioned persistence for XDG Portal ScreenCast restore tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoreTokenStore {
+    path: PathBuf,
+}
+
+impl RestoreTokenStore {
+    /// Create a token store backed by `path`.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    /// Default XDG state path (`$XDG_STATE_HOME/ozma/portal-restore-token` or
+    /// `$HOME/.local/state/ozma/portal-restore-token`).
+    pub fn default_path() -> Option<PathBuf> {
+        if let Some(state_home) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(state_home).join("ozma").join("portal-restore-token"));
+        }
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(|home| {
+                PathBuf::from(home)
+                    .join(".local")
+                    .join("state")
+                    .join("ozma")
+                    .join("portal-restore-token")
+            })
+    }
+
+    /// Backing file path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Load a previously saved restore token, returning `Ok(None)` if absent.
+    pub fn load(&self) -> Result<Option<String>, PortalError> {
+        let file = match fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(PortalError::Storage {
+                    operation: "load".to_owned(),
+                    path: self.path.display().to_string(),
+                    message: error.to_string(),
+                });
+            }
+        };
+
+        let mut buf = Vec::new();
+        file.take((MAX_RESTORE_TOKEN_BYTES + 1) as u64)
+            .read_to_end(&mut buf)
+            .map_err(|error| PortalError::Storage {
+                operation: "load".to_owned(),
+                path: self.path.display().to_string(),
+                message: error.to_string(),
+            })?;
+
+        if buf.len() > MAX_RESTORE_TOKEN_BYTES {
+            return Err(PortalError::InvalidConfig(format!(
+                "the persisted portal restore token exceeds the {MAX_RESTORE_TOKEN_BYTES}-byte limit"
+            )));
+        }
+
+        let raw = String::from_utf8(buf).map_err(|error| PortalError::Storage {
+            operation: "load".to_owned(),
+            path: self.path.display().to_string(),
+            message: format!("restore token is not valid UTF-8: {error}"),
+        })?;
+        let trimmed = raw.trim_end_matches(['\n', '\r']);
+        validate_restore_token(trimmed)?;
+        Ok(Some(trimmed.to_owned()))
+    }
+
+    /// Atomically persist `token` with `0600` permissions on Unix.
+    pub fn save(&self, token: &str) -> Result<(), PortalError> {
+        let token = validate_restore_token(token)?;
+
+        if let Some(parent) = self.path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            builder.mode(0o700);
+            builder.create(parent).map_err(|error| PortalError::Storage {
+                operation: "mkdir".to_owned(),
+                path: parent.display().to_string(),
+                message: error.to_string(),
+            })?;
+        }
+
+        let counter = TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let file_name = self
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("portal-restore-token");
+        let tmp_name = format!(".{file_name}.{}.{counter}.tmp", std::process::id());
+        let tmp_path = match self.path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => parent.join(tmp_name),
+            None => PathBuf::from(tmp_name),
+        };
+
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+
+        let mut tmp_file = options
+            .open(&tmp_path)
+            .map_err(|error| PortalError::Storage {
+                operation: "save".to_owned(),
+                path: tmp_path.display().to_string(),
+                message: error.to_string(),
+            })?;
+
+        let write_result = (|| -> Result<(), std::io::Error> {
+            #[cfg(unix)]
+            tmp_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            tmp_file.write_all(token.as_bytes())?;
+            tmp_file.sync_all()?;
+            Ok(())
+        })();
+
+        drop(tmp_file);
+
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(PortalError::Storage {
+                operation: "save".to_owned(),
+                path: tmp_path.display().to_string(),
+                message: error.to_string(),
+            });
+        }
+
+        if let Err(error) = fs::rename(&tmp_path, &self.path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(PortalError::Storage {
+                operation: "save".to_owned(),
+                path: self.path.display().to_string(),
+                message: error.to_string(),
+            });
+        }
+
+        Ok(())
+    }
+
+    /// Remove any persisted restore token; missing files are treated as `Ok(())`.
+    pub fn clear(&self) -> Result<(), PortalError> {
+        match fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(PortalError::Storage {
+                operation: "clear".to_owned(),
+                path: self.path.display().to_string(),
+                message: error.to_string(),
+            }),
+        }
+    }
+}
+
+/// Validated `OpenPipeWireRemote` file descriptor ready for PipeWire handoff.
+pub struct OwnedPortalFd {
+    fd: OwnedFd,
+    session_handle: String,
+    node_id: u32,
+}
+
+impl fmt::Debug for OwnedPortalFd {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OwnedPortalFd")
+            .field("raw_fd", &self.fd.as_raw_fd())
+            .field("session_handle", &self.session_handle)
+            .field("node_id", &self.node_id)
+            .finish()
+    }
+}
+
+impl OwnedPortalFd {
+    /// Wrap an `OwnedFd` together with its portal session handle and non-zero node id.
+    pub fn new(
+        fd: OwnedFd,
+        session_handle: impl Into<String>,
+        node_id: u32,
+    ) -> Result<Self, PortalError> {
+        let session_handle = session_handle.into();
+        if session_handle.trim().is_empty() {
+            return Err(PortalError::MissingResult(
+                "`session_handle` for PipeWire fd handoff".to_owned(),
+            ));
+        }
+        if node_id == 0 {
+            return Err(PortalError::MalformedResult {
+                field: "streams.id".to_owned(),
+                message: "PipeWire fd handoff requires a non-zero node id".to_owned(),
+            });
+        }
+        Ok(Self {
+            fd,
+            session_handle,
+            node_id,
+        })
+    }
+
+    /// Raw file descriptor number (valid while `self` is alive).
+    pub fn raw_fd(&self) -> RawFd {
+        self.fd.as_raw_fd()
+    }
+
+    /// Borrowed view of the underlying file descriptor.
+    pub fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+
+    /// Portal session handle associated with this fd.
+    pub fn session_handle(&self) -> &str {
+        &self.session_handle
+    }
+
+    /// Selected PipeWire node id associated with this fd.
+    pub fn node_id(&self) -> u32 {
+        self.node_id
+    }
+
+    /// Duplicate the underlying fd with `FD_CLOEXEC`.
+    pub fn try_clone(&self) -> Result<Self, PortalError> {
+        let cloned = self
+            .fd
+            .try_clone()
+            .map_err(|error| PortalError::PipeWireFdUnavailable {
+                message: format!("failed to duplicate portal PipeWire fd: {error}"),
+            })?;
+        Ok(Self {
+            fd: cloned,
+            session_handle: self.session_handle.clone(),
+            node_id: self.node_id,
+        })
+    }
+
+    /// Consume the wrapper and return the owned PipeWire remote fd.
+    pub fn into_inner(self) -> OwnedFd {
+        self.fd
+    }
+}
+
+/// Validated PipeWire fd handoff bundle produced from a [`PortalStream`].
+pub struct PortalFdHandoff {
+    /// Selected PipeWire node id (guaranteed non-zero).
+    pub node_id: u32,
+    /// Selected stream metadata.
+    pub stream: PortalStreamInfo,
+    /// Permission-bearing PipeWire remote fd.
+    pub remote_fd: OwnedPortalFd,
+    /// Validated restore token returned by the portal, if any.
+    pub restore_token: Option<String>,
+    /// Keeps the portal D-Bus session alive while the PipeWire stream runs.
+    #[doc(hidden)]
+    pub keepalive: Option<Arc<dyn PortalTransport>>,
+}
+
+impl fmt::Debug for PortalFdHandoff {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PortalFdHandoff")
+            .field("node_id", &self.node_id)
+            .field("stream", &self.stream)
+            .field("remote_fd", &self.remote_fd)
+            .field("has_restore_token", &self.restore_token.is_some())
+            .field("has_keepalive", &self.keepalive.is_some())
+            .finish()
+    }
+}
+
+impl PortalFdHandoff {
+    /// Validate and extract an fd-handoff bundle from a [`PortalStream`].
+    pub fn from_stream(mut stream: PortalStream) -> Result<Self, PortalError> {
+        let first = stream.streams.first().cloned().ok_or_else(|| {
+            PortalError::MissingResult(
+                "the portal returned no streams for the selected source".to_owned(),
+            )
+        })?;
+        let fd = stream.pipewire_fd.take().ok_or_else(|| {
+            PortalError::PipeWireFdUnavailable {
+                message: stream
+                    .pipewire_fd_error
+                    .take()
+                    .unwrap_or_else(|| "the portal returned no OpenPipeWireRemote fd".to_owned()),
+            }
+        })?;
+        let restore_token = match stream.restore_token.take() {
+            Some(token) => {
+                validate_restore_token(&token)?;
+                Some(token)
+            }
+            None => None,
+        };
+        let remote_fd = OwnedPortalFd::new(fd, stream.session_handle, first.node_id)?;
+        Ok(Self {
+            node_id: first.node_id,
+            stream: first,
+            remote_fd,
+            restore_token,
+            keepalive: stream.keepalive,
+        })
+    }
+
+    /// Persist the returned restore token to `store` if one is present.
+    pub fn persist_restore_token(&self, store: &RestoreTokenStore) -> Result<bool, PortalError> {
+        match &self.restore_token {
+            Some(token) => {
+                store.save(token)?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Consume the handoff into `(node_id, OwnedFd, keepalive)` for PipeWire connection.
+    pub fn into_parts(self) -> (u32, OwnedFd, Option<Arc<dyn PortalTransport>>) {
+        (self.node_id, self.remote_fd.into_inner(), self.keepalive)
     }
 }
 
@@ -417,6 +758,17 @@ pub enum PortalError {
     /// Configuration that cannot be honoured.
     #[error("invalid portal configuration: {0}")]
     InvalidConfig(String),
+
+    /// Reading or writing local portal state (such as a restore token) failed.
+    #[error("portal state storage `{operation}` failed for `{path}`: {message}")]
+    Storage {
+        /// Operation that failed (`load`, `save`, `clear`, `mkdir`).
+        operation: String,
+        /// Target path.
+        path: String,
+        /// Underlying I/O error.
+        message: String,
+    },
 }
 
 impl PortalError {
@@ -430,6 +782,7 @@ impl PortalError {
             Self::InvalidConfig(_) | Self::MalformedResult { .. } => {
                 (codes::INVALID_REQUEST, false)
             }
+            Self::Storage { .. } => (codes::CAPTURE_UNAVAILABLE, false),
             Self::MissingResult(_) => (codes::CAPTURE_UNAVAILABLE, true),
             Self::BusUnavailable { .. } | Self::ServiceUnavailable | Self::Bus { .. } => {
                 (codes::CAPTURE_UNAVAILABLE, true)
@@ -1163,6 +1516,48 @@ impl PortalScreenCast {
             self.transport.close_session(session),
         )
         .await;
+    }
+
+    /// Populate `config.restore_token` from `store` if none is explicitly set.
+    pub fn with_persisted_restore_token(
+        mut config: PortalConfig,
+        store: &RestoreTokenStore,
+    ) -> Result<PortalConfig, PortalError> {
+        if config.restore_token.is_none() {
+            config.restore_token = store.load()?;
+        }
+        Ok(config)
+    }
+
+    /// Persist a restore token from `stream` into `store`, returning `true` when
+    /// a token was present and saved.
+    pub fn persist_restore_token(
+        stream: &PortalStream,
+        store: &RestoreTokenStore,
+    ) -> Result<bool, PortalError> {
+        match &stream.restore_token {
+            Some(token) => {
+                store.save(token)?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Validate and extract a [`PortalFdHandoff`] from a completed [`PortalStream`].
+    pub fn prepare_fd_handoff(stream: PortalStream) -> Result<PortalFdHandoff, PortalError> {
+        PortalFdHandoff::from_stream(stream)
+    }
+
+    /// Run [`request_stream`](Self::request_stream) and persist any returned
+    /// restore token into `store`.
+    pub async fn request_stream_with_token_store(
+        &self,
+        store: &RestoreTokenStore,
+    ) -> Result<PortalStream, PortalError> {
+        let stream = self.request_stream().await?;
+        Self::persist_restore_token(&stream, store)?;
+        Ok(stream)
     }
 }
 
@@ -2056,5 +2451,153 @@ mod tests {
                 stream.pipewire_fd.is_some()
             );
         }
+    }
+
+    #[test]
+    fn restore_token_store_round_trip_permissions_and_clear() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token_path = dir.path().join("nested").join("portal-restore-token");
+        let store = RestoreTokenStore::new(&token_path);
+
+        assert_eq!(store.load().unwrap(), None);
+
+        store.save("token-alpha-1").unwrap();
+        assert_eq!(store.load().unwrap().as_deref(), Some("token-alpha-1"));
+
+        #[cfg(unix)]
+        {
+            let file_mode = fs::metadata(&token_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(file_mode, 0o600, "token file must be 0600");
+            let dir_mode = fs::metadata(token_path.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(dir_mode & 0o077, 0, "parent directory must not be group/world accessible");
+        }
+
+        // Atomic overwrite replaces the previous token and leaves no temp files.
+        store.save("token-beta-2").unwrap();
+        assert_eq!(store.load().unwrap().as_deref(), Some("token-beta-2"));
+        let entries: Vec<_> = fs::read_dir(token_path.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["portal-restore-token".to_owned()]);
+
+        store.clear().unwrap();
+        assert_eq!(store.load().unwrap(), None);
+        // Clearing an already-absent file is idempotent.
+        store.clear().unwrap();
+    }
+
+    #[test]
+    fn restore_token_store_rejects_empty_control_and_oversized_tokens() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = RestoreTokenStore::new(dir.path().join("token"));
+
+        assert!(matches!(
+            store.save(""),
+            Err(PortalError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            store.save("bad\ntoken"),
+            Err(PortalError::InvalidConfig(_))
+        ));
+        let oversized = "x".repeat(MAX_RESTORE_TOKEN_BYTES + 1);
+        assert!(matches!(
+            store.save(&oversized),
+            Err(PortalError::InvalidConfig(_))
+        ));
+        // None of the rejected saves should have created the file.
+        assert_eq!(store.load().unwrap(), None);
+
+        // Oversized or empty files already on disk are also rejected on load.
+        fs::write(store.path(), &oversized).unwrap();
+        assert!(matches!(store.load(), Err(PortalError::InvalidConfig(_))));
+        fs::write(store.path(), "").unwrap();
+        assert!(matches!(store.load(), Err(PortalError::InvalidConfig(_))));
+    }
+
+    #[tokio::test]
+    async fn fd_handoff_validates_and_persists_restore_token() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = RestoreTokenStore::new(dir.path().join("restore-token"));
+
+        let mut props: HashMap<String, Value<'static>> = HashMap::new();
+        props.insert("source_type".to_owned(), Value::from(1u32));
+        let stream_val = Value::Structure(Structure::from((42u32, Value::Dict(Dict::from(props)))));
+        let start = results(vec![
+            ("streams", Value::Array(Array::from(vec![stream_val]))),
+            ("restore_token", Value::from("persisted-tok-99".to_owned())),
+        ]);
+
+        let portal = client(FakeTransport::ready().with_start(start));
+        let stream = portal
+            .request_stream_with_token_store(&store)
+            .await
+            .unwrap();
+        assert_eq!(store.load().unwrap().as_deref(), Some("persisted-tok-99"));
+
+        let loaded_cfg =
+            PortalScreenCast::with_persisted_restore_token(PortalConfig::default(), &store)
+                .unwrap();
+        assert_eq!(
+            loaded_cfg.restore_token.as_deref(),
+            Some("persisted-tok-99")
+        );
+
+        let handoff = PortalScreenCast::prepare_fd_handoff(stream).unwrap();
+        assert_eq!(handoff.node_id, 42);
+        assert_eq!(handoff.remote_fd.node_id(), 42);
+        assert!(handoff.remote_fd.raw_fd() >= 0);
+        assert_eq!(
+            handoff.remote_fd.session_handle(),
+            "/org/freedesktop/portal/desktop/session/1_42/ozma"
+        );
+        let cloned = handoff.remote_fd.try_clone().unwrap();
+        assert_ne!(cloned.raw_fd(), handoff.remote_fd.raw_fd());
+
+        let (node_id, fd, keepalive) = handoff.into_parts();
+        assert_eq!(node_id, 42);
+        assert!(fd.as_raw_fd() >= 0);
+        assert!(keepalive.is_some());
+    }
+
+    #[test]
+    fn fd_handoff_rejects_missing_fd_and_zero_node() {
+        let missing_fd = PortalStream {
+            session_handle: "/s".to_owned(),
+            streams: vec![PortalStreamInfo {
+                node_id: 42,
+                position: None,
+                size: None,
+                source_type: None,
+                mapping_id: None,
+            }],
+            pipewire_fd: None,
+            pipewire_fd_error: Some("UnknownMethod".to_owned()),
+            restore_token: None,
+            keepalive: None,
+        };
+        let err = PortalFdHandoff::from_stream(missing_fd).unwrap_err();
+        assert!(matches!(err, PortalError::PipeWireFdUnavailable { .. }));
+
+        let zero_node = PortalStream {
+            session_handle: "/s".to_owned(),
+            streams: vec![PortalStreamInfo {
+                node_id: 0,
+                position: None,
+                size: None,
+                source_type: None,
+                mapping_id: None,
+            }],
+            pipewire_fd: Some(fake_fd()),
+            pipewire_fd_error: None,
+            restore_token: None,
+            keepalive: None,
+        };
+        let err = PortalFdHandoff::from_stream(zero_node).unwrap_err();
+        assert!(matches!(err, PortalError::MalformedResult { .. }));
     }
 }

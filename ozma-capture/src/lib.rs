@@ -146,10 +146,11 @@ pub use pipewire::{
 /// XDG Desktop Portal ScreenCast client and provider.
 #[cfg(all(target_os = "linux", feature = "portal"))]
 pub use portal::{
-    portal_request_path, PortalCaptureConfig, PortalCaptureProvider, PortalCaptureSource,
-    PortalConfig, PortalCursorMode, PortalError, PortalPreflight, PortalResults, PortalScreenCast,
-    PortalSourceType, PortalStream, PortalStreamInfo, PortalTransport, ZbusPortalTransport,
-    MAX_PORTAL_DIMENSION, MIN_SCREENCAST_VERSION, PORTAL_BUS_NAME, PORTAL_DEFAULT_FPS,
+    portal_request_path, OwnedPortalFd, PortalCaptureConfig, PortalCaptureProvider,
+    PortalCaptureSource, PortalConfig, PortalCursorMode, PortalError, PortalFdHandoff,
+    PortalPreflight, PortalResults, PortalScreenCast, PortalSourceType, PortalStream,
+    PortalStreamInfo, PortalTransport, RestoreTokenStore, ZbusPortalTransport, MAX_PORTAL_DIMENSION,
+    MAX_RESTORE_TOKEN_BYTES, MIN_SCREENCAST_VERSION, PORTAL_BUS_NAME, PORTAL_DEFAULT_FPS,
     PORTAL_DEFAULT_HEIGHT, PORTAL_DEFAULT_ID, PORTAL_DEFAULT_NAME,
     PORTAL_DEFAULT_PREFLIGHT_TIMEOUT, PORTAL_DEFAULT_RESPONSE_TIMEOUT, PORTAL_DEFAULT_WIDTH,
     PORTAL_OBJECT_PATH, REQUEST_INTERFACE, SCREENCAST_INTERFACE, SCREENCAST_VERSION_VIRTUAL,
