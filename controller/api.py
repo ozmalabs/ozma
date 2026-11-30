@@ -5037,6 +5037,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _node_rpa_proxy(node_id, path, "POST", timeout=30.0)
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
+    @app.post("/api/v1/nodes/{node_id}/rpa/screenshot")
     async def node_rpa_screenshot(node_id: str, console: str | None = None) -> Any:
         """Get a JPEG screenshot from a node's capture card.
 
