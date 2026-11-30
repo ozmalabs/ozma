@@ -13,8 +13,8 @@
 //!   re-queries the output, and rolls back to the previous mode if the apply or
 //!   verification fails.
 //! * `GET /clipboard` / `POST /clipboard` read and write UTF-8 text through
-//!   `xclip` or `xsel` with a bounded size. There is no success without a real
-//!   tool exit status of zero.
+//!   `xclip` or `xsel` (X11) or `wl-paste` / `wl-copy` (Wayland) with a bounded
+//!   size. There is no success without a real tool exit status of zero.
 //! * `GET /wallpaper` / `POST /wallpaper` set a validated local image through
 //!   `feh`, `xwallpaper`, or `swaybg`. Remote URLs are rejected; this node
 //!   never downloads an image.
@@ -712,7 +712,7 @@ pub struct WallpaperApplied {
 pub struct DesktopControlsStatus {
     /// Explicit `--x11-display` or ambient `DISPLAY`.
     pub x11_display: Option<String>,
-    /// Ambient `WAYLAND_DISPLAY`, used only for `swaybg`.
+    /// Ambient `WAYLAND_DISPLAY`, used for Wayland layout, clipboard, and wallpaper.
     pub wayland_display: Option<String>,
     /// Display geometry control availability.
     pub geometry: ControlAvailability,
@@ -1215,6 +1215,12 @@ pub struct WallpaperChange {
     pub persistent: bool,
 }
 
+struct ClipboardTarget {
+    env_key: &'static str,
+    display: String,
+    tool: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WallpaperTool {
     Feh,
@@ -1640,27 +1646,43 @@ impl DesktopControls {
             available: false,
             tool: tools.first().cloned(),
             tools,
-            reason: Some("no X11 display (set --x11-display or DISPLAY) or Wayland display".to_owned()),
+            reason: Some(
+                "no X11 display (set --x11-display or DISPLAY) or Wayland display".to_owned(),
+            ),
         }
     }
 
     fn clipboard_availability(&self) -> ControlAvailability {
-        let tools = self.available_tools(&["xclip", "xsel"]);
-        if self.inner.display.is_none() {
+        if self.inner.display.is_some() {
+            let tools = self.available_tools(&["xclip", "xsel"]);
             return ControlAvailability {
-                available: false,
+                available: !tools.is_empty(),
                 tool: tools.first().cloned(),
+                reason: tools
+                    .is_empty()
+                    .then(|| "neither xclip nor xsel was found in PATH".to_owned()),
                 tools,
-                reason: Some("no X11 display (set --x11-display or DISPLAY)".to_owned()),
             };
         }
+        if self.inner.wayland_display.is_some() {
+            let tools = self.available_tools(&["wl-paste", "wl-copy"]);
+            return ControlAvailability {
+                available: !tools.is_empty(),
+                tool: tools.first().cloned(),
+                reason: tools
+                    .is_empty()
+                    .then(|| "neither wl-paste nor wl-copy was found in PATH".to_owned()),
+                tools,
+            };
+        }
+        let tools = self.available_tools(&["xclip", "xsel", "wl-paste", "wl-copy"]);
         ControlAvailability {
-            available: !tools.is_empty(),
+            available: false,
             tool: tools.first().cloned(),
-            reason: tools
-                .is_empty()
-                .then(|| "neither xclip nor xsel was found in PATH".to_owned()),
             tools,
+            reason: Some(
+                "no X11 display (set --x11-display or DISPLAY) or Wayland display".to_owned(),
+            ),
         }
     }
 
@@ -1730,8 +1752,51 @@ impl DesktopControls {
         self.require_x11_tool("geometry", &["xrandr"])
     }
 
-    fn require_clipboard(&self) -> Result<(String, String, String), DesktopError> {
-        self.require_x11_tool("clipboard", &["xclip", "xsel"])
+    fn require_clipboard_tool(
+        &self,
+        wayland_candidates: &[&str],
+    ) -> Result<ClipboardTarget, DesktopError> {
+        if self.display().is_some() {
+            let (display, tool, _) = self.require_x11_tool("clipboard", &["xclip", "xsel"])?;
+            return Ok(ClipboardTarget {
+                env_key: "DISPLAY",
+                display,
+                tool,
+            });
+        }
+        let wayland_display =
+            self.inner
+                .wayland_display
+                .as_deref()
+                .ok_or_else(|| DesktopError::NoDisplay {
+                    reason: "No X11 or Wayland display is configured or present in DISPLAY or \
+                             WAYLAND_DISPLAY."
+                        .to_owned(),
+                })?;
+        let tool = wayland_candidates
+            .iter()
+            .find_map(|candidate| {
+                self.inner
+                    .runner
+                    .lookup(candidate)
+                    .map(|_| (*candidate).to_owned())
+            })
+            .ok_or_else(|| DesktopError::ToolMissing {
+                control: "clipboard",
+                candidates: wayland_candidates
+                    .iter()
+                    .map(|candidate| (*candidate).to_owned())
+                    .collect(),
+                reason: format!(
+                    "None of {} is available for the Wayland clipboard control.",
+                    wayland_candidates.join(", ")
+                ),
+            })?;
+        Ok(ClipboardTarget {
+            env_key: "WAYLAND_DISPLAY",
+            display: wayland_display.to_owned(),
+            tool,
+        })
     }
 
     fn wallpaper_tool(&self) -> Result<WallpaperTool, DesktopError> {
@@ -2689,15 +2754,16 @@ impl DesktopControls {
             });
         }
         let cvt_text = String::from_utf8_lossy(&cvt_out.stdout);
-        let modeline = parse_cvt_modeline(&cvt_text).map_err(|reason| DesktopError::ApplyFailed {
-            code: "display.newmode_failed",
-            message: format!("Could not parse cvt modeline: {reason}"),
-            details: serde_json::json!({
-                "display": display,
-                "output": output,
-                "stdout": cvt_text,
-            }),
-        })?;
+        let modeline =
+            parse_cvt_modeline(&cvt_text).map_err(|reason| DesktopError::ApplyFailed {
+                code: "display.newmode_failed",
+                message: format!("Could not parse cvt modeline: {reason}"),
+                details: serde_json::json!({
+                    "display": display,
+                    "output": output,
+                    "stdout": cvt_text,
+                }),
+            })?;
 
         let newmode_argv = xrandr_newmode_argv(display, &modeline);
         let newmode_out = self
@@ -2716,8 +2782,8 @@ impl DesktopControls {
             })?;
         if !newmode_out.success() {
             let stderr = newmode_out.stderr.trim();
-            let already_exists =
-                stderr.contains("BadName") || stderr.to_ascii_lowercase().contains("already exists");
+            let already_exists = stderr.contains("BadName")
+                || stderr.to_ascii_lowercase().contains("already exists");
             if !already_exists {
                 return Err(DesktopError::ApplyFailed {
                     code: "display.newmode_failed",
@@ -2777,19 +2843,26 @@ impl DesktopControls {
         })
     }
 
-    /// Read UTF-8 text from the X11 clipboard.
+    /// Read UTF-8 text from the X11 or Wayland clipboard.
     pub async fn clipboard(&self) -> Result<ClipboardRead, DesktopError> {
-        let (display, tool, _) = self.require_clipboard()?;
+        let target = self.require_clipboard_tool(&["wl-paste"])?;
+        let tool = target.tool;
+        let display = target.display;
+        let session = if target.env_key == "WAYLAND_DISPLAY" {
+            "Wayland"
+        } else {
+            "X11"
+        };
         let (program, args) = clipboard_read_argv(&tool);
         let mut request =
             CommandRequest::new(program, args.iter().map(|arg| (*arg).to_owned()).collect())
-                .with_env("DISPLAY", display.clone());
+                .with_env(target.env_key, display.clone());
         request.max_stdout = MAX_CLIPBOARD_BYTES + 1;
         let output = self.inner.runner.run(request).await.map_err(|error| {
             if looks_like_no_display(&error.to_string()) {
                 DesktopError::NoDisplay {
                     reason: format!(
-                        "The X11 clipboard could not be read because display {display} is \
+                        "The {session} clipboard could not be read because display {display} is \
                          unavailable: {error}"
                     ),
                 }
@@ -2805,8 +2878,8 @@ impl DesktopControls {
             if looks_like_no_display(&output.stderr) {
                 return Err(DesktopError::NoDisplay {
                     reason: format!(
-                        "The X11 clipboard could not be read because the display is unavailable: \
-                         {}",
+                        "The {session} clipboard could not be read because the display is \
+                         unavailable: {}",
                         output.stderr.trim()
                     ),
                 });
@@ -2859,9 +2932,16 @@ impl DesktopControls {
         })
     }
 
-    /// Write UTF-8 text to the X11 clipboard.
+    /// Write UTF-8 text to the X11 or Wayland clipboard.
     pub async fn set_clipboard(&self, text: String) -> Result<ClipboardWrite, DesktopError> {
-        let (display, tool, _) = self.require_clipboard()?;
+        let target = self.require_clipboard_tool(&["wl-copy"])?;
+        let tool = target.tool;
+        let display = target.display;
+        let session = if target.env_key == "WAYLAND_DISPLAY" {
+            "Wayland"
+        } else {
+            "X11"
+        };
         let bytes = text.as_bytes().to_vec();
         if bytes.len() > MAX_CLIPBOARD_BYTES {
             return Err(DesktopError::TooLarge {
@@ -2885,17 +2965,18 @@ impl DesktopControls {
         let request =
             CommandRequest::new(program, args.iter().map(|arg| (*arg).to_owned()).collect())
                 .with_stdin(bytes.clone())
-                .with_env("DISPLAY", display.clone())
+                .with_env(target.env_key, display.clone())
                 .with_env(SELECTION_OWNER_ENV, marker.clone())
-                // `xclip`/`xsel` fork a selection owner. Isolating the process
-                // group lets a later write or shutdown terminate exactly that
-                // owner (plus the marker fallback for a daemonized child).
+                // `xclip`/`xsel`/`wl-copy` fork a selection owner. Isolating the
+                // process group lets a later write or shutdown terminate
+                // exactly that owner (plus the marker fallback for a daemonized
+                // child).
                 .with_process_group(true);
         let output = self.inner.runner.run(request).await.map_err(|error| {
             if looks_like_no_display(&error.to_string()) {
                 DesktopError::NoDisplay {
                     reason: format!(
-                        "The X11 clipboard could not be written because display {display} is \
+                        "The {session} clipboard could not be written because display {display} is \
                          unavailable: {error}"
                     ),
                 }
@@ -2916,7 +2997,7 @@ impl DesktopControls {
             if looks_like_no_display(&output.stderr) {
                 return Err(DesktopError::NoDisplay {
                     reason: format!(
-                        "The X11 clipboard could not be written because display {display} is \
+                        "The {session} clipboard could not be written because display {display} is \
                          unavailable: {}",
                         output.stderr.trim()
                     ),
@@ -4787,23 +4868,24 @@ fn looks_like_no_display(message: &str) -> bool {
         || message.contains("unable to open display")
         || message.contains("couldn't connect to display")
         || message.contains("failed to connect to wayland")
+        || message.contains("failed to connect to a wayland")
         || message.contains("could not connect to wayland")
         || message.contains("no display")
 }
 
 fn clipboard_read_argv(tool: &str) -> (&'static str, &'static [&'static str]) {
-    if tool == "xsel" {
-        ("xsel", &["-b", "-o"])
-    } else {
-        ("xclip", &["-selection", "clipboard", "-o"])
+    match tool {
+        "xsel" => ("xsel", &["-b", "-o"]),
+        "wl-paste" => ("wl-paste", &["--no-newline"]),
+        _ => ("xclip", &["-selection", "clipboard", "-o"]),
     }
 }
 
 fn clipboard_write_argv(tool: &str) -> (&'static str, &'static [&'static str]) {
-    if tool == "xsel" {
-        ("xsel", &["-b", "-i"])
-    } else {
-        ("xclip", &["-selection", "clipboard", "-i"])
+    match tool {
+        "xsel" => ("xsel", &["-b", "-i"]),
+        "wl-copy" => ("wl-copy", &[]),
+        _ => ("xclip", &["-selection", "clipboard", "-i"]),
     }
 }
 
@@ -5599,10 +5681,7 @@ pub fn parse_wlr_randr_json(text: &str) -> Result<Vec<LayoutOutput>, String> {
         };
         let scale = entry.scale.filter(|s| *s > 0.0).unwrap_or(1.0);
         let rotation = wlr_transform_to_rotation(entry.transform.as_deref().unwrap_or("normal"));
-        let (x, y) = entry
-            .position
-            .map(|pos| (pos.x, pos.y))
-            .unwrap_or((0, 0));
+        let (x, y) = entry.position.map(|pos| (pos.x, pos.y)).unwrap_or((0, 0));
         let (mm_width, mm_height) = entry
             .physical_size
             .map(|size| (size.width, size.height))
@@ -5799,15 +5878,15 @@ impl WaylandLayoutBackend {
                 reason: "No Wayland display is configured or present in WAYLAND_DISPLAY."
                     .to_owned(),
             })?;
-        let tool_path = self
-            .runner
-            .lookup("wlr-randr")
-            .ok_or_else(|| DesktopError::ToolMissing {
-                control: "layout",
-                candidates: vec!["wlr-randr".to_owned()],
-                reason: "wlr-randr was not found in PATH for the Wayland layout control."
-                    .to_owned(),
-            })?;
+        let tool_path =
+            self.runner
+                .lookup("wlr-randr")
+                .ok_or_else(|| DesktopError::ToolMissing {
+                    control: "layout",
+                    candidates: vec!["wlr-randr".to_owned()],
+                    reason: "wlr-randr was not found in PATH for the Wayland layout control."
+                        .to_owned(),
+                })?;
         Ok((display, tool_path.to_string_lossy().into_owned()))
     }
 
@@ -5867,9 +5946,7 @@ impl WaylandLayoutBackend {
         if output.stdout_truncated {
             return Err(DesktopError::QueryFailed {
                 code: "display.layout_query_failed",
-                message: format!(
-                    "wlr-randr exceeded the {MAX_COMMAND_STDOUT}-byte output bound."
-                ),
+                message: format!("wlr-randr exceeded the {MAX_COMMAND_STDOUT}-byte output bound."),
                 details: serde_json::json!({
                     "display": display,
                     "argv": query_argv,
@@ -5879,15 +5956,16 @@ impl WaylandLayoutBackend {
         }
 
         let text = String::from_utf8_lossy(&output.stdout);
-        let outputs = parse_wlr_randr_outputs(&text).map_err(|message| DesktopError::QueryFailed {
-            code: "display.layout_query_failed",
-            message: format!("Could not parse wlr-randr output: {message}"),
-            details: serde_json::json!({
-                "display": display,
-                "argv": query_argv,
-                "stdout": text,
-            }),
-        })?;
+        let outputs =
+            parse_wlr_randr_outputs(&text).map_err(|message| DesktopError::QueryFailed {
+                code: "display.layout_query_failed",
+                message: format!("Could not parse wlr-randr output: {message}"),
+                details: serde_json::json!({
+                    "display": display,
+                    "argv": query_argv,
+                    "stdout": text,
+                }),
+            })?;
 
         Ok(DisplayLayoutStatus {
             ok: true,
@@ -6056,11 +6134,7 @@ impl WaylandLayoutBackend {
         })
     }
 
-    async fn rollback_layout(
-        &self,
-        display: &str,
-        previous: &LayoutState,
-    ) -> LayoutRollbackReport {
+    async fn rollback_layout(&self, display: &str, previous: &LayoutState) -> LayoutRollbackReport {
         let output_argv = Self::build_rollback_argv(previous);
         if output_argv.is_empty() {
             return LayoutRollbackReport {
@@ -7164,6 +7238,162 @@ mod tests {
         assert_eq!(status.wallpaper.tool.as_deref(), Some("feh"));
         assert_eq!(status.wallpaper_readback, false);
         assert!(runner.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn wayland_clipboard_read_uses_wl_paste_and_validates_payload() {
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wl-paste"],
+            vec![
+                Script::Run(ok("wayland-hello")),
+                Script::Run(Ok(CommandOutput {
+                    status: Some(0),
+                    stdout: vec![b'w'; MAX_CLIPBOARD_BYTES + 1],
+                    stderr: String::new(),
+                    stdout_truncated: true,
+                    group_id: None,
+                })),
+                Script::Run(failed(1, "Failed to connect to a Wayland server")),
+            ],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+
+        let read = controls.clipboard().await.unwrap();
+        assert_eq!(read.text, "wayland-hello");
+        assert_eq!(read.tool, "wl-paste");
+        assert_eq!(read.selection, "clipboard");
+        assert_eq!(runner.calls()[0].program, "wl-paste");
+        assert_eq!(runner.calls()[0].args, ["--no-newline"]);
+        assert_eq!(
+            runner.calls()[0].env,
+            [("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())]
+        );
+
+        let too_large = controls.clipboard().await.unwrap_err();
+        assert_eq!(too_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(too_large.api_error().code, "clipboard.too_large");
+
+        let no_display = controls.clipboard().await.unwrap_err();
+        assert_eq!(no_display.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(no_display.api_error().code, "desktop.no_display");
+    }
+
+    #[tokio::test]
+    async fn wayland_clipboard_write_uses_wl_copy_and_propagates_wayland_display() {
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wl-copy"],
+            vec![
+                Script::Run(ok("")),
+                Script::Run(failed(1, "Failed to connect to a Wayland server")),
+            ],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-1".to_owned()));
+
+        let write = controls
+            .set_clipboard("wayland-clip".to_owned())
+            .await
+            .unwrap();
+        assert!(write.written);
+        assert_eq!(write.bytes, "wayland-clip".len());
+        assert_eq!(write.tool, "wl-copy");
+        let call = &runner.calls()[0];
+        assert_eq!(call.program, "wl-copy");
+        assert!(call.args.is_empty());
+        assert_eq!(call.stdin.as_deref(), Some(b"wayland-clip".as_slice()));
+        assert_eq!(
+            call.env[0],
+            ("WAYLAND_DISPLAY".to_owned(), "wayland-1".to_owned())
+        );
+        assert_eq!(call.env[1].0, SELECTION_OWNER_ENV);
+        assert!(call.isolate_process_group);
+
+        let no_display = controls
+            .set_clipboard("changed".to_owned())
+            .await
+            .unwrap_err();
+        assert_eq!(no_display.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(no_display.api_error().code, "desktop.no_display");
+
+        let too_large = controls
+            .set_clipboard("x".repeat(MAX_CLIPBOARD_BYTES + 1))
+            .await
+            .unwrap_err();
+        assert_eq!(too_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(too_large.api_error().code, "clipboard.too_large");
+    }
+
+    #[tokio::test]
+    async fn wayland_clipboard_missing_tool_is_typed_503() {
+        let runner = Arc::new(FakeCommandRunner::new::<&str>(&[], Vec::new()));
+        let controls = DesktopControls::new(runner, None, Some("wayland-0".to_owned()));
+
+        let read_err = controls.clipboard().await.unwrap_err();
+        assert_eq!(read_err.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(read_err.api_error().code, "desktop.tool_missing");
+        assert_eq!(read_err.api_error().details["control"], "clipboard");
+
+        let write_err = controls.set_clipboard("hi".to_owned()).await.unwrap_err();
+        assert_eq!(write_err.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(write_err.api_error().code, "desktop.tool_missing");
+        assert_eq!(write_err.api_error().details["control"], "clipboard");
+    }
+
+    #[tokio::test]
+    async fn wayland_status_advertises_wl_clipboard_and_swaybg_without_x11_display() {
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["wlr-randr", "wl-paste", "wl-copy", "swaybg"],
+            Vec::new(),
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+        let status = controls.status();
+        assert_eq!(status.x11_display, None);
+        assert_eq!(status.wayland_display.as_deref(), Some("wayland-0"));
+        assert!(!status.geometry.available);
+        assert!(status.layout.available);
+        assert!(status.clipboard.available);
+        assert!(status.wallpaper.available);
+        assert_eq!(status.layout.tool.as_deref(), Some("wlr-randr"));
+        assert_eq!(status.clipboard.tool.as_deref(), Some("wl-paste"));
+        assert_eq!(status.clipboard.tools, ["wl-paste", "wl-copy"]);
+        assert_eq!(status.wallpaper.tool.as_deref(), Some("swaybg"));
+        assert!(runner.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn wallpaper_swaybg_validates_before_spawn_and_maps_no_display() {
+        let directory = tempfile::tempdir().unwrap();
+        let png = directory.path().join("wall.png");
+        tokio::fs::write(&png, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+            .await
+            .unwrap();
+
+        let runner = Arc::new(FakeCommandRunner::new(
+            &["swaybg"],
+            vec![Script::Background(Ok(BackgroundOutcome::Exited(
+                failed(1, "Failed to connect to a Wayland server").unwrap(),
+            )))],
+        ));
+        let controls = DesktopControls::new(runner.clone(), None, Some("wayland-0".to_owned()));
+
+        let remote = controls
+            .set_wallpaper("https://example.com/wall.png")
+            .await
+            .unwrap_err();
+        assert_eq!(remote.api_error().code, "wallpaper.remote_unsupported");
+        assert!(runner.calls().is_empty());
+
+        let no_display = controls
+            .set_wallpaper(png.to_str().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(no_display.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(no_display.api_error().code, "desktop.no_display");
+        assert_eq!(runner.calls()[0].program, "swaybg");
+        assert_eq!(
+            runner.calls()[0].args,
+            ["-i", png.to_str().unwrap(), "-m", "fill"]
+        );
+        assert!(controls.status().last_wallpaper.is_none());
     }
 
     fn layout_output(output: &str) -> LayoutOutputRequest {
@@ -8315,10 +8545,16 @@ HDMI-A-1 "Example HDMI"
         assert_eq!(json_outputs.len(), 2);
         assert_eq!(json_outputs[0].name, "DP-1");
         assert!(json_outputs[0].enabled && json_outputs[0].connected);
-        assert_eq!((json_outputs[0].width, json_outputs[0].height), (1920, 1080));
+        assert_eq!(
+            (json_outputs[0].width, json_outputs[0].height),
+            (1920, 1080)
+        );
         assert_eq!(json_outputs[0].rotation, "normal");
         assert_eq!(json_outputs[0].scale_x, 1.0);
-        assert_eq!((json_outputs[0].mm_width, json_outputs[0].mm_height), (600, 340));
+        assert_eq!(
+            (json_outputs[0].mm_width, json_outputs[0].mm_height),
+            (600, 340)
+        );
 
         assert_eq!(json_outputs[1].name, "HDMI-A-1");
         assert_eq!(json_outputs[1].rotation, "left");
@@ -8328,7 +8564,10 @@ HDMI-A-1 "Example HDMI"
         let text_outputs = parse_wlr_randr_outputs(WLR_RANDR_TEXT).unwrap();
         assert_eq!(text_outputs.len(), 2);
         assert!(text_outputs[0].enabled);
-        assert_eq!((text_outputs[0].width, text_outputs[0].height), (1920, 1080));
+        assert_eq!(
+            (text_outputs[0].width, text_outputs[0].height),
+            (1920, 1080)
+        );
         assert_eq!(text_outputs[0].modes.len(), 2);
         assert!(!text_outputs[1].enabled);
         assert_eq!(text_outputs[1].rotation, "right");
@@ -8625,7 +8864,10 @@ HDMI-2 disconnected (normal left inverted right x axis y axis) 0mm x 0mm
         assert_eq!(calls[3].program, "cvt");
         assert_eq!(calls[3].args, ["2560", "1440", "60.00"]);
         assert_eq!(calls[4].program, "xrandr");
-        assert_eq!(calls[4].args[..4], ["--display", ":0", "--newmode", "2560x1440_60.00"]);
+        assert_eq!(
+            calls[4].args[..4],
+            ["--display", ":0", "--newmode", "2560x1440_60.00"]
+        );
         assert_eq!(calls[5].program, "xrandr");
         assert_eq!(
             calls[5].args,
