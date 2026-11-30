@@ -22,7 +22,7 @@ const CDP_REQUEST_ID: u64 = 1;
 const MAX_CDP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// [`SceneProvider`] backed by a live Chrome DevTools Protocol endpoint.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CdpSceneProvider {
     endpoint: String,
     viewport: Rect,
