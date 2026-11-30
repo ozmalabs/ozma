@@ -1,0 +1,18 @@
+{
+  "name": "trigger_count_enforcement",
+  "description": "Workflow with 0 triggers must be rejected with validation.trigger_count",
+  "workflow": {
+    "id": "wf-no-trig",
+    "name": "No Trigger Workflow",
+    "enabled": true,
+    "nodes": [
+      { "id": "set1", "type": "set_variable", "params": { "name": "x", "value": 1 } }
+    ],
+    "edges": []
+  },
+  "event": {},
+  "initial_items": [{}],
+  "expect": {
+    "validation_error_code": "validation.trigger_count"
+  }
+}

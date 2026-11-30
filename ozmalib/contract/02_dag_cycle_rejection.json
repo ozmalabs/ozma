@@ -1,0 +1,24 @@
+{
+  "name": "dag_cycle_rejection",
+  "description": "DAG with cycle a -> b -> a must be rejected with validation.cycle",
+  "workflow": {
+    "id": "wf-cycle-1",
+    "name": "Cyclic Workflow",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      { "id": "a", "type": "set_variable", "params": { "name": "x", "value": 1 } },
+      { "id": "b", "type": "set_variable", "params": { "name": "y", "value": 2 } }
+    ],
+    "edges": [
+      { "from": "trig", "to": "a" },
+      { "from": "a", "to": "b" },
+      { "from": "b", "to": "a" }
+    ]
+  },
+  "event": {},
+  "initial_items": [{}],
+  "expect": {
+    "validation_error_code": "validation.cycle"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "interpolation",
+  "description": "Interpolate {var}, $json.<path>, $event.<path>, and $workflow.<field>",
+  "workflow": {
+    "id": "wf-interp-1",
+    "name": "Interpolation Test",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      {
+        "id": "set_env",
+        "type": "set_variable",
+        "params": { "name": "env", "value": "prod" }
+      },
+      {
+        "id": "format_msg",
+        "type": "set_variable",
+        "params": {
+          "name": "summary",
+          "value": "wf=$workflow.id env={env} user=$json.user.name src=$event.source"
+        }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "set_env" },
+      { "from": "set_env", "to": "format_msg" }
+    ]
+  },
+  "event": { "source": "api" },
+  "initial_items": [{ "user": { "name": "bob" } }],
+  "expect": {
+    "status": "success",
+    "nodes": [
+      {
+        "node_id": "format_msg",
+        "status": "success",
+        "output_items_contains": [
+          { "summary": "wf=wf-interp-1 env=prod user=bob src=api" }
+        ]
+      }
+    ]
+  }
+}

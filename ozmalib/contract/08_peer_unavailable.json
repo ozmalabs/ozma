@@ -1,0 +1,37 @@
+{
+  "name": "peer_unavailable",
+  "description": "Referencing peer.ozma when peer is absent fails cleanly with peer.unavailable",
+  "workflow": {
+    "id": "wf-peer-unavail",
+    "name": "Peer Unavailable",
+    "enabled": true,
+    "nodes": [
+      { "id": "trig", "type": "manual", "params": {} },
+      {
+        "id": "call_ozma",
+        "type": "peer.ozma",
+        "params": {
+          "action": "power.on",
+          "target": "rig-1"
+        }
+      }
+    ],
+    "edges": [
+      { "from": "trig", "to": "call_ozma" }
+    ]
+  },
+  "event": {},
+  "initial_items": [{}],
+  "expect": {
+    "status": "error",
+    "error_contains": "peer.unavailable",
+    "nodes": [
+      { "node_id": "trig", "status": "success" },
+      {
+        "node_id": "call_ozma",
+        "status": "error",
+        "error_contains": "peer.unavailable"
+      }
+    ]
+  }
+}
