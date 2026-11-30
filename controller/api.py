@@ -5018,6 +5018,24 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             path += "&regions=true"
         return await _node_rpa_proxy(node_id, path, timeout=30.0)
 
+    @app.post("/api/v1/nodes/{node_id}/rpa/ocr")
+    async def node_rpa_ocr(
+        node_id: str,
+        console: str | None = None,
+        regions: bool = False,
+    ) -> Any:
+        """Run the node's real OCR engine, optionally returning line boxes."""
+        from urllib.parse import quote
+        path = "ocr"
+        query = []
+        if console is not None:
+            query.append(f"console={quote(console, safe='')}")
+        if regions:
+            query.append("regions=true")
+        if query:
+            path += "?" + "&".join(query)
+        return await _node_rpa_proxy(node_id, path, "POST", timeout=30.0)
+
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
     async def node_rpa_screenshot(node_id: str) -> Any:
         """Get a JPEG screenshot from a node's capture card.
