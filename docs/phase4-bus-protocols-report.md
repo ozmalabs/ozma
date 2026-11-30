@@ -701,9 +701,18 @@ eight registers.
 - GPIO line 22 is a free 40-pin header line; line 17 was configured input-only.
 - The node was stopped after each run; no device state was changed.
 
+## Controller proxies
+
+The controller exposes an allowlisted node proxy at
+`/api/v1/nodes/{node_id}/buses/{subpath}` for the documented GET/POST bus
+operations. GET requires `SCOPE_READ`; POST requires `SCOPE_WRITE`. The proxy
+rejects unrecognized path/method combinations, preserves typed `bus.*` errors
+(including permission failures), forwards query parameters, and bounds JSON
+request bodies to the bus transfer limit. It does not accept arbitrary node
+paths.
+
 ## Remaining gaps
 
-- Controller proxies are not added. The routes are node-only.
 - GPIO uses the v1 character-device ABI (`gpio-cdev 0.6`). It reports
   active-low/open-drain/open-source but not bias, and it cannot observe an
   output line's value without briefly re-requesting it as an input, so GET

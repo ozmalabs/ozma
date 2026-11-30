@@ -433,6 +433,154 @@ impl PhysicalScene {
             }
         }
     }
+
+    /// Parses a Chrome DevTools Protocol `DOMSnapshot.captureSnapshot` JSON
+    /// payload into a clipped, occlusion-culled [`PhysicalScene`].
+    ///
+    /// Uses `layout.bounds` and `layout.paintOrders` from the browser's actual
+    /// post-layout render tree rather than raw DOM nesting.
+    pub fn from_cdp_dom_snapshot(snapshot: &Value, viewport: Rect) -> Option<Self> {
+        let strings: Vec<&str> = snapshot
+            .get("strings")?
+            .as_array()?
+            .iter()
+            .map(|v| v.as_str().unwrap_or(""))
+            .collect();
+        let doc = snapshot.get("documents")?.as_array()?.first()?;
+        let nodes_obj = doc.get("nodes")?;
+        let layout_obj = doc.get("layout")?;
+
+        let node_names = nodes_obj.get("nodeName")?.as_array()?;
+        let node_attrs = nodes_obj.get("attributes").and_then(|v| v.as_array());
+        let layout_node_indices = layout_obj.get("nodeIndex")?.as_array()?;
+        let layout_bounds = layout_obj.get("bounds")?.as_array()?;
+        let layout_paint_orders = layout_obj.get("paintOrders").and_then(|v| v.as_array());
+        let layout_texts = layout_obj.get("text").and_then(|v| v.as_array());
+
+        let str_at = |idx: usize| -> &str { strings.get(idx).copied().unwrap_or("") };
+
+        let mut physical_nodes = Vec::new();
+        for (layout_idx, node_idx_val) in layout_node_indices.iter().enumerate() {
+            let Some(node_idx) = node_idx_val.as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            let Some(rect_arr) = layout_bounds.get(layout_idx).and_then(|v| v.as_array()) else {
+                continue;
+            };
+            if rect_arr.len() < 4 {
+                continue;
+            }
+            let x = rect_arr[0].as_f64().unwrap_or(0.0).round() as i32;
+            let y = rect_arr[1].as_f64().unwrap_or(0.0).round() as i32;
+            let w = rect_arr[2].as_f64().unwrap_or(0.0).max(0.0).round() as u32;
+            let h = rect_arr[3].as_f64().unwrap_or(0.0).max(0.0).round() as u32;
+            let bounds = Rect::new(x, y, w, h);
+            if bounds.is_empty() {
+                continue;
+            }
+
+            let tag = node_names
+                .get(node_idx)
+                .and_then(|v| v.as_u64())
+                .map(|i| str_at(i as usize))
+                .unwrap_or("");
+
+            let mut aria_role: Option<&str> = None;
+            let mut attr_label: Option<String> = None;
+            if let Some(attrs) = node_attrs
+                .and_then(|a| a.get(node_idx))
+                .and_then(|v| v.as_array())
+            {
+                for pair in attrs.chunks_exact(2) {
+                    let k = pair[0].as_u64().map(|i| str_at(i as usize)).unwrap_or("");
+                    let v = pair[1].as_u64().map(|i| str_at(i as usize)).unwrap_or("");
+                    if k.eq_ignore_ascii_case("role") && !v.is_empty() {
+                        aria_role = Some(v);
+                    } else if matches!(
+                        k.to_ascii_lowercase().as_str(),
+                        "aria-label" | "placeholder" | "title" | "alt"
+                    ) && !v.is_empty()
+                        && attr_label.is_none()
+                    {
+                        attr_label = Some(v.to_owned());
+                    }
+                }
+            }
+
+            let layout_text = layout_texts
+                .and_then(|t| t.get(layout_idx))
+                .and_then(|v| v.as_i64())
+                .filter(|&i| i >= 0)
+                .map(|i| str_at(i as usize).trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+
+            let label = attr_label.or(layout_text);
+            let (role, interactive) = classify_dom_node(tag, aria_role);
+
+            // Skip anonymous non-interactive containers without a label.
+            if matches!(role, NodeRole::Container | NodeRole::Unknown)
+                && !interactive
+                && label.is_none()
+            {
+                continue;
+            }
+
+            let z_order = layout_paint_orders
+                .and_then(|p| p.get(layout_idx))
+                .and_then(|v| v.as_i64())
+                .map(|v| v as i32)
+                .unwrap_or(layout_idx as i32);
+
+            let mut node = PhysicalNode::leaf(
+                format!("dom-{node_idx}"),
+                bounds,
+                role,
+                NodeSource::DomSnapshot,
+            )
+            .with_z_order(z_order)
+            .with_interactive(interactive);
+            if let Some(lbl) = label {
+                node = node.with_label(lbl);
+            }
+            physical_nodes.push(node);
+        }
+
+        let mut scene = Self::new(viewport, physical_nodes);
+        scene.clip_to_viewport();
+        scene.mark_occluded();
+        scene.prune_occluded();
+        Some(scene)
+    }
+}
+
+fn classify_dom_node(tag: &str, aria_role: Option<&str>) -> (NodeRole, bool) {
+    if let Some(r) = aria_role {
+        match r.to_ascii_lowercase().as_str() {
+            "button" => return (NodeRole::Button, true),
+            "link" => return (NodeRole::Link, true),
+            "textbox" | "searchbox" | "combobox" => return (NodeRole::Input, true),
+            "menuitem" | "tab" | "checkbox" | "radio" | "switch" => return (NodeRole::Button, true),
+            "dialog" | "alertdialog" => return (NodeRole::Dialog, false),
+            "menu" | "menubar" => return (NodeRole::Menu, false),
+            "toolbar" => return (NodeRole::Toolbar, false),
+            "table" | "grid" => return (NodeRole::Table, false),
+            "img" => return (NodeRole::Image, false),
+            _ => {}
+        }
+    }
+    match tag.to_ascii_uppercase().as_str() {
+        "BUTTON" => (NodeRole::Button, true),
+        "A" => (NodeRole::Link, true),
+        "INPUT" | "TEXTAREA" | "SELECT" => (NodeRole::Input, true),
+        "IMG" | "SVG" => (NodeRole::Image, false),
+        "VIDEO" | "CANVAS" => (NodeRole::Media, false),
+        "DIALOG" => (NodeRole::Dialog, false),
+        "NAV" => (NodeRole::Toolbar, false),
+        "TABLE" => (NodeRole::Table, false),
+        "#TEXT" | "P" | "SPAN" | "H1" | "H2" | "H3" | "H4" | "LABEL" => (NodeRole::Text, false),
+        _ => (NodeRole::Container, false),
+    }
 }
 
 fn clip_node(mut node: PhysicalNode, clip: &Rect) -> Option<PhysicalNode> {
@@ -770,5 +918,48 @@ mod tests {
         primary.fuse_from(&secondary, 0.3);
         assert_eq!(primary.nodes.len(), 2);
         assert_eq!(primary.nodes[1].id, "ocr-new");
+    }
+
+    #[test]
+    fn from_cdp_dom_snapshot_extracts_layout_and_culls_occluded() {
+        let snapshot = json!({
+            "strings": [
+                "DIV", "BUTTON", "INPUT", "DIALOG",
+                "aria-label", "Submit", "placeholder", "Search...",
+                "Confirm"
+            ],
+            "documents": [{
+                "nodes": {
+                    "nodeName": [0, 1, 2, 3],
+                    "attributes": [
+                        [],
+                        [4, 5],
+                        [6, 7],
+                        [4, 8]
+                    ]
+                },
+                "layout": {
+                    "nodeIndex": [0, 1, 2, 3],
+                    "bounds": [
+                        [0.0, 0.0, 1280.0, 720.0],
+                        [200.0, 200.0, 100.0, 40.0],
+                        [20.0, 20.0, 240.0, 32.0],
+                        [150.0, 150.0, 400.0, 300.0]
+                    ],
+                    "paintOrders": [1, 2, 3, 20],
+                    "text": [-1, -1, -1, -1]
+                }
+            }]
+        });
+
+        let scene = PhysicalScene::from_cdp_dom_snapshot(&snapshot, Rect::new(0, 0, 1280, 720))
+            .expect("valid snapshot");
+        // DIV has no label/interactive so skipped; BUTTON at (200,200) is occluded by DIALOG at (150,150..550,450).
+        let ids: Vec<&str> = scene.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, vec!["dom-2", "dom-3"]);
+        assert_eq!(scene.nodes[0].role, NodeRole::Input);
+        assert_eq!(scene.nodes[0].label.as_deref(), Some("Search..."));
+        assert!(scene.nodes[0].interactive);
+        assert_eq!(scene.nodes[1].role, NodeRole::Dialog);
     }
 }

@@ -4307,6 +4307,119 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             relay(), media_type=media_type, headers={"Cache-Control": "no-store"}
         )
 
+    def _is_typed_bus_error(payload: Any) -> bool:
+        return (
+            isinstance(payload, dict)
+            and isinstance(payload.get("code"), str)
+            and payload["code"].startswith("bus.")
+            and isinstance(payload.get("error"), str)
+        )
+
+    def _bus_proxy_path_allowed(parts: list[str], method: str) -> bool:
+        def segment(value: str) -> bool:
+            return (
+                bool(value)
+                and len(value) <= 128
+                and all(
+                    char.isascii()
+                    and (char.isalnum() or char in "._:-")
+                    for char in value
+                )
+                and value not in {".", ".."}
+            )
+
+        if not parts or any(not segment(part) for part in parts):
+            return False
+        if method == "GET":
+            if parts == ["status"] or parts in (["i2c"], ["spi"], ["gpio"], ["can"], ["iio"], ["pwm"], ["ddc"]):
+                return True
+            if parts == ["1wire", "devices"]:
+                return True
+            if len(parts) == 2 and parts[0] == "1wire":
+                return True
+            if len(parts) == 3 and parts[0] == "i2c" and parts[2] == "detect":
+                return True
+            if len(parts) == 3 and parts[0] == "can" and parts[2] in {"status", "frames"}:
+                return True
+            if len(parts) == 3 and parts[0] in {"pwm", "gpio", "iio"}:
+                return True
+            if len(parts) == 2 and parts[0] == "iio":
+                return True
+            if len(parts) == 3 and parts[0] == "pmbus":
+                return True
+            if len(parts) == 2 and parts[0] == "ddc":
+                return True
+            if len(parts) == 3 and parts[0] == "ddc":
+                return True
+            if len(parts) == 4 and parts[0] == "ddc" and parts[3] == "capabilities":
+                return True
+            if len(parts) == 5 and parts[0] == "ddc" and parts[3] == "vcp":
+                return True
+            return False
+        if method != "POST":
+            return False
+        return (
+            (len(parts) == 4 and parts[0] == "i2c" and parts[3] in {"read", "write"})
+            or (len(parts) == 3 and parts[0] == "spi" and parts[2] == "transfer")
+            or (len(parts) == 4 and parts[:2] == ["spi", "dev"] and parts[3] == "transfer")
+            or (len(parts) == 4 and parts[0] == "gpio" and parts[3] == "set")
+            or (len(parts) == 3 and parts[0] == "can" and parts[2] == "send")
+            or (len(parts) == 4 and parts[0] == "pwm" and parts[3] == "set")
+            or (len(parts) == 6 and parts[0] == "ddc" and parts[3] == "vcp" and parts[5] == "set")
+        )
+
+    async def _proxy_bus_surface(
+        node_id: str, path: str, method: str, body: dict | None = None
+    ) -> Any:
+        status, payload = await _proxy_node_response(
+            node_id, path, method=method, body=body, timeout=15.0
+        )
+        typed = _is_typed_bus_error(payload)
+        if status in (401, 403) and not (status == 403 and typed):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            if typed:
+                return JSONResponse(status_code=status, content=payload)
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=502, detail=detail or f"Node returned HTTP {status}"
+            )
+        return payload
+
+    @app.api_route(
+        "/api/v1/nodes/{node_id}/buses/{subpath:path}", methods=["GET", "POST"]
+    )
+    async def node_bus_surface(request: Request, node_id: str, subpath: str) -> Any:
+        """Proxy only the explicit, method-allowlisted Rust bus operations."""
+        method = request.method.upper()
+        _require_scope(request, SCOPE_READ if method == "GET" else SCOPE_WRITE)
+        parts = subpath.split("/")
+        if not _bus_proxy_path_allowed(parts, method):
+            raise HTTPException(status_code=404, detail="Unknown bus surface")
+
+        from urllib.parse import quote, urlencode
+
+        path = "/buses/" + "/".join(quote(part, safe="._:-") for part in parts)
+        query = urlencode(list(request.query_params.multi_items()))
+        if query:
+            path += "?" + query
+
+        body = None
+        if method == "POST":
+            raw = bytearray()
+            async for chunk in request.stream():
+                raw.extend(chunk)
+                if len(raw) > 2 * 65_536 + 4_096:
+                    raise HTTPException(status_code=413, detail="Bus request body too large")
+            try:
+                body = json.loads(raw)
+            except (ValueError, UnicodeDecodeError):
+                raise HTTPException(status_code=400, detail="Bus request body must be JSON")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Bus request body must be an object")
+
+        return await _proxy_bus_surface(node_id, path, method, body)
+
     # --- Paste typing endpoints ---
 
     @app.get("/api/v1/paste-typing")

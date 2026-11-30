@@ -4040,6 +4040,9 @@ pub struct ConnectionState {
     pub scene_provider: Option<crate::ui_scene::SharedSceneProvider>,
     /// Live browser scene commits shared with the API ingest websocket.
     pub browser_scene: Option<Arc<crate::browser_scene::BrowserSceneHub>>,
+    /// In-memory pushed scene store populated by `POST /ui/scene` when no
+    /// external `scene_provider` is attached.
+    pub pushed_scene: Arc<crate::ui_scene::StaticSceneProvider>,
 }
 
 /// Registration view of the optional internal RFB listener.
@@ -4133,6 +4136,7 @@ impl ConnectionState {
             buses: crate::buses::BusState::default(),
             scene_provider: None,
             browser_scene: None,
+            pushed_scene: Arc::new(crate::ui_scene::StaticSceneProvider::default()),
         }
     }
 
@@ -4673,6 +4677,7 @@ pub fn rpa_router(state: ConnectionState) -> Router {
             get(rpa_screenshot).post(rpa_screenshot),
         )
         .route("/api/v1/rpa/ocr", post(rpa_ocr))
+        .route("/api/v1/rpa/scene", post(ui_scene_ingest))
         .with_state(state)
 }
 
@@ -5630,18 +5635,29 @@ struct UiHintsQuery {
     level: Option<u8>,
 }
 
+async fn capture_configured_scene(
+    state: &ConnectionState,
+    console: Option<&str>,
+) -> Option<ozma_display_ir::scene::PhysicalScene> {
+    if let Some(provider) = state.scene_provider.as_ref() {
+        if let Some(scene) = provider.capture_scene(console).await {
+            return Some(scene);
+        }
+    }
+    use crate::ui_scene::SceneProvider;
+    state.pushed_scene.capture_scene(console).await
+}
+
 async fn ui_hints(
     State(state): State<ConnectionState>,
     axum::extract::Query(query): axum::extract::Query<UiHintsQuery>,
 ) -> Json<serde_json::Value> {
     let level = query.level.unwrap_or(2);
-    if let Some(provider) = state.scene_provider.as_ref() {
-        if let Some(mut scene) = provider.capture_scene(None).await {
-            scene.clip_to_viewport();
-            scene.mark_occluded();
-            scene.prune_occluded();
-            return Json(scene.to_ui_hints(level));
-        }
+    if let Some(mut scene) = capture_configured_scene(&state, None).await {
+        scene.clip_to_viewport();
+        scene.mark_occluded();
+        scene.prune_occluded();
+        return Json(scene.to_ui_hints(level));
     }
 
     // The controller reads these keys and tolerates an empty result. Without a
@@ -5718,10 +5734,7 @@ async fn ui_scene(
     let cols = query.cols.unwrap_or(80);
     let rows = query.rows.unwrap_or(24);
 
-    let mut primary = match state.scene_provider.as_ref() {
-        Some(provider) => provider.capture_scene(query.console.as_deref()).await,
-        None => None,
-    };
+    let mut primary = capture_configured_scene(&state, query.console.as_deref()).await;
 
     let browser_commit = state
         .browser_scene
@@ -5780,6 +5793,49 @@ async fn ui_scene(
         "scene": serde_json::Value::Null,
         "hint": "No physical scene source (accessibility, browser scene, or OCR) is available on this node.",
     }))
+}
+
+async fn ui_scene_ingest(
+    State(state): State<ConnectionState>,
+    Json(payload): Json<serde_json::Value>,
+) -> Response {
+    use ozma_display_ir::scene::{PhysicalScene, Rect, SCENE_IR_SCHEMA};
+
+    let parsed = if let Some(scene_val) = payload.get("scene") {
+        serde_json::from_value::<PhysicalScene>(scene_val.clone()).ok()
+    } else if payload.get("viewport").is_some() && payload.get("nodes").is_some() {
+        serde_json::from_value::<PhysicalScene>(payload.clone()).ok()
+    } else {
+        let dom = payload.get("dom_snapshot").unwrap_or(&payload);
+        let vw = payload
+            .get("viewport")
+            .and_then(|v| v.get("width"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1920) as u32;
+        let vh = payload
+            .get("viewport")
+            .and_then(|v| v.get("height"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1080) as u32;
+        PhysicalScene::from_cdp_dom_snapshot(dom, Rect::new(0, 0, vw, vh))
+    };
+
+    let Some(scene) = parsed else {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "ui_scene.invalid_payload",
+            "Expected a PhysicalScene or CDP DOMSnapshot.captureSnapshot payload.",
+        );
+    };
+
+    let node_count = scene.nodes.len();
+    state.pushed_scene.set(Some(scene));
+    Json(serde_json::json!({
+        "ok": true,
+        "schema": SCENE_IR_SCHEMA,
+        "nodes": node_count,
+    }))
+    .into_response()
 }
 
 /// Stable typed 501 body for a controller-only surface.
@@ -12782,6 +12838,55 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(wf["available"], true);
         assert!(wf["wireframe"].as_str().unwrap().contains("[btn:Submit]"));
+    }
+
+    #[tokio::test]
+    async fn post_ui_scene_ingests_dom_snapshot_and_serves_hints_and_wireframe() {
+        let mut state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        );
+        state.ocr = OcrControl::unavailable();
+        let app = public_router(state.clone()).merge(compat_router(state));
+
+        let payload = serde_json::json!({
+            "viewport": { "width": 1280, "height": 720 },
+            "dom_snapshot": {
+                "strings": ["BUTTON", "aria-label", "Checkout"],
+                "documents": [{
+                    "nodes": {
+                        "nodeName": [0],
+                        "attributes": [[1, 2]]
+                    },
+                    "layout": {
+                        "nodeIndex": [0],
+                        "bounds": [[100.0, 80.0, 160.0, 44.0]],
+                        "paintOrders": [1],
+                        "text": [-1]
+                    }
+                }]
+            }
+        });
+        let (status, ingest) = post_json(&app, "/api/v1/rpa/scene", payload).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ingest["ok"], true);
+        assert_eq!(ingest["nodes"], 1);
+
+        let (status, hints) = get_json(&app, "/ui/hints?level=3").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(hints["available"], true);
+        assert_eq!(hints["controls"][0]["name"], "Checkout");
+
+        let (status, wf) = get_json(&app, "/ui/scene?format=wireframe").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(wf["wireframe"].as_str().unwrap().contains("[btn:Checkout]"));
     }
 
     #[tokio::test]
