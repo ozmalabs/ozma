@@ -118,6 +118,8 @@ gpio-cdev = "0.6.0"
 socketcan = { version = "4.0.0", default-features = false }
 usb-gadget         = { workspace = true }
 alsa               = { workspace = true }
+# AT-SPI2 D-Bus accessibility tree probing on Linux desktop sessions.
+zbus               = { version = "4.4", default-features = false, features = ["tokio"] }
 
 # Optional AIDA64 shared-memory/Registry bridge. The Win32 calls are only
 # compiled on Windows; Linux/macOS builds use the portable protocol layer.
