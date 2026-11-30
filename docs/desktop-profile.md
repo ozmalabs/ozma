@@ -47,6 +47,19 @@ This uses the configured capture source and bounded heuristic detection. The
 two modes are mutually exclusive; visual detection is capped at 16 MP, 8,192
 candidates, and 2,048 output nodes.
 
+To read a local Chrome/Chromium debugging endpoint instead, configure its
+endpoint and browser viewport explicitly:
+
+```bash
+ozma-node --profile desktop \
+  --ui-cdp-endpoint http://127.0.0.1:9222 \
+  --ui-cdp-width 1920 --ui-cdp-height 1080
+```
+
+The endpoint is never discovered automatically. It can expose the browser's
+page content through public `/ui/hints`, so use a trusted debugging endpoint
+and network.
+
 For a portal ScreenCast session (consent may appear at startup):
 
 ```bash

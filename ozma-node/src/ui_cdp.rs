@@ -74,19 +74,19 @@ impl CdpSceneProvider {
         let resp = match self.client.get(&list_url).send().await {
             Ok(r) if r.status().is_success() => r,
             Ok(r) => {
-                tracing::debug!(url = %list_url, status = %r.status(), "CDP /json/list returned non-success");
+                tracing::debug!(status = %r.status(), "CDP /json/list returned non-success");
                 return None;
             }
-            Err(err) => {
-                tracing::debug!(url = %list_url, error = %err, "CDP /json/list unreachable");
+            Err(_) => {
+                tracing::debug!("CDP /json/list unreachable");
                 return None;
             }
         };
 
         let targets: Vec<CdpTargetInfo> = match resp.json().await {
             Ok(t) => t,
-            Err(err) => {
-                tracing::debug!(url = %list_url, error = %err, "CDP /json/list invalid JSON");
+            Err(_) => {
+                tracing::debug!("CDP /json/list invalid JSON");
                 return None;
             }
         };
@@ -104,12 +104,12 @@ impl CdpSceneProvider {
         .await
         {
             Ok(Ok(conn)) => conn,
-            Ok(Err(err)) => {
-                tracing::debug!(ws_url = %ws_url, error = %err, "CDP WebSocket connect failed");
+            Ok(Err(_)) => {
+                tracing::debug!("CDP WebSocket connect failed");
                 return None;
             }
             Err(_) => {
-                tracing::debug!(ws_url = %ws_url, "CDP WebSocket connect timed out");
+                tracing::debug!("CDP WebSocket connect timed out");
                 return None;
             }
         };
@@ -124,14 +124,15 @@ impl CdpSceneProvider {
             }
         });
 
-        if let Err(err) = tokio::time::timeout(
+        if tokio::time::timeout(
             self.timeout,
             ws.send(Message::Text(request.to_string().into())),
         )
         .await
         .unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::AlreadyClosed))
+        .is_err()
         {
-            tracing::debug!(ws_url = %ws_url, error = %err, "CDP WebSocket send failed");
+            tracing::debug!("CDP WebSocket send failed");
             return None;
         }
 
@@ -139,8 +140,8 @@ impl CdpSceneProvider {
             while let Some(msg) = ws.next().await {
                 let msg = match msg {
                     Ok(m) => m,
-                    Err(err) => {
-                        tracing::debug!(ws_url = %ws_url, error = %err, "CDP WebSocket read error");
+                    Err(_) => {
+                        tracing::debug!("CDP WebSocket read error");
                         return None;
                     }
                 };
@@ -157,8 +158,8 @@ impl CdpSceneProvider {
                 if val.get("id").and_then(|v| v.as_u64()) != Some(CDP_REQUEST_ID) {
                     continue;
                 }
-                if let Some(err) = val.get("error") {
-                    tracing::debug!(ws_url = %ws_url, error = %err, "CDP DOMSnapshot.captureSnapshot error");
+                if val.get("error").is_some() {
+                    tracing::debug!("CDP DOMSnapshot.captureSnapshot returned an error");
                     return None;
                 }
                 return val.get("result").cloned();

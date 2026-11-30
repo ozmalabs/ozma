@@ -121,7 +121,11 @@ pub struct Args {
 
     /// Opt in to Linux AT-SPI2 accessibility capture for `/ui/hints` and
     /// `/ui/scene`. Desktop-only; `/ui/hints` is public and returns accessible labels.
-    #[arg(long, env = "OZMA_UI_ACCESSIBILITY")]
+    #[arg(
+        long,
+        env = "OZMA_UI_ACCESSIBILITY",
+        conflicts_with_all = ["ui_vision", "ui_cdp_endpoint"]
+    )]
     pub ui_accessibility: bool,
 
     /// Opt in to heuristic visual UI detection on captured desktop frames.
@@ -129,9 +133,26 @@ pub struct Args {
     #[arg(
         long,
         env = "OZMA_UI_VISION",
-        conflicts_with = "ui_accessibility"
+        conflicts_with_all = ["ui_accessibility", "ui_cdp_endpoint"]
     )]
     pub ui_vision: bool,
+
+    /// Opt in to a Chrome DevTools DOMSnapshot scene from this explicit
+    /// debugging endpoint. `/ui/hints` is public and may expose page labels.
+    #[arg(
+        long,
+        env = "OZMA_UI_CDP_ENDPOINT",
+        conflicts_with_all = ["ui_accessibility", "ui_vision"]
+    )]
+    pub ui_cdp_endpoint: Option<String>,
+
+    /// CDP viewport width used to clip DOMSnapshot bounds (1–16384 pixels).
+    #[arg(long, env = "OZMA_UI_CDP_WIDTH")]
+    pub ui_cdp_width: Option<u32>,
+
+    /// CDP viewport height used to clip DOMSnapshot bounds (1–16384 pixels).
+    #[arg(long, env = "OZMA_UI_CDP_HEIGHT")]
+    pub ui_cdp_height: Option<u32>,
 
     /// Override the profile's video capture provider.
     ///
@@ -1928,13 +1949,51 @@ async fn run() -> std::process::ExitCode {
         )
         .init();
 
-    if (args.ui_accessibility || args.ui_vision) && args.profile != NodeProfile::Desktop {
-        error!("--ui-accessibility and --ui-vision require --profile desktop");
+    let ui_scene_requested =
+        args.ui_accessibility || args.ui_vision || args.ui_cdp_endpoint.is_some();
+    if ui_scene_requested && args.profile != NodeProfile::Desktop {
+        error!("UI scene providers require --profile desktop");
         std::process::exit(2);
     }
     #[cfg(not(target_os = "linux"))]
     if args.ui_accessibility {
         error!("--ui-accessibility is currently implemented only on Linux");
+        std::process::exit(2);
+    }
+    if args.ui_cdp_endpoint.is_none()
+        && (args.ui_cdp_width.is_some() || args.ui_cdp_height.is_some())
+    {
+        error!("--ui-cdp-width and --ui-cdp-height require --ui-cdp-endpoint");
+        std::process::exit(2);
+    }
+    if args.ui_cdp_endpoint.is_some()
+        && (args.ui_cdp_width.is_none() || args.ui_cdp_height.is_none())
+    {
+        error!("--ui-cdp-endpoint requires both --ui-cdp-width and --ui-cdp-height");
+        std::process::exit(2);
+    }
+    if args
+        .ui_cdp_endpoint
+        .as_deref()
+        .is_some_and(|endpoint| {
+            let endpoint = endpoint.trim();
+            endpoint.is_empty()
+                || !["http://", "https://", "ws://", "wss://"]
+                    .iter()
+                    .any(|scheme| endpoint.starts_with(scheme))
+        })
+    {
+        error!("--ui-cdp-endpoint must be an HTTP(S) or WS(S) debugging URL");
+        std::process::exit(2);
+    }
+    if args
+        .ui_cdp_width
+        .is_some_and(|value| !(1..=16_384).contains(&value))
+        || args
+            .ui_cdp_height
+            .is_some_and(|value| !(1..=16_384).contains(&value))
+    {
+        error!("CDP viewport dimensions must be between 1 and 16384 pixels");
         std::process::exit(2);
     }
 
@@ -3770,6 +3829,18 @@ async fn run() -> std::process::ExitCode {
                 Arc::new(ozma_node::ui_vision::VisionSceneProvider::new(
                     SnapshotControl::from_shared(registry_slot.clone()),
                     Arc::new(ozma_node::ui_vision::HeuristicUiDetector::new()),
+                )) as ozma_node::ui_scene::SharedSceneProvider,
+            )
+        } else if let Some(endpoint) = args.ui_cdp_endpoint.as_deref() {
+            Some(
+                Arc::new(ozma_node::ui_cdp::CdpSceneProvider::new(
+                    endpoint,
+                    ozma_display_ir::scene::Rect::new(
+                        0,
+                        0,
+                        args.ui_cdp_width.expect("validated CDP viewport width"),
+                        args.ui_cdp_height.expect("validated CDP viewport height"),
+                    ),
                 )) as ozma_node::ui_scene::SharedSceneProvider,
             )
         } else {
