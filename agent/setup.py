@@ -10,7 +10,7 @@ setup(
     author="Ozma Labs Pty Ltd",
     license="AGPL-3.0",
     packages=find_packages(),
-    py_modules=["cli", "ozma_desktop_agent", "ozma_agent", "screen_capture",
+    py_modules=["cli", "ozma_desktop_agent", "ozma_agent",
                 "connect_client", "prometheus_metrics", "service", "tray"],
     packages=find_packages(),
     install_requires=[

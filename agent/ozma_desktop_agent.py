@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import web
-from screen_capture import ScreenCaptureBackend
+from ozmalib.capture import ScreenCaptureBackend
 
 log = logging.getLogger("ozma.agent.desktop")
 

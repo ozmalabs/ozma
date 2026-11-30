@@ -13,7 +13,7 @@ collect_ignore = ["test_e2e_rust_agent.py"]
 # Fix imports: add all source directories to sys.path so that
 # `from agent_engine import AgentEngine` works from any CWD.
 _ROOT = Path(__file__).resolve().parent.parent
-for _subdir in ("controller", "softnode", "node", "agent"):
+for _subdir in ("controller", "softnode", "node", "agent", "ozmalib/py"):
     _p = str(_ROOT / _subdir)
     if _p not in sys.path:
         sys.path.insert(0, _p)

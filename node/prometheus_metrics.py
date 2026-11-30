@@ -21,27 +21,15 @@ Every metric is labelled with node={name} for multi-node scraping.
 
 from __future__ import annotations
 
-import subprocess
-from pathlib import Path
 from typing import Any
 
-
-def _g(name: str, help_text: str, value: Any, labels: str = "") -> str:
-    """Render a gauge metric."""
-    return (
-        f"# HELP {name} {help_text}\n"
-        f"# TYPE {name} gauge\n"
-        f"{name}{{{labels}}} {value}\n"
-    )
-
-
-def _c(name: str, help_text: str, value: Any, labels: str = "") -> str:
-    """Render a counter metric."""
-    return (
-        f"# HELP {name} {help_text}\n"
-        f"# TYPE {name} counter\n"
-        f"{name}{{{labels}}} {value}\n"
-    )
+from ozmalib.metrics import (
+    _c,
+    _g,
+    _info,
+    collect_connection_metrics,
+    collect_displays,
+)
 
 
 def collect_all(node_name: str,
@@ -68,15 +56,7 @@ def collect_all(node_name: str,
 
     # ── Connection state (from connect_client) ─────────────────────────
     if connect_client:
-        s = connect_client.state
-        lines.append(_g("ozma_node_controller_rtt_ms", "RTT to controller (ms)", f"{s.controller_rtt_ms:.1f}", lb))
-        lines.append(_g("ozma_node_controller_packet_loss", "Packet loss ratio to controller", f"{s.controller_packet_loss:.4f}", lb))
-        lines.append(_g("ozma_node_controller_jitter_ms", "Jitter to controller (ms)", f"{s.controller_jitter_ms:.1f}", lb))
-        lines.append(_g("ozma_node_relay_rtt_ms", "RTT to Connect relay (ms)", f"{s.relay_rtt_ms:.1f}", lb))
-        lines.append(_g("ozma_node_relay_connected", "Relay tunnel up", int(s.relay_connected), lb))
-        lines.append(_g("ozma_node_connect_reachable", "Connect API reachable", int(s.connect_reachable), lb))
-        lines.append(_c("ozma_node_hid_packets_total", "Total HID packets received", s.hid_packets_received, lb))
-        lines.append(_g("ozma_node_hid_packets_per_second", "Current HID packet rate", f"{s.hid_packets_per_second:.1f}", lb))
+        lines.append(collect_connection_metrics(connect_client, lb))
 
     # ── System resources (from self_manager) ───────────────────────────
     if self_manager:
@@ -217,78 +197,7 @@ def collect_all(node_name: str,
 
 def _collect_displays(lb: str) -> str:
     """Collect connected display info from DRM sysfs and EDID."""
-    lines: list[str] = []
-    drm_dir = Path("/sys/class/drm")
-    if not drm_dir.exists():
-        return ""
-
-    display_count = 0
-    for connector in sorted(drm_dir.iterdir()):
-        name = connector.name
-        if not ("-" in name and name.startswith("card")):
-            continue
-
-        try:
-            status = (connector / "status").read_text().strip()
-        except OSError:
-            continue
-
-        connected = status == "connected"
-        connector_type = name.split("-", 1)[1] if "-" in name else name
-        dlb = f'{lb},output="{connector_type}"'
-        lines.append(_g("ozma_node_display_connected", "Display connected", int(connected), dlb))
-
-        if not connected:
-            continue
-        display_count += 1
-
-        edid_path = connector / "edid"
-        if edid_path.exists():
-            try:
-                edid = edid_path.read_bytes()
-                if len(edid) >= 128 and edid[:8] == b"\x00\xff\xff\xff\xff\xff\xff\x00":
-                    phys_w = edid[21] * 10
-                    phys_h = edid[22] * 10
-                    if phys_w > 0:
-                        lines.append(_g("ozma_node_display_physical_width_mm", "Display width (mm)", phys_w, dlb))
-                        lines.append(_g("ozma_node_display_physical_height_mm", "Display height (mm)", phys_h, dlb))
-
-                    if len(edid) >= 71:
-                        pixel_clock = int.from_bytes(edid[54:56], "little")
-                        if pixel_clock > 0:
-                            h_active = edid[56] | ((edid[58] & 0xF0) << 4)
-                            v_active = edid[59] | ((edid[61] & 0xF0) << 4)
-                            h_blank = edid[57] | ((edid[58] & 0x0F) << 8)
-                            v_blank = edid[60] | ((edid[61] & 0x0F) << 8)
-                            if h_active > 0 and v_active > 0:
-                                lines.append(_g("ozma_node_display_width_pixels", "Display width (px)", h_active, dlb))
-                                lines.append(_g("ozma_node_display_height_pixels", "Display height (px)", v_active, dlb))
-                                total_pixels = (h_active + h_blank) * (v_active + v_blank)
-                                if total_pixels > 0:
-                                    refresh = (pixel_clock * 10000) / total_pixels
-                                    lines.append(_g("ozma_node_display_refresh_hz", "Display refresh rate (Hz)", f"{refresh:.1f}", dlb))
-
-                    for desc_offset in (54, 72, 90, 108):
-                        if len(edid) > desc_offset + 17:
-                            if edid[desc_offset] == 0 and edid[desc_offset + 3] == 0xFC:
-                                mon_name = edid[desc_offset + 5:desc_offset + 18].decode("ascii", errors="ignore").strip()
-                                if mon_name:
-                                    lines.append(_info("ozma_node_display_info", "Display model", f'{dlb},name="{mon_name}"'))
-            except OSError:
-                pass
-
-        modes_path = connector / "modes"
-        if modes_path.exists():
-            try:
-                modes = modes_path.read_text().strip().splitlines()
-                if modes:
-                    lines.append(_info("ozma_node_display_modes", "Display modes",
-                                        f'{dlb},preferred="{modes[0]}",count="{len(modes)}"'))
-            except OSError:
-                pass
-
-    lines.append(_g("ozma_node_displays_connected", "Total connected displays", display_count, lb))
-    return "".join(lines)
+    return collect_displays(lb, include_xrandr=False)
 
 
 def _sensor_unit(sensor_type: str, key: str) -> str:

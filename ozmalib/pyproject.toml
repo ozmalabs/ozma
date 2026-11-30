@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.4,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ozmalib"
+version = "0.1.0"
+description = "Shared library package for the Ozma ecosystem (Python + Rust)"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-only WITH OzmaPluginException" }
+authors = [{ name = "Ozma Labs Pty Ltd" }]
+dependencies = []
+
+[tool.maturin]
+python-source = "py"
+python-packages = ["ozmalib"]
+module-name = "ozmalib._ozflow"
+features = ["pyo3/extension-module"]
