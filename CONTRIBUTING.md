@@ -52,6 +52,16 @@ See `COPYING` for the full license text including the plugin exception.
 
 ## How to Contribute
 
+### Rust node cutover
+
+The Python `softnode/`, `node/`, and `agent/` trees are retained only as the
+one-release rollback for the Rust node cutover. They are feature-frozen:
+changes there should be limited to security fixes and critical compatibility
+repairs. New node and desktop-agent capabilities belong in `ozma-node`,
+`ozma-virtual-node`, and `ozma-desktop`. Keep the Python trees available until
+the deletion gates in [`docs/phase4-cutover-audit.md`](docs/phase4-cutover-audit.md)
+are satisfied and the removal is explicitly scheduled.
+
 ### Reporting Bugs
 
 Open a GitHub issue using the bug report template. Include:

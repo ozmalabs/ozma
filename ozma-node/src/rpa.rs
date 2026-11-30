@@ -30,6 +30,17 @@ pub const MAX_OCR_PIXELS: u64 = 8192 * 4096;
 /// Largest tesseract stdout accepted (1 MiB).
 pub const MAX_OCR_TEXT_BYTES: usize = 1024 * 1024;
 
+/// A bounded text box produced by Tesseract TSV output.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct OcrTextRegion {
+    pub text: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub confidence: f32,
+}
+
 /// Optional tesseract control attached to [`crate::controller_compat::ConnectionState`].
 ///
 /// `detect()` resolves `tesseract` on `PATH`; `unavailable()` and
@@ -171,6 +182,133 @@ impl OcrControl {
             .trim_end()
             .to_owned())
     }
+
+    /// OCR a frame into line-level text boxes using Tesseract's TSV output.
+    /// Only word rows with confidence above 30 are included; adjacent words
+    /// from the same line are merged into one box for substring matching.
+    pub async fn recognise_regions(
+        &self,
+        jpeg: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<OcrTextRegion>, OcrError> {
+        let Some(program) = self.program.as_ref() else {
+            return Err(OcrError::Unavailable);
+        };
+        validate_ocr_frame(jpeg, width, height)?;
+
+        let mut child = Command::new(program)
+            .arg("stdin")
+            .arg("stdout")
+            .arg("--psm")
+            .arg("3")
+            .arg("-l")
+            .arg("eng")
+            .arg("tsv")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(OcrError::Spawn)?;
+        let mut stdin = child.stdin.take().ok_or_else(|| {
+            OcrError::Spawn(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "tesseract child has no stdin pipe",
+            ))
+        })?;
+        stdin.write_all(jpeg).await.map_err(OcrError::Io)?;
+        drop(stdin);
+        let output = match tokio::time::timeout(self.timeout, child.wait_with_output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => return Err(OcrError::Spawn(error)),
+            Err(_) => return Err(OcrError::Timeout { timeout: self.timeout }),
+        };
+        if !output.status.success() {
+            return Err(OcrError::Failed {
+                status: output.status.to_string(),
+                stderr: truncate_chars(String::from_utf8_lossy(&output.stderr).trim(), 512),
+            });
+        }
+        if output.stdout.len() > MAX_OCR_TEXT_BYTES {
+            return Err(OcrError::OutputTooLarge {
+                bytes: output.stdout.len(),
+                limit: MAX_OCR_TEXT_BYTES,
+            });
+        }
+        parse_tesseract_tsv(&output.stdout)
+    }
+}
+
+fn validate_ocr_frame(jpeg: &[u8], width: u32, height: u32) -> Result<(), OcrError> {
+    if jpeg.len() > MAX_OCR_FRAME_BYTES {
+        return Err(OcrError::FrameTooLarge {
+            bytes: jpeg.len(),
+            limit: MAX_OCR_FRAME_BYTES,
+        });
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_OCR_PIXELS {
+        return Err(OcrError::FrameTooManyPixels {
+            width,
+            height,
+            limit: MAX_OCR_PIXELS,
+        });
+    }
+    Ok(())
+}
+
+fn parse_tesseract_tsv(tsv: &[u8]) -> Result<Vec<OcrTextRegion>, OcrError> {
+    let text = std::str::from_utf8(tsv).map_err(|_| OcrError::InvalidTsv)?;
+    let mut regions: Vec<OcrTextRegion> = Vec::new();
+    let mut previous_line: Option<(u32, u32, u32, u32)> = None;
+    for row in text.lines().skip(1) {
+        let columns: Vec<&str> = row.splitn(12, '\t').collect();
+        if columns.len() != 12 || columns[0] != "5" {
+            previous_line = None;
+            continue;
+        }
+        let confidence = columns[10].parse::<f32>().unwrap_or(-1.0);
+        let word = columns[11].trim();
+        if !confidence.is_finite() || confidence <= 30.0 || word.is_empty() {
+            previous_line = None;
+            continue;
+        }
+        let line = (
+            columns[1].parse().unwrap_or(0),
+            columns[2].parse().unwrap_or(0),
+            columns[3].parse().unwrap_or(0),
+            columns[4].parse().unwrap_or(0),
+        );
+        let x = columns[6].parse::<u32>().unwrap_or(0);
+        let y = columns[7].parse::<u32>().unwrap_or(0);
+        let width = columns[8].parse::<u32>().unwrap_or(0);
+        let height = columns[9].parse::<u32>().unwrap_or(0);
+        if previous_line == Some(line) {
+            if let Some(region) = regions.last_mut() {
+                region.text.push(' ');
+                region.text.push_str(word);
+                let right = region.x.saturating_add(region.width).max(x.saturating_add(width));
+                let bottom = region.y.saturating_add(region.height).max(y.saturating_add(height));
+                region.x = region.x.min(x);
+                region.y = region.y.min(y);
+                region.width = right.saturating_sub(region.x);
+                region.height = bottom.saturating_sub(region.y);
+                region.confidence = region.confidence.min(confidence);
+            }
+        } else {
+            regions.push(OcrTextRegion {
+                text: word.to_owned(),
+                x,
+                y,
+                width,
+                height,
+                confidence,
+            });
+        }
+        previous_line = Some(line);
+    }
+    Ok(regions)
 }
 
 /// OCR failures mapped to typed HTTP responses by the compatibility layer.
@@ -225,6 +363,9 @@ pub enum OcrError {
         /// Accepted maximum.
         limit: usize,
     },
+    /// Tesseract TSV output was not valid UTF-8.
+    #[error("tesseract produced invalid UTF-8 TSV output")]
+    InvalidTsv,
 }
 
 /// Map the Python node's named key spellings to USB HID keyboard usages.

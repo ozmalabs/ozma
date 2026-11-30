@@ -62,6 +62,30 @@ pub async fn discover() -> Result<Vec<VMInfo>> {
 async fn parse_domain(name: &str) -> Result<VMInfo> {
     let xml = virsh(&["dumpxml", name]).await?;
     let mut vm = VMInfo::new(name);
+    vm.libvirt_domain = Some(name.to_owned());
+
+    // Keep host addresses from the hostdev source block; guest-side addresses
+    // describe the virtual slot and must not be registered as host hardware.
+    let mut in_pci_hostdev = false;
+    let mut in_source = false;
+    for line in xml.lines() {
+        let line = line.trim();
+        if line.starts_with("<hostdev") {
+            in_pci_hostdev = line.contains("type='pci'") || line.contains("type=\"pci\"");
+            in_source = false;
+        } else if in_pci_hostdev && line.starts_with("<source") {
+            in_source = true;
+        } else if in_pci_hostdev && line.starts_with("</source") {
+            in_source = false;
+        } else if in_pci_hostdev && line.starts_with("</hostdev") {
+            in_pci_hostdev = false;
+            in_source = false;
+        } else if in_pci_hostdev && in_source && line.starts_with("<address") {
+            if let Some(bdf) = pci_bdf_from_xml_address(line) {
+                vm.pci_devices.push(bdf);
+            }
+        }
+    }
 
     // ── QMP socket ────────────────────────────────────────────────────────
     // Provisioned XML uses: <qemu:arg value='socket,id=ozma-mon,path=...'/>
@@ -155,6 +179,21 @@ async fn parse_domain(name: &str) -> Result<VMInfo> {
     }
 
     Ok(vm)
+}
+
+fn pci_bdf_from_xml_address(line: &str) -> Option<String> {
+    let domain = extract_attr(line, "domain")?;
+    let bus = extract_attr(line, "bus")?;
+    let slot = extract_attr(line, "slot")?;
+    let function = extract_attr(line, "function")?;
+    let (domain, bus, slot, function) = (
+        u16::from_str_radix(domain.trim_start_matches("0x"), 16).ok()?,
+        u8::from_str_radix(bus.trim_start_matches("0x"), 16).ok()?,
+        u8::from_str_radix(slot.trim_start_matches("0x"), 16).ok()?,
+        u8::from_str_radix(function.trim_start_matches("0x"), 16).ok()?,
+    );
+    (slot <= 0x1f && function <= 7)
+        .then(|| format!("{domain:04x}:{bus:02x}:{slot:02x}.{function:x}"))
 }
 
 /// Extract the socket path from a `<qemu:arg value='socket,id=<id>,path=...'/>`

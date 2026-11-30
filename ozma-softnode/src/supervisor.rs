@@ -406,6 +406,14 @@ pub struct ChildOptions {
     /// Derive `--audio-capture-target monitor:<audio-sink>` when a sink exists.
     pub audio_capture_from_sink: bool,
     pub audio_track_root: Option<PathBuf>,
+    /// Shared host registration metadata forwarded to each child when set.
+    pub register_host: Option<String>,
+    pub role: Option<String>,
+    pub machine_class: Option<String>,
+    pub hw: Option<String>,
+    pub fw: Option<String>,
+    pub heartbeat_interval: Option<u64>,
+    pub capabilities: Option<String>,
 }
 
 impl ChildOptions {
@@ -944,7 +952,39 @@ pub fn build_child_argv(
 
     builder.core("--capture-provider", capture_provider);
     builder.core("--input-provider", "qmp");
-    builder.core("--power-provider", "qmp");
+    if let Some(domain) = vm.libvirt_domain.as_deref() {
+        // Pair provider/domain and retain QMP fallback for older child builds.
+        let provider_supported = support.supports("--power-provider");
+        let domain_supported = support.supports("--libvirt-domain");
+        if provider_supported && domain_supported {
+            builder.core("--power-provider", "libvirt");
+            builder.core("--libvirt-domain", domain);
+        } else {
+            if !provider_supported {
+                builder.accept("power-provider", "--power-provider");
+            }
+            if !domain_supported {
+                builder.accept("libvirt-domain", "--libvirt-domain");
+            }
+            builder.core("--power-provider", "qmp");
+        }
+    } else {
+        builder.core("--power-provider", "qmp");
+    }
+
+    if !vm.pci_devices.is_empty() {
+        let pci_json = serde_json::to_string(&vm.pci_devices).map_err(|error| {
+            ChildArgvError::InvalidOption {
+                option: "pci-devices-json",
+                detail: format!("could not serialize discovered PCI metadata: {error}"),
+            }
+        })?;
+        builder.push(
+            "pci-devices-json",
+            "--pci-devices-json",
+            Some(pci_json),
+        );
+    }
 
     let register_url = register_url.trim();
     builder.push(
@@ -952,6 +992,21 @@ pub fn build_child_argv(
         "--register-url",
         (!register_url.is_empty()).then(|| register_url.to_owned()),
     );
+    builder.push("register-host", "--register-host", options.register_host.clone());
+    builder.push("role", "--role", options.role.clone());
+    builder.push(
+        "machine-class",
+        "--machine-class",
+        options.machine_class.clone(),
+    );
+    builder.push("hw", "--hw", options.hw.clone());
+    builder.push("fw", "--fw", options.fw.clone());
+    builder.push(
+        "heartbeat-interval",
+        "--heartbeat-interval",
+        options.heartbeat_interval.map(|seconds| seconds.to_string()),
+    );
+    builder.push("cap", "--cap", options.capabilities.clone());
 
     let audio_sink = audio_sink
         .map(str::trim)
@@ -2137,6 +2192,13 @@ mod tests {
             audio_router: Some("pipewire".to_owned()),
             audio_capture_from_sink: true,
             audio_track_root: Some(PathBuf::from("/srv/tracks")),
+            register_host: None,
+            role: None,
+            machine_class: None,
+            hw: None,
+            fw: None,
+            heartbeat_interval: None,
+            capabilities: None,
         }
     }
 

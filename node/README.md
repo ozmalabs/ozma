@@ -1,5 +1,10 @@
 # Node
 
+> **Legacy rollback path:** this tree is frozen for the Rust node cutover. Accept
+> security fixes and critical compatibility repairs only; new features belong
+> in `ozma-node`. Keep this tree available for the one-release rollback until
+> the cutover deletion gates are met.
+
 Python daemon that runs on the node device. Listens for HID packets on UDP and writes them to the USB HID gadget (`/dev/hidg0` keyboard, `/dev/hidg1` mouse). Registers with the controller via mDNS or direct HTTP.
 
 ## Usage

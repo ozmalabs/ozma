@@ -4974,21 +4974,49 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Node RPA proxy (forward to node's local RPA engine) ---
 
     async def _node_rpa_proxy(node_id: str, path: str, method: str = "GET",
-                               body: dict | None = None) -> Any:
+                               body: dict | None = None,
+                               timeout: float = 5.0) -> Any:
         """Proxy an RPA request to a node's local API.
 
-        A Rust node answers typed 501 ``supported:false`` bodies; those are
-        passed through unchanged so the caller sees the real limitation instead
-        of a fabricated success or a generic 502.
+        Typed node failures (including unsupported 501s and OCR/capture errors)
+        are passed through unchanged so the caller sees the real limitation
+        instead of a fabricated success or a generic 502.
         """
-        return await _proxy_node_surface(
-            node_id, f"/api/v1/rpa/{path}", method=method, body=body
+        status, payload = await _proxy_node_response(
+            node_id, f"/api/v1/rpa/{path}", method=method, body=body,
+            timeout=timeout,
         )
+        if status in (401, 403):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            if (
+                isinstance(payload, dict)
+                and isinstance(payload.get("code"), str)
+                and isinstance(payload.get("error"), str)
+            ):
+                return JSONResponse(status_code=status, content=payload)
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=502,
+                detail=detail or f"Node returned HTTP {status}",
+            )
+        return payload
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screen")
-    async def node_rpa_screen(node_id: str, mode: str = "auto") -> dict[str, Any]:
-        """Read screen text from a node's capture card."""
-        return await _node_rpa_proxy(node_id, f"screen?mode={mode}")
+    async def node_rpa_screen(
+        node_id: str,
+        mode: str = "auto",
+        console: str | None = None,
+        regions: bool = False,
+    ) -> Any:
+        """Read screen text through the node's real OCR path."""
+        from urllib.parse import quote
+        path = f"screen?mode={quote(mode, safe='')}"
+        if console is not None:
+            path += f"&console={quote(console, safe='')}"
+        if regions:
+            path += "&regions=true"
+        return await _node_rpa_proxy(node_id, path, timeout=30.0)
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
     async def node_rpa_screenshot(node_id: str) -> Any:
@@ -5149,9 +5177,27 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def node_rpa_click(node_id: str, body: dict) -> dict[str, Any]:
         return await _node_rpa_proxy(node_id, "click", "POST", body)
 
+    @app.post("/api/v1/nodes/{node_id}/rpa/click_text")
+    async def node_rpa_click_text(node_id: str, body: dict) -> Any:
+        return await _node_rpa_proxy(node_id, "click_text", "POST", body)
+
     @app.post("/api/v1/nodes/{node_id}/rpa/type")
     async def node_rpa_type(node_id: str, body: dict) -> dict[str, Any]:
         return await _node_rpa_proxy(node_id, "type", "POST", body)
+
+    @app.post("/api/v1/nodes/{node_id}/rpa/wait_for_text")
+    async def node_rpa_wait_for_text(node_id: str, body: dict) -> Any:
+        """Wait for bounded text detection through the node's real OCR path."""
+        return await _node_rpa_proxy(
+            node_id, "wait_for_text", "POST", body, timeout=65.0
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/rpa/wait_for_any_text")
+    async def node_rpa_wait_for_any_text(node_id: str, body: dict) -> Any:
+        """Wait for any bounded text candidate through the node's OCR path."""
+        return await _node_rpa_proxy(
+            node_id, "wait_for_any_text", "POST", body, timeout=65.0
+        )
 
     @app.post("/api/v1/nodes/{node_id}/rpa/script")
     async def node_rpa_script(node_id: str, body: dict) -> dict[str, Any]:

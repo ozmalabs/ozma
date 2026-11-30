@@ -3516,6 +3516,56 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         remediation: "",
     },
     ControllerSurface {
+        surface: "/api/v1/rpa/click",
+        capability: "rpa.click",
+        supported: true,
+        reason: "Clicks validated absolute coordinates through the configured input sink; element targeting is unsupported.",
+        python_reference: "node/rpa.py::NodeRPA.click (node/rpa.py:361-385)",
+        path_prefix: "/api/v1/rpa/click",
+        code: "rpa.click",
+        remediation: "",
+    },
+    ControllerSurface {
+        surface: "/api/v1/rpa/click_text",
+        capability: "rpa.click_text",
+        supported: true,
+        reason: "Finds a case-insensitive substring in Tesseract line boxes and clicks its measured center through the configured input sink.",
+        python_reference: "node/rpa.py::NodeRPA.click_text (node/rpa.py:433-444)",
+        path_prefix: "/api/v1/rpa/click_text",
+        code: "rpa.click_text",
+        remediation: "",
+    },
+    ControllerSurface {
+        surface: "/api/v1/rpa/wait_for_text",
+        capability: "rpa.wait_for_text",
+        supported: true,
+        reason: "Polls captured frames with Tesseract until case-insensitive text appears or the bounded timeout expires.",
+        python_reference: "node/rpa.py::NodeRPA.wait_for_text (node/rpa.py:400-414)",
+        path_prefix: "/api/v1/rpa/wait_for_text",
+        code: "rpa.wait_for_text",
+        remediation: "",
+    },
+    ControllerSurface {
+        surface: "/api/v1/rpa/wait_for_any_text",
+        capability: "rpa.wait_for_any_text",
+        supported: true,
+        reason: "Polls captured frames with Tesseract until one supplied case-insensitive string appears or the bounded timeout expires.",
+        python_reference: "node/rpa.py::NodeRPA.wait_for_any_text (node/rpa.py:416-433)",
+        path_prefix: "/api/v1/rpa/wait_for_any_text",
+        code: "rpa.wait_for_any_text",
+        remediation: "",
+    },
+    ControllerSurface {
+        surface: "/api/v1/rpa/screen",
+        capability: "rpa.screen",
+        supported: true,
+        reason: "Returns actual Tesseract text from a captured frame; BIOS bitmap text regions are not available.",
+        python_reference: "node/rpa.py::NodeRPA.read_screen (node/node.py:364-379)",
+        path_prefix: "/api/v1/rpa/screen",
+        code: "rpa.screen",
+        remediation: "",
+    },
+    ControllerSurface {
         surface: "/api/v1/rpa/screenshot",
         capability: "rpa.screenshot",
         supported: true,
@@ -3791,11 +3841,11 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         surface: "/api/v1/rpa/*",
         capability: "rpa",
         supported: false,
-        reason: "This node has no RPA script runner, wait_for_text, bitmap screen OCR, click helper, or BIOS automation.",
+        reason: "This node has no RPA script runner, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation.",
         python_reference: "node/rpa.py (node/node.py:437-445)",
         path_prefix: "/api/v1/rpa",
         code: "rpa.unsupported",
-        remediation: "Use the implemented /api/v1/rpa/{type,key,screenshot,ocr} routes, or keep \
+        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, or keep \
                       the Python hardware node for script/BIOS automation; this node does not \
                       claim an RPA action ran.",
     },
@@ -4560,14 +4610,20 @@ pub fn input_router(state: ConnectionState) -> Router {
 /// Controller RPA routes backed by the real node primitives.
 ///
 /// Type/key use the same [`SharedSink`], keyboard layout, and hold timing as
-/// `/input/*`. Screenshot uses the configured capture source and console broker
-/// (the same path as `/display/snapshot`). OCR captures one frame and runs the
-/// optional tesseract CLI; it never synthesizes text. The remaining
-/// `/api/v1/rpa/*` sub-surfaces stay in [`legacy_router`] as typed 501s.
+/// `/input/*`; coordinate click reuses its validated mouse sink path. Screenshot
+/// uses the configured capture source and console broker (the same path as
+/// `/display/snapshot`). OCR captures one frame and runs the optional tesseract
+/// CLI; it never synthesizes text. Other `/api/v1/rpa/*` sub-surfaces stay in
+/// [`legacy_router`] as typed 501s.
 pub fn rpa_router(state: ConnectionState) -> Router {
     Router::new()
         .route("/api/v1/rpa/type", post(rpa_type))
         .route("/api/v1/rpa/key", post(rpa_key))
+        .route("/api/v1/rpa/click", post(rpa_click))
+        .route("/api/v1/rpa/click_text", post(rpa_click_text))
+        .route("/api/v1/rpa/wait_for_text", post(rpa_wait_for_text))
+        .route("/api/v1/rpa/wait_for_any_text", post(rpa_wait_for_any_text))
+        .route("/api/v1/rpa/screen", get(rpa_screen))
         .route(
             "/api/v1/rpa/screenshot",
             get(rpa_screenshot).post(rpa_screenshot),
@@ -6633,6 +6689,85 @@ struct MouseRequest {
     button: Option<i64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct RpaClickRequest {
+    x: i64,
+    y: i64,
+    #[serde(default = "default_left_button")]
+    button: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaClickTextRequest {
+    text: String,
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+    #[serde(default = "default_left_button")]
+    button: i64,
+}
+
+fn default_left_button() -> i64 {
+    1
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaWaitForTextRequest {
+    text: String,
+    #[serde(default = "default_rpa_wait_timeout")]
+    timeout: f64,
+    #[serde(default = "default_rpa_wait_interval")]
+    interval: f64,
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaWaitForAnyTextRequest {
+    texts: Vec<String>,
+    #[serde(default = "default_rpa_wait_timeout")]
+    timeout: f64,
+    #[serde(default = "default_rpa_wait_interval")]
+    interval: f64,
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaScreenQuery {
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+    #[serde(default)]
+    regions: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaOcrQuery {
+    #[serde(default)]
+    console: Option<String>,
+    #[serde(default)]
+    regions: bool,
+}
+
+fn default_rpa_wait_timeout() -> f64 {
+    60.0
+}
+
+fn default_rpa_wait_interval() -> f64 {
+    1.0
+}
+
+fn default_rpa_wait_mode() -> String {
+    "auto".to_owned()
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct TypeRequest {
     #[serde(default)]
@@ -7175,6 +7310,380 @@ async fn rpa_type(
     }
 }
 
+async fn rpa_click(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaClickRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+
+    let Some(snapshot) = state.snapshot.as_ref() else {
+        return compat_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "display-geometry-unavailable",
+            "RPA click requires a configured display capture source",
+        );
+    };
+    let info = snapshot.info().await;
+    let (width, height) = if info.width > 0 && info.height > 0 {
+        (info.width, info.height)
+    } else {
+        match snapshot.capture().await {
+            Ok(frame) => (frame.format.width, frame.format.height),
+            Err(error) => return snapshot_error_response(error),
+        }
+    };
+    let (Some(x), Some(y)) = (
+        scale_display_coordinate(request.x, width),
+        scale_display_coordinate(request.y, height),
+    ) else {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-coordinate",
+            format!(
+                "click ({}, {}) is outside known display geometry {}x{}",
+                request.x, request.y, width, height
+            ),
+        );
+    };
+
+    input_mouse(
+        State(state),
+        Ok(Json(MouseRequest {
+            x: Some(x),
+            y: Some(y),
+            action: MouseAction::Click,
+            button: Some(request.button),
+        })),
+    )
+    .await
+}
+
+async fn rpa_click_text(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaClickTextRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    let needle = request.text.trim();
+    if needle.is_empty() || needle.len() > 256 {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-search-text",
+            "text must contain 1-256 UTF-8 bytes after trimming",
+        );
+    }
+    if !matches!(request.mode.as_str(), "auto" | "gui") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "Rust click_text supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+        );
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+    let frame = match capture_display_frame(&state, request.console.as_deref()).await {
+        Ok(frame) => frame,
+        Err(error) => return snapshot_error_response(error),
+    };
+    let regions = match state
+        .ocr
+        .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
+        .await
+    {
+        Ok(regions) => regions,
+        Err(error) => return ocr_error_response(error),
+    };
+    let needle_lower = needle.to_lowercase();
+    let Some(region) = regions
+        .into_iter()
+        .find(|region| region.text.to_lowercase().contains(&needle_lower))
+    else {
+        return Json(serde_json::json!({
+            "ok": true,
+            "clicked": false,
+            "text": needle,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+        }))
+        .into_response();
+    };
+    let pixel_x = i64::from(region.x.saturating_add(region.width / 2));
+    let pixel_y = i64::from(region.y.saturating_add(region.height / 2));
+    let (Some(x), Some(y)) = (
+        scale_display_coordinate(pixel_x, frame.format.width),
+        scale_display_coordinate(pixel_y, frame.format.height),
+    ) else {
+        return compat_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "display-geometry-unavailable",
+            "Tesseract returned a text box outside the captured frame geometry",
+        );
+    };
+    let click = input_mouse(
+        State(state),
+        Ok(Json(MouseRequest {
+            x: Some(x),
+            y: Some(y),
+            action: MouseAction::Click,
+            button: Some(request.button),
+        })),
+    )
+    .await;
+    if !click.status().is_success() {
+        return click;
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "clicked": true,
+        "text": needle,
+        "matched_text": region.text,
+        "x": pixel_x,
+        "y": pixel_y,
+        "confidence": region.confidence,
+        "source_id": frame.source_id,
+        "source_name": frame.source_name,
+    }))
+    .into_response()
+}
+
+async fn rpa_wait_for_text(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaWaitForTextRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+
+    let needle = request.text.trim();
+    if needle.is_empty() || needle.len() > 256 {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-search-text",
+            "text must contain 1-256 UTF-8 bytes after trimming",
+        );
+    }
+    if !request.timeout.is_finite() || !(0.0..=60.0).contains(&request.timeout) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-timeout",
+            "timeout must be a finite number from 0 through 60 seconds",
+        );
+    }
+    if !request.interval.is_finite() || !(0.1..=5.0).contains(&request.interval) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-interval",
+            "interval must be a finite number from 0.1 through 5 seconds",
+        );
+    }
+    if !matches!(request.mode.as_str(), "auto" | "gui") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "Rust wait_for_text supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+        );
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+
+    let needle = needle.to_lowercase();
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs_f64(request.timeout);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Json(serde_json::json!({
+                "ok": true,
+                "found": false,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+
+        let scan = tokio::time::timeout(remaining, async {
+            let frame = capture_display_frame(&state, request.console.as_deref())
+                .await
+                .map_err(snapshot_error_response)?;
+            let text = state
+                .ocr
+                .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+                .await
+                .map_err(ocr_error_response)?;
+            Ok::<_, Response>((frame, text))
+        })
+        .await;
+
+        let (frame, text) = match scan {
+            Ok(Ok(result)) => result,
+            Ok(Err(response)) => return response,
+            Err(_) => {
+                return Json(serde_json::json!({
+                    "ok": true,
+                    "found": false,
+                    "elapsed_seconds": started.elapsed().as_secs_f64(),
+                }))
+                .into_response()
+            }
+        };
+        if text.to_lowercase().contains(&needle) {
+            return Json(serde_json::json!({
+                "ok": true,
+                "found": true,
+                "text": request.text,
+                "full_text": text,
+                "width": frame.format.width,
+                "height": frame.format.height,
+                "source_id": frame.source_id,
+                "source_name": frame.source_name,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !remaining.is_zero() {
+            tokio::time::sleep(Duration::from_secs_f64(request.interval).min(remaining)).await;
+        }
+    }
+}
+
+async fn rpa_wait_for_any_text(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaWaitForAnyTextRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.texts.is_empty() || request.texts.len() > 32 {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-search-texts",
+            "texts must contain between 1 and 32 strings",
+        );
+    }
+    let needles: Vec<(String, String)> = request
+        .texts
+        .iter()
+        .map(|text| (text.trim().to_owned(), text.trim().to_lowercase()))
+        .collect();
+    if needles
+        .iter()
+        .any(|(text, _)| text.is_empty() || text.len() > 256)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-search-text",
+            "each text must contain 1-256 UTF-8 bytes after trimming",
+        );
+    }
+    if !request.timeout.is_finite() || !(0.0..=60.0).contains(&request.timeout) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-timeout",
+            "timeout must be a finite number from 0 through 60 seconds",
+        );
+    }
+    if !request.interval.is_finite() || !(0.1..=5.0).contains(&request.interval) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-interval",
+            "interval must be a finite number from 0.1 through 5 seconds",
+        );
+    }
+    if !matches!(request.mode.as_str(), "auto" | "gui") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "Rust wait_for_any_text supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+        );
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs_f64(request.timeout);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Json(serde_json::json!({
+                "ok": true,
+                "found": false,
+                "matched_text": null,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+        let scan = tokio::time::timeout(remaining, async {
+            let frame = capture_display_frame(&state, request.console.as_deref())
+                .await
+                .map_err(snapshot_error_response)?;
+            let text = state
+                .ocr
+                .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+                .await
+                .map_err(ocr_error_response)?;
+            Ok::<_, Response>((frame, text))
+        })
+        .await;
+        let (frame, full_text) = match scan {
+            Ok(Ok(result)) => result,
+            Ok(Err(response)) => return response,
+            Err(_) => {
+                return Json(serde_json::json!({
+                    "ok": true,
+                    "found": false,
+                    "matched_text": null,
+                    "elapsed_seconds": started.elapsed().as_secs_f64(),
+                }))
+                .into_response()
+            }
+        };
+        let full_lower = full_text.to_lowercase();
+        if let Some((matched, _)) = needles
+            .iter()
+            .find(|(_, needle)| full_lower.contains(needle))
+        {
+            return Json(serde_json::json!({
+                "ok": true,
+                "found": true,
+                "matched_text": matched,
+                "full_text": full_text,
+                "width": frame.format.width,
+                "height": frame.format.height,
+                "source_id": frame.source_id,
+                "source_name": frame.source_name,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !remaining.is_zero() {
+            tokio::time::sleep(Duration::from_secs_f64(request.interval).min(remaining)).await;
+        }
+    }
+}
+
+fn scale_display_coordinate(pixel: i64, dimension: u32) -> Option<i64> {
+    if pixel < 0 || dimension == 0 || pixel >= i64::from(dimension) {
+        return None;
+    }
+    if dimension == 1 {
+        return Some(0);
+    }
+    Some((i128::from(pixel) * i128::from(MAX_POINTER_COORDINATE)
+        / i128::from(dimension - 1)) as i64)
+}
+
 /// Resolve an RPA key request to one HID usage plus modifier bits.
 fn resolve_rpa_key(state: &ConnectionState, request: &RpaKeyRequest) -> Result<(u8, u8), Response> {
     let mut bits = 0u8;
@@ -7326,9 +7835,80 @@ async fn rpa_screenshot(
     }
 }
 
+async fn rpa_screen(
+    State(state): State<ConnectionState>,
+    Query(query): Query<RpaScreenQuery>,
+) -> Response {
+    if !matches!(query.mode.as_str(), "auto" | "gui") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "Rust screen reading supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+        );
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+
+    let frame = match capture_display_frame(&state, query.console.as_deref()).await {
+        Ok(frame) => frame,
+        Err(error) => return snapshot_error_response(error),
+    };
+    if query.regions {
+        let regions = match state
+            .ocr
+            .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+        {
+            Ok(regions) => regions,
+            Err(error) => return ocr_error_response(error),
+        };
+        let text = regions
+            .iter()
+            .map(|region| region.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "engine": "tesseract",
+            "text": text,
+            "full_text": text,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "text_regions": regions,
+        }))
+        .into_response()
+    } else {
+        let text = match state
+            .ocr
+            .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+        {
+            Ok(text) => text,
+            Err(error) => return ocr_error_response(error),
+        };
+        Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "engine": "tesseract",
+            "text": text.clone(),
+            "full_text": text,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "text_regions": [],
+        }))
+        .into_response()
+    }
+}
+
 async fn rpa_ocr(
     State(state): State<ConnectionState>,
-    Query(query): Query<DisplayConsoleQuery>,
+    Query(query): Query<RpaOcrQuery>,
 ) -> Response {
     if !state.ocr.is_available() {
         return ocr_error_response(OcrError::Unavailable);
@@ -7338,28 +7918,56 @@ async fn rpa_ocr(
         Ok(frame) => frame,
         Err(error) => return snapshot_error_response(error),
     };
-    let text = match state
-        .ocr
-        .recognise(&frame.jpeg, frame.format.width, frame.format.height)
-        .await
-    {
-        Ok(text) => text,
-        Err(error) => return ocr_error_response(error),
-    };
-
-    Json(serde_json::json!({
-        "ok": true,
-        "available": true,
-        "engine": "tesseract",
-        "text": text.clone(),
-        "full_text": text,
-        "width": frame.format.width,
-        "height": frame.format.height,
-        "source_id": frame.source_id,
-        "source_name": frame.source_name,
-        "text_regions": [],
-    }))
-    .into_response()
+    if query.regions {
+        let regions = match state
+            .ocr
+            .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+        {
+            Ok(regions) => regions,
+            Err(error) => return ocr_error_response(error),
+        };
+        let text = regions
+            .iter()
+            .map(|region| region.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "engine": "tesseract",
+            "text": text,
+            "full_text": text,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "text_regions": regions,
+        }))
+        .into_response()
+    } else {
+        let text = match state
+            .ocr
+            .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+        {
+            Ok(text) => text,
+            Err(error) => return ocr_error_response(error),
+        };
+        Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "engine": "tesseract",
+            "text": text.clone(),
+            "full_text": text,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "text_regions": [],
+        }))
+        .into_response()
+    }
 }
 
 fn ocr_error_response(error: OcrError) -> Response {
@@ -7388,7 +7996,10 @@ fn ocr_error_response(error: OcrError) -> Response {
             "rpa.ocr-output-too-large",
             error.to_string(),
         ),
-        OcrError::Spawn(_) | OcrError::Io(_) | OcrError::Failed { .. } => {
+        OcrError::Spawn(_)
+        | OcrError::Io(_)
+        | OcrError::Failed { .. }
+        | OcrError::InvalidTsv => {
             compat_error(StatusCode::BAD_GATEWAY, "rpa.ocr-failed", error.to_string())
         }
     }
@@ -11735,7 +12346,6 @@ mod tests {
             ("/current/history", "GET", "power.current_unsupported"),
             ("/session/init", "POST", "session.init_unsupported"),
             ("/serial/buffer?lines=50", "GET", "serial.unsupported"),
-            ("/api/v1/rpa/screen", "GET", "rpa.unsupported"),
             ("/api/v1/rpa/script", "POST", "rpa.unsupported"),
             ("/api/v1/rpa/enter_bios", "POST", "rpa.unsupported"),
             ("/backup/apps", "GET", "backup.unsupported"),
@@ -11846,6 +12456,11 @@ mod tests {
         let implemented = [
             ("/api/v1/rpa/type", "rpa.type"),
             ("/api/v1/rpa/key", "rpa.key"),
+            ("/api/v1/rpa/click", "rpa.click"),
+            ("/api/v1/rpa/click_text", "rpa.click_text"),
+            ("/api/v1/rpa/wait_for_text", "rpa.wait_for_text"),
+            ("/api/v1/rpa/wait_for_any_text", "rpa.wait_for_any_text"),
+            ("/api/v1/rpa/screen", "rpa.screen"),
             ("/api/v1/rpa/screenshot", "rpa.screenshot"),
             ("/api/v1/rpa/ocr", "rpa.ocr"),
             ("/backup/status", "backup.status"),
@@ -11905,12 +12520,9 @@ mod tests {
 
         let app = compat_router(state.clone()).merge(public_router(state));
         for (uri, method, capability) in [
-            ("/api/v1/rpa/screen", "GET", "rpa"),
             ("/api/v1/rpa/script", "POST", "rpa"),
             ("/api/v1/rpa/enter_bios", "POST", "rpa"),
             ("/api/v1/rpa/set_boot_usb", "POST", "rpa"),
-            ("/api/v1/rpa/wait_for_text", "POST", "rpa"),
-            ("/api/v1/rpa/click", "POST", "rpa"),
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),
             ("/backup/apps/restore", "POST", "backup"),

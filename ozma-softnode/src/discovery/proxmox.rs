@@ -39,6 +39,7 @@ pub fn discover() -> Result<Vec<VMInfo>> {
         let mut vnc_port: u16 = 0;
         let mut guest_os = String::new();
         let mut has_gpu_passthrough = false;
+        let mut pci_devices = Vec::new();
 
         if let Ok(conf) = std::fs::read_to_string(&conf_path) {
             for line in conf.lines() {
@@ -53,8 +54,16 @@ pub fn discover() -> Result<Vec<VMInfo>> {
                         guest_os = "linux".into();
                     }
                 }
-                if line.starts_with("hostpci") && line.contains("x-vga=1") {
-                    has_gpu_passthrough = true;
+                if line.starts_with("hostpci") {
+                    if line.contains("x-vga=1") {
+                        has_gpu_passthrough = true;
+                    }
+                    if let Some(device) = line.split_once(':').map(|(_, value)| value.trim()) {
+                        let device = device.split(',').next().unwrap_or("").trim();
+                        if let Some(bdf) = normalize_pci_bdf(device) {
+                            pci_devices.push(bdf);
+                        }
+                    }
                 }
             }
             if let Ok(id) = vmid.parse::<u16>() {
@@ -69,6 +78,7 @@ pub fn discover() -> Result<Vec<VMInfo>> {
         vm.has_guest_agent = true; // Proxmox always installs qemu-ga
         vm.guest_os = guest_os;
         vm.has_gpu_passthrough = has_gpu_passthrough;
+        vm.pci_devices = pci_devices;
 
         debug!("Proxmox: found VM {} (qmp={})", vm.name, vm.qmp_path);
         vms.push(vm);
@@ -76,4 +86,21 @@ pub fn discover() -> Result<Vec<VMInfo>> {
 
     info!("Proxmox: discovered {} VMs", vms.len());
     Ok(vms)
+}
+
+fn normalize_pci_bdf(value: &str) -> Option<String> {
+    let value = if value.matches(':').count() == 1 {
+        format!("0000:{value}")
+    } else {
+        value.to_owned()
+    };
+    let (domain, rest) = value.split_once(':')?;
+    let (bus, rest) = rest.split_once(':')?;
+    let (slot, function) = rest.split_once('.')?;
+    let domain = u16::from_str_radix(domain, 16).ok()?;
+    let bus = u8::from_str_radix(bus, 16).ok()?;
+    let slot = u8::from_str_radix(slot, 16).ok()?;
+    let function = u8::from_str_radix(function, 16).ok()?;
+    (slot <= 0x1f && function <= 7)
+        .then(|| format!("{domain:04x}:{bus:02x}:{slot:02x}.{function:x}"))
 }

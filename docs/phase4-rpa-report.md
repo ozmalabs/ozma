@@ -19,9 +19,11 @@ controller's `/api/v1/rpa/*` surface to them.
 | `GET /api/v1/rpa/screenshot` | Implemented | capture registry / console broker + JPEG encoder |
 | `POST /api/v1/rpa/screenshot` | Implemented | same as GET |
 | `POST /api/v1/rpa/ocr` | Implemented when `tesseract` is installed | captured frame + `tesseract` CLI |
-| `GET /api/v1/rpa/screen` | Typed 501 | bitmap OCR / text regions not ported |
-| `POST /api/v1/rpa/click` | Typed 501 | click-by-coordinate/text helper not ported |
-| `POST /api/v1/rpa/wait_for_text` | Typed 501 | text-wait loop not ported |
+| `GET /api/v1/rpa/screen` | Implemented (Tesseract) | actual OCR text and frame metadata; `?regions=true` opts into measured TSV line boxes; bitmap BIOS OCR remains unsupported |
+| `POST /api/v1/rpa/click` | Implemented for coordinates | validated absolute pointer motion and button press/release through `SharedSink`; text/element targeting remains unsupported |
+| `POST /api/v1/rpa/click_text` | Implemented (Tesseract) | matches a case-insensitive substring in measured line boxes and clicks the box center through `SharedSink` |
+| `POST /api/v1/rpa/wait_for_text` | Implemented (Tesseract) | bounded case-insensitive polling of real captured frames; BIOS bitmap OCR mode remains unsupported |
+| `POST /api/v1/rpa/wait_for_any_text` | Implemented (Tesseract) | bounded candidate list; returns the first matching candidate in caller order and actual frame metadata |
 | `POST /api/v1/rpa/script` | Typed 501 | script runner not ported |
 | `POST /api/v1/rpa/enter_bios` | Typed 501 | BIOS heuristics not ported |
 | `POST /api/v1/rpa/set_boot_usb` | Typed 501 | BIOS navigation not ported |
@@ -29,6 +31,51 @@ controller's `/api/v1/rpa/*` surface to them.
 The remaining sub-surfaces keep the existing stable 501 schema
 (`ok:false`, `code:"rpa.unsupported"`, `surface`, `capability`, `supported:false`,
 `reason`, `error`, `python_reference`, `remediation`).
+
+### Coordinate click
+
+`POST /api/v1/rpa/click`
+
+```json
+{"x": 640, "y": 360, "button": 1}
+```
+
+- `x` and `y` are display pixels. The route reads a frame if geometry is not
+  cached, scales to the normalized absolute pointer range, then reuses the
+  input sink's press/release click path.
+- `button` uses the normalized mouse codes `1` left (default), `2` right, `4`
+  middle, `8` back, or `16` forward.
+- Text and element targeting still return the typed unsupported response; this
+  endpoint does not run OCR or infer a target.
+
+### Wait for text
+
+`POST /api/v1/rpa/wait_for_text`
+
+```json
+{"text": "login:", "timeout": 20, "interval": 1, "mode": "auto"}
+```
+
+- Captures real frames and runs the configured Tesseract binary repeatedly.
+  Matching is case-insensitive and checks for a substring in OCR output.
+- `timeout` is bounded to 0–60 seconds; `interval` is bounded to 0.1–5 seconds.
+  The controller proxy allows up to 65 seconds for the bounded node operation.
+- `auto` and `gui` use Tesseract. The Python bitmap BIOS reader is not ported;
+  `mode: "bios"` returns a typed 400 instead of claiming BIOS OCR support.
+- Returns `found:false` on timeout and the actual OCR text and frame metadata
+  when found. Missing Tesseract and capture/OCR failures stay typed errors.
+
+### Read screen
+
+`GET /api/v1/rpa/screen?mode=auto&console=Console_0&regions=true`
+
+- Uses Tesseract on one real captured frame and returns `text`, `full_text`,
+  dimensions, and source identity. By default `text_regions` is empty to
+  preserve the existing plain-text path; `regions=true` returns measured line
+  boxes from Tesseract TSV output.
+- `mode=auto|gui` selects the Tesseract path. `mode=bios` is rejected because
+  the embedded bitmap font matcher is not ported.
+- `?console=` selects an advertised console through the same snapshot broker.
 
 ## Implemented routes
 
@@ -111,8 +158,9 @@ The remaining sub-surfaces keep the existing stable 501 schema
   }
   ```
 
-- Empty screen -> empty `text`/`full_text`. `text_regions` stays empty because
-  this route does not compute bounding boxes.
+- Empty screen -> empty `text`/`full_text` and empty `text_regions`. The default
+  response preserves exact plain-text OCR; `?regions=true` opts into bounded
+  TSV line boxes.
 - No tesseract: 503 `rpa.ocr-unavailable`.
 - Oversized frame: 413 `rpa.ocr-frame-too-large`.
 - Timeout: 504 `rpa.ocr-timeout`.
@@ -127,11 +175,12 @@ The remaining sub-surfaces keep the existing stable 501 schema
   bearer-guarded.
 - `GET /api/v1/connection.controller_surfaces` now lists both:
   - `RPA_IMPLEMENTED_SURFACES` with `supported:true` for `rpa.type`, `rpa.key`,
-    `rpa.screenshot`, and `rpa.ocr`;
+    `rpa.click`, `rpa.wait_for_text`, `rpa.screen`, `rpa.screenshot`, and
+    `rpa.ocr`;
   - `CONTROLLER_ONLY_SURFACES` with `supported:false` for the remaining RPA
     fallback and the other controller-only surfaces.
-- The controller's existing typed-error and raw-JPEG proxy paths already handle
-  both a real 200 JPEG and a typed 501/503 body; no proxy change was required.
+- The controller proxy passes typed RPA errors through and gives screen OCR a
+  30-second timeout and text waiting a 65-second timeout.
 
 ## Tests and verification
 
@@ -158,17 +207,19 @@ Focused tests added:
 - `rpa::tests::*` for key/modifier mapping, event ordering, absent OCR, and
   oversized-frame rejection.
 
-Controller tests were not changed because no proxy code changed. The existing
-`tests/unit/controller/test_node_api_token_proxy.py` still covers typed-body
-pass-through and real-JPEG pass-through.
+The controller proxy exposes both text wait endpoints and allows 65 seconds
+for either bounded 60-second operation. It also proxies `click_text` directly.
+The current worktree additions have not been tested.
 
 ## Remaining gaps
 
 - **Script engine:** no Rust execution of `node/rpa.py::run_script` commands.
-- **Text waits/click:** no `wait_for_text`, `wait_for_any_text`, or
-  `click_text` loop.
-- **Screen read:** no bitmap/VGA-font BIOS OCR and no region coordinates, so
-  `/api/v1/rpa/screen` remains typed 501.
+- **Text waits/click:** `wait_for_text` and `wait_for_any_text` poll Tesseract
+  with hard timeout, input-size, and interval bounds. `click_text` uses TSV word
+  boxes merged into line regions; bitmap BIOS text boxes and element targeting
+  remain unavailable.
+- **Screen read:** Tesseract text and optional measured TSV line boxes are
+  available. Bitmap/VGA-font BIOS OCR and BIOS text boxes remain unavailable.
 - **BIOS automation:** `enter_bios` and `set_boot_usb` remain heuristic Python
   workflows; the Rust node does not pretend to navigate firmware.
 - **OCR portability:** requires `tesseract` plus `eng` traineddata on the node.

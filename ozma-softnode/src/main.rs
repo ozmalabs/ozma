@@ -82,6 +82,23 @@ struct Args {
     #[arg(long, default_value = "")]
     controller: String,
 
+    /// Shared registration metadata forwarded to every child when set.
+    #[arg(long, value_name = "HOST")]
+    register_host: Option<String>,
+    #[arg(long, value_name = "ROLE")]
+    role: Option<String>,
+    #[arg(long, value_name = "CLASS")]
+    machine_class: Option<String>,
+    #[arg(long, value_name = "PLATFORM")]
+    hw: Option<String>,
+    #[arg(long, value_name = "VERSION")]
+    fw: Option<String>,
+    #[arg(long, value_name = "SECONDS")]
+    heartbeat_interval: Option<u64>,
+    /// Comma-separated child capabilities, for example `hid,video,audio`.
+    #[arg(long, value_name = "LIST")]
+    cap: Option<String>,
+
     /// Directory to scan for QMP sockets, and for provisioned sockets when --provision is on
     ///
     /// Discovery falls back to `/tmp` when this is empty; provisioning uses
@@ -738,6 +755,13 @@ async fn main() -> anyhow::Result<()> {
         },
         display_outputs: parse_vm_lists(&args.display_output, "--display-output")?,
         guest_ips: parse_vm_map(&args.vm_guest_ip, "--vm-guest-ip")?,
+        register_host: args.register_host,
+        role: args.role,
+        machine_class: args.machine_class,
+        hw: args.hw,
+        fw: args.fw,
+        heartbeat_interval: args.heartbeat_interval,
+        capabilities: args.cap,
         webrtc: WebRtcChildOptions {
             helper: args.webrtc_helper,
             helper_script: args.webrtc_helper_script,

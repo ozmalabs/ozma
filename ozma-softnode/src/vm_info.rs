@@ -32,6 +32,8 @@ impl VMDisplayOutput {
 pub struct VMInfo {
     pub name: String,
     pub vm_id: String,
+    /// Domain name when discovered through libvirt, for backend-aware power.
+    pub libvirt_domain: Option<String>,
     /// Control QMP socket. Empty means discovery could not prove one exists;
     /// the supervisor must not fabricate a path.
     pub qmp_path: String,
@@ -46,6 +48,8 @@ pub struct VMInfo {
     /// "windows", "linux", "" (unknown)
     pub guest_os: String,
     pub has_gpu_passthrough: bool,
+    /// Host PCI BDFs explicitly exposed as passthrough devices by discovery.
+    pub pci_devices: Vec<String>,
     pub displays: Vec<VMDisplayOutput>,
 }
 
@@ -56,6 +60,7 @@ impl VMInfo {
         Self {
             name,
             vm_id,
+            libvirt_domain: None,
             qmp_path: String::new(),
             qmp_input_path: None,
             vnc_port: 0,
@@ -65,6 +70,7 @@ impl VMInfo {
             has_guest_agent: false,
             guest_os: String::new(),
             has_gpu_passthrough: false,
+            pci_devices: Vec::new(),
             displays: Vec::new(),
         }
     }

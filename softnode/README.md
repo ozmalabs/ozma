@@ -1,5 +1,10 @@
 # Soft Node
 
+> **Legacy rollback path:** this tree is frozen for the Rust node cutover. Accept
+> security fixes and critical compatibility repairs only; new features belong
+> in `ozma-node` / `ozma-virtual-node`. Keep this tree available for the
+> one-release rollback until the cutover deletion gates are met.
+
 Emulates a hardware node using a QEMU VM. Instead of a real USB gadget, HID input is forwarded to the VM via QMP (keyboard/mouse injection or `usb-host` hotplug). Used for testing the full control path without hardware.
 
 ## Usage

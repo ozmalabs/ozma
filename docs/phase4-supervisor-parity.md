@@ -43,8 +43,10 @@ callers.
 | `--http-port <n>` | allocator | Stable per VM. |
 | `--capture-provider <provider>` | builder | `qmp` unless VNC capture or Looking Glass applies. |
 | `--input-provider qmp` | fixed | VM input targets the guest, not hypervisor uinput. |
-| `--power-provider qmp` | fixed | libvirt power remains a gap (see below). |
+| `--power-provider` | discovery | `libvirt` plus `--libvirt-domain <domain>` for libvirt-discovered VMs when both flags are supported; otherwise safely falls back to `qmp`. |
+| `--pci-devices-json` | libvirt/Proxmox discovery | Host BDFs from PCI hostdev/hostpci entries, emitted only when known and non-empty. |
 | `--register-url <url>` | `--controller` | Omitted when empty. |
+| `--register-host`, `--role`, `--machine-class`, `--hw`, `--fw`, `--heartbeat-interval`, `--cap` | matching supervisor option | Shared across children; each is omitted when unset so `ozma-node` defaults remain in force. |
 | `--audio-sink <sink>` | audio provisioning | Omitted when no per-VM sink was created. |
 
 ## Opt-in forwarding matrix
@@ -73,7 +75,7 @@ argv.
 | Supervisor CLI | Child flag(s) | Mapping |
 |---|---|---|
 | `--display-output VM=SPEC` (repeatable) | `--display-output SPEC` | Forwarded only to that VM. `SPEC` is `LABEL:WxH[:PRIMARY][:SOURCE]` or `INDEX:LABEL:WxH...`. |
-| (discovery-derived) | `--display-output SPEC` | Used when discovery populated `VMInfo.displays` and no explicit mapping exists. Discovery does not populate it yet. |
+| (discovery-derived) | `--display-output SPEC` | Used when discovery populated `VMInfo.displays` and no explicit mapping exists. Current backends do not prove console count and geometry; the supervisor does not guess dimensions from a QMP socket or VNC port. |
 | `--vm-guest-ip VM=IP` (repeatable) | `--vm-guest-ip IP` | Validated as an IP address. |
 
 ### VNC capture
@@ -321,29 +323,29 @@ These are **not** claimed as fixed:
    supervisor warns and keeps qmp capture; the in-guest agent frame path is not
    supervised from the hypervisor.
 3. **USB is single-VM.** The supervisor does not create per-VM gadgets or
-   coordinate multiple UDCs. Operators must scope one `--usb-vm`. The UAC2
-   bridge is likewise forwarded only to that VM and is not validated against
-   real UDC/ALSA hardware from the supervisor.
-4. **Power provider remains `qmp`.** Python `virtual_node.py` preferred
-   `LibvirtPower`; the Rust supervisor does not forward `--libvirt-domain`.
-5. **No PCI-device registration.** `--pci-devices-json` / PCI passthrough
-   metadata is not forwarded. Discovery's `has_gpu_passthrough` only selects
-   Looking Glass capture.
-6. **Display discovery.** `VMInfo.displays` is not populated by the
-   Proxmox/libvirt/QMP discovery backends yet, so display outputs currently
-   require explicit `--display-output VM=...`.
-7. **No seat lifecycle.** The multiseat flags only forward the node's read-only
+   coordinate multiple UDCs. Operators must scope one `--usb-vm`. Each node
+   currently uses the fixed ConfigFS gadget name `ozma`; the UAC2 bridge also
+   has a fixed ConfigFS path. Supporting multiple children therefore needs
+   unique gadget/function paths plus distinct UDC ownership and lifecycle
+   coordination, not just repeated argv mappings. The bridge is also not
+   validated against real UDC/ALSA hardware from the supervisor.
+4. **Display discovery.** `VMInfo.displays` is not populated by the
+   Proxmox/libvirt/QMP discovery backends yet. Existing metadata proves at
+   most a QMP socket or VNC port, not the guest's actual console count and
+   geometry; display outputs therefore require explicit `--display-output VM=...`
+   until discovery can obtain real topology and dimensions.
+5. **No seat lifecycle.** The multiseat flags only forward the node's read-only
    report for one selected VM. The supervisor never starts, stops, or restarts
    seats; that remains the standalone `ozma-multiseat` supervisor's job.
-8. **No host/registration metadata forwarding.** `--register-host`, `--role`,
-   `--machine-class`, `--hw`, `--fw`, `--heartbeat-interval`, `--cap`, and
-   `--pci-devices-json` are not exposed by the supervisor.
-9. **No RTSP/WebTransport listeners.** `--rtsp-port`,
-   `--webtransport-port`, and `--webtransport-bind` are not forwarded.
-10. **WebRTC helper ownership.** The helper is still the Python GStreamer
+6. **No RTSP/WebTransport listeners.** `--rtsp-port`,
+   `--webtransport-port`, and `--webtransport-bind` are not forwarded. A
+   non-zero port cannot be copied to every child because they share the host
+   network namespace; this needs per-VM port ranges plus host service/firewall
+   configuration.
+7. **WebRTC helper ownership.** The helper is still the Python GStreamer
     worker; moving or replacing it is the separate P0 item in
     `docs/phase4-cutover-audit.md`.
-11. **Child API token.** The supervisor's `--child-api-token` is for polling
+8. **Child API token.** The supervisor's `--child-api-token` is for polling
     child APIs. `ozma-node --api-token` is not synthesized; an inherited
     `OZMA_API_TOKEN` environment still reaches the child, and redaction covers
     `--api-token` if it is ever added.
