@@ -1,0 +1,10 @@
+{
+  "id": "media-router",
+  "name": "Jellyfin/Kodi Media Router",
+  "version": "0.1.0",
+  "author": "Ozma Labs",
+  "description": "Resolves movie and series queries against the Jellyfin/Kodi library and starts playback on the lounge Kodi player. Video only; Music Assistant owns audio.",
+  "entry_point": "plugin.py",
+  "capabilities": ["media_router"],
+  "ozma_min_version": "1.1.0"
+}

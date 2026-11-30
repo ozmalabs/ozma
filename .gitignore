@@ -17,6 +17,31 @@ controller/mesh_registry.json
 controller/obs_scenes.json
 controller/provisioning.json
 controller/stream_routes.json
+controller/schedule.json
+controller/services.json
+controller/shares.json
+controller/users.json
+controller/wg_keys.json
+controller/wg_state.json
+controller/mesh_network.json
+controller/iot_network.json
+controller/nodes_meta.json
+controller/workspace_profiles.json
+controller/audit_logs/
+controller/compliance_data/
+controller/dlp_data/
+controller/itsm_data/
+controller/moonlight_data/
+controller/scan_data/
+controller/threat_data/
+
+# Local build artifacts / tooling state
+dist/
+*.deb
+.agents/
+.opencode/
+skills-lock.json
+CLAUDE.original.md
 
 # Generated files
 __pycache__/
