@@ -1028,11 +1028,12 @@ live/frozen validation, or provider; **Gap** = no Rust path.
 | VNC / OCR | RFB 3.8, VncAuth, Raw/Hextile/ZLib/ZRLE, asyncvnc + TigerVNC; controller OCR tesseract 0.82, 235 regions | **Done (opt-in)** | Plaintext TCP, no TLS/VeNCrypt; no Tight/JPEG/H.264; no desktop resize/continuous updates; one source; one shared input sink. |
 | Default live demo | `7b9c0a1` and `e40e62c` default Rust live PASS | **Partial at this HEAD** | Not rerun at `28ffd69`; `demo test` still fails. |
 | RPA | `/rpa/type`, `/rpa/key`, `/rpa/screenshot`, `/rpa/ocr`, `/rpa/screen`, coordinate and text click, bounded script, text waits, and Tesseract-confirmed BIOS entry implemented | **Partial** | Element click, bitmap BIOS OCR, unrestricted script commands, and `/rpa/set_boot_usb` remain unsupported; current additions have not been test-run. |
+| Serial console | Rust status/read/write/stream plus opt-in DTR/RTS control; controller proxies and serial-console cursor polling | **Partial** | One explicit device, no break/dial/logging; legacy `/serial/buffer`, `/send`, `/state`, `/text`, and `/setup` remain unsupported by Rust. Controller falls back to timestamped line buffers for older Python nodes. |
 | Desktop compat | `/display/geometry`, `/clipboard`, `/wallpaper` with real tools and read-back | **Partial** | `/audio/nodes`, `/audio/sweep`, `/ui/windows`, `/backup/*`, room correction, app monitor, chassis DB, tray, Windows/macOS absent. |
 | Meeting detection | Detector → supervisor `/status.meeting` → controller `/api/v1/meeting/status` | **Done (opt-in)** | No system unit by design; live calendar/PipeWire detection not rerun here. |
 | Packaging | `ozma-multiseat` + `ozma-meeting-detect` installed (binaries, unit, env example) | **Done** | No `rust-cutover-<version>-python-rollback` tag. |
 | CI/build/release | Rust-first blocking Rust gate; Python legacy optional/non-blocking | **Partial** | `ci.yml` ruff/py_compile, `build.yml` legacy wheels/PyInstaller, `release.yml`, dev scripts, `demo --python`, proxmox plugin, tests still reference the trees. |
-| Python-only breadth | — | **Gap/typed 501** | Hyper-V, VBAN, v4l2loopback `capture_device`, USB PD/emulation, GPIO power, serial/RGB/current, sensors/phone/self-management, backup/storage, native WebRTC, Wayland/compositor, Windows/macOS. |
+| Python-only breadth | — | **Gap/typed 501** | Hyper-V, VBAN, v4l2loopback `capture_device`, USB PD/emulation, GPIO power, remaining legacy serial operations, RGB/current, sensors/phone/self-management, backup/storage, native WebRTC, Wayland/compositor, Windows/macOS. |
 
 ### 17.3 Remaining blockers
 
@@ -1051,8 +1052,10 @@ live/frozen validation, or provider; **Gap** = no Rust path.
    `rust-cutover-preview-*` tags exist (latest preview `4547cd4`, not `28ffd69`);
    none is `rust-cutover-<version>-python-rollback`.
 4. **Python-only providers still back parity rows.** `/backup/*`,
-   `/ui/windows`, `/serial/*`, `/rgb/*`, `/current`, the remaining unsupported
-   RPA element click/bitmap BIOS OCR/boot-order automation, Hyper-V, VBAN,
+   `/ui/windows`, remaining legacy serial operations (`/serial/buffer`,
+   `/send`, `/state`, `/text`, `/setup`), `/rgb/*`, `/current`, remaining
+   unsupported RPA element click/bitmap BIOS OCR/boot-order automation,
+   Hyper-V, VBAN,
    v4l2loopback `capture_device`, USB PD/emulation, GPIO power,
    sensors/phone/self-management, room correction, app monitor, tray,
    storage/backup, and Windows/macOS have no Rust provider (many are honest 501s
@@ -1115,8 +1118,9 @@ Per tree:
   still present; `tests/conftest.py`, 28 test files, CI/build/dev references.
 - **`node/` — not ready.** Closed: hardware core routes, typed 501s, real RPA
   subset, `/video`, desktop controls, real `dummy_hcd` mass-storage/FunctionFS/
-  USB-IP data path. Outstanding: real providers for backup/UI-windows/serial/
-  RGB/current, remaining RPA element click/bitmap BIOS OCR/boot-order
+  USB-IP data path, serial status/read/write/stream and opt-in DTR/RTS control.
+  Outstanding: real providers for backup/UI-windows/RGB/current, remaining
+  legacy serial and RPA element click/bitmap BIOS OCR/boot-order
   automation, sensors/phone/self-management,
   PD/emulation, GPIO power, board matrix, HID gadget hardware, `node/usb_hid_*`
   crates, CI/tests.
