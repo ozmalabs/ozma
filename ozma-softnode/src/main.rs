@@ -413,6 +413,10 @@ struct Args {
     #[arg(long, value_name = "UDC")]
     usb_udc: Option<String>,
 
+    /// Pool of UDCs for multi-VM USB gadget coordination (repeatable or comma-separated)
+    #[arg(long, value_delimiter = ',', value_name = "UDC,...")]
+    usb_udc_pool: Vec<String>,
+
     /// ConfigFS composite-gadget root
     #[arg(long, value_name = "PATH")]
     usb_configfs_root: Option<PathBuf>,
@@ -801,6 +805,8 @@ async fn main() -> anyhow::Result<()> {
             enabled: args.usb_gadget,
             vm: args.usb_vm,
             udc: args.usb_udc,
+            udc_pool: args.usb_udc_pool,
+            assignments: HashMap::new(),
             configfs_root: args.usb_configfs_root,
             media: args.usb_media,
             media_ro: args.usb_media_ro,
