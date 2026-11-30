@@ -3855,6 +3855,8 @@ dependencies = [
  "base64 0.22.1",
  "bytes 1.11.1",
  "clap",
+ "core-foundation 0.9.4",
+ "core-graphics",
  "flate2",
  "futures-util",
  "gpio-cdev",
@@ -3913,6 +3915,7 @@ dependencies = [
  "tracing-subscriber",
  "usb-gadget",
  "winapi",
+ "windows 0.58.0",
  "zbus",
 ]
 

@@ -144,6 +144,16 @@ winapi = { version = "0.3", features = [
     "winnt",
     "winreg",
 ] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.9"
+core-graphics = "0.23"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 sysinfo30           = { package = "sysinfo", version = "0.30" }

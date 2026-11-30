@@ -1567,3 +1567,25 @@ async fn stream_files_are_served_only_from_the_configured_directory() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn display_mjpeg_is_mounted_in_public_router_and_reports_typed_503_without_capture() {
+    let baseline = baseline(include_str!("parity/http_baseline.json"));
+    let state = ConnectionState::new(
+        ConnectionInfo::new(
+            NODE_ID,
+            "hardware",
+            HTTP_PORT,
+            QUIC_PORT,
+            HID_PORT,
+            SINK_FAKE_RECORDING,
+        ),
+        CompatStats::default(),
+    );
+    let app = public_router(state);
+
+    let (status, body) = get_json(&app, "/display/mjpeg").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_shape(&body, &baseline["compat_error"], "/display/mjpeg");
+    assert_eq!(body["ok"], false);
+}

@@ -6,8 +6,12 @@
 //! - **Linux**: queries `org.a11y.Bus` / `org.a11y.atspi.Accessible` &
 //!   `org.a11y.atspi.Component` over D-Bus (`zbus`), returning `None` gracefully
 //!   when no session or accessibility bus is available (e.g. headless CI).
-//! - **Windows / macOS**: provides non-panicking probes returning `None` until
-//!   native UIA / NSAccessibility backends are wired.
+//! - **Windows**: queries `IUIAutomation` (`CUIAutomation` / `ControlViewWalker`)
+//!   over COM, returning `None` gracefully when COM/UIA or a desktop session is
+//!   unavailable.
+//! - **macOS**: enumerates on-screen windows via `CGWindowListCopyWindowInfo` and
+//!   traverses `AXUIElement` trees when Accessibility trust is granted, falling
+//!   back to top-level window bounds or returning `None` cleanly in headless CI.
 
 use std::time::Duration;
 
@@ -271,22 +275,54 @@ async fn capture_platform_scene(
 
 #[cfg(windows)]
 async fn capture_platform_scene(
-    _provider: &OsAccessibilityProvider,
+    provider: &OsAccessibilityProvider,
     _console: Option<&str>,
 ) -> Option<PhysicalScene> {
-    // Windows UI Automation (UIA) backend placeholder; returns None cleanly
-    // until COM UIA tree traversal is wired.
-    None
+    let viewport = provider.viewport;
+    let max_depth = provider.max_depth;
+    let max_nodes = provider.max_nodes;
+
+    let probe = tokio::task::spawn_blocking(move || {
+        windows_uia::capture_uia_scene(viewport, max_depth, max_nodes)
+    });
+
+    match tokio::time::timeout(provider.probe_timeout, probe).await {
+        Ok(Ok(scene)) => scene,
+        Ok(Err(err)) => {
+            tracing::debug!("Windows UIA accessibility probe task failed: {err}");
+            None
+        }
+        Err(_) => {
+            tracing::debug!("Windows UIA accessibility probe timed out");
+            None
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
 async fn capture_platform_scene(
-    _provider: &OsAccessibilityProvider,
+    provider: &OsAccessibilityProvider,
     _console: Option<&str>,
 ) -> Option<PhysicalScene> {
-    // macOS NSAccessibility (AXUIElement) backend placeholder; returns None
-    // cleanly until ApplicationServices traversal is wired.
-    None
+    let viewport = provider.viewport;
+    let max_depth = provider.max_depth;
+    let max_nodes = provider.max_nodes;
+
+    let probe = tokio::task::spawn_blocking(move || {
+        macos_ax::capture_ax_scene(viewport, max_depth, max_nodes)
+    });
+
+    match tokio::time::timeout(provider.probe_timeout, probe).await {
+        Ok(Ok(scene)) => scene,
+        Ok(Err(err)) => {
+            tracing::debug!("macOS accessibility probe task failed: {err}");
+            None
+        }
+        Err(_) => {
+            tracing::debug!("macOS accessibility probe timed out");
+            None
+        }
+    }
 }
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
@@ -490,6 +526,531 @@ mod linux_atspi {
                     && has_state(&states, ATSPI_STATE_SENSITIVE),
                 children,
             })
+        })
+    }
+}
+
+#[cfg(windows)]
+mod windows_uia {
+    use ozma_display_ir::scene::{PhysicalScene, Rect};
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker,
+        IUIAutomationValuePattern, UIA_AppBarControlTypeId, UIA_ButtonControlTypeId,
+        UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_DataGridControlTypeId,
+        UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+        UIA_GroupControlTypeId, UIA_HeaderControlTypeId, UIA_HeaderItemControlTypeId,
+        UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
+        UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
+        UIA_MenuItemControlTypeId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
+        UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+        UIA_SplitButtonControlTypeId, UIA_StatusBarControlTypeId, UIA_TabControlTypeId,
+        UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
+        UIA_ToolBarControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
+        UIA_ValuePatternId, UIA_WindowControlTypeId, UIA_CONTROLTYPE_ID,
+    };
+
+    use super::{a11y_tree_to_scene, A11yNode};
+
+    struct ComGuard {
+        should_uninit: bool,
+    }
+
+    impl ComGuard {
+        fn init() -> Option<Self> {
+            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            if hr.is_ok() {
+                Some(Self {
+                    should_uninit: true,
+                })
+            } else if hr == RPC_E_CHANGED_MODE {
+                Some(Self {
+                    should_uninit: false,
+                })
+            } else {
+                None
+            }
+        }
+    }
+
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.should_uninit {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    fn map_uia_control_type(control_type: UIA_CONTROLTYPE_ID) -> &'static str {
+        match control_type {
+            UIA_WindowControlTypeId => "window",
+            UIA_PaneControlTypeId | UIA_GroupControlTypeId | UIA_TabControlTypeId
+            | UIA_TabItemControlTypeId => "panel",
+            UIA_ToolBarControlTypeId | UIA_AppBarControlTypeId => "tool bar",
+            UIA_StatusBarControlTypeId => "status bar",
+            UIA_MenuBarControlTypeId => "menu bar",
+            UIA_MenuControlTypeId => "menu",
+            UIA_ButtonControlTypeId | UIA_SplitButtonControlTypeId => "push button",
+            UIA_CheckBoxControlTypeId => "check box",
+            UIA_RadioButtonControlTypeId => "radio button",
+            UIA_MenuItemControlTypeId => "menu item",
+            UIA_ComboBoxControlTypeId => "combo box",
+            UIA_SliderControlTypeId => "slider",
+            UIA_SpinnerControlTypeId => "spin button",
+            UIA_ScrollBarControlTypeId => "scroll bar",
+            UIA_EditControlTypeId | UIA_DocumentControlTypeId => "text",
+            UIA_HyperlinkControlTypeId => "link",
+            UIA_TextControlTypeId | UIA_HeaderControlTypeId => "label",
+            UIA_ImageControlTypeId => "image",
+            UIA_TableControlTypeId | UIA_TreeControlTypeId | UIA_ListControlTypeId
+            | UIA_DataGridControlTypeId => "table",
+            UIA_ListItemControlTypeId | UIA_TreeItemControlTypeId | UIA_DataItemControlTypeId => {
+                "list item"
+            }
+            UIA_HeaderItemControlTypeId => "table column header",
+            _ => "unknown",
+        }
+    }
+
+    pub(super) fn capture_uia_scene(
+        viewport: Option<Rect>,
+        max_depth: usize,
+        max_nodes: usize,
+    ) -> Option<PhysicalScene> {
+        let _com = ComGuard::init()?;
+        let automation: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()?;
+        let root = unsafe { automation.GetRootElement() }.ok()?;
+        let walker = unsafe { automation.ControlViewWalker() }.ok()?;
+
+        let mut remaining = max_nodes;
+        let mut roots = Vec::new();
+        let mut current = unsafe { walker.GetFirstChildElement(&root) }.ok();
+        let mut index = 0usize;
+
+        while let Some(element) = current {
+            if remaining == 0 {
+                break;
+            }
+            let path = format!("uia:{index}");
+            if let Some(node) =
+                walk_element(&walker, &element, &path, 0, max_depth, &mut remaining)
+            {
+                roots.push(node);
+            }
+            index = index.saturating_add(1);
+            current = unsafe { walker.GetNextSiblingElement(&element) }.ok();
+        }
+
+        a11y_tree_to_scene(&roots, viewport)
+    }
+
+    fn walk_element(
+        walker: &IUIAutomationTreeWalker,
+        element: &IUIAutomationElement,
+        fallback_id: &str,
+        depth: usize,
+        max_depth: usize,
+        remaining: &mut usize,
+    ) -> Option<A11yNode> {
+        if depth > max_depth || *remaining == 0 {
+            return None;
+        }
+        *remaining = remaining.saturating_sub(1);
+
+        if depth >= 2
+            && unsafe { element.CurrentIsOffscreen() }
+                .ok()
+                .is_some_and(|offscreen| offscreen.as_bool())
+        {
+            return None;
+        }
+
+        let control_type = unsafe { element.CurrentControlType() }.ok()?;
+        let role_name = map_uia_control_type(control_type).to_owned();
+        let label = unsafe { element.CurrentName() }
+            .ok()
+            .map(|b| b.to_string())
+            .filter(|s| !s.trim().is_empty());
+
+        let automation_id = unsafe { element.CurrentAutomationId() }
+            .ok()
+            .map(|b| b.to_string())
+            .filter(|s| !s.trim().is_empty());
+
+        let rect = unsafe { element.CurrentBoundingRectangle() }.ok()?;
+        let bounds = (
+            rect.left,
+            rect.top,
+            rect.right.saturating_sub(rect.left),
+            rect.bottom.saturating_sub(rect.top),
+        );
+
+        let focused = unsafe { element.CurrentHasKeyboardFocus() }
+            .ok()
+            .is_some_and(|b| b.as_bool());
+        let interactive = unsafe { element.CurrentIsKeyboardFocusable() }
+            .ok()
+            .is_some_and(|b| b.as_bool());
+
+        let value = unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+            .ok()
+            .and_then(|pattern| unsafe { pattern.CurrentValue() }.ok())
+            .map(|b| b.to_string())
+            .filter(|s| !s.trim().is_empty());
+
+        let mut children = Vec::new();
+        if depth < max_depth && *remaining > 0 {
+            let mut child_opt = unsafe { walker.GetFirstChildElement(element) }.ok();
+            let mut idx = 0usize;
+            while let Some(child) = child_opt {
+                if *remaining == 0 {
+                    break;
+                }
+                let child_path = format!("{fallback_id}/{idx}");
+                if let Some(node) =
+                    walk_element(walker, &child, &child_path, depth + 1, max_depth, remaining)
+                {
+                    children.push(node);
+                }
+                idx = idx.saturating_add(1);
+                child_opt = unsafe { walker.GetNextSiblingElement(&child) }.ok();
+            }
+        }
+
+        Some(A11yNode {
+            id: automation_id.unwrap_or_else(|| fallback_id.to_owned()),
+            role_name,
+            label,
+            value,
+            bounds,
+            focused,
+            interactive,
+            children,
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_ax {
+    use std::collections::HashSet;
+    use std::ffi::c_void;
+
+    use core_foundation::array::{CFArray, CFArrayRef};
+    use core_foundation::base::{CFRelease, CFType, CFTypeRef, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::geometry::{CGPoint, CGRect, CGSize};
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly,
+    };
+    use ozma_display_ir::scene::{PhysicalScene, Rect};
+
+    use super::{a11y_tree_to_scene, A11yNode};
+
+    type AXUIElementRef = *const c_void;
+    type AXValueRef = *const c_void;
+    type AXError = i32;
+
+    const K_AX_ERROR_SUCCESS: AXError = 0;
+    const K_AX_VALUE_CGPOINT_TYPE: u32 = 1;
+    const K_AX_VALUE_CGSIZE_TYPE: u32 = 2;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+        fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
+        fn AXUIElementCopyAttributeValue(
+            element: AXUIElementRef,
+            attribute: core_foundation::string::CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> AXError;
+        fn AXValueGetValue(value: AXValueRef, the_type: u32, value_ptr: *mut c_void) -> bool;
+    }
+
+    struct AxElement(AXUIElementRef);
+
+    impl Drop for AxElement {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { CFRelease(self.0) };
+            }
+        }
+    }
+
+    fn copy_ax_attr(element: AXUIElementRef, attr: &str) -> Option<CFType> {
+        let key = CFString::new(attr);
+        let mut value: CFTypeRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut value) };
+        if err != K_AX_ERROR_SUCCESS || value.is_null() {
+            return None;
+        }
+        Some(unsafe { CFType::wrap_under_create_rule(value) })
+    }
+
+    fn copy_ax_string(element: AXUIElementRef, attr: &str) -> Option<String> {
+        copy_ax_attr(element, attr)?
+            .downcast::<CFString>()
+            .map(|s| s.to_string())
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    fn copy_ax_bool(element: AXUIElementRef, attr: &str) -> bool {
+        copy_ax_attr(element, attr)
+            .and_then(|v| v.downcast::<CFBoolean>())
+            .is_some_and(bool::from)
+    }
+
+    fn copy_ax_bounds(element: AXUIElementRef) -> (i32, i32, i32, i32) {
+        let mut pos = CGPoint::new(0.0, 0.0);
+        let mut size = CGSize::new(0.0, 0.0);
+        let Some(pos_val) = copy_ax_attr(element, "AXPosition") else {
+            return (0, 0, 0, 0);
+        };
+        let Some(size_val) = copy_ax_attr(element, "AXSize") else {
+            return (0, 0, 0, 0);
+        };
+        let got_pos = unsafe {
+            AXValueGetValue(
+                pos_val.as_CFTypeRef(),
+                K_AX_VALUE_CGPOINT_TYPE,
+                (&mut pos as *mut CGPoint).cast(),
+            )
+        };
+        let got_size = unsafe {
+            AXValueGetValue(
+                size_val.as_CFTypeRef(),
+                K_AX_VALUE_CGSIZE_TYPE,
+                (&mut size as *mut CGSize).cast(),
+            )
+        };
+        if !got_pos || !got_size {
+            return (0, 0, 0, 0);
+        }
+        (
+            pos.x.round() as i32,
+            pos.y.round() as i32,
+            size.width.round() as i32,
+            size.height.round() as i32,
+        )
+    }
+
+    fn map_ax_role(role: &str) -> &'static str {
+        match role {
+            "AXWindow" => "window",
+            "AXSheet" | "AXDialog" => "dialog",
+            "AXToolbar" => "tool bar",
+            "AXMenuBar" => "menu bar",
+            "AXMenu" => "menu",
+            "AXMenuItem" | "AXMenuBarItem" => "menu item",
+            "AXButton" | "AXPopUpButton" => "push button",
+            "AXCheckBox" => "check box",
+            "AXRadioButton" => "radio button",
+            "AXComboBox" => "combo box",
+            "AXSlider" => "slider",
+            "AXIncrementor" => "spin button",
+            "AXScrollBar" => "scroll bar",
+            "AXTextField" | "AXTextArea" => "text",
+            "AXLink" => "link",
+            "AXStaticText" | "AXHeading" => "label",
+            "AXImage" => "image",
+            "AXTable" | "AXOutline" | "AXList" => "table",
+            "AXRow" => "table row",
+            "AXColumn" => "table column header",
+            "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXTabGroup" | "AXApplication" => {
+                "panel"
+            }
+            _ => "unknown",
+        }
+    }
+
+    fn dict_string(dict: &CFDictionary<CFString, CFType>, key: &str) -> Option<String> {
+        let cf_key = CFString::new(key);
+        dict.find(&cf_key)
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string())
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    fn dict_i32(dict: &CFDictionary<CFString, CFType>, key: &str) -> Option<i32> {
+        let cf_key = CFString::new(key);
+        dict.find(&cf_key)
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i32())
+    }
+
+    fn dict_bounds(dict: &CFDictionary<CFString, CFType>) -> Option<(i32, i32, i32, i32)> {
+        let cf_key = CFString::new("kCGWindowBounds");
+        let raw = dict.find(&cf_key)?;
+        let bounds_dict: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(raw.as_CFTypeRef() as CFDictionaryRef) };
+        let rect = CGRect::from_dict_representation(&bounds_dict.to_untyped())?;
+        Some((
+            rect.origin.x.round() as i32,
+            rect.origin.y.round() as i32,
+            rect.size.width.round() as i32,
+            rect.size.height.round() as i32,
+        ))
+    }
+
+    pub(super) fn capture_ax_scene(
+        viewport: Option<Rect>,
+        max_depth: usize,
+        max_nodes: usize,
+    ) -> Option<PhysicalScene> {
+        let window_array = copy_window_info(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+            kCGNullWindowID,
+        )?;
+        let count = window_array.len();
+        if count == 0 {
+            return None;
+        }
+
+        // CGWindowListCopyWindowInfo returns front-to-back order; reverse to
+        // build painter's order (background -> foreground) for a11y_tree_to_scene.
+        let mut window_dicts = Vec::with_capacity(count as usize);
+        for idx in (0..count).rev() {
+            let ptr = *window_array.get(idx)?;
+            if ptr.is_null() {
+                continue;
+            }
+            let dict: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(ptr as CFDictionaryRef) };
+            // Skip non-normal layers (e.g. desktop wallpaper / menubar overlays).
+            if dict_i32(&dict, "kCGWindowLayer").unwrap_or(0) != 0 {
+                continue;
+            }
+            window_dicts.push(dict);
+        }
+
+        if window_dicts.is_empty() {
+            return None;
+        }
+
+        let trusted = unsafe { AXIsProcessTrusted() };
+        let mut remaining = max_nodes;
+        let mut roots = Vec::new();
+
+        if trusted {
+            let mut seen_pids = HashSet::new();
+            for (idx, dict) in window_dicts.iter().enumerate() {
+                if remaining == 0 {
+                    break;
+                }
+                let Some(pid) = dict_i32(dict, "kCGWindowOwnerPID") else {
+                    continue;
+                };
+                if !seen_pids.insert(pid) {
+                    continue;
+                }
+                let app_ref = unsafe { AXUIElementCreateApplication(pid) };
+                if app_ref.is_null() {
+                    continue;
+                }
+                let app = AxElement(app_ref);
+                if let Some(node) = walk_ax_element(
+                    app.0,
+                    &format!("ax:{pid}:{idx}"),
+                    0,
+                    max_depth,
+                    &mut remaining,
+                ) {
+                    roots.push(node);
+                }
+            }
+        }
+
+        if roots.is_empty() {
+            for (idx, dict) in window_dicts.iter().enumerate() {
+                if remaining == 0 {
+                    break;
+                }
+                let Some(bounds) = dict_bounds(dict) else {
+                    continue;
+                };
+                let title = dict_string(dict, "kCGWindowName")
+                    .or_else(|| dict_string(dict, "kCGWindowOwnerName"));
+                let win_id = dict_i32(dict, "kCGWindowNumber").unwrap_or(idx as i32);
+                remaining = remaining.saturating_sub(1);
+                roots.push(A11yNode {
+                    id: format!("cgwindow:{win_id}"),
+                    role_name: "window".to_owned(),
+                    label: title,
+                    value: None,
+                    bounds,
+                    focused: false,
+                    interactive: false,
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        a11y_tree_to_scene(&roots, viewport)
+    }
+
+    fn walk_ax_element(
+        element: AXUIElementRef,
+        fallback_id: &str,
+        depth: usize,
+        max_depth: usize,
+        remaining: &mut usize,
+    ) -> Option<A11yNode> {
+        if element.is_null() || depth > max_depth || *remaining == 0 {
+            return None;
+        }
+        *remaining = remaining.saturating_sub(1);
+
+        let raw_role = copy_ax_string(element, "AXRole").unwrap_or_default();
+        let role_name = map_ax_role(&raw_role).to_owned();
+        let label = copy_ax_string(element, "AXTitle")
+            .or_else(|| copy_ax_string(element, "AXDescription"))
+            .or_else(|| copy_ax_string(element, "AXRoleDescription"));
+        let value = copy_ax_string(element, "AXValue");
+        let bounds = copy_ax_bounds(element);
+        let focused = copy_ax_bool(element, "AXFocused");
+
+        let mut children = Vec::new();
+        if depth < max_depth && *remaining > 0 {
+            if let Some(cf_children) = copy_ax_attr(element, "AXChildren") {
+                if let Some(array) = cf_children.downcast::<CFArray>() {
+                    for idx in 0..array.len() {
+                        if *remaining == 0 {
+                            break;
+                        }
+                        if let Some(child_ptr) = array.get(idx) {
+                            let child_ref = *child_ptr as AXUIElementRef;
+                            if let Some(child) = walk_ax_element(
+                                child_ref,
+                                &format!("{fallback_id}/{idx}"),
+                                depth + 1,
+                                max_depth,
+                                remaining,
+                            ) {
+                                children.push(child);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Some(A11yNode {
+            id: copy_ax_string(element, "AXIdentifier").unwrap_or_else(|| fallback_id.to_owned()),
+            role_name,
+            label,
+            value,
+            bounds,
+            focused,
+            interactive: focused,
+            children,
         })
     }
 }
