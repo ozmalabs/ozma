@@ -1027,7 +1027,7 @@ live/frozen validation, or provider; **Gap** = no Rust path.
 | DRM leases | vkms live lease: lessee fd, `GET_LEASE`, exec inheritance, duplicate error, revoke, re-acquire | **Partial** | Lease-only; no compositor/scanout/plane selection; node receives `OZMA_DRM_*` but has no KMS consumer; default vkms is logind-mastered. |
 | VNC / OCR | RFB 3.8, VncAuth, Raw/Hextile/ZLib/ZRLE, asyncvnc + TigerVNC; controller OCR tesseract 0.82, 235 regions | **Done (opt-in)** | Plaintext TCP, no TLS/VeNCrypt; no Tight/JPEG/H.264; no desktop resize/continuous updates; one source; one shared input sink. |
 | Default live demo | `7b9c0a1` and `e40e62c` default Rust live PASS | **Partial at this HEAD** | Not rerun at `28ffd69`; `demo test` still fails. |
-| RPA | `/rpa/type`, `/rpa/key`, `/rpa/screenshot`, `/rpa/ocr` implemented | **Partial** | `/rpa/screen`, `/rpa/click`, `/rpa/wait_for_text`, `/rpa/script`, `/rpa/enter_bios`, `/rpa/set_boot_usb` remain typed 501. |
+| RPA | `/rpa/type`, `/rpa/key`, `/rpa/screenshot`, `/rpa/ocr`, `/rpa/screen`, coordinate and text click, bounded script, text waits, and Tesseract-confirmed BIOS entry implemented | **Partial** | Element click, bitmap BIOS OCR, unrestricted script commands, and `/rpa/set_boot_usb` remain unsupported; current additions have not been test-run. |
 | Desktop compat | `/display/geometry`, `/clipboard`, `/wallpaper` with real tools and read-back | **Partial** | `/audio/nodes`, `/audio/sweep`, `/ui/windows`, `/backup/*`, room correction, app monitor, chassis DB, tray, Windows/macOS absent. |
 | Meeting detection | Detector → supervisor `/status.meeting` → controller `/api/v1/meeting/status` | **Done (opt-in)** | No system unit by design; live calendar/PipeWire detection not rerun here. |
 | Packaging | `ozma-multiseat` + `ozma-meeting-detect` installed (binaries, unit, env example) | **Done** | No `rust-cutover-<version>-python-rollback` tag. |
@@ -1051,9 +1051,10 @@ live/frozen validation, or provider; **Gap** = no Rust path.
    `rust-cutover-preview-*` tags exist (latest preview `4547cd4`, not `28ffd69`);
    none is `rust-cutover-<version>-python-rollback`.
 4. **Python-only providers still back parity rows.** `/backup/*`,
-   `/ui/windows`, `/serial/*`, `/rgb/*`, `/current`, RPA script/BIOS/click/wait/
-   screen, Hyper-V, VBAN, v4l2loopback `capture_device`, USB PD/emulation, GPIO
-   power, sensors/phone/self-management, room correction, app monitor, tray,
+   `/ui/windows`, `/serial/*`, `/rgb/*`, `/current`, the remaining unsupported
+   RPA element click/bitmap BIOS OCR/boot-order automation, Hyper-V, VBAN,
+   v4l2loopback `capture_device`, USB PD/emulation, GPIO power,
+   sensors/phone/self-management, room correction, app monitor, tray,
    storage/backup, and Windows/macOS have no Rust provider (many are honest 501s
    or no route). No product decision records these as dropped.
 5. **Runtime/CI/build/test references remain.** `ci.yml` ruff and py_compile
@@ -1079,7 +1080,8 @@ live/frozen validation, or provider; **Gap** = no Rust path.
   plane selection; physical output handoff; per-seat session/cgroup/namespaces.
 - Mesh Connect cloud/CA, kernel WireGuard, key rotation, multi-hop routing.
 - VNC TLS/VeNCrypt, Tight/JPEG, resize/continuous updates, multi-source.
-- RPA script/BIOS/click/wait/screen; desktop audio graph/sweep, backup/storage,
+- Remaining RPA element click/bitmap BIOS OCR/boot-order automation; desktop
+  audio graph/sweep, backup/storage,
   hardware inventory, room correction, app monitor, tray; Windows/macOS.
 - CI formatting/clippy are still advisory; legacy Python CI jobs remain.
 
@@ -1114,7 +1116,8 @@ Per tree:
 - **`node/` — not ready.** Closed: hardware core routes, typed 501s, real RPA
   subset, `/video`, desktop controls, real `dummy_hcd` mass-storage/FunctionFS/
   USB-IP data path. Outstanding: real providers for backup/UI-windows/serial/
-  RGB/current, RPA script/BIOS/click/wait/screen, sensors/phone/self-management,
+  RGB/current, remaining RPA element click/bitmap BIOS OCR/boot-order
+  automation, sensors/phone/self-management,
   PD/emulation, GPIO power, board matrix, HID gadget hardware, `node/usb_hid_*`
   crates, CI/tests.
 - **`agent/` — not ready.** Closed: desktop geometry/clipboard/wallpaper,
