@@ -131,7 +131,9 @@ fn desktop_capture_registry_with_portal(
             None => CaptureRegistry::new(),
         },
         crate::config::DesktopCaptureSelection::Fake => fake_capture_registry(config),
-        crate::config::DesktopCaptureSelection::None => CaptureRegistry::new(),
+        crate::config::DesktopCaptureSelection::Windows
+        | crate::config::DesktopCaptureSelection::MacOs
+        | crate::config::DesktopCaptureSelection::None => CaptureRegistry::new(),
     }
 }
 
@@ -139,15 +141,26 @@ fn desktop_capture_registry_with_portal(
 fn desktop_capture_registry_common(config: &NodeConfig) -> CaptureRegistry {
     let selection = match config.desktop_providers() {
         Ok(providers) => providers.capture,
-        Err(_) => return CaptureRegistry::new(),
+        Err(error) => {
+            tracing::warn!(error = %error, "desktop capture: provider selection is invalid");
+            return CaptureRegistry::new();
+        }
     };
     match selection {
+        #[cfg(windows)]
+        crate::config::DesktopCaptureSelection::Windows => {
+            CaptureRegistry::new().with(ozma_capture::WindowsDisplayProvider::new())
+        }
+        #[cfg(target_os = "macos")]
+        crate::config::DesktopCaptureSelection::MacOs => {
+            CaptureRegistry::new().with(ozma_capture::MacosDisplayProvider::new())
+        }
         crate::config::DesktopCaptureSelection::X11(x11) => {
             CaptureRegistry::new().with_x11_display(x11)
         }
         crate::config::DesktopCaptureSelection::Fake => fake_capture_registry(config),
-        // PipeWire/portal are Linux-only; there is no honest non-Linux desktop
-        // capture provider in this build.
+        // PipeWire/portal are Linux-only; other OS providers are unavailable
+        // on mismatched hosts.
         _ => CaptureRegistry::new(),
     }
 }
@@ -1166,9 +1179,9 @@ mod tests {
         desktop.providers = crate::config::ProviderSelection::for_profile(desktop.profile);
 
         let registry = capture_registry(&desktop);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
         assert_eq!(registry.provider_count(), 1);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         assert_eq!(registry.provider_count(), 0);
 
         // The explicit dev/test source still works and stays labelled Fake.
@@ -1285,6 +1298,88 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("could not start ffmpeg"), "{message}");
         assert!(message.contains("/nonexistent/ozma-ffmpeg"), "{message}");
+    }
+
+    #[test]
+    fn desktop_nonlinux_provider_names_parse_cleanly() {
+        for alias in ["windows", "dxgi", " DXGI ", "Windows"] {
+            let desktop = desktop_with_provider(alias);
+            let resolved = desktop
+                .desktop_providers()
+                .unwrap_or_else(|err| panic!("{alias} should resolve: {err}"));
+            assert_eq!(
+                resolved.capture,
+                crate::config::DesktopCaptureSelection::Windows
+            );
+            assert_eq!(resolved.capture.provider_name(), "windows");
+        }
+
+        for alias in [
+            "macos",
+            "avfoundation",
+            "screencapturekit",
+            " AVFoundation ",
+            "ScreenCaptureKit",
+        ] {
+            let desktop = desktop_with_provider(alias);
+            let resolved = desktop
+                .desktop_providers()
+                .unwrap_or_else(|err| panic!("{alias} should resolve: {err}"));
+            assert_eq!(
+                resolved.capture,
+                crate::config::DesktopCaptureSelection::MacOs
+            );
+            assert_eq!(resolved.capture.provider_name(), "macos");
+        }
+
+        for (profile, provider) in [
+            (crate::config::NodeProfile::Hardware, "windows"),
+            (crate::config::NodeProfile::Vm, "macos"),
+        ] {
+            let mut cfg = config("hid,video,audio");
+            cfg.profile = profile;
+            cfg.provider_overrides =
+                crate::config::ProviderOverrides::from_cli(provider, "", "", "", "");
+            let err = cfg.desktop_providers().unwrap_err();
+            assert!(err.contains("--profile desktop"), "{err}");
+        }
+    }
+
+    #[test]
+    fn desktop_nonlinux_reports_unavailable_capabilities_when_no_display_present() {
+        for provider in ["windows", "dxgi", "macos", "avfoundation", "screencapturekit"] {
+            let desktop = desktop_with_provider(provider);
+
+            // Without a display/provider in the registry, capabilities must
+            // honestly report no capture, no encode, no virtual display, and
+            // no input injection.
+            let empty_registry = CaptureRegistry::new();
+            let caps = detect_with_registry_and_input(&desktop, &empty_registry, None);
+            assert!(caps.capture.is_empty(), "{provider}: capture not empty");
+            assert!(caps.encode.is_empty(), "{provider}: encode not empty");
+            assert!(!caps.display.supported, "{provider}: display supported");
+            assert_eq!(caps.input, InputCapability::default());
+        }
+
+        // On non-Linux hosts, selecting the mismatched OS provider yields an
+        // empty registry and unavailable capabilities.
+        #[cfg(not(windows))]
+        {
+            let win_desktop = desktop_with_provider("windows");
+            let win_caps = detect(&win_desktop);
+            assert!(win_caps.capture.is_empty());
+            assert!(win_caps.encode.is_empty());
+            assert!(!win_caps.display.supported);
+            assert_eq!(input_capability_for(Some(SinkKind::SendInput)), InputCapability::default());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mac_desktop = desktop_with_provider("macos");
+            let mac_caps = detect(&mac_desktop);
+            assert!(mac_caps.capture.is_empty());
+            assert!(mac_caps.encode.is_empty());
+            assert!(!mac_caps.display.supported);
+        }
     }
 
     #[cfg(target_os = "linux")]

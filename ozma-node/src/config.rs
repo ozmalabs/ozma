@@ -146,13 +146,38 @@ impl ProviderSelection {
                 display: "fake".into(),
                 power: "qmp".into(),
             },
-            NodeProfile::Desktop => Self {
-                capture: "pipewire".into(),
-                input: "uinput".into(),
-                audio: "pipewire".into(),
-                display: "fake".into(),
-                power: "none".into(),
-            },
+            NodeProfile::Desktop => {
+                #[cfg(target_os = "windows")]
+                {
+                    Self {
+                        capture: "windows".into(),
+                        input: "sendinput".into(),
+                        audio: "none".into(),
+                        display: "fake".into(),
+                        power: "none".into(),
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    Self {
+                        capture: "macos".into(),
+                        input: "sendinput".into(),
+                        audio: "none".into(),
+                        display: "fake".into(),
+                        power: "none".into(),
+                    }
+                }
+                #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+                {
+                    Self {
+                        capture: "pipewire".into(),
+                        input: "uinput".into(),
+                        audio: "pipewire".into(),
+                        display: "fake".into(),
+                        power: "none".into(),
+                    }
+                }
+            }
         }
     }
 
@@ -451,6 +476,10 @@ pub enum DesktopCaptureSelection {
     X11(ozma_capture::X11CaptureConfig),
     /// Run the XDG Portal ScreenCast handshake, then open the selected node.
     Portal(PortalCaptureOptions),
+    /// Windows desktop display capture (`WindowsDisplayProvider`).
+    Windows,
+    /// macOS desktop display capture (`MacOsDisplayProvider`).
+    MacOs,
     /// Dev/test synthetic RGB24 source.
     Fake,
     /// No capture source is configured.
@@ -464,6 +493,8 @@ impl DesktopCaptureSelection {
             Self::PipeWire(_) => "pipewire",
             Self::X11(_) => "x11",
             Self::Portal(_) => "portal",
+            Self::Windows => "windows",
+            Self::MacOs => "macos",
             Self::Fake => "fake",
             Self::None => "none",
         }
@@ -506,10 +537,12 @@ impl DesktopProviderConfig {
             }
             Some("x11") => DesktopCaptureSelection::X11(config.x11_capture_config()?),
             Some("portal") => DesktopCaptureSelection::Portal(config.portal_capture_options()),
+            Some("windows") => DesktopCaptureSelection::Windows,
+            Some("macos") => DesktopCaptureSelection::MacOs,
             Some(other) => {
                 return Err(format!(
                     "capture provider `{other}` is not a desktop capture path; expected \
-                     pipewire, x11, portal, or fake (dev/test)"
+                     pipewire, x11, portal, windows, macos, or fake (dev/test)"
                 ));
             }
             None => DesktopCaptureSelection::None,
@@ -852,13 +885,65 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
                 // warned no-capture state, not a reason to reject the profile.
                 Ok(Some("portal".to_owned()))
             }
+            "windows" | "dxgi" => {
+                if config.profile != NodeProfile::Desktop {
+                    return Err(format!(
+                        "--capture-provider {name} requires --profile desktop"
+                    ));
+                }
+                if vnc_requested || dbus_requested || config.looking_glass_shm.is_some() {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the VM display flags; \
+                         select one capture provider"
+                    ));
+                }
+                if config.x11_requested {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the X11 capture flags; \
+                         remove --x11-display/--x11-offset/--x11-width/--x11-height/--x11-fps"
+                    ));
+                }
+                if config.portal_requested {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the portal capture flags; \
+                         remove the --portal-* flags"
+                    ));
+                }
+                Ok(Some("windows".to_owned()))
+            }
+            "macos" | "avfoundation" | "screencapturekit" => {
+                if config.profile != NodeProfile::Desktop {
+                    return Err(format!(
+                        "--capture-provider {name} requires --profile desktop"
+                    ));
+                }
+                if vnc_requested || dbus_requested || config.looking_glass_shm.is_some() {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the VM display flags; \
+                         select one capture provider"
+                    ));
+                }
+                if config.x11_requested {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the X11 capture flags; \
+                         remove --x11-display/--x11-offset/--x11-width/--x11-height/--x11-fps"
+                    ));
+                }
+                if config.portal_requested {
+                    return Err(format!(
+                        "--capture-provider {name} conflicts with the portal capture flags; \
+                         remove the --portal-* flags"
+                    ));
+                }
+                Ok(Some("macos".to_owned()))
+            }
             _ if config.profile == NodeProfile::Vm => Err(format!(
                 "unknown capture provider {value:?} for the vm profile; expected qmp, dbus, \
                  vnc, looking-glass, or fake (dev/test)"
             )),
             _ if config.profile == NodeProfile::Desktop => Err(format!(
                 "unknown capture provider {value:?} for the desktop profile; expected pipewire, \
-                 x11, portal, or fake (dev/test)"
+                 x11, portal, windows, macos, or fake (dev/test)"
             )),
             _ if vnc_requested => Err(format!(
                 "--capture-provider {value:?} conflicts with --vnc-host/--vnc-port; \
@@ -957,6 +1042,11 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
 
     Ok(match config.profile {
         NodeProfile::Hardware => Some("v4l2".to_owned()),
+        #[cfg(target_os = "windows")]
+        NodeProfile::Desktop => Some("windows".to_owned()),
+        #[cfg(target_os = "macos")]
+        NodeProfile::Desktop => Some("macos".to_owned()),
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         NodeProfile::Desktop => Some("pipewire".to_owned()),
         NodeProfile::Vm => unreachable!("vm profile handled above"),
     })
@@ -2108,15 +2198,33 @@ mod tests {
                 power: "qmp".into(),
             }
         );
+        #[cfg(target_os = "windows")]
+        let expected_desktop = ProviderSelection {
+            capture: "windows".into(),
+            input: "sendinput".into(),
+            audio: "none".into(),
+            display: "fake".into(),
+            power: "none".into(),
+        };
+        #[cfg(target_os = "macos")]
+        let expected_desktop = ProviderSelection {
+            capture: "macos".into(),
+            input: "sendinput".into(),
+            audio: "none".into(),
+            display: "fake".into(),
+            power: "none".into(),
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let expected_desktop = ProviderSelection {
+            capture: "pipewire".into(),
+            input: "uinput".into(),
+            audio: "pipewire".into(),
+            display: "fake".into(),
+            power: "none".into(),
+        };
         assert_eq!(
             ProviderSelection::for_profile(NodeProfile::Desktop),
-            ProviderSelection {
-                capture: "pipewire".into(),
-                input: "uinput".into(),
-                audio: "pipewire".into(),
-                display: "fake".into(),
-                power: "none".into(),
-            }
+            expected_desktop
         );
 
         // `Default` tracks the default (hardware) profile.
@@ -2153,8 +2261,9 @@ mod tests {
         let selected =
             ProviderSelection::for_profile(NodeProfile::Desktop).with_overrides(&overrides);
 
+        let desktop_default = ProviderSelection::for_profile(NodeProfile::Desktop);
         assert_eq!(selected.capture, "qmp");
-        assert_eq!(selected.input, "uinput"); // desktop default kept
+        assert_eq!(selected.input, desktop_default.input); // desktop default kept
         assert_eq!(selected.audio, "alsa");
         assert_eq!(selected.display, "fake"); // desktop default kept
         assert_eq!(selected.power, "libvirt");

@@ -135,6 +135,12 @@ pub use lookingglass::{
     LookingGlassProviderConfig, LookingGlassSource, LOOKING_GLASS_DEFAULT_FPS,
     LOOKING_GLASS_DEFAULT_ID, LOOKING_GLASS_DEFAULT_NAME, LOOKING_GLASS_DEFAULT_SHM_PATH,
 };
+#[cfg(target_os = "macos")]
+pub use macos_display::{
+    MacOsDisplayProvider, MacOsDisplayProvider as MacosDisplayProvider, MacOsDisplaySource,
+    MACOS_DEFAULT_FPS, MACOS_DEFAULT_HEIGHT, MACOS_DEFAULT_ID, MACOS_DEFAULT_NAME,
+    MACOS_DEFAULT_WIDTH,
+};
 /// The native PipeWire stream target used by [`PipeWireOptions::target`].
 #[cfg(target_os = "linux")]
 pub use ozma_pipewire::StreamTarget;
@@ -181,6 +187,11 @@ pub use vnc_display::{
     VncDisplaySource, VncSpawner, MAX_STDERR_BYTES, MAX_VNC_DIMENSION, VNC_DEFAULT_CONNECT_TIMEOUT,
     VNC_DEFAULT_FFMPEG_BIN, VNC_DEFAULT_FPS, VNC_DEFAULT_HEIGHT, VNC_DEFAULT_HOST, VNC_DEFAULT_ID,
     VNC_DEFAULT_NAME, VNC_DEFAULT_PORT, VNC_DEFAULT_WIDTH,
+};
+#[cfg(target_os = "windows")]
+pub use windows_display::{
+    WindowsDisplayProvider, WindowsDisplaySource, WINDOWS_DEFAULT_FPS, WINDOWS_DEFAULT_ID,
+    WINDOWS_DEFAULT_NAME,
 };
 pub use x11::{
     ffmpeg_argv as x11_ffmpeg_argv, x11grab_argv, ProcessX11Spawner, X11CaptureConfig,
