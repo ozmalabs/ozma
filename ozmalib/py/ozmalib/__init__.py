@@ -10,4 +10,5 @@ __all__ = [
     "capture",
     "connect",
     "metrics",
+    "workflow",
 ]

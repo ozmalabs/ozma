@@ -12,6 +12,7 @@ authors = [{ name = "Ozma Labs Pty Ltd" }]
 dependencies = []
 
 [tool.maturin]
+manifest-path = "Cargo.toml"
 python-source = "py"
 python-packages = ["ozmalib"]
 module-name = "ozmalib._ozflow"
