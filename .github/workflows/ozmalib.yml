@@ -1,0 +1,222 @@
+name: ozmalib CI & Drift Guards
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ozmalib/**'
+      - 'controller/workflow_host.py'
+      - 'tests/unit/controller/test_workflow_host.py'
+      - 'agent/connect_client.py'
+      - 'node/connect_client.py'
+      - 'softnode/connect_client.py'
+      - 'agent/prometheus_metrics.py'
+      - 'node/prometheus_metrics.py'
+      - 'softnode/prometheus_metrics.py'
+      - 'softnode/screen_capture.py'
+      - '.github/workflows/ozmalib.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ozmalib/**'
+      - 'controller/workflow_host.py'
+      - 'tests/unit/controller/test_workflow_host.py'
+      - 'agent/connect_client.py'
+      - 'node/connect_client.py'
+      - 'softnode/connect_client.py'
+      - 'agent/prometheus_metrics.py'
+      - 'node/prometheus_metrics.py'
+      - 'softnode/prometheus_metrics.py'
+      - 'softnode/screen_capture.py'
+      - '.github/workflows/ozmalib.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-core:
+    name: Rust core & contract vectors
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ozmalib
+      - name: Run ozmalib cargo tests (including contract vectors)
+        run: cargo test --manifest-path ozmalib/Cargo.toml --no-fail-fast
+
+  python-wheel-isolated:
+    name: Maturin wheel & bare-venv pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ozmalib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build ozmalib wheel with maturin
+        run: |
+          python -m pip install --upgrade pip maturin
+          maturin build --release --manifest-path ozmalib/Cargo.toml --out dist
+      - name: Install wheel in bare venv and run pytest + smoke tests
+        run: |
+          REPO_ROOT="$PWD"
+          python -m venv /tmp/ozmalib-bare-venv
+          /tmp/ozmalib-bare-venv/bin/pip install --upgrade pip pytest
+          /tmp/ozmalib-bare-venv/bin/pip install "$REPO_ROOT"/dist/ozmalib-*.whl
+          /tmp/ozmalib-bare-venv/bin/pip check
+          cd /tmp/ozmalib-bare-venv
+          /tmp/ozmalib-bare-venv/bin/python -c "
+          import ozmalib
+          import ozmalib.connect
+          import ozmalib.metrics
+          import ozmalib.capture
+          print('ozmalib smoke imports ok:', ozmalib.__version__)
+          "
+          /tmp/ozmalib-bare-venv/bin/pytest -v "$REPO_ROOT/ozmalib/py/tests"
+
+  drift-and-boundary-guards:
+    name: R1/R4 boundary, shim-only & no-vendored-copy checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify connect_client.py shims across agent/, node/, softnode/
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          shims = [
+              Path("agent/connect_client.py"),
+              Path("node/connect_client.py"),
+              Path("softnode/connect_client.py"),
+          ]
+          contents = []
+          for p in shims:
+              if not p.is_file():
+                  print(f"ERROR: missing shim {p}", file=sys.stderr)
+                  sys.exit(1)
+              text = p.read_text(encoding="utf-8")
+              if "from ozmalib.connect import" not in text:
+                  print(f"ERROR: {p} does not re-export from ozmalib.connect", file=sys.stderr)
+                  sys.exit(1)
+              for line in text.splitlines():
+                  s = line.strip()
+                  if s.startswith(("def ", "async def ", "class ")):
+                      print(f"ERROR: {p} contains local implementation: {s}", file=sys.stderr)
+                      sys.exit(1)
+              contents.append(text)
+
+          if len(set(contents)) != 1:
+              print("ERROR: connect_client.py shims have drifted from each other", file=sys.stderr)
+              sys.exit(1)
+          print("OK: all three connect_client.py files are identical ozmalib.connect shims.")
+          PY
+
+      - name: Verify no vendored copies of ozmalib modules outside shims
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          errors = []
+
+          # 1. No extra connect_client.py outside agent/, node/, softnode/
+          allowed_connect = {
+              Path("agent/connect_client.py"),
+              Path("node/connect_client.py"),
+              Path("softnode/connect_client.py"),
+          }
+          for p in Path(".").rglob("connect_client.py"):
+              if p not in allowed_connect and "ozmalib" not in p.parts:
+                  errors.append(f"Unexpected vendored connect_client.py: {p}")
+
+          # 2. All prometheus_metrics.py must delegate to ozmalib.metrics
+          for p in Path(".").rglob("prometheus_metrics.py"):
+              if "ozmalib" in p.parts or "tests" in p.parts:
+                  continue
+              text = p.read_text(encoding="utf-8")
+              if "from ozmalib.metrics import" not in text:
+                  errors.append(f"{p} does not import from ozmalib.metrics")
+              if "class MetricRegistry" in text:
+                  errors.append(f"{p} contains vendored MetricRegistry")
+
+          # 3. All screen_capture.py must be shims delegating to ozmalib.capture
+          for p in Path(".").rglob("screen_capture.py"):
+              if "ozmalib" in p.parts or "tests" in p.parts:
+                  continue
+              text = p.read_text(encoding="utf-8")
+              if "from ozmalib.capture import" not in text:
+                  errors.append(f"{p} does not import from ozmalib.capture")
+              if "class ScreenCaptureBackend" in text:
+                  errors.append(f"{p} contains vendored ScreenCaptureBackend")
+
+          if errors:
+              for err in errors:
+                  print(f"ERROR: {err}", file=sys.stderr)
+              sys.exit(1)
+          print("OK: no vendored-copy drift detected.")
+          PY
+
+      - name: Verify hard ozmalib/ package boundary (no upward/peer imports)
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          forbidden = ("controller", "agent", "node", "softnode", "ozagia")
+          py_pattern = re.compile(
+              r"^\s*(?:import|from)\s+(" + "|".join(forbidden) + r")(?:[\s.]|$)"
+          )
+          rust_pattern = re.compile(
+              r"^\s*(?:use|extern\s+crate)\s+(" + "|".join(forbidden) + r")(?:::|;|\s|$)"
+          )
+
+          violations = []
+          for p in Path("ozmalib").rglob("*"):
+              if not p.is_file() or "target" in p.parts:
+                  continue
+              if p.suffix == ".py":
+                  for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                      if py_pattern.match(line):
+                          violations.append(f"{p}:{lineno}: {line.strip()}")
+              elif p.suffix == ".rs":
+                  for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                      if rust_pattern.match(line):
+                          violations.append(f"{p}:{lineno}: {line.strip()}")
+              elif p.name in ("Cargo.toml", "pyproject.toml"):
+                  text = p.read_text(encoding="utf-8")
+                  for mod in forbidden:
+                      if re.search(rf'(?m)^\s*{mod}\s*=', text):
+                          violations.append(f"{p}: forbidden dependency {mod!r}")
+
+          if violations:
+              for v in violations:
+                  print(f"BOUNDARY VIOLATION: {v}", file=sys.stderr)
+              sys.exit(1)
+          print("OK: ozmalib/ boundary clean (0 forbidden imports/deps).")
+          PY
+
+  controller-host-adapter:
+    name: Ozma workflow host adapter tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: python -m pip install --upgrade pip pytest
+      - name: Run workflow host unit tests
+        run: pytest -v tests/unit/controller/test_workflow_host.py
