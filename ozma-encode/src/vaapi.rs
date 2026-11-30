@@ -1389,8 +1389,7 @@ impl Sidecar {
             }
             match data[1] {
                 AVC_PACKET_SEQUENCE_HEADER => {
-                    let config = AvcConfig::parse(&data[5..])
-                        .map_err(ReadFault::Protocol)?;
+                    let config = AvcConfig::parse(&data[5..]).map_err(ReadFault::Protocol)?;
                     self.nal_length_size = config.nal_length_size;
                     self.sps = config.sps;
                     self.pps = config.pps;

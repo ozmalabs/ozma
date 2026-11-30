@@ -1549,9 +1549,7 @@ impl LinuxHardwareCollector {
 
                                 if label.contains("edge") || !label.contains("junction") {
                                     gpu.temperature_c = temp_c;
-                                } else if label.contains("junction")
-                                    || label.contains("hotspot")
-                                {
+                                } else if label.contains("junction") || label.contains("hotspot") {
                                     gpu.hotspot_temp_c = temp_c;
                                 } else if label.contains("mem") {
                                     gpu.vram_temp_c = temp_c;
@@ -1576,9 +1574,7 @@ impl LinuxHardwareCollector {
                 // Fan
                 let fan_path = path.join("fan1_input");
                 if fan_path.exists() {
-                    if let Ok(fan_str) =
-                        self.read_file_to_string(fan_path.to_str().unwrap_or(""))
-                    {
+                    if let Ok(fan_str) = self.read_file_to_string(fan_path.to_str().unwrap_or("")) {
                         if let Ok(fan_rpm) = fan_str.trim().parse::<u32>() {
                             gpu.fan_rpm = fan_rpm;
                         }
@@ -1596,8 +1592,7 @@ impl LinuxHardwareCollector {
                                 if let Some(freq_str) =
                                     line.split_whitespace().find(|s| s.contains("Mhz"))
                                 {
-                                    if let Ok(freq_num) =
-                                        freq_str.replace("Mhz", "").parse::<f32>()
+                                    if let Ok(freq_num) = freq_str.replace("Mhz", "").parse::<f32>()
                                     {
                                         gpu.core_clock_mhz = freq_num;
                                     }
@@ -1674,8 +1669,7 @@ impl LinuxHardwareCollector {
                     continue;
                 }
 
-                let size_sectors = match self.read_file_to_int(size_path.to_str().unwrap_or(""))
-                {
+                let size_sectors = match self.read_file_to_int(size_path.to_str().unwrap_or("")) {
                     Ok(size) => size,
                     Err(_) => continue,
                 };
@@ -2234,8 +2228,7 @@ impl LinuxHardwareCollector {
                             continue;
                         }
 
-                        let file_name =
-                            fan_path.file_name().unwrap_or_default().to_string_lossy();
+                        let file_name = fan_path.file_name().unwrap_or_default().to_string_lossy();
                         if let Some(n) = file_name
                             .strip_suffix("_input")
                             .and_then(|s| s.strip_prefix("fan"))
@@ -2255,8 +2248,7 @@ impl LinuxHardwareCollector {
                                 if let Ok(rpm) = rpm_str.trim().parse::<u32>() {
                                     if rpm > 0 && rpm <= 20000 {
                                         // Target RPM for controllable fans
-                                        let target_path =
-                                            path.join(format!("fan{}_target", n));
+                                        let target_path = path.join(format!("fan{}_target", n));
                                         let target = if target_path.exists() {
                                             self.read_file_to_int(
                                                 target_path.to_str().unwrap_or(""),
@@ -2294,8 +2286,7 @@ impl LinuxHardwareCollector {
                             continue;
                         }
 
-                        let file_name =
-                            volt_path.file_name().unwrap_or_default().to_string_lossy();
+                        let file_name = volt_path.file_name().unwrap_or_default().to_string_lossy();
                         if let Some(n) = file_name
                             .strip_suffix("_input")
                             .and_then(|s| s.strip_prefix("in"))
@@ -2430,12 +2421,9 @@ impl LinuxHardwareCollector {
                     let v_uv = read_int("voltage_now").max(3_700_000);
                     bat.capacity_design_mwh =
                         (read_int("charge_full_design") * v_uv / 1_000_000_000) as u32;
-                    bat.capacity_full_mwh =
-                        (read_int("charge_full") * v_uv / 1_000_000_000) as u32;
-                    bat.capacity_now_mwh =
-                        (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
-                    bat.charge_rate_mw =
-                        (read_int("current_now") * v_uv / 1_000_000_000) as u32;
+                    bat.capacity_full_mwh = (read_int("charge_full") * v_uv / 1_000_000_000) as u32;
+                    bat.capacity_now_mwh = (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
+                    bat.charge_rate_mw = (read_int("current_now") * v_uv / 1_000_000_000) as u32;
                 }
 
                 bats.push(bat);
@@ -2544,8 +2532,7 @@ impl LinuxHardwareCollector {
                 // MAC
                 let addr_path = iface_path.join("address");
                 if addr_path.exists() {
-                    if let Ok(mac) = self.read_file_to_string(addr_path.to_str().unwrap_or(""))
-                    {
+                    if let Ok(mac) = self.read_file_to_string(addr_path.to_str().unwrap_or("")) {
                         nic.mac = mac.trim().to_string();
                     }
                 }
@@ -2565,9 +2552,7 @@ impl LinuxHardwareCollector {
                 // Link state
                 let state_path = iface_path.join("operstate");
                 if state_path.exists() {
-                    if let Ok(state) =
-                        self.read_file_to_string(state_path.to_str().unwrap_or(""))
-                    {
+                    if let Ok(state) = self.read_file_to_string(state_path.to_str().unwrap_or("")) {
                         nic.link_up = state.trim() == "up";
                     }
                 }

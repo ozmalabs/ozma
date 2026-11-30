@@ -17,14 +17,8 @@ use std::{
 
 use async_trait::async_trait;
 use pipewire::{
-    context::ContextRc,
-    core::Core,
-    link::Link,
-    main_loop::MainLoopRc,
-    properties::properties,
-    registry::GlobalObject,
-    spa::utils::dict::DictRef,
-    types::ObjectType,
+    context::ContextRc, core::Core, link::Link, main_loop::MainLoopRc, properties::properties,
+    registry::GlobalObject, spa::utils::dict::DictRef, types::ObjectType,
 };
 use tokio::sync::{broadcast, oneshot};
 use tracing::{debug, info};

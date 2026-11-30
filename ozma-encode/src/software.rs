@@ -289,7 +289,10 @@ impl H264SoftwareEncoder {
                     )
                 },
             )?;
-            ("openh264-software-h264".to_owned(), Mode::Software(Box::new(encoder)))
+            (
+                "openh264-software-h264".to_owned(),
+                Mode::Software(Box::new(encoder)),
+            )
         };
 
         Ok(Self {

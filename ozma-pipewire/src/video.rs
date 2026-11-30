@@ -1514,8 +1514,9 @@ pub async fn probe_video_sources_with_fd(
         .timeout
         .saturating_add(config.stop_timeout)
         .saturating_add(Duration::from_secs(1));
-    let handle =
-        tokio::task::spawn_blocking(move || probe_video_sources_blocking_with_fd(config, remote_fd));
+    let handle = tokio::task::spawn_blocking(move || {
+        probe_video_sources_blocking_with_fd(config, remote_fd)
+    });
     match tokio::time::timeout(timeout, handle).await {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => Err(PipeWireError::Thread {
@@ -2017,7 +2018,9 @@ mod tests {
 
     #[test]
     fn connect_fd_with_non_pipewire_fd_fails_bounded_and_typed() {
-        let fd: OwnedFd = std::fs::File::open("/dev/null").expect("open /dev/null").into();
+        let fd: OwnedFd = std::fs::File::open("/dev/null")
+            .expect("open /dev/null")
+            .into();
         let config = VideoCaptureConfig {
             target: StreamTarget::NodeId(42),
             startup_timeout: Duration::from_millis(250),
