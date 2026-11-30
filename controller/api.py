@@ -5206,7 +5206,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/nodes/{node_id}/rpa/enter_bios")
     async def node_rpa_enter_bios(node_id: str, body: dict = {}) -> dict[str, Any]:
-        return await _node_rpa_proxy(node_id, "enter_bios", "POST", body)
+        return await _node_rpa_proxy(node_id, "enter_bios", "POST", body, timeout=65.0)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/set_boot_usb")
     async def node_rpa_set_boot_usb(node_id: str) -> dict[str, Any]:

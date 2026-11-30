@@ -3546,6 +3546,16 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         remediation: "",
     },
     ControllerSurface {
+        surface: "/api/v1/rpa/enter_bios",
+        capability: "rpa.enter_bios",
+        supported: true,
+        reason: "Repeatedly sends a validated key for at most 60 seconds and uses Tesseract to confirm common BIOS setup text; bitmap BIOS OCR and boot-order changes are unsupported.",
+        python_reference: "node/rpa.py::NodeRPA.enter_bios (node/rpa.py:447-474; Tesseract-confirmed subset)",
+        path_prefix: "/api/v1/rpa/enter_bios",
+        code: "rpa.enter_bios",
+        remediation: "",
+    },
+    ControllerSurface {
         surface: "/api/v1/rpa/wait_for_text",
         capability: "rpa.wait_for_text",
         supported: true,
@@ -3851,11 +3861,11 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         surface: "/api/v1/rpa/*",
         capability: "rpa",
         supported: false,
-        reason: "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or text regions, or BIOS automation; a bounded command subset is supported.",
+        reason: "This node has no arbitrary RPA script execution, element click targeting, bitmap BIOS OCR or BIOS boot-order automation; bounded scripts and Tesseract-confirmed BIOS setup entry are supported.",
         python_reference: "node/rpa.py (node/node.py:437-445)",
         path_prefix: "/api/v1/rpa",
         code: "rpa.unsupported",
-        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,script,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, or keep \
+        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,script,enter_bios,wait_for_text,wait_for_any_text,screen,screenshot,ocr} routes, or keep \
                       the Python hardware node for script/BIOS automation; this node does not \
                       claim an RPA action ran.",
     },
@@ -4632,6 +4642,7 @@ pub fn rpa_router(state: ConnectionState) -> Router {
         .route("/api/v1/rpa/click", post(rpa_click))
         .route("/api/v1/rpa/click_text", post(rpa_click_text))
         .route("/api/v1/rpa/script", post(rpa_script))
+        .route("/api/v1/rpa/enter_bios", post(rpa_enter_bios))
         .route("/api/v1/rpa/wait_for_text", post(rpa_wait_for_text))
         .route("/api/v1/rpa/wait_for_any_text", post(rpa_wait_for_any_text))
         .route("/api/v1/rpa/screen", get(rpa_screen))
@@ -6724,6 +6735,26 @@ struct RpaScriptRequest {
     script: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct RpaEnterBiosRequest {
+    #[serde(default = "default_bios_key")]
+    key: String,
+    #[serde(default = "default_bios_timeout")]
+    timeout: f64,
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+}
+
+fn default_bios_key() -> String {
+    "delete".to_owned()
+}
+
+fn default_bios_timeout() -> f64 {
+    30.0
+}
+
 fn default_left_button() -> i64 {
     1
 }
@@ -6800,7 +6831,7 @@ struct RpaTypeRequest {
     delay: Option<f64>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 struct RpaKeyRequest {
     /// Named key or one printable character.
     #[serde(default)]
@@ -7648,6 +7679,111 @@ async fn rpa_script(
         "supported_commands": ["key", "type", "click", "click_text", "wait", "wait_for_text"],
     }))
     .into_response()
+}
+
+async fn rpa_enter_bios(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RpaEnterBiosRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if !request.timeout.is_finite() || !(0.0..=60.0).contains(&request.timeout) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-timeout",
+            "timeout must be a finite number from 0 through 60 seconds",
+        );
+    }
+    if !matches!(request.mode.as_str(), "auto" | "gui") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "Rust BIOS entry supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+        );
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+    let key_request = RpaKeyRequest {
+        key: request.key.trim().to_owned(),
+        ..RpaKeyRequest::default()
+    };
+    if let Err(response) = resolve_rpa_key(&state, &key_request) {
+        return response;
+    }
+
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs_f64(request.timeout);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Json(serde_json::json!({
+                "ok": true,
+                "entered": false,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+        let response = rpa_key(State(state.clone()), Ok(Json(key_request.clone()))).await;
+        if !response.status().is_success() {
+            return response;
+        }
+        tokio::time::sleep(Duration::from_millis(300).min(remaining)).await;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            continue;
+        }
+        let scan = tokio::time::timeout(remaining, async {
+            let frame = capture_display_frame(&state, request.console.as_deref())
+                .await
+                .map_err(snapshot_error_response)?;
+            let text = state
+                .ocr
+                .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+                .await
+                .map_err(ocr_error_response)?;
+            Ok::<_, Response>((frame, text))
+        })
+        .await;
+        let (frame, text) = match scan {
+            Ok(Ok(result)) => result,
+            Ok(Err(response)) => return response,
+            Err(_) => {
+                return Json(serde_json::json!({
+                    "ok": true,
+                    "entered": false,
+                    "elapsed_seconds": started.elapsed().as_secs_f64(),
+                }))
+                .into_response()
+            }
+        };
+        let lower = text.to_lowercase();
+        let marker = if lower.contains("setup utility") {
+            Some("setup utility")
+        } else {
+            ["bios", "main", "boot"].into_iter().find(|marker| {
+                lower
+                    .split(|character: char| !character.is_ascii_alphanumeric())
+                    .any(|word| word == *marker)
+            })
+        };
+        if let Some(marker) = marker {
+            return Json(serde_json::json!({
+                "ok": true,
+                "entered": true,
+                "matched_marker": marker,
+                "text": text,
+                "width": frame.format.width,
+                "height": frame.format.height,
+                "source_id": frame.source_id,
+                "source_name": frame.source_name,
+                "elapsed_seconds": started.elapsed().as_secs_f64(),
+            }))
+            .into_response();
+        }
+    }
 }
 
 async fn rpa_wait_for_text(
@@ -12544,7 +12680,6 @@ mod tests {
             ("/current/history", "GET", "power.current_unsupported"),
             ("/session/init", "POST", "session.init_unsupported"),
             ("/serial/buffer?lines=50", "GET", "serial.unsupported"),
-            ("/api/v1/rpa/enter_bios", "POST", "rpa.unsupported"),
             ("/backup/apps", "GET", "backup.unsupported"),
             ("/backup/config", "GET", "backup.unsupported"),
             ("/backup/apps/restore", "POST", "backup.unsupported"),
@@ -12656,6 +12791,7 @@ mod tests {
             ("/api/v1/rpa/click", "rpa.click"),
             ("/api/v1/rpa/click_text", "rpa.click_text"),
             ("/api/v1/rpa/script", "rpa.script"),
+            ("/api/v1/rpa/enter_bios", "rpa.enter_bios"),
             ("/api/v1/rpa/wait_for_text", "rpa.wait_for_text"),
             ("/api/v1/rpa/wait_for_any_text", "rpa.wait_for_any_text"),
             ("/api/v1/rpa/screen", "rpa.screen"),
@@ -12718,7 +12854,6 @@ mod tests {
 
         let app = compat_router(state.clone()).merge(public_router(state));
         for (uri, method, capability) in [
-            ("/api/v1/rpa/enter_bios", "POST", "rpa"),
             ("/api/v1/rpa/set_boot_usb", "POST", "rpa"),
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),

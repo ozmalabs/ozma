@@ -1221,5 +1221,8 @@ boxes while preserving the existing plain-text default. This is untested.
 `POST /api/v1/rpa/script` now executes a bounded local subset (key/type/click/
 click_text/wait/wait_for_text), with command, byte, typed-character, and
 cumulative-wait caps. The controller proxy allows 85 seconds; this is untested.
+`POST /api/v1/rpa/enter_bios` also repeats the validated key and requires
+Tesseract to detect a common setup marker before returning success; BIOS boot
+order navigation remains unsupported. This is untested.
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.

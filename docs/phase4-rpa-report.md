@@ -1,6 +1,7 @@
 # Phase 4 — node RPA report
 
-Status: real RPA primitives implemented in `ozma-node`; the script/BIOS engine
+Status: real RPA primitives, a bounded script subset, and Tesseract-confirmed
+BIOS setup entry are implemented in `ozma-node`; BIOS boot-order automation
 remains a typed 501. No OCR text, input event, or screenshot is fabricated.
 
 ## Summary
@@ -20,12 +21,12 @@ controller's `/api/v1/rpa/*` surface to them.
 | `POST /api/v1/rpa/screenshot` | Implemented | same as GET |
 | `POST /api/v1/rpa/ocr` | Implemented when `tesseract` is installed | captured frame + `tesseract` CLI |
 | `GET /api/v1/rpa/screen` | Implemented (Tesseract) | actual OCR text and frame metadata; `?regions=true` opts into measured TSV line boxes; bitmap BIOS OCR remains unsupported |
-| `POST /api/v1/rpa/click` | Implemented for coordinates | validated absolute pointer motion and button press/release through `SharedSink`; text/element targeting remains unsupported |
+| `POST /api/v1/rpa/click` | Implemented for coordinates | validated absolute pointer motion and button press/release through `SharedSink`; element targeting remains unsupported |
 | `POST /api/v1/rpa/click_text` | Implemented (Tesseract) | matches a case-insensitive substring in measured line boxes and clicks the box center through `SharedSink` |
 | `POST /api/v1/rpa/wait_for_text` | Implemented (Tesseract) | bounded case-insensitive polling of real captured frames; BIOS bitmap OCR mode remains unsupported |
 | `POST /api/v1/rpa/wait_for_any_text` | Implemented (Tesseract) | bounded candidate list; returns the first matching candidate in caller order and actual frame metadata |
 | `POST /api/v1/rpa/script` | Implemented (bounded subset) | accepts up to 64 local commands/16 KiB/1024 typed characters: `key`, `type`, `click`, `click_text`, `wait`, and `wait_for_text`; cumulative waits are capped at 60 s |
-| `POST /api/v1/rpa/enter_bios` | Typed 501 | BIOS heuristics not ported |
+| `POST /api/v1/rpa/enter_bios` | Implemented (Tesseract-confirmed subset) | repeats a validated key within a 60-second bound and succeeds only when Tesseract recognizes common setup markers |
 | `POST /api/v1/rpa/set_boot_usb` | Typed 501 | BIOS navigation not ported |
 
 The remaining sub-surfaces keep the existing stable 501 schema
@@ -222,8 +223,9 @@ The current worktree additions have not been tested.
   remain unavailable.
 - **Screen read:** Tesseract text and optional measured TSV line boxes are
   available. Bitmap/VGA-font BIOS OCR and BIOS text boxes remain unavailable.
-- **BIOS automation:** `enter_bios` and `set_boot_usb` remain heuristic Python
-  workflows; the Rust node does not pretend to navigate firmware.
+- **BIOS automation:** `enter_bios` only confirms common setup markers using
+  Tesseract; it cannot see bitmap BIOS screens. `set_boot_usb` remains an
+  unsupported heuristic navigation workflow.
 - **OCR portability:** requires `tesseract` plus `eng` traineddata on the node.
   Nodes without it report `rpa.ocr-unavailable`.
 - **Registration capabilities:** the mDNS/registration capability list still
