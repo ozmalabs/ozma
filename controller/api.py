@@ -5171,6 +5171,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             path += "?" + "&".join(query)
         return await _node_rpa_proxy(node_id, path, "POST", timeout=30.0)
 
+    @app.post("/api/v1/nodes/{node_id}/rpa/scene")
+    async def node_rpa_scene(request: Request, node_id: str) -> Any:
+        """Push a bounded physical scene or CDP snapshot to the node."""
+        _require_scope(request, SCOPE_WRITE)
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 2 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Scene payload too large")
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            raise HTTPException(status_code=400, detail="Scene payload must be JSON")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Scene payload must be an object")
+        return await _node_rpa_proxy(node_id, "scene", "POST", body, timeout=15.0)
+
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
     @app.post("/api/v1/nodes/{node_id}/rpa/screenshot")
     async def node_rpa_screenshot(
