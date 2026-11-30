@@ -4399,6 +4399,15 @@ impl ConnectionState {
         self
     }
 
+    /// Attach an optional physical scene source for `/ui/hints` and `/ui/scene`.
+    pub fn with_scene_provider(
+        mut self,
+        provider: Option<crate::ui_scene::SharedSceneProvider>,
+    ) -> Self {
+        self.scene_provider = provider;
+        self
+    }
+
     /// Attach the opt-in bounded application-control surface (`--app-control`).
     ///
     /// Without it, `/apps` stays read-only and every `/apps/{pid}/*` control

@@ -119,6 +119,11 @@ pub struct Args {
     #[arg(long, env = "OZMA_PROFILE", value_enum, default_value_t = NodeProfile::Hardware)]
     pub profile: NodeProfile,
 
+    /// Opt in to Linux AT-SPI2 accessibility capture for `/ui/hints` and
+    /// `/ui/scene`. Desktop-only; `/ui/hints` is public and returns accessible labels.
+    #[arg(long, env = "OZMA_UI_ACCESSIBILITY")]
+    pub ui_accessibility: bool,
+
     /// Override the profile's video capture provider.
     ///
     /// Desktop: `pipewire` (default), `x11`, `portal`, or `fake` (dev/test).
@@ -1913,6 +1918,16 @@ async fn run() -> std::process::ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level)),
         )
         .init();
+
+    if args.ui_accessibility && args.profile != NodeProfile::Desktop {
+        error!("--ui-accessibility requires --profile desktop");
+        std::process::exit(2);
+    }
+    #[cfg(not(target_os = "linux"))]
+    if args.ui_accessibility {
+        error!("--ui-accessibility is currently implemented only on Linux");
+        std::process::exit(2);
+    }
 
     // One root token stops every node-owned task. It is cancelled after the
     // first SIGINT/SIGTERM, then each owner gets a bounded chance to release
@@ -3769,7 +3784,12 @@ async fn run() -> std::process::ExitCode {
             .with_serial(serial_service.clone())
             .with_buses(bus_state)
             .with_app_control(app_control)
-            .with_browser_scene(Some(browser_scene_hub.clone()));
+            .with_browser_scene(Some(browser_scene_hub.clone()))
+            .with_scene_provider(if args.ui_accessibility {
+                Some(Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new()))
+            } else {
+                None
+            });
     // Control routes stay behind the bearer guard; the controller's read-only
     // probes are mounted after it so the unmodified controller works with
     // `--api-token`. See `controller_compat::{compat_router, public_router}`.

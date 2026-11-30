@@ -25,6 +25,17 @@ ozma-node --profile desktop \
   --audio-capture-target monitor:my-sink
 ```
 
+Linux desktop nodes can opt in to OS accessibility capture:
+
+```bash
+ozma-node --profile desktop --ui-accessibility
+```
+
+This queries AT-SPI2 with bounded tree depth, node count, and probe time. The
+result feeds `/ui/hints` and `/ui/scene`. `/ui/hints` is a public compatibility
+endpoint and returns accessible labels, so enable this only when callers of
+the node API are trusted.
+
 For a portal ScreenCast session (consent may appear at startup):
 
 ```bash
