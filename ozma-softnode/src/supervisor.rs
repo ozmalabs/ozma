@@ -295,13 +295,40 @@ pub struct VncChildOptions {
     pub vm: Option<String>,
 }
 
-/// Host-scoped USB gadget/media forwarding, limited to one VM.
+/// Per-VM USB gadget & UDC assignment produced by [`UdcAllocator`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsbGadgetAssignment {
+    /// Distinct ConfigFS gadget directory name (`ozma-<vm>`).
+    pub gadget_name: String,
+    /// Assigned UDC name from the configured pool.
+    pub udc: String,
+    /// Optional ConfigFS composite-gadget root.
+    pub configfs_root: Option<PathBuf>,
+}
+
+impl UsbGadgetAssignment {
+    /// Full ConfigFS gadget directory path when `configfs_root` is set.
+    pub fn gadget_path(&self) -> Option<PathBuf> {
+        self.configfs_root
+            .as_ref()
+            .map(|root| root.join(&self.gadget_name))
+    }
+}
+
+/// Host-scoped USB gadget/media forwarding, either pinned to one VM (`vm` +
+/// `udc`) or coordinated across multiple VMs via [`UdcAllocator`] (`udc_pool` +
+/// `assignments`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UsbChildOptions {
     pub enabled: bool,
-    /// The only VM whose child receives the USB flags.
+    /// Single-VM mode: the only VM whose child receives the USB flags.
     pub vm: Option<String>,
+    /// Single-VM mode: the UDC bound by `vm`.
     pub udc: Option<String>,
+    /// Multi-VM mode: pool of host UDCs coordinated by [`UdcAllocator`].
+    pub udc_pool: Vec<String>,
+    /// Multi-VM mode: per-VM gadget/UDC assignments produced by [`UdcAllocator`].
+    pub assignments: HashMap<String, UsbGadgetAssignment>,
     pub configfs_root: Option<PathBuf>,
     pub media: Option<PathBuf>,
     pub media_ro: bool,
@@ -322,6 +349,8 @@ impl UsbChildOptions {
     fn configured(&self) -> bool {
         self.enabled
             || self.udc.is_some()
+            || !self.udc_pool.is_empty()
+            || !self.assignments.is_empty()
             || self.configfs_root.is_some()
             || self.media.is_some()
             || self.media_ro
@@ -468,18 +497,59 @@ impl ChildOptions {
                     detail: "USB sub-options require --usb-gadget".to_owned(),
                 });
             }
-            if self.usb.vm.as_deref().unwrap_or("").trim().is_empty() {
-                return Err(ChildArgvError::InvalidOption {
-                    option: "usb-vm",
-                    detail: "USB gadget forwarding requires --usb-vm <VM> so only one child binds the UDC"
-                        .to_owned(),
-                });
-            }
-            if self.usb.udc.as_deref().unwrap_or("").trim().is_empty() {
-                return Err(ChildArgvError::InvalidOption {
-                    option: "usb-udc",
-                    detail: "USB gadget forwarding requires --usb-udc".to_owned(),
-                });
+            let multi_vm_mode = !self.usb.udc_pool.is_empty() || !self.usb.assignments.is_empty();
+            if multi_vm_mode {
+                if self.usb.udc_pool.iter().any(|udc| udc.trim().is_empty()) {
+                    return Err(ChildArgvError::InvalidOption {
+                        option: "usb-udc-pool",
+                        detail: "UDC pool entries must not be empty".to_owned(),
+                    });
+                }
+                let mut seen_udcs = HashSet::new();
+                let mut seen_gadgets = HashSet::new();
+                for (vm_name, assignment) in &self.usb.assignments {
+                    if assignment.udc.trim().is_empty() || assignment.gadget_name.trim().is_empty()
+                    {
+                        return Err(ChildArgvError::InvalidOption {
+                            option: "usb-udc",
+                            detail: format!(
+                                "USB assignment for VM {vm_name:?} must have non-empty UDC and gadget name"
+                            ),
+                        });
+                    }
+                    if !seen_udcs.insert(assignment.udc.as_str()) {
+                        return Err(ChildArgvError::InvalidOption {
+                            option: "usb-udc",
+                            detail: format!(
+                                "USB UDC {:?} is assigned to multiple VMs",
+                                assignment.udc
+                            ),
+                        });
+                    }
+                    if !seen_gadgets.insert(assignment.gadget_name.as_str()) {
+                        return Err(ChildArgvError::InvalidOption {
+                            option: "usb-gadget",
+                            detail: format!(
+                                "USB gadget name {:?} is assigned to multiple VMs",
+                                assignment.gadget_name
+                            ),
+                        });
+                    }
+                }
+            } else {
+                if self.usb.vm.as_deref().unwrap_or("").trim().is_empty() {
+                    return Err(ChildArgvError::InvalidOption {
+                        option: "usb-vm",
+                        detail: "USB gadget forwarding requires --usb-vm <VM> so only one child binds the UDC"
+                            .to_owned(),
+                    });
+                }
+                if self.usb.udc.as_deref().unwrap_or("").trim().is_empty() {
+                    return Err(ChildArgvError::InvalidOption {
+                        option: "usb-udc",
+                        detail: "USB gadget forwarding requires --usb-udc".to_owned(),
+                    });
+                }
             }
             if self.usb.uac2_bridge && !self.usb.uac2 {
                 return Err(ChildArgvError::InvalidOption {
@@ -756,6 +826,12 @@ pub struct NodeSpec {
     /// Sink name passed as `--audio-sink`, when per-VM audio provisioning
     /// succeeded. `None` means the node reports no sink.
     pub audio_sink: Option<String>,
+    /// Coordinated per-VM USB gadget & UDC assignment, when USB gadget
+    /// forwarding is enabled for this VM.
+    pub usb_gadget: Option<UsbGadgetAssignment>,
+    /// Effective `--display-output` specs forwarded to the child (explicit or
+    /// automatically derived from discovery metadata).
+    pub display_outputs: Vec<String>,
     /// Options that were configured but omitted because the target build does
     /// not advertise them (or because the VM cannot support them). Exposed in
     /// supervisor status; never silently dropped.
@@ -1139,13 +1215,8 @@ pub fn build_child_argv(
     }
 
     // Display picker: explicit per-VM specs win; otherwise derive from the
-    // discovery model when a backend populated it.
-    let display_specs = options
-        .display_outputs
-        .get(&vm.name)
-        .filter(|specs| !specs.is_empty())
-        .cloned()
-        .unwrap_or_else(|| discovered_display_outputs(vm));
+    // discovery model when a backend populated it or exposed VNC/libvirt heads.
+    let display_specs = resolve_display_outputs(vm, options);
     for spec in display_specs {
         builder.push("display-output", "--display-output", Some(spec));
     }
@@ -1336,18 +1407,19 @@ pub fn build_child_argv(
         );
     }
 
-    // USB/media is host-scoped; validate() guarantees exactly one VM is
-    // selected, so sibling children never race for the same UDC.
-    if options.usb.enabled && options.usb.vm.as_deref() == Some(vm.name.as_str()) {
+    // USB/media is host-scoped: either pinned to one VM (`vm` + `udc`) or
+    // coordinated across VMs via `UdcAllocator` (`assignments`), so sibling
+    // children never race for the same UDC.
+    if let Some(assignment) = resolve_usb_assignment(vm, &options.usb) {
         builder.push_flag("usb-gadget", "--usb-gadget", true);
-        builder.push("usb-udc", "--usb-udc", options.usb.udc.clone());
+        builder.push("usb-udc", "--usb-udc", Some(assignment.udc));
         builder.push(
             "usb-configfs-root",
             "--usb-configfs-root",
-            options
-                .usb
+            assignment
                 .configfs_root
                 .as_ref()
+                .or(options.usb.configfs_root.as_ref())
                 .map(|path| path.display().to_string()),
         );
         builder.push(
@@ -1489,6 +1561,8 @@ pub fn build_node_spec_with_options(
         .map(str::trim)
         .filter(|sink| !sink.is_empty())
         .map(str::to_owned);
+    let usb_gadget = resolve_usb_assignment(vm, &options.usb);
+    let display_outputs = resolve_display_outputs(vm, options);
     Ok(NodeSpec {
         vm_name: vm.name.clone(),
         program: node_bin.to_path_buf(),
@@ -1499,6 +1573,8 @@ pub fn build_node_spec_with_options(
         webtransport_port: ports.webtransport.filter(|&port| port != 0),
         qmp_socket: vm.qmp_path.clone(),
         audio_sink,
+        usb_gadget,
+        display_outputs,
         warnings: built.warnings,
     })
 }
@@ -1526,10 +1602,10 @@ fn valid_display_output(spec: &str) -> bool {
     })
 }
 
-/// Build a safe per-VM file component. VM names come from the hypervisor, not
-/// the operator, so path separators and whitespace are replaced rather than
+/// Build a safe per-VM identifier component. VM names come from the hypervisor,
+/// not the operator, so path separators and whitespace are replaced rather than
 /// trusted.
-fn per_vm_path(dir: &Path, vm: &str, suffix: &str) -> PathBuf {
+fn sanitize_vm_component(vm: &str) -> String {
     let mut component: String = vm
         .chars()
         .map(|character| {
@@ -1543,31 +1619,279 @@ fn per_vm_path(dir: &Path, vm: &str, suffix: &str) -> PathBuf {
     if component.is_empty() || component == "." || component == ".." {
         component = "_".to_owned();
     }
+    component
+}
+
+/// Build a safe per-VM file path.
+fn per_vm_path(dir: &Path, vm: &str, suffix: &str) -> PathBuf {
+    let component = sanitize_vm_component(vm);
     dir.join(format!("{component}{suffix}"))
 }
 
-/// Derive `--display-output` specs from discovery when it populated consoles.
-fn discovered_display_outputs(vm: &VMInfo) -> Vec<String> {
-    vm.displays
-        .iter()
-        .map(|display| {
-            let label = if display.capture_source_id.trim().is_empty() {
-                format!("Console_{}", display.index)
-            } else {
-                display.capture_source_id.replace(':', "_")
-            };
-            let width = display.resolution.0.max(1);
-            let height = display.resolution.1.max(1);
-            let mut spec = format!("{}:{}:{}x{}", display.index, label, width, height);
-            match display.source_type.as_str() {
-                "qmp" => spec.push_str(":qmp"),
-                "dbus" => spec.push_str(":dbus"),
-                "vnc" => spec.push_str(":vnc"),
-                _ => {}
+/// Resolve the effective [`UsbGadgetAssignment`] for `vm`, supporting both
+/// multi-VM [`UdcAllocator`] assignments and legacy single-VM `--usb-vm`/`--usb-udc`.
+fn resolve_usb_assignment(vm: &VMInfo, usb: &UsbChildOptions) -> Option<UsbGadgetAssignment> {
+    if !usb.enabled {
+        return None;
+    }
+    if let Some(assignment) = usb.assignments.get(&vm.name) {
+        return Some(assignment.clone());
+    }
+    if usb.vm.as_deref() == Some(vm.name.as_str()) {
+        return usb.udc.as_ref().map(|udc| UsbGadgetAssignment {
+            gadget_name: format!("ozma-{}", sanitize_vm_component(&vm.name)),
+            udc: udc.clone(),
+            configfs_root: usb.configfs_root.clone(),
+        });
+    }
+    None
+}
+
+/// A single derived display output head for a VM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VmDisplayHead {
+    pub index: usize,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    pub primary: bool,
+    /// Capture source hint (`qmp`, `dbus`, `vnc`, `looking-glass`).
+    pub source: Option<String>,
+}
+
+impl VmDisplayHead {
+    /// Format as an `ozma-node` `--display-output` CLI argument:
+    /// `<index>:<label>:<width>x<height>[:primary][:<source>]`.
+    pub fn to_cli_spec(&self) -> String {
+        let mut spec = format!(
+            "{}:{}:{}x{}",
+            self.index,
+            self.label,
+            self.width.max(1),
+            self.height.max(1)
+        );
+        if self.primary {
+            spec.push_str(":primary");
+        }
+        if let Some(source) = &self.source {
+            if !source.is_empty() {
+                spec.push(':');
+                spec.push_str(source);
             }
-            spec
-        })
-        .collect()
+        }
+        spec
+    }
+}
+
+/// Derived display topology for a VM from discovery metadata.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VmDisplayTopology {
+    pub heads: Vec<VmDisplayHead>,
+}
+
+impl VmDisplayTopology {
+    pub fn is_empty(&self) -> bool {
+        self.heads.is_empty()
+    }
+
+    /// Convert all heads to `--display-output` CLI strings.
+    pub fn to_cli_specs(&self) -> Vec<String> {
+        self.heads.iter().map(VmDisplayHead::to_cli_spec).collect()
+    }
+}
+
+/// Automatically derive a [`VmDisplayTopology`] from QMP/libvirt/Proxmox
+/// discovery metadata when `--display-output` is omitted by the operator.
+pub fn discover_vm_displays(vm: &VMInfo) -> VmDisplayTopology {
+    if !vm.displays.is_empty() {
+        let heads = vm
+            .displays
+            .iter()
+            .enumerate()
+            .map(|(pos, display)| {
+                let label = if display.capture_source_id.trim().is_empty() {
+                    format!("Console_{}", display.index)
+                } else {
+                    display.capture_source_id.replace(':', "_")
+                };
+                let source = match display.source_type.as_str() {
+                    "qmp" => Some("qmp".to_owned()),
+                    "dbus" => Some("dbus".to_owned()),
+                    "vnc" => Some("vnc".to_owned()),
+                    "looking-glass" | "ivshmem" => Some("looking-glass".to_owned()),
+                    _ => None,
+                };
+                VmDisplayHead {
+                    index: display.index,
+                    label,
+                    width: display.resolution.0.max(1),
+                    height: display.resolution.1.max(1),
+                    primary: pos == 0,
+                    source,
+                }
+            })
+            .collect();
+        return VmDisplayTopology { heads };
+    }
+
+    if vm.vnc_port > 0 {
+        return VmDisplayTopology {
+            heads: vec![VmDisplayHead {
+                index: 0,
+                label: "Console_0".to_owned(),
+                width: 1920,
+                height: 1080,
+                primary: true,
+                source: Some("vnc".to_owned()),
+            }],
+        };
+    }
+
+    if vm.libvirt_domain.is_some() && !vm.has_gpu_passthrough {
+        let source = if vm.qmp_path.trim().is_empty() {
+            "dbus"
+        } else {
+            "qmp"
+        };
+        return VmDisplayTopology {
+            heads: vec![VmDisplayHead {
+                index: 0,
+                label: "Console_0".to_owned(),
+                width: 1920,
+                height: 1080,
+                primary: true,
+                source: Some(source.to_owned()),
+            }],
+        };
+    }
+
+    VmDisplayTopology::default()
+}
+
+/// Resolve `--display-output` specs: explicit per-VM specs win; otherwise
+/// derive automatically from discovery metadata.
+fn resolve_display_outputs(vm: &VMInfo, options: &ChildOptions) -> Vec<String> {
+    options
+        .display_outputs
+        .get(&vm.name)
+        .filter(|specs| !specs.is_empty())
+        .cloned()
+        .unwrap_or_else(|| discover_vm_displays(vm).to_cli_specs())
+}
+
+/// Deterministic per-VM USB Device Controller (UDC) and ConfigFS gadget allocator.
+///
+/// Assigns distinct ConfigFS gadget names (`ozma-<vm>`) and unused UDCs from
+/// a configured pool without collisions. Assignments are held while the VM is
+/// tracked and released when the VM stops or is removed, allowing later VMs
+/// to reuse freed UDCs.
+pub struct UdcAllocator {
+    pool: Vec<String>,
+    configfs_root: Option<PathBuf>,
+    assigned: HashMap<String, UsbGadgetAssignment>,
+    used_udcs: HashSet<String>,
+}
+
+impl UdcAllocator {
+    /// Construct a UDC allocator from a pool of available host UDC names.
+    pub fn new<I, S>(pool: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self::with_configfs_root(pool, None)
+    }
+
+    /// Construct a UDC allocator with an optional ConfigFS gadget root.
+    pub fn with_configfs_root<I, S>(pool: I, configfs_root: Option<PathBuf>) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut seen = HashSet::new();
+        let mut normalized = Vec::new();
+        for item in pool {
+            let trimmed = item.into().trim().to_owned();
+            if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+                normalized.push(trimmed);
+            }
+        }
+        Self {
+            pool: normalized,
+            configfs_root,
+            assigned: HashMap::new(),
+            used_udcs: HashSet::new(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pool.is_empty()
+    }
+
+    pub fn pool(&self) -> &[String] {
+        &self.pool
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.assigned.len()
+    }
+
+    pub fn assignment(&self, vm_name: &str) -> Option<&UsbGadgetAssignment> {
+        self.assigned.get(vm_name)
+    }
+
+    /// Allocate or return the existing USB gadget & UDC assignment for `vm_name`.
+    pub fn allocate(&mut self, vm_name: &str) -> Result<UsbGadgetAssignment> {
+        if let Some(existing) = self.assigned.get(vm_name) {
+            return Ok(existing.clone());
+        }
+
+        let Some(udc) = self
+            .pool
+            .iter()
+            .find(|udc| !self.used_udcs.contains(*udc))
+            .cloned()
+        else {
+            anyhow::bail!(
+                "no free UDC left in pool for VM {:?} (pool size: {})",
+                vm_name,
+                self.pool.len()
+            );
+        };
+
+        let base_gadget = format!("ozma-{}", sanitize_vm_component(vm_name));
+        let mut gadget_name = base_gadget.clone();
+        let mut suffix = 2usize;
+        while self
+            .assigned
+            .values()
+            .any(|existing| existing.gadget_name == gadget_name)
+        {
+            gadget_name = format!("{base_gadget}-{suffix}");
+            suffix += 1;
+        }
+
+        let assignment = UsbGadgetAssignment {
+            gadget_name,
+            udc: udc.clone(),
+            configfs_root: self.configfs_root.clone(),
+        };
+        self.used_udcs.insert(udc);
+        self.assigned.insert(vm_name.to_owned(), assignment.clone());
+        Ok(assignment)
+    }
+
+    /// Release a stopped or removed VM's UDC and gadget name for reuse.
+    pub fn release(&mut self, vm_name: &str) {
+        if let Some(assignment) = self.assigned.remove(vm_name) {
+            self.used_udcs.remove(&assignment.udc);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.assigned.clear();
+        self.used_udcs.clear();
+    }
 }
 
 /// Deterministic per-VM port allocator.
@@ -2229,6 +2553,8 @@ mod tests {
                 enabled: true,
                 vm: Some("vm-a".to_owned()),
                 udc: Some("dummy_udc.0".to_owned()),
+                udc_pool: Vec::new(),
+                assignments: HashMap::new(),
                 configfs_root: Some(PathBuf::from("/sys/kernel/config/usb_gadget")),
                 media: Some(PathBuf::from("/srv/media/installer.iso")),
                 media_ro: true,
@@ -3233,5 +3559,229 @@ mod tests {
         assert!(!warned.args.contains(&"--rtsp-port".to_owned()));
         assert!(!warned.args.contains(&"--webtransport-port".to_owned()));
         assert_eq!(warned.warnings.len(), 2);
+    }
+
+    #[test]
+    fn udc_allocator_assigns_distinct_gadgets_and_udcs_without_collisions() {
+        let mut allocator = UdcAllocator::with_configfs_root(
+            ["dummy_udc.0", "dummy_udc.1", "dummy_udc.0", " "],
+            Some(PathBuf::from("/sys/kernel/config/usb_gadget")),
+        );
+        assert_eq!(allocator.pool(), &["dummy_udc.0", "dummy_udc.1"]);
+
+        let a = allocator.allocate("vm-a").expect("allocate vm-a");
+        let b = allocator.allocate("vm/b").expect("allocate vm/b");
+
+        assert_eq!(a.gadget_name, "ozma-vm-a");
+        assert_eq!(a.udc, "dummy_udc.0");
+        assert_eq!(
+            a.gadget_path(),
+            Some(PathBuf::from("/sys/kernel/config/usb_gadget/ozma-vm-a"))
+        );
+
+        assert_eq!(b.gadget_name, "ozma-vm_b");
+        assert_eq!(b.udc, "dummy_udc.1");
+        assert_ne!(a.udc, b.udc);
+        assert_ne!(a.gadget_name, b.gadget_name);
+
+        // Idempotent for an already-assigned VM.
+        assert_eq!(allocator.allocate("vm-a").expect("re-read vm-a"), a);
+        assert_eq!(allocator.active_count(), 2);
+
+        // Pool exhaustion returns an error rather than colliding.
+        let exhausted = allocator.allocate("vm-c");
+        assert!(exhausted.is_err());
+    }
+
+    #[test]
+    fn udc_allocator_releases_and_reuses_freed_udcs() {
+        let mut allocator = UdcAllocator::new(["dummy_udc.0", "dummy_udc.1"]);
+        let a = allocator.allocate("vm-a").expect("allocate vm-a");
+        let b = allocator.allocate("vm-b").expect("allocate vm-b");
+        assert_eq!(a.udc, "dummy_udc.0");
+        assert_eq!(b.udc, "dummy_udc.1");
+
+        allocator.release("vm-a");
+        assert_eq!(allocator.active_count(), 1);
+        assert!(allocator.assignment("vm-a").is_none());
+
+        let c = allocator.allocate("vm-c").expect("allocate vm-c");
+        assert_eq!(c.udc, "dummy_udc.0");
+        assert_eq!(c.gadget_name, "ozma-vm-c");
+        assert_eq!(allocator.assignment("vm-b"), Some(&b));
+
+        allocator.clear();
+        assert_eq!(allocator.active_count(), 0);
+    }
+
+    #[test]
+    fn discover_vm_displays_derives_from_explicit_consoles_vnc_and_libvirt() {
+        use crate::vm_info::VMDisplayOutput;
+
+        // 1. Explicit consoles populated by discovery.
+        let mut explicit = vm("vm-explicit", "/run/ozma/explicit.qmp");
+        let mut d0 = VMDisplayOutput::new(0);
+        d0.source_type = "dbus".to_owned();
+        d0.resolution = (1920, 1080);
+        let mut d1 = VMDisplayOutput::new(1);
+        d1.source_type = "vnc".to_owned();
+        d1.resolution = (1280, 720);
+        explicit.displays = vec![d0, d1];
+        let topo = discover_vm_displays(&explicit);
+        assert_eq!(
+            topo.to_cli_specs(),
+            vec![
+                "0:Console_0:1920x1080:primary:dbus",
+                "1:Console_1:1280x720:vnc",
+            ]
+        );
+
+        // 2. VNC port discovered without explicit displays.
+        let mut vnc_vm = vm("vm-vnc", "/run/ozma/vnc.qmp");
+        vnc_vm.vnc_port = 5901;
+        assert_eq!(
+            discover_vm_displays(&vnc_vm).to_cli_specs(),
+            vec!["0:Console_0:1920x1080:primary:vnc"]
+        );
+
+        // 3. Libvirt domain with QMP socket and no GPU passthrough.
+        let mut libvirt_vm = vm("vm-libvirt", "/run/ozma/libvirt.qmp");
+        libvirt_vm.libvirt_domain = Some("win11".to_owned());
+        assert_eq!(
+            discover_vm_displays(&libvirt_vm).to_cli_specs(),
+            vec!["0:Console_0:1920x1080:primary:qmp"]
+        );
+
+        // 4. GPU passthrough VM without explicit displays stays empty.
+        let mut gpu_vm = vm("vm-gpu", "/run/ozma/gpu.qmp");
+        gpu_vm.libvirt_domain = Some("gpu-win11".to_owned());
+        gpu_vm.has_gpu_passthrough = true;
+        assert!(discover_vm_displays(&gpu_vm).is_empty());
+    }
+
+    #[test]
+    fn build_child_argv_and_node_spec_wire_multivm_usb_and_auto_displays() {
+        let mut allocator = UdcAllocator::with_configfs_root(
+            ["dummy_udc.0", "dummy_udc.1"],
+            Some(PathBuf::from("/sys/kernel/config/usb_gadget")),
+        );
+        let assign_a = allocator.allocate("vm-a").expect("assign vm-a");
+        let assign_b = allocator.allocate("vm-b").expect("assign vm-b");
+
+        let options = ChildOptions {
+            display_outputs: HashMap::from([(
+                "vm-a".to_owned(),
+                vec!["0:Custom_0:2560x1440:primary:dbus".to_owned()],
+            )]),
+            usb: UsbChildOptions {
+                enabled: true,
+                udc_pool: allocator.pool().to_vec(),
+                assignments: HashMap::from([
+                    ("vm-a".to_owned(), assign_a.clone()),
+                    ("vm-b".to_owned(), assign_b.clone()),
+                ]),
+                configfs_root: Some(PathBuf::from("/sys/kernel/config/usb_gadget")),
+                ..UsbChildOptions::default()
+            },
+            ..ChildOptions::default()
+        };
+
+        let mut vm_a = vm("vm-a", "/run/ozma/a.qmp");
+        vm_a.libvirt_domain = Some("vm-a".to_owned());
+
+        let mut vm_b = vm("vm-b", "/run/ozma/b.qmp");
+        vm_b.vnc_port = 5902;
+
+        let spec_a = build_node_spec_with_options(
+            &vm_a,
+            NodePorts::new(7400, 7500),
+            Path::new("/usr/bin/ozma-node"),
+            "http://10.0.0.1:7380",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("spec vm-a");
+        let spec_b = build_node_spec_with_options(
+            &vm_b,
+            NodePorts::new(7401, 7501),
+            Path::new("/usr/bin/ozma-node"),
+            "http://10.0.0.1:7380",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .expect("spec vm-b");
+
+        assert_eq!(spec_a.usb_gadget, Some(assign_a));
+        assert_eq!(spec_b.usb_gadget, Some(assign_b));
+        assert_eq!(
+            value_after(&spec_a.args, "--usb-udc"),
+            Some("dummy_udc.0")
+        );
+        assert_eq!(
+            value_after(&spec_b.args, "--usb-udc"),
+            Some("dummy_udc.1")
+        );
+        assert_eq!(flag_count(&spec_a.args, "--usb-gadget"), 1);
+        assert_eq!(flag_count(&spec_b.args, "--usb-gadget"), 1);
+
+        // vm-a uses explicit --display-output; vm-b derives from VNC discovery.
+        assert_eq!(
+            spec_a.display_outputs,
+            vec!["0:Custom_0:2560x1440:primary:dbus"]
+        );
+        assert_eq!(
+            value_after(&spec_a.args, "--display-output"),
+            Some("0:Custom_0:2560x1440:primary:dbus")
+        );
+        assert_eq!(
+            spec_b.display_outputs,
+            vec!["0:Console_0:1920x1080:primary:vnc"]
+        );
+        assert_eq!(
+            value_after(&spec_b.args, "--display-output"),
+            Some("0:Console_0:1920x1080:primary:vnc")
+        );
+    }
+
+    #[test]
+    fn child_options_rejects_colliding_usb_assignments() {
+        let collision = ChildOptions {
+            usb: UsbChildOptions {
+                enabled: true,
+                udc_pool: vec!["dummy_udc.0".to_owned()],
+                assignments: HashMap::from([
+                    (
+                        "vm-a".to_owned(),
+                        UsbGadgetAssignment {
+                            gadget_name: "ozma-vm-a".to_owned(),
+                            udc: "dummy_udc.0".to_owned(),
+                            configfs_root: None,
+                        },
+                    ),
+                    (
+                        "vm-b".to_owned(),
+                        UsbGadgetAssignment {
+                            gadget_name: "ozma-vm-b".to_owned(),
+                            udc: "dummy_udc.0".to_owned(),
+                            configfs_root: None,
+                        },
+                    ),
+                ]),
+                ..UsbChildOptions::default()
+            },
+            ..ChildOptions::default()
+        };
+        let err = collision.validate().expect_err("colliding UDCs rejected");
+        assert!(matches!(
+            err,
+            ChildArgvError::InvalidOption {
+                option: "usb-udc",
+                ..
+            }
+        ));
     }
 }

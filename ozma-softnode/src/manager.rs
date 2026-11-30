@@ -44,7 +44,8 @@ use crate::provisioning::{
 use crate::status::{ChildInputStatus, ChildPowerStatus, ChildStatus, SupervisorStatus, VmStatus};
 use crate::supervisor::{
     build_node_spec_with_options, restart_delay, ChildOptions, NodeExitStatus, NodeFlagSupport,
-    NodeHandle, NodeLauncher, NodeSpec, PortAllocator, ProcessNodeLauncher, UnsupportedPolicy,
+    NodeHandle, NodeLauncher, NodeSpec, PortAllocator, ProcessNodeLauncher, UdcAllocator,
+    UnsupportedPolicy,
     DEFAULT_BASE_PORT, DEFAULT_NODE_BIN, DEFAULT_NODE_HTTP_BASE, DEFAULT_RESTART_BACKOFF_MAX_MS,
     DEFAULT_RESTART_BACKOFF_MS, HEALTHY_UPTIME,
 };
@@ -241,6 +242,7 @@ impl NodeState {
 struct SupervisorState {
     vms: HashMap<String, ManagedVm>,
     ports: PortAllocator,
+    udcs: UdcAllocator,
     /// Every VM name in the last discovery snapshot, before exclusion.
     discovered: HashSet<String>,
     /// VM names filtered out by `--exclude` in the last snapshot.
@@ -393,6 +395,10 @@ impl VirtualNodeManager {
                     options.node_http_base,
                     options.node_rtsp_base,
                     options.node_webtransport_base,
+                ),
+                udcs: UdcAllocator::with_configfs_root(
+                    options.child.usb.udc_pool.iter().cloned(),
+                    options.child.usb.configfs_root.clone(),
                 ),
                 discovered: HashSet::new(),
                 excluded: HashSet::new(),
@@ -1115,6 +1121,7 @@ impl ManagerInner {
                         }
                     }
                     state.ports.release(&name);
+                    state.udcs.release(&name);
                     removed_names.push(name.clone());
                     info!("VM no longer running or is excluded: {}", name);
                 }
@@ -1223,34 +1230,58 @@ impl ManagerInner {
 
                     let (node, node_error) = if need_node {
                         match state.ports.allocate(&ready.name) {
-                            Ok(ports) => match build_node_spec_with_options(
-                                &ready,
-                                ports,
-                                &self.options.node_bin,
-                                &self.options.controller_url,
-                                audio_sink_name.as_deref(),
-                                &self.options.child,
-                                &self.options.node_flag_support,
-                                self.options.unsupported_policy,
-                            ) {
-                                Ok(spec) => {
-                                    for warning in &spec.warnings {
-                                        warn!(
-                                            "VM {}: child argv: {}",
-                                            ready.name,
-                                            warning.message()
-                                        );
+                            Ok(ports) => {
+                                let mut child_options = self.options.child.clone();
+                                if child_options.usb.enabled
+                                    && !state.udcs.is_empty()
+                                    && (child_options.usb.vm.is_none()
+                                        || child_options.usb.vm.as_deref()
+                                            == Some(ready.name.as_str()))
+                                {
+                                    match state.udcs.allocate(&ready.name) {
+                                        Ok(assignment) => {
+                                            child_options
+                                                .usb
+                                                .assignments
+                                                .insert(ready.name.clone(), assignment);
+                                        }
+                                        Err(error) => {
+                                            warn!(
+                                                "VM {}: cannot allocate UDC from pool (omitting USB gadget): {}",
+                                                ready.name, error
+                                            );
+                                        }
                                     }
-                                    (Some(NodeState::new(spec)), None)
                                 }
-                                Err(error) => {
-                                    warn!(
-                                        "VM {}: cannot build ozma-node argv: {}",
-                                        ready.name, error
-                                    );
-                                    (None, Some(error.to_string()))
+                                match build_node_spec_with_options(
+                                    &ready,
+                                    ports,
+                                    &self.options.node_bin,
+                                    &self.options.controller_url,
+                                    audio_sink_name.as_deref(),
+                                    &child_options,
+                                    &self.options.node_flag_support,
+                                    self.options.unsupported_policy,
+                                ) {
+                                    Ok(spec) => {
+                                        for warning in &spec.warnings {
+                                            warn!(
+                                                "VM {}: child argv: {}",
+                                                ready.name,
+                                                warning.message()
+                                            );
+                                        }
+                                        (Some(NodeState::new(spec)), None)
+                                    }
+                                    Err(error) => {
+                                        warn!(
+                                            "VM {}: cannot build ozma-node argv: {}",
+                                            ready.name, error
+                                        );
+                                        (None, Some(error.to_string()))
+                                    }
                                 }
-                            },
+                            }
                             Err(error) => {
                                 warn!("VM {}: cannot allocate per-VM ports: {}", ready.name, error);
                                 (None, Some(error.to_string()))
@@ -1602,6 +1633,7 @@ impl ManagerInner {
             for name in &names {
                 if let Some(mut managed) = state.vms.remove(name) {
                     state.ports.release(name);
+                    state.udcs.release(name);
                     if let Some(node) = managed.node.take() {
                         if let Some(handle) = node.handle {
                             handles.push(handle);
@@ -1610,6 +1642,7 @@ impl ManagerInner {
                 }
             }
             state.ports.clear();
+            state.udcs.clear();
             (names, handles)
         };
 
