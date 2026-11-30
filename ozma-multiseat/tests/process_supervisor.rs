@@ -10,8 +10,8 @@ use ozma_multiseat::{
     allocate_ports, render_metrics, restart_delay, DiagnosticCode, DisplayOutput,
     FakeDisplayBackend, FakeInputBackend, FakeNodeLauncher, FakeReadinessProbe, HostTopology,
     HttpHealthProbe, MultiseatError, MultiseatPlan, MultiseatPlanner, MultiseatStatus,
-    NodeLaunchSpec, PlannerOptions, ProcessSeatSupervisor, ReadinessProbe, SeatState,
-    SeatSupervisor, SupervisorOptions,
+    NodeLaunchSpec, PlannerOptions, ProcessLauncher, ProcessSeatSupervisor, ReadinessProbe,
+    SeatState, SeatSupervisor, SupervisorOptions,
 };
 
 fn display(index: u32, name: &str, x: i32) -> DisplayOutput {
@@ -462,4 +462,79 @@ fn http_health_probe_checks_a_real_200_and_treats_a_closed_port_as_not_ready() {
     let closed_port = listener.local_addr().expect("addr").port();
     drop(listener);
     assert!(!probe.probe(&spec(closed_port)).expect("closed port probe"));
+}
+
+#[cfg(unix)]
+fn sleep_seat_plan() -> ozma_multiseat::SeatPlan {
+    let mut plan = two_seat_plan();
+    let mut seat = plan.seats.remove(0);
+    seat.command.program = "/bin/sleep".to_owned();
+    seat.command.args = vec!["30".to_owned()];
+    seat
+}
+
+#[cfg(unix)]
+fn pid_is_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+#[test]
+fn real_process_start_status_duplicate_and_stop_reap() {
+    let seat = sleep_seat_plan();
+    let mut supervisor = ProcessSeatSupervisor::with_parts(
+        options(),
+        Arc::new(ProcessLauncher),
+        Arc::new(FakeReadinessProbe::new()),
+    );
+
+    let started = supervisor.start(&seat).expect("start /bin/sleep");
+    assert_eq!(started.seat_id, seat.config.id);
+    assert_eq!(started.state, SeatState::Running);
+    assert_eq!(started.udp_port, Some(seat.config.udp_port));
+    assert_eq!(started.http_port, Some(seat.config.http_port));
+    let pid = started.pid.expect("real child pid");
+    assert!(pid_is_alive(pid), "expected pid {pid} to be alive");
+
+    let statuses = supervisor.status();
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].state, SeatState::Running);
+    assert_eq!(statuses[0].pid, Some(pid));
+
+    let dup_err = supervisor
+        .start(&seat)
+        .expect_err("duplicate seat must fail");
+    assert!(matches!(
+        dup_err,
+        MultiseatError::SeatAlreadyRunning(ref id) if id == &seat.config.id
+    ));
+
+    let stopped = supervisor.stop(&seat.config.id).expect("stop /bin/sleep");
+    assert_eq!(stopped.state, SeatState::Stopped);
+    assert_eq!(stopped.pid, None);
+    assert!(!pid_is_alive(pid), "expected pid {pid} to be reaped");
+}
+
+#[cfg(unix)]
+#[test]
+fn real_process_drop_terminates_and_reaps_running_child() {
+    let seat = sleep_seat_plan();
+    let pid = {
+        let mut supervisor = ProcessSeatSupervisor::with_parts(
+            options(),
+            Arc::new(ProcessLauncher),
+            Arc::new(FakeReadinessProbe::new()),
+        );
+        let started = supervisor.start(&seat).expect("start /bin/sleep");
+        let pid = started.pid.expect("real child pid");
+        assert!(pid_is_alive(pid), "expected pid {pid} to be alive");
+        pid
+    };
+
+    assert!(!pid_is_alive(pid), "expected Drop to reap pid {pid}");
 }
