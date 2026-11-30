@@ -47,6 +47,7 @@ pub mod transport;
 pub mod ui_a11y;
 pub mod ui_cdp;
 pub mod ui_scene;
+pub mod ui_vision;
 #[cfg(target_os = "linux")]
 pub mod usb_audio;
 #[cfg(target_os = "linux")]
