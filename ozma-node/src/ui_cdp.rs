@@ -280,11 +280,8 @@ pub mod tests {
 
     #[tokio::test]
     async fn capture_scene_via_direct_ws_parses_dom_snapshot() {
-        let ws_url = spawn_mock_cdp_ws_server(
-            json!({ "result": sample_dom_snapshot() }),
-            true,
-        )
-        .await;
+        let ws_url =
+            spawn_mock_cdp_ws_server(json!({ "result": sample_dom_snapshot() }), true).await;
 
         let provider = CdpSceneProvider::new(ws_url, Rect::new(0, 0, 1280, 720));
         let scene = provider
@@ -306,11 +303,8 @@ pub mod tests {
 
     #[tokio::test]
     async fn capture_scene_discovers_page_target_via_json_list() {
-        let ws_url = spawn_mock_cdp_ws_server(
-            json!({ "result": sample_dom_snapshot() }),
-            false,
-        )
-        .await;
+        let ws_url =
+            spawn_mock_cdp_ws_server(json!({ "result": sample_dom_snapshot() }), false).await;
 
         let http_listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -343,10 +337,8 @@ pub mod tests {
             }
         });
 
-        let provider = CdpSceneProvider::new(
-            format!("http://{http_addr}"),
-            Rect::new(0, 0, 1280, 720),
-        );
+        let provider =
+            CdpSceneProvider::new(format!("http://{http_addr}"), Rect::new(0, 0, 1280, 720));
         let scene = provider
             .capture_scene(None)
             .await
@@ -374,11 +366,9 @@ pub mod tests {
         let unused_addr = listener.local_addr().unwrap();
         drop(listener);
 
-        let http_provider = CdpSceneProvider::new(
-            format!("http://{unused_addr}"),
-            Rect::new(0, 0, 1280, 720),
-        )
-        .with_timeout(Duration::from_millis(250));
+        let http_provider =
+            CdpSceneProvider::new(format!("http://{unused_addr}"), Rect::new(0, 0, 1280, 720))
+                .with_timeout(Duration::from_millis(250));
         assert!(http_provider.capture_scene(None).await.is_none());
 
         let ws_provider = CdpSceneProvider::new(

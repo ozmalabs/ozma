@@ -156,8 +156,7 @@ fn decode_to_rgb(bytes: &[u8], width: u32, height: u32) -> Option<RgbImage> {
     }
 
     if bytes.starts_with(PNG_SIGNATURE) {
-        let dyn_img =
-            image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+        let dyn_img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
         return Some(dyn_img.to_rgb8());
     }
 

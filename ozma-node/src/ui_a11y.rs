@@ -45,10 +45,7 @@ pub struct A11yNode {
 ///
 /// Matching is case-insensitive and normalizes `-` and `_` to spaces.
 pub fn map_atspi_role(role: &str) -> NodeRole {
-    let normalized = role
-        .trim()
-        .to_ascii_lowercase()
-        .replace(['-', '_'], " ");
+    let normalized = role.trim().to_ascii_lowercase().replace(['-', '_'], " ");
 
     match normalized.as_str() {
         "frame" | "window" | "desktop frame" => NodeRole::Window,
@@ -62,17 +59,8 @@ pub fn map_atspi_role(role: &str) -> NodeRole {
         | "page tab list" | "application" | "document frame" | "layered pane" | "root pane" => {
             NodeRole::Container
         }
-        "push button"
-        | "button"
-        | "toggle button"
-        | "check box"
-        | "radio button"
-        | "menu item"
-        | "check menu item"
-        | "radio menu item"
-        | "combo box"
-        | "spin button"
-        | "slider"
+        "push button" | "button" | "toggle button" | "check box" | "radio button" | "menu item"
+        | "check menu item" | "radio menu item" | "combo box" | "spin button" | "slider"
         | "scroll bar" => NodeRole::Button,
         "text" | "password text" | "entry" | "document text" | "terminal" => NodeRole::Input,
         "link" => NodeRole::Link,
@@ -108,10 +96,7 @@ pub fn extents_to_rect(extents: (i32, i32, i32, i32)) -> Option<Rect> {
 /// ones, tags every node with [`NodeSource::Accessibility`], clips to
 /// `viewport` (or the union of valid node bounds if `None`), and marks occluded
 /// nodes. Returns `None` if no valid bounded nodes exist.
-pub fn a11y_tree_to_scene(
-    roots: &[A11yNode],
-    viewport: Option<Rect>,
-) -> Option<PhysicalScene> {
+pub fn a11y_tree_to_scene(roots: &[A11yNode], viewport: Option<Rect>) -> Option<PhysicalScene> {
     let mut next_z = 0i32;
     let mut nodes: Vec<PhysicalNode> = roots
         .iter()
@@ -433,76 +418,78 @@ mod linux_atspi {
         visited: &'a mut HashSet<(String, String)>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<A11yNode>> + Send + 'a>> {
         Box::pin(async move {
-        if depth > max_depth || *remaining == 0 || bus_name.is_empty() || object_path.is_empty() {
-            return None;
-        }
-        if !visited.insert((bus_name.to_owned(), object_path.to_owned())) {
-            return None;
-        }
-        *remaining = remaining.saturating_sub(1);
+            if depth > max_depth || *remaining == 0 || bus_name.is_empty() || object_path.is_empty()
+            {
+                return None;
+            }
+            if !visited.insert((bus_name.to_owned(), object_path.to_owned())) {
+                return None;
+            }
+            *remaining = remaining.saturating_sub(1);
 
-        let accessible =
-            zbus::Proxy::new(conn, bus_name, object_path, ATSPI_ACCESSIBLE_IFACE)
+            let accessible = zbus::Proxy::new(conn, bus_name, object_path, ATSPI_ACCESSIBLE_IFACE)
                 .await
                 .ok()?;
 
-        let states: Vec<u32> = accessible.call("GetState", &()).await.unwrap_or_default();
-        if depth >= 2
-            && !states.is_empty()
-            && !has_state(&states, ATSPI_STATE_VISIBLE)
-            && !has_state(&states, ATSPI_STATE_SHOWING)
-        {
-            return None;
-        }
-
-        let role_name: String = accessible
-            .call("GetRoleName", &())
-            .await
-            .unwrap_or_else(|_| "unknown".to_owned());
-        let label: Option<String> = accessible.get_property("Name").await.ok();
-
-        let extents: (i32, i32, i32, i32) =
-            match zbus::Proxy::new(conn, bus_name, object_path, ATSPI_COMPONENT_IFACE).await {
-                Ok(component) => component
-                    .call("GetExtents", &(ATSPI_COORD_TYPE_SCREEN,))
-                    .await
-                    .unwrap_or((0, 0, 0, 0)),
-                Err(_) => (0, 0, 0, 0),
-            };
-
-        let child_refs: Vec<(String, OwnedObjectPath)> =
-            accessible.call("GetChildren", &()).await.unwrap_or_default();
-        let mut children = Vec::new();
-        for (child_bus, child_path) in child_refs {
-            if *remaining == 0 {
-                break;
-            }
-            if let Some(child) = walk_accessible(
-                conn,
-                &child_bus,
-                child_path.as_str(),
-                depth + 1,
-                max_depth,
-                remaining,
-                visited,
-            )
-            .await
+            let states: Vec<u32> = accessible.call("GetState", &()).await.unwrap_or_default();
+            if depth >= 2
+                && !states.is_empty()
+                && !has_state(&states, ATSPI_STATE_VISIBLE)
+                && !has_state(&states, ATSPI_STATE_SHOWING)
             {
-                children.push(child);
+                return None;
             }
-        }
 
-        Some(A11yNode {
-            id: format!("{bus_name}:{object_path}"),
-            role_name,
-            label,
-            value: None,
-            bounds: extents,
-            focused: has_state(&states, ATSPI_STATE_FOCUSED),
-            interactive: has_state(&states, ATSPI_STATE_FOCUSABLE)
-                && has_state(&states, ATSPI_STATE_SENSITIVE),
-            children,
-        })
+            let role_name: String = accessible
+                .call("GetRoleName", &())
+                .await
+                .unwrap_or_else(|_| "unknown".to_owned());
+            let label: Option<String> = accessible.get_property("Name").await.ok();
+
+            let extents: (i32, i32, i32, i32) =
+                match zbus::Proxy::new(conn, bus_name, object_path, ATSPI_COMPONENT_IFACE).await {
+                    Ok(component) => component
+                        .call("GetExtents", &(ATSPI_COORD_TYPE_SCREEN,))
+                        .await
+                        .unwrap_or((0, 0, 0, 0)),
+                    Err(_) => (0, 0, 0, 0),
+                };
+
+            let child_refs: Vec<(String, OwnedObjectPath)> = accessible
+                .call("GetChildren", &())
+                .await
+                .unwrap_or_default();
+            let mut children = Vec::new();
+            for (child_bus, child_path) in child_refs {
+                if *remaining == 0 {
+                    break;
+                }
+                if let Some(child) = walk_accessible(
+                    conn,
+                    &child_bus,
+                    child_path.as_str(),
+                    depth + 1,
+                    max_depth,
+                    remaining,
+                    visited,
+                )
+                .await
+                {
+                    children.push(child);
+                }
+            }
+
+            Some(A11yNode {
+                id: format!("{bus_name}:{object_path}"),
+                role_name,
+                label,
+                value: None,
+                bounds: extents,
+                focused: has_state(&states, ATSPI_STATE_FOCUSED),
+                interactive: has_state(&states, ATSPI_STATE_FOCUSABLE)
+                    && has_state(&states, ATSPI_STATE_SENSITIVE),
+                children,
+            })
         })
     }
 }
@@ -638,10 +625,13 @@ mod tests {
         // Point AT_SPI_BUS_ADDRESS at an invalid/unreachable address so the
         // test never depends on a desktop session or hangs in CI.
         let prev = std::env::var_os("AT_SPI_BUS_ADDRESS");
-        std::env::set_var("AT_SPI_BUS_ADDRESS", "unix:path=/nonexistent/ozma-atspi.sock");
+        std::env::set_var(
+            "AT_SPI_BUS_ADDRESS",
+            "unix:path=/nonexistent/ozma-atspi.sock",
+        );
 
-        let provider = OsAccessibilityProvider::new()
-            .with_probe_timeout(Duration::from_millis(250));
+        let provider =
+            OsAccessibilityProvider::new().with_probe_timeout(Duration::from_millis(250));
         let scene = provider.capture_scene(None).await;
         assert!(scene.is_none());
 

@@ -237,12 +237,7 @@ const fn default_confidence() -> f32 {
 
 impl PhysicalNode {
     /// Creates a leaf node with default flags (`interactive = false`, `confidence = 1.0`).
-    pub fn leaf(
-        id: impl Into<String>,
-        bounds: Rect,
-        role: NodeRole,
-        source: NodeSource,
-    ) -> Self {
+    pub fn leaf(id: impl Into<String>, bounds: Rect, role: NodeRole, source: NodeSource) -> Self {
         Self {
             id: id.into(),
             bounds,
@@ -344,7 +339,7 @@ impl PhysicalScene {
     pub fn mark_occluded(&mut self) {
         let mut surfaces: Vec<(i32, Rect)> = Vec::new();
         collect_opaque_surfaces(&self.nodes, &mut surfaces);
-        surfaces.sort_by(|a, b| b.0.cmp(&a.0));
+        surfaces.sort_by_key(|b| std::cmp::Reverse(b.0));
         for node in &mut self.nodes {
             mark_node_occluded(node, &surfaces);
         }
@@ -595,7 +590,9 @@ fn classify_dom_node(tag: &str, aria_role: Option<&str>) -> (NodeRole, bool) {
             "button" => return (NodeRole::Button, true),
             "link" => return (NodeRole::Link, true),
             "textbox" | "searchbox" | "combobox" => return (NodeRole::Input, true),
-            "menuitem" | "tab" | "checkbox" | "radio" | "switch" => return (NodeRole::Button, true),
+            "menuitem" | "tab" | "checkbox" | "radio" | "switch" => {
+                return (NodeRole::Button, true)
+            }
             "dialog" | "alertdialog" => return (NodeRole::Dialog, false),
             "menu" | "menubar" => return (NodeRole::Menu, false),
             "toolbar" => return (NodeRole::Toolbar, false),
@@ -670,7 +667,12 @@ fn prune_children(node: &mut PhysicalNode) {
 }
 
 fn sort_reading_order(nodes: &mut [PhysicalNode]) {
-    nodes.sort_by(|a, b| a.bounds.y.cmp(&b.bounds.y).then(a.bounds.x.cmp(&b.bounds.x)));
+    nodes.sort_by(|a, b| {
+        a.bounds
+            .y
+            .cmp(&b.bounds.y)
+            .then(a.bounds.x.cmp(&b.bounds.x))
+    });
 }
 
 fn group_leaves_into_rows(mut leaves: Vec<PhysicalNode>) -> Vec<PhysicalNode> {
@@ -697,11 +699,13 @@ fn group_leaves_into_rows(mut leaves: Vec<PhysicalNode>) -> Vec<PhysicalNode> {
     rows.into_iter()
         .enumerate()
         .map(|(idx, mut row)| {
-            row.sort_by(|a, b| a.bounds.x.cmp(&b.bounds.x));
+            row.sort_by_key(|a| a.bounds.x);
             if row.len() == 1 {
                 return row.into_iter().next().unwrap();
             }
-            let bounds = row.iter().fold(Rect::default(), |acc, n| acc.union(&n.bounds));
+            let bounds = row
+                .iter()
+                .fold(Rect::default(), |acc, n| acc.union(&n.bounds));
             let z_order = row.iter().map(|n| n.z_order).max().unwrap_or(0);
             let label = row
                 .iter()
@@ -815,7 +819,12 @@ fn collect_ui_hints(
             }
             controls.push(ctrl);
         }
-        if level >= 3 || matches!(node.role, NodeRole::Window | NodeRole::Dialog | NodeRole::Row) {
+        if level >= 3
+            || matches!(
+                node.role,
+                NodeRole::Window | NodeRole::Dialog | NodeRole::Row
+            )
+        {
             collect_ui_hints(
                 &node.children,
                 level,
@@ -859,8 +868,18 @@ mod tests {
         let mut scene = PhysicalScene::new(
             Rect::new(0, 0, 1000, 800),
             vec![
-                PhysicalNode::leaf("offscreen", Rect::new(1100, 10, 50, 20), NodeRole::Button, NodeSource::DomSnapshot),
-                PhysicalNode::leaf("partial", Rect::new(950, 780, 100, 50), NodeRole::Button, NodeSource::DomSnapshot),
+                PhysicalNode::leaf(
+                    "offscreen",
+                    Rect::new(1100, 10, 50, 20),
+                    NodeRole::Button,
+                    NodeSource::DomSnapshot,
+                ),
+                PhysicalNode::leaf(
+                    "partial",
+                    Rect::new(950, 780, 100, 50),
+                    NodeRole::Button,
+                    NodeSource::DomSnapshot,
+                ),
             ],
         );
         scene.clip_to_viewport();
@@ -874,15 +893,30 @@ mod tests {
         let mut scene = PhysicalScene::new(
             Rect::new(0, 0, 1000, 800),
             vec![
-                PhysicalNode::leaf("bg-btn", Rect::new(300, 300, 100, 40), NodeRole::Button, NodeSource::DomSnapshot)
-                    .with_z_order(1)
-                    .with_label("Hidden"),
-                PhysicalNode::leaf("side-btn", Rect::new(20, 20, 100, 40), NodeRole::Button, NodeSource::DomSnapshot)
-                    .with_z_order(1)
-                    .with_label("Visible"),
-                PhysicalNode::leaf("modal", Rect::new(200, 200, 500, 400), NodeRole::Dialog, NodeSource::DomSnapshot)
-                    .with_z_order(10)
-                    .with_label("Confirm"),
+                PhysicalNode::leaf(
+                    "bg-btn",
+                    Rect::new(300, 300, 100, 40),
+                    NodeRole::Button,
+                    NodeSource::DomSnapshot,
+                )
+                .with_z_order(1)
+                .with_label("Hidden"),
+                PhysicalNode::leaf(
+                    "side-btn",
+                    Rect::new(20, 20, 100, 40),
+                    NodeRole::Button,
+                    NodeSource::DomSnapshot,
+                )
+                .with_z_order(1)
+                .with_label("Visible"),
+                PhysicalNode::leaf(
+                    "modal",
+                    Rect::new(200, 200, 500, 400),
+                    NodeRole::Dialog,
+                    NodeSource::DomSnapshot,
+                )
+                .with_z_order(10)
+                .with_label("Confirm"),
             ],
         );
         scene.mark_occluded();
@@ -896,9 +930,27 @@ mod tests {
         let mut scene = PhysicalScene::new(
             Rect::new(0, 0, 1000, 800),
             vec![
-                PhysicalNode::leaf("w2", Rect::new(120, 20, 60, 20), NodeRole::Text, NodeSource::Ocr).with_label("World"),
-                PhysicalNode::leaf("w1", Rect::new(20, 22, 60, 20), NodeRole::Text, NodeSource::Ocr).with_label("Hello"),
-                PhysicalNode::leaf("w3", Rect::new(20, 100, 80, 20), NodeRole::Button, NodeSource::Ocr).with_label("Submit"),
+                PhysicalNode::leaf(
+                    "w2",
+                    Rect::new(120, 20, 60, 20),
+                    NodeRole::Text,
+                    NodeSource::Ocr,
+                )
+                .with_label("World"),
+                PhysicalNode::leaf(
+                    "w1",
+                    Rect::new(20, 22, 60, 20),
+                    NodeRole::Text,
+                    NodeSource::Ocr,
+                )
+                .with_label("Hello"),
+                PhysicalNode::leaf(
+                    "w3",
+                    Rect::new(20, 100, 80, 20),
+                    NodeRole::Button,
+                    NodeSource::Ocr,
+                )
+                .with_label("Submit"),
             ],
         );
         scene.group_spatially();
@@ -913,11 +965,21 @@ mod tests {
         let mut scene = PhysicalScene::new(
             Rect::new(0, 0, 1000, 500),
             vec![
-                PhysicalNode::leaf("b1", Rect::new(50, 50, 150, 40), NodeRole::Button, NodeSource::Accessibility)
-                    .with_label("Save")
-                    .with_interactive(true),
-                PhysicalNode::leaf("t1", Rect::new(500, 250, 200, 40), NodeRole::Text, NodeSource::Ocr)
-                    .with_label("Ready"),
+                PhysicalNode::leaf(
+                    "b1",
+                    Rect::new(50, 50, 150, 40),
+                    NodeRole::Button,
+                    NodeSource::Accessibility,
+                )
+                .with_label("Save")
+                .with_interactive(true),
+                PhysicalNode::leaf(
+                    "t1",
+                    Rect::new(500, 250, 200, 40),
+                    NodeRole::Text,
+                    NodeSource::Ocr,
+                )
+                .with_label("Ready"),
             ],
         );
         scene.group_spatially();
@@ -935,19 +997,32 @@ mod tests {
     fn fuse_from_merges_only_non_overlapping_secondary_nodes() {
         let mut primary = PhysicalScene::new(
             Rect::new(0, 0, 1000, 500),
-            vec![
-                PhysicalNode::leaf("btn", Rect::new(50, 50, 100, 40), NodeRole::Button, NodeSource::Accessibility)
-                    .with_label("Save")
-                    .with_interactive(true),
-            ],
+            vec![PhysicalNode::leaf(
+                "btn",
+                Rect::new(50, 50, 100, 40),
+                NodeRole::Button,
+                NodeSource::Accessibility,
+            )
+            .with_label("Save")
+            .with_interactive(true)],
         );
         let secondary = PhysicalScene::new(
             Rect::new(0, 0, 1000, 500),
             vec![
-                PhysicalNode::leaf("ocr-dup", Rect::new(52, 52, 96, 36), NodeRole::Text, NodeSource::Ocr)
-                    .with_label("Save"),
-                PhysicalNode::leaf("ocr-new", Rect::new(400, 200, 120, 30), NodeRole::Text, NodeSource::Ocr)
-                    .with_label("Canvas Label"),
+                PhysicalNode::leaf(
+                    "ocr-dup",
+                    Rect::new(52, 52, 96, 36),
+                    NodeRole::Text,
+                    NodeSource::Ocr,
+                )
+                .with_label("Save"),
+                PhysicalNode::leaf(
+                    "ocr-new",
+                    Rect::new(400, 200, 120, 30),
+                    NodeRole::Text,
+                    NodeSource::Ocr,
+                )
+                .with_label("Canvas Label"),
             ],
         );
         primary.fuse_from(&secondary, 0.3);

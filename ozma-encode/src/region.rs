@@ -169,7 +169,9 @@ impl EncodingRegionPlan {
                 kind_priority(a.kind)
                     .cmp(&kind_priority(b.kind))
                     .then_with(|| b.z_order.cmp(&a.z_order))
-                    .then_with(|| (b.width as u64 * b.height as u64).cmp(&(a.width as u64 * a.height as u64)))
+                    .then_with(|| {
+                        (b.width as u64 * b.height as u64).cmp(&(a.width as u64 * a.height as u64))
+                    })
             });
             rois.truncate(policy.max_rois);
         }
@@ -234,7 +236,11 @@ fn kind_priority(kind: RegionKind) -> u8 {
     }
 }
 
-fn clamp_rect_to_frame(rect: Rect, frame_width: u32, frame_height: u32) -> Option<(u32, u32, u32, u32)> {
+fn clamp_rect_to_frame(
+    rect: Rect,
+    frame_width: u32,
+    frame_height: u32,
+) -> Option<(u32, u32, u32, u32)> {
     if rect.is_empty() {
         return None;
     }
@@ -249,12 +255,7 @@ fn clamp_rect_to_frame(rect: Rect, frame_width: u32, frame_height: u32) -> Optio
         return None;
     }
 
-    Some((
-        x1 as u32,
-        y1 as u32,
-        (x2 - x1) as u32,
-        (y2 - y1) as u32,
-    ))
+    Some((x1 as u32, y1 as u32, (x2 - x1) as u32, (y2 - y1) as u32))
 }
 
 #[cfg(test)]
