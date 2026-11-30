@@ -17,7 +17,13 @@ packaging/tests do not break, but it does not provide a real desktop media path.
 - `uinput`-first input with QMP only when configured, then HID gadget, then a
   recording-only fallback that never claims injection.
 - PipeWire audio capture target (`default`, named object/node, or existing sink
-  monitor) and `--audio-router pipewire|pulseaudio` for `/audio/*`.
+  monitor), `--audio-router pipewire|pulseaudio` for `/audio/*`, and opt-in
+  `--desktop-audio-provision` for per-seat `ozma-desktop-<seat>` null sinks.
+- Opt-in XDG Portal ScreenCast restore-token persistence
+  (`--portal-restore-token-file`, atomic `0600` `RestoreTokenStore`) and
+  `PortalFdHandoff` / `PipeWireCapture::open_fd` plumbing.
+- Opt-in Connect registration, heartbeat, and WireGuard relay client
+  (`--connect-url` / `--connect-token`, `ConnectRelayClient`).
 - `/health`, `/status`, `/node/status`, `/snapshot`, `/display/snapshot`,
   `/display/info`, `/api/v1/connection`, `/api/v1/capabilities`,
   `/agent/metrics`, `/ui/hints`.
@@ -29,30 +35,29 @@ packaging/tests do not break, but it does not provide a real desktop media path.
 These are the gaps that still block deleting this crate. Each needs either a
 real provider or a documented product decision:
 
-1. **Portal ScreenCast fd handoff and restore-token persistence.** The node now
-   runs the portal `CreateSession`/`SelectSources`/`Start`/`OpenPipeWireRemote`
-   handshake and registers the selected node. The remaining gap is that the
-   PipeWire backend has no fd-connect API: compositors that expose the screen
-   only through the portal fd fail with a typed error, and a returned restore
-   token is reported but not persisted. `--portal-restore-token` accepts a token
-   supplied by the operator.
+1. **Portal ScreenCast live consent validation.** `ozma-node` now runs the
+   portal `CreateSession`/`SelectSources`/`Start`/`OpenPipeWireRemote`
+   handshake, supports `PortalFdHandoff` / `PipeWireCapture::open_fd` plumbing,
+   and persists returned restore tokens when `--portal-restore-token-file` is
+   set (while `--portal-restore-token` accepts an explicit token). Live
+   compositor consent/fd validation remains env-gated (`OZMA_PORTAL_TEST=1`).
 2. **X11 live validation.** The real ffmpeg `x11grab` provider is wired through
    `--capture-provider x11 --x11-display`, but CI uses fake children and the
    checked-in real test is `#[ignore]`d (`OZMA_X11_TEST=1`).
-3. **Desktop audio sink provisioning.** The legacy agent created a virtual
-   sink. The node can capture `monitor:<existing-sink>` and route through an
-   existing graph, but does not create a desktop null/remap sink itself
-   (`ozma-softnode --provision-audio` covers VM sinks only).
+3. **Desktop audio sink live validation.** `--desktop-audio-provision` now
+   wires `DesktopAudioProvisioner` into `ozma-node --profile desktop` to
+   create/reuse `ozma-desktop-<seat>` null sinks via `pactl` and unload
+   node-created modules on shutdown. CI tests use an injected fake command
+   runner rather than a live PulseAudio/PipeWire daemon.
 4. **`GET /audio/nodes` and `POST /audio/sweep`.** The Python desktop node
    enumerated `pw-dump` audio nodes and proxied a room-correction sweep. The Rust
    node returns typed 501 stubs for both.
 5. **Multiseat.** The Python agent has `multiseat/` seat assignment and device
-   ownership. The Rust planning foundation now lives in
-   [`ozma-multiseat`](../ozma-multiseat) (display/input backends, hub grouping,
-   seat plans, per-seat `ozma-node` argv, supervisor trait, status shape), but
-   it is not wired into `ozma-node` and has no real subprocess supervisor or
-   OS-level display/input ownership yet. See
-   [`docs/multiseat-rust.md`](../docs/multiseat-rust.md).
+   ownership. [`ozma-multiseat`](../ozma-multiseat) now includes display/input
+   backends, hub grouping, seat plans, per-seat `ozma-node` argv, real-process
+   `ProcessLauncher` supervisor tests, and status reporting, while
+   `ozma-node` reports persisted seat plans via `--multiseat --seats-file`.
+   See [`docs/multiseat-rust.md`](../docs/multiseat-rust.md).
 6. **Tray, installer, and service integration.** The Python/Rust legacy agent
    owns tray UI, Windows/Linux installers, service units, and update hooks. The
    node is a daemon; packaging parity is not complete.
@@ -60,9 +65,11 @@ real provider or a documented product decision:
    Linux/PipeWire and input is Linux uinput/QMP/HID. The Python agent references
    DXGI/`xcap`-style capture for Windows/macOS. There is no honest non-Linux
    provider in `ozma-node` today.
-8. **Mesh/Connect relay.** `ozma-agent::client`/`mesh`/`relay` provide the
-   Connect/mesh hooks. These are not folded into the desktop profile; decide
-   whether they belong in `ozma-node`, `ozma-mesh`, or a separate relay.
+8. **Mesh/Connect relay live validation.** `ozma-node` now wires opt-in
+   `ConnectRelayClient` (`--connect-url` / `--connect-token`) for registration,
+   heartbeat, metrics push, mesh peer fetch, and WireGuard relay setup, tested
+   against a mock Connect server. Live Connect/relay validation remains
+   external.
 9. **Agent-shaped response fields.** The Python desktop node's `/status` returned
    `{name, audio_sink, screen}` and `/snapshot` returned a bare JPEG/503. The Rust
    `/status` aliases the richer `/api/v1/connection` document; verify no
