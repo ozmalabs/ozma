@@ -72,6 +72,7 @@ pub mod ffmpeg;
 pub mod jpeg;
 pub mod override_policy;
 pub mod probe;
+pub mod region;
 pub mod registry;
 pub mod software;
 pub mod vaapi;
@@ -84,6 +85,10 @@ pub use override_policy::{
     EncoderOverride, FallbackReason, OverrideReceipt, OverrideResult,
 };
 pub use probe::{EncoderProbe, FakeProbe, ProbeResult, SoftwareProbe};
+pub use region::{
+    EncodingRegionPlan, NormalizedRect, RegionPolicy, RegionRoi, DEFAULT_MAX_ROIS,
+    DEFAULT_MEDIA_QOFFSET, DEFAULT_TEXT_QOFFSET, DEFAULT_UI_QOFFSET,
+};
 pub use registry::{
     backend_name, EncoderEnvironment, EncoderRegistry, EncoderSelection, SelectedEncoder,
     SelectionPolicy, SelectionReason,

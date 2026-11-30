@@ -3727,6 +3727,7 @@ dependencies = [
  "jpeg-decoder",
  "jpeg-encoder",
  "openh264",
+ "ozma-display-ir",
  "ozma-media",
  "ozma-protocol",
  "serde",
