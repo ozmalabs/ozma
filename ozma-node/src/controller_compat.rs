@@ -4614,6 +4614,7 @@ pub fn compat_router(state: ConnectionState) -> Router {
         .merge(crate::app_control::router(state.app_control.clone()))
         .merge(crate::backup::router(state.backup.clone()))
         .merge(crate::bluetooth::router(state.bluetooth.clone()))
+        .merge(bluetooth_compat_router(state.clone()))
         .merge(crate::serial::router(state.serial.clone()))
         .merge(crate::buses::router(state.buses.clone()))
         .merge(legacy_router(state))
@@ -4802,6 +4803,142 @@ pub fn display_router(state: ConnectionState) -> Router {
     Router::new()
         .route("/display/select", post(display_select))
         .with_state(state)
+}
+
+/// Additional opt-in Bluetooth routes wired onto [`compat_router`] for
+/// adapter power, explicit device trust, and A2DP profile control.
+fn bluetooth_compat_router(state: ConnectionState) -> Router {
+    Router::new()
+        .route("/bluetooth/power", post(bluetooth_power_handler))
+        .route("/bluetooth/trust", post(bluetooth_trust_handler))
+        .route(
+            "/bluetooth/a2dp",
+            get(bluetooth_a2dp_status_handler).post(bluetooth_a2dp_set_handler),
+        )
+        .with_state(state)
+}
+
+#[derive(Debug, Deserialize)]
+struct BluetoothPowerRequest {
+    powered: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct BluetoothTrustRequest {
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    trusted: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BluetoothA2dpQuery {
+    #[serde(default)]
+    address: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct BluetoothA2dpSetRequest {
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    profile: String,
+}
+
+fn bluetooth_json_no_store(body: serde_json::Value) -> Response {
+    let mut response = (StatusCode::OK, Json(body)).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+fn require_bluetooth(
+    state: &ConnectionState,
+) -> Result<&crate::bluetooth::BluetoothService, Response> {
+    state
+        .bluetooth
+        .as_ref()
+        .ok_or_else(|| crate::bluetooth::BluetoothError::NotConfigured.into_response())
+}
+
+fn bluetooth_result_response(
+    result: Result<serde_json::Value, crate::bluetooth::BluetoothError>,
+) -> Response {
+    match result {
+        Ok(body) => bluetooth_json_no_store(body),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn bluetooth_power_handler(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<BluetoothPowerRequest>, JsonRejection>,
+) -> Response {
+    let service = match require_bluetooth(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    let Json(request) = match payload {
+        Ok(request) => request,
+        Err(error) => return json_rejection(error),
+    };
+    bluetooth_result_response(service.set_adapter_power(request.powered).await)
+}
+
+async fn bluetooth_trust_handler(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<BluetoothTrustRequest>, JsonRejection>,
+) -> Response {
+    let service = match require_bluetooth(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    let Json(request) = match payload {
+        Ok(request) => request,
+        Err(error) => return json_rejection(error),
+    };
+    bluetooth_result_response(
+        service
+            .set_device_trusted(&request.address, request.trusted.unwrap_or(true))
+            .await,
+    )
+}
+
+async fn bluetooth_a2dp_status_handler(
+    State(state): State<ConnectionState>,
+    Query(query): Query<BluetoothA2dpQuery>,
+) -> Response {
+    let service = match require_bluetooth(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    let result = service
+        .a2dp_profile_status(&query.address)
+        .await
+        .and_then(|status| {
+            serde_json::to_value(status).map_err(|_| crate::bluetooth::BluetoothError::Io)
+        });
+    bluetooth_result_response(result)
+}
+
+async fn bluetooth_a2dp_set_handler(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<BluetoothA2dpSetRequest>, JsonRejection>,
+) -> Response {
+    let service = match require_bluetooth(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    let Json(request) = match payload {
+        Ok(request) => request,
+        Err(error) => return json_rejection(error),
+    };
+    bluetooth_result_response(
+        service
+            .set_a2dp_profile(&request.address, &request.profile)
+            .await,
+    )
 }
 
 /// Legacy controller control routes.
@@ -18379,6 +18516,22 @@ mod tests {
                 "/bluetooth/forget",
                 Some(serde_json::json!({"address": "AA:BB:CC:DD:EE:FF"})),
             ),
+            (
+                "POST",
+                "/bluetooth/power",
+                Some(serde_json::json!({"powered": true})),
+            ),
+            (
+                "POST",
+                "/bluetooth/trust",
+                Some(serde_json::json!({"address": "AA:BB:CC:DD:EE:FF", "trusted": true})),
+            ),
+            ("GET", "/bluetooth/a2dp?address=AA:BB:CC:DD:EE:FF", None),
+            (
+                "POST",
+                "/bluetooth/a2dp",
+                Some(serde_json::json!({"address": "AA:BB:CC:DD:EE:FF", "profile": "a2dp-sink"})),
+            ),
             ("GET", "/serial/status", None),
             (
                 "POST",
@@ -20303,6 +20456,215 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         assert_eq!(body["code"], "webrtc-console-unsupported");
         assert!(body["remediation"].is_string());
+    }
+
+    #[tokio::test]
+    async fn bluetooth_power_trust_and_a2dp_return_503_when_not_configured() {
+        let state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        );
+        let app = compat_router(state);
+
+        for (method, uri, body) in [
+            (
+                "POST",
+                "/bluetooth/power",
+                Some(serde_json::json!({"powered": true})),
+            ),
+            ("POST", "/bluetooth/power", Some(serde_json::json!({}))),
+            (
+                "POST",
+                "/bluetooth/trust",
+                Some(serde_json::json!({"address": "AA:BB:CC:DD:EE:FF"})),
+            ),
+            ("GET", "/bluetooth/a2dp?address=AA:BB:CC:DD:EE:FF", None),
+            (
+                "POST",
+                "/bluetooth/a2dp",
+                Some(serde_json::json!({"address": "AA:BB:CC:DD:EE:FF", "profile": "a2dp-sink"})),
+            ),
+        ] {
+            let (status, payload) = match (method, body) {
+                ("GET", _) => get_json(&app, uri).await,
+                ("POST", Some(json)) => post_json(&app, uri, json).await,
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{method} {uri} must return 503 when Bluetooth is not configured"
+            );
+            assert_eq!(payload["code"], "bluetooth.not-configured");
+        }
+    }
+
+    #[tokio::test]
+    async fn bluetooth_power_trust_and_a2dp_routes_use_service_and_return_200_or_400() {
+        use crate::bluetooth::{
+            BluetoothConfig, BluetoothError, BluetoothInvocation, BluetoothOutput, BluetoothRunner,
+            BluetoothService,
+        };
+
+        #[derive(Default)]
+        struct MockBluetoothRunner {
+            invocations: Mutex<Vec<Vec<String>>>,
+        }
+
+        #[async_trait::async_trait]
+        impl BluetoothRunner for MockBluetoothRunner {
+            fn resolve(&self, _configured: &Path) -> Result<PathBuf, BluetoothError> {
+                Ok(PathBuf::from("/usr/bin/bluetoothctl"))
+            }
+
+            async fn invoke(
+                &self,
+                invocation: BluetoothInvocation,
+            ) -> Result<BluetoothOutput, BluetoothError> {
+                self.invocations
+                    .lock()
+                    .unwrap()
+                    .push(invocation.args.clone());
+                let stdout = match invocation.args.as_slice() {
+                    [cmd, state] if cmd == "power" => {
+                        format!("Changing power {state} succeeded\n")
+                    }
+                    [cmd, _addr] if cmd == "trust" => "Changing trust succeeded\n".to_owned(),
+                    [cmd, _addr] if cmd == "untrust" => "Changing untrust succeeded\n".to_owned(),
+                    [cmd, addr] if cmd == "info" => format!(
+                        "Device {addr} (public)\n\tName: Speaker\n\tConnected: yes\n\tUUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n"
+                    ),
+                    [cmd, _addr, _uuid] if cmd == "connect" => {
+                        "Connection successful\n".to_owned()
+                    }
+                    other => panic!("unexpected bluetoothctl args: {other:?}"),
+                };
+                Ok(BluetoothOutput {
+                    code: Some(0),
+                    stdout,
+                    stderr: String::new(),
+                    stdout_truncated: false,
+                })
+            }
+        }
+
+        let runner = Arc::new(MockBluetoothRunner::default());
+        let service = BluetoothService::with_runner(BluetoothConfig::default(), runner.clone());
+        let state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        )
+        .with_bluetooth(Some(service));
+        let app = compat_router(state);
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/power",
+            serde_json::json!({"powered": true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["action"], "power");
+        assert_eq!(body["powered"], true);
+
+        let (status, body) = post_json(&app, "/bluetooth/power", serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "invalid-json");
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/trust",
+            serde_json::json!({"address": "aa:bb:cc:dd:ee:ff"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["action"], "trust");
+        assert_eq!(body["address"], "AA:BB:CC:DD:EE:FF");
+        assert_eq!(body["trusted"], true);
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/trust",
+            serde_json::json!({"address": "aa:bb:cc:dd:ee:ff", "trusted": false}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["action"], "untrust");
+        assert_eq!(body["trusted"], false);
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/trust",
+            serde_json::json!({"address": "not-a-mac"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "bluetooth.invalid-address");
+
+        let (status, body) = get_json(&app, "/bluetooth/a2dp?address=aa:bb:cc:dd:ee:ff").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["address"], "AA:BB:CC:DD:EE:FF");
+        assert_eq!(body["connected"], true);
+        assert_eq!(body["a2dp_sink"], true);
+        assert_eq!(body["active_profile"], "a2dp-sink");
+
+        let (status, body) = get_json(&app, "/bluetooth/a2dp?address=bad").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "bluetooth.invalid-address");
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/a2dp",
+            serde_json::json!({"address": "aa:bb:cc:dd:ee:ff", "profile": "a2dp-sink"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["action"], "set-a2dp-profile");
+        assert_eq!(body["profile"], "a2dp-sink");
+        assert_eq!(body["connected"], true);
+
+        let (status, body) = post_json(
+            &app,
+            "/bluetooth/a2dp",
+            serde_json::json!({"address": "bad", "profile": "a2dp-sink"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "bluetooth.invalid-address");
+
+        let recorded = runner.invocations.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec![
+                vec!["power".to_owned(), "on".to_owned()],
+                vec!["trust".to_owned(), "AA:BB:CC:DD:EE:FF".to_owned()],
+                vec!["untrust".to_owned(), "AA:BB:CC:DD:EE:FF".to_owned()],
+                vec!["info".to_owned(), "AA:BB:CC:DD:EE:FF".to_owned()],
+                vec![
+                    "connect".to_owned(),
+                    "AA:BB:CC:DD:EE:FF".to_owned(),
+                    "0000110b-0000-1000-8000-00805f9b34fb".to_owned(),
+                ],
+            ]
+        );
     }
 
     async fn wait_for(mut predicate: impl FnMut() -> bool) {
