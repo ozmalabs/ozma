@@ -390,17 +390,43 @@ class OzmaHttpMounter:
         self.mounted_routes: list[dict[str, str]] = []
 
     def route_templates(self) -> tuple[RouteTemplate, ...]:
-        backend_routes = getattr(self._backend, "API_ROUTES", None)
+        backend_routes = getattr(self._backend, "API_ROUTE_DETAILS", None) or getattr(
+            self._backend, "API_ROUTES", None
+        )
         if backend_routes:
-            return tuple(
-                RouteTemplate(
-                    method=str(getattr(r, "method", r["method"])),
-                    path=str(getattr(r, "path", r["path"])),
-                    name=str(getattr(r, "name", r["name"])),
-                    scope=str(getattr(r, "scope", r["scope"])),
-                )
-                for r in backend_routes
-            )
+            canonical_by_key = {(c.method, c.path): c for c in CANONICAL_API_ROUTES}
+            resolved: list[RouteTemplate] = []
+            for r in backend_routes:
+                if isinstance(r, tuple) and len(r) >= 2:
+                    method, path = str(r[0]), str(r[1])
+                    fallback = canonical_by_key.get((method, path))
+                    resolved.append(
+                        RouteTemplate(
+                            method=method,
+                            path=path,
+                            name=fallback.name if fallback else f"{method.lower()}_{path}",
+                            scope=fallback.scope if fallback else "workflows:write",
+                        )
+                    )
+                elif isinstance(r, dict):
+                    resolved.append(
+                        RouteTemplate(
+                            method=str(r["method"]),
+                            path=str(r["path"]),
+                            name=str(r["name"]),
+                            scope=str(r["scope"]),
+                        )
+                    )
+                else:
+                    resolved.append(
+                        RouteTemplate(
+                            method=str(getattr(r, "method")),
+                            path=str(getattr(r, "path")),
+                            name=str(getattr(r, "name")),
+                            scope=str(getattr(r, "scope")),
+                        )
+                    )
+            return tuple(resolved)
         return CANONICAL_API_ROUTES
 
     def full_paths(self) -> list[tuple[str, str, str, str]]:

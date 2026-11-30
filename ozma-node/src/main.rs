@@ -5500,6 +5500,34 @@ pub fn node_id_for(name: &str) -> NodeId {
 mod tests {
     use super::*;
 
+    fn parse_args<I, T>(itr: I) -> Box<Args>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString>,
+    {
+        let args: Vec<std::ffi::OsString> = itr.into_iter().map(Into::into).collect();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || Box::new(Args::parse_from(args)))
+            .expect("spawn cli parser thread")
+            .join()
+            .expect("cli parser thread panicked")
+    }
+
+    fn try_parse_args<I, T>(itr: I) -> Result<Box<Args>, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString>,
+    {
+        let args: Vec<std::ffi::OsString> = itr.into_iter().map(Into::into).collect();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || Args::try_parse_from(args).map(Box::new))
+            .expect("spawn cli parser thread")
+            .join()
+            .expect("cli parser thread panicked")
+    }
+
     #[test]
     fn probe_failure_detail_does_not_repeat_the_status_prefix() {
         assert_eq!(
@@ -5521,12 +5549,12 @@ mod tests {
 
     #[test]
     fn app_control_is_off_by_default_and_requires_app_control_for_other_users() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.app_control, "application control must be opt-in");
         assert_eq!(defaults.app_control_kill_after_seconds, 2);
         assert!(!defaults.app_control_allow_other_users);
 
-        let enabled = Args::parse_from([
+        let enabled = parse_args([
             "ozma-node",
             "--app-control",
             "--app-control-kill-after-seconds",
@@ -5538,14 +5566,14 @@ mod tests {
         assert!(enabled.app_control_allow_other_users);
 
         assert!(
-            Args::try_parse_from(["ozma-node", "--app-control-allow-other-users"]).is_err(),
+            try_parse_args(["ozma-node", "--app-control-allow-other-users"]).is_err(),
             "widening the ownership policy requires --app-control"
         );
     }
 
     #[test]
     fn webrtc_is_disabled_by_default() {
-        let args = Args::parse_from(["ozma-node"]);
+        let args = parse_args(["ozma-node"]);
         assert!(
             args.webrtc_helper.is_none(),
             "WebRTC must not default to an implicit Python helper"
@@ -5575,14 +5603,14 @@ mod tests {
 
     #[test]
     fn webrtc_native_flag_parses_and_stays_opt_in() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.webrtc_native);
 
-        let native = Args::parse_from(["ozma-node", "--webrtc-native"]);
+        let native = parse_args(["ozma-node", "--webrtc-native"]);
         assert!(native.webrtc_native);
         assert!(native.webrtc_helper.is_none());
 
-        let named = Args::parse_from(["ozma-node", "--webrtc-helper", "ozma-webrtc-native"]);
+        let named = parse_args(["ozma-node", "--webrtc-helper", "ozma-webrtc-native"]);
         assert!(!named.webrtc_native);
         assert_eq!(
             named.webrtc_helper.as_deref(),
@@ -5592,7 +5620,7 @@ mod tests {
 
     #[test]
     fn webrtc_stun_and_turn_flags_parse_without_defaults() {
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--webrtc-stun",
             "stun:stun.example.org:3478",
@@ -5617,7 +5645,7 @@ mod tests {
 
     #[test]
     fn keyboard_layout_defaults_to_us_and_parses_supported_names() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert_eq!(defaults.keyboard_layout, KeyboardLayout::Us);
 
         for (name, expected) in [
@@ -5627,21 +5655,21 @@ mod tests {
             ("de", KeyboardLayout::De),
             ("fr", KeyboardLayout::Fr),
         ] {
-            let args = Args::parse_from(["ozma-node", "--keyboard-layout", name]);
+            let args = parse_args(["ozma-node", "--keyboard-layout", name]);
             assert_eq!(args.keyboard_layout, expected, "{name}");
         }
         assert!(
-            Args::try_parse_from(["ozma-node", "--keyboard-layout", "dvorak"]).is_err(),
+            try_parse_args(["ozma-node", "--keyboard-layout", "dvorak"]).is_err(),
             "unknown layouts must fail rather than guess"
         );
     }
 
     #[test]
     fn libvirt_uri_flag_parses_and_is_optional() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert_eq!(defaults.libvirt_uri, None);
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--libvirt-domain",
             "vm1",
@@ -5654,7 +5682,7 @@ mod tests {
 
     #[test]
     fn webrtc_audio_flags_parse_and_default_to_disabled() {
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--webrtc-audio-source",
             "ozma-vm1.monitor",
@@ -5667,7 +5695,7 @@ mod tests {
         );
         assert_eq!(args.webrtc_audio_backend, WebRtcAudioBackend::PipeWire);
 
-        let per_console = Args::parse_from([
+        let per_console = parse_args([
             "ozma-node",
             "--multi-console-webrtc-audio-source",
             "ozma-vm{console}.monitor",
@@ -5677,19 +5705,19 @@ mod tests {
             Some("ozma-vm{console}.monitor")
         );
 
-        let pulse = Args::parse_from([
+        let pulse = parse_args([
             "ozma-node",
             "--webrtc-audio-source=ozma-vm1.monitor",
             "--webrtc-audio-backend=pulse",
         ]);
         assert_eq!(pulse.webrtc_audio_backend, WebRtcAudioBackend::Pulse);
 
-        assert!(Args::try_parse_from(["ozma-node", "--webrtc-audio-backend", "alsa"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--webrtc-audio-backend", "alsa"]).is_err());
     }
 
     #[test]
     fn vnc_capture_flags_parse_with_vm_defaults() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(defaults.vnc_host.is_none());
         assert!(defaults.vnc_port.is_none());
         assert_eq!(defaults.vnc_width, ozma_capture::VNC_DEFAULT_WIDTH);
@@ -5697,7 +5725,7 @@ mod tests {
         assert_eq!(defaults.vnc_fps, ozma_capture::VNC_DEFAULT_FPS);
         assert_eq!(defaults.ffmpeg_bin, std::path::PathBuf::from("ffmpeg"));
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--profile",
             "vm",
@@ -5725,7 +5753,7 @@ mod tests {
 
     #[test]
     fn vnc_server_flags_are_opt_in_and_auto_port_by_default() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.vnc_server);
         assert!(defaults.vnc_bind.is_none());
         assert_eq!(defaults.vnc_server_port, 0);
@@ -5734,7 +5762,7 @@ mod tests {
         assert_eq!(defaults.vnc_max_clients, 4);
         assert_eq!(defaults.vnc_idle_timeout_seconds, 0);
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--vnc-server",
             "--vnc-bind",
@@ -5759,7 +5787,7 @@ mod tests {
         assert_eq!(args.vnc_idle_timeout_seconds, 120);
         assert!(!args.vnc_allow_unauthenticated);
 
-        let overridden = Args::parse_from([
+        let overridden = parse_args([
             "ozma-node",
             "--vnc-server",
             "--vnc-bind",
@@ -5771,7 +5799,7 @@ mod tests {
 
     #[test]
     fn desktop_x11_and_portal_capture_flags_parse() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(defaults.x11_display.is_none());
         assert!(defaults.x11_offset.is_none());
         assert!(defaults.x11_width.is_none());
@@ -5782,7 +5810,7 @@ mod tests {
         assert!(defaults.portal_restore_token.is_none());
         assert!(defaults.portal_timeout_ms.is_none());
 
-        let x11 = Args::parse_from([
+        let x11 = parse_args([
             "ozma-node",
             "--profile",
             "desktop",
@@ -5809,7 +5837,7 @@ mod tests {
         );
         assert_eq!(x11.ffmpeg_bin, std::path::PathBuf::from("/opt/ffmpeg"));
 
-        let portal = Args::parse_from([
+        let portal = parse_args([
             "ozma-node",
             "--profile",
             "desktop",
@@ -5829,7 +5857,7 @@ mod tests {
         assert_eq!(portal.portal_restore_token.as_deref(), Some("token-1"));
         assert_eq!(portal.portal_timeout_ms, Some(5_000));
 
-        assert!(Args::try_parse_from([
+        assert!(try_parse_args([
             "ozma-node",
             "--profile",
             "desktop",
@@ -5844,27 +5872,27 @@ mod tests {
 
     #[test]
     fn nvenc_gpu_flag_parses_and_rejects_invalid_values() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert_eq!(defaults.nvenc_gpu, None, "no GPU is invented by default");
 
-        let explicit = Args::parse_from(["ozma-node", "--nvenc-gpu", "1"]);
+        let explicit = parse_args(["ozma-node", "--nvenc-gpu", "1"]);
         assert_eq!(explicit.nvenc_gpu, Some(1));
 
-        let alias = Args::parse_from(["ozma-node", "--cuda-device", "0"]);
+        let alias = parse_args(["ozma-node", "--cuda-device", "0"]);
         assert_eq!(alias.nvenc_gpu, Some(0));
 
-        assert!(Args::try_parse_from(["ozma-node", "--nvenc-gpu", "abc"]).is_err());
-        assert!(Args::try_parse_from(["ozma-node", "--nvenc-gpu", "-1"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--nvenc-gpu", "abc"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--nvenc-gpu", "-1"]).is_err());
     }
 
     #[test]
     fn fake_capture_flags_parse_and_require_the_fake_provider() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert_eq!(defaults.fake_width, None);
         assert_eq!(defaults.fake_height, None);
         assert_eq!(defaults.fake_fps, None);
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--profile",
             "vm",
@@ -5916,7 +5944,7 @@ mod tests {
         assert!(resolve_hls_pixel_format(Some("yuv420p"), false, true).is_err());
         assert!(resolve_hls_pixel_format(Some("nv12"), false, false).is_err());
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--hls",
             "--hls-encoder",
@@ -5981,7 +6009,7 @@ mod tests {
             resolve_hls_audio_source(true, Some("   "), Some("sink"), &default_target).is_err()
         );
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--hls-audio",
             "--hls-audio-source",
@@ -5996,7 +6024,7 @@ mod tests {
 
     #[test]
     fn desktop_capture_and_audio_target_flags_parse() {
-        let defaults = Args::parse_from(["ozma-node", "--profile", "desktop"]);
+        let defaults = parse_args(["ozma-node", "--profile", "desktop"]);
         assert_eq!(defaults.desktop_capture_target, "default");
         assert_eq!(defaults.desktop_capture_width, 1920);
         assert_eq!(defaults.desktop_capture_height, 1080);
@@ -6004,7 +6032,7 @@ mod tests {
         assert_eq!(defaults.audio_capture_target, "default");
         assert!(defaults.desktop_capture_remote.is_none());
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--profile",
             "desktop",
@@ -6030,12 +6058,12 @@ mod tests {
         assert_eq!(args.desktop_capture_fps, 60);
         assert_eq!(args.audio_capture_target, "monitor:ozma-desktop");
 
-        assert!(Args::try_parse_from(["ozma-node", "--desktop-capture-fps", "abc"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--desktop-capture-fps", "abc"]).is_err());
     }
 
     #[test]
     fn display_output_and_looking_glass_flags_parse() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(defaults.display_output.is_empty());
         assert_eq!(defaults.display_outputs_json, "[]");
         assert_eq!(defaults.capture_console, None);
@@ -6053,7 +6081,7 @@ mod tests {
             ozma_capture::LOOKING_GLASS_DEFAULT_NAME
         );
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--profile",
             "vm",
@@ -6084,13 +6112,13 @@ mod tests {
 
         // The spec grammar is validated when the node resolves providers, not
         // by clap; keep the argv opaque here so the error stays actionable.
-        assert!(Args::try_parse_from(["ozma-node", "--capture-console", "abc"]).is_err());
-        assert!(Args::try_parse_from(["ozma-node", "--looking-glass-fps", "abc"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--capture-console", "abc"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--looking-glass-fps", "abc"]).is_err());
     }
 
     #[test]
     fn usb_flags_are_opt_in_and_parse() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.usb_gadget);
         assert!(defaults.usb_configfs_root.is_none());
         assert!(defaults.usb_udc.is_none());
@@ -6108,7 +6136,7 @@ mod tests {
         assert!(!defaults.usb_vendor);
         assert!(defaults.usb_vendor_daemon.is_none());
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--usb-gadget",
             "--usb-configfs-root",
@@ -6146,7 +6174,7 @@ mod tests {
 
     #[test]
     fn txt_carries_registration_parity_fields() {
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--capture-device",
             "/dev/video0",
@@ -6183,7 +6211,7 @@ mod tests {
 
     #[test]
     fn txt_vm_case_emits_vnc_endpoint_and_both_guest_ip_keys() {
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--profile",
             "vm",
@@ -6211,7 +6239,7 @@ mod tests {
 
     #[test]
     fn txt_multiseat_case_emits_only_the_explicit_seat_id() {
-        let args = Args::parse_from(["ozma-node", "--profile", "desktop"]);
+        let args = parse_args(["ozma-node", "--profile", "desktop"]);
         let extras =
             registration::RegistrationExtras::resolve(Some("rig-1-seat-0"), None, None, None);
         let txt = build_txt(&args, "192.0.2.30", &extras);
@@ -6224,11 +6252,11 @@ mod tests {
 
     #[test]
     fn multiseat_is_off_by_default_and_accepts_the_plan_alias() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.multiseat);
         assert!(defaults.seats_file.is_none());
 
-        let plan = Args::parse_from([
+        let plan = parse_args([
             "ozma-node",
             "--multiseat-plan",
             "--seats-file",
@@ -6240,7 +6268,7 @@ mod tests {
             Some(std::path::Path::new("/etc/ozma/seats.json"))
         );
 
-        let multiseat = Args::parse_from([
+        let multiseat = parse_args([
             "ozma-node",
             "--multiseat",
             "--seats-file",
@@ -6251,13 +6279,13 @@ mod tests {
 
     #[test]
     fn multiseat_requires_a_seats_file() {
-        assert!(Args::try_parse_from(["ozma-node", "--multiseat"]).is_err());
-        assert!(Args::try_parse_from(["ozma-node", "--multiseat-plan"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--multiseat"]).is_err());
+        assert!(try_parse_args(["ozma-node", "--multiseat-plan"]).is_err());
     }
 
     #[test]
     fn mesh_discovery_is_off_by_default_and_trust_parsing_is_typed() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.mesh_discover);
         assert_eq!(defaults.mesh_discover_ttl, 60);
         assert_eq!(defaults.mesh_discover_max_peers, 32);
@@ -6274,7 +6302,7 @@ mod tests {
         assert!(parse_mesh_peer_endpoint("node-b=10.10.30.2:0").is_err());
         assert!(parse_mesh_peer_endpoint("=10.10.30.2:51820").is_err());
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--mesh",
             "--mesh-discover",
@@ -6311,7 +6339,7 @@ mod tests {
 
     #[test]
     fn mesh_dataplane_is_off_by_default_and_nat_is_opt_in() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.mesh_dataplane);
         assert!(defaults.mesh_ip.is_none());
         assert_eq!(defaults.mesh_tun, "ozma0");
@@ -6321,7 +6349,7 @@ mod tests {
         assert!(defaults.mesh_nat_out.is_none());
         assert!(build_dataplane_config(&defaults, &[]).is_none());
 
-        let args = Args::parse_from([
+        let args = parse_args([
             "ozma-node",
             "--mesh",
             "--mesh-ip",
@@ -6347,7 +6375,7 @@ mod tests {
         assert_eq!(nat.table, "ozma_mesh");
         assert_eq!(nat.out_interface.as_deref(), Some("eth0"));
 
-        let without_nat = Args::parse_from([
+        let without_nat = parse_args([
             "ozma-node",
             "--mesh",
             "--mesh-ip",
@@ -6363,12 +6391,12 @@ mod tests {
 
     #[test]
     fn mesh_rotation_is_off_by_default_and_bounded_when_enabled() {
-        let defaults = Args::parse_from(["ozma-node"]);
+        let defaults = parse_args(["ozma-node"]);
         assert_eq!(defaults.mesh_rotate_hours, 0);
         assert_eq!(defaults.mesh_rotate_jitter_secs, 300);
         assert_eq!(defaults.mesh_rotate_grace_secs, 90);
 
-        let enabled = Args::parse_from([
+        let enabled = parse_args([
             "ozma-node",
             "--mesh",
             "--mesh-rotate-hours",
