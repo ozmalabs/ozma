@@ -18,6 +18,7 @@ pub mod browser_scene;
 pub mod buses;
 pub mod client_capture;
 pub mod config;
+pub mod connect_relay;
 pub mod controller_compat;
 pub mod desktop_compat;
 pub mod display_broker;
