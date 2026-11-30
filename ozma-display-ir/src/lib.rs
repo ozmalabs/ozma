@@ -18,11 +18,13 @@ use thiserror::Error;
 
 pub mod extract;
 pub mod model;
+pub mod scene;
 pub mod translate;
 pub mod vibe;
 
 pub use extract::*;
 pub use model::*;
+pub use scene::*;
 pub use translate::*;
 pub use vibe::*;
 

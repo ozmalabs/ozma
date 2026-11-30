@@ -2030,7 +2030,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     async def _proxy_node_surface(
-        node_id: str, path: str, method: str = "GET", body: dict | None = None
+        node_id: str,
+        path: str,
+        method: str = "GET",
+        body: dict | None = None,
+        timeout: float = 5.0,
     ) -> Any:
         """Proxy a controller-only surface, preserving typed 501 bodies.
 
@@ -2039,7 +2043,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         can show the node's surface, capability, reason, and Python reference
         instead of treating the feature as a transport failure.
         """
-        status, payload = await _proxy_node_response(node_id, path, method, body)
+        status, payload = await _proxy_node_response(
+            node_id, path, method, body, timeout=timeout
+        )
         if status in (401, 403):
             raise HTTPException(status_code=502, detail=_node_auth_error(status))
         if status >= 400:
@@ -5442,6 +5448,28 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ``supported:false`` body instead of a 200-shaped ``{"error": ...}``.
         """
         return await _proxy_node_surface(node_id, f"/ui/hints?level={level}")
+
+    @app.get("/api/v1/nodes/{node_id}/ui/scene")
+    async def node_ui_scene(
+        node_id: str,
+        format: str = "json",
+        cols: int = 80,
+        rows: int = 24,
+        console: str | None = None,
+    ) -> Any:
+        """Read the node's bounded physical UI scene projection."""
+        from urllib.parse import urlencode
+
+        params: dict[str, str | int] = {
+            "format": format,
+            "cols": max(16, min(cols, 240)),
+            "rows": max(6, min(rows, 100)),
+        }
+        if console is not None:
+            params["console"] = console
+        return await _proxy_node_surface(
+            node_id, f"/ui/scene?{urlencode(params)}", timeout=25.0
+        )
 
     @app.post("/api/v1/vision/detect")
     async def vision_detect(body: dict) -> dict[str, Any]:

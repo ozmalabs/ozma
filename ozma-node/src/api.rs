@@ -108,7 +108,7 @@ pub async fn serve_with_scene_replay(
 /// are authenticated like the rest of the node API. `public_compat_router` is
 /// merged **after** the guard: it carries only the controller's read-only
 /// probes (`/display/snapshot`, `/display/info`, `/video`,
-/// `/display/mjpeg`, `/ui/hints`, `/node/status`, `/agent/metrics`,
+/// `/display/mjpeg`, `/ui/hints`, `/ui/scene`, `/node/status`, `/agent/metrics`,
 /// `/audio/nodes`) and the always-unsupported `POST /audio/sweep` stub, none of
 /// which change state or expose credentials. `/video` serves real MJPEG frames
 /// from the capture registry (it never fabricates a frame) and is bounded by a

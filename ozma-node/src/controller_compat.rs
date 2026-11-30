@@ -4035,6 +4035,9 @@ pub struct ConnectionState {
     /// nothing and every `/buses/*` route answers a typed 503
     /// `bus.not-configured`.
     pub buses: crate::buses::BusState,
+    /// Optional physical scene provider (OS accessibility, CDP `DOMSnapshot`,
+    /// or pushed scene snapshots) backing `/ui/hints` and `/ui/scene`.
+    pub scene_provider: Option<crate::ui_scene::SharedSceneProvider>,
 }
 
 /// Registration view of the optional internal RFB listener.
@@ -4126,6 +4129,7 @@ impl ConnectionState {
             bluetooth: None,
             serial: None,
             buses: crate::buses::BusState::default(),
+            scene_provider: None,
         }
     }
 
@@ -4592,6 +4596,7 @@ pub fn public_router(state: ConnectionState) -> Router {
         .route("/status", get(node_status))
         .route("/agent/metrics", get(agent_metrics))
         .route("/ui/hints", get(ui_hints))
+        .route("/ui/scene", get(ui_scene))
         .route("/ui/windows", get(ui_windows))
         .route("/audio/nodes", get(audio_nodes))
         .route("/audio/sweep", post(audio_sweep))
@@ -5609,21 +5614,143 @@ struct UiHintsQuery {
 }
 
 async fn ui_hints(
-    State(_state): State<ConnectionState>,
+    State(state): State<ConnectionState>,
     axum::extract::Query(query): axum::extract::Query<UiHintsQuery>,
 ) -> Json<serde_json::Value> {
-    // The controller reads these four keys and tolerates an empty result. This
-    // node has no in-guest accessibility agent, so the honest answer is an
-    // empty hint set rather than invented windows or controls.
+    let level = query.level.unwrap_or(2);
+    if let Some(provider) = state.scene_provider.as_ref() {
+        if let Some(mut scene) = provider.capture_scene(None).await {
+            scene.clip_to_viewport();
+            scene.mark_occluded();
+            scene.prune_occluded();
+            return Json(scene.to_ui_hints(level));
+        }
+    }
+
+    // The controller reads these keys and tolerates an empty result. Without a
+    // connected provider, the honest answer is an empty hint set rather than
+    // invented windows or controls.
     Json(serde_json::json!({
         "ok": true,
         "available": false,
-        "level": query.level.unwrap_or(2),
+        "level": level,
         "windows": [],
         "focused_window": serde_json::Value::Null,
         "controls": [],
         "focused_control": serde_json::Value::Null,
         "hint": "No in-guest UI hint agent is connected to this node.",
+    }))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct UiSceneQuery {
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    cols: Option<usize>,
+    #[serde(default)]
+    rows: Option<usize>,
+    #[serde(default)]
+    console: Option<String>,
+}
+
+fn format_ui_scene_response(
+    scene: &ozma_display_ir::scene::PhysicalScene,
+    format: &str,
+    cols: usize,
+    rows: usize,
+) -> Json<serde_json::Value> {
+    let width = scene.viewport.width;
+    let height = scene.viewport.height;
+    match format {
+        "wireframe" => Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "schema": ozma_display_ir::scene::SCENE_IR_SCHEMA,
+            "format": "wireframe",
+            "width": width,
+            "height": height,
+            "wireframe": scene.to_wireframe(cols, rows),
+        })),
+        "regions" => Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "schema": ozma_display_ir::scene::SCENE_IR_SCHEMA,
+            "format": "regions",
+            "width": width,
+            "height": height,
+            "regions": scene.to_region_hints(),
+        })),
+        _ => Json(serde_json::json!({
+            "ok": true,
+            "available": true,
+            "schema": ozma_display_ir::scene::SCENE_IR_SCHEMA,
+            "format": "json",
+            "width": width,
+            "height": height,
+            "scene": scene,
+        })),
+    }
+}
+
+async fn ui_scene(
+    State(state): State<ConnectionState>,
+    axum::extract::Query(query): axum::extract::Query<UiSceneQuery>,
+) -> Json<serde_json::Value> {
+    let format = query.format.as_deref().unwrap_or("json");
+    let cols = query.cols.unwrap_or(80);
+    let rows = query.rows.unwrap_or(24);
+
+    let mut primary = match state.scene_provider.as_ref() {
+        Some(provider) => provider.capture_scene(query.console.as_deref()).await,
+        None => None,
+    };
+
+    let ocr_scene = if state.ocr.is_available() {
+        match capture_display_frame(&state, query.console.as_deref()).await {
+            Ok(frame) => state
+                .ocr
+                .recognise_regions(&frame.jpeg, frame.format.width, frame.format.height)
+                .await
+                .ok()
+                .map(|regions| {
+                    crate::rpa::ocr_regions_to_scene(
+                        frame.format.width,
+                        frame.format.height,
+                        &regions,
+                    )
+                }),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+
+    let combined = match (primary.take(), ocr_scene) {
+        (Some(mut scene), Some(ocr)) => {
+            scene.fuse_from(&ocr, 0.3);
+            Some(scene)
+        }
+        (Some(scene), None) => Some(scene),
+        (None, Some(ocr)) => Some(ocr),
+        (None, None) => None,
+    };
+
+    if let Some(mut scene) = combined {
+        scene.clip_to_viewport();
+        scene.mark_occluded();
+        scene.prune_occluded();
+        scene.group_spatially();
+        return format_ui_scene_response(&scene, format, cols, rows);
+    }
+
+    Json(serde_json::json!({
+        "ok": true,
+        "available": false,
+        "schema": ozma_display_ir::scene::SCENE_IR_SCHEMA,
+        "format": format,
+        "scene": serde_json::Value::Null,
+        "hint": "No physical scene source (accessibility, browser scene, or OCR) is available on this node.",
     }))
 }
 
@@ -12550,6 +12677,82 @@ mod tests {
         assert!(body["focused_window"].is_null());
         assert_eq!(body["controls"], serde_json::json!([]));
         assert!(body["focused_control"].is_null());
+    }
+
+    #[tokio::test]
+    async fn ui_scene_returns_honest_unavailable_shape() {
+        let mut state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        );
+        state.ocr = OcrControl::unavailable();
+        let (status, body) = get_json(&public_router(state), "/ui/scene?format=wireframe").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["available"], false);
+        assert_eq!(body["schema"], ozma_display_ir::scene::SCENE_IR_SCHEMA);
+        assert_eq!(body["format"], "wireframe");
+        assert!(body["scene"].is_null());
+    }
+
+    #[tokio::test]
+    async fn ui_hints_and_scene_use_attached_scene_provider() {
+        use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
+
+        let mut state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        );
+        state.ocr = OcrControl::unavailable();
+        let scene = PhysicalScene::new(
+            Rect::new(0, 0, 1280, 720),
+            vec![
+                PhysicalNode::leaf(
+                    "win-1",
+                    Rect::new(0, 0, 1280, 720),
+                    NodeRole::Window,
+                    NodeSource::Accessibility,
+                )
+                .with_label("Browser"),
+                PhysicalNode::leaf(
+                    "btn-1",
+                    Rect::new(40, 40, 120, 36),
+                    NodeRole::Button,
+                    NodeSource::Accessibility,
+                )
+                .with_label("Submit")
+                .with_interactive(true),
+            ],
+        );
+        state.scene_provider = Some(Arc::new(crate::ui_scene::StaticSceneProvider::new(Some(
+            scene,
+        ))));
+        let router = public_router(state);
+
+        let (status, hints) = get_json(&router, "/ui/hints?level=3").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(hints["available"], true);
+        assert_eq!(hints["windows"].as_array().unwrap().len(), 1);
+        assert_eq!(hints["controls"].as_array().unwrap().len(), 1);
+
+        let (status, wf) = get_json(&router, "/ui/scene?format=wireframe").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(wf["available"], true);
+        assert!(wf["wireframe"].as_str().unwrap().contains("[btn:Submit]"));
     }
 
     #[tokio::test]

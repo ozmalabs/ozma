@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use ozma_api::state::{BrowserSceneSink, SceneSinkError};
+use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
 use ozma_protocol::scene::{ImageResource, SceneCommit};
 use ozma_protocol::{Session, SessionId};
 use serde::{Deserialize, Serialize};
@@ -282,7 +283,7 @@ impl BrowserSceneHub {
         self.ingest_resource(image.id, image.png)
     }
 
-    fn decode_payload<'a>(&self, payload: &'a [u8]) -> Result<ImageResource<'a>, SceneIngestError> {
+    pub fn decode_payload<'a>(&self, payload: &'a [u8]) -> Result<ImageResource<'a>, SceneIngestError> {
         let limit = self.lock().limits.max_resource_bytes;
         if payload.len() > limit {
             return Err(SceneIngestError::ResourceTooLarge { limit });
@@ -421,6 +422,35 @@ fn validate_placements(commit: &SceneCommit) -> Result<(), SceneIngestError> {
         }
     }
     Ok(())
+}
+
+/// Projects a [`SceneCommit`]'s ordered image placements into a clipped,
+/// occlusion-culled [`PhysicalScene`].
+pub fn scene_commit_to_physical_scene(
+    viewport_width: u32,
+    viewport_height: u32,
+    commit: &SceneCommit,
+) -> PhysicalScene {
+    let nodes = commit
+        .images
+        .iter()
+        .enumerate()
+        .map(|(idx, img)| {
+            PhysicalNode::leaf(
+                format!("node-{}", img.node_id),
+                Rect::new(img.x, img.y, img.width, img.height),
+                NodeRole::Image,
+                NodeSource::BrowserScene,
+            )
+            .with_z_order(idx as i32)
+            .with_label(format!("res:{}", img.resource_id))
+        })
+        .collect();
+    let mut scene = PhysicalScene::new(Rect::new(0, 0, viewport_width, viewport_height), nodes);
+    scene.clip_to_viewport();
+    scene.mark_occluded();
+    scene.prune_occluded();
+    scene
 }
 
 impl SceneProducer for BrowserSceneHub {
@@ -671,5 +701,34 @@ mod tests {
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[1].frame, serde_json::json!(3));
         assert_eq!(hub.latest_video_frame().unwrap().surface_id, 1);
+    }
+
+    #[test]
+    fn scene_commit_projects_to_physical_scene() {
+        let c = commit(
+            1,
+            vec![
+                ImagePlacement {
+                    node_id: 10,
+                    resource_id: 7,
+                    x: 20,
+                    y: 20,
+                    width: 200,
+                    height: 100,
+                },
+                ImagePlacement {
+                    node_id: 11,
+                    resource_id: 8,
+                    x: 950,
+                    y: 20,
+                    width: 100,
+                    height: 50,
+                },
+            ],
+        );
+        let scene = scene_commit_to_physical_scene(1000, 600, &c);
+        assert_eq!(scene.nodes.len(), 2);
+        assert_eq!(scene.nodes[0].source, NodeSource::BrowserScene);
+        assert_eq!(scene.nodes[1].bounds, Rect::new(950, 20, 50, 50));
     }
 }

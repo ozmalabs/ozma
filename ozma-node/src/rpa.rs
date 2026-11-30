@@ -19,6 +19,8 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
+
 use crate::keyboard_layout::key_event;
 
 /// Bound for one tesseract invocation (spawn + read + wait).
@@ -39,6 +41,32 @@ pub struct OcrTextRegion {
     pub width: u32,
     pub height: u32,
     pub confidence: f32,
+}
+
+/// Converts OCR text boxes into a clipped, spatially grouped [`PhysicalScene`].
+pub fn ocr_regions_to_scene(
+    viewport_width: u32,
+    viewport_height: u32,
+    regions: &[OcrTextRegion],
+) -> PhysicalScene {
+    let nodes = regions
+        .iter()
+        .enumerate()
+        .map(|(idx, r)| {
+            PhysicalNode::leaf(
+                format!("ocr-{idx}"),
+                Rect::new(r.x as i32, r.y as i32, r.width, r.height),
+                NodeRole::Text,
+                NodeSource::Ocr,
+            )
+            .with_label(r.text.clone())
+            .with_confidence((r.confidence / 100.0).clamp(0.0, 1.0))
+        })
+        .collect();
+    let mut scene = PhysicalScene::new(Rect::new(0, 0, viewport_width, viewport_height), nodes);
+    scene.clip_to_viewport();
+    scene.group_spatially();
+    scene
 }
 
 /// Optional tesseract control attached to [`crate::controller_compat::ConnectionState`].
@@ -605,5 +633,41 @@ mod tests {
             .block_on(control.recognise(b"jpeg", u32::MAX, u32::MAX))
             .unwrap_err();
         assert!(matches!(error, OcrError::FrameTooManyPixels { .. }));
+    }
+
+    #[test]
+    fn ocr_regions_group_into_physical_scene_rows() {
+        let regions = vec![
+            OcrTextRegion {
+                text: "File".to_owned(),
+                x: 10,
+                y: 10,
+                width: 40,
+                height: 18,
+                confidence: 95.0,
+            },
+            OcrTextRegion {
+                text: "Edit".to_owned(),
+                x: 60,
+                y: 10,
+                width: 40,
+                height: 18,
+                confidence: 92.0,
+            },
+            OcrTextRegion {
+                text: "OK".to_owned(),
+                x: 400,
+                y: 300,
+                width: 50,
+                height: 24,
+                confidence: 98.0,
+            },
+        ];
+        let scene = ocr_regions_to_scene(800, 600, &regions);
+        assert_eq!(scene.nodes.len(), 2);
+        assert_eq!(scene.nodes[0].label.as_deref(), Some("File Edit"));
+        let wf = scene.to_wireframe(80, 24);
+        assert!(wf.contains("[txt:File]"));
+        assert!(wf.contains("[txt:OK]"));
     }
 }
