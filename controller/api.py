@@ -2219,7 +2219,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_node_connect(node_id, "events")
 
     async def _proxy_node_raw(
-        node_id: str, path: str, timeout: float = 10.0
+        node_id: str, path: str, timeout: float = 10.0, method: str = "GET"
     ) -> tuple[int, str, bytes]:
         """Fetch a node response as raw bytes, preserving its HTTP status.
 
@@ -2238,7 +2238,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         url = f"http://{node.host}:{port}{path}"
 
         def _fetch() -> tuple[int, str, bytes]:
-            req = urllib.request.Request(url, headers=_node_headers(node))
+            req = urllib.request.Request(
+                url, headers=_node_headers(node), method=method
+            )
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     content_type = r.headers.get_content_type() or "application/octet-stream"
@@ -5038,7 +5040,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screenshot")
     @app.post("/api/v1/nodes/{node_id}/rpa/screenshot")
-    async def node_rpa_screenshot(node_id: str, console: str | None = None) -> Any:
+    async def node_rpa_screenshot(
+        node_id: str, request: Request, console: str | None = None
+    ) -> Any:
         """Get a JPEG screenshot from a node's capture card.
 
         A typed 501 JSON body is returned as JSON, never labelled image/jpeg.
@@ -5048,7 +5052,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if console is not None:
             path += f"?console={quote(console, safe='')}"
         status, content_type, data = await _proxy_node_raw(
-            node_id, path, timeout=10.0
+            node_id, path, timeout=10.0, method=request.method
         )
         if status in (401, 403):
             raise HTTPException(status_code=502, detail=_node_auth_error(status))
