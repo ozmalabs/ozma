@@ -7823,21 +7823,34 @@ async fn rpa_click_element(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
+    execute_rpa_click_element(state, request, None).await
+}
 
-    let target_id = request.id.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let target_label = request
-        .label
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
-    if target_id.is_none() && target_label.is_none() {
-        return compat_error(
-            StatusCode::BAD_REQUEST,
-            "missing-element-selector",
-            "click_element requires at least one of `id` or `label`",
-        );
-    }
+async fn execute_rpa_click_element(
+    state: ConnectionState,
+    request: RpaClickElementRequest,
+    bare_selector: Option<&str>,
+) -> Response {
+    let bare_trimmed = bare_selector.map(str::trim).filter(|s| !s.is_empty());
+    let (target_id, target_label) = if let Some(bare) = bare_trimmed {
+        (Some(bare), Some(bare.to_lowercase()))
+    } else {
+        let target_id = request.id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let target_label = request
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+        if target_id.is_none() && target_label.is_none() {
+            return compat_error(
+                StatusCode::BAD_REQUEST,
+                "missing-element-selector",
+                "click_element requires at least one of `id` or `label`",
+            );
+        }
+        (target_id, target_label)
+    };
 
     let target_role = match request.role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => {
@@ -7902,13 +7915,18 @@ async fn rpa_click_element(
     scene.mark_occluded();
     scene.prune_occluded();
 
-    let Some(matched) = find_matching_scene_node(
-        &scene.nodes,
-        target_id,
-        target_label.as_deref(),
-        target_role,
-    )
-    .cloned() else {
+    let matched_node = if bare_trimmed.is_some() {
+        find_matching_scene_node(&scene.nodes, target_id, None, target_role)
+            .or_else(|| find_matching_scene_node(&scene.nodes, None, target_label.as_deref(), target_role))
+    } else {
+        find_matching_scene_node(
+            &scene.nodes,
+            target_id,
+            target_label.as_deref(),
+            target_role,
+        )
+    };
+    let Some(matched) = matched_node.cloned() else {
         return compat_error(
             StatusCode::NOT_FOUND,
             "element-not-found",
@@ -7950,6 +7968,105 @@ async fn rpa_click_element(
         "y": cy,
     }))
     .into_response()
+}
+
+fn tokenize_rpa_script_args(argument: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quote: Option<char> = None;
+    let mut has_token = false;
+
+    for ch in argument.chars() {
+        match in_quote {
+            Some(q) if ch == q => {
+                in_quote = None;
+            }
+            Some(_) => {
+                current.push(ch);
+            }
+            None if ch == '"' || ch == '\'' => {
+                in_quote = Some(ch);
+                has_token = true;
+            }
+            None if ch.is_whitespace() => {
+                if has_token {
+                    tokens.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            None => {
+                current.push(ch);
+                has_token = true;
+            }
+        }
+    }
+    if in_quote.is_some() {
+        return Err("unterminated quote in click_element".to_owned());
+    }
+    if has_token {
+        tokens.push(current);
+    }
+    Ok(tokens)
+}
+
+fn parse_rpa_script_click_element(
+    argument: &str,
+) -> Result<(RpaClickElementRequest, Option<String>), String> {
+    let trimmed = argument.trim();
+    if trimmed.is_empty() {
+        return Err("click_element requires an element selector".to_owned());
+    }
+    let tokens = tokenize_rpa_script_args(trimmed)?;
+    let is_kv = |token: &str| {
+        matches!(
+            token.split_once('=').map(|(k, _)| k),
+            Some("id" | "label" | "role" | "button" | "console")
+        )
+    };
+    let kv_count = tokens.iter().filter(|t| is_kv(t)).count();
+    if kv_count == 0 {
+        let bare = if tokens.len() == 1 {
+            tokens.into_iter().next().unwrap_or_default()
+        } else {
+            trimmed.trim_matches('"').trim_matches('\'').to_owned()
+        };
+        return Ok((
+            RpaClickElementRequest {
+                id: None,
+                label: None,
+                role: None,
+                button: None,
+                console: None,
+            },
+            Some(bare),
+        ));
+    }
+    if kv_count != tokens.len() {
+        return Err(
+            "click_element arguments must either be key=value pairs (id, label, role, button, console) or a single selector".to_owned(),
+        );
+    }
+    let mut request = RpaClickElementRequest {
+        id: None,
+        label: None,
+        role: None,
+        button: None,
+        console: None,
+    };
+    for token in tokens {
+        let Some((key, value)) = token.split_once('=') else {
+            continue;
+        };
+        match key {
+            "id" => request.id = Some(value.to_owned()),
+            "label" => request.label = Some(value.to_owned()),
+            "role" => request.role = Some(value.to_owned()),
+            "button" => request.button = Some(value.to_owned()),
+            "console" => request.console = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+    Ok((request, None))
 }
 
 async fn rpa_script(
@@ -8054,6 +8171,21 @@ async fn rpa_script(
                 )
                 .await
             }
+            "click_element" => {
+                let (click_request, bare_selector) = match parse_rpa_script_click_element(argument)
+                {
+                    Ok(parsed) => parsed,
+                    Err(message) => {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid-script-command",
+                            format!("line {}: {message}", index + 1),
+                        );
+                    }
+                };
+                execute_rpa_click_element(state.clone(), click_request, bare_selector.as_deref())
+                    .await
+            }
             "wait" => {
                 let Ok(seconds) = argument.parse::<f64>() else {
                     return compat_error(
@@ -8129,7 +8261,15 @@ async fn rpa_script(
     Json(serde_json::json!({
         "ok": true,
         "commands_executed": commands.len(),
-        "supported_commands": ["key", "type", "click", "click_text", "wait", "wait_for_text"],
+        "supported_commands": [
+            "key",
+            "type",
+            "click",
+            "click_text",
+            "click_element",
+            "wait",
+            "wait_for_text"
+        ],
     }))
     .into_response()
 }
@@ -13788,6 +13928,180 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["code"], "scene-unavailable");
+    }
+
+    #[tokio::test]
+    async fn rpa_script_executes_click_element_against_scene_provider_and_input_sink() {
+        use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
+
+        let (mut state, recording) = input_state(SINK_FAKE_RECORDING);
+        let scene = PhysicalScene::new(
+            Rect::new(0, 0, 1000, 1000),
+            vec![
+                PhysicalNode::leaf(
+                    "submit-btn",
+                    Rect::new(100, 200, 100, 40),
+                    NodeRole::Button,
+                    NodeSource::Accessibility,
+                )
+                .with_label("Submit Order"),
+                PhysicalNode::leaf(
+                    "help-link",
+                    Rect::new(300, 100, 80, 20),
+                    NodeRole::Link,
+                    NodeSource::DomSnapshot,
+                )
+                .with_label("Help & Docs"),
+            ],
+        );
+        state.scene_provider = Some(Arc::new(crate::ui_scene::StaticSceneProvider::new(Some(
+            scene,
+        ))));
+        let app = rpa_router(state);
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/rpa/script",
+            serde_json::json!({
+                "script": concat!(
+                    "click_element id=submit-btn\n",
+                    "click_element label=\"Help & Docs\" role=link button=right\n",
+                    "click_element Submit Order\n",
+                ),
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["commands_executed"], 3);
+        let supported = body["supported_commands"].as_array().unwrap();
+        assert!(supported.iter().any(|v| v == "click_element"));
+
+        let events = recording.take_events();
+        assert_eq!(events.len(), 9);
+        assert!(matches!(events[0], InputEvent::PointerAbsolute { .. }));
+        assert_eq!(
+            events[1],
+            InputEvent::Button {
+                button: PointerButton::Left,
+                down: true,
+            }
+        );
+        assert_eq!(
+            events[2],
+            InputEvent::Button {
+                button: PointerButton::Left,
+                down: false,
+            }
+        );
+        assert!(matches!(events[3], InputEvent::PointerAbsolute { .. }));
+        assert_eq!(
+            events[4],
+            InputEvent::Button {
+                button: PointerButton::Right,
+                down: true,
+            }
+        );
+        assert_eq!(
+            events[5],
+            InputEvent::Button {
+                button: PointerButton::Right,
+                down: false,
+            }
+        );
+        assert!(matches!(events[6], InputEvent::PointerAbsolute { .. }));
+        assert_eq!(
+            events[7],
+            InputEvent::Button {
+                button: PointerButton::Left,
+                down: true,
+            }
+        );
+        assert_eq!(
+            events[8],
+            InputEvent::Button {
+                button: PointerButton::Left,
+                down: false,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn rpa_script_click_element_reports_typed_failures() {
+        use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
+
+        let (mut state, _recording) = input_state(SINK_FAKE_RECORDING);
+        let mut hidden = PhysicalNode::leaf(
+            "hidden-btn",
+            Rect::new(500, 500, 100, 40),
+            NodeRole::Button,
+            NodeSource::Accessibility,
+        )
+        .with_label("Hidden");
+        hidden.z_order = 0;
+
+        let mut modal = PhysicalNode::leaf(
+            "modal-dlg",
+            Rect::new(480, 480, 200, 200),
+            NodeRole::Dialog,
+            NodeSource::Accessibility,
+        );
+        modal.z_order = 10;
+
+        let scene = PhysicalScene::new(
+            Rect::new(0, 0, 1000, 1000),
+            vec![
+                PhysicalNode::leaf(
+                    "submit-btn",
+                    Rect::new(100, 200, 100, 40),
+                    NodeRole::Button,
+                    NodeSource::Accessibility,
+                )
+                .with_label("Submit Order"),
+                hidden,
+                modal,
+            ],
+        );
+        state.scene_provider = Some(Arc::new(crate::ui_scene::StaticSceneProvider::new(Some(
+            scene,
+        ))));
+        let app = rpa_router(state);
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/rpa/script",
+            serde_json::json!({"script": "click_element id=missing-btn"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "element-not-found");
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/rpa/script",
+            serde_json::json!({"script": "click_element id=hidden-btn"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "element-not-found");
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/rpa/script",
+            serde_json::json!({"script": "click_element"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "invalid-script-command");
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/rpa/script",
+            serde_json::json!({"script": "click_element id=submit-btn role=nonexistent"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "invalid-role");
     }
 
     #[tokio::test]
