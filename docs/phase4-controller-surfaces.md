@@ -29,7 +29,7 @@ and the controller behaviour that preserves typed results.
 | remaining `/backup/*` (`config`, `apps`, `apps/restore`, `onboarding`, cloud) | `controller/api.py` backup proxy routes | **Typed stub** (501) | Python `agent/backup.py` owns app inventory, cloud/S3/SFTP/REST destinations, scheduling, macOS Time Machine, and DB hooks. A restic repository cannot supply an OS app inventory, so the Rust node advertises and returns `backup.unsupported` for those sub-surfaces. |
 | `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit MAC addresses only, exact argv, no shell, no auto-trust, scan bounded to 1–15 s with `scan off` cleanup, lists bounded. Without the flag the routes return a typed 503 `bluetooth.not-configured`. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
 | `/ui/windows` | Python desktop agent (`agent/ozma_desktop_agent.py:996`); the controller consumes `/ui/hints` | **Typed stub** (501, public read-only) | Python `agent/ozma_desktop_agent.py` uses an in-guest accessibility provider. `ozma-node` has no in-guest agent and must not invent window titles or positions. `/ui/hints` keeps its existing empty-shape 200 with `available:false` for compatibility; `/ui/windows` is explicitly unsupported. |
-| `/serial/{status,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` still polls the legacy `/serial/buffer` | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed ring buffer, returns exact text/hex writes, and streams bounded SSE. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
+| `/serial/{status,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` consumes cursor reads with a legacy line-buffer fallback | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed ring buffer, returns exact text/hex writes, and streams bounded SSE. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
 | remaining `/serial/*` (`buffer`, `send`, `state`, `text`, `setup`) | `controller/serial_console.py::_poll_node_serial` and legacy panels | **Typed stub** (501) | The Python node's legacy buffer/send/state/text/setup names are not aliased. Use `/serial/read` and `/serial/write`; a controller that still polls `/serial/buffer` sees the stable `serial.unsupported` body. |
 | `/rgb/*` | `controller/api.py` RGB proxy, `controller/rgb_outputs.py::_push_node` | **Typed stub** (501) | Python `node/rgb_leds.py` drives WS2812B/SK6812 over SPI and runs effects. `ozma-usb`/`ozma-hid` are gadget/HID injectors, not SPI LED drivers; no WS2812 or SPI crate is used by the node. |
 | `/current` (and `/current/history`) | `controller/api.py::node_current` | **Typed stub** (501) | Python `node/current_sensor.py` reads an INA219-class power sensor. No Rust sensor driver or ADC source is present. |
@@ -542,15 +542,11 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   local init/run/snapshots/restore/exact-snapshot delete plus bounded
   stats/verify/estimate, but cannot derive an app inventory from the repository.
 - Serial is a one-device provider: it does not auto-detect `/dev/ttyS*`,
-  `/dev/ttyUSB*`, `/dev/ttyACM*`, or `/dev/ttyGS*`, does not manage modem
-  control lines/flow control, and does not reconnect after a device is removed.
-  Reconnect is an explicit node restart. Flow control is fixed to the platform
-  default (`serialport::new` without a flow-control override).
-- `controller/serial_console.py` still polls the legacy `/serial/buffer` name
-  for nodes advertising `cap:serial`; it does not consume the new
-  `/serial/status` or `/serial/read` cursors yet. The new controller proxies are
-  available for callers that use them, while the legacy poller receives the
-  typed `serial.unsupported` 501 instead of a fabricated buffer.
+  `/dev/ttyUSB*`, `/dev/ttyACM*`, or `/dev/ttyGS*`. Configured flow control,
+  DTR/RTS, modem-line status, and bounded same-path reconnect are documented in
+  [`phase4-serial-report.md`](phase4-serial-report.md).
+- `controller/serial_console.py` consumes `/serial/read` cursors for Rust nodes
+  and falls back to timestamped `/serial/buffer` lines for older Python nodes.
 - `controller/rgb_outputs.py` only pushes to explicitly configured node zones,
   so it does not probe a Rust node that lacks the RGB capability. Its existing
   failure path logs and does not fabricate success.

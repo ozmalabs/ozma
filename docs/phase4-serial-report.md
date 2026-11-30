@@ -226,8 +226,9 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   opt-in.
 - Input pins are read opportunistically through `serialport`; a PTY or driver
   that cannot report CTS/DSR/DCD/RI shows `null`, not a guessed value.
-- The legacy Python `controller/serial_console.py` poller still requests
-  `/serial/buffer`, which remains a typed 501; it has not been migrated to the
-  new `/serial/read` cursor API.
+- The controller poller now consumes bounded `/serial/read` cursor chunks,
+  turns complete UTF-8 lines into its existing console records, reports
+  overwritten bytes as a warning, and falls back to `/serial/buffer` for
+  older Python nodes that do not implement the cursor API.
 - `/serial/buffer`, `/serial/send`, `/serial/state`, `/serial/text`, and
   `/serial/setup` are intentionally not aliased.

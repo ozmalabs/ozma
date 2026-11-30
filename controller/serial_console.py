@@ -45,6 +45,7 @@ Target machine setup:
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import re
 import time
@@ -82,6 +83,9 @@ class SerialConsole:
     buffer: deque[SerialLine] = field(default_factory=lambda: deque(maxlen=BUFFER_LINES))
     _proc: asyncio.subprocess.Process | None = field(default=None, repr=False)
     _reader_task: asyncio.Task | None = field(default=None, repr=False)
+    _remote_cursor: int | None = field(default=None, repr=False)
+    _remote_pending: bytes = field(default=b"", repr=False)
+    _remote_legacy: bool | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -337,8 +341,9 @@ class SerialConsoleManager:
                 return
 
     async def _poll_node_serial(self) -> None:
-        """Pull serial buffers from nodes advertising cap=serial."""
+        """Pull Rust cursor reads, falling back to legacy Python line buffers."""
         import urllib.request
+        import urllib.error
         import json as _json
 
         for node in list(self._state.nodes.values()):
@@ -358,25 +363,109 @@ class SerialConsoleManager:
             console = self._consoles[console_id]
             try:
                 loop = asyncio.get_running_loop()
-                url = f"http://{node.host}:{node.api_port}/serial/buffer?lines=50"
                 headers = node_api_headers_for_state(node, self._state)
-                def _fetch(u=url, h=headers):
+
+                def _fetch(u: str, h=headers):
                     req = urllib.request.Request(u, headers=h)
                     with urllib.request.urlopen(req, timeout=3) as r:
                         return _json.loads(r.read())
-                lines = await loop.run_in_executor(None, _fetch)
 
-                last_ts = console.buffer[-1].timestamp if console.buffer else 0
-                for entry in lines:
-                    ts = entry.get("ts", time.time())
-                    if ts > last_ts:
-                        text = entry.get("text", "")
+                cursor = console._remote_cursor
+                query = "max=65536"
+                if cursor is not None:
+                    query += f"&since={cursor}"
+                rust_url = (
+                    f"http://{node.host}:{node.api_port}/serial/read?{query}"
+                )
+                legacy_url = (
+                    f"http://{node.host}:{node.api_port}/serial/buffer?lines=50"
+                )
+                if console._remote_legacy:
+                    payload = await loop.run_in_executor(None, _fetch, legacy_url)
+                else:
+                    try:
+                        payload = await loop.run_in_executor(
+                            None, _fetch, rust_url
+                        )
+                    except urllib.error.HTTPError as error:
+                        if error.code in (400, 404, 405, 501):
+                            # A restarted Rust ring can invalidate its old cursor;
+                            # retry from its current buffer start once.
+                            if error.code == 400 and cursor is not None:
+                                console._remote_cursor = None
+                                payload = await loop.run_in_executor(
+                                    None, _fetch,
+                                    f"http://{node.host}:{node.api_port}/serial/read?max=65536",
+                                )
+                            elif error.code in (404, 405, 501):
+                                # Older Python nodes retain the historical line API.
+                                payload = await loop.run_in_executor(
+                                    None, _fetch, legacy_url
+                                )
+                                console._remote_legacy = True
+                            else:
+                                raise
+                        else:
+                            raise
+
+                # A minimal old/fake endpoint may return success without the
+                # Rust cursor document; try its historical line surface too.
+                if (
+                    isinstance(payload, dict)
+                    and "encoding" not in payload
+                    and not isinstance(payload.get("code"), str)
+                ):
+                    payload = await loop.run_in_executor(None, _fetch, legacy_url)
+                    console._remote_legacy = True
+
+                if isinstance(payload, list):
+                    # Compatibility with the Python node's timestamped lines.
+                    console._remote_legacy = True
+                    last_ts = console.buffer[-1].timestamp if console.buffer else 0
+                    for entry in payload:
+                        ts = entry.get("ts", time.time())
+                        if ts > last_ts:
+                            text = entry.get("text", "")
+                            severity = _classify_severity(text)
+                            console.buffer.append(
+                                SerialLine(timestamp=ts, text=text, severity=severity)
+                            )
+                            if severity in ("error", "critical") and self.on_alert:
+                                await self.on_alert(console_id, severity, text)
+                elif isinstance(payload, dict) and payload.get("encoding") == "base64":
+                    console._remote_legacy = False
+                    offset = int(payload.get("offset", 0))
+                    next_cursor = int(payload.get("next", offset))
+                    data = base64.b64decode(payload.get("data", ""), validate=True)
+                    if next_cursor < offset or len(data) != payload.get("bytes"):
+                        raise ValueError("Invalid serial cursor response")
+                    if payload.get("dropped"):
+                        gap = max(0, offset - (cursor or 0))
+                        console._remote_pending = b""
+                        message = f"[serial capture dropped {gap} bytes]"
+                        console.buffer.append(SerialLine(
+                            timestamp=time.time(), text=message, severity="warning"
+                        ))
+
+                    raw = console._remote_pending + data
+                    parts = raw.split(b"\n")
+                    console._remote_pending = parts.pop()
+                    # Bound a unterminated remote line so noisy devices cannot
+                    # grow this per-console staging buffer indefinitely.
+                    while len(console._remote_pending) > 64 * 1024:
+                        parts.append(console._remote_pending[:64 * 1024])
+                        console._remote_pending = console._remote_pending[64 * 1024:]
+                    for part in parts:
+                        text = part.decode("utf-8", errors="replace").rstrip("\r")
                         severity = _classify_severity(text)
-                        sl = SerialLine(timestamp=ts, text=text, severity=severity)
-                        console.buffer.append(sl)
-
+                        console.buffer.append(SerialLine(
+                            timestamp=time.time(), text=text, severity=severity
+                        ))
                         if severity in ("error", "critical") and self.on_alert:
                             await self.on_alert(console_id, severity, text)
+                    console._remote_cursor = next_cursor
+                else:
+                    raise ValueError("Unsupported serial read response")
 
                 console.connected = True
             except Exception:
