@@ -36,6 +36,17 @@ result feeds `/ui/hints` and `/ui/scene`. `/ui/hints` is a public compatibility
 endpoint and returns accessible labels, so enable this only when callers of
 the node API are trusted.
 
+For a visual-only fallback that returns detected screen-space boxes instead of
+accessible labels, use:
+
+```bash
+ozma-node --profile desktop --ui-vision
+```
+
+This uses the configured capture source and bounded heuristic detection. The
+two modes are mutually exclusive; visual detection is capped at 16 MP, 8,192
+candidates, and 2,048 output nodes.
+
 For a portal ScreenCast session (consent may appear at startup):
 
 ```bash

@@ -124,6 +124,15 @@ pub struct Args {
     #[arg(long, env = "OZMA_UI_ACCESSIBILITY")]
     pub ui_accessibility: bool,
 
+    /// Opt in to heuristic visual UI detection on captured desktop frames.
+    /// `/ui/hints` is public and returns detected screen-space control boxes.
+    #[arg(
+        long,
+        env = "OZMA_UI_VISION",
+        conflicts_with = "ui_accessibility"
+    )]
+    pub ui_vision: bool,
+
     /// Override the profile's video capture provider.
     ///
     /// Desktop: `pipewire` (default), `x11`, `portal`, or `fake` (dev/test).
@@ -1919,8 +1928,8 @@ async fn run() -> std::process::ExitCode {
         )
         .init();
 
-    if args.ui_accessibility && args.profile != NodeProfile::Desktop {
-        error!("--ui-accessibility requires --profile desktop");
+    if (args.ui_accessibility || args.ui_vision) && args.profile != NodeProfile::Desktop {
+        error!("--ui-accessibility and --ui-vision require --profile desktop");
         std::process::exit(2);
     }
     #[cfg(not(target_os = "linux"))]
@@ -3750,6 +3759,22 @@ async fn run() -> std::process::ExitCode {
         None
     };
     let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
+    let ui_scene_provider: Option<ozma_node::ui_scene::SharedSceneProvider> =
+        if args.ui_accessibility {
+            Some(
+                Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new())
+                    as ozma_node::ui_scene::SharedSceneProvider,
+            )
+        } else if args.ui_vision {
+            Some(
+                Arc::new(ozma_node::ui_vision::VisionSceneProvider::new(
+                    SnapshotControl::from_shared(registry_slot.clone()),
+                    Arc::new(ozma_node::ui_vision::HeuristicUiDetector::new()),
+                )) as ozma_node::ui_scene::SharedSceneProvider,
+            )
+        } else {
+            None
+        };
     let compat_state =
         controller_compat::ConnectionState::new(connection_info, compat_stats.clone())
             .with_power(power)
@@ -3785,11 +3810,7 @@ async fn run() -> std::process::ExitCode {
             .with_buses(bus_state)
             .with_app_control(app_control)
             .with_browser_scene(Some(browser_scene_hub.clone()))
-            .with_scene_provider(if args.ui_accessibility {
-                Some(Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new()))
-            } else {
-                None
-            });
+            .with_scene_provider(ui_scene_provider);
     // Control routes stay behind the bearer guard; the controller's read-only
     // probes are mounted after it so the unmodified controller works with
     // `--api-token`. See `controller_compat::{compat_router, public_router}`.
