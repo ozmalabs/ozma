@@ -160,6 +160,7 @@ fn capture_bmp_rgb24() -> Result<(u32, u32, Vec<u8>), MediaError> {
 
 /// Parse an uncompressed 24-bit or 32-bit BMP into packed top-down RGB24.
 pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
+    const MAX_DIMENSION: usize = 16_384;
     if bmp.len() < 54 || &bmp[0..2] != b"BM" {
         return Err(MediaError::capture(MACOS_DEFAULT_ID, "invalid BMP header"));
     }
@@ -178,6 +179,12 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
     let width = width_i32 as usize;
     let top_down = height_i32 < 0;
     let height = height_i32.unsigned_abs() as usize;
+    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(MediaError::capture(
+            MACOS_DEFAULT_ID,
+            format!("BMP geometry exceeds {MAX_DIMENSION}x{MAX_DIMENSION}"),
+        ));
+    }
     let bytes_per_px = match bpp {
         24 => 3,
         32 => 4,
@@ -188,8 +195,15 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
             ))
         }
     };
-    let row_stride = (width * bytes_per_px).div_ceil(4) * 4;
-    let needed = data_offset.saturating_add(row_stride.saturating_mul(height));
+    let row_stride = width
+        .checked_mul(bytes_per_px)
+        .and_then(|bytes| bytes.div_ceil(4).checked_mul(4))
+        .ok_or_else(|| MediaError::capture(MACOS_DEFAULT_ID, "BMP row stride overflows"))?;
+    let needed = data_offset
+        .checked_add(row_stride.checked_mul(height).ok_or_else(|| {
+            MediaError::capture(MACOS_DEFAULT_ID, "BMP pixel data size overflows")
+        })?)
+        .ok_or_else(|| MediaError::capture(MACOS_DEFAULT_ID, "BMP pixel data size overflows"))?;
     if bmp.len() < needed {
         return Err(MediaError::capture(
             MACOS_DEFAULT_ID,
@@ -209,4 +223,19 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
         }
     }
     Ok((width as u32, height as u32, rgb))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_bmp_rgb24;
+
+    #[test]
+    fn rejects_bmp_dimensions_before_allocating() {
+        let mut bmp = vec![0u8; 54];
+        bmp[0..2].copy_from_slice(b"BM");
+        bmp[18..22].copy_from_slice(&i32::MAX.to_le_bytes());
+        bmp[22..26].copy_from_slice(&i32::MAX.to_le_bytes());
+        bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+        assert!(parse_bmp_rgb24(&bmp).is_err());
+    }
 }
