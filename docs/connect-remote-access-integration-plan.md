@@ -111,6 +111,38 @@ revoke it without shell commands or hidden privilege escalation.
 Until then, label Connect remote access experimental and keep it out of the
 general setup journey.
 
+### 5. Evaluate QUIC and HTTPS/2 transport resilience
+
+Keep WireGuard as the initial alpha default. After its external-network flow
+passes, prototype alternatives for restrictive networks; do not make either
+alternative a prerequisite for the first WireGuard alpha release.
+
+- Evaluate raw QUIC DATAGRAM over UDP/443 for unreliable IP packets and
+  reliable QUIC streams for control/configuration. Define application packet
+  framing and account/device identity explicitly; RFC 9221 supplies datagrams,
+  not an IP tunnel protocol. Measure loss, congestion, NAT rebinding, resource
+  use, unauthenticated-handshake exposure, and MTU behavior. QUIC DATAGRAM frames
+  cannot be fragmented; do not use 0-RTT for auth or tunnel payloads until a
+  replay-safe design is reviewed.
+- For UDP-blocked paths, evaluate MASQUE `CONNECT-IP` over HTTP/2 on
+  HTTPS/TCP 443. Use `CONNECT-UDP` only when proxying a restricted UDP service
+  is enough. Ordinary HTTP/2 `CONNECT` carries TCP and is not an IP tunnel.
+  Verify the TLS edge and intermediaries preserve HTTP/2 Extended CONNECT and
+  capsule handling without downgrading or rewriting requests. Restrict proxy
+  targets to the authorized controller route and bind the connection to the
+  same account/device authorization and revoke behavior.
+- Use a versioned capability/transport response and explicit selection logic.
+  Fail closed on downgrade, revoked identity, or unsupported policy; never
+  expose arbitrary forwarding or LAN routes. Measure latency, throughput,
+  CPU/memory, loss, reconnect, MTU, and proxy compatibility. Account for
+  head-of-line blocking and nested loss recovery over HTTP/2/TCP.
+
+**Gate:** retain WireGuard as default unless trials show a concrete need for a
+second transport. Enable QUIC or HTTPS/2 only after external acceptance proves
+service identity, account/device authorization, restricted routing, immediate
+revocation, reconnect, MTU handling, failure isolation, and acceptable measured
+performance. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
+
 ## Explicitly not part of this integration
 
 - A browser-only WireGuard implementation or a browser button that launches
