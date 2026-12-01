@@ -3057,6 +3057,67 @@ def test_remote_clipboard_uses_rust_node_and_forwards_node_token(fake_node, tmp_
     assert TOKEN not in response.text
 
 
+def test_remote_clipboard_write_forwards_to_rust_node_with_write_scope(fake_node, tmp_path):
+    fake_node.responder = lambda _method, _record: (
+        200,
+        {"ok": True, "written": True, "bytes": 12, "tool": "wl-copy"},
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/remote/{NODE_ID}/clipboard", json={"text": "from controller"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["written"] is True
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/clipboard"
+    assert record["body"] == {"text": "from controller"}
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize(
+    "body, status, message",
+    [
+        ({"text": "x", "extra": True}, 400, "only text"),
+        ({"text": "bad\x00text"}, 400, "NUL"),
+        ({"text": "x" * (64 * 1024 + 1)}, 413, "65536"),
+    ],
+)
+def test_remote_clipboard_write_rejects_invalid_payload(fake_node, tmp_path, body, status, message):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(f"/api/v1/remote/{NODE_ID}/clipboard", json=body)
+
+    assert response.status_code == status, response.text
+    assert message.lower() in response.text.lower()
+    assert not fake_node.requests
+
+
+def test_remote_clipboard_write_rejects_duplicate_or_invalid_utf8_json(fake_node, tmp_path):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+
+    duplicate = client.post(
+        f"/api/v1/remote/{NODE_ID}/clipboard",
+        content=b'{"text":"first","text":"second"}',
+        headers={"Content-Type": "application/json"},
+    )
+    invalid_utf8 = client.post(
+        f"/api/v1/remote/{NODE_ID}/clipboard",
+        content=b'{"text":"\xff"}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert duplicate.status_code == 400
+    assert "duplicate" in duplicate.text.lower()
+    assert invalid_utf8.status_code == 400
+    assert "valid json" in invalid_utf8.text.lower()
+    assert not fake_node.requests
+
+
 def test_remote_clipboard_default_prefers_legacy_agent(fake_node, tmp_path):
     app, state = _build_app(fake_node.server_address[1], tmp_path)
 
@@ -3319,6 +3380,38 @@ def test_json_input_proxy_maps_node_401_to_clear_error(fake_node, tmp_path):
     assert response.status_code == 502
     assert "401" in response.json()["detail"]
     assert TOKEN not in response.text
+
+
+def test_remote_clipboard_write_requires_write_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    app, _ = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read = client.post(
+        f"/api/v1/remote/{NODE_ID}/clipboard",
+        json={"text": "denied"}, headers={"Authorization": "Bearer read-token"},
+    )
+    write = client.post(
+        f"/api/v1/remote/{NODE_ID}/clipboard",
+        json={"text": "allowed"}, headers={"Authorization": "Bearer write-token"},
+    )
+    assert read.status_code == 403
+    assert write.status_code != 403
 
 
 def test_stream_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):

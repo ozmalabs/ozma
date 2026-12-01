@@ -8579,6 +8579,60 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     pass
         return {"text": "", "source": "none"}
 
+    @app.post("/api/v1/remote/{node_id}/clipboard")
+    async def set_remote_clipboard(request: Request, node_id: str) -> Any:
+        """Write bounded UTF-8 text through to a Rust desktop node."""
+        _require_scope(request, SCOPE_WRITE)
+        max_body_bytes = 65 * 1024
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_body_bytes:
+                    raise HTTPException(413, "Clipboard request body exceeds 66560 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "Clipboard request Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "Clipboard request body exceeds 66560 bytes")
+            raw.extend(chunk)
+        def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            parsed: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON object key")
+                parsed[key] = value
+            return parsed
+
+        try:
+            body = json.loads(raw, object_pairs_hook=reject_duplicate_keys)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Clipboard body must be valid JSON without duplicate keys") from exc
+        if not isinstance(body, dict) or set(body) != {"text"}:
+            raise HTTPException(400, "Clipboard body must contain only text")
+        text = body.get("text")
+        if not isinstance(text, str):
+            raise HTTPException(400, "Clipboard text must be a string")
+        if "\x00" in text:
+            raise HTTPException(400, "Clipboard text must not contain NUL bytes")
+        if len(text.encode("utf-8")) > 64 * 1024:
+            raise HTTPException(413, "Clipboard text exceeds 65536 bytes")
+        status, payload = await _proxy_node_response(
+            node_id, "/clipboard", method="POST", body={"text": text}
+        )
+        if status in (401, 403):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            if _is_typed_unsupported(payload) or (
+                isinstance(payload, dict)
+                and isinstance(payload.get("code"), str)
+                and payload["code"].startswith("clipboard.")
+            ):
+                return JSONResponse(status_code=status, content=payload)
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(status_code=502, detail=detail or f"Node returned HTTP {status}")
+        return payload
+
     async def _request_agent_clipboard(agent_ws: Any) -> str | None:
         """Ask a connected desktop agent for its clipboard contents."""
         # Agent protocol: send {"type":"clipboard_get"}, receive {"type":"clipboard","text":"..."}
