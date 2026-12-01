@@ -1951,9 +1951,11 @@ impl LinuxHardwareCollector {
                 }
 
                 // Calculate health from reallocated/pending/uncorrectable
-                let penalty = (smart.reallocated_sectors * 2
-                    + smart.pending_sectors * 2
-                    + smart.uncorrectable_errors * 5) as u32;
+                let penalty = smart_health_penalty(
+                    smart.reallocated_sectors,
+                    smart.pending_sectors,
+                    smart.uncorrectable_errors,
+                );
                 smart.health_percent = 100u32.saturating_sub(penalty.min(100));
 
                 // NVMe data
@@ -2680,6 +2682,18 @@ impl LinuxHardwareCollector {
     }
 }
 
+/// Convert SMART defect counters into a bounded health penalty.
+///
+/// SMART values come from device-provided JSON and may be arbitrarily large;
+/// checked arithmetic keeps a malformed report from wrapping in release builds.
+fn smart_health_penalty(reallocated: u64, pending: u64, uncorrectable: u64) -> u32 {
+    reallocated
+        .saturating_mul(2)
+        .saturating_add(pending.saturating_mul(2))
+        .saturating_add(uncorrectable.saturating_mul(5))
+        .min(u64::from(u32::MAX)) as u32
+}
+
 // Helper functions
 fn parse_cache_kb(value: &str) -> u32 {
     let value = value.trim();
@@ -2767,8 +2781,8 @@ impl HardwareInfoCollector {
 mod tests {
     use super::{
         bounded_command_output, counter_rate_mbs, parse_cache_kb, read_bounded_system_text,
-        sector_count_to_bytes, smartctl_status_allows_json, BatteryInfo, LinuxHardwareCollector,
-        MAX_SYSFS_TEXT_BYTES,
+        sector_count_to_bytes, smart_health_penalty, smartctl_status_allows_json, BatteryInfo,
+        LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
 
@@ -2795,6 +2809,12 @@ mod tests {
         assert_eq!(sector_count_to_bytes(2), Some(1024));
         assert_eq!(sector_count_to_bytes(-1), None);
         assert_eq!(sector_count_to_bytes(i64::MAX), None);
+    }
+
+    #[test]
+    fn smart_health_penalty_saturates_extreme_device_counters() {
+        assert_eq!(smart_health_penalty(1, 2, 3), 21);
+        assert_eq!(smart_health_penalty(u64::MAX, u64::MAX, u64::MAX), u32::MAX);
     }
 
     #[test]
