@@ -574,8 +574,8 @@ fn ceil2(value: usize) -> usize {
     value.div_ceil(2)
 }
 
-fn round_up2(value: usize) -> usize {
-    (value + 1) & !1
+fn round_up2(value: usize) -> Option<usize> {
+    value.checked_add(1).map(|rounded| rounded & !1)
 }
 
 /// One mapped DMA-BUF plane, backed by a descriptor this struct owns.
@@ -806,7 +806,8 @@ impl MappedDmaBuf {
         let stride = header.stride as usize;
         let (planes, contiguous_nv12) = if format == DmaBufFormat::Nv12 {
             // The v1 signature has one fd, so NV12 must be Y then UV.
-            let chroma_row_bytes = round_up2(width);
+            let chroma_row_bytes = round_up2(width)
+                .ok_or_else(|| DmaBufError::Geometry("NV12 row length overflows".to_owned()))?;
             if stride < chroma_row_bytes {
                 return Err(DmaBufError::Geometry(format!(
                     "NV12 stride {stride} is smaller than the {chroma_row_bytes}-byte chroma row"
@@ -998,7 +999,12 @@ impl MappedDmaBuf {
                     if index == 0 {
                         (backing_height_px, backing_width_px)
                     } else {
-                        (ceil2(backing_height_px), round_up2(backing_width_px))
+                        (
+                            ceil2(backing_height_px),
+                            round_up2(backing_width_px).ok_or_else(|| {
+                                DmaBufError::Geometry("NV12 row length overflows".to_owned())
+                            })?,
+                        )
                     }
                 }
                 DmaBufFormat::Yuv420 | DmaBufFormat::Yvu420 => {
@@ -1362,7 +1368,11 @@ impl MappedDmaBuf {
         let chroma_row = source_y / 2;
         let chroma_start_pair = x / 2;
         let chroma_column = chroma_start_pair * 2;
-        let chroma_span = round_up2((x % 2) + width);
+        let chroma_span =
+            round_up2((x % 2).checked_add(width).ok_or_else(|| {
+                DmaBufError::Geometry("NV12 chroma row length overflows".to_owned())
+            })?)
+            .ok_or_else(|| DmaBufError::Geometry("NV12 chroma row length overflows".to_owned()))?;
         let start = chroma_offset
             .checked_add(
                 chroma_row
@@ -1406,7 +1416,13 @@ impl MappedDmaBuf {
         let luma_row = self.row_slice(&self.planes[0], source_y, x, width)?;
         let chroma_row = source_y / 2;
         let chroma_start = x / 2;
-        let chroma_span = round_up2((x % 2) + width) / 2;
+        let chroma_span = round_up2(
+            (x % 2)
+                .checked_add(width)
+                .ok_or_else(|| DmaBufError::Geometry("chroma row length overflows".to_owned()))?,
+        )
+        .ok_or_else(|| DmaBufError::Geometry("chroma row length overflows".to_owned()))?
+            / 2;
         let (u_plane, v_plane) = if v_first {
             (&self.planes[2], &self.planes[1])
         } else {
@@ -1458,6 +1474,12 @@ mod tests {
     fn bgra_snapshot_size_rejects_overflow() {
         let err = bgra_buffer_len(usize::MAX, 2).expect_err("size must overflow");
         assert!(err.to_string().contains("BGRA snapshot size overflows"));
+    }
+
+    #[test]
+    fn round_up2_rejects_overflow() {
+        assert_eq!(round_up2(usize::MAX), None);
+        assert_eq!(round_up2(7), Some(8));
     }
 
     fn scanout_body(
