@@ -28,6 +28,7 @@ const LHM_NAMESPACE: &str = "root\\LibreHardwareMonitor";
 const WMI_TIMEOUT: Duration = Duration::from_secs(30);
 const SENSOR_TIMEOUT: Duration = Duration::from_secs(15);
 const TOOL_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_COMMAND_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 const QUERY_CPU: &str = "SELECT Name, NumberOfCores, NumberOfLogicalProcessors, \
      MaxClockSpeed, CurrentClockSpeed, SocketDesignation FROM Win32_Processor";
@@ -972,7 +973,10 @@ fn run_command_bounded(program: &str, args: &[&str], timeout: Duration) -> Optio
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buffer = Vec::new();
-        let _ = stdout.read_to_end(&mut buffer);
+        let _ = stdout
+            .by_ref()
+            .take((MAX_COMMAND_OUTPUT_BYTES as u64).saturating_add(1))
+            .read_to_end(&mut buffer);
         buffer
     });
 
@@ -999,6 +1003,9 @@ fn run_command_bounded(program: &str, args: &[&str], timeout: Duration) -> Optio
     };
 
     let output = reader.join().ok()?;
+    if output.len() > MAX_COMMAND_OUTPUT_BYTES {
+        return None;
+    }
     Some((
         status.success(),
         String::from_utf8_lossy(&output).into_owned(),
@@ -1250,6 +1257,17 @@ mod tests {
         let rows = parse_wmi_rows(single);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["Name"], "Only");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_output_over_limit_is_rejected() {
+        let output = run_command_bounded(
+            "sh",
+            &["-c", "head -c 4194305 /dev/zero"],
+            Duration::from_secs(5),
+        );
+        assert!(output.is_none());
     }
 
     #[test]
