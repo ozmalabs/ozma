@@ -11,6 +11,11 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+Controller management reads for notifications, replay status, ITSM status, and
+scheduler rules require `SCOPE_READ`; notification tests/mark-read, replay
+saves, and scheduler rule deletion require `SCOPE_WRITE`. Agent job result
+callbacks remain dedicated telemetry paths.
+
 Provisioning inventory and status reads require controller `SCOPE_READ`; bay and
 profile changes, job creation/completion, and directory synchronization require
 `SCOPE_WRITE`.

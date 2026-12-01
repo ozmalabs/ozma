@@ -155,6 +155,48 @@ def _client(app):
     return TestClient(app)
 
 
+def test_notification_replay_itsm_and_schedule_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    for path in (
+        "/api/v1/notifications/config",
+        "/api/v1/notifications",
+        "/api/v1/replay/status",
+        "/api/v1/itsm/status",
+        "/api/v1/schedule",
+    ):
+        assert client.get(path, headers=read_headers).status_code != 403
+        assert client.get(path, headers=write_headers).status_code == 403
+    for method, path, kwargs in (
+        ("post", "/api/v1/notifications/test", {"json": {}}),
+        ("post", "/api/v1/notifications/demo/read", {}),
+        ("post", "/api/v1/replay/save", {"json": {"source_id": "demo"}}),
+        ("delete", "/api/v1/schedule/0", {}),
+    ):
+        read_response = getattr(client, method)(path, headers=read_headers, **kwargs)
+        write_response = getattr(client, method)(path, headers=write_headers, **kwargs)
+        assert read_response.status_code == 403, read_response.text
+        assert write_response.status_code != 403, write_response.text
+
+
 def test_camera_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

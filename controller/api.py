@@ -6889,7 +6889,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Schedule endpoints ---
 
     @app.get("/api/v1/schedule")
-    async def list_schedule() -> dict[str, Any]:
+    async def list_schedule(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not sched:
             raise HTTPException(status_code=503, detail="Scheduler not available")
         return {"rules": sched.list_rules()}
@@ -6915,7 +6916,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "rule": rule}
 
     @app.delete("/api/v1/schedule/{index}")
-    async def remove_schedule_rule(index: int) -> dict[str, Any]:
+    async def remove_schedule_rule(request: Request, index: int) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not sched:
             raise HTTPException(status_code=503, detail="Scheduler not available")
         ok = sched.remove_rule(index)
@@ -6926,7 +6928,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Notification endpoints ---
 
     @app.get("/api/v1/notifications/config")
-    async def list_notifications() -> dict[str, Any]:
+    async def list_notifications(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not notifier:
             return {"destinations": [], "rules": []}
         return {"destinations": notifier.list_destinations(), "rules": notifier.list_rules()}
@@ -8860,7 +8863,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _replay_clips: list[dict] = []
 
     @app.get("/api/v1/replay/status")
-    async def replay_status() -> dict[str, Any]:
+    async def replay_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"enabled": True, "sources": [], "clips": len(_replay_clips)}
 
     @app.post("/api/v1/replay/save")
@@ -8895,6 +8899,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         The mobile app sends ?limit=N&offset=N&unread_only=true.
         """
+        _require_scope(request, SCOPE_READ)
         if not notifier:
             raise HTTPException(status_code=503, detail="Notifications not available")
 
@@ -8920,7 +8925,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "notification_id": notification_id}
 
     @app.post("/api/v1/notifications/test")
-    async def notification_test(body: dict = {}) -> dict[str, Any]:
+    async def notification_test(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not notifier:
             raise HTTPException(status_code=503, detail="Notifications not available")
         return {"ok": True, "message": "Test notification sent"}
@@ -9748,7 +9754,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         external_webhook_headers: dict | None = None
 
     @app.get("/api/v1/itsm/status")
-    async def itsm_status() -> dict[str, Any]:
+    async def itsm_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """ITSM summary stats."""
         if not itsm:
             return {"available": False}
