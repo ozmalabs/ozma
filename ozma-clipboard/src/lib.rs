@@ -18,6 +18,7 @@ use arboard::Clipboard;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncReadExt;
 use tokio::sync::{broadcast, Mutex};
 use tracing::{debug, info, warn};
 
@@ -246,21 +247,55 @@ impl ClipboardManager {
 // ── Linux wl-clipboard fallback ───────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
+const MAX_WL_PASTE_BYTES: usize = 4 * 1024 * 1024;
+
+#[cfg(target_os = "linux")]
 async fn wl_paste() -> Option<String> {
     // Only attempt if wl-paste is on PATH
     if which::which("wl-paste").is_err() {
         return None;
     }
-    let out = tokio::process::Command::new("wl-paste")
+    let mut child = tokio::process::Command::new("wl-paste")
         .arg("--no-newline")
-        .output()
-        .await
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .ok()?;
-    if out.status.success() {
-        String::from_utf8(out.stdout).ok()
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let (stdout_result, stderr_result) = tokio::join!(
+        async {
+            let mut bytes = Vec::new();
+            stdout
+                .take((MAX_WL_PASTE_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await
+                .map(|_| bytes)
+        },
+        async {
+            let mut bytes = Vec::new();
+            stderr
+                .take((64 * 1024 + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await
+        }
+    );
+    let status = child.wait().await.ok()?;
+    let bytes = stdout_result.ok()?;
+    let _ = stderr_result;
+    if status.success() {
+        decode_wl_paste(bytes)
     } else {
         None
     }
+}
+
+#[cfg(target_os = "linux")]
+fn decode_wl_paste(bytes: Vec<u8>) -> Option<String> {
+    if bytes.len() > MAX_WL_PASTE_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 #[cfg(target_os = "linux")]
@@ -276,5 +311,15 @@ async fn wl_copy(text: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("wl-copy exited with {status}"))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod wl_tests {
+    use super::{decode_wl_paste, MAX_WL_PASTE_BYTES};
+
+    #[test]
+    fn wl_paste_rejects_oversized_output() {
+        assert!(decode_wl_paste(vec![b'x'; MAX_WL_PASTE_BYTES + 1]).is_none());
     }
 }
