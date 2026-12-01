@@ -657,7 +657,12 @@ pub fn parse_fat32_boot_sector(bytes: &[u8]) -> Result<Fat32BootInfo, UsbError> 
         return Err(invalid_fat32("filesystem type string is not FAT32"));
     }
     let total_bytes = u64::from(total_sectors) * u64::from(bytes_per_sector as u32);
-    let data_start_sector = u32::from(reserved_sectors) + u32::from(num_fats) * fat_sectors;
+    let fat_region_sectors = u32::from(num_fats)
+        .checked_mul(fat_sectors)
+        .ok_or_else(|| invalid_fat32("FAT region sector count overflows"))?;
+    let data_start_sector = u32::from(reserved_sectors)
+        .checked_add(fat_region_sectors)
+        .ok_or_else(|| invalid_fat32("data region start sector overflows"))?;
     let total_clusters = total_sectors
         .checked_sub(data_start_sector)
         .ok_or_else(|| invalid_fat32("data region starts after the volume ends"))?

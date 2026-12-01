@@ -6,8 +6,9 @@
 use std::fs;
 
 use ozma_usb::fat32::{
-    build_fat32_image, fat32_image_from_directory, parse_fat32_image, synthesize_directory_entries,
-    verify_fat32_layout, Fat32ImageBuilder, Fat32Node, Fat32Options, FAT32_SECTOR_SIZE,
+    build_fat32_image, fat32_image_from_directory, parse_fat32_boot_sector, parse_fat32_image,
+    synthesize_directory_entries, verify_fat32_layout, Fat32ImageBuilder, Fat32Node, Fat32Options,
+    FAT32_SECTOR_SIZE,
 };
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
@@ -255,6 +256,19 @@ fn parser_rejects_corrupt_boot_sectors() {
     bytes[82..90].copy_from_slice(b"FAT16   ");
     assert_eq!(
         parse_fat32_image(&bytes).unwrap_err().kind(),
+        "invalid-media"
+    );
+}
+
+#[test]
+fn parser_rejects_overflowing_fat_region_geometry() {
+    let image = build_fat32_image(vec![Fat32Node::file("x.txt", b"x".to_vec())]).unwrap();
+    let mut bytes = image.as_bytes().to_vec();
+    bytes[16] = u8::MAX;
+    bytes[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+
+    assert_eq!(
+        parse_fat32_boot_sector(&bytes).unwrap_err().kind(),
         "invalid-media"
     );
 }
