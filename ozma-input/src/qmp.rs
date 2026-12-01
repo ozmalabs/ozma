@@ -250,14 +250,15 @@ impl QmpSinkState {
             ));
         }
 
-        let mut events = Vec::with_capacity((dy.unsigned_abs() as usize).saturating_mul(2));
+        let steps = wheel_steps(dy);
+        let mut events = Vec::with_capacity((steps as usize).saturating_mul(2));
         if dy > 0 {
-            for _ in 0..dy {
+            for _ in 0..steps {
                 events.push(QmpInputEvent::button("wheel-up", true));
                 events.push(QmpInputEvent::button("wheel-up", false));
             }
         } else if dy < 0 {
-            for _ in 0..-dy {
+            for _ in 0..steps {
                 events.push(QmpInputEvent::button("wheel-down", true));
                 events.push(QmpInputEvent::button("wheel-down", false));
             }
@@ -288,6 +289,10 @@ impl QmpSinkState {
         }
         events
     }
+}
+
+fn wheel_steps(delta: i32) -> u32 {
+    delta.unsigned_abs()
 }
 
 /// QMP sink that queues `input-send-event` batches for a background task.
@@ -784,6 +789,11 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, codes::UNSUPPORTED);
         assert_eq!(error.details["event"], "wheel");
+    }
+
+    #[test]
+    fn wheel_steps_handles_minimum_delta_without_negation_overflow() {
+        assert_eq!(wheel_steps(i32::MIN), 1u32 << 31);
     }
 
     #[test]
