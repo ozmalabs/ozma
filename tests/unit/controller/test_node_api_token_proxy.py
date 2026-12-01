@@ -471,6 +471,50 @@ def test_host_read_proxies_require_read_scope(
 
 
 @pytest.mark.parametrize(
+    "url,node_path",
+    [
+        (f"/api/v1/nodes/{NODE_ID}/ui/hints", "/ui/hints"),
+        (f"/api/v1/nodes/{NODE_ID}/ui/windows", "/ui/windows"),
+        (f"/api/v1/nodes/{NODE_ID}/ui/scene", "/ui/scene"),
+    ],
+)
+def test_ui_read_proxies_require_read_scope(
+    fake_node, tmp_path, monkeypatch, url, node_path
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    denied = client.get(url, headers={"Authorization": "Bearer write-token"})
+    allowed = client.get(url, headers={"Authorization": "Bearer read-token"})
+
+    assert denied.status_code == 403, denied.text
+    assert allowed.status_code == 200, allowed.text
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["path"].startswith(node_path)
+
+
+@pytest.mark.parametrize(
     "path,status,code",
     [
         ("media", 501, "usb.unsupported"),

@@ -6575,7 +6575,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"providers": agent_engine._screen_reader._vision.list_providers()}
 
     @app.get("/api/v1/nodes/{node_id}/ui/hints")
-    async def node_ui_hints(node_id: str, level: int = 2) -> Any:
+    async def node_ui_hints(request: Request, node_id: str, level: int = 2) -> Any:
         """
         Get UI hints from the agent running inside a node's target machine.
 
@@ -6586,15 +6586,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         A node without an in-guest hint provider returns its typed
         ``supported:false`` body instead of a 200-shaped ``{"error": ...}``.
         """
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, f"/ui/hints?level={level}")
 
     @app.get("/api/v1/nodes/{node_id}/ui/windows")
-    async def node_ui_windows(node_id: str) -> Any:
+    async def node_ui_windows(request: Request, node_id: str) -> Any:
         """Read the node's bounded active-scene window projection."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/ui/windows")
 
     @app.get("/api/v1/nodes/{node_id}/ui/scene")
     async def node_ui_scene(
+        request: Request,
         node_id: str,
         format: str = "json",
         cols: int = 80,
@@ -6602,6 +6605,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         console: str | None = None,
     ) -> Any:
         """Read the node's bounded physical UI scene projection."""
+        _require_scope(request, SCOPE_READ)
         from urllib.parse import urlencode
 
         params: dict[str, str | int] = {
