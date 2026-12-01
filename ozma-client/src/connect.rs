@@ -397,11 +397,11 @@ pub struct ConnectServiceSessionOffer {
     pub expires_at: String,
 }
 
-/// Fixed audience for the future service gateway ticket.
+/// Fixed audience for a ticket presented to the controller-side service adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum ConnectServiceSessionAudience {
-    #[serde(rename = "ozma-service-gateway-v1")]
-    ServiceGatewayV1,
+    #[serde(rename = "ozma-controller-service-v1")]
+    ControllerServiceV1,
 }
 
 /// Builder for [`ConnectClient`].

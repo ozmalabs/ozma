@@ -551,7 +551,7 @@ pub trait ConnectDeviceKeyStore: Send + Sync {
         Ok(None)
     }
 
-    /// Load the bound Ed25519 key for future gateway challenge signing.
+    /// Load the bound Ed25519 key for future controller-adapter challenge signing.
     fn load_service_proof_key(
         &self,
         account_id: &str,

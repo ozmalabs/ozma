@@ -88,10 +88,12 @@ switch to a different Secret Service identity.
   service. Keep the allowed service set and authorization bound to the signed-in
   account, enrolled device, and controller/node identity. Do not infer access
   from discovery or from possession of a WireGuard key.
-- Use an unprivileged userspace transport selected by the agreed client/server
-  contract. Prefer direct connectivity when available; fall back to the
-  authorized application relay. Do not prompt for elevation or install system
-  routes during this flow.
+- Use an unprivileged WebRTC DataChannel for the fixed typed controller RPC.
+  The client is the offerer and the controller-side adapter is the answerer.
+  Try direct ICE first, then use session-scoped TURN credentials to relay opaque
+  DTLS packets. TURN provides transport only; Connect authorization and
+  controller JWT permissions remain separate. Do not prompt for elevation or
+  install system routes during this flow.
 - Show service identity, authorization state, selected path (direct or
   relayed), connection health, and actionable failure/retry state separately.
 - Reconnect after address/NAT changes without changing the logical device
@@ -101,12 +103,12 @@ switch to a different Secret Service identity.
   not silently expose a public endpoint or widen a service grant as fallback.
 
 **Userspace gate:** from a non-admin device on an external network, an invited
-user reaches the selected controller surface and one explicitly authorized
-node service. Prove direct-path success where possible and force direct-path
-failure to prove authorized relay fallback, then verify reconnect, revoke,
-expiry, Connect outage, and truthful path status without OS route changes.
+user reaches the selected typed controller RPC. Prove direct ICE success where
+possible and force direct-path failure to prove TURN packet relay, then verify
+reconnect, revoke, expiry, Connect outage, and truthful path status without OS
+route changes.
 
-#### Next planned gateway admission work (not implemented)
+#### Next planned signaling and session admission work (not implemented)
 
 - Implemented in the private server: enrollment accepts and validates an
   optional standard-base64 raw 32-byte Ed25519 `service_proof_public_key`,
@@ -123,26 +125,38 @@ expiry, Connect outage, and truthful path status without OS route changes.
   integration of this key with the standard non-admin service-access account
   flow. `LinuxConnectTunnel` still requires admin privileges and does not
   complete the userspace alpha path.
-- Authenticate gateway-to-Connect calls with a dedicated inbound mTLS gateway
-  principal on a private API path. Give it only session-consume and
-  session-status permissions. Do not reuse Connect's outbound relay client
-  certificate or trust caller-supplied identity headers.
-- The gateway sends a fresh challenge to the client over the established
-  DataChannel. The client signs a domain-separated transcript containing the
-  session/device/controller/service tuple, challenge, and DataChannel binding.
-  Connect verifies proof against the grant's snapshotted Ed25519 key, rechecks
-  current ownership/lifecycle state and fixed service/audience, and atomically
-  marks the ticket consumed before returning admission. Ticket, identity, proof,
-  or lifecycle mismatch fails closed.
+- Add bounded Connect rendezvous for SDP offers/answers and trickled ICE only;
+  Connect must not forward DataChannel bytes. Bind signaling to the live grant,
+  selected controller, device, and service, with strict size and expiry limits.
+  Issue session-scoped, short-lived TURN credentials to both peers. TURN
+  credentials alone can authorize relaying to arbitrary peer IPs and ports, so
+  configure server-side allow/deny policies that block private, loopback,
+  link-local, and metadata-service destinations. Enforce allocation,
+  bandwidth, and lifetime quotas, and verify that a credential cannot be used
+  as a general UDP relay. Never put a Connect bearer token or TURN password in
+  a URL or log.
+- The controller-side adapter answers the WebRTC offer. After DTLS establishes
+  the DataChannel, it sends a fresh challenge. The client signs a
+  domain-separated transcript containing the session/device/controller/service
+  tuple, challenge, and available channel-binding material with its separate
+  Ed25519 key. The adapter asks Connect to atomically consume the grant after
+  proof, expiry, revoke, ownership, and service checks. TURN relays opaque DTLS
+  packets opaquely; it cannot inspect or authorize DTLS contents and is not the
+  authorization checker or an application gateway.
+- Keep controller-user authentication separate from Connect account auth. The
+  client must obtain a controller JWT and the adapter must preserve its target
+  scopes. The selected-tester login flow over or before the DataChannel remains
+  unresolved; never forward a Connect bearer as a controller JWT.
 - Treat the five-minute ticket expiry as the admission deadline. After
-  admission, renew an authenticated status lease every 5–10 seconds, with each
-  lease capped at 10 seconds. Revoke or invalid state denies renewal; close
-  channels within 30 seconds. If Connect is unreachable, fail closed within
-  15 seconds. Polling current grant state is the initial alpha mechanism; a
-  durable push/outbox can be considered after the single-zone path is measured.
+  admission, have the controller adapter renew an authenticated status lease
+  every 5–10 seconds, with each lease capped at 10 seconds. Revoke or invalid
+  state denies renewal; close DataChannels within 30 seconds. If Connect is
+  unreachable, fail closed within 15 seconds. Polling current grant state is
+  the initial alpha mechanism; a durable push/outbox can follow if measured
+  needs justify it.
 - The current typed offer client only receives authorization offers. It does
   not prove device-key possession, consume a ticket, or establish a channel;
-  UI must not report the service connected until these gateway gates pass.
+  UI must not report the service connected until the controller-side service adapter accepts the session.
 
 #### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
 
@@ -150,11 +164,11 @@ expiry, Connect outage, and truthful path status without OS route changes.
   `ozma.controller.ui-api`. That helper runs with an Ozma node and serves node
   display sessions; adding a DataChannel there would terminate at that node,
   not at the controller UI/API service.
-- Put the direct-path service adapter at the controller service that owns the
-  UI/API. Put relay fallback in a separate, bounded service gateway that joins
-  only an authorized client session to that controller adapter. The gateway
-  must not be an open proxy, and FastAPI remains the authorization/control
-  plane rather than forwarding service bytes.
+- Put the DataChannel answerer at the controller service that owns the typed
+  RPC. Connect rendezvous carries bounded SDP/trickle signaling only; TURN
+  relays opaque DTLS packets when direct ICE fails. There is no separate
+  application-data gateway in this first WebRTC path, and Connect does not
+  forward service bytes.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,
@@ -176,14 +190,14 @@ expiry, Connect outage, and truthful path status without OS route changes.
   controller authentication enabled because the current disabled-auth mode
   grants all scopes. Do not forward or reinterpret Connect bearer tokens as
   controller credentials.
-- If DataChannel is selected, specify versioned framing, request IDs, ordered
-  reliability, chunk/message/body bounds, concurrent request limits, rate and
-  idle timeouts, and binary response handling. Bind admission to the existing
-  Ed25519 proof challenge and exact service tuple; keep controller-side
-  authorization active after transport admission.
+- Specify versioned DataChannel framing, request IDs, ordered reliability,
+  chunk/message/body bounds, concurrent request limits, rate and idle timeouts,
+  and binary response handling. Bind admission to the Ed25519 proof challenge
+  and exact service tuple; keep controller-side authorization active after
+  transport admission.
 - Reuse of the current node media helper is only a transport prototype option
   for a node service with an explicit node service ID. It does not satisfy the
-  controller UI/API service gate or change the direct-target/gateway boundary.
+  controller UI/API service gate or change the direct-target/controller-adapter boundary.
 
 #### Linux helper security design
 

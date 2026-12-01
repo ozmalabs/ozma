@@ -79,7 +79,7 @@ its standard-base64 raw 32-byte public key as optional
 `service_proof_public_key`. Retries reuse the stored proof key. A custom key
 store that does not support proof keys omits that field; the device remains
 usable for WireGuard but Connect will not issue it a service-session offer.
-The key exposes signing only for a future domain-separated gateway challenge;
+The key exposes signing only for a future domain-separated controller-adapter challenge;
 this client does not yet establish a DataChannel. Non-Linux protected key-store
 implementations are still needed before those platforms can enroll a
 service-access-capable device. It accepts only the configured controller
