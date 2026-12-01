@@ -16,6 +16,7 @@
 
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc as std_mpsc;
@@ -50,6 +51,8 @@ pub const FALLBACK_HEIGHT: u32 = 480;
 
 /// How long a frame read may block before the source reports an error.
 pub const DEFAULT_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
+
+const MAX_SYSFS_NAME_BYTES: u64 = 4096;
 
 /// Pixel formats in negotiation order: MJPEG, NV12, YUYV, then compressed
 /// passthrough (H.264, HEVC, AV1). MJPEG is preferred because it keeps USB
@@ -301,9 +304,7 @@ pub fn discover_v4l2(dev_root: &Path, sys_root: &Path) -> Result<Vec<V4l2Node>, 
         }
 
         let sys_name_path = sys_root.join(format!("video{index}")).join("name");
-        let name = fs::read_to_string(&sys_name_path)
-            .ok()
-            .map(|name| name.trim().to_owned())
+        let name = read_sysfs_name(&sys_name_path)
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| format!("V4L2 video{index}"));
         let capture_like = is_capture_like_name(&name);
@@ -319,6 +320,20 @@ pub fn discover_v4l2(dev_root: &Path, sys_root: &Path) -> Result<Vec<V4l2Node>, 
 
     nodes.sort_by_key(|node| node.index);
     Ok(nodes)
+}
+
+fn read_sysfs_name(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_SYSFS_NAME_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_SYSFS_NAME_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .map(|name| name.trim().to_owned())
 }
 
 /// Safe V4L2 discovery and capture provider.
@@ -1053,6 +1068,14 @@ mod tests {
         assert_eq!(parse_video_index("videoX"), None);
         assert_eq!(parse_video_index("video12x"), None);
         assert_eq!(parse_video_index("camera0"), None);
+    }
+
+    #[test]
+    fn oversized_sysfs_name_is_ignored() {
+        let tree = TempTree::new("oversized-name");
+        let path = tree.path().join("name");
+        fs::write(&path, vec![b'x'; (MAX_SYSFS_NAME_BYTES as usize) + 1]).unwrap();
+        assert_eq!(read_sysfs_name(&path), None);
     }
 
     #[test]
