@@ -39,6 +39,8 @@ pub struct BrowserSceneLimits {
     pub max_images_per_commit: usize,
     /// Number of most recent video metadata records retained.
     pub max_video_frames: usize,
+    /// Maximum serialized size of one retained video metadata record.
+    pub max_video_frame_bytes: usize,
     /// Number of connected session delivery states tracked by revision.
     pub max_tracked_sessions: usize,
 }
@@ -51,6 +53,7 @@ impl Default for BrowserSceneLimits {
             max_commits: 128,
             max_images_per_commit: 4096,
             max_video_frames: 32,
+            max_video_frame_bytes: 64 * 1024,
             max_tracked_sessions: 256,
         }
     }
@@ -93,6 +96,8 @@ pub enum SceneIngestError {
     StaleRevision { revision: u64, latest: u64 },
     #[error("invalid placement: {0}")]
     InvalidPlacement(String),
+    #[error("video metadata exceeds the {limit} byte limit")]
+    VideoFrameTooLarge { limit: usize },
 }
 
 impl SceneIngestError {
@@ -104,6 +109,7 @@ impl SceneIngestError {
             Self::CacheFull { .. } => "cache_full",
             Self::StaleRevision { .. } => "stale_revision",
             Self::InvalidPlacement(_) => "invalid_placement",
+            Self::VideoFrameTooLarge { .. } => "video_frame_too_large",
         }
     }
 }
@@ -343,7 +349,13 @@ impl BrowserSceneHub {
         &self,
         surface_id: u32,
         frame: serde_json::Value,
-    ) -> VideoFrameReport {
+    ) -> Result<VideoFrameReport, SceneIngestError> {
+        let max_bytes = self.limits().max_video_frame_bytes;
+        let serialized = serde_json::to_vec(&frame)
+            .map_err(|_| SceneIngestError::VideoFrameTooLarge { limit: max_bytes })?;
+        if serialized.len() > max_bytes {
+            return Err(SceneIngestError::VideoFrameTooLarge { limit: max_bytes });
+        }
         let mut state = self.lock();
         while state.video_frames.len() >= state.limits.max_video_frames {
             state.video_frames.pop_front();
@@ -351,9 +363,9 @@ impl BrowserSceneHub {
         state
             .video_frames
             .push_back(VideoFrameMeta { surface_id, frame });
-        VideoFrameReport {
+        Ok(VideoFrameReport {
             retained: state.video_frames.len(),
-        }
+        })
     }
 
     fn collect(&self, session: &Session, start_revision: u64, reset: bool) -> Vec<SceneUpdate> {
@@ -508,8 +520,9 @@ impl BrowserSceneSink for BrowserSceneHub {
         surface_id: u32,
         frame: serde_json::Value,
     ) -> Result<(), SceneSinkError> {
-        BrowserSceneHub::ingest_video_frame(self, surface_id, frame);
-        Ok(())
+        BrowserSceneHub::ingest_video_frame(self, surface_id, frame)
+            .map(|_| ())
+            .map_err(SceneSinkError::from)
     }
 }
 
@@ -729,12 +742,28 @@ mod tests {
             ..BrowserSceneLimits::default()
         });
         for frame in 1..=3 {
-            hub.ingest_video_frame(1, serde_json::json!(frame));
+            hub.ingest_video_frame(1, serde_json::json!(frame)).unwrap();
         }
         let frames = hub.video_frames();
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[1].frame, serde_json::json!(3));
         assert_eq!(hub.latest_video_frame().unwrap().surface_id, 1);
+    }
+
+    #[test]
+    fn rejects_video_metadata_that_would_exceed_retention_limit() {
+        let hub = BrowserSceneHub::with_limits(BrowserSceneLimits {
+            max_video_frame_bytes: 8,
+            ..BrowserSceneLimits::default()
+        });
+        let error = hub
+            .ingest_video_frame(1, serde_json::json!({"payload": "too large"}))
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            SceneIngestError::VideoFrameTooLarge { limit: 8 }
+        ));
+        assert!(hub.video_frames().is_empty());
     }
 
     #[test]
