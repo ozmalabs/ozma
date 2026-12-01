@@ -1499,6 +1499,143 @@ def test_node_display_includes_per_console_hls_status(fake_node, tmp_path):
     assert body["multi_console_hls"]["consoles"][1]["console"] == 1
 
 
+def test_node_wallpaper_proxy_forwards_status_and_local_path(fake_node, tmp_path):
+    status_document = {
+        "ok": True,
+        "available": True,
+        "tool": "feh",
+        "last_applied": None,
+        "verified": False,
+    }
+    change_document = {
+        "ok": True,
+        "applied": True,
+        "path": "/srv/wallpapers/guest.png",
+        "tool": "feh",
+        "format": "png",
+        "bytes": 128,
+        "argv": ["feh", "--bg-fill", "/srv/wallpapers/guest.png"],
+    }
+
+    def responder(method, record):
+        if method == "GET":
+            return 200, status_document, "application/json"
+        return 200, change_document, "application/json"
+
+    fake_node.responder = responder
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+
+    status = client.get(f"/api/v1/nodes/{NODE_ID}/wallpaper")
+    change = client.post(
+        f"/api/v1/nodes/{NODE_ID}/wallpaper",
+        json={"path": "/srv/wallpapers/guest.png"},
+    )
+
+    assert status.status_code == 200, status.text
+    assert status.json() == status_document
+    assert change.status_code == 200, change.text
+    assert change.json() == change_document
+    assert [request["path"] for request in fake_node.requests] == [
+        "/wallpaper",
+        "/wallpaper",
+    ]
+    assert fake_node.requests[0]["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert fake_node.requests[1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert fake_node.requests[1]["body"] == {"path": "/srv/wallpapers/guest.png"}
+
+
+def test_node_wallpaper_proxy_preserves_typed_node_error(fake_node, tmp_path):
+    expected = {
+        "ok": False,
+        "code": "wallpaper.remote_unsupported",
+        "error": "Wallpaper paths must be local files.",
+        "remediation": "Use a file that already exists on the target node.",
+    }
+    fake_node.responder = lambda _method, _record: (400, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/wallpaper", json={"path": "https://example.test/a.png"}
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json() == expected
+    assert TOKEN not in response.text
+
+
+def test_node_wallpaper_proxy_requires_read_and_write_scopes(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}/wallpaper"
+
+    read = client.get(base, headers={"Authorization": "Bearer read-token"})
+    denied_write = client.post(
+        base,
+        json={"path": "/tmp/image.png"},
+        headers={"Authorization": "Bearer read-token"},
+    )
+    allowed_write = client.post(
+        base,
+        json={"path": "/tmp/image.png"},
+        headers={"Authorization": "Bearer write-token"},
+    )
+
+    assert read.status_code == 200, read.text
+    assert denied_write.status_code == 403, denied_write.text
+    assert allowed_write.status_code == 200, allowed_write.text
+    assert [request["method"] for request in fake_node.requests] == ["GET", "POST"]
+
+
+@pytest.mark.parametrize(
+    "payload,expected_status",
+    [
+        (b"{", 400),
+        (b"[]", 400),
+        (b'{"path":"/tmp/a.png","extra":true}', 400),
+        (json.dumps({"path": "/" + "a" * 4096}).encode(), 400),
+        (b'{"path":"/tmp/a.png"}' + b" " * (8 * 1024), 413),
+    ],
+)
+def test_node_wallpaper_proxy_rejects_invalid_request_body(
+    fake_node, tmp_path, payload, expected_status
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/wallpaper",
+        content=payload,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
+
+
 def test_node_api_proxy_brackets_registered_ipv6_authority(
     fake_node, tmp_path, monkeypatch
 ):

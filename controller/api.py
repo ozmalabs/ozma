@@ -2097,6 +2097,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             and isinstance(payload.get("error"), str)
         )
 
+    def _is_typed_wallpaper_error(payload: Any) -> bool:
+        return (
+            isinstance(payload, dict)
+            and isinstance(payload.get("code"), str)
+            and payload["code"].startswith(("desktop.", "wallpaper."))
+            and isinstance(payload.get("error"), str)
+        )
+
     def _is_typed_backup_error(payload: Any) -> bool:
         """Whether a node body is a typed local-backup failure.
 
@@ -2352,6 +2360,74 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "multi_console_hls": connection.get("multi_console_hls"),
             "multi_console_webrtc": connection.get("multi_console_webrtc"),
         }
+
+    async def _proxy_node_wallpaper(
+        node_id: str, method: str = "GET", body: dict[str, Any] | None = None
+    ) -> Any:
+        status, payload = await _proxy_node_response(
+            node_id, "/wallpaper", method=method, body=body
+        )
+        if status in (401, 403):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            if _is_typed_unsupported(payload) or _is_typed_wallpaper_error(payload):
+                return JSONResponse(status_code=status, content=payload)
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=502,
+                detail=detail or f"Node returned HTTP {status}",
+            )
+        return payload
+
+    @app.get("/api/v1/nodes/{node_id}/wallpaper")
+    async def node_wallpaper_status(request: Request, node_id: str) -> Any:
+        """Read the target node's desktop wallpaper tool and last-applied state."""
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_wallpaper(node_id)
+
+    @app.post("/api/v1/nodes/{node_id}/wallpaper")
+    async def node_wallpaper_set(request: Request, node_id: str) -> Any:
+        """Apply an image path that already exists on the target node."""
+        _require_scope(request, SCOPE_WRITE)
+        max_body_bytes = 8 * 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > max_body_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Wallpaper request body exceeds 8192 bytes",
+                    )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400, detail="Wallpaper request Content-Length is invalid"
+                ) from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Wallpaper request body exceeds 8192 bytes",
+                )
+            raw.extend(chunk)
+        try:
+            body = json.loads(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Wallpaper body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Wallpaper body must be a JSON object")
+        if set(body) != {"path"}:
+            raise HTTPException(400, "Wallpaper body must contain only a path")
+        path = body.get("path")
+        if not isinstance(path, str) or not path:
+            raise HTTPException(400, "Wallpaper path must be a non-empty string up to 4096 bytes")
+        try:
+            path_bytes = path.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise HTTPException(400, "Wallpaper path must be valid UTF-8") from exc
+        if len(path_bytes) > 4096:
+            raise HTTPException(400, "Wallpaper path must be a non-empty string up to 4096 bytes")
+        return await _proxy_node_wallpaper(node_id, method="POST", body=body)
 
     @app.get("/api/v1/nodes/{node_id}/display/info")
     async def node_display_info(
