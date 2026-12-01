@@ -93,6 +93,30 @@ const STABLE_CONNECTION: Duration = Duration::from_secs(5);
 const BACKOFF_POLL: Duration = Duration::from_millis(25);
 /// HARD bound for `POST /serial/control` request bodies.
 const MAX_CONTROL_BODY_BYTES: usize = 1024;
+/// Default serial break duration in milliseconds (`TIOCSBRK` / `TIOCCBRK`).
+pub const DEFAULT_BREAK_MS: u64 = 250;
+/// Minimum serial break duration in milliseconds.
+pub const MIN_BREAK_MS: u64 = 1;
+/// Maximum serial break duration in milliseconds.
+pub const MAX_BREAK_MS: u64 = 2_000;
+/// Maximum AT command length (printable ASCII, no CR/LF).
+pub const MAX_AT_COMMAND_LEN: usize = 128;
+/// Default AT/modem dial timeout in milliseconds.
+pub const DEFAULT_AT_TIMEOUT_MS: u64 = 2_000;
+/// Minimum AT/modem dial timeout in milliseconds.
+pub const MIN_AT_TIMEOUT_MS: u64 = 50;
+/// Maximum AT/modem dial timeout in milliseconds.
+pub const MAX_AT_TIMEOUT_MS: u64 = 10_000;
+/// Maximum number of expected response tokens per AT/dial request.
+pub const MAX_AT_EXPECT: usize = 8;
+/// Maximum AT response bytes captured per dial call.
+pub const MAX_AT_RESPONSE_BYTES: usize = 4096;
+/// Minimum rotated session log file size in bytes.
+pub const MIN_LOG_MAX_BYTES: usize = 1024;
+/// Maximum rotated session log file size in bytes (10 MiB).
+pub const MAX_LOG_MAX_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum number of rotated backup files kept.
+pub const MAX_LOG_BACKUPS: usize = 10;
 
 /// Serial parity setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -229,6 +253,14 @@ impl Default for SerialReconnectConfig {
     }
 }
 
+/// Bounded rotated session log configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SerialLogConfig {
+    pub path: PathBuf,
+    pub max_bytes: usize,
+    pub backups: usize,
+}
+
 /// Validated serial provider configuration.
 #[derive(Clone, Debug)]
 pub struct SerialConfig {
@@ -241,7 +273,7 @@ pub struct SerialConfig {
     pub initial_dtr: Option<bool>,
     /// Initial RTS level requested on open; `None` leaves it untouched.
     pub initial_rts: Option<bool>,
-    /// Opt in to `POST /serial/control` (DTR/RTS only).
+    /// Opt in to `POST /serial/control` (DTR/RTS, break, dial).
     pub control_enabled: bool,
     /// Bounded reconnect policy after removal/read error.
     pub reconnect: SerialReconnectConfig,
@@ -255,6 +287,8 @@ pub struct SerialConfig {
     pub max_write_bytes: usize,
     /// Default SSE idle timeout.
     pub stream_idle: Duration,
+    /// Optional rotated session log file configuration.
+    pub session_log: Option<SerialLogConfig>,
 }
 
 impl SerialConfig {
@@ -285,6 +319,7 @@ impl SerialConfig {
             max_read_bytes: DEFAULT_READ_BYTES,
             max_write_bytes: MAX_WRITE_BYTES,
             stream_idle: Duration::from_millis(DEFAULT_STREAM_IDLE_MS),
+            session_log: None,
         };
         config.validate()?;
         Ok(config)
@@ -356,6 +391,21 @@ impl SerialConfig {
                     "reconnect maximum delay must be at least the minimum and at most 300000 ms"
                         .to_owned(),
             });
+        }
+        if let Some(log) = &self.session_log {
+            validate_device_path(&log.path)?;
+            if !(MIN_LOG_MAX_BYTES..=MAX_LOG_MAX_BYTES).contains(&log.max_bytes) {
+                return Err(SerialError::InvalidConfig {
+                    detail: format!(
+                        "session log max_bytes must be between {MIN_LOG_MAX_BYTES} and {MAX_LOG_MAX_BYTES}"
+                    ),
+                });
+            }
+            if log.backups > MAX_LOG_BACKUPS {
+                return Err(SerialError::InvalidConfig {
+                    detail: format!("session log backups must be <= {MAX_LOG_BACKUPS}"),
+                });
+            }
         }
         Ok(())
     }
@@ -430,6 +480,12 @@ pub enum SerialError {
     ControlDisabled,
     #[error("serial control requires exactly one or both of `dtr` and `rts` booleans")]
     InvalidControl,
+    #[error("invalid serial break duration: {detail}")]
+    InvalidBreak { detail: String },
+    #[error("invalid AT command: {detail}")]
+    InvalidAtCommand { detail: String },
+    #[error("modem AT command timed out: {detail}")]
+    DialTimeout { detail: String },
     #[error("invalid serial configuration: {detail}")]
     InvalidConfig { detail: String },
 }
@@ -456,6 +512,9 @@ impl SerialError {
             Self::ReconnectExhausted { .. } => "serial.reconnect-exhausted",
             Self::ControlDisabled => "serial.control-disabled",
             Self::InvalidControl => "serial.invalid-control",
+            Self::InvalidBreak { .. } => "serial.invalid-break",
+            Self::InvalidAtCommand { .. } => "serial.invalid-at-command",
+            Self::DialTimeout { .. } => "serial.dial-timeout",
             Self::InvalidConfig { .. } => "serial.invalid-config",
         }
     }
@@ -471,6 +530,7 @@ impl SerialError {
             Self::DeviceBusy { .. } => StatusCode::CONFLICT,
             Self::PayloadTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
             Self::WriteFailed { .. } | Self::ReadFailed { .. } => StatusCode::BAD_GATEWAY,
+            Self::DialTimeout { .. } => StatusCode::GATEWAY_TIMEOUT,
             Self::FlowControlUnsupported { .. } | Self::LineControlUnsupported { .. } => {
                 StatusCode::NOT_IMPLEMENTED
             }
@@ -480,6 +540,8 @@ impl SerialError {
             | Self::InvalidLimit { .. }
             | Self::InvalidCursor
             | Self::InvalidControl
+            | Self::InvalidBreak { .. }
+            | Self::InvalidAtCommand { .. }
             | Self::InvalidConfig { .. } => StatusCode::BAD_REQUEST,
         }
     }
@@ -524,9 +586,18 @@ impl SerialError {
                 "Fix the explicit device path and restart the node, or raise --serial-reconnect-attempts within its advertised bound."
             }
             Self::ControlDisabled => {
-                "Restart the node with --serial-control to allow POST /serial/control to change DTR/RTS."
+                "Restart the node with --serial-control to allow POST /serial/control, /serial/break, and /serial/dial."
             }
             Self::InvalidControl => "Send {\"dtr\": true|false} and/or {\"rts\": true|false}; no other fields are accepted.",
+            Self::InvalidBreak { .. } => {
+                "Send {\"duration_ms\": N} with a bounded duration between 1 and 2000 ms."
+            }
+            Self::InvalidAtCommand { .. } => {
+                "Send a printable ASCII AT command starting with AT (no CR/LF/control chars, max 128 bytes)."
+            }
+            Self::DialTimeout { .. } => {
+                "Modem did not return an expected response before timeout_ms expired."
+            }
         }
     }
 
@@ -740,6 +811,195 @@ impl SerialControlRequest {
     }
 }
 
+/// Request body for `POST /serial/break`.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SerialBreakRequest {
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+}
+
+/// Response for `POST /serial/break`.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SerialBreakResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub device: String,
+    pub duration_ms: u64,
+}
+
+/// Request body for `POST /serial/dial` (bounded AT command helper).
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SerialDialRequest {
+    pub command: String,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub expect: Option<Vec<String>>,
+}
+
+/// Response for `POST /serial/dial`.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SerialDialResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub device: String,
+    pub command: String,
+    pub matched: String,
+    pub response: String,
+}
+
+/// Strictly validate an AT command before writing it to the serial port.
+///
+/// No shell is ever invoked. Commands must start with `AT` (case-insensitive),
+/// be `2..=MAX_AT_COMMAND_LEN` bytes, and contain only printable ASCII (`0x20..=0x7E`)
+/// with no CR/LF/NUL/control characters.
+pub fn validate_at_command(raw: &str) -> Result<String, SerialError> {
+    let trimmed = raw.trim();
+    if trimmed.len() < 2 || trimmed.len() > MAX_AT_COMMAND_LEN {
+        return Err(SerialError::InvalidAtCommand {
+            detail: format!("AT command length must be between 2 and {MAX_AT_COMMAND_LEN} bytes"),
+        });
+    }
+    let prefix = &trimmed.as_bytes()[..2];
+    if !prefix.eq_ignore_ascii_case(b"AT") {
+        return Err(SerialError::InvalidAtCommand {
+            detail: "AT command must start with `AT`".to_owned(),
+        });
+    }
+    if !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return Err(SerialError::InvalidAtCommand {
+            detail:
+                "AT command must contain only printable ASCII characters (no CR/LF/control bytes)"
+                    .to_owned(),
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Sanitize raw serial session bytes for rotated file logging:
+/// - Redacts common secret values (`Bearer <tok>`, `password=<val>`, `token=<val>`, `secret=<val>`).
+/// - Escapes all ASCII control bytes (`< 0x20` except `\n`/`\t`, plus `0x7f`) as `\xNN` so
+///   terminal escape sequences cannot inject control codes into logs.
+pub fn sanitize_session_log_bytes(bytes: &[u8]) -> String {
+    let lossy = String::from_utf8_lossy(bytes);
+    let redacted = redact_secrets(&lossy);
+    let mut escaped = String::with_capacity(redacted.len());
+    for ch in redacted.chars() {
+        let code = ch as u32;
+        if ch == '\n' || ch == '\t' {
+            escaped.push(ch);
+        } else if code < 0x20 || code == 0x7f {
+            escaped.push_str(&format!("\\x{:02x}", code));
+        } else {
+            escaped.push(ch);
+        }
+    }
+    escaped
+}
+
+fn redact_secrets(input: &str) -> String {
+    let mut out = input.to_owned();
+    for prefix in [
+        "Bearer ",
+        "bearer ",
+        "password=",
+        "token=",
+        "secret=",
+        "api_key=",
+    ] {
+        let mut search_from = 0usize;
+        while let Some(rel) = out[search_from..].find(prefix) {
+            let start = search_from + rel + prefix.len();
+            let end = out[start..]
+                .find(|c: char| {
+                    c.is_whitespace() || c.is_control() || matches!(c, '&' | ';' | '"' | '\'')
+                })
+                .map_or(out.len(), |i| start + i);
+            if end > start {
+                out.replace_range(start..end, "[REDACTED]");
+                search_from = start + "[REDACTED]".len();
+            } else {
+                search_from = start;
+            }
+        }
+    }
+    out
+}
+
+/// Bounded, rotating session log writer.
+pub struct RotatingSessionLog {
+    config: SerialLogConfig,
+    current_size: usize,
+}
+
+impl RotatingSessionLog {
+    /// Open or initialize a rotating session log at `config.path`.
+    pub fn open(config: SerialLogConfig) -> io::Result<Self> {
+        let current_size = match std::fs::metadata(&config.path) {
+            Ok(meta) => meta.len() as usize,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
+            Err(err) => return Err(err),
+        };
+        Ok(Self {
+            config,
+            current_size,
+        })
+    }
+
+    /// Sanitize and append a `direction` (`RX`/`TX`) chunk, rotating when `max_bytes` would be exceeded.
+    pub fn write_entry(&mut self, direction: &str, bytes: &[u8]) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let sanitized = sanitize_session_log_bytes(bytes);
+        let line = format!("[{direction}] {sanitized}\n");
+        if self.current_size > 0
+            && self.current_size.saturating_add(line.len()) > self.config.max_bytes
+        {
+            self.rotate()?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.config.path)?;
+        file.write_all(line.as_bytes())?;
+        file.flush()?;
+        self.current_size = self.current_size.saturating_add(line.len());
+        Ok(())
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        if self.config.backups == 0 {
+            let _ = std::fs::remove_file(&self.config.path);
+            self.current_size = 0;
+            return Ok(());
+        }
+        let oldest = backup_path(&self.config.path, self.config.backups);
+        let _ = std::fs::remove_file(&oldest);
+        for idx in (1..self.config.backups).rev() {
+            let src = backup_path(&self.config.path, idx);
+            let dst = backup_path(&self.config.path, idx + 1);
+            if src.exists() {
+                std::fs::rename(&src, &dst)?;
+            }
+        }
+        if self.config.path.exists() {
+            let first_backup = backup_path(&self.config.path, 1);
+            std::fs::rename(&self.config.path, &first_backup)?;
+        }
+        self.current_size = 0;
+        Ok(())
+    }
+}
+
+fn backup_path(base: &Path, index: usize) -> PathBuf {
+    let mut os = base.as_os_str().to_os_string();
+    os.push(format!(".{index}"));
+    PathBuf::from(os)
+}
+
 /// Request body for `POST /serial/write`.
 #[derive(Debug, Default, Deserialize)]
 pub struct SerialWriteRequest {
@@ -908,6 +1168,8 @@ trait SerialPortOps: Send {
     fn set_dtr(&mut self, level: bool) -> Result<(), serialport::Error>;
     fn set_rts(&mut self, level: bool) -> Result<(), serialport::Error>;
     fn read_pin(&mut self, pin: SerialPin) -> Result<bool, serialport::Error>;
+    fn set_break(&mut self) -> Result<(), serialport::Error>;
+    fn clear_break(&mut self) -> Result<(), serialport::Error>;
     fn clear_buffers(&mut self);
 }
 
@@ -962,6 +1224,14 @@ impl SerialPortOps for RealSerialPort {
         }
     }
 
+    fn set_break(&mut self) -> Result<(), serialport::Error> {
+        self.port.set_break()
+    }
+
+    fn clear_break(&mut self) -> Result<(), serialport::Error> {
+        self.port.clear_break()
+    }
+
     fn clear_buffers(&mut self) {
         let _ = self.port.clear(serialport::ClearBuffer::All);
     }
@@ -998,6 +1268,7 @@ struct SerialInner {
     reconnects: AtomicU64,
     last_error: Mutex<Option<SerialStatusError>>,
     signal: broadcast::Sender<()>,
+    session_log: Mutex<Option<RotatingSessionLog>>,
 }
 
 /// Shared, opt-in serial provider.
@@ -1018,6 +1289,10 @@ impl SerialService {
             dtr: config.initial_dtr,
             rts: config.initial_rts,
         };
+        let session_log = config
+            .session_log
+            .clone()
+            .and_then(|log_cfg| RotatingSessionLog::open(log_cfg).ok());
         Self {
             inner: Arc::new(SerialInner {
                 buffer: Mutex::new(SerialBuffer::new(config.buffer_bytes)),
@@ -1035,6 +1310,7 @@ impl SerialService {
                 reconnects: AtomicU64::new(0),
                 last_error: Mutex::new(None),
                 signal,
+                session_log: Mutex::new(session_log),
             }),
         }
     }
@@ -1249,6 +1525,9 @@ impl SerialService {
         port.flush().map_err(|error| SerialError::WriteFailed {
             detail: bounded(&error.to_string()),
         })?;
+        if let Some(log) = lock(&self.inner.session_log).as_mut() {
+            let _ = log.write_entry("TX", &bytes);
+        }
         let bytes_out = self
             .inner
             .bytes_out
@@ -1316,6 +1595,142 @@ impl SerialService {
             rts,
             lines: self.line_states(),
         })
+    }
+
+    /// Assert a bounded serial break (`TIOCSBRK` / `TIOCCBRK`) on the open device.
+    /// Opt-in via `--serial-control`.
+    pub fn send_break(
+        &self,
+        request: SerialBreakRequest,
+    ) -> Result<SerialBreakResponse, SerialError> {
+        if !self.inner.config.control_enabled {
+            return Err(SerialError::ControlDisabled);
+        }
+        let duration_ms = request.duration_ms.unwrap_or(DEFAULT_BREAK_MS);
+        if !(MIN_BREAK_MS..=MAX_BREAK_MS).contains(&duration_ms) {
+            return Err(SerialError::InvalidBreak {
+                detail: format!(
+                    "break duration_ms must be between {MIN_BREAK_MS} and {MAX_BREAK_MS}, got {duration_ms}"
+                ),
+            });
+        }
+        if !self.inner.connected.load(Ordering::SeqCst) {
+            return Err(SerialError::NotConnected);
+        }
+        let mut writer = lock(&self.inner.writer);
+        let port = writer.as_mut().ok_or(SerialError::NotConnected)?;
+        port.set_break()
+            .map_err(|error| map_line_error("break", &error))?;
+        std::thread::sleep(Duration::from_millis(duration_ms));
+        port.clear_break()
+            .map_err(|error| map_line_error("break", &error))?;
+        Ok(SerialBreakResponse {
+            ok: true,
+            supported: true,
+            device: self.device().display().to_string(),
+            duration_ms,
+        })
+    }
+
+    /// Send a validated AT command and wait up to `timeout_ms` for a matching modem response.
+    /// Opt-in via `--serial-control`. Never invokes a shell.
+    pub fn dial(&self, request: SerialDialRequest) -> Result<SerialDialResponse, SerialError> {
+        if !self.inner.config.control_enabled {
+            return Err(SerialError::ControlDisabled);
+        }
+        let command = validate_at_command(&request.command)?;
+        let timeout_ms = request.timeout_ms.unwrap_or(DEFAULT_AT_TIMEOUT_MS);
+        if !(MIN_AT_TIMEOUT_MS..=MAX_AT_TIMEOUT_MS).contains(&timeout_ms) {
+            return Err(SerialError::InvalidAtCommand {
+                detail: format!(
+                    "AT timeout_ms must be between {MIN_AT_TIMEOUT_MS} and {MAX_AT_TIMEOUT_MS}, got {timeout_ms}"
+                ),
+            });
+        }
+        let expect: Vec<String> = match request.expect {
+            Some(list) => {
+                if list.is_empty() || list.len() > MAX_AT_EXPECT {
+                    return Err(SerialError::InvalidAtCommand {
+                        detail: format!(
+                            "AT expect list must contain between 1 and {MAX_AT_EXPECT} tokens"
+                        ),
+                    });
+                }
+                for tok in &list {
+                    if tok.trim().is_empty() {
+                        return Err(SerialError::InvalidAtCommand {
+                            detail: "AT expect tokens must be non-empty".to_owned(),
+                        });
+                    }
+                }
+                list
+            }
+            None => vec![
+                "OK".to_owned(),
+                "CONNECT".to_owned(),
+                "ERROR".to_owned(),
+                "NO CARRIER".to_owned(),
+                "BUSY".to_owned(),
+                "NO DIALTONE".to_owned(),
+            ],
+        };
+
+        if !self.inner.connected.load(Ordering::SeqCst) {
+            return Err(SerialError::NotConnected);
+        }
+
+        let start_cursor = self.stream_cursor();
+        let wire = format!("{command}\r");
+        let wire_bytes = wire.as_bytes();
+        {
+            let mut writer = lock(&self.inner.writer);
+            let port = writer.as_mut().ok_or(SerialError::NotConnected)?;
+            port.write_all(wire_bytes)
+                .map_err(|error| SerialError::WriteFailed {
+                    detail: bounded(&error.to_string()),
+                })?;
+            port.flush().map_err(|error| SerialError::WriteFailed {
+                detail: bounded(&error.to_string()),
+            })?;
+        }
+        self.inner
+            .bytes_out
+            .fetch_add(wire_bytes.len() as u64, Ordering::SeqCst);
+        if let Some(log) = lock(&self.inner.session_log).as_mut() {
+            let _ = log.write_entry("TX", wire_bytes);
+        }
+
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let mut cursor = start_cursor;
+        let mut collected = Vec::new();
+        loop {
+            if let Ok(chunk) = self.buffer_read(cursor, MAX_AT_RESPONSE_BYTES) {
+                if !chunk.bytes.is_empty() {
+                    let take = MAX_AT_RESPONSE_BYTES.saturating_sub(collected.len());
+                    collected.extend_from_slice(&chunk.bytes[..chunk.bytes.len().min(take)]);
+                    cursor = chunk.next;
+                }
+            }
+            let text = String::from_utf8_lossy(&collected);
+            if let Some(matched) = expect.iter().find(|tok| text.contains(tok.as_str())) {
+                return Ok(SerialDialResponse {
+                    ok: true,
+                    supported: true,
+                    device: self.device().display().to_string(),
+                    command,
+                    matched: matched.clone(),
+                    response: text.into_owned(),
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(SerialError::DialTimeout {
+                    detail: format!(
+                        "AT command {command:?} did not match any expected response within {timeout_ms} ms"
+                    ),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn subscribe(&self) -> broadcast::Receiver<()> {
@@ -1489,6 +1904,9 @@ fn read_until_error(inner: &SerialInner, port: &mut dyn SerialPortOps) -> Option
             Ok(read) => {
                 lock(&inner.buffer).push(&chunk[..read]);
                 inner.bytes_in.fetch_add(read as u64, Ordering::SeqCst);
+                if let Some(log) = lock(&inner.session_log).as_mut() {
+                    let _ = log.write_entry("RX", &chunk[..read]);
+                }
                 let _ = inner.signal.send(());
             }
             Err(error)
@@ -1750,6 +2168,14 @@ pub fn router(service: Option<SerialService>) -> Router {
             post(control_handler)
                 .layer(axum::extract::DefaultBodyLimit::max(MAX_CONTROL_BODY_BYTES)),
         )
+        .route(
+            "/serial/break",
+            post(break_handler).layer(axum::extract::DefaultBodyLimit::max(MAX_CONTROL_BODY_BYTES)),
+        )
+        .route(
+            "/serial/dial",
+            post(dial_handler).layer(axum::extract::DefaultBodyLimit::max(MAX_CONTROL_BODY_BYTES)),
+        )
         .with_state(SerialRouteState { service })
 }
 
@@ -1830,6 +2256,84 @@ async fn control_handler(
     let result = tokio::task::spawn_blocking(move || service.control(request)).await;
     match result {
         Ok(Ok(control)) => match serde_json::to_value(control) {
+            Ok(body) => json_no_store(StatusCode::OK, body),
+            Err(_) => SerialError::WriteFailed {
+                detail: "could not serialize response".to_owned(),
+            }
+            .into_response(),
+        },
+        Ok(Err(error)) => error.into_response(),
+        Err(error) => SerialError::WriteFailed {
+            detail: bounded(&error.to_string()),
+        }
+        .into_response(),
+    }
+}
+
+async fn break_handler(
+    State(state): State<SerialRouteState>,
+    body: Result<Json<SerialBreakRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let Json(request) = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return SerialError::PayloadTooLarge {
+                max: MAX_CONTROL_BODY_BYTES,
+            }
+            .into_response()
+        }
+        Err(error) => {
+            return SerialError::InvalidBreak {
+                detail: bounded(&error.body_text()),
+            }
+            .into_response()
+        }
+    };
+    let result = tokio::task::spawn_blocking(move || service.send_break(request)).await;
+    match result {
+        Ok(Ok(resp)) => match serde_json::to_value(resp) {
+            Ok(body) => json_no_store(StatusCode::OK, body),
+            Err(_) => SerialError::WriteFailed {
+                detail: "could not serialize response".to_owned(),
+            }
+            .into_response(),
+        },
+        Ok(Err(error)) => error.into_response(),
+        Err(error) => SerialError::WriteFailed {
+            detail: bounded(&error.to_string()),
+        }
+        .into_response(),
+    }
+}
+
+async fn dial_handler(
+    State(state): State<SerialRouteState>,
+    body: Result<Json<SerialDialRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let Json(request) = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return SerialError::PayloadTooLarge {
+                max: MAX_CONTROL_BODY_BYTES,
+            }
+            .into_response()
+        }
+        Err(error) => {
+            return SerialError::InvalidAtCommand {
+                detail: bounded(&error.body_text()),
+            }
+            .into_response()
+        }
+    };
+    let result = tokio::task::spawn_blocking(move || service.dial(request)).await;
+    match result {
+        Ok(Ok(resp)) => match serde_json::to_value(resp) {
             Ok(body) => json_no_store(StatusCode::OK, body),
             Err(_) => SerialError::WriteFailed {
                 detail: "could not serialize response".to_owned(),
@@ -2073,6 +2577,9 @@ mod tests {
         ri: Option<bool>,
         reject_dtr: bool,
         reject_rts: bool,
+        reject_break: bool,
+        breaks_set: u32,
+        breaks_cleared: u32,
         written: Vec<u8>,
         clears: u32,
     }
@@ -2154,6 +2661,30 @@ mod tests {
             value.ok_or_else(|| {
                 serialport::Error::new(serialport::ErrorKind::InvalidInput, "fake pin unavailable")
             })
+        }
+
+        fn set_break(&mut self) -> Result<(), serialport::Error> {
+            let mut state = lock(&self.state);
+            if state.reject_break {
+                return Err(serialport::Error::new(
+                    serialport::ErrorKind::InvalidInput,
+                    "fake break unsupported",
+                ));
+            }
+            state.breaks_set += 1;
+            Ok(())
+        }
+
+        fn clear_break(&mut self) -> Result<(), serialport::Error> {
+            let mut state = lock(&self.state);
+            if state.reject_break {
+                return Err(serialport::Error::new(
+                    serialport::ErrorKind::InvalidInput,
+                    "fake break unsupported",
+                ));
+            }
+            state.breaks_cleared += 1;
+            Ok(())
         }
 
         fn clear_buffers(&mut self) {
@@ -3153,5 +3684,136 @@ mod tests {
         let (status, body) = post(&app, "/serial/write", json!({"hex": "00"})).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body_json(&body)["code"], "serial.not-connected");
+    }
+
+    #[tokio::test]
+    async fn break_endpoint_requires_control_and_bounds_duration() {
+        let factory = FakeFactory::new(
+            vec![
+                FakeSpec::ok(FakePortState::default()),
+                FakeSpec::ok(FakePortState::default()),
+            ],
+            None,
+        );
+        let mut cfg = test_config("/dev/ttyFakeBreak");
+        cfg.control_enabled = false;
+        let ro_service = SerialService::with_opener(cfg, factory.opener());
+        ro_service.start().unwrap();
+        let app_ro = router(Some(ro_service.clone()));
+
+        let (status, body) = post(&app_ro, "/serial/break", json!({"duration_ms": 50})).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body_json(&body)["code"], "serial.control-disabled");
+        ro_service.stop();
+
+        let mut cfg_ctrl = test_config("/dev/ttyFakeBreak");
+        cfg_ctrl.control_enabled = true;
+        let service = SerialService::with_opener(cfg_ctrl, factory.opener());
+        service.start().unwrap();
+        let port_state = lock(&factory.inner).ports[1].clone();
+        let app = router(Some(service.clone()));
+
+        let (status, body) = post(&app, "/serial/break", json!({"duration_ms": 20})).await;
+        assert_eq!(status, StatusCode::OK);
+        let parsed = body_json(&body);
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["duration_ms"], 20);
+        assert_eq!(lock(&port_state).breaks_set, 1);
+        assert_eq!(lock(&port_state).breaks_cleared, 1);
+
+        // Out-of-bounds break duration -> 400.
+        let (status, bad) = post(&app, "/serial/break", json!({"duration_ms": 0})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body_json(&bad)["code"], "serial.invalid-break");
+        let (status, bad2) = post(&app, "/serial/break", json!({"duration_ms": 99_999})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body_json(&bad2)["code"], "serial.invalid-break");
+        service.stop();
+    }
+
+    #[tokio::test]
+    async fn dial_at_helper_validates_commands_matches_response_and_times_out() {
+        let factory = FakeFactory::new(vec![FakeSpec::ok(FakePortState::default())], None);
+        let mut cfg = test_config("/dev/ttyFakeDial");
+        cfg.control_enabled = true;
+        let service = SerialService::with_opener(cfg, factory.opener());
+        service.start().unwrap();
+        let port_state = lock(&factory.inner).ports[0].clone();
+        let app = router(Some(service.clone()));
+
+        // Invalid AT commands (no AT prefix, embedded newline/control chars) are rejected.
+        for bad_cmd in ["echo hi", "AT\r\n+BAD", "AT\x00", "A"] {
+            let (status, body) = post(&app, "/serial/dial", json!({"command": bad_cmd})).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad_cmd:?}");
+            assert_eq!(body_json(&body)["code"], "serial.invalid-at-command");
+        }
+
+        // Queue modem response and verify match.
+        lock(&port_state)
+            .reads
+            .push_back(b"\r\n+CSQ: 24,0\r\nOK\r\n".to_vec());
+        let (status, body) = post(
+            &app,
+            "/serial/dial",
+            json!({"command": "AT+CSQ", "timeout_ms": 500}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let parsed = body_json(&body);
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["command"], "AT+CSQ");
+        assert_eq!(parsed["matched"], "OK");
+        assert!(parsed["response"].as_str().unwrap().contains("+CSQ: 24,0"));
+        assert_eq!(lock(&port_state).written, b"AT+CSQ\r");
+
+        // Timeout when no expected token arrives.
+        let (status, timeout_body) = post(
+            &app,
+            "/serial/dial",
+            json!({"command": "ATZ", "timeout_ms": 60, "expect": ["CONNECT"]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(body_json(&timeout_body)["code"], "serial.dial-timeout");
+        service.stop();
+    }
+
+    #[test]
+    fn rotated_session_logging_rotates_files_and_sanitizes_secrets_and_controls() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("serial-session.log");
+        let mut log = RotatingSessionLog::open(SerialLogConfig {
+            path: log_path.clone(),
+            max_bytes: 120,
+            backups: 2,
+        })
+        .unwrap();
+
+        // Control chars (e.g. ANSI CSI) and secrets are sanitized.
+        log.write_entry(
+            "RX",
+            b"\x1b[31mAuthorization: Bearer supersecret123 password=hunter2\x07",
+        )
+        .unwrap();
+        let first_content = std::fs::read_to_string(&log_path).unwrap();
+        assert!(first_content.contains("\\x1b[31m"));
+        assert!(first_content.contains("\\x07"));
+        assert!(!first_content.contains("supersecret123"));
+        assert!(!first_content.contains("hunter2"));
+        assert!(first_content.contains("Bearer [REDACTED]"));
+        assert!(first_content.contains("password=[REDACTED]"));
+
+        // Additional writes trigger rotation up to 2 backups.
+        for i in 0..6 {
+            log.write_entry(
+                "TX",
+                format!("line-{i}-padding-to-trigger-rotation-now").as_bytes(),
+            )
+            .unwrap();
+        }
+        assert!(log_path.exists());
+        assert!(dir.path().join("serial-session.log.1").exists());
+        assert!(dir.path().join("serial-session.log.2").exists());
+        assert!(!dir.path().join("serial-session.log.3").exists());
     }
 }

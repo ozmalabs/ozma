@@ -42,6 +42,12 @@ pub const MAX_FD_DATA_BYTES: usize = 64;
 pub const MAX_STANDARD_ID: u32 = 0x7ff;
 /// Largest extended 29-bit CAN identifier.
 pub const MAX_EXTENDED_ID: u32 = 0x1fff_ffff;
+/// Maximum number of `CAN_RAW_FILTER` acceptance filters per interface.
+pub const MAX_CAN_FILTERS: usize = 16;
+/// Maximum bounded ISO-TP (ISO 15765-2) payload size in bytes.
+pub const MAX_ISOTP_BYTES: usize = 1024;
+/// Maximum inter-frame separation time in milliseconds for ISO-TP send.
+pub const MAX_ISOTP_ST_MIN_MS: u8 = 50;
 /// `ip` status deadline.
 pub const STATUS_TIMEOUT_MS: u64 = 2_000;
 /// Bounded `ip` stdout/stderr reads.
@@ -423,6 +429,241 @@ fn parse_hex_data(input: &str, max: usize) -> Result<Vec<u8>, BusError> {
     Ok(bytes)
 }
 
+/// SocketCAN `CAN_RAW_FILTER` acceptance filter (`id` + `mask` matching).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanAcceptanceFilter {
+    pub id: u32,
+    pub mask: u32,
+    #[serde(default)]
+    pub extended: bool,
+    #[serde(default)]
+    pub inverted: bool,
+}
+
+impl CanAcceptanceFilter {
+    pub fn validate(&self) -> Result<(), BusError> {
+        let ceiling = if self.extended {
+            MAX_EXTENDED_ID
+        } else {
+            MAX_STANDARD_ID
+        };
+        if self.id > ceiling {
+            return Err(invalid_request(format!(
+                "CAN filter id 0x{:x} exceeds 0x{ceiling:x}",
+                self.id
+            )));
+        }
+        if self.mask > ceiling {
+            return Err(invalid_request(format!(
+                "CAN filter mask 0x{:x} exceeds 0x{ceiling:x}",
+                self.mask
+            )));
+        }
+        Ok(())
+    }
+
+    /// True when `frame` matches this acceptance filter (respecting `extended` and `inverted`).
+    pub fn matches(&self, frame: &CanFrameInfo) -> bool {
+        let base =
+            self.extended == frame.extended && ((frame.id & self.mask) == (self.id & self.mask));
+        if self.inverted {
+            !base
+        } else {
+            base
+        }
+    }
+}
+
+/// `POST /buses/can/{iface}/filters` body.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanFiltersRequest {
+    pub filters: Vec<CanAcceptanceFilter>,
+}
+
+/// `POST /buses/can/{iface}/filters` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CanFiltersResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub iface: String,
+    pub count: usize,
+    pub filters: Vec<CanAcceptanceFilter>,
+}
+
+/// Segment a bounded payload into classic 8-byte ISO-TP (ISO 15765-2) CAN frames.
+pub fn isotp_segment(payload: &[u8], pad: Option<u8>) -> Result<Vec<Vec<u8>>, BusError> {
+    if payload.is_empty() || payload.len() > MAX_ISOTP_BYTES {
+        return Err(invalid_request(format!(
+            "ISO-TP payload length must be between 1 and {MAX_ISOTP_BYTES} bytes, got {}",
+            payload.len()
+        )));
+    }
+    if payload.len() <= 7 {
+        let mut frame = Vec::with_capacity(if pad.is_some() { 8 } else { 1 + payload.len() });
+        frame.push(payload.len() as u8);
+        frame.extend_from_slice(payload);
+        if let Some(pad_byte) = pad {
+            frame.resize(8, pad_byte);
+        }
+        return Ok(vec![frame]);
+    }
+
+    let total_len = payload.len();
+    let mut frames = Vec::new();
+    let mut ff = Vec::with_capacity(8);
+    ff.push(0x10 | ((total_len >> 8) as u8 & 0x0f));
+    ff.push((total_len & 0xff) as u8);
+    ff.extend_from_slice(&payload[..6]);
+    frames.push(ff);
+
+    let mut offset = 6usize;
+    let mut seq = 1u8;
+    while offset < total_len {
+        let end = (offset + 7).min(total_len);
+        let chunk = &payload[offset..end];
+        let mut cf = Vec::with_capacity(if pad.is_some() { 8 } else { 1 + chunk.len() });
+        cf.push(0x20 | (seq & 0x0f));
+        cf.extend_from_slice(chunk);
+        if let Some(pad_byte) = pad {
+            cf.resize(8, pad_byte);
+        }
+        frames.push(cf);
+        offset = end;
+        seq = (seq + 1) & 0x0f;
+    }
+    Ok(frames)
+}
+
+/// Reassemble a bounded ISO-TP (ISO 15765-2) payload from classic CAN frames.
+pub fn isotp_reassemble(frames: &[&[u8]], max_bytes: usize) -> Result<Vec<u8>, BusError> {
+    let limit = max_bytes.min(MAX_ISOTP_BYTES);
+    let first = frames
+        .first()
+        .ok_or_else(|| invalid_request("ISO-TP reassembly requires at least one frame"))?;
+    if first.is_empty() {
+        return Err(invalid_request("ISO-TP frame is empty"));
+    }
+    let pci_type = first[0] >> 4;
+    match pci_type {
+        0 => {
+            let len = (first[0] & 0x0f) as usize;
+            if len == 0 || len > 7 || len > limit || first.len() < 1 + len {
+                return Err(invalid_request(format!(
+                    "invalid ISO-TP single-frame length {len}"
+                )));
+            }
+            Ok(first[1..1 + len].to_vec())
+        }
+        1 => {
+            if first.len() < 8 {
+                return Err(invalid_request("ISO-TP first frame must be 8 bytes"));
+            }
+            let total_len = (((first[0] & 0x0f) as usize) << 8) | (first[1] as usize);
+            if total_len < 8 || total_len > limit {
+                return Err(invalid_request(format!(
+                    "ISO-TP multi-frame length {total_len} outside 8..={limit}"
+                )));
+            }
+            let mut out = Vec::with_capacity(total_len);
+            out.extend_from_slice(&first[2..8]);
+            let mut expected_seq = 1u8;
+            for frame in &frames[1..] {
+                if out.len() >= total_len {
+                    break;
+                }
+                if frame.is_empty() {
+                    return Err(invalid_request("ISO-TP consecutive frame is empty"));
+                }
+                if (frame[0] >> 4) != 2 {
+                    return Err(invalid_request(format!(
+                        "expected ISO-TP consecutive frame (0x2_), got 0x{:02x}",
+                        frame[0]
+                    )));
+                }
+                let seq = frame[0] & 0x0f;
+                if seq != expected_seq {
+                    return Err(invalid_request(format!(
+                        "ISO-TP sequence mismatch: expected {expected_seq}, got {seq}"
+                    )));
+                }
+                let remaining = total_len - out.len();
+                let take = remaining.min(7);
+                if frame.len() < 1 + take {
+                    return Err(invalid_request("ISO-TP consecutive frame is truncated"));
+                }
+                out.extend_from_slice(&frame[1..1 + take]);
+                expected_seq = (expected_seq + 1) & 0x0f;
+            }
+            if out.len() != total_len {
+                return Err(invalid_request(format!(
+                    "incomplete ISO-TP message: got {} of {total_len} bytes",
+                    out.len()
+                )));
+            }
+            Ok(out)
+        }
+        other => Err(invalid_request(format!(
+            "unexpected initial ISO-TP PCI type {other}"
+        ))),
+    }
+}
+
+/// `POST /buses/can/{iface}/isotp/send` body.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanIsotpSendRequest {
+    pub id: u32,
+    #[serde(default)]
+    pub extended: bool,
+    /// Payload as bounded hex (up to [`MAX_ISOTP_BYTES`]).
+    pub data: String,
+    #[serde(default)]
+    pub pad: Option<u8>,
+    #[serde(default)]
+    pub st_min_ms: Option<u8>,
+}
+
+/// `POST /buses/can/{iface}/isotp/send` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CanIsotpSendResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub iface: String,
+    pub id: u32,
+    pub extended: bool,
+    pub bytes: usize,
+    pub frames_sent: usize,
+}
+
+/// `POST /buses/can/{iface}/isotp/reassemble` body.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanIsotpReassembleRequest {
+    pub id: u32,
+    #[serde(default)]
+    pub extended: bool,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// `POST /buses/can/{iface}/isotp/reassemble` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CanIsotpReassembleResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub iface: String,
+    pub id: u32,
+    pub extended: bool,
+    pub bytes: usize,
+    pub data: String,
+    pub encoding: &'static str,
+}
+
 /// CAN backend abstraction. Production uses [`RealCanBackend`]; tests inject a
 /// fake so allowlist/send-opt-in enforcement and bounds are observable without
 /// touching a real interface.
@@ -435,12 +676,18 @@ pub trait CanBackend: Send + Sync {
         limit: usize,
         capacity: usize,
     ) -> Result<CanFrameSnapshot, BusError>;
+
+    /// Apply SocketCAN `CAN_RAW_FILTER` acceptance filters for `iface`.
+    fn set_filters(&self, _iface: &str, _filters: &[CanAcceptanceFilter]) -> Result<(), BusError> {
+        Err(unsupported())
+    }
 }
 
 /// Real Linux SocketCAN backend.
 #[derive(Default)]
 pub struct RealCanBackend {
     captures: Mutex<BTreeMap<String, Arc<RealCapture>>>,
+    filters: Mutex<BTreeMap<String, Vec<CanAcceptanceFilter>>>,
 }
 
 impl CanBackend for RealCanBackend {
@@ -476,6 +723,13 @@ impl CanBackend for RealCanBackend {
     ) -> Result<CanFrameSnapshot, BusError> {
         #[cfg(target_os = "linux")]
         {
+            let active_filters = self
+                .filters
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(iface)
+                .cloned()
+                .unwrap_or_default();
             let capture = {
                 let mut captures = self
                     .captures
@@ -484,7 +738,7 @@ impl CanBackend for RealCanBackend {
                 if let Some(capture) = captures.get(iface) {
                     capture.clone()
                 } else {
-                    let capture = Arc::new(RealCapture::start(iface, capacity)?);
+                    let capture = Arc::new(RealCapture::start(iface, capacity, &active_filters)?);
                     captures.insert(iface.to_owned(), capture.clone());
                     capture
                 }
@@ -494,6 +748,34 @@ impl CanBackend for RealCanBackend {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (iface, limit, capacity);
+            Err(unsupported())
+        }
+    }
+
+    fn set_filters(&self, iface: &str, filters: &[CanAcceptanceFilter]) -> Result<(), BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            // Verify filters can be applied to a SocketCAN socket for `iface` right away.
+            let probe = CaptureSocket::open(iface).map_err(|error| {
+                map_can_io(&format!("opening a CAN filter socket on {iface}"), error)
+            })?;
+            probe.apply_filters(filters).map_err(|error| {
+                map_can_io(&format!("setting CAN_RAW_FILTER on {iface}"), error)
+            })?;
+            self.filters
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(iface.to_owned(), filters.to_vec());
+            // Drop any existing capture worker so the next snapshot reopens with the new filter.
+            self.captures
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(iface);
+            Ok(())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (iface, filters);
             Err(unsupported())
         }
     }
@@ -515,7 +797,11 @@ struct RealCapture {
 
 impl RealCapture {
     #[cfg(target_os = "linux")]
-    fn start(iface: &str, capacity: usize) -> Result<Self, BusError> {
+    fn start(
+        iface: &str,
+        capacity: usize,
+        filters: &[CanAcceptanceFilter],
+    ) -> Result<Self, BusError> {
         let socket = match CaptureSocket::open(iface) {
             Ok(socket) => socket,
             Err(error) => {
@@ -525,6 +811,11 @@ impl RealCapture {
                 ))
             }
         };
+        if !filters.is_empty() {
+            socket.apply_filters(filters).map_err(|error| {
+                map_can_io(&format!("setting CAN_RAW_FILTER on {iface}"), error)
+            })?;
+        }
         socket
             .set_read_timeout(Some(Duration::from_millis(CAPTURE_READ_TIMEOUT_MS)))
             .map_err(|error| {
@@ -661,6 +952,30 @@ impl CaptureSocket {
         match self {
             Self::Fd(socket) => socket.set_read_timeout(timeout),
             Self::Classic(socket) => socket.set_read_timeout(timeout),
+        }
+    }
+
+    fn apply_filters(&self, filters: &[CanAcceptanceFilter]) -> std::io::Result<()> {
+        use socketcan::SocketOptions;
+        const CAN_EFF_FLAG: u32 = 0x8000_0000;
+        const CAN_INV_FILTER: u32 = 0x2000_0000;
+        let raw_filters: Vec<socketcan::CanFilter> = filters
+            .iter()
+            .map(|f| {
+                let mut id = f.id;
+                let mask = f.mask | CAN_EFF_FLAG;
+                if f.extended {
+                    id |= CAN_EFF_FLAG;
+                }
+                if f.inverted {
+                    id |= CAN_INV_FILTER;
+                }
+                socketcan::CanFilter::new(id, mask)
+            })
+            .collect();
+        match self {
+            Self::Fd(socket) => socket.set_filters(&raw_filters),
+            Self::Classic(socket) => socket.set_filters(&raw_filters),
         }
     }
 }
@@ -1213,6 +1528,162 @@ impl BusState {
             encoding: "hex",
         })
     }
+
+    pub(super) fn can_set_filters(
+        &self,
+        iface_raw: &str,
+        request: CanFiltersRequest,
+    ) -> Result<CanFiltersResponse, BusError> {
+        if !self.inner.config.can.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let iface = validate_iface(iface_raw)?;
+        if !self.inner.config.can.allows(&iface) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "CAN interface {iface} is not allowlisted; add --can-allow {iface}"
+                ),
+            });
+        }
+        if request.filters.len() > MAX_CAN_FILTERS {
+            return Err(invalid_request(format!(
+                "CAN filter count {} exceeds {MAX_CAN_FILTERS}",
+                request.filters.len()
+            )));
+        }
+        for filter in &request.filters {
+            filter.validate()?;
+        }
+        self.inner.can.set_filters(&iface, &request.filters)?;
+        Ok(CanFiltersResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            iface,
+            count: request.filters.len(),
+            filters: request.filters,
+        })
+    }
+
+    pub(super) fn can_isotp_send(
+        &self,
+        iface_raw: &str,
+        request: CanIsotpSendRequest,
+    ) -> Result<CanIsotpSendResponse, BusError> {
+        if !self.inner.config.can.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let iface = validate_iface(iface_raw)?;
+        if !self.inner.config.can.allows(&iface) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "CAN interface {iface} is not allowlisted; add --can-allow {iface}"
+                ),
+            });
+        }
+        if !self.inner.config.can.send_allowed(&iface) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "CAN interface {iface} is read-only; use --can-allow {iface}:send or --can-send-allow {iface} to opt in"
+                ),
+            });
+        }
+        let ceiling = if request.extended {
+            MAX_EXTENDED_ID
+        } else {
+            MAX_STANDARD_ID
+        };
+        if request.id > ceiling {
+            return Err(invalid_request(format!(
+                "CAN id 0x{:x} exceeds 0x{ceiling:x}",
+                request.id
+            )));
+        }
+        let st_min_ms = request.st_min_ms.unwrap_or(0);
+        if st_min_ms > MAX_ISOTP_ST_MIN_MS {
+            return Err(invalid_request(format!(
+                "ISO-TP st_min_ms {st_min_ms} exceeds {MAX_ISOTP_ST_MIN_MS} ms"
+            )));
+        }
+        let payload = super::parse_hex_bytes(&request.data, MAX_ISOTP_BYTES)?;
+        let segments = isotp_segment(&payload, request.pad)?;
+        let _guard = self.lock_can_send(&iface)?;
+        let frames_sent = segments.len();
+        for (idx, frame_bytes) in segments.into_iter().enumerate() {
+            if idx > 0 && st_min_ms > 0 {
+                std::thread::sleep(Duration::from_millis(u64::from(st_min_ms)));
+            }
+            let op = CanSendOp {
+                id: request.id,
+                extended: request.extended,
+                rtr: false,
+                dlc: frame_bytes.len() as u8,
+                fd: false,
+                brs: false,
+                data: frame_bytes,
+            };
+            self.inner.can.send(&iface, &op)?;
+        }
+        Ok(CanIsotpSendResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            iface,
+            id: request.id,
+            extended: request.extended,
+            bytes: payload.len(),
+            frames_sent,
+        })
+    }
+
+    pub(super) fn can_isotp_reassemble(
+        &self,
+        iface_raw: &str,
+        request: CanIsotpReassembleRequest,
+    ) -> Result<CanIsotpReassembleResponse, BusError> {
+        if !self.inner.config.can.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let iface = validate_iface(iface_raw)?;
+        if !self.inner.config.can.allows(&iface) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "CAN interface {iface} is not allowlisted; add --can-allow {iface}"
+                ),
+            });
+        }
+        let limit = request
+            .limit
+            .unwrap_or(self.inner.config.max_can_frames)
+            .min(MAX_CAN_FRAMES);
+        if limit == 0 {
+            return Err(invalid_request("ISO-TP reassemble limit must be >= 1"));
+        }
+        let snapshot = self
+            .inner
+            .can
+            .frames(&iface, limit, self.inner.config.max_can_frames)?;
+        let mut raw_frames = Vec::new();
+        for frame in snapshot.frames {
+            if frame.id == request.id && frame.extended == request.extended && !frame.rtr {
+                let bytes = super::parse_hex_bytes(&frame.data, MAX_FD_DATA_BYTES)?;
+                raw_frames.push(bytes);
+            }
+        }
+        let refs: Vec<&[u8]> = raw_frames.iter().map(Vec::as_slice).collect();
+        let payload = isotp_reassemble(&refs, MAX_ISOTP_BYTES)?;
+        Ok(CanIsotpReassembleResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            iface,
+            id: request.id,
+            extended: request.extended,
+            bytes: payload.len(),
+            data: super::encode_hex(&payload),
+            encoding: "hex",
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1228,6 +1699,18 @@ pub(super) fn router(state: BusState) -> Router {
         .route(
             "/buses/can/:iface/send",
             post(send_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
+        )
+        .route(
+            "/buses/can/:iface/filters",
+            post(filters_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
+        )
+        .route(
+            "/buses/can/:iface/isotp/send",
+            post(isotp_send_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
+        )
+        .route(
+            "/buses/can/:iface/isotp/reassemble",
+            post(isotp_reassemble_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
         )
         .with_state(state)
 }
@@ -1302,6 +1785,63 @@ async fn send_handler(
     }
 }
 
+async fn filters_handler(
+    State(state): State<BusState>,
+    AxumPath(iface): AxumPath<String>,
+    body: Result<axum::Json<CanFiltersRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(axum::Json(request)) => request,
+        Err(rejection) => return rejection_response(rejection),
+    };
+    match tokio::task::spawn_blocking(move || state.can_set_filters(&iface, request)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "CAN filters task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
+async fn isotp_send_handler(
+    State(state): State<BusState>,
+    AxumPath(iface): AxumPath<String>,
+    body: Result<axum::Json<CanIsotpSendRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(axum::Json(request)) => request,
+        Err(rejection) => return rejection_response(rejection),
+    };
+    match tokio::task::spawn_blocking(move || state.can_isotp_send(&iface, request)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "CAN isotp send task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
+async fn isotp_reassemble_handler(
+    State(state): State<BusState>,
+    AxumPath(iface): AxumPath<String>,
+    body: Result<axum::Json<CanIsotpReassembleRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(axum::Json(request)) => request,
+        Err(rejection) => return rejection_response(rejection),
+    };
+    match tokio::task::spawn_blocking(move || state.can_isotp_reassemble(&iface, request)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "CAN isotp reassemble task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
 fn rejection_response(rejection: JsonRejection) -> Response {
     let status = rejection.status();
     let detail = if status == StatusCode::PAYLOAD_TOO_LARGE {
@@ -1334,6 +1874,7 @@ mod tests {
         Status(String),
         Send(String, CanSendOp),
         Frames(String, usize, usize),
+        SetFilters(String, Vec<CanAcceptanceFilter>),
     }
 
     struct FakeInner {
@@ -1412,6 +1953,18 @@ mod tests {
                 .frame_results
                 .pop_front()
                 .unwrap_or_else(|| Ok(CanFrameSnapshot::default()))
+        }
+
+        fn set_filters(
+            &self,
+            iface: &str,
+            filters: &[CanAcceptanceFilter],
+        ) -> Result<(), BusError> {
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .calls
+                .push(Call::SetFilters(iface.to_owned(), filters.to_vec()));
+            Ok(())
         }
     }
 
@@ -1922,5 +2475,163 @@ mod tests {
         let frames = state.can_frames(&iface, Some(64)).expect("final frames");
         assert!(frames.capture_started);
         assert!(frames.total >= 2);
+    }
+
+    #[tokio::test]
+    async fn acceptance_filters_validate_id_mask_and_match_semantics() {
+        let fake = FakeCan::default();
+        let app = router(state(config(&["can0"], &[]), fake.clone()));
+
+        let (status, body) = post(
+            &app,
+            "/buses/can/can0/filters",
+            json!({
+                "filters": [
+                    { "id": 0x7e8, "mask": 0x7f8 },
+                    { "id": 0x18daf100, "mask": 0x1fffff00, "extended": true, "inverted": true }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 2);
+
+        // Out-of-range standard ID -> 400.
+        let (status, bad) = post(
+            &app,
+            "/buses/can/can0/filters",
+            json!({ "filters": [{ "id": 0x800, "mask": 0x7ff }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(bad["code"], "bus.invalid-request");
+
+        // Unlisted interface -> 403 before backend.
+        let (status, denied) = post(
+            &app,
+            "/buses/can/can1/filters",
+            json!({ "filters": [{ "id": 0x100, "mask": 0x7ff }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+
+        // Verify matching logic directly.
+        let std_filter = CanAcceptanceFilter {
+            id: 0x7e8,
+            mask: 0x7f8,
+            extended: false,
+            inverted: false,
+        };
+        let matching_frame = CanFrameInfo {
+            id: 0x7eb,
+            extended: false,
+            rtr: false,
+            fd: false,
+            error: false,
+            dlc: 8,
+            bytes: 8,
+            data: "00".repeat(8),
+            timestamp_ms: 0,
+        };
+        let non_matching = CanFrameInfo {
+            id: 0x123,
+            ..matching_frame.clone()
+        };
+        assert!(std_filter.matches(&matching_frame));
+        assert!(!std_filter.matches(&non_matching));
+
+        assert_eq!(fake.calls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn isotp_segmentation_and_reassembly_are_bounded_and_roundtrip() {
+        // Pure roundtrip: single frame (<= 7 bytes) and multi-frame (> 7 bytes).
+        let short = b"hello";
+        let segs_short = isotp_segment(short, Some(0xaa)).expect("short segment");
+        assert_eq!(segs_short.len(), 1);
+        assert_eq!(
+            segs_short[0],
+            vec![0x05, b'h', b'e', b'l', b'l', b'o', 0xaa, 0xaa]
+        );
+        let refs_short: Vec<&[u8]> = segs_short.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            isotp_reassemble(&refs_short, MAX_ISOTP_BYTES).unwrap(),
+            short
+        );
+
+        let payload: Vec<u8> = (0..25u8).collect();
+        let segs = isotp_segment(&payload, Some(0x55)).expect("multi segment");
+        // 6 bytes in FF + 7 + 7 + 5 = 25 -> 4 frames.
+        assert_eq!(segs.len(), 4);
+        assert_eq!(segs[0][0], 0x10);
+        assert_eq!(segs[0][1], 25);
+        assert_eq!(segs[1][0], 0x21);
+        assert_eq!(segs[2][0], 0x22);
+        assert_eq!(segs[3][0], 0x23);
+        let refs: Vec<&[u8]> = segs.iter().map(Vec::as_slice).collect();
+        assert_eq!(isotp_reassemble(&refs, MAX_ISOTP_BYTES).unwrap(), payload);
+
+        // Sequence mismatch is rejected.
+        let bad_seq = [segs[0].as_slice(), segs[2].as_slice()];
+        assert!(isotp_reassemble(&bad_seq, MAX_ISOTP_BYTES).is_err());
+
+        // HTTP isotp/send requires :send opt-in and segments onto CanBackend::send.
+        let fake_ro = FakeCan::default();
+        let app_ro = router(state(config(&["can0"], &[]), fake_ro.clone()));
+        let (status, denied) = post(
+            &app_ro,
+            "/buses/can/can0/isotp/send",
+            json!({ "id": 0x7e0, "data": "010203040506070809" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+
+        let fake_rw = FakeCan::default();
+        let app_rw = router(state(config(&["can0"], &["can0"]), fake_rw.clone()));
+        let (status, sent) = post(
+            &app_rw,
+            "/buses/can/can0/isotp/send",
+            json!({ "id": 0x7e0, "data": "00010203040506070809", "pad": 0xaa }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(sent["bytes"], 10);
+        assert_eq!(sent["frames_sent"], 2);
+        assert_eq!(fake_rw.calls().len(), 2);
+
+        // HTTP isotp/reassemble reconstructs from captured frames.
+        fake_rw.queue_frames(CanFrameSnapshot {
+            frames: segs
+                .iter()
+                .enumerate()
+                .map(|(i, data)| CanFrameInfo {
+                    id: 0x7e8,
+                    extended: false,
+                    rtr: false,
+                    fd: false,
+                    error: false,
+                    dlc: data.len(),
+                    bytes: data.len(),
+                    data: super::super::encode_hex(data),
+                    timestamp_ms: i as u64,
+                })
+                .collect(),
+            matched: segs.len(),
+            dropped: 0,
+            total: segs.len() as u64,
+            capture_started: true,
+            last_error: None,
+        });
+        let (status, reassembled) = post(
+            &app_rw,
+            "/buses/can/can0/isotp/reassemble",
+            json!({ "id": 0x7e8 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reassembled["bytes"], 25);
+        assert_eq!(reassembled["data"], super::super::encode_hex(&payload));
     }
 }

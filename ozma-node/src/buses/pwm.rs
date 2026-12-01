@@ -293,11 +293,59 @@ fn write_value(path: &Path, value: impl std::fmt::Display) -> Result<(), BusErro
     })
 }
 
+/// Linux PWM sysfs polarity (`normal` or `inversed`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PwmPolarity {
+    Normal,
+    Inversed,
+}
+
+impl PwmPolarity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Inversed => "inversed",
+        }
+    }
+}
+
+fn read_polarity(path: &Path) -> Result<Option<PwmPolarity>, BusError> {
+    use std::io::Read as _;
+
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(BusError::PermissionDenied {
+                detail: format!("reading {}: {error}", path.display()),
+            })
+        }
+        Err(error) => {
+            return Err(io_failed(format!(
+                "could not read {}: {error}",
+                path.display()
+            )))
+        }
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_VALUE_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| io_failed(format!("could not read {}: {error}", path.display())))?;
+    let text = String::from_utf8_lossy(&bytes);
+    match text.trim() {
+        "normal" => Ok(Some(PwmPolarity::Normal)),
+        "inversed" => Ok(Some(PwmPolarity::Inversed)),
+        _ => Ok(None),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct PwmValues {
     period_ns: u64,
     duty_ns: u64,
     enabled: bool,
+    polarity: Option<PwmPolarity>,
 }
 
 fn read_values(dir: &Path) -> Result<Option<PwmValues>, BusError> {
@@ -308,10 +356,12 @@ fn read_values(dir: &Path) -> Result<Option<PwmValues>, BusError> {
         return Ok(None);
     };
     let enabled = read_bool(&dir.join("enable"))?.unwrap_or(false);
+    let polarity = read_polarity(&dir.join("polarity"))?;
     Ok(Some(PwmValues {
         period_ns,
         duty_ns,
         enabled,
+        polarity,
     }))
 }
 
@@ -329,6 +379,8 @@ pub struct PwmChannelSummary {
     pub duty_ns: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polarity: Option<PwmPolarity>,
 }
 
 /// `GET /buses/pwm` response. It stats the chip directory and reads only
@@ -359,6 +411,8 @@ pub struct PwmDetailResponse {
     pub period_ns: u64,
     pub duty_ns: u64,
     pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polarity: Option<PwmPolarity>,
 }
 
 /// `POST /buses/pwm/{chip}/{channel}/set` body.
@@ -371,6 +425,8 @@ pub struct PwmSetRequest {
     pub duty_ns: Option<u64>,
     #[serde(default)]
     pub enable: Option<bool>,
+    #[serde(default)]
+    pub polarity: Option<PwmPolarity>,
 }
 
 /// `POST /buses/pwm/{chip}/{channel}/set` response.
@@ -385,7 +441,20 @@ pub struct PwmSetResponse {
     pub period_ns: u64,
     pub duty_ns: u64,
     pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polarity: Option<PwmPolarity>,
     pub changed: Vec<String>,
+}
+
+/// `POST /buses/pwm/{chip}/{channel}/unexport` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PwmUnexportResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub chip: String,
+    pub channel: u32,
+    pub unexported_now: bool,
 }
 
 fn channel_summary(
@@ -411,6 +480,7 @@ fn channel_summary(
         period_ns: values.map(|values| values.period_ns),
         duty_ns: values.map(|values| values.duty_ns),
         enabled: values.map(|values| values.enabled),
+        polarity: values.and_then(|values| values.polarity),
     }
 }
 
@@ -484,6 +554,7 @@ impl BusState {
             period_ns: values.period_ns,
             duty_ns: values.duty_ns,
             enabled: values.enabled,
+            polarity: values.polarity,
         })
     }
 
@@ -505,9 +576,13 @@ impl BusState {
                 ),
             });
         }
-        if request.period_ns.is_none() && request.duty_ns.is_none() && request.enable.is_none() {
+        if request.period_ns.is_none()
+            && request.duty_ns.is_none()
+            && request.enable.is_none()
+            && request.polarity.is_none()
+        {
             return Err(invalid_request(
-                "PWM set requires at least one of period_ns, duty_ns, or enable",
+                "PWM set requires at least one of period_ns, duty_ns, enable, or polarity",
             ));
         }
         if let Some(period_ns) = request.period_ns {
@@ -590,6 +665,12 @@ impl BusState {
             write_value(&dir.join("duty_cycle"), target_duty)?;
             changed.push("duty_ns".to_owned());
         }
+        if let Some(polarity) = request.polarity {
+            if current.polarity != Some(polarity) {
+                write_value(&dir.join("polarity"), polarity.as_str())?;
+                changed.push("polarity".to_owned());
+            }
+        }
         if request.enable == Some(true) {
             write_value(&dir.join("enable"), 1)?;
             changed.push("enable".to_owned());
@@ -610,7 +691,60 @@ impl BusState {
             period_ns: values.period_ns,
             duty_ns: values.duty_ns,
             enabled: values.enabled,
+            polarity: values.polarity,
             changed,
+        })
+    }
+
+    pub(super) fn pwm_unexport(
+        &self,
+        chip_raw: &str,
+        channel_raw: &str,
+    ) -> Result<PwmUnexportResponse, BusError> {
+        if !self.inner.config.pwm.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let chip = parse_chip(chip_raw)?;
+        let channel = parse_channel(channel_raw)?;
+        if !self.inner.config.pwm.allows(&chip, channel) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "PWM {chip} channel {channel} is not allowlisted; add --pwm-allow {chip}:{channel}:export"
+                ),
+            });
+        }
+        if !self.inner.config.pwm.export_allowed(&chip, channel) {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "PWM {chip} channel {channel} lacks :export lifecycle permission; add --pwm-allow {chip}:{channel}:export"
+                ),
+            });
+        }
+        let root = self.inner.config.pwm.root();
+        let chip_path = chip_dir(root, &chip);
+        if !chip_path.is_dir() {
+            return Err(unavailable(format!(
+                "PWM chip {chip} is not present under {}",
+                root.display()
+            )));
+        }
+        let dir = channel_dir(root, &chip, channel);
+        let unexported_now = if dir.is_dir() {
+            if read_bool(&dir.join("enable"))?.unwrap_or(false) {
+                write_value(&dir.join("enable"), 0)?;
+            }
+            write_value(&chip_path.join("unexport"), channel)?;
+            true
+        } else {
+            false
+        };
+        Ok(PwmUnexportResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            chip,
+            channel,
+            unexported_now,
         })
     }
 }
@@ -623,6 +757,7 @@ pub(super) fn router(state: BusState) -> Router {
             "/buses/pwm/:chip/:channel/set",
             post(set_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
         )
+        .route("/buses/pwm/:chip/:channel/unexport", post(unexport_handler))
         .with_state(state)
 }
 
@@ -665,6 +800,20 @@ async fn set_handler(
         Ok(Err(error)) => error_response(error),
         Err(error) => error_response(io_failed(format!(
             "PWM set task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
+async fn unexport_handler(
+    State(state): State<BusState>,
+    AxumPath((chip, channel)): AxumPath<(String, String)>,
+) -> Response {
+    match tokio::task::spawn_blocking(move || state.pwm_unexport(&chip, &channel)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "PWM unexport task failed: {}",
             bounded_detail(&error.to_string())
         ))),
     }
@@ -959,5 +1108,58 @@ mod tests {
             matches!(error, BusError::Unavailable { .. }),
             "expected typed unavailable, got {error:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn polarity_and_unexport_lifecycle_write_sysfs_and_enforce_allowlist() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let chip = dir.path().join("pwmchip0");
+        let chan = chip.join("pwm0");
+        fs::create_dir_all(&chan).unwrap();
+        fs::write(chan.join("period"), "20000000\n").unwrap();
+        fs::write(chan.join("duty_cycle"), "1000000\n").unwrap();
+        fs::write(chan.join("enable"), "1\n").unwrap();
+        fs::write(chan.join("polarity"), "normal\n").unwrap();
+
+        let app_ro = router(state_at(dir.path(), &["pwmchip0:0"]));
+        // Unexport without :export is forbidden.
+        let (status, denied) = post(&app_ro, "/buses/pwm/pwmchip0/0/unexport", json!({})).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+
+        let app = router(state_at(dir.path(), &["pwmchip0:0:export"]));
+        let (status, set_pol) = post(
+            &app,
+            "/buses/pwm/pwmchip0/0/set",
+            json!({ "polarity": "inversed" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(set_pol["polarity"], "inversed");
+        assert_eq!(set_pol["changed"], json!(["polarity"]));
+        assert_eq!(
+            fs::read_to_string(chan.join("polarity")).unwrap().trim(),
+            "inversed"
+        );
+
+        let (status, detail) = get(&app, "/buses/pwm/pwmchip0/0").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(detail["polarity"], "inversed");
+
+        // Unexport disables channel first and writes channel to unexport.
+        let (status, unexp) = post(&app, "/buses/pwm/pwmchip0/0/unexport", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unexp["unexported_now"], true);
+        assert_eq!(fs::read_to_string(chan.join("enable")).unwrap().trim(), "0");
+        assert_eq!(
+            fs::read_to_string(chip.join("unexport")).unwrap().trim(),
+            "0"
+        );
+
+        // Remove channel dir to simulate kernel unexport; second call is idempotent.
+        fs::remove_dir_all(&chan).unwrap();
+        let (status, unexp2) = post(&app, "/buses/pwm/pwmchip0/0/unexport", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unexp2["unexported_now"], false);
     }
 }
