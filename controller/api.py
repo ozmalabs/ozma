@@ -5698,8 +5698,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Control surface endpoints ---
 
     @app.get("/api/v1/controls")
-    async def list_controls() -> dict[str, Any]:
+    async def list_controls(request: Request) -> dict[str, Any]:
         """List connected control surfaces and their state."""
+        _require_scope(request, SCOPE_READ)
         if not controls:
             return {"surfaces": []}
         return {"surfaces": controls.list_surfaces()}
@@ -8563,8 +8564,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Control action endpoint ---
 
     @app.post("/api/v1/controls/action")
-    async def trigger_control_action(body: dict = {}) -> dict[str, Any]:
+    async def trigger_control_action(request: Request, body: dict = {}) -> dict[str, Any]:
         """Trigger a control action (e.g., scenario.next, audio.mute)."""
+        _require_scope(request, SCOPE_WRITE)
         if not controls:
             raise HTTPException(status_code=503, detail="Controls not available")
         action = body.get("action", "")
@@ -8626,8 +8628,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Hotkey endpoint ---
 
     @app.post("/api/v1/controls/hotkey")
-    async def trigger_hotkey(body: dict = {}) -> dict[str, Any]:
+    async def trigger_hotkey(request: Request, body: dict = {}) -> dict[str, Any]:
         """Simulate a hotkey press and execute the bound action."""
+        _require_scope(request, SCOPE_WRITE)
         key = body.get("key", "")
         action = body.get("action", "")
         if controls:

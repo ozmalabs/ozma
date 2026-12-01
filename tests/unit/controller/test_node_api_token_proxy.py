@@ -1379,6 +1379,50 @@ def test_usb_media_attach_detach_proxy_rejects_invalid_body(
     assert fake_node.requests == []
 
 
+def test_control_surface_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        0,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    assert client.get("/api/v1/controls", headers=read_headers).status_code == 200
+    assert client.get("/api/v1/controls", headers=write_headers).status_code == 200
+    assert client.post(
+        "/api/v1/controls/action", json={}, headers=read_headers
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/controls/action", json={}, headers=write_headers
+    ).status_code == 503
+    assert client.post(
+        "/api/v1/controls/hotkey", json={}, headers=read_headers
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/controls/hotkey", json={}, headers=write_headers
+    ).status_code == 200
+
+
 @pytest.mark.parametrize(
     "body,expected_status",
     [

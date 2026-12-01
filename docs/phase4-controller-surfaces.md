@@ -35,6 +35,9 @@ The controller routing-graph snapshots (`/api/v1/graph`, `/graph/devices`,
 `/graph/devices/{id}`, and `/graph/links`) require `SCOPE_READ`; they are
 observational views and do not mutate the graph.
 
+Controller control-surface inventory (`GET /api/v1/controls`) requires
+`SCOPE_READ`; action and hotkey execution require `SCOPE_WRITE`.
+
 ## Decisions
 
 | Surface | Controller consumer | Decision | Exact provider gap |
