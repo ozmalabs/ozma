@@ -156,5 +156,40 @@ class ControllerFleetClientTest {
             "/api/v1/nodes/register-phone",
             ControllerFleetClient.registerPhoneNodePath(),
         )
+        assertEquals(
+            "/api/v1/display/ir",
+            ControllerFleetClient.displayIrPath(),
+        )
+        assertEquals(
+            "/api/v1/display/ir",
+            ControllerFleetClient.displayIrPath(null),
+        )
+        assertEquals(
+            "/api/v1/display/ir",
+            ControllerFleetClient.displayIrPath(""),
+        )
+        assertEquals(
+            "/api/v1/nodes/node-1/display-ir",
+            ControllerFleetClient.displayIrPath("node-1"),
+        )
+        assertEquals(
+            "/api/v1/display/ir/action",
+            ControllerFleetClient.displayActionPath(),
+        )
+    }
+
+    @Test
+    fun formatsDisplayActionPayloads() {
+        val fleetAction = JSONObject(
+            ControllerFleetClient.buildDisplayActionPayload(nodeId = null, actionId = "ctrl-action-refresh"),
+        )
+        assertEquals("ctrl-action-refresh", fleetAction.getString("action_id"))
+        assertFalse(fleetAction.has("node_id"))
+
+        val nodeAction = JSONObject(
+            ControllerFleetClient.buildDisplayActionPayload(nodeId = "node-1", actionId = "btn-bios"),
+        )
+        assertEquals("btn-bios", nodeAction.getString("action_id"))
+        assertEquals("node-1", nodeAction.getString("node_id"))
     }
 }

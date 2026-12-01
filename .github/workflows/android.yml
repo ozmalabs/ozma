@@ -110,7 +110,7 @@ jobs:
 
       - name: Run Gradle unit tests, lint, and builds
         working-directory: android
-        run: gradle testFossDebugUnitTest testPlayDebugUnitTest lintFossDebug assembleFossDebug bundlePlayDebug
+        run: gradle testFossDebugUnitTest testPlayDebugUnitTest lintFossDebug assembleFossDebug assembleFossRelease bundlePlayDebug
 
       - name: Upload FOSS debug APK
         uses: actions/upload-artifact@v4
