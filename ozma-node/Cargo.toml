@@ -65,7 +65,7 @@ ozma-multiseat = { path = "../ozma-multiseat" }
 axum = { version = "0.7", features = ["json", "ws"] }
 async-trait = { workspace = true }
 # CORS for the local browser (wasm) dev origin.
-tower-http = { version = "0.6", features = ["cors", "fs"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "limit"] }
 
 # Native QUIC/control transport
 bytes = { workspace = true }

@@ -42,6 +42,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+use tower_http::limit::RequestBodyLimitLayer;
 
 /// Maximum number of configured backup source roots.
 pub const MAX_SOURCES: usize = 16;
@@ -59,6 +60,12 @@ pub const MAX_PATH_LEN: usize = 4096;
 pub const DEFAULT_SNAPSHOT_LIMIT: usize = 20;
 /// Maximum snapshot list size.
 pub const MAX_SNAPSHOT_LIMIT: usize = 100;
+/// Maximum JSON request size accepted by backup control routes.
+///
+/// The individual fields are bounded below, but Axum must reject oversized
+/// JSON before deserializing it so an unauthenticated or misbehaving client
+/// cannot make the node buffer arbitrary request bodies.
+pub const MAX_REQUEST_BODY_BYTES: usize = 256 * 1024;
 /// Maximum stdout retained from a restic invocation.
 const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum stderr retained from a restic invocation.
@@ -1702,6 +1709,7 @@ pub fn router(service: Option<BackupService>) -> Router {
         .route("/backup/estimate", post(estimate_handler))
         .route("/backup/apps", get(apps_handler))
         .route("/backup/apps/restore", post(restore_apps_handler))
+        .layer(RequestBodyLimitLayer::new(MAX_REQUEST_BODY_BYTES))
         .with_state(BackupRouteState { service })
 }
 
@@ -3575,6 +3583,23 @@ mod tests {
         assert_eq!(body["code"], "backup.unsupported");
         assert_eq!(body["surface"], "/backup/apps/restore");
         assert!(body.get("restored").is_none());
+    }
+
+    #[tokio::test]
+    async fn oversized_json_requests_are_rejected_before_deserialization() {
+        let payload = format!("{{\"paths\":[\"{}\"]}}", "x".repeat(MAX_REQUEST_BODY_BYTES));
+        let response = router(None)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/backup/run")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]
