@@ -107,6 +107,17 @@ impl AlsaCaptureConfig {
                 "Use the default 48 kHz stereo configuration unless the device is known to differ.",
             ));
         }
+        if self
+            .period_frames
+            .checked_mul(self.buffer_periods)
+            .is_none()
+        {
+            return Err(AudioError::unavailable(
+                self.device.clone(),
+                "invalid ALSA configuration: period and buffer sizes overflow",
+                "Use period and buffer values whose product fits in 32 bits.",
+            ));
+        }
         if self.sample_rate != SAMPLE_RATE || self.channels != CHANNELS {
             return Err(AudioError::unavailable(
                 self.device.clone(),
@@ -562,6 +573,17 @@ mod tests {
         assert!(matches!(
             AlsaCapture::open(config).unwrap_err(),
             AudioError::Unavailable { .. }
+        ));
+
+        let config = AlsaCaptureConfig {
+            period_frames: u32::MAX,
+            buffer_periods: 2,
+            ..Default::default()
+        };
+        assert!(matches!(
+            AlsaCapture::open(config).unwrap_err(),
+            AudioError::Unavailable { message, .. }
+                if message.contains("period and buffer sizes overflow")
         ));
 
         let config = AlsaCaptureConfig {
