@@ -20,6 +20,7 @@ const { renderTemplate, renderIr } = templates;
 const {
   CanvasUnavailableError,
   encodeCanvas,
+  ensureGenericFontAliases,
   loadCanvasFactory,
   resetCanvasFactory,
   setCanvasFactory,
@@ -459,4 +460,28 @@ test('renderIr SVG path works without a canvas', async () => {
   assert.ok(Buffer.isBuffer(svg));
   assert.match(svg.toString('utf8'), /<svg/);
   assert.match(svg.toString('utf8'), /50%/);
+});
+
+test('ensureGenericFontAliases maps sans-serif, monospace and serif when missing', () => {
+  const registered = new Set(['DejaVu Sans', 'DejaVu Sans Mono', 'DejaVu Serif']);
+  const aliases = [];
+  const fakeGlobalFonts = {
+    has: (name) => registered.has(name),
+    setAlias: (fontName, alias) => {
+      aliases.push([fontName, alias]);
+      registered.add(alias);
+      return true;
+    },
+  };
+
+  ensureGenericFontAliases(fakeGlobalFonts);
+  assert.deepEqual(aliases, [
+    ['DejaVu Sans', 'sans-serif'],
+    ['DejaVu Sans Mono', 'monospace'],
+    ['DejaVu Serif', 'serif'],
+  ]);
+
+  // Calling again is a no-op once the generic names exist.
+  ensureGenericFontAliases(fakeGlobalFonts);
+  assert.equal(aliases.length, 3);
 });

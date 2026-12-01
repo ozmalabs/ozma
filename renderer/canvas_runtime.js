@@ -71,6 +71,63 @@ function callToBuffer(canvas, mime, format) {
   return expectBuffer(canvas.toBuffer(mime), format);
 }
 
+const GENERIC_FONT_ALIASES = Object.freeze({
+  'sans-serif': [
+    'DejaVu Sans',
+    'Liberation Sans',
+    'Noto Sans',
+    'Ubuntu',
+    'FreeSans',
+    'Arial',
+    'Helvetica',
+    'Adwaita Sans',
+    'Cantarell',
+    'Inter',
+  ],
+  monospace: [
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
+    'Ubuntu Mono',
+    'FreeMono',
+    'Courier New',
+    'Adwaita Mono',
+  ],
+  serif: [
+    'DejaVu Serif',
+    'Liberation Serif',
+    'Noto Serif',
+    'FreeSerif',
+    'Times New Roman',
+  ],
+});
+
+/**
+ * Alias CSS generic font families (`sans-serif`, `monospace`, `serif`) to an
+ * installed system font when `@napi-rs/canvas` has not mapped them itself.
+ * On minimal Linux images (such as CI runners with `fonts-dejavu-core` only),
+ * `GlobalFonts.has('sans-serif')` is false, which otherwise causes Skia to
+ * fall back to an arbitrary or glyphless typeface.
+ */
+function ensureGenericFontAliases(globalFonts) {
+  if (
+    !globalFonts ||
+    typeof globalFonts.has !== 'function' ||
+    typeof globalFonts.setAlias !== 'function'
+  ) {
+    return;
+  }
+  for (const [generic, candidates] of Object.entries(GENERIC_FONT_ALIASES)) {
+    if (globalFonts.has(generic)) continue;
+    for (const candidate of candidates) {
+      if (globalFonts.has(candidate)) {
+        globalFonts.setAlias(candidate, generic);
+        break;
+      }
+    }
+  }
+}
+
 /**
  * Resolve the canvas factory, lazily loading `@napi-rs/canvas` on first use.
  *
@@ -96,6 +153,8 @@ function loadCanvasFactory() {
       INSTALL_MESSAGE + ` (${PACKAGE_NAME} did not export createCanvas)`,
     );
   }
+
+  ensureGenericFontAliases(mod.GlobalFonts || (mod.default && mod.default.GlobalFonts));
 
   cachedFactory = factory;
   return factory;
@@ -160,6 +219,7 @@ function encodeCanvas(canvas, format = 'png') {
 module.exports = {
   CanvasUnavailableError,
   encodeCanvas,
+  ensureGenericFontAliases,
   loadCanvasFactory,
   normaliseFormat,
   resetCanvasFactory,
