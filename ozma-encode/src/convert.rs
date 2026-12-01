@@ -146,7 +146,9 @@ fn nv12_to_rgb24(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>, Conver
         });
     }
     let luma_len = checked_len(width, height, 1)?;
-    let needed = luma_len + checked_len(width / 2, height / 2, 2)?;
+    let needed = luma_len
+        .checked_add(checked_len(width / 2, height / 2, 2)?)
+        .ok_or(ConvertError::Overflow { width, height })?;
     require_len(
         FrameFormat::new(PixelFormat::Nv12, width, height),
         data,
@@ -334,5 +336,13 @@ mod tests {
         assert!(matches!(error, ConvertError::DecodedDimensions { .. }));
         let error = to_rgb24(FrameFormat::new(PixelFormat::H264, 2, 2), &[0; 16]).unwrap_err();
         assert_eq!(error, ConvertError::UnsupportedFormat(PixelFormat::H264));
+    }
+
+    #[test]
+    fn nv12_payload_size_overflow_is_rejected() {
+        let width = u32::MAX - 1;
+        let height = u32::MAX - 1;
+        let error = to_rgb24(FrameFormat::new(PixelFormat::Nv12, width, height), &[]).unwrap_err();
+        assert_eq!(error, ConvertError::Overflow { width, height });
     }
 }
