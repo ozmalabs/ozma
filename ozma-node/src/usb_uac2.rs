@@ -33,7 +33,7 @@ use alsa::{
     pcm::{Access, Format, Frames, HwParams, PCM},
     Direction, ValueOr,
 };
-use ozma_audio::{AlsaUac2Config, AlsaUac2Sink, AlsaUac2Source};
+use ozma_audio::{AlsaUac2Config, AlsaUac2Sink, AlsaUac2Source, Uac2AudioRing};
 use ozma_usb::{
     Uac2Bridge, Uac2BridgeConfig, Uac2BridgeInputs, Uac2BridgeReport, Uac2BridgeStatus, Uac2Config,
     Uac2Direction, Uac2Endpoint, Uac2EndpointIo, Uac2PcmFormat, Uac2SampleSize as UsbSampleSize,
@@ -472,6 +472,110 @@ impl Uac2BridgeDeviceFactory for AlsaUac2BridgeFactory {
             ))?;
             inputs.capture_endpoint = Some(Box::new(endpoint));
             inputs.capture_source = Some(Box::new(source));
+        }
+
+        Ok(inputs)
+    }
+}
+
+/// Endpoint opener callback for [`RingUac2BridgeFactory`].
+pub type RingEndpointOpener = Box<
+    dyn Fn(
+            &Uac2BridgeDeviceConfig,
+        ) -> Result<
+            (
+                Option<Box<dyn Uac2EndpointIo>>,
+                Option<Box<dyn Uac2EndpointIo>>,
+            ),
+            UsbError,
+        > + Send
+        + Sync,
+>;
+
+/// Factory that wires `ozma-audio` [`Uac2AudioRing`] sink/source handles onto
+/// ALSA gadget endpoints or a caller-provided endpoint opener (such as
+/// FunctionFS [`ozma_usb::FunctionFsUac2Endpoint`]).
+pub struct RingUac2BridgeFactory {
+    playback_ring: Option<Uac2AudioRing>,
+    capture_ring: Option<Uac2AudioRing>,
+    endpoint_opener: Option<RingEndpointOpener>,
+}
+
+impl std::fmt::Debug for RingUac2BridgeFactory {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RingUac2BridgeFactory")
+            .field("playback_ring", &self.playback_ring.is_some())
+            .field("capture_ring", &self.capture_ring.is_some())
+            .field("custom_endpoint_opener", &self.endpoint_opener.is_some())
+            .finish()
+    }
+}
+
+impl RingUac2BridgeFactory {
+    /// Create a factory with optional playback and capture rings, defaulting
+    /// to ALSA gadget endpoints when no custom opener is supplied.
+    pub fn new(playback_ring: Option<Uac2AudioRing>, capture_ring: Option<Uac2AudioRing>) -> Self {
+        Self {
+            playback_ring,
+            capture_ring,
+            endpoint_opener: None,
+        }
+    }
+
+    /// Supply a custom endpoint opener (e.g., FunctionFS endpoints).
+    pub fn with_endpoint_opener(mut self, opener: RingEndpointOpener) -> Self {
+        self.endpoint_opener = Some(opener);
+        self
+    }
+}
+
+impl Uac2BridgeDeviceFactory for RingUac2BridgeFactory {
+    fn open(&self, config: &Uac2BridgeDeviceConfig) -> Result<Uac2BridgeInputs, UsbError> {
+        let mut inputs = Uac2BridgeInputs::default();
+        let (custom_playback_ep, custom_capture_ep) = match &self.endpoint_opener {
+            Some(opener) => opener(config)?,
+            None => (None, None),
+        };
+
+        if let Some(plan) = config.bridge_plan_playback() {
+            let ring = self
+                .playback_ring
+                .clone()
+                .ok_or_else(|| UsbError::Uac2MissingPath {
+                    instance: config.instance.clone(),
+                    path: "playback audio ring",
+                })?;
+            let endpoint = match custom_playback_ep {
+                Some(ep) => ep,
+                None => Box::new(AlsaUac2EndpointIo::open(
+                    &config.gadget_capture_device,
+                    Direction::Capture,
+                    plan.format,
+                    plan.endpoint,
+                )?),
+            };
+            inputs = inputs.with_playback(endpoint, Box::new(ring.into_sink()));
+        }
+
+        if let Some(plan) = config.bridge_plan_capture() {
+            let ring = self
+                .capture_ring
+                .clone()
+                .ok_or_else(|| UsbError::Uac2MissingPath {
+                    instance: config.instance.clone(),
+                    path: "capture audio ring",
+                })?;
+            let endpoint = match custom_capture_ep {
+                Some(ep) => ep,
+                None => Box::new(AlsaUac2EndpointIo::open(
+                    &config.gadget_playback_device,
+                    Direction::Playback,
+                    plan.format,
+                    plan.endpoint,
+                )?),
+            };
+            inputs = inputs.with_capture(endpoint, Box::new(ring.into_source()));
         }
 
         Ok(inputs)
@@ -987,5 +1091,51 @@ mod tests {
         assert!(!uac2_function_in(Path::new(
             "/definitely-not-an-ozma-configfs-root"
         )));
+    }
+
+    #[test]
+    fn ring_factory_wires_functionfs_endpoints_and_audio_rings() {
+        use ozma_audio::{AudioFrame, Uac2RingOverflowPolicy};
+        use ozma_usb::{FunctionFsEndpoint, FunctionFsUac2Endpoint, LoopbackEndpoint};
+
+        let playback_format = Uac2PcmFormat::from_uac2(&uac2(), 2).unwrap();
+        let capture_format = Uac2PcmFormat::from_uac2(&uac2(), 1).unwrap();
+        let playback_ring =
+            Uac2AudioRing::new(playback_format, 4096, Uac2RingOverflowPolicy::DropOldest).unwrap();
+        let capture_ring =
+            Uac2AudioRing::new(capture_format, 4096, Uac2RingOverflowPolicy::DropOldest).unwrap();
+
+        let host_pcm = vec![7u8; playback_format.frame_bytes() * 4];
+        let device_frame = AudioFrame::new(0, 0, 48_000, 1, vec![123, -123, 456, -456]).unwrap();
+        capture_ring.push_frame(&device_frame).unwrap();
+
+        let factory =
+            RingUac2BridgeFactory::new(Some(playback_ring.clone()), Some(capture_ring.clone()))
+                .with_endpoint_opener(Box::new(move |_| {
+                    let mut out_ep =
+                        LoopbackEndpoint::new(FunctionFsEndpoint::isochronous_out(1, 1024, 1));
+                    out_ep.push_host_data(&host_pcm)?;
+                    let in_ep =
+                        LoopbackEndpoint::new(FunctionFsEndpoint::isochronous_in(2, 1024, 1));
+                    Ok((
+                        Some(Box::new(FunctionFsUac2Endpoint::new(Box::new(out_ep))?)),
+                        Some(Box::new(FunctionFsUac2Endpoint::new(Box::new(in_ep))?)),
+                    ))
+                }));
+
+        let mut runtime = Uac2BridgeRuntime::start_with(
+            bridge_config(),
+            devices(),
+            Box::new(factory),
+            Duration::from_millis(1),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+
+        let report = wait_for(&runtime.shared(), Uac2BridgeStatus::Running);
+        assert!(report.counters.has_data());
+        assert!(playback_ring.available_frames() >= 4);
+        runtime.stop();
+        assert_eq!(runtime.shared().report().status, Uac2BridgeStatus::Stopped);
     }
 }

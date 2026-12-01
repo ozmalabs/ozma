@@ -161,7 +161,10 @@ pub use uac2::{
 };
 #[cfg(target_os = "linux")]
 pub use uac2::{PipeWireUac2Sink, PipeWireUac2Source};
-pub use uac2::{Uac2SinkHandle, Uac2SinkStats, Uac2SourceHandle, Uac2SourceStats};
+pub use uac2::{
+    Uac2AudioRing, Uac2RingAudioSource, Uac2RingOverflowPolicy, Uac2RingSink, Uac2RingSource,
+    Uac2RingStats, Uac2SinkHandle, Uac2SinkStats, Uac2SourceHandle, Uac2SourceStats,
+};
 
 #[cfg(test)]
 mod tests {

@@ -266,12 +266,12 @@ pub use uac2::{
 };
 pub use uac2_bridge::{
     convert_pcm, FakeUac2AudioSink, FakeUac2AudioSinkHandle, FakeUac2AudioSource,
-    FakeUac2AudioSourceHandle, FakeUac2Endpoint, FakeUac2EndpointHandle, Uac2AudioSink,
-    Uac2AudioSource, Uac2Bridge, Uac2BridgeConfig, Uac2BridgeCounters, Uac2BridgeInputs,
-    Uac2BridgeReport, Uac2BridgeStreamReport, Uac2Direction, Uac2Endpoint, Uac2EndpointIo,
-    Uac2PacketSpec, Uac2Packetizer, Uac2PcmFormat, Uac2PumpOutcome, Uac2SampleSize, Uac2StreamPlan,
-    Uac2Transfer, Uac2UnderrunPolicy, UAC2_DEFAULT_RING_BYTES, UAC2_MAX_PACKET_BYTES,
-    UAC2_MAX_PACKET_INTERVAL, UAC2_MICROFRAMES_PER_SECOND,
+    FakeUac2AudioSourceHandle, FakeUac2Endpoint, FakeUac2EndpointHandle, FunctionFsUac2Endpoint,
+    Uac2AudioSink, Uac2AudioSource, Uac2Bridge, Uac2BridgeConfig, Uac2BridgeCounters,
+    Uac2BridgeInputs, Uac2BridgeReport, Uac2BridgeStreamReport, Uac2Direction, Uac2Endpoint,
+    Uac2EndpointIo, Uac2PacketSpec, Uac2Packetizer, Uac2PcmFormat, Uac2PumpOutcome, Uac2SampleSize,
+    Uac2StreamPlan, Uac2Transfer, Uac2UnderrunPolicy, UAC2_DEFAULT_RING_BYTES,
+    UAC2_MAX_PACKET_BYTES, UAC2_MAX_PACKET_INTERVAL, UAC2_MICROFRAMES_PER_SECOND,
 };
 pub use usbip::{
     SubprocessUsbIpController, UsbIpAttachment, UsbIpAuthorization, UsbIpConfig, UsbIpController,

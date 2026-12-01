@@ -30,6 +30,7 @@
 //! fake devices. Real ALSA access is confined to `AlsaPcmFactory` and the
 //! env-gated integration test.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[cfg(target_os = "linux")]
@@ -37,11 +38,18 @@ use alsa::{
     pcm::{Access, Format, Frames, HwParams, PCM},
     Direction, ValueOr,
 };
+use async_trait::async_trait;
+use ozma_protocol::Codec;
 use ozma_usb::{
     Uac2AudioSink, Uac2AudioSource, Uac2PcmFormat, Uac2SampleSize, UsbError, UAC2_CAPTURE_ENDPOINT,
     UAC2_PLAYBACK_ENDPOINT,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+
+use crate::error::AudioError;
+use crate::frame::{AudioFormat, AudioFrame};
+use crate::traits::AudioSource;
 
 /// Default ALSA period in frames (about 21 ms at 48 kHz).
 #[cfg(target_os = "linux")]
@@ -780,6 +788,519 @@ impl Uac2AudioSource for PipeWireUac2Source {
     fn flush(&mut self) -> Result<(), UsbError> {
         self.pending.clear();
         lock(&self.stats).flushes += 1;
+        Ok(())
+    }
+}
+
+/// How [`Uac2AudioRing`] handles writes when the bounded ring is full.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Uac2RingOverflowPolicy {
+    /// Evict the oldest buffered frames so the newest audio is kept.
+    #[default]
+    DropOldest,
+    /// Refuse or short-write when full so the caller applies backpressure.
+    Backpressure,
+}
+
+/// Cumulative counters for a [`Uac2AudioRing`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Uac2RingStats {
+    /// PCM bytes pushed into the ring.
+    pub bytes_pushed: u64,
+    /// Whole interleaved frames pushed into the ring.
+    pub frames_pushed: u64,
+    /// PCM bytes popped from the ring.
+    pub bytes_popped: u64,
+    /// Whole interleaved frames popped from the ring.
+    pub frames_popped: u64,
+    /// PCM bytes dropped due to ring overflow.
+    pub dropped_bytes: u64,
+    /// Whole interleaved frames dropped due to ring overflow.
+    pub dropped_frames: u64,
+    /// Ring full / overflow events observed.
+    pub overrun_events: u64,
+    /// Empty-ring read attempts observed.
+    pub underrun_events: u64,
+    /// Reads that returned fewer bytes than requested.
+    pub short_reads: u64,
+    /// Flush calls observed.
+    pub flushes: u64,
+}
+
+#[derive(Debug)]
+struct Uac2RingState {
+    buffer: VecDeque<u8>,
+    stats: Uac2RingStats,
+    closed: bool,
+}
+
+/// Bounded, frame-aligned PCM ring bridging `ozma-usb` [`Uac2Bridge`]
+/// endpoints and `ozma-audio` [`AudioFrame`] / [`AudioSource`] pipelines.
+#[derive(Clone, Debug)]
+pub struct Uac2AudioRing {
+    format: Uac2PcmFormat,
+    capacity_bytes: usize,
+    overflow_policy: Uac2RingOverflowPolicy,
+    state: Arc<Mutex<Uac2RingState>>,
+    notify: Arc<Notify>,
+}
+
+impl Uac2AudioRing {
+    /// Build a bounded, frame-aligned PCM ring.
+    pub fn new(
+        format: Uac2PcmFormat,
+        capacity_bytes: usize,
+        overflow_policy: Uac2RingOverflowPolicy,
+    ) -> Result<Self, UsbError> {
+        format.validate()?;
+        let frame_bytes = format.frame_bytes();
+        let aligned_capacity = (capacity_bytes / frame_bytes) * frame_bytes;
+        if aligned_capacity < frame_bytes {
+            return Err(UsbError::Uac2Overflow {
+                buffer: "ozma-audio uac2 ring",
+                limit: capacity_bytes,
+                requested: frame_bytes,
+            });
+        }
+        Ok(Self {
+            format,
+            capacity_bytes: aligned_capacity,
+            overflow_policy,
+            state: Arc::new(Mutex::new(Uac2RingState {
+                buffer: VecDeque::with_capacity(aligned_capacity),
+                stats: Uac2RingStats::default(),
+                closed: false,
+            })),
+            notify: Arc::new(Notify::new()),
+        })
+    }
+
+    /// Native interleaved PCM format of this ring.
+    pub fn format(&self) -> Uac2PcmFormat {
+        self.format
+    }
+
+    /// Frame-aligned capacity in bytes.
+    pub fn capacity_bytes(&self) -> usize {
+        self.capacity_bytes
+    }
+
+    /// Overflow policy configured for this ring.
+    pub fn overflow_policy(&self) -> Uac2RingOverflowPolicy {
+        self.overflow_policy
+    }
+
+    /// Buffered bytes currently available to read.
+    pub fn available_bytes(&self) -> usize {
+        lock(&self.state).buffer.len()
+    }
+
+    /// Buffered whole interleaved frames currently available to read.
+    pub fn available_frames(&self) -> usize {
+        self.available_bytes() / self.format.frame_bytes()
+    }
+
+    /// Cumulative ring statistics.
+    pub fn stats(&self) -> Uac2RingStats {
+        lock(&self.state).stats
+    }
+
+    /// Whether the ring has been closed.
+    pub fn is_closed(&self) -> bool {
+        lock(&self.state).closed
+    }
+
+    /// Push frame-aligned interleaved PCM bytes into the ring.
+    pub fn push_pcm(&self, pcm: &[u8]) -> Result<usize, UsbError> {
+        let frame_bytes = self.format.frame_bytes();
+        if !pcm.len().is_multiple_of(frame_bytes) {
+            return Err(UsbError::Uac2Format {
+                reason: format!(
+                    "PCM buffer of {} bytes is not frame-aligned ({frame_bytes} bytes/frame)",
+                    pcm.len()
+                ),
+            });
+        }
+        if pcm.is_empty() {
+            return Ok(0);
+        }
+
+        let mut guard = lock(&self.state);
+        if guard.closed {
+            return Err(UsbError::Uac2Endpoint {
+                address: UAC2_PLAYBACK_ENDPOINT,
+                operation: "write",
+                reason: "audio ring is closed".to_owned(),
+            });
+        }
+
+        let accepted = match self.overflow_policy {
+            Uac2RingOverflowPolicy::DropOldest => {
+                let mut incoming = pcm;
+                let mut dropped = 0usize;
+                if incoming.len() > self.capacity_bytes {
+                    let excess = incoming.len() - self.capacity_bytes;
+                    let excess_aligned = excess.div_ceil(frame_bytes) * frame_bytes;
+                    let drop_prefix = excess_aligned.min(incoming.len());
+                    dropped += drop_prefix;
+                    incoming = &incoming[drop_prefix..];
+                }
+                let free = self.capacity_bytes.saturating_sub(guard.buffer.len());
+                if incoming.len() > free {
+                    let discard = (incoming.len() - free).min(guard.buffer.len());
+                    let discard_aligned = discard.div_ceil(frame_bytes) * frame_bytes;
+                    let drain_len = discard_aligned.min(guard.buffer.len());
+                    guard.buffer.drain(..drain_len);
+                    dropped += drain_len;
+                }
+                guard.buffer.extend(incoming);
+                if dropped > 0 {
+                    guard.stats.overrun_events += 1;
+                    guard.stats.dropped_bytes += dropped as u64;
+                    guard.stats.dropped_frames += (dropped / frame_bytes) as u64;
+                }
+                guard.stats.bytes_pushed += incoming.len() as u64;
+                guard.stats.frames_pushed += (incoming.len() / frame_bytes) as u64;
+                incoming.len()
+            }
+            Uac2RingOverflowPolicy::Backpressure => {
+                let free = self.capacity_bytes.saturating_sub(guard.buffer.len());
+                let writable = (free / frame_bytes) * frame_bytes;
+                let written = pcm.len().min(writable);
+                if written < pcm.len() {
+                    guard.stats.overrun_events += 1;
+                }
+                if written > 0 {
+                    guard.buffer.extend(&pcm[..written]);
+                    guard.stats.bytes_pushed += written as u64;
+                    guard.stats.frames_pushed += (written / frame_bytes) as u64;
+                }
+                written
+            }
+        };
+
+        drop(guard);
+        if accepted > 0 {
+            self.notify.notify_waiters();
+        }
+        Ok(accepted)
+    }
+
+    /// Pop up to `dst.len()` frame-aligned interleaved PCM bytes from the ring.
+    pub fn pop_pcm(&self, dst: &mut [u8]) -> Result<usize, UsbError> {
+        let frame_bytes = self.format.frame_bytes();
+        if !dst.len().is_multiple_of(frame_bytes) {
+            return Err(UsbError::Uac2Format {
+                reason: format!(
+                    "PCM read buffer of {} bytes is not frame-aligned ({frame_bytes} bytes/frame)",
+                    dst.len()
+                ),
+            });
+        }
+        if dst.is_empty() {
+            return Ok(0);
+        }
+
+        let mut guard = lock(&self.state);
+        if guard.buffer.is_empty() {
+            guard.stats.underrun_events += 1;
+            return Ok(0);
+        }
+
+        let available = (guard.buffer.len() / frame_bytes) * frame_bytes;
+        let to_read = dst.len().min(available);
+        for slot in &mut dst[..to_read] {
+            *slot = guard
+                .buffer
+                .pop_front()
+                .expect("available length was checked against buffer");
+        }
+        guard.stats.bytes_popped += to_read as u64;
+        guard.stats.frames_popped += (to_read / frame_bytes) as u64;
+        if to_read < dst.len() {
+            guard.stats.short_reads += 1;
+        }
+        Ok(to_read)
+    }
+
+    /// Encode and push an [`AudioFrame`] into the ring, validating sample rate
+    /// and channel count without implicit resampling or downmixing.
+    pub fn push_frame(&self, frame: &AudioFrame) -> Result<usize, AudioError> {
+        if frame.sample_rate != self.format.sample_rate || frame.channels != self.format.channels {
+            return Err(AudioError::FormatMismatch {
+                expected: format!("{} Hz {} ch", self.format.sample_rate, self.format.channels),
+                actual: format!("{} Hz {} ch", frame.sample_rate, frame.channels),
+            });
+        }
+        if frame.samples.is_empty()
+            || !frame
+                .samples
+                .len()
+                .is_multiple_of(usize::from(frame.channels))
+        {
+            return Err(AudioError::InvalidFrame(
+                "audio frame must contain a non-zero whole number of interleaved frames".to_owned(),
+            ));
+        }
+
+        let mut pcm = Vec::with_capacity(frame.samples.len() * self.format.sample_size.bytes());
+        for &sample in &frame.samples {
+            match self.format.sample_size {
+                Uac2SampleSize::S16 => pcm.extend_from_slice(&sample.to_le_bytes()),
+                Uac2SampleSize::S24 => {
+                    let bytes = (i32::from(sample) << 8).to_le_bytes();
+                    pcm.extend_from_slice(&bytes[..3]);
+                }
+                Uac2SampleSize::S32 => {
+                    let bytes = (i32::from(sample) << 16).to_le_bytes();
+                    pcm.extend_from_slice(&bytes);
+                }
+            }
+        }
+
+        self.push_pcm(&pcm).map_err(|error| AudioError::Capture {
+            device: "uac2-ring".to_owned(),
+            message: error.to_string(),
+        })
+    }
+
+    /// Pop up to `frames_per_channel` frames as an [`AudioFrame`], returning
+    /// `Ok(None)` when the ring is currently empty.
+    pub fn pop_frame(
+        &self,
+        frames_per_channel: usize,
+        sequence: u64,
+        pts_micros: u64,
+    ) -> Result<Option<AudioFrame>, AudioError> {
+        if frames_per_channel == 0 {
+            return Err(AudioError::InvalidFrame(
+                "frames_per_channel must be non-zero".to_owned(),
+            ));
+        }
+        let max_bytes = frames_per_channel
+            .checked_mul(self.format.frame_bytes())
+            .ok_or_else(|| AudioError::InvalidFrame("requested frame size overflows".to_owned()))?;
+        let mut raw = vec![0u8; max_bytes];
+        let read = self
+            .pop_pcm(&mut raw)
+            .map_err(|error| AudioError::Capture {
+                device: "uac2-ring".to_owned(),
+                message: error.to_string(),
+            })?;
+        if read == 0 {
+            return Ok(None);
+        }
+        let sample_bytes = self.format.sample_size.bytes();
+        let mut samples = Vec::with_capacity(read / sample_bytes);
+        for chunk in raw[..read].chunks_exact(sample_bytes) {
+            let sample = match self.format.sample_size {
+                Uac2SampleSize::S16 => i16::from_le_bytes([chunk[0], chunk[1]]),
+                Uac2SampleSize::S24 => i16::from_le_bytes([chunk[1], chunk[2]]),
+                Uac2SampleSize::S32 => i16::from_le_bytes([chunk[2], chunk[3]]),
+            };
+            samples.push(sample);
+        }
+        AudioFrame::new(
+            pts_micros,
+            sequence,
+            self.format.sample_rate,
+            self.format.channels,
+            samples,
+        )
+        .map(Some)
+    }
+
+    /// Clear buffered PCM while retaining cumulative counters.
+    pub fn flush(&self) {
+        let mut guard = lock(&self.state);
+        guard.buffer.clear();
+        guard.stats.flushes += 1;
+    }
+
+    /// Mark the ring closed and wake any async [`Uac2RingAudioSource`] waiters.
+    pub fn close(&self) {
+        let mut guard = lock(&self.state);
+        guard.closed = true;
+        drop(guard);
+        self.notify.notify_waiters();
+    }
+
+    /// Wrap this ring as a [`Uac2AudioSink`] for `ozma-usb`'s [`Uac2Bridge`](ozma_usb::Uac2Bridge).
+    pub fn into_sink(self) -> Uac2RingSink {
+        Uac2RingSink::new(self)
+    }
+
+    /// Wrap this ring as a [`Uac2AudioSource`] for `ozma-usb`'s [`Uac2Bridge`](ozma_usb::Uac2Bridge).
+    pub fn into_source(self) -> Uac2RingSource {
+        Uac2RingSource::new(self)
+    }
+
+    /// Wrap this ring as an async `ozma-audio` [`AudioSource`].
+    pub fn into_audio_source(
+        self,
+        id: impl Into<String>,
+        frames_per_channel: usize,
+    ) -> Result<Uac2RingAudioSource, AudioError> {
+        Uac2RingAudioSource::new(self, id, frames_per_channel)
+    }
+}
+
+/// [`Uac2AudioSink`] adapter writing host→device playback PCM into a [`Uac2AudioRing`].
+#[derive(Clone, Debug)]
+pub struct Uac2RingSink {
+    ring: Uac2AudioRing,
+}
+
+impl Uac2RingSink {
+    /// Attach a sink adapter to a ring.
+    pub fn new(ring: Uac2AudioRing) -> Self {
+        Self { ring }
+    }
+
+    /// Borrow the underlying ring.
+    pub fn ring(&self) -> &Uac2AudioRing {
+        &self.ring
+    }
+}
+
+impl Uac2AudioSink for Uac2RingSink {
+    fn format(&self) -> Uac2PcmFormat {
+        self.ring.format()
+    }
+
+    fn write(&mut self, pcm: &[u8]) -> Result<usize, UsbError> {
+        self.ring.push_pcm(pcm)
+    }
+
+    fn flush(&mut self) -> Result<(), UsbError> {
+        self.ring.flush();
+        Ok(())
+    }
+}
+
+/// [`Uac2AudioSource`] adapter reading device→host capture PCM from a [`Uac2AudioRing`].
+#[derive(Clone, Debug)]
+pub struct Uac2RingSource {
+    ring: Uac2AudioRing,
+}
+
+impl Uac2RingSource {
+    /// Attach a source adapter to a ring.
+    pub fn new(ring: Uac2AudioRing) -> Self {
+        Self { ring }
+    }
+
+    /// Borrow the underlying ring.
+    pub fn ring(&self) -> &Uac2AudioRing {
+        &self.ring
+    }
+}
+
+impl Uac2AudioSource for Uac2RingSource {
+    fn format(&self) -> Uac2PcmFormat {
+        self.ring.format()
+    }
+
+    fn read(&mut self, pcm: &mut [u8]) -> Result<usize, UsbError> {
+        self.ring.pop_pcm(pcm)
+    }
+
+    fn flush(&mut self) -> Result<(), UsbError> {
+        self.ring.flush();
+        Ok(())
+    }
+}
+
+/// Asynchronous `ozma-audio` [`AudioSource`] draining frames from a [`Uac2AudioRing`].
+#[derive(Debug)]
+pub struct Uac2RingAudioSource {
+    ring: Uac2AudioRing,
+    id: String,
+    frames_per_channel: usize,
+    sequence: u64,
+    total_frames: u64,
+    stopped: bool,
+}
+
+impl Uac2RingAudioSource {
+    /// Create an async [`AudioSource`] over a [`Uac2AudioRing`].
+    pub fn new(
+        ring: Uac2AudioRing,
+        id: impl Into<String>,
+        frames_per_channel: usize,
+    ) -> Result<Self, AudioError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(AudioError::InvalidSpec {
+                field: "uac2 ring audio source id".to_owned(),
+                reason: "id must not be empty".to_owned(),
+            });
+        }
+        if frames_per_channel == 0 {
+            return Err(AudioError::InvalidFrame(
+                "frames_per_channel must be non-zero".to_owned(),
+            ));
+        }
+        Ok(Self {
+            ring,
+            id,
+            frames_per_channel,
+            sequence: 0,
+            total_frames: 0,
+            stopped: false,
+        })
+    }
+
+    /// Borrow the underlying ring.
+    pub fn ring(&self) -> &Uac2AudioRing {
+        &self.ring
+    }
+}
+
+#[async_trait]
+impl AudioSource for Uac2RingAudioSource {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn format(&self) -> AudioFormat {
+        let format = self.ring.format();
+        AudioFormat {
+            codec: Codec::Opus,
+            sample_rate: format.sample_rate,
+            channels: format.channels,
+            bitrate_kbps: 128,
+        }
+    }
+
+    async fn next_frame(&mut self) -> Result<AudioFrame, AudioError> {
+        loop {
+            if self.stopped {
+                return Err(AudioError::EndOfStream);
+            }
+            let notified = self.ring.notify.notified();
+            let pts_micros = self.total_frames.saturating_mul(1_000_000)
+                / u64::from(self.ring.format().sample_rate);
+            if let Some(frame) =
+                self.ring
+                    .pop_frame(self.frames_per_channel, self.sequence, pts_micros)?
+            {
+                let frames = frame.frames_per_channel() as u64;
+                self.sequence = self.sequence.saturating_add(1);
+                self.total_frames = self.total_frames.saturating_add(frames);
+                return Ok(frame);
+            }
+            if self.ring.is_closed() {
+                return Err(AudioError::EndOfStream);
+            }
+            notified.await;
+        }
+    }
+
+    async fn stop(&mut self) -> Result<(), AudioError> {
+        self.stopped = true;
+        self.ring.close();
         Ok(())
     }
 }

@@ -42,6 +42,8 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::error::UsbError;
+use crate::functionfs::{FunctionFsConfig, FunctionFsEndpoint, FunctionFsTransfer};
+use crate::functionfs_daemon::FunctionFsEndpointIo;
 use crate::uac2::{
     Uac2BridgeStatus, Uac2Config, Uac2Status, UAC2_CAPTURE_ENDPOINT, UAC2_MAX_CHANNELS,
     UAC2_MAX_SAMPLE_RATE, UAC2_MIN_SAMPLE_RATE, UAC2_PLAYBACK_ENDPOINT,
@@ -547,6 +549,101 @@ pub trait Uac2AudioSource: Send {
     /// Flush source state. Must be idempotent.
     fn flush(&mut self) -> Result<(), UsbError> {
         Ok(())
+    }
+}
+
+/// Adapter exposing a FunctionFS isochronous endpoint as a [`Uac2EndpointIo`].
+///
+/// Validates that the underlying FunctionFS endpoint is isochronous, carries a
+/// valid UAC2 endpoint address/direction and `wMaxPacketSize`/`bInterval`, and
+/// enforces packet-size bounds on reads and writes.
+pub struct FunctionFsUac2Endpoint {
+    endpoint: Uac2Endpoint,
+    io: Box<dyn FunctionFsEndpointIo>,
+}
+
+impl std::fmt::Debug for FunctionFsUac2Endpoint {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FunctionFsUac2Endpoint")
+            .field("endpoint", &self.endpoint)
+            .finish()
+    }
+}
+
+impl FunctionFsUac2Endpoint {
+    /// Wrap a FunctionFS endpoint handle after validating its isochronous descriptor.
+    pub fn new(io: Box<dyn FunctionFsEndpointIo>) -> Result<Self, UsbError> {
+        let ffs = io.endpoint();
+        if ffs.transfer != FunctionFsTransfer::Isochronous {
+            return Err(UsbError::Uac2Endpoint {
+                address: ffs.address,
+                operation: "configure",
+                reason: "FunctionFS endpoint is not isochronous".to_owned(),
+            });
+        }
+        let direction = if ffs.is_in() {
+            Uac2Direction::In
+        } else {
+            Uac2Direction::Out
+        };
+        let endpoint =
+            Uac2Endpoint::new(ffs.address, direction, ffs.max_packet_size, ffs.interval)?;
+        Ok(Self { endpoint, io })
+    }
+
+    /// Borrow the validated UAC2 endpoint descriptor.
+    pub fn endpoint_descriptor(&self) -> Uac2Endpoint {
+        self.endpoint
+    }
+
+    /// Recover the underlying FunctionFS endpoint handle.
+    pub fn into_inner(self) -> Box<dyn FunctionFsEndpointIo> {
+        self.io
+    }
+}
+
+impl Uac2EndpointIo for FunctionFsUac2Endpoint {
+    fn endpoint(&self) -> Uac2Endpoint {
+        self.endpoint
+    }
+
+    fn read_packet(&mut self, buffer: &mut [u8]) -> Result<usize, UsbError> {
+        if self.endpoint.is_in() {
+            return Err(UsbError::Uac2Endpoint {
+                address: self.endpoint.address,
+                operation: "read_packet",
+                reason: "cannot read host-to-device packet from an IN endpoint".to_owned(),
+            });
+        }
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let max_len = buffer.len().min(usize::from(self.endpoint.max_packet_size));
+        self.io.read(&mut buffer[..max_len])
+    }
+
+    fn write_packet(&mut self, data: &[u8]) -> Result<usize, UsbError> {
+        if !self.endpoint.is_in() {
+            return Err(UsbError::Uac2Endpoint {
+                address: self.endpoint.address,
+                operation: "write_packet",
+                reason: "cannot write device-to-host packet to an OUT endpoint".to_owned(),
+            });
+        }
+        let limit = usize::from(self.endpoint.max_packet_size);
+        if data.len() > limit {
+            return Err(UsbError::Uac2Overflow {
+                buffer: "uac2 isochronous IN packet",
+                limit,
+                requested: data.len(),
+            });
+        }
+        self.io.write(data)
+    }
+
+    fn flush(&mut self) -> Result<(), UsbError> {
+        self.io.flush()
     }
 }
 
@@ -1343,6 +1440,35 @@ impl Uac2BridgeConfig {
         }
         Ok(())
     }
+
+    /// Build a matching [`FunctionFsConfig`] with isochronous endpoints for
+    /// the configured playback/capture directions.
+    pub fn to_functionfs_config(
+        &self,
+        vendor_id: u16,
+        product_id: u16,
+    ) -> Result<FunctionFsConfig, UsbError> {
+        self.validate()?;
+        let mut ffs = FunctionFsConfig::new(&self.instance, vendor_id, product_id);
+        if let Some(plan) = self.playback {
+            let number = plan.endpoint.address & 0x0f;
+            ffs = ffs.with_endpoint(FunctionFsEndpoint::isochronous_out(
+                number,
+                plan.endpoint.max_packet_size,
+                plan.endpoint.interval,
+            ));
+        }
+        if let Some(plan) = self.capture {
+            let number = plan.endpoint.address & 0x0f;
+            ffs = ffs.with_endpoint(FunctionFsEndpoint::isochronous_in(
+                number,
+                plan.endpoint.max_packet_size,
+                plan.endpoint.interval,
+            ));
+        }
+        ffs.validate()?;
+        Ok(ffs)
+    }
 }
 
 fn validate_plan(instance: &str, path: &'static str, plan: Uac2StreamPlan) -> Result<(), UsbError> {
@@ -1386,6 +1512,50 @@ pub struct Uac2BridgeInputs {
     pub capture_endpoint: Option<Box<dyn Uac2EndpointIo>>,
     /// Capture audio source.
     pub capture_source: Option<Box<dyn Uac2AudioSource>>,
+}
+
+impl Uac2BridgeInputs {
+    /// Attach a playback (host → device) endpoint and audio sink.
+    pub fn with_playback(
+        mut self,
+        endpoint: Box<dyn Uac2EndpointIo>,
+        sink: Box<dyn Uac2AudioSink>,
+    ) -> Self {
+        self.playback_endpoint = Some(endpoint);
+        self.playback_sink = Some(sink);
+        self
+    }
+
+    /// Attach a capture (device → host) endpoint and audio source.
+    pub fn with_capture(
+        mut self,
+        endpoint: Box<dyn Uac2EndpointIo>,
+        source: Box<dyn Uac2AudioSource>,
+    ) -> Self {
+        self.capture_endpoint = Some(endpoint);
+        self.capture_source = Some(source);
+        self
+    }
+
+    /// Attach a FunctionFS isochronous OUT endpoint and playback audio sink.
+    pub fn with_functionfs_playback(
+        self,
+        endpoint: Box<dyn FunctionFsEndpointIo>,
+        sink: Box<dyn Uac2AudioSink>,
+    ) -> Result<Self, UsbError> {
+        let adapter = FunctionFsUac2Endpoint::new(endpoint)?;
+        Ok(self.with_playback(Box::new(adapter), sink))
+    }
+
+    /// Attach a FunctionFS isochronous IN endpoint and capture audio source.
+    pub fn with_functionfs_capture(
+        self,
+        endpoint: Box<dyn FunctionFsEndpointIo>,
+        source: Box<dyn Uac2AudioSource>,
+    ) -> Result<Self, UsbError> {
+        let adapter = FunctionFsUac2Endpoint::new(endpoint)?;
+        Ok(self.with_capture(Box::new(adapter), source))
+    }
 }
 
 impl std::fmt::Debug for Uac2BridgeInputs {

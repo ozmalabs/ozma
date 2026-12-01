@@ -626,3 +626,92 @@ fn fake_paths_are_object_safe_and_typed_on_wrong_direction() {
     let descriptor = Uac2Endpoint::playback(64).unwrap();
     assert_eq!(out.endpoint(), descriptor);
 }
+
+#[test]
+fn functionfs_uac2_endpoint_rejects_non_isochronous_and_wrong_direction() {
+    use ozma_usb::{FunctionFsEndpoint, FunctionFsUac2Endpoint, LoopbackEndpoint, UsbError};
+
+    let bulk = LoopbackEndpoint::new(FunctionFsEndpoint::bulk_out(1, 512));
+    let err = FunctionFsUac2Endpoint::new(Box::new(bulk)).unwrap_err();
+    assert_eq!(err.kind(), "uac2-endpoint");
+
+    let mut out_ep = FunctionFsUac2Endpoint::new(Box::new(LoopbackEndpoint::new(
+        FunctionFsEndpoint::isochronous_out(1, 192, 1),
+    )))
+    .unwrap();
+    assert_eq!(
+        out_ep.write_packet(&[1, 2, 3, 4]).unwrap_err().kind(),
+        "uac2-endpoint"
+    );
+
+    let mut in_ep = FunctionFsUac2Endpoint::new(Box::new(LoopbackEndpoint::new(
+        FunctionFsEndpoint::isochronous_in(2, 192, 1),
+    )))
+    .unwrap();
+    let mut buf = [0u8; 64];
+    assert_eq!(
+        in_ep.read_packet(&mut buf).unwrap_err().kind(),
+        "uac2-endpoint"
+    );
+    let overflow = in_ep.write_packet(&[0u8; 193]).unwrap_err();
+    assert!(matches!(overflow, UsbError::Uac2Overflow { .. }));
+}
+
+#[test]
+fn functionfs_daemon_endpoints_bridge_bidirectional_uac2() {
+    use ozma_usb::{
+        FunctionFsDaemon, FunctionFsDescriptors, FunctionFsEvent, LoopbackEndpoint,
+        LoopbackFunctionFsDaemon, UAC2_CAPTURE_ENDPOINT, UAC2_PLAYBACK_ENDPOINT,
+    };
+
+    let uac2 = Uac2Config::headset(2, 1, 48_000, 16);
+    let bridge_config = Uac2BridgeConfig::from_uac2("audio", &uac2).unwrap();
+    let ffs_config = bridge_config.to_functionfs_config(0x1d6b, 0x0104).unwrap();
+    let descriptors = FunctionFsDescriptors::from_config(&ffs_config).unwrap();
+
+    let mut daemon = LoopbackFunctionFsDaemon::new(ffs_config.clone()).unwrap();
+    daemon.write_descriptors(&ffs_config, &descriptors).unwrap();
+    daemon.push_event(FunctionFsEvent::Enable);
+    assert!(daemon.handle_next_event().unwrap().is_some());
+    assert!(daemon.core().is_live());
+
+    let mut out_ep = daemon
+        .core_mut()
+        .take_endpoint(UAC2_PLAYBACK_ENDPOINT)
+        .unwrap();
+    let playback_bytes = vec![0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+    out_ep
+        .as_any_mut()
+        .downcast_mut::<LoopbackEndpoint>()
+        .unwrap()
+        .push_host_data(&playback_bytes)
+        .unwrap();
+
+    let in_ep = daemon
+        .core_mut()
+        .take_endpoint(UAC2_CAPTURE_ENDPOINT)
+        .unwrap();
+
+    let playback_format = bridge_config.playback.unwrap().format;
+    let capture_format = bridge_config.capture.unwrap().format;
+    let playback_sink = FakeUac2AudioSink::new(playback_format);
+    let playback_sink_handle = playback_sink.handle();
+    let capture_pcm = vec![0x2a; capture_format.frame_bytes() * 12];
+    let capture_source =
+        FakeUac2AudioSource::with_pcm(capture_format, capture_pcm.clone()).unwrap();
+
+    let inputs = Uac2BridgeInputs::default()
+        .with_functionfs_playback(out_ep, Box::new(playback_sink))
+        .unwrap()
+        .with_functionfs_capture(in_ep, Box::new(capture_source))
+        .unwrap();
+    let mut bridge = Uac2Bridge::new(bridge_config, inputs).unwrap();
+    bridge.start().unwrap();
+
+    let outcome = bridge.pump().unwrap();
+    assert_eq!(outcome.playback.unwrap().bytes, playback_bytes.len());
+    assert!(outcome.capture.unwrap().bytes > 0);
+    assert_eq!(playback_sink_handle.written(), playback_bytes);
+    assert_eq!(bridge.report().status, Uac2BridgeStatus::Running);
+    bridge.stop().unwrap();
+}

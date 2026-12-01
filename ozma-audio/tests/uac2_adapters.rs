@@ -369,3 +369,172 @@ fn bridge_never_claims_running_without_pcm_movement() {
     assert_eq!(bridge.report().status.as_str(), "configured");
     assert!(!bridge.report().is_live());
 }
+
+#[tokio::test]
+async fn uac2_ring_bidirectional_pcm_frame_roundtrip_via_functionfs_bridge() {
+    use ozma_audio::{AudioError, AudioFrame, AudioSource, Uac2AudioRing, Uac2RingOverflowPolicy};
+    use ozma_usb::{
+        FunctionFsEndpoint, FunctionFsUac2Endpoint, LoopbackEndpoint, Uac2Config, Uac2SampleSize,
+    };
+
+    let uac2 = Uac2Config::headset(2, 2, 48_000, 16);
+    let bridge_config = Uac2BridgeConfig::from_uac2("audio", &uac2).unwrap();
+    let format = Uac2PcmFormat {
+        sample_rate: 48_000,
+        channels: 2,
+        sample_size: Uac2SampleSize::S16,
+    };
+
+    let playback_ring =
+        Uac2AudioRing::new(format, 4096, Uac2RingOverflowPolicy::DropOldest).unwrap();
+    let capture_ring =
+        Uac2AudioRing::new(format, 4096, Uac2RingOverflowPolicy::DropOldest).unwrap();
+
+    // Host -> device (USB OUT -> playback_ring -> AudioFrame / AudioSource)
+    let mut out_loopback = LoopbackEndpoint::new(FunctionFsEndpoint::isochronous_out(1, 256, 1));
+    let expected_host_samples: Vec<i16> = vec![100, -100, 200, -200, 300, -300, 400, -400];
+    let host_pcm: Vec<u8> = expected_host_samples
+        .iter()
+        .flat_map(|s| s.to_le_bytes())
+        .collect();
+    out_loopback.push_host_data(&host_pcm).unwrap();
+    let out_ep = FunctionFsUac2Endpoint::new(Box::new(out_loopback)).unwrap();
+
+    // Device -> host (AudioFrame -> capture_ring -> USB IN)
+    let in_ep = FunctionFsUac2Endpoint::new(Box::new(LoopbackEndpoint::new(
+        FunctionFsEndpoint::isochronous_in(2, 256, 1),
+    )))
+    .unwrap();
+    let device_samples: Vec<i16> = (0..12).map(|i| (i + 1) * 500).collect(); // 6 stereo frames
+    let device_frame = AudioFrame::new(0, 0, 48_000, 2, device_samples.clone()).unwrap();
+    capture_ring.push_frame(&device_frame).unwrap();
+
+    let inputs = Uac2BridgeInputs::default()
+        .with_playback(
+            Box::new(out_ep),
+            Box::new(playback_ring.clone().into_sink()),
+        )
+        .with_capture(
+            Box::new(in_ep),
+            Box::new(capture_ring.clone().into_source()),
+        );
+    let mut bridge = Uac2Bridge::new(bridge_config, inputs).unwrap();
+    bridge.start().unwrap();
+
+    let outcome = bridge.pump().unwrap();
+    assert_eq!(outcome.playback.unwrap().bytes, host_pcm.len());
+    assert_eq!(outcome.capture.unwrap().bytes, 6 * format.frame_bytes());
+    assert_eq!(bridge.report().status.as_str(), "running");
+
+    // Verify async AudioSource consumes the exact AudioFrame from playback_ring.
+    let mut audio_source = playback_ring
+        .clone()
+        .into_audio_source("uac2-out", 4)
+        .unwrap();
+    let popped = audio_source.next_frame().await.unwrap();
+    assert_eq!(popped.sample_rate, 48_000);
+    assert_eq!(popped.channels, 2);
+    assert_eq!(popped.samples, expected_host_samples);
+    assert_eq!(popped.sequence, 0);
+    assert_eq!(popped.pts_micros, 0);
+    audio_source.stop().await.unwrap();
+    assert_eq!(
+        audio_source.next_frame().await.unwrap_err(),
+        AudioError::EndOfStream
+    );
+
+    // Verify capture_ring drained all 6 frames toward USB IN.
+    assert_eq!(capture_ring.available_bytes(), 0);
+    assert_eq!(capture_ring.stats().frames_pushed, 6);
+    assert_eq!(capture_ring.stats().frames_popped, 6);
+}
+
+#[test]
+fn uac2_ring_validates_sample_rate_channels_and_frame_alignment() {
+    use ozma_audio::{AudioError, AudioFrame, Uac2AudioRing, Uac2RingOverflowPolicy};
+    use ozma_usb::Uac2SampleSize;
+
+    let format = Uac2PcmFormat {
+        sample_rate: 48_000,
+        channels: 2,
+        sample_size: Uac2SampleSize::S16,
+    };
+
+    let err = Uac2AudioRing::new(format, 2, Uac2RingOverflowPolicy::DropOldest).unwrap_err();
+    assert!(matches!(err, UsbError::Uac2Overflow { .. }));
+
+    let ring = Uac2AudioRing::new(format, 1024, Uac2RingOverflowPolicy::DropOldest).unwrap();
+
+    let wrong_rate = AudioFrame::new(0, 0, 44_100, 2, vec![1, 2, 3, 4]).unwrap();
+    assert!(matches!(
+        ring.push_frame(&wrong_rate).unwrap_err(),
+        AudioError::FormatMismatch { .. }
+    ));
+
+    let wrong_channels = AudioFrame::new(0, 0, 48_000, 1, vec![1, 2]).unwrap();
+    assert!(matches!(
+        ring.push_frame(&wrong_channels).unwrap_err(),
+        AudioError::FormatMismatch { .. }
+    ));
+
+    assert!(matches!(
+        ring.push_pcm(&[1, 2, 3]).unwrap_err(),
+        UsbError::Uac2Format { .. }
+    ));
+    let mut unaligned = [0u8; 3];
+    assert!(matches!(
+        ring.pop_pcm(&mut unaligned).unwrap_err(),
+        UsbError::Uac2Format { .. }
+    ));
+}
+
+#[test]
+fn uac2_ring_accounts_for_overrun_backpressure_and_underrun() {
+    use ozma_audio::{Uac2AudioRing, Uac2RingOverflowPolicy};
+    use ozma_usb::Uac2SampleSize;
+
+    let format = Uac2PcmFormat {
+        sample_rate: 48_000,
+        channels: 2,
+        sample_size: Uac2SampleSize::S16,
+    };
+    let frame_bytes = format.frame_bytes(); // 4 bytes
+
+    // DropOldest policy: capacity = 2 frames (8 bytes), push 3 frames (12 bytes).
+    let drop_ring =
+        Uac2AudioRing::new(format, frame_bytes * 2, Uac2RingOverflowPolicy::DropOldest).unwrap();
+    let mut empty_buf = vec![0u8; frame_bytes];
+    assert_eq!(drop_ring.pop_pcm(&mut empty_buf).unwrap(), 0);
+    assert_eq!(drop_ring.stats().underrun_events, 1);
+
+    drop_ring.push_pcm(&[1, 1, 1, 1, 2, 2, 2, 2]).unwrap();
+    drop_ring.push_pcm(&[3, 3, 3, 3]).unwrap();
+    let stats = drop_ring.stats();
+    assert_eq!(stats.overrun_events, 1);
+    assert_eq!(stats.dropped_bytes, frame_bytes as u64);
+    assert_eq!(stats.dropped_frames, 1);
+    assert_eq!(drop_ring.available_frames(), 2);
+
+    let mut two_frames = vec![0u8; frame_bytes * 2];
+    assert_eq!(drop_ring.pop_pcm(&mut two_frames).unwrap(), frame_bytes * 2);
+    assert_eq!(two_frames, vec![2, 2, 2, 2, 3, 3, 3, 3]);
+
+    // Backpressure policy: capacity = 2 frames (8 bytes), write 3 frames -> accepts 2, returns 0 on next.
+    let bp_ring = Uac2AudioRing::new(
+        format,
+        frame_bytes * 2,
+        Uac2RingOverflowPolicy::Backpressure,
+    )
+    .unwrap();
+    assert_eq!(bp_ring.push_pcm(&[1; 12]).unwrap(), 8);
+    assert_eq!(bp_ring.push_pcm(&[2; 4]).unwrap(), 0);
+    let bp_stats = bp_ring.stats();
+    assert_eq!(bp_stats.overrun_events, 2);
+    assert_eq!(bp_stats.dropped_bytes, 0);
+    assert_eq!(bp_ring.available_frames(), 2);
+
+    // Short read accounting when fewer frames are available than requested.
+    let mut three_frames = vec![0u8; frame_bytes * 3];
+    assert_eq!(bp_ring.pop_pcm(&mut three_frames).unwrap(), frame_bytes * 2);
+    assert_eq!(bp_ring.stats().short_reads, 1);
+}

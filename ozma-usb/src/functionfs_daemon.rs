@@ -2336,6 +2336,15 @@ impl FunctionFsDaemonCore {
         }
     }
 
+    /// Take ownership of one open endpoint by USB address so a bridge
+    /// (such as [`crate::FunctionFsUac2Endpoint`]) can drive it directly.
+    pub fn take_endpoint(&mut self, address: u8) -> Option<Box<dyn FunctionFsEndpointIo>> {
+        if !self.state.enabled {
+            return None;
+        }
+        self.endpoints.remove(&address)
+    }
+
     /// Read up to `max_bytes` from one OUT endpoint.
     pub fn read_endpoint(&mut self, address: u8, max_bytes: usize) -> Result<Vec<u8>, UsbError> {
         self.require_enabled("read")?;
