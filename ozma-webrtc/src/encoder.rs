@@ -232,8 +232,17 @@ pub struct BgraEncoder {
 
 impl BgraEncoder {
     pub fn new(width: u32, height: u32, fps: u32, bitrate_kbps: u32) -> Result<Self, EncodeError> {
+        if width < 2 || height < 2 {
+            return Err(EncodeError(format!(
+                "cannot encode a {width}x{height} BGRA frame"
+            )));
+        }
         let width = width as usize;
         let height = height as usize;
+        width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| EncodeError("BGRA frame size overflows usize".to_owned()))?;
         let encoder = build_encoder(width, height, fps, bitrate_kbps)?;
         Ok(Self {
             width,
@@ -363,6 +372,15 @@ mod tests {
     fn bgra_conversion_rejects_short_payloads() {
         let error = bgra_to_i420(&[0; 7], 2, 2).expect_err("short frame");
         assert!(error.to_string().contains("expected at least"), "{error}");
+    }
+
+    #[test]
+    fn encoder_rejects_geometry_that_cannot_form_i420() {
+        let error = match BgraEncoder::new(1, 2, 30, 500) {
+            Ok(_) => panic!("invalid geometry was accepted"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("cannot encode a 1x2"), "{error}");
     }
 
     #[test]
