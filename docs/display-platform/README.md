@@ -34,7 +34,7 @@ Adaptive Cards / Ozma    ─┘                               ├─> controller
 | Browser themes and SVG widgets | `web/display/` | Landed: five original themes, gauge/bar/dual/threshold, sparkline/history |
 | Render targets | `renderer/display_ir.js`, `controller/lvgl_export.py`, `controller/display_importers/adaptive_cards.py` | Landed: PNG render plan/SVG, LVGL C/JSON, Adaptive Cards; canvas-backed PNG run needs `@napi-rs/canvas` |
 | Importers | `controller/display_importers/` | Landed: AIDA64 best-effort, Rainmeter, Home Assistant, MagicMirror, Grafana, Adaptive Cards |
-| Connect shared asset database | `connect/assets/` | Landed: models/storage/signed index/API; deployment and key management remain operational work |
+| Connect client and widget repository | `controller/asset_repository.py`, `controller/community_widget_runtime.py`, free Git widget repo | Local clone discovery/install and supported semantic IR insertion in the display editor; hosted Connect services are private |
 
 Feature status is tracked in the execution plan (§6.1). Treat "partial" as
 usable contracts and foundations, not as a finished end-user workflow.
@@ -77,6 +77,7 @@ Related settings:
 | Environment variable | Meaning | Default |
 |---|---|---|
 | `OZMA_DISPLAY_ASSET_INDEX_URL` | Remote index URL for opt-in sync | empty |
+| `OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` | Local checkout of the public widget Git repository (`packs/` beneath it) | empty |
 | `OZMA_DISPLAY_CACHE_DIR` | Offline cache directory | empty (repository default) |
 | `OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS` | Accept unsigned local packs | `false` |
 | `OZMA_DISPLAY_SIGNATURE_REQUIRED` | Require signed indexes/packs | `false` |

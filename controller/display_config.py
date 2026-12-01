@@ -56,6 +56,7 @@ _ENV_TO_FIELD = {
     "OZMA_DISPLAY_FONTS_TRANSLATION_ENABLED": "fonts_translation_enabled",
     "OZMA_DISPLAY_IMPORTERS_ENABLED": "importers_enabled",
     "OZMA_DISPLAY_ASSET_INDEX_URL": "asset_index_url",
+    "OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY": "community_widgets_repository_dir",
     "OZMA_DISPLAY_CACHE_DIR": "cache_dir",
     "OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS": "allow_unsigned_packs",
     "OZMA_DISPLAY_SIGNATURE_REQUIRED": "signature_required",
@@ -111,7 +112,12 @@ _BOOL_FIELDS = (
 
 _SIZE_FIELDS = ("max_pack_bytes", "max_import_bytes")
 
-_STRING_FIELDS = ("asset_index_url", "cache_dir", "trusted_keys")
+_STRING_FIELDS = (
+    "asset_index_url",
+    "cache_dir",
+    "community_widgets_repository_dir",
+    "trusted_keys",
+)
 
 
 class DisplayConfigError(ValueError):
@@ -223,6 +229,7 @@ class DisplayConfig:
     fonts_translation_enabled: bool = _UNSET
     importers_enabled: bool = _UNSET
     asset_index_url: str = ""
+    community_widgets_repository_dir: str = ""
     cache_dir: str = ""
     allow_unsigned_packs: bool = False
     signature_required: bool = False
@@ -327,6 +334,12 @@ class DisplayConfig:
             ),
             asset_index_url=_parse_text(
                 resolved.get("asset_index_url", defaults.asset_index_url)
+            ),
+            community_widgets_repository_dir=_parse_text(
+                resolved.get(
+                    "community_widgets_repository_dir",
+                    defaults.community_widgets_repository_dir,
+                )
             ),
             cache_dir=_parse_text(
                 resolved.get("cache_dir", defaults.cache_dir)

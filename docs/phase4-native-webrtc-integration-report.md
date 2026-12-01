@@ -188,6 +188,20 @@ New node coverage:
 
 ## 5. Live evidence
 
+### Current status correction (2026-12-01)
+
+The node status integration gap described below was subsequently closed. Both
+backends now report `webrtc_audio_configured` and `webrtc_audio_source` as
+configuration intent when a source is configured; the native helper supports
+Opus. This status does not assert that the monitor opened, audio was captured,
+or the peer negotiated an audio track. The corresponding node and controller
+status coverage is present in `native_status_never_claims_audio` (historical
+test name) and `connection_reports_native_backend_audio_intent`.
+
+The installer and CLI descriptions have also been updated to advertise native
+Opus support. The live multi-console/browser and forced-relay acceptance gaps
+below remain open.
+
 ### 5.1 Node + native helper + GStreamer peer, 640x480
 
 Node (deterministic fake capture source, explicitly selected native backend):
@@ -392,24 +406,75 @@ the default source.
 
 ## 7. Remaining gaps
 
-1. **Node status still reports native as video-only.** The helper streams Opus
-   when a source is configured, but `ozma-node`'s backend capability/status
-   contract and its tests still say video-only. This pass deliberately did not
-   widen that contract; only the helper changed.
+1. **Closed: node status reports native audio configuration intent.** See the
+   current status correction above. Live proof of captured and negotiated
+   audio remains separate from configuration status.
 2. **`--multi-console-webrtc` was not exercised live with two D-Bus consoles**
    on this host. The manager clones the backend and derives per-console
    socket/shm paths; only config/status unit tests and two independent helper
    processes were validated here.
-3. **TURN is still not live-verified** for the native helper (host/STUN paths
-   were exercised in the prototype report).
-4. **No browser matrix** was rerun; the live peer is GStreamer. The Opus
+3. **TURN configuration is implemented but not live-verified** for the native
+   helper. Node CLI/environment settings are validated and forwarded to the
+   native helper; it builds `RTCIceServer` entries and gathers relay candidates.
+   Host/STUN paths were exercised, but there is no accepted forced-relay run.
+4. **Non-admin direct-to-relay acceptance remains open.** The native WebRTC
+   helper uses ordinary UDP sockets and local IPC; its media path does not
+   require a TUN, kernel WireGuard, root, or OS route changes. Prove this on a
+   standard non-admin account. Then force direct ICE failure between genuinely
+   separate networks and verify that the selected candidate pair is `relay`,
+   media flows through TURN, the UI reports the relay path and failure state,
+   and reconnect/revoke behavior remains bounded. A configured TURN server or
+   gathered relay candidate alone is not proof that the session used TURN.
+5. **TURN credential handling needs hardening before production credentials.**
+   The current node launches the helper with TURN username/password in argv
+   (`ozma-node/src/webrtc.rs::helper_argv`). Although config Debug and logs
+   redact values, process arguments can expose secrets to local process
+   inspection. Recommended protocol: remove TURN credentials from argv and
+   environment; after the helper creates its local signaling socket, the node
+   sends a versioned first message such as
+   `{"type":"configure-ice","version":1,"turn_server":"…","username":"…","password":"…"}`.
+   The helper applies the configuration before accepting any offer and replies
+   with a versioned success acknowledgement. The current Python and native
+   helpers set their signaling socket mode to `0777`; change this to `0600` or
+   an equivalent owner- and peer-credential-checked authorization before using
+   it for secrets. If TURN credentials are configured but the helper does not
+   acknowledge the supported configuration version, fail helper startup closed
+   and do not fall back to argv, environment, or an unauthenticated socket.
+   This changes the helper protocol for custom external helpers: those used
+   with TURN must implement the versioned handshake; helpers without TURN
+   configuration can retain the existing offer/candidate protocol. Verify no
+   credential appears in logs, status, diagnostics, process arguments, or
+   persistent files, and use scoped, expiring credentials from Connect where
+   supported.
+6. **No browser matrix** was rerun; the live peer is GStreamer. The Opus
    `sendonly`/`inactive` shapes are designed for browsers but not
    browser-tested in this pass.
-5. **The checkout was not frozen.** It contains pre-existing parallel edits
+7. **The checkout was not frozen.** It contains pre-existing parallel edits
    outside this task (controller, ozma-api, other crates); only the files listed
    below were changed here. Nothing was committed.
-6. **Static SDP H.264 profile-level-id**, single video track, and no
+8. **Static SDP H.264 profile-level-id**, single video track, and no
    RTX/RTCP-stat assertion remain as documented in the prototype report.
+
+### Userspace relay acceptance gate
+
+Before using native WebRTC as Ozma's no-admin external media path:
+
+1. Run `ozma-node --webrtc-native` as an ordinary user and confirm it creates
+   no TUN, kernel WireGuard interface, firewall rule, or OS route.
+2. Connect two peers from separate NATed networks with direct connectivity
+   deliberately blocked. Confirm the nominated ICE candidate pair is relay,
+   and verify decoded media counters continue over TURN.
+3. Repeat with TURN unavailable, invalid/expired credentials, peer restart,
+   and path loss. Report a typed unavailable/degraded state; never silently
+   claim connected based only on helper startup or candidate gathering.
+4. Verify relay use, selected path, connection duration, and byte counters are
+   observable without logging credentials or private media content.
+5. Complete the browser interoperability matrix. The current live peer evidence
+   uses GStreamer and does not establish browser support.
+
+TURN infrastructure is still required for this gate: a reachable relay service
+with production-like authentication, TLS/TCP support if that fallback is in
+scope, bounded allocation/traffic policy, and rotation/revocation procedures.
 
 ## 8. Files changed by this integration
 

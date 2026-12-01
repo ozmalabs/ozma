@@ -37,8 +37,8 @@ pub(crate) fn normalize_base_url(input: &str) -> Result<String, ApiError> {
     } else {
         format!("http://{input}")
     };
-    let mut url = Url::parse(&with_scheme).map_err(|error| {
-        error::config(format!("Invalid base URL '{input}': {error}"))
+    let mut url = Url::parse(&with_scheme).map_err(|_| {
+        error::config("Invalid API base URL")
             .with_remediation("Use a URL such as http://controller:7380.")
     })?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -48,7 +48,11 @@ pub(crate) fn normalize_base_url(input: &str) -> Result<String, ApiError> {
         )));
     }
     if url.host_str().is_none() {
-        return Err(error::config(format!("Base URL '{input}' has no host")));
+        return Err(error::config("API base URL has no host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(error::config("API base URLs cannot contain credentials")
+            .with_remediation("Pass credentials using the dedicated authentication flow."));
     }
     url.set_query(None);
     url.set_fragment(None);

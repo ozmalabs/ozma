@@ -218,7 +218,7 @@ say "  state:       $STATE_DIR"
 say "  runtime:     $RUNTIME_DIR"
 say "  supervisor:  $SUP_STATE_DIR $SUP_RUNTIME_DIR"
 say "  webrtc:      $([ "$INSTALL_HELPER" = "1" ] && echo "$HELPER_DIR/gst_webrtc_worker.py" || echo skipped)"
-say "  webrtc-rust: $([ "$INSTALL_WEBRTC_NATIVE" = "1" ] && echo "$BIN_DIR/ozma-webrtc-native (video-only)" || echo skipped)"
+say "  webrtc-rust: $([ "$INSTALL_WEBRTC_NATIVE" = "1" ] && echo "$BIN_DIR/ozma-webrtc-native (video + Opus audio)" || echo skipped)"
 say "  multiseat:   $([ "$INSTALL_MULTISEAT" = "1" ] && echo "$BIN_DIR/$MULTISEAT_BIN (if built) + ozma-multiseat.service" || echo skipped)"
 say "  meeting:     $([ "$INSTALL_MEETING" = "1" ] && echo "$BIN_DIR/$MEETING_BIN (if built; on demand, no unit)" || echo skipped)"
 say "  target:      $FROM_TARGET"
@@ -322,7 +322,7 @@ if [ "$INSTALL_WEBRTC_NATIVE" = "1" ]; then
         NATIVE_SRC="$NATIVE_TARGET/ozma-webrtc-native"
     fi
     say ""
-    say "Installing native Rust WebRTC helper (video-only, OpenH264; no Python/GStreamer)"
+    say "Installing native Rust WebRTC helper (OpenH264/Opus; no Python/GStreamer)"
     if [ "$DO_BUILD" = "1" ] && [ "$DRY_RUN" = "1" ]; then
         # A dry-run build writes nothing; plan the install anyway.
         install_file "$NATIVE_SRC" "$BIN_DIR/ozma-webrtc-native" 0755
@@ -330,7 +330,7 @@ if [ "$INSTALL_WEBRTC_NATIVE" = "1" ]; then
     elif [ -x "$NATIVE_SRC" ]; then
         install_file "$NATIVE_SRC" "$BIN_DIR/ozma-webrtc-native" 0755
         WEBRTC_NATIVE_INSTALLED=1
-        say "  select it with --webrtc-native (or OZMA_WEBRTC_NATIVE=true); audio is not implemented"
+        say "  select it with --webrtc-native (or OZMA_WEBRTC_NATIVE=true)"
     else
         say "  skipped ozma-webrtc-native: no executable at $NATIVE_SRC (use --build, or --no-webrtc-native)"
     fi
@@ -435,7 +435,7 @@ else
     MEETING_HINT="Meeting detection is not installed in this pass."
 fi
 if [ "$WEBRTC_NATIVE_INSTALLED" = "1" ]; then
-    WEBRTC_NATIVE_HINT="or set OZMA_WEBRTC_NATIVE=true to use $BIN_DIR/ozma-webrtc-native (video-only)."
+    WEBRTC_NATIVE_HINT="or set OZMA_WEBRTC_NATIVE=true to use $BIN_DIR/ozma-webrtc-native (video + Opus audio)."
 else
     WEBRTC_NATIVE_HINT="(the native helper was not installed in this pass)"
 fi

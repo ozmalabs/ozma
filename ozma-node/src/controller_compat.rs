@@ -4594,7 +4594,8 @@ pub struct ConnectionResponse {
     /// Which helper implementation serves `webrtc`: `native`, `external`, or
     /// `not-configured`.
     ///
-    /// `native` means the video-only Rust helper; audio is never claimed for it.
+    /// Both helpers support audio when configured; the audio fields below
+    /// report configuration intent, not sample capture or negotiation.
     pub webrtc_backend: &'static str,
     /// Resolved helper geometry, when a helper is configured.
     ///

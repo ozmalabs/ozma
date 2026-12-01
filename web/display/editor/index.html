@@ -113,6 +113,16 @@
         <button type="button" data-kind="table">Table</button>
         <button type="button" data-kind="card">Card</button>
       </div>
+      <section class="community-widget-browser" aria-labelledby="community-widget-heading">
+        <div class="panel-head">
+          <h3 id="community-widget-heading">Community widgets</h3>
+          <button id="community-widget-refresh" type="button" class="button secondary">Refresh</button>
+        </div>
+        <p class="hint">Install free packs from the configured local community Git checkout, then add validated widgets to this layout.</p>
+        <div id="community-widget-packs" aria-live="polite">
+          <p class="muted small">Loading community packs…</p>
+        </div>
+      </section>
       <p class="hint">
         Drag a widget to move it. Drag a handle to resize. Snapping and bounds
         clamping use the grid setting.

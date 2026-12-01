@@ -288,18 +288,6 @@ class FailoverManager:
         self._emit("failover.declined", {})
         return result or {"ok": True}
 
-    async def extend_failover(self, days: int) -> dict:
-        """Purchase additional days of virtual failover."""
-        result = await self._connect.extend_failover(days)
-        if result and result.get("ok"):
-            self._status.paid_until = result.get("paid_until")
-            self._save()
-            self._emit("failover.extended", {
-                "days": days,
-                "paid_until": self._status.paid_until,
-            })
-        return result or {"ok": False, "error": "Connect request failed"}
-
     # ------------------------------------------------------------------
     # State sync (virtual → local handoff)
     # ------------------------------------------------------------------

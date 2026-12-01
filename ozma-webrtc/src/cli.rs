@@ -71,11 +71,12 @@ pub struct Args {
     #[arg(long)]
     pub turn_server: Option<String>,
 
-    /// TURN username; required with `--turn-server`.
+    /// TURN username for standalone runs; pair with `--turn-password`. If
+    /// omitted with `--turn-server`, accept credentials over protected signaling.
     #[arg(long)]
     pub turn_user: Option<String>,
 
-    /// TURN password; required with `--turn-server` and never logged.
+    /// TURN password for standalone runs; pair with `--turn-user` and never logged.
     #[arg(long)]
     pub turn_password: Option<String>,
 
@@ -131,11 +132,17 @@ impl Args {
             return Err("--audio-source must not be empty when configured".to_owned());
         }
         if self.turn_server.is_some() {
-            if self.turn_user.as_deref().unwrap_or("").is_empty()
-                || self.turn_password.as_deref().unwrap_or("").is_empty()
-            {
+            let has_user = self
+                .turn_user
+                .as_deref()
+                .is_some_and(|value| !value.is_empty());
+            let has_password = self
+                .turn_password
+                .as_deref()
+                .is_some_and(|value| !value.is_empty());
+            if has_user != has_password {
                 return Err(
-                    "--turn-server requires non-empty --turn-user and --turn-password".to_owned(),
+                    "--turn-user and --turn-password must be configured together".to_owned(),
                 );
             }
         } else if self.turn_user.is_some() || self.turn_password.is_some() {

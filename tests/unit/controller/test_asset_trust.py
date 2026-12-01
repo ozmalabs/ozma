@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import hmac
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -13,46 +14,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CONTROLLER = _REPO_ROOT / "controller"
 _SCRIPTS = _REPO_ROOT / "scripts"
-_TEST_DIR = Path(__file__).resolve().parent
 
-# The root conftest puts controller/ first, where controller/connect.py would
-# shadow the repository's ``connect`` namespace package.  Import Connect first,
-# then add controller/ and scripts/ back for the local modules.
+# Public Ozma tests exercise local trust and repository behavior only.
 _ORIGINAL_SYS_PATH = list(sys.path)
-sys.path[:] = [
-    entry
-    for entry in sys.path
-    if entry
-    and Path(entry).resolve() != _TEST_DIR
-    and not (Path(entry).resolve() / "connect.py").exists()
-]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-_SAVED_CONNECT_MODULES = {
-    _name: sys.modules.pop(_name)
-    for _name in list(sys.modules)
-    if _name == "connect" or _name.startswith("connect.")
-}
-
-from connect.assets.index import (  # noqa: E402
-    AssetService,
-    Ed25519Signer,
-    HMACSigner,
-    build_index,
-    canonical_json as connect_canonical_json,
-    index_bytes,
-)
-from connect.assets.models import (  # noqa: E402
-    ASSET_SCHEMA,
-    create_schema,
-    create_sqlite_engine,
-)
-from connect.assets.storage import MemoryStore  # noqa: E402
+if str(_CONTROLLER) not in sys.path: sys.path.insert(0, str(_CONTROLLER))
+if str(_SCRIPTS) not in sys.path: sys.path.insert(0, str(_SCRIPTS))
 
 if str(_CONTROLLER) not in sys.path:
     sys.path.insert(0, str(_CONTROLLER))
@@ -79,10 +49,6 @@ from asset_trust import (  # noqa: E402
 )
 
 sys.path[:] = _ORIGINAL_SYS_PATH
-for _name in list(sys.modules):
-    if _name == "connect" or _name.startswith("connect."):
-        sys.modules.pop(_name, None)
-sys.modules.update(_SAVED_CONNECT_MODULES)
 
 pytestmark = pytest.mark.unit
 requires_ed25519 = pytest.mark.skipif(
@@ -181,7 +147,7 @@ def _manifest() -> dict:
         "type": "widget_pack",
         "name": "Trust Fixture",
         "version": "1.2.3",
-        "schema": ASSET_SCHEMA,
+        "schema": "org.ozma.asset-pack/1",
         "author": "Ozma",
         "description": "Trust-store fixture",
         "license": "MIT",
@@ -200,36 +166,6 @@ def _manifest() -> dict:
     }
 
 
-@pytest.fixture
-def engine(tmp_path):
-    engine = create_sqlite_engine(tmp_path / "assets.db")
-
-    @event.listens_for(engine, "connect")
-    def _foreign_keys(connection, _record):
-        cursor = connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    create_schema(engine)
-    yield engine
-    engine.dispose()
-
-
-def _connect_index(engine, signer) -> dict:
-    service = AssetService(engine, store=MemoryStore(), signer=signer)
-    service.submit(
-        _manifest(),
-        attestation={"redistributable": True},
-        private=False,
-    )
-    return build_index(
-        engine,
-        channel="stable",
-        generated_at="2026-02-01T00:00:00+00:00",
-        signer=signer,
-    )
-
-
 def _manifest_files() -> tuple[dict, dict[str, bytes]]:
     data = b"<svg>gauge</svg>"
     digest = sha256_hex(data)
@@ -238,7 +174,7 @@ def _manifest_files() -> tuple[dict, dict[str, bytes]]:
         "type": "widget_pack",
         "name": "Manifest Fixture",
         "version": "1.0.0",
-        "schema": ASSET_SCHEMA,
+        "schema": "org.ozma.asset-pack/1",
         "license": "MIT",
         "assets": [
             {"path": "assets/gauge.svg", "sha256": digest, "size": len(data)}
@@ -340,61 +276,43 @@ def test_duplicate_and_unknown_keys_are_rejected():
 
 
 @requires_ed25519
-def test_ed25519_index_round_trip_matches_connect_canonical_payload(engine):
+def test_ed25519_index_round_trip_uses_local_canonical_payload():
     private_key = _private_key()
-    signer = Ed25519Signer(private_key, key_id="connect-ed25519")
-    index = _connect_index(engine, signer)
-    store = TrustStore(
-        [
-            TrustedKey(
-                key_id="connect-ed25519",
-                algorithm="ed25519",
-                public_key=_b64(signer.public_key_bytes()),
-            )
-        ]
-    )
-
-    unsigned = {key: value for key, value in index.items() if key != "signature"}
-    assert canonical_index_payload(index) == connect_canonical_json(unsigned)
+    index = _sign_index(private_key, _unsigned_index())
+    key = _ed25519_key(private_key)
+    store = TrustStore([key])
+    unsigned = {name: value for name, value in index.items() if name != "signature"}
+    assert canonical_index_payload(index) == canonical_json(unsigned)
     assert store.verify_index(index) is True
-    assert store.verifier_for("connect-ed25519").verify(
-        canonical_index_payload(index), index["signature"]["value"]
-    )
+    assert store.verifier_for(key.key_id).verify(canonical_index_payload(index), index["signature"]["value"])
 
 
-def test_hmac_index_round_trip_matches_connect_canonical_payload(engine):
-    signer = HMACSigner(_HMAC_KEY, key_id="connect-hmac")
-    index = _connect_index(engine, signer)
-    store = TrustStore([_hmac_key("connect-hmac")])
-
-    unsigned = {key: value for key, value in index.items() if key != "signature"}
-    assert canonical_index_payload(index) == connect_canonical_json(unsigned)
-    assert store.verify_index(index) is True
+def test_hmac_index_round_trip_uses_local_canonical_payload():
+    unsigned = _unsigned_index()
+    signature = hmac.new(_HMAC_KEY, canonical_index_payload(unsigned), "sha256").hexdigest()
+    index = dict(unsigned)
+    index["signature"] = _envelope("hmac-sha256", "hmac-key", signature)
+    assert canonical_index_payload(index) == canonical_json(unsigned)
+    assert TrustStore([_hmac_key()]).verify_index(index) is True
 
 
 @requires_ed25519
-def test_tampered_index_entries_hash_and_signature_are_rejected(engine):
+def test_tampered_index_entries_hash_and_signature_are_rejected():
     private_key = _private_key()
-    index = _connect_index(
-        engine, Ed25519Signer(private_key, key_id="test-key")
-    )
+    index = _sign_index(private_key, _unsigned_index([{"id": "org.ozma.widgets.fixture"}]))
     store = TrustStore([_ed25519_key(private_key)])
-
-    tampered_entry = copy.deepcopy(index)
-    tampered_entry["entries"][0]["name"] = "Evil Gauge"
-    assert store.verify_index(tampered_entry) is False
-
-    tampered_hash = copy.deepcopy(index)
-    tampered_hash["content_hash"] = "0" * 64
-    assert store.verify_index(tampered_hash) is False
-
-    tampered_etag = copy.deepcopy(index)
-    tampered_etag["etag"] = '"' + "0" * 64 + '"'
-    assert store.verify_index(tampered_etag) is False
-
-    tampered_signature = copy.deepcopy(index)
-    tampered_signature["signature"]["value"] = _b64(b"\x00" * 64)
-    assert store.verify_index(tampered_signature) is False
+    tampered = copy.deepcopy(index)
+    tampered["entries"][0]["name"] = "Evil Gauge"
+    assert store.verify_index(tampered) is False
+    tampered = copy.deepcopy(index)
+    tampered["content_hash"] = "0" * 64
+    assert store.verify_index(tampered) is False
+    tampered = copy.deepcopy(index)
+    tampered["etag"] = '"' + "0" * 64 + '"'
+    assert store.verify_index(tampered) is False
+    tampered = copy.deepcopy(index)
+    tampered["signature"]["value"] = _b64(b"\x00" * 64)
+    assert store.verify_index(tampered) is False
 
 
 @requires_ed25519
@@ -591,60 +509,30 @@ def test_build_verifier_verifies_manifest_payloads_with_files():
 
 
 @requires_ed25519
-def test_build_verifier_works_with_asset_repository_sync(engine, tmp_path):
+def test_build_verifier_works_with_local_asset_repository_sync(tmp_path):
     private_key = _private_key()
-    signer = Ed25519Signer(private_key, key_id="connect-ed25519")
-    index = _connect_index(engine, signer)
-    store = TrustStore(
-        [
-            TrustedKey(
-                key_id="connect-ed25519",
-                algorithm="ed25519",
-                public_key=_b64(signer.public_key_bytes()),
-            )
-        ]
-    )
+    index = _sign_index(private_key, _unsigned_index([
+        {"id": "org.ozma.widgets.trust-fixture", "name": "Trust Fixture", "version": "1.2.3", "license": "MIT"}
+    ]))
     repository = AssetRepository(
-        packs_dir=tmp_path / "packs",
-        cache_dir=tmp_path / "cache",
-        allow_unsigned=False,
-        signature_verifier=build_verifier(store),
+        packs_dir=tmp_path / "packs", cache_dir=tmp_path / "cache", allow_unsigned=False,
+        signature_verifier=build_verifier(TrustStore([_ed25519_key(private_key)])),
     )
-    body = index_bytes(index)
-
+    body = canonical_json(index)
     def transport(url, headers=None):
-        return SimpleNamespace(
-            status_code=200,
-            headers={"ETag": index["etag"]},
-            content=body,
-        )
-
-    result = repository.sync(
-        "https://connect.test/assets/index/stable",
-        transport=transport,
-        policy={"mode": "full", "verify_signatures": True},
-    )
+        return SimpleNamespace(status_code=200, headers={"ETag": index["etag"]}, content=body)
+    result = repository.sync("https://widgets.test/index/stable", transport=transport,
+                             policy={"mode": "full", "verify_signatures": True})
     assert result["synced"] is True
     assert repository.index.entry("org.ozma.widgets.trust-fixture") is not None
-    assert repository.index.signature_meta["key_id"] == "connect-ed25519"
-
+    assert repository.index.signature_meta["key_id"] == "test-key"
     tampered = copy.deepcopy(index)
     tampered["entries"][0]["name"] = "Evil Gauge"
-    tampered_body = index_bytes(tampered)
-
     def tampered_transport(url, headers=None):
-        return SimpleNamespace(
-            status_code=200,
-            headers={"ETag": index["etag"]},
-            content=tampered_body,
-        )
-
+        return SimpleNamespace(status_code=200, headers={"ETag": index["etag"]}, content=canonical_json(tampered))
     with pytest.raises(AssetSignatureError):
-        repository.sync(
-            "https://connect.test/assets/index/stable",
-            transport=tampered_transport,
-            policy={"mode": "full", "verify_signatures": True},
-        )
+        repository.sync("https://widgets.test/index/stable", transport=tampered_transport,
+                        policy={"mode": "full", "verify_signatures": True})
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────

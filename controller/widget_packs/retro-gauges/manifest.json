@@ -78,7 +78,6 @@
     "gauges",
     "instrumentation"
   ],
-  "ozma_connect_url": "https://connect.ozma.io/packs/retro-gauges",
   "preview": "preview.png",
   "min_ozma_version": "1.0.0",
   "license": "AGPL-3.0-only WITH OzmaPluginException",

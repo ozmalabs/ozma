@@ -77,6 +77,8 @@ async fn main() -> anyhow::Result<()> {
             backend: args.audio_backend,
         }),
         ice_servers: servers,
+        turn_server: args.turn_server.clone(),
+        turn_configured: args.turn_user.is_some() && args.turn_password.is_some(),
         gather_timeout: std::time::Duration::from_secs(args.gather_timeout_seconds),
         max_sessions: args.max_sessions,
     };

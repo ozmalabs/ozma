@@ -19,6 +19,13 @@ use crate::encoder::{bps_to_kbps, clamp_bitrate_bps};
 /// One parsed client message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMessage {
+    /// One-time protected TURN configuration sent before any offer.
+    ConfigureIce {
+        version: u64,
+        turn_server: String,
+        username: String,
+        password: String,
+    },
     /// A peer's SDP offer.
     Offer { sdp: String },
     /// One trickled remote ICE candidate.
@@ -53,6 +60,41 @@ pub fn parse_message(line: &str) -> Result<ClientMessage, SignalError> {
         .ok_or_else(|| error("signaling message has no string `type`"))?;
 
     match kind {
+        "configure-ice" => {
+            let version = object
+                .get("version")
+                .ok_or_else(|| error("ICE configuration has no `version`"))?;
+            let version = parse_u64(version, "version")?;
+            let turn_server = object
+                .get("turn_server")
+                .and_then(Value::as_str)
+                .ok_or_else(|| error("ICE configuration has no string `turn_server`"))?;
+            let username = object
+                .get("username")
+                .and_then(Value::as_str)
+                .ok_or_else(|| error("ICE configuration has no string `username`"))?;
+            let password = object
+                .get("password")
+                .and_then(Value::as_str)
+                .ok_or_else(|| error("ICE configuration has no string `password`"))?;
+            if turn_server.is_empty()
+                || username.is_empty()
+                || password.is_empty()
+                || [turn_server, username, password]
+                    .iter()
+                    .any(|value| value.chars().any(char::is_control) || value.len() > 2048)
+            {
+                return Err(error(
+                    "ICE configuration fields are empty, oversized, or invalid",
+                ));
+            }
+            Ok(ClientMessage::ConfigureIce {
+                version,
+                turn_server: turn_server.to_owned(),
+                username: username.to_owned(),
+                password: password.to_owned(),
+            })
+        }
         "offer" => {
             let sdp = object
                 .get("sdp")
@@ -181,6 +223,10 @@ pub fn error_ack(message: &str) -> String {
 
 pub fn bitrate_ack(clamped_bps: u32) -> String {
     json!({"ok": true, "bitrate": clamped_bps}).to_string()
+}
+
+pub fn configure_ice_ack(ok: bool) -> String {
+    json!({"type": "configure-ice-ack", "version": 1, "ok": ok}).to_string()
 }
 
 // ---------------------------------------------------------------------------

@@ -18,6 +18,8 @@ import argparse
 import asyncio
 import json
 import os
+import socket
+import struct
 import sys
 import time
 import threading
@@ -237,12 +239,34 @@ def candidate_type_counts(candidates) -> dict[str, int]:
     return counts
 
 
+def peer_is_same_user(client_socket) -> bool:
+    """Accept only a local signaling client owned by this process UID."""
+    try:
+        if hasattr(socket, "SO_PEERCRED"):
+            credentials = client_socket.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+            )
+            _pid, uid, _gid = struct.unpack("3i", credentials)
+        elif hasattr(client_socket, "getpeereid"):
+            uid, _gid = client_socket.getpeereid()
+        else:
+            return False
+    except (OSError, AttributeError, struct.error):
+        return False
+    return uid == os.getuid()
+
+
 def validate_stun_turn_args(args) -> None:
     """Validate CLI ICE arguments, raising ``ValueError`` for argparse."""
     if args.stun_server:
         normalize_stun_server(args.stun_server)
     if args.turn_server:
-        build_turn_uri(args.turn_server, args.turn_user, args.turn_password)
+        if args.turn_user or args.turn_password:
+            build_turn_uri(args.turn_server, args.turn_user, args.turn_password)
+        else:
+            # Node-managed startup passes the non-secret server address on argv
+            # and supplies credentials later over the protected local socket.
+            normalize_turn_address(args.turn_server)
     elif args.turn_user or args.turn_password:
         raise ValueError("--turn-user/--turn-password require --turn-server")
 
@@ -518,13 +542,45 @@ class WebRTCWorker:
         self.stun_server = (
             normalize_stun_server(stun_server) if stun_server else None
         )
-        self.turn_uri = (
-            build_turn_uri(turn_server, turn_user, turn_password)
-            if turn_server
-            else None
-        )
+        self.turn_server = turn_server
+        self.turn_required = turn_server is not None
+        if turn_server and (turn_user or turn_password):
+            self.turn_uri = build_turn_uri(turn_server, turn_user, turn_password)
+            self.ice_configured = True
+        else:
+            self.turn_uri = None
+            self.ice_configured = False
         self.sessions = {}
         self.mainloop = None
+
+    def configure_ice_v1(self, message: dict) -> dict[str, object]:
+        """Apply protected TURN credentials before any peer session starts."""
+        self.turn_required = True
+        if (
+            message.get("version") != 1
+            or self.ice_configured
+            or self.sessions
+            or not self.turn_server
+        ):
+            return {"type": "configure-ice-ack", "version": 1, "ok": False}
+        try:
+            received_server = message.get("turn_server")
+            if not isinstance(received_server, str):
+                raise ValueError("TURN server is missing")
+            expected = normalize_turn_address(self.turn_server)
+            received = normalize_turn_address(received_server)
+            if received != expected:
+                raise ValueError("TURN server differs from the configured endpoint")
+            turn_uri = build_turn_uri(
+                received_server,
+                message.get("username"),
+                message.get("password"),
+            )
+        except (TypeError, ValueError):
+            return {"type": "configure-ice-ack", "version": 1, "ok": False}
+        self.turn_uri = turn_uri
+        self.ice_configured = True
+        return {"type": "configure-ice-ack", "version": 1, "ok": True}
 
     def ice_properties(self) -> dict[str, str]:
         """Return the webrtcbin ICE properties for this worker.
@@ -635,6 +691,8 @@ class WebRTCWorker:
         :meth:`add_ice_candidate`.
         """
         import uuid
+        if self.turn_required and not self.ice_configured:
+            return None
         sid = uuid.uuid4().hex[:8]
 
         # Reuse the payload types the peer actually offered.  Browsers do not
@@ -949,12 +1007,26 @@ async def main():
 
     async def handle_client(reader, writer):
         try:
+            client_socket = writer.get_extra_info("socket")
+            if client_socket is None or not peer_is_same_user(client_socket):
+                writer.close()
+                await writer.wait_closed()
+                return
             while True:
                 line = await reader.readline()
                 if not line:
                     break
                 msg = json.loads(line)
-                if msg.get("type") == "offer":
+                if msg.get("type") == "configure-ice":
+                    resp = worker.configure_ice_v1(msg)
+                    writer.write(json.dumps(resp).encode() + b"\n")
+                    await writer.drain()
+                elif msg.get("type") == "offer":
+                    if worker.turn_required and not worker.ice_configured:
+                        resp = {"type": "error", "reason": "ice-not-configured"}
+                        writer.write(json.dumps(resp).encode() + b"\n")
+                        await writer.drain()
+                        continue
                     result = worker.create_session(msg["sdp"])
                     if result:
                         answer, session = result
@@ -980,8 +1052,12 @@ async def main():
         except Exception as e:
             print(f"Client error: {e}", flush=True)
 
-    server = await asyncio.start_unix_server(handle_client, args.sock)
-    os.chmod(args.sock, 0o777)
+    signaling_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    signaling_socket.bind(args.sock)
+    os.chmod(args.sock, 0o600)
+    signaling_socket.listen(socket.SOMAXCONN)
+    signaling_socket.setblocking(False)
+    server = await asyncio.start_unix_server(handle_client, sock=signaling_socket)
     print(f"GStreamer WebRTC worker ready on {args.sock}", flush=True)
 
     await asyncio.Event().wait()  # run forever

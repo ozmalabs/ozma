@@ -23,10 +23,10 @@
 //!   behavior, and the node's browser route only trickles when a session id is
 //!   returned.
 //!
-//! STUN/TURN are opt-in. When [`WebRtcConfig::stun_server`] or
-//! [`WebRtcConfig::turn_server`] is set, the helper also receives
-//! `--stun-server` and/or `--turn-server`/`--turn-user`/`--turn-password`;
-//! without them the helper argv and host-candidate-only pipeline are unchanged.
+//! STUN/TURN are opt-in. STUN and the non-secret TURN server marker are passed
+//! as helper arguments. TURN username/password are sent only after the local
+//! signaling socket is authenticated, using the versioned `configure-ice` v1
+//! handshake. Without TURN, helper argv and signaling are unchanged.
 //!
 //! WebRTC is **disabled unless a helper program is configured**. There is no
 //! implicit Python default: a node without `--webrtc-helper` reports
@@ -133,8 +133,8 @@ impl WebRtcAudioBackend {
 /// Which helper implementation serves the WebRTC stream.
 ///
 /// The backend is selected explicitly by the operator; it is never inferred
-/// from a missing binary. The native helper is video-only and never claims
-/// audio capture.
+/// from a missing binary. Both helpers can carry audio when a source is
+/// configured; status reports configuration intent, not successful capture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WebRtcBackend {
@@ -867,6 +867,18 @@ impl HelperSpawner for SystemHelperSpawner {
         let pid = child.id();
 
         let stream = connect_with_timeout(&mut child, config)?;
+        if config.turn_server.is_some() {
+            if let Err(error) = verify_helper_peer_pid(&stream, pid, &config.socket_path) {
+                let _ = child.start_kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+            if let Err(error) = configure_ice_v1(&stream, config) {
+                let _ = child.start_kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
         stream
             .set_nonblocking(true)
             .map_err(|error| WebRtcError::Connect {
@@ -895,6 +907,188 @@ impl HelperSpawner for SystemHelperSpawner {
             message: "WebRTC Unix socket helper signaling is only supported on Unix".to_owned(),
         })
     }
+}
+
+#[cfg(unix)]
+fn configure_ice_v1(
+    mut stream: &std::os::unix::net::UnixStream,
+    config: &WebRtcConfig,
+) -> Result<(), WebRtcError> {
+    use std::io::{Read, Write};
+
+    #[derive(serde::Serialize)]
+    struct ConfigureIce<'a> {
+        #[serde(rename = "type")]
+        message_type: &'static str,
+        version: u8,
+        turn_server: &'a str,
+        username: &'a str,
+        password: &'a str,
+    }
+
+    let turn_server = config.turn_server.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN server is missing from ICE configuration".to_owned())
+    })?;
+    let username = config.turn_user.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN username is missing from ICE configuration".to_owned())
+    })?;
+    let password = config.turn_password.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN password is missing from ICE configuration".to_owned())
+    })?;
+
+    stream
+        .set_read_timeout(Some(config.startup_timeout))
+        .and_then(|()| stream.set_write_timeout(Some(config.startup_timeout)))
+        .map_err(|error| WebRtcError::Io(format!("could not bound ICE handoff: {error}")))?;
+
+    let request = ConfigureIce {
+        message_type: "configure-ice",
+        version: 1,
+        turn_server,
+        username,
+        password,
+    };
+    let message = zeroize::Zeroizing::new(serde_json::to_vec(&request).map_err(|_| {
+        WebRtcError::HelperError("could not encode protected ICE configuration".to_owned())
+    })?);
+    let sent = stream
+        .write_all(&message)
+        .and_then(|()| stream.write_all(b"\n"));
+    sent.map_err(|_| {
+        WebRtcError::HelperError("helper did not accept protected ICE configuration v1".to_owned())
+    })?;
+
+    let mut response = Vec::with_capacity(128);
+    let mut byte = [0_u8; 1];
+    loop {
+        stream.read_exact(&mut byte).map_err(|_| {
+            WebRtcError::HelperError(
+                "helper did not acknowledge protected ICE configuration v1".to_owned(),
+            )
+        })?;
+        if byte[0] == b'\n' {
+            break;
+        }
+        if response.len() >= 4096 {
+            return Err(WebRtcError::HelperError(
+                "helper returned an invalid protected ICE acknowledgement".to_owned(),
+            ));
+        }
+        response.push(byte[0]);
+    }
+
+    let parsed_ack = serde_json::from_slice::<serde_json::Value>(&response);
+    response.fill(0);
+    let ack = parsed_ack.map_err(|_| {
+        WebRtcError::HelperError(
+            "helper returned an invalid protected ICE acknowledgement".to_owned(),
+        )
+    })?;
+    let supported = ack.get("type").and_then(serde_json::Value::as_str)
+        == Some("configure-ice-ack")
+        && ack.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+        && ack.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
+    if !supported {
+        return Err(WebRtcError::HelperError(
+            "TURN is configured but the helper does not support protected ICE configuration v1"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Authenticate the local helper before sending it TURN credentials. The
+/// socket path alone is not an identity: another process can win a bind race
+/// in a shared temporary directory. Linux peer credentials bind the accepted
+/// stream to the PID returned by `Command::spawn`.
+#[cfg(target_os = "linux")]
+fn verify_helper_peer_pid(
+    stream: &std::os::unix::net::UnixStream,
+    expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    use std::os::fd::AsRawFd;
+
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `credentials` is writable storage of the size supplied in
+    // `length`; the connected Unix socket remains alive for the call.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "could not authenticate WebRTC helper peer credentials".to_owned(),
+        });
+    }
+    // SAFETY: getsockopt succeeded and returned exactly a `ucred`.
+    let credentials = unsafe { credentials.assume_init() };
+    if credentials.pid < 0 || Some(credentials.pid as u32) != expected_pid {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "WebRTC signaling socket is not owned by the spawned helper".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// macOS exposes the connected Unix peer PID through `LOCAL_PEERPID`.
+#[cfg(target_os = "macos")]
+fn verify_helper_peer_pid(
+    stream: &std::os::unix::net::UnixStream,
+    expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    use std::os::fd::AsRawFd;
+
+    let mut peer_pid = std::mem::MaybeUninit::<libc::pid_t>::uninit();
+    let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `peer_pid` is writable storage of the size supplied in
+    // `length`; the connected Unix socket remains alive for the call.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            peer_pid.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of::<libc::pid_t>() {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "could not authenticate WebRTC helper peer PID".to_owned(),
+        });
+    }
+    // SAFETY: getsockopt succeeded and returned exactly a pid_t.
+    let peer_pid = unsafe { peer_pid.assume_init() };
+    if peer_pid <= 0 || Some(peer_pid as u32) != expected_pid {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "WebRTC signaling socket is not owned by the spawned helper".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn verify_helper_peer_pid(
+    _stream: &std::os::unix::net::UnixStream,
+    _expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    Err(WebRtcError::Connect {
+        path: path.to_owned(),
+        message: "protected TURN handoff requires helper peer-PID authentication on this platform"
+            .to_owned(),
+    })
 }
 
 #[cfg(unix)]
@@ -958,8 +1152,9 @@ fn connect_with_timeout(
 /// is omitted for [`WebRtcBackend::Native`] even if it is set.
 /// Bitrate is intentionally not an argument: `gst_webrtc_worker.py` rejects
 /// unknown flags, so bitrate changes go through the signaling socket instead.
-/// Audio flags are appended only when [`WebRtcConfig::audio_source`] is set, so
-/// a video-only node produces exactly the historical argv.
+/// Audio flags are appended only when [`WebRtcConfig::audio_source`] is set.
+/// TURN credentials are never included in argv; the non-secret server marker
+/// remains so the helper can require protected configuration before offers.
 pub fn helper_argv(config: &WebRtcConfig) -> Vec<String> {
     let mut argv = Vec::with_capacity(15);
     argv.push(config.helper_program.display().to_string());
@@ -991,10 +1186,6 @@ pub fn helper_argv(config: &WebRtcConfig) -> Vec<String> {
     if let Some(turn) = &config.turn_server {
         argv.push("--turn-server".to_owned());
         argv.push(turn.clone());
-        argv.push("--turn-user".to_owned());
-        argv.push(config.turn_user.clone().unwrap_or_default());
-        argv.push("--turn-password".to_owned());
-        argv.push(config.turn_password.clone().unwrap_or_default());
     }
     argv
 }
@@ -2782,18 +2973,15 @@ for line in reader:
         config.turn_password = Some("s3cret".to_owned());
         let argv = helper_argv(&config);
         assert_eq!(
-            &argv[argv.len() - 8..],
+            &argv[argv.len() - 4..],
             [
                 "--stun-server",
                 "stun:stun.example.org:3478",
                 "--turn-server",
                 "turn:turn.example.org:3478",
-                "--turn-user",
-                "alice",
-                "--turn-password",
-                "s3cret",
             ]
         );
+        assert!(!argv.iter().any(|arg| arg == "alice" || arg == "s3cret"));
     }
 
     #[test]

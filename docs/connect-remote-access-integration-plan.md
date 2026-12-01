@@ -1,0 +1,412 @@
+# Ozma Connect remote-access integration plan
+
+**Status:** the Linux `connect-account` CLI supports hidden-prompt invite
+redemption/login, owner-scoped inventory, and logout with an origin-bound
+Secret Service session. The current Connect tunnel is an optional Linux
+kernel-WireGuard/TUN slice that requires administrative privileges. It does
+not satisfy standard alpha remote access on non-admin devices. A userspace,
+service-scoped remote-access path is a required alpha dependency and is not
+implemented by the current client contract. The Rust API/tunnel details and current constraints are in
+[`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
+
+## Boundary and platform scope
+
+Keep account, device selection, and user-facing explanations in an Ozma-owned
+application surface. Standard local operation and remote service access must
+work without root/admin, TUN creation, kernel WireGuard, device adapters, or
+operating-system route changes. Use authenticated application/service channels
+with explicit controller/node service authorization. Do not turn these
+channels into arbitrary IP forwarding or a generic proxy.
+
+A browser page must never receive a private key, invoke arbitrary commands, or
+silently request elevated access. The current `ozma-desktop` shell is
+Windows-only; platform-specific userspace transports still need acceptance on
+each supported alpha platform. The standard alpha journey must not depend on a
+Linux-only tunnel adapter.
+
+Keep TUN/kernel WireGuard as a separate optional mode for users who explicitly
+want transparent IP access and can grant host privileges. If the browser setup
+UI controls that optional Linux component, use an explicit native app handoff
+or a narrow loopback protocol with strict origin/CSRF checks, fixed operations,
+and no generic command execution. Any privileged helper must use OS
+authorization and keep Connect credentials outside helper IPC. Private-key
+handoff needs its own reviewed design; it is not a prerequisite for the
+standard service-access path.
+
+## Implementation stages
+
+### 1. Complete the Connect client contract
+
+- [x] Add typed owner-scoped `GET /api/v1/controllers` and `GET /api/v1/devices`
+  methods matching the private API schemas. Preserve server status and
+  provisioning states; do not infer controller ownership client-side.
+- Keep login, invitation redemption, session lookup/refresh/logout, enrollment,
+  device config, and revocation on the existing `ConnectClient` boundary.
+- [x] Handle unknown lifecycle states by failing deserialization closed rather
+  than treating them as authorization to connect.
+- Document contract versioning across public client and private service releases.
+
+**Gate:** a native client can list only the signed-in user's controllers and
+devices and can identify a device that is active, pending, revoked, or in an
+error state.
+
+### 2. Add protected account/session persistence
+
+- [x] Store Connect access/refresh credentials in the Linux OS credential
+  service; the session and last-account locator are bound to the normalized
+  Connect service URL. Do not
+  put them in settings files, logs, browser storage, CLI arguments, or the
+  controller's local API token store.
+- Serialize refresh for each account. Persist the rotated refresh credential
+  atomically before another request can use the previous value. Explicit logout
+  revokes then removes the stored session; add stale-session cleanup on server
+  rejection and account removal.
+- Keep device WireGuard private keys and pending registration IDs in the
+  existing protected device-key store, separate from account credentials.
+- [x] Make first-time invite activation and login explicit in the Linux CLI;
+  passwords and invitation codes use hidden terminal prompts. The CLI does not
+  automatically refresh tokens; expired sessions require re-login until
+  refresh can be serialized across processes.
+
+**Gate:** restart the app and recover the account/device inventory without
+reusing a consumed refresh token or exposing credentials in application logs.
+
+### 3. Build a user-triggered Linux onboarding and device flow
+
+The account and inventory CLI is unprivileged. The current kernel tunnel is an
+optional administrator-enabled feature; do not make its helper a prerequisite
+for ordinary Ozma remote access. Do not run the whole process as root: that can
+switch to a different Secret Service identity.
+
+#### Required alpha path: userspace service access
+
+- Define the service-access contract with the private Connect service before
+  implementing a client data path. The current public API exposes login,
+  inventory, device enrollment/configuration, and revocation; its device config
+  describes a WireGuard peer and does not grant an application service channel.
+- Let the user select an owned controller and a named, explicitly supported
+  service. Keep the allowed service set and authorization bound to the signed-in
+  account, enrolled device, and controller/node identity. Do not infer access
+  from discovery or from possession of a WireGuard key.
+- Use an unprivileged WebRTC DataChannel for the fixed typed controller RPC.
+  The client is the offerer and the controller-side adapter is the answerer.
+  Try direct ICE first, then use session-scoped TURN credentials to relay opaque
+  DTLS packets. TURN provides transport only; Connect authorization and
+  controller JWT permissions remain separate. Do not prompt for elevation or
+  install system routes during this flow.
+- Show service identity, authorization state, selected path (direct or
+  relayed), connection health, and actionable failure/retry state separately.
+- Reconnect after address/NAT changes without changing the logical device
+  identity. On revoke or grant expiry, deny new channels and terminate active
+  service sessions within the server contract's documented bound.
+- Keep local Ozma operation available when Connect or the network is down. Do
+  not silently expose a public endpoint or widen a service grant as fallback.
+
+**Userspace gate:** from a non-admin device on an external network, an invited
+user reaches the selected typed controller RPC. Prove direct ICE success where
+possible and force direct-path failure to prove TURN packet relay, then verify
+reconnect, revoke, expiry, Connect outage, and truthful path status without OS
+route changes.
+
+#### Next planned signaling and session admission work (not implemented)
+
+- Implemented in the private server: enrollment accepts and validates an
+  optional standard-base64 raw 32-byte Ed25519 `service_proof_public_key`,
+  allows a one-time null-to-key upgrade for an otherwise identical
+  registration, snapshots the key into new grants, and rejects service offers
+  for devices without it.
+- Implemented in the Rust `connect-account enroll` flow on Linux, Windows, and
+  macOS. It stores a separate Ed25519 proof key in the platform credential
+  manager (Linux Secret Service, Windows Credential Manager, or macOS Keychain)
+  across retries, and sends only the public key. The key is never derived from
+  or reused as the WireGuard X25519 key. Enrollment does not create a tunnel or
+  change host routes. Unsupported platforms and custom stores without protected
+  proof-key support omit the field and remain ineligible for service-session
+  offers. Windows/macOS native-target compile CI is defined, but native-store
+  acceptance remains pending before claiming alpha support; no service channel
+  is implemented yet.
+- A Windows/macOS `ozma-client` native-target compile workflow is now defined;
+  it checks the library and binaries on native Windows and macOS runners.
+  This is a compile gate only and does not exercise the OS credential stores.
+  Future native-store acceptance should use random disposable account,
+  registration, and device identifiers and verify: proof-key write and reload
+  across a fresh store instance; binding the registration to a device while
+  preserving the same public key; removal of the pending entry after binding;
+  retry-safe repeated binding; rejection of conflicting account/device
+  bindings; removal of a bound proof key during device cleanup; and removal of
+  a pending proof key during registration cleanup. Each acceptance run must
+  clean up all generated native-store entries, including after failed steps.
+- Add bounded Connect rendezvous for SDP offers/answers and trickled ICE only;
+  Connect must not forward DataChannel bytes. Bind signaling to the live grant,
+  selected controller, device, and service, with strict size and expiry limits.
+  Issue session-scoped, short-lived TURN credentials to both peers. TURN
+  credentials alone can authorize relaying to arbitrary peer IPs and ports, so
+  configure server-side allow/deny policies that block private, loopback,
+  link-local, and metadata-service destinations. Enforce allocation,
+  bandwidth, and lifetime quotas, and verify that a credential cannot be used
+  as a general UDP relay. Never put a Connect bearer token or TURN password in
+  a URL or log.
+- The controller-side adapter answers the WebRTC offer. After DTLS establishes
+  the DataChannel, it sends a fresh 32-byte challenge inside that encrypted
+  channel. The client proof helper now signs the exact transcript: domain bytes
+  `ozma-controller-service-admission-v1\0`, session/device/controller UUIDs
+  as raw 16-byte values, the fixed service ID as UTF-8 prefixed by a two-byte
+  big-endian length, then the challenge bytes. This proves possession for the
+  one-time grant challenge; it does not bind the signature to a particular
+  DataChannel or DTLS transport, and the helper is not wired into channel
+  admission yet. The Connect server now has internal admission primitives that
+  verify this proof, recheck current ownership/lifecycle state, atomically
+  consume the grant, and issue/renew a short status lease when given an adapter
+  record from the verified private mTLS boundary. These helpers are not routed:
+  there is no adapter mTLS dependency or HTTP consume/status endpoint, so no
+  controller adapter can call them. The channel challenge, signer, and server
+  admission core are separate pieces and do not yet establish or admit a
+  DataChannel. TURN relays opaque DTLS packets; it cannot inspect or authorize
+  their contents and is not an application gateway.
+- Keep controller-user authentication separate from Connect account auth. The
+  proposed selected-tester flow below provisions a local controller user and
+  uses a fixed `auth.login` operation after channel admission; the adapter
+  retains that user's JWT only for the channel and preserves target scopes.
+  This flow is not implemented, and its credential UX and adapter handling
+  still need validation. Never forward a Connect bearer as a controller JWT.
+- Treat the five-minute ticket expiry as the admission deadline. After
+  admission, have the controller adapter renew an authenticated status lease
+  every 5–10 seconds, with each lease capped at 10 seconds. Revoke or invalid
+  state denies renewal; close DataChannels within 30 seconds. If Connect is
+  unreachable, fail closed within 15 seconds. Polling current grant state is
+  the initial alpha mechanism; a durable push/outbox can follow if measured
+  needs justify it.
+- The typed offer client receives authorization offers, and the protected-key
+  API can sign the specified challenge transcript. No DataChannel challenge
+  exchange invokes that signer; no adapter verifies the proof or calls the
+  currently unrouted Connect admission helpers. The ticket therefore remains
+  unconsumed and no service channel is established. UI must not report the
+  service connected until the controller-side adapter accepts the session
+  through the routed admission flow.
+
+#### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
+
+- Do not treat the existing native `ozma-webrtc` helper as the endpoint for
+  `ozma.controller.ui-api`. That helper runs with an Ozma node and serves node
+  display sessions; adding a DataChannel there would terminate at that node,
+  not at the controller UI/API service.
+- Put the DataChannel answerer at the controller service that owns the typed
+  RPC. Connect rendezvous carries bounded SDP/trickle signaling only; TURN
+  relays opaque DTLS packets when direct ICE fails. There is no separate
+  application-data gateway in this first WebRTC path, and Connect does not
+  forward service bytes.
+- **Controller adapter placement (not implemented):** build a small
+  `ozma-controller-service-adapter` sidecar alongside the Python controller,
+  with its own Rust workspace/lockfile and only the `webrtc-rs` DataChannel
+  dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
+  helper with OpenH264/PipeWire dependencies and a Unix-socket protocol for
+  video offers/candidates/bitrate, not the controller API. The new sidecar
+  must not expose an offer endpoint or accept peers until its Connect mTLS
+  identity is verified and the grant has been atomically consumed after the
+  Ed25519 challenge. Its only controller HTTP calls are the fixed
+  `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
+  trusted interface; it retains the selected user's controller JWT in memory
+  for that session and never substitutes Connect credentials. Start this
+  sidecar only after Connect's private mTLS listener/auth dependency,
+  consume/status contract, and bounded rendezvous are available. A standalone
+  transport skeleton now would have no admission gate and is not an alpha-safe
+  implementation slice.
+- **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
+  only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
+  strict request/response models, requires enabled controller authentication,
+  JWT `read` scope, and per-node `use` permission, and omits node host/IP,
+  ports, and tokens. For this route, unowned/unassigned legacy nodes fail
+  closed unless the user is the explicit node owner, parent-machine owner, or
+  has an explicit `use`-level share; JWTs missing a user identity are rejected.
+  Ordinary controller routes retain their existing unowned-node behavior. This
+  prepares the controller RPC surface; it does not create a Connect channel.
+- Continue with fixed typed controller RPC for v1, optionally presented
+  through a deliberately small remote-control UI. The existing full React
+  controller UI depends on a broad REST surface, GraphQL, WebSockets, and media
+  routes; a same-origin proxy for that UI would expose too much for the first
+  alpha. Add only explicitly scoped node-session, power, and display actions
+  after defining their request/response schemas and target-side permissions.
+  Every node ID and session ID must be checked against the selected controller.
+  GraphQL, arbitrary HTTP methods/paths, terminal/input WebSockets, service
+  proxy routes, and media streams stay out of v1.
+- Controller JWT authentication and its user scopes remain required at the
+  target. A Connect grant authorizes the transport only; it does not create a
+  controller user or replace controller login. The alpha deployment must keep
+  controller authentication enabled because the current disabled-auth mode
+  grants all scopes. Do not forward or reinterpret Connect bearer tokens as
+  controller credentials.
+- **Proposed selected-tester credential flow (not implemented):** Connect
+  invitation acceptance proves access to Connect, not to an Ozma controller.
+  For alpha, an operator separately provisions each selected tester as a local
+  controller user and grants that user only the required node `use`
+  permissions. The user supplies the controller username/password in the
+  Connect client after the adapter has verified device proof, atomically
+  consumed the Connect grant, and opened the admitted WebRTC DataChannel. Add
+  one fixed `auth.login` adapter operation that submits those credentials only
+  to the controller's existing `POST /api/v1/auth/token` endpoint over its
+  local trusted interface. Require a non-empty username and an enabled local
+  `UserManager`; do not fall back to the legacy password-only admin token path.
+  The adapter keeps the resulting controller JWT in memory for that channel,
+  never sends it to Connect or returns it to the client, and attaches it only
+  to the fixed `/api/v1/remote-control` call for each RPC.
+  Keep the existing controller login, role-to-scope mapping, read-scope check,
+  and per-node `use` check authoritative. This is a constrained credential
+  bootstrap for real controller users, not a Connect-to-controller identity
+  mapping or service account.
+- Rate-limit login attempts per channel and controller user, use generic login
+  failures, never log/store passwords or target JWTs, clear channel credential
+  state on close/revoke/lease expiry, and reject another `auth.login` after
+  successful authentication. Logout closes the channel; a fresh channel is
+  required for another login. Do not add arbitrary path forwarding. Controller
+  users and their passwords remain managed locally for alpha; automatic
+  provisioning/identity federation is deferred. Code can start on the fixed adapter login contract
+  and its credential-handling review, but end-to-end implementation must wait
+  for the answerer/admission path and selected-tester UX to be designed.
+- **Proposed DataChannel RPC v1 framing (contract only; not implemented):** use
+  one ordered, reliable DataChannel and UTF-8 JSON messages. Every message is a
+  strict object with `version: 1`, `id` (a UUID string), and `type` (`request`,
+  `response`, or `error`). A request additionally contains `operation` and
+  `payload`; pre-authentication is limited to the single `auth.login` request
+  described above. After login, allowed operations are exactly
+  `controller.summary`, `nodes.list`, and `nodes.get_status`, with payload
+  fields matching the existing `/api/v1/remote-control` request model (`node_id` only for
+  `nodes.get_status`). A response echoes `id` and `operation` and carries the
+  existing typed `result`; an error echoes `id` and carries a bounded stable
+  error `code` and safe `message`. Reject unknown fields, versions, operations,
+  and malformed IDs; never accept URLs, paths, host/port, or transport
+  candidates inside RPC messages.
+- **Proposed resource limits:** maximum 64 KiB encoded message, 16 in-flight
+  requests, 30-second request deadline, 60-second idle timeout, and 30 requests
+  per second with a burst of 60 per session. Reject oversized frames before
+  JSON parsing, close on repeated protocol violations, and close on channel
+  loss. V1 has no chunking, binary payloads, streaming responses, or arbitrary
+  method calls; any display/media feature needs a separately reviewed contract.
+- The adapter must bind the channel to the admitted grant's exact device,
+  controller, and service tuple, but must still call the existing target RPC
+  under a real controller JWT so target-side scopes and node permissions are
+  checked on every request. The proposed local-user login/bootstrap is a
+  contract, not implemented behavior; do not ship a channel adapter that
+  substitutes a Connect token or silently bypasses controller auth. Bind
+  admission to the Ed25519 proof challenge and exact service tuple; keep
+  target-side authorization active after transport admission.
+- Reuse of the current node media helper is only a transport prototype option
+  for a node service with an explicit node service ID. It does not satisfy the
+  controller UI/API service gate or change the direct-target/controller-adapter boundary.
+
+#### Linux helper security design
+
+Keep the user-session coordinator responsible for Connect API calls, account
+tokens, Secret Service access, device-key lifecycle, and config validation. The
+root helper receives no Connect token, API URL, account/registration ID, DNS or
+health URL, and offers no generic process execution or caller-supplied program
+arguments. Expose only bounded `start`, `stop`, and `status` operations through
+a protected Unix socket or system D-Bus; verify the caller with peer credentials
+and enforce the OS authorization policy. The helper tracks only its own
+UUID-derived interfaces.
+
+The helper must independently validate all network inputs: one derived
+interface name, an address inside the assigned `10.200.0.0/24` range, exactly
+the authorized controller `10.200.0.254/32` route, a single peer, bounded MTU
+and keepalive, and a validated key and relay endpoint. Do not grant the CLI
+setuid or broad `CAP_NET_ADMIN`. The current kernel WireGuard path needs the
+private key when configuring the interface, so a future IPC contract must
+explicitly address key handoff: preferred design is a one-shot anonymous file
+descriptor transferred with `SCM_RIGHTS`, consumed and zeroized by the helper,
+never JSON, argv, environment, logs, or disk. Harden the current predictable
+temporary-key-file path before introducing privileged IPC; it is not a safe
+helper boundary.
+
+**Helper acceptance:** reject caller spoofing, cross-user interface operations,
+invalid or out-of-range routes/configuration, stale-interface confusion,
+symlink/TOCTOU attacks, duplicate route conflicts, and stale requests. Prove
+crash/restart cleanup and truthful stop/revoke failure reporting before the
+optional IP-tunnel mode is offered to users.
+
+- Keep the current `/32` kernel tunnel only as an advanced optional path. Its
+  setup must be explicitly user-triggered and clearly describe the route and
+  required host authorization. Never connect on login, page load, or startup
+  without explicit saved consent and visible status.
+- Preserve existing idempotent enrollment, stable registration ID, protected
+  device key, disconnect/reconnect, and server-side revoke behavior. Surface
+  retryable provisioning and cleanup failures; do not create a second peer to
+  make the UI appear successful.
+
+**Optional IP gate:** a selected user can explicitly enable the `/32` tunnel on
+a supported Linux host with visible OS authorization, inspect truthful
+interface/handshake/health status, disconnect/reconnect, and revoke it. Failure
+or unavailability of this optional mode must not block standard userspace access.
+
+### 4. Stage and accept the real external path
+
+- Deploy the private API and one relay zone using the private Connect staging
+  runbook; confirm `/ready`, mTLS, firewall, database migrations, backups, and
+  relay reconciliation first.
+- From a genuinely external network and a non-admin account, complete
+  invitation, login, inventory, userspace service authorization, direct path,
+  forced relay fallback, service health, reconnect after network change, account
+  disable, device revoke/expiry, and relay-restart recovery.
+- Verify each channel reaches only its documented controller/node service; test
+  that local Ozma operation continues when Connect or the network is
+  unavailable.
+- Separately document the optional Linux TUN/kernel WireGuard mode, supported
+  distributions, host authorization, redacted diagnostics, and recovery steps.
+
+**Gate:** the userspace flow passes on the supported non-admin alpha platforms.
+Until then, label Connect remote access experimental and keep it out of the
+general setup journey. The optional privileged IP mode has a separate gate.
+
+### 5. Evaluate QUIC and HTTPS/2 transport resilience
+
+Keep WireGuard as the initial alpha default. After its external-network flow
+passes, prototype alternatives for restrictive networks; do not make either
+alternative a prerequisite for the first WireGuard alpha release.
+
+- Evaluate raw QUIC DATAGRAM over UDP/443 for unreliable IP packets and
+  reliable QUIC streams for control/configuration. Define application packet
+  framing and account/device identity explicitly; RFC 9221 supplies datagrams,
+  not an IP tunnel protocol. Measure loss, congestion, NAT rebinding, resource
+  use, unauthenticated-handshake exposure, and MTU behavior. QUIC DATAGRAM frames
+  cannot be fragmented; do not use 0-RTT for auth or tunnel payloads until a
+  replay-safe design is reviewed.
+- Keep FastAPI in the control plane and prototype QUIC/MASQUE data plane as a
+  separate Rust gateway on the relay host. Connect owns account/device
+  authorization and revocation, then supplies the gateway an authenticated,
+  short-lived authorized roster. Do not forward packets in FastAPI handlers or
+  model QUIC sessions as WireGuard peers. Start with one Linux client, one zone,
+  and the existing controller `/32` scope. Bind each QUIC ticket to account,
+  device, controller, client public key, allowed routes, and expiry; TLS
+  transport authentication alone does not prove Connect ownership. Disable
+  0-RTT, bound handshake resources, and fail closed when the authorization
+  roster is stale.
+- For UDP-blocked paths, evaluate MASQUE `CONNECT-IP` over HTTP/2 on
+  HTTPS/TCP 443. Use `CONNECT-UDP` only when proxying a restricted UDP service
+  is enough. Ordinary HTTP/2 `CONNECT` carries TCP and is not an IP tunnel.
+  Verify the TLS edge and intermediaries preserve HTTP/2 Extended CONNECT and
+  capsule handling without downgrading or rewriting requests. Restrict proxy
+  targets to the authorized controller route and bind the connection to the
+  same account/device authorization and revoke behavior.
+- Use a versioned capability/transport response and explicit selection logic.
+  Fail closed on downgrade, revoked identity, or unsupported policy; never
+  expose arbitrary forwarding or LAN routes. Measure latency, throughput,
+  CPU/memory, loss, reconnect, MTU, and proxy compatibility. Account for
+  head-of-line blocking and nested loss recovery over HTTP/2/TCP.
+
+**Gate:** retain WireGuard as default unless trials show a concrete need for a
+second transport. Enable QUIC or HTTPS/2 only after external acceptance proves
+service identity, account/device authorization, restricted routing, immediate
+revocation, reconnect, MTU handling, failure isolation, and acceptable measured
+performance. Prototype gates: define the control/data-plane contract; run a
+loopback prototype without privileged routing; stage TUN, MTU, loss, and
+reconnect behavior; reject wrong-owner, wrong-key, expired, and replayed tickets;
+prove bounded revoke and restart recovery; then test QUIC on UDP/443 and
+HTTP/2/TCP 443 through representative proxies. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
+
+## Explicitly not part of this integration
+
+- A browser-only WireGuard implementation or a browser button that launches
+  privileged commands.
+- Automatic tunnel creation, broad default routes, arbitrary peer routes, or
+  an implicit fallback that exposes the controller publicly.
+- Windows/macOS support through the current Linux-only tunnel module.
+- Connect-hosted widget distribution; the free widget repository remains
+  independent of Connect account and availability.

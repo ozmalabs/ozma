@@ -30,8 +30,9 @@ The system is generic — it works on ANY metric, not just temperature:
   - Humidity: "Desert dry" / "Just right" / "Tropical"
   - USB voltage: "Rock solid" / "A bit wobbly" / "PSU is dying"
 
-Users can create, edit, share, and download description packs via
-Ozma Connect, just like widget packs.
+Users can create and edit description packs locally. Community packs may be
+submitted through the free public Git repository when they fit its contribution
+format.
 """
 
 from __future__ import annotations
