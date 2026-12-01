@@ -676,6 +676,10 @@ impl LinuxHardwareCollector {
     }
 }
 
+fn sector_count_to_bytes(sectors: i64) -> Option<u64> {
+    (sectors > 0).then_some(sectors as u64)?.checked_mul(512)
+}
+
 fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
     Ok(bounded_command_output(program, args, limit)?
         .and_then(|(status, bytes)| status.success().then_some(bytes)))
@@ -1740,13 +1744,13 @@ impl LinuxHardwareCollector {
                     Err(_) => continue,
                 };
 
-                if size_sectors == 0 {
+                let Some(capacity_bytes) = sector_count_to_bytes(size_sectors) else {
                     continue;
-                }
+                };
 
                 let mut dev = StorageInfo {
                     device: format!("/dev/{}", name),
-                    capacity_bytes: (size_sectors * 512) as u64,
+                    capacity_bytes,
                     ..Default::default()
                 };
 
@@ -2763,7 +2767,8 @@ impl HardwareInfoCollector {
 mod tests {
     use super::{
         bounded_command_output, counter_rate_mbs, parse_cache_kb, read_bounded_system_text,
-        smartctl_status_allows_json, BatteryInfo, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
+        sector_count_to_bytes, smartctl_status_allows_json, BatteryInfo, LinuxHardwareCollector,
+        MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
 
@@ -2782,6 +2787,14 @@ mod tests {
         assert_eq!(counter_rate_mbs(100, 40, 2.0), 0.00003);
         assert_eq!(counter_rate_mbs(10, 40, 2.0), 0.0);
         assert_eq!(counter_rate_mbs(10, 40, 0.0), 0.0);
+    }
+
+    #[test]
+    fn sector_capacity_rejects_invalid_or_overflowing_counts() {
+        assert_eq!(sector_count_to_bytes(0), None);
+        assert_eq!(sector_count_to_bytes(2), Some(1024));
+        assert_eq!(sector_count_to_bytes(-1), None);
+        assert_eq!(sector_count_to_bytes(i64::MAX), None);
     }
 
     #[test]
