@@ -54,15 +54,13 @@ async fn read_bounded<R: tokio::io::AsyncRead + Unpin>(reader: &mut R) -> std::i
         .take((MAX_COMMAND_OUTPUT + 1) as u64)
         .read_to_end(&mut bytes)
         .await?;
-    Ok(truncate_output(bytes))
-}
-
-fn truncate_output(mut bytes: Vec<u8>) -> Vec<u8> {
     if bytes.len() > MAX_COMMAND_OUTPUT {
-        bytes.truncate(MAX_COMMAND_OUTPUT);
-        bytes.extend_from_slice(b"\n[output truncated]");
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "wg-quick output exceeds the configured size limit",
+        ));
     }
-    bytes
+    Ok(bytes)
 }
 
 /// Bring up (or reconfigure) the WireGuard relay tunnel via wg-quick.
@@ -125,12 +123,14 @@ pub async fn teardown() {
 
 #[cfg(test)]
 mod tests {
-    use super::{truncate_output, MAX_COMMAND_OUTPUT};
+    use super::{read_bounded, MAX_COMMAND_OUTPUT};
 
-    #[test]
-    fn command_output_is_bounded_with_truncation_marker() {
-        let output = truncate_output(vec![b'x'; MAX_COMMAND_OUTPUT + 1]);
-        assert!(output.len() <= MAX_COMMAND_OUTPUT + 64);
-        assert!(output.ends_with(b"[output truncated]"));
+    #[tokio::test]
+    async fn command_output_rejects_oversized_stream() {
+        let mut input = &vec![b'x'; MAX_COMMAND_OUTPUT + 1][..];
+        let error = read_bounded(&mut input)
+            .await
+            .expect_err("oversized output must be rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 }
