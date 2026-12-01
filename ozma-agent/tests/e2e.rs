@@ -18,6 +18,10 @@ use serde_json::Value;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/// Generous startup timeout for cold-starting the agent binary on loaded CI
+/// runners (especially Windows CI where Defender/parallel spawns add latency).
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Pick a free TCP port by binding to :0 and reading the assigned port.
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -92,8 +96,8 @@ async fn healthz_returns_ok() {
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
     assert!(
-        wait_healthy(&healthz, Duration::from_secs(10)).await,
-        "agent did not become healthy within 10 s"
+        wait_healthy(&healthz, HEALTH_TIMEOUT).await,
+        "agent did not become healthy within {HEALTH_TIMEOUT:?}"
     );
 
     let resp = reqwest::get(&healthz).await.expect("GET /healthz");
@@ -111,7 +115,7 @@ async fn status_endpoint_returns_running() {
     let _guard = AgentGuard(child);
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
-    assert!(wait_healthy(&healthz, Duration::from_secs(10)).await);
+    assert!(wait_healthy(&healthz, HEALTH_TIMEOUT).await);
 
     let resp = reqwest::get(format!("http://127.0.0.1:{api_port}/api/v1/status"))
         .await
@@ -140,7 +144,7 @@ async fn version_endpoint_returns_string() {
     let _guard = AgentGuard(child);
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
-    assert!(wait_healthy(&healthz, Duration::from_secs(10)).await);
+    assert!(wait_healthy(&healthz, HEALTH_TIMEOUT).await);
 
     let resp = reqwest::get(format!("http://127.0.0.1:{api_port}/api/v1/version"))
         .await
@@ -167,7 +171,7 @@ async fn metrics_endpoint_returns_prometheus_text() {
 
     // Wait for the API to be healthy first (implies the process is up).
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
-    assert!(wait_healthy(&healthz, Duration::from_secs(10)).await);
+    assert!(wait_healthy(&healthz, HEALTH_TIMEOUT).await);
 
     // Give the metrics server a moment to bind (it starts concurrently).
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -210,7 +214,7 @@ async fn agent_tolerates_mesh_404_from_controller() {
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
     assert!(
-        wait_healthy(&healthz, Duration::from_secs(20)).await,
+        wait_healthy(&healthz, HEALTH_TIMEOUT).await,
         "agent crashed after mesh 404"
     );
 
@@ -237,7 +241,7 @@ async fn agent_starts_without_controller() {
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
     assert!(
-        wait_healthy(&healthz, Duration::from_secs(10)).await,
+        wait_healthy(&healthz, HEALTH_TIMEOUT).await,
         "agent failed to start when controller is unreachable"
     );
 }
@@ -254,7 +258,7 @@ async fn agent_shuts_down_on_sigterm() {
     let mut child = start_agent(api_port, metrics_port, "http://localhost:7380");
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
-    assert!(wait_healthy(&healthz, Duration::from_secs(10)).await);
+    assert!(wait_healthy(&healthz, HEALTH_TIMEOUT).await);
 
     // Send SIGTERM.
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
