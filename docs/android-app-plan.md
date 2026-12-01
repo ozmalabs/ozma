@@ -113,16 +113,18 @@ ozma/
 
 ## 6. Implementation Status
 
-All planned phases (Phases 0–4) have initial implementations in place:
+All planned phases (Phases 0–4) are implemented across the controller, Rust FFI, Android app, and CI:
 
 - **Phase 0 — Controller Mobile API & Rust FFI Foundation:**
-  - `controller/mobile_enrollment.py` (wired in `controller/api.py`) implements `/api/v1/mobile/enroll`, `/api/v1/mobile/renew`, `/api/v1/mobile/devices`, `/api/v1/mobile/devices/{id}`, QR enrollment token generation (`ozma-enroll://v1/...`), Key Attestation / Play Integrity handling, and `10.202.0.0/16` WireGuard peer allocation.
+  - `controller/mobile_enrollment.py` (wired in `controller/api.py`, covered by `tests/unit/controller/test_mobile_enrollment.py`) implements `/api/v1/mobile/enroll`, `/api/v1/mobile/renew`, `/api/v1/mobile/devices`, `/api/v1/mobile/devices/{id}`, QR enrollment token generation (`ozma-enroll://v1/...`), Key Attestation / Play Integrity handling, and `10.202.0.0/16` WireGuard peer allocation.
   - `ozma-android-ffi` (`src/lib.rs`, `session.rs`, `input.rs`, `enrollment.rs`, `display_ir.rs`, `jni_bridge.rs`) provides the C-ABI / JNI bridge over `ozma-client-core`, `ozma-transport`, `ozma-protocol`, `ozma-auth`, and `ozma-display-ir`.
 - **Phase 1 — Android Scaffold, Enrollment, WireGuard & Cert Lifecycle:**
-  - `android/` Gradle project with `foss` and `play` flavors (`android/app/build.gradle.kts`), `KeystoreIdentityManager.kt`, `MobileEnrollmentClient.kt`, `OzmaVpnManager.kt`, `CertRenewalWorker.kt`, and `OzmaNative.kt`.
+  - `android/` Gradle project with `foss` and `play` flavors (`android/app/build.gradle.kts`), `KeystoreIdentityManager.kt`, `MobileEnrollmentClient.kt`, `OzmaVpnManager.kt`, `CertRenewalWorker.kt` (WorkManager certificate renewal & expiry notifications), and `OzmaNative.kt`.
 - **Phase 2 — Fleet Console, Power/RPA Controls & Mobile KVM:**
-  - `ControllerFleetClient.kt`, `KvmMediaPipeline.kt`, `KvmInputController.kt`, `KvmViewportTransform.kt`, and `OzmaApp.kt` / `MainActivity.kt`.
+  - `ControllerFleetClient.kt`, `KvmMediaPipeline.kt`, `KvmInputController.kt`, `KvmViewportTransform.kt`, and `OzmaApp.kt` / `MainActivity.kt` (including `FleetScreen`, `KvmConsoleScreen`, `ApprovalsScreen`, `EnrollQrScreen`, `DevicesScreen`, and `SettingsScreen`).
 - **Phase 3 — Agent Approvals, Display IR & Device Onboarding:**
-  - `ApprovalPollWorker.kt`, `DisplayIrRenderer.kt`, and `QrAndNfcOnboarding.kt`.
-- **Phase 4 — Release Pipeline, Play Integrity & Optional Phone-as-Node:**
-  - Flavor-specific `IntegrityProvider.kt` (`play` and `foss` source sets) + `IntegrityVerdict.kt`, `UsbOtgProvisioner.kt`, unit tests under `android/app/src/test/kotlin/labs/ozma/android/`, and `.github/workflows/android.yml` (`rust-ffi` via `cargo-ndk` + `android-gradle`).
+  - `ApprovalPollWorker.kt`, `DisplayIrRenderer.kt` (native Compose Display IR rendering), `QrAndNfcOnboarding.kt`, and CameraX + ZXing `QrImageAnalyzer.kt`.
+- **Phase 4 — Release Pipeline, Play Integrity, Phone-as-Node & USB OTG:**
+  - Flavor-specific `IntegrityProvider.kt` (`play` and `foss` source sets) + `IntegrityVerdict.kt`, and F-Droid metadata (`android/metadata/en-US/`).
+  - **Phone-as-Node & USB OTG:** `PhoneAsNode.kt`, `PhoneNodeService.kt`, audio/video uplinks (`PhoneAudioCapture.kt`, `PhoneAudioUplink.kt`, `PhoneCameraCapture.kt`), `UsbOtgProvisioner.kt`, and `UsbSerialConsole.kt`.
+  - **Verification & CI:** Unit tests under `android/app/src/test/kotlin/labs/ozma/android/` and `.github/workflows/android.yml` (`rust-ffi` via `cargo-ndk` + `android-gradle` running `testFossDebugUnitTest`, `testPlayDebugUnitTest`, `lintFossDebug`, `foss` APK builds `assembleFossDebug` / `assembleFossRelease`, and `play` AAB build `bundlePlayDebug`).
