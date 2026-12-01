@@ -250,7 +250,14 @@ impl H264Packetizer {
             let stap_size = 1
                 + parameter_sets.len() * 2
                 + parameter_sets.iter().map(|nal| nal.len()).sum::<usize>();
-            if parameter_sets.len() >= 2 && stap_size <= max_single {
+            // STAP-A stores each NAL length in a 16-bit field.  A large
+            // parameter set must stay a single NAL/FU-A packet; truncating
+            // its length here would make the receiver parse the following
+            // bytes at the wrong offset.
+            let fits_stap_lengths = parameter_sets
+                .iter()
+                .all(|nal| nal.len() <= usize::from(u16::MAX));
+            if parameter_sets.len() >= 2 && stap_size <= max_single && fits_stap_lengths {
                 let mut body = Vec::with_capacity(stap_size);
                 body.push(RTP_STAP_A);
                 for nal in &parameter_sets {

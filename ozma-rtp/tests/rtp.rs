@@ -108,6 +108,29 @@ fn roundtrip_stap_a_and_single_nal_keyframe() {
 }
 
 #[test]
+fn large_parameter_set_is_not_truncated_in_stap_a() {
+    let mut large_sps = vec![0x67; usize::from(u16::MAX) + 1];
+    large_sps[0] = 0x67;
+    let access_unit = annex_b(&[&large_sps, PPS]);
+    let mut packetizer = packetizer(70_000, false);
+
+    let packets = packetizer
+        .packetize(&access_unit, 90_000, true)
+        .expect("large parameter set should packetize");
+
+    assert_eq!(packetizer.stats().stap_a_packets, 0);
+    assert_eq!(
+        RtpHeader::parse(&packets[0])
+            .unwrap()
+            .payload(&packets[0])
+            .unwrap()[0],
+        0x67
+    );
+    assert_eq!(packets.len(), 2);
+    assert_eq!(depacketize(&packets)[0].data, access_unit);
+}
+
+#[test]
 fn fu_a_fragmentation_at_small_mtu_roundtrips() {
     let slice = idr(700);
     let access_unit = annex_b(&[SPS, PPS, &slice]);
