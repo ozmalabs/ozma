@@ -457,15 +457,15 @@ pub struct BatteryInfo {
 
 impl BatteryInfo {
     pub fn health_percent(&self) -> u32 {
-        (self.capacity_full_mwh * 100)
-            .checked_div(self.capacity_design_mwh)
+        (u64::from(self.capacity_full_mwh) * 100)
+            .checked_div(u64::from(self.capacity_design_mwh))
             .unwrap_or(0)
-            .min(100)
+            .min(100) as u32
     }
 
     pub fn charge_percent(&self) -> f32 {
         if self.capacity_full_mwh > 0 {
-            (self.capacity_now_mwh * 100) as f32 / self.capacity_full_mwh as f32
+            (u64::from(self.capacity_now_mwh) * 100) as f32 / self.capacity_full_mwh as f32
         } else {
             0.0
         }
@@ -2749,7 +2749,7 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::{
-        counter_rate_mbs, read_bounded_system_text, smartctl_status_allows_json,
+        counter_rate_mbs, read_bounded_system_text, smartctl_status_allows_json, BatteryInfo,
         LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
@@ -2769,6 +2769,19 @@ mod tests {
         assert_eq!(counter_rate_mbs(100, 40, 2.0), 0.00003);
         assert_eq!(counter_rate_mbs(10, 40, 2.0), 0.0);
         assert_eq!(counter_rate_mbs(10, 40, 0.0), 0.0);
+    }
+
+    #[test]
+    fn battery_percentages_do_not_overflow_for_large_capacity_values() {
+        let battery = BatteryInfo {
+            capacity_design_mwh: u32::MAX,
+            capacity_full_mwh: u32::MAX,
+            capacity_now_mwh: u32::MAX,
+            ..BatteryInfo::default()
+        };
+
+        assert_eq!(battery.health_percent(), 100);
+        assert!((battery.charge_percent() - 100.0).abs() < f32::EPSILON);
     }
 
     #[test]
