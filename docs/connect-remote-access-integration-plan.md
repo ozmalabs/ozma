@@ -173,6 +173,22 @@ route changes.
   relays opaque DTLS packets when direct ICE fails. There is no separate
   application-data gateway in this first WebRTC path, and Connect does not
   forward service bytes.
+- **Controller adapter placement (not implemented):** build a small
+  `ozma-controller-service-adapter` sidecar alongside the Python controller,
+  with its own Rust workspace/lockfile and only the `webrtc-rs` DataChannel
+  dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
+  helper with OpenH264/PipeWire dependencies and a Unix-socket protocol for
+  video offers/candidates/bitrate, not the controller API. The new sidecar
+  must not expose an offer endpoint or accept peers until its Connect mTLS
+  identity is verified and the grant has been atomically consumed after the
+  Ed25519 challenge. Its only controller HTTP calls are the fixed
+  `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
+  trusted interface; it retains the selected user's controller JWT in memory
+  for that session and never substitutes Connect credentials. Start this
+  sidecar only after Connect's private mTLS listener/auth dependency,
+  consume/status contract, and bounded rendezvous are available. A standalone
+  transport skeleton now would have no admission gate and is not an alpha-safe
+  implementation slice.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,
