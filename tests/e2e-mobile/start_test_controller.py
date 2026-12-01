@@ -48,6 +48,16 @@ _SEEDED_NODES: list[dict[str, Any]] = [
         "ip": "10.200.0.11",
         "displays": [{"index": 0, "width": 1920, "height": 1080, "name": "HDMI-0"}],
     },
+    {
+        "id": "doorbell-front-01",
+        "name": "Front Doorbell",
+        "machine_class": "doorbell",
+        "hardware_target": "android_phone",
+        "status": "online",
+        "hid_active": False,
+        "ip": "10.202.0.20",
+        "displays": [{"index": 0, "width": 1080, "height": 1920, "name": "Doorbell-0"}],
+    },
 ]
 
 
@@ -60,6 +70,14 @@ def create_e2e_app(
     manager = MobileEnrollmentManager(
         controller_endpoint=controller_endpoint,
         require_device_integrity=False,
+    )
+    manager.register_phone_node(
+        device_id="doorbell-front-01",
+        mesh_ip="10.202.0.20",
+        capabilities={"camera": True, "microphone": True, "speaker": True, "doorbell": True},
+        ports=[{"port": 8443, "protocol": "https"}],
+        connection="wireguard",
+        vendor="Ozma Doorbell",
     )
     initial_token = manager.create_enrollment_token(user_id=user_id, endpoint=controller_endpoint)
 

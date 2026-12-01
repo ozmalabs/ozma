@@ -1522,3 +1522,279 @@ class TestE2ETestControllerHarness:
         assert "approvals" in approvals_resp.json()
 
 
+class TestTwoWayVideoDoorbellIntegration:
+    @staticmethod
+    def _load_e2e_module() -> object:
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parents[3] / "tests" / "e2e-mobile" / "start_test_controller.py"
+        spec = importlib.util.spec_from_file_location("start_test_controller", script_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @staticmethod
+    def _index_ir_nodes(scene: dict) -> dict[str, dict]:
+        flat = TestDisplayIrEndpoints._collect_nodes(scene["nodes"])
+        return {node["id"]: node for node in flat}
+
+    def test_two_way_video_doorbell_and_widget_ui_lifecycle(self) -> None:
+        module = self._load_e2e_module()
+        app = module.create_e2e_app()
+        client = TestClient(app)
+
+        # Verify seeded doorbell-front-01 is exposed and serves the Doorbell Widget UI immediately
+        nodes_resp = client.get("/api/v1/nodes")
+        assert nodes_resp.status_code == 200
+        seeded_ids = {node["id"]: node for node in nodes_resp.json()["nodes"]}
+        assert "doorbell-front-01" in seeded_ids
+        assert seeded_ids["doorbell-front-01"]["name"] == "Front Doorbell"
+
+        seeded_ir = client.get("/api/v1/nodes/doorbell-front-01/display-ir")
+        assert seeded_ir.status_code == 200
+        seeded_nodes = self._index_ir_nodes(seeded_ir.json())
+        assert "doorbell-widget-card" in seeded_nodes
+        assert seeded_nodes["doorbell-status-badge"]["value"] == "Idle"
+
+        # 1. Enroll a phone and register it as a doorbell node
+        token = app.state.initial_enrollment_token["token"]
+        _, csr_pem = _gen_p256_csr_pem(cn="doorbell-phone-e2e")
+        enroll_resp = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": token,
+                "wg_public_key": _gen_wg_pubkey(),
+                "csr_pem": csr_pem,
+                "device_name": "Front Porch Phone",
+                "platform": "android",
+                "key_backing_tier": "strongbox",
+            },
+        )
+        assert enroll_resp.status_code == 201
+        enrolled = enroll_resp.json()
+        node_id = enrolled["device_id"]
+        mesh_ip = enrolled["assigned_ip"]
+
+        reg_resp = client.post(
+            "/api/v1/nodes/register-phone",
+            json={
+                "device_id": node_id,
+                "mesh_ip": mesh_ip,
+                "capabilities": {"camera": True, "microphone": True, "speaker": True, "doorbell": True},
+                "vendor": "Google",
+            },
+        )
+        assert reg_resp.status_code == 200
+        assert reg_resp.json()["node_id"] == node_id
+
+        # 2. Fetch Display IR and verify widget UI nodes & actions
+        ir_resp = client.get(f"/api/v1/nodes/{node_id}/display-ir")
+        assert ir_resp.status_code == 200
+        ir_nodes = self._index_ir_nodes(ir_resp.json())
+        assert "doorbell-widget-card" in ir_nodes
+        assert ir_nodes["doorbell-status-badge"]["value"] == "Idle"
+        assert ir_nodes["doorbell-talkback-badge"]["value"] == "Off"
+        assert ir_nodes["doorbell-lock-badge"]["value"] == "Locked"
+        assert ir_nodes["doorbell-uplink-metrics"]["value"] == "video=0 audio=0"
+        assert ir_nodes["doorbell-downlink-metrics"]["value"] == "video=0 audio=0"
+        for action_id in (
+            "doorbell-ring",
+            "doorbell-answer",
+            "doorbell-talk",
+            "doorbell-unlock",
+            "doorbell-hangup",
+        ):
+            assert action_id in ir_nodes
+            assert ir_nodes[action_id]["role"] == "button"
+            assert ir_nodes[action_id]["interactive"] is True
+
+        # 3. Dispatch doorbell-ring -> verify widget UI reflects Ringing
+        ring_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": node_id, "action_id": "doorbell-ring"},
+        )
+        assert ring_resp.status_code == 200
+        assert ring_resp.json()["doorbell_state"]["state"] == "ringing"
+
+        ir_ring = self._index_ir_nodes(client.get(f"/api/v1/nodes/{node_id}/display-ir").json())
+        assert ir_ring["doorbell-status-badge"]["value"] == "Ringing"
+
+        # 4. Dispatch doorbell-answer & doorbell-talk -> verify Two-Way Active & talkback
+        ans_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": node_id, "action_id": "doorbell-answer"},
+        )
+        assert ans_resp.status_code == 200
+        assert ans_resp.json()["doorbell_state"]["state"] == "active"
+
+        talk_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": node_id, "action_id": "doorbell-talk"},
+        )
+        assert talk_resp.status_code == 200
+        assert talk_resp.json()["doorbell_state"]["talkback_active"] is True
+
+        ir_active = self._index_ir_nodes(client.get(f"/api/v1/nodes/{node_id}/display-ir").json())
+        assert ir_active["doorbell-status-badge"]["value"] == "Two-Way Active"
+        assert ir_active["doorbell-talkback-badge"]["value"] == "On"
+
+        # 5. Stream phone camera & mic uplink AND operator return video & talkback audio downlink
+        up_video_bytes = b"\xff\xd8\xff\xe0" + b"\x11\x22" * 24
+        up_audio_bytes = b"\x01\x02" * 160
+        dl_video_bytes = b"\xff\xd8\xff\xe0" + b"\x33\x44" * 24
+        dl_audio_bytes = b"\x05\x06" * 160
+
+        up_v_resp = client.post(
+            f"/api/v1/nodes/{node_id}/phone-video",
+            json={
+                "width": 1280,
+                "height": 720,
+                "codec": "jpeg",
+                "frame_base64": base64.b64encode(up_video_bytes).decode("ascii"),
+                "seq": 1,
+            },
+        )
+        assert up_v_resp.status_code == 200
+        assert up_v_resp.json()["video_frames_received"] == 1
+
+        up_a_resp = client.post(
+            f"/api/v1/nodes/{node_id}/phone-audio",
+            json={
+                "sample_rate_hz": 16000,
+                "channels": 1,
+                "pcm_base64": base64.b64encode(up_audio_bytes).decode("ascii"),
+                "seq": 1,
+            },
+        )
+        assert up_a_resp.status_code == 200
+        assert up_a_resp.json()["frames_received"] == 1
+
+        dl_v_resp = client.post(
+            f"/api/v1/nodes/{node_id}/phone-video-downlink",
+            json={
+                "width": 640,
+                "height": 480,
+                "codec": "jpeg",
+                "frame_base64": base64.b64encode(dl_video_bytes).decode("ascii"),
+                "seq": 10,
+            },
+        )
+        assert dl_v_resp.status_code == 200
+        assert dl_v_resp.json()["video_frames_sent"] == 1
+        assert dl_v_resp.json()["video_bytes_sent"] == len(dl_video_bytes)
+
+        dl_a_resp = client.post(
+            f"/api/v1/nodes/{node_id}/phone-audio-downlink",
+            json={
+                "sample_rate_hz": 16000,
+                "channels": 1,
+                "pcm_base64": base64.b64encode(dl_audio_bytes).decode("ascii"),
+                "seq": 10,
+            },
+        )
+        assert dl_a_resp.status_code == 200
+        assert dl_a_resp.json()["frames_sent"] == 1
+        assert dl_a_resp.json()["bytes_sent"] == len(dl_audio_bytes)
+
+        # Verify latest endpoints in both directions
+        up_v_latest = client.get(f"/api/v1/nodes/{node_id}/phone-video/latest")
+        assert up_v_latest.status_code == 200
+        assert up_v_latest.headers["content-type"].startswith("image/jpeg")
+        assert up_v_latest.content == up_video_bytes
+
+        dl_v_latest = client.get(f"/api/v1/nodes/{node_id}/phone-video-downlink/latest")
+        assert dl_v_latest.status_code == 200
+        assert dl_v_latest.headers["content-type"].startswith("image/jpeg")
+        assert dl_v_latest.content == dl_video_bytes
+
+        dl_a_latest = client.get(f"/api/v1/nodes/{node_id}/phone-audio-downlink/latest")
+        assert dl_a_latest.status_code == 200
+        assert dl_a_latest.content == dl_audio_bytes
+        assert dl_a_latest.headers["x-sample-rate-hz"] == "16000"
+        assert dl_a_latest.headers["x-channels"] == "1"
+
+        # Verify phone-status reflects both uplink and downlink
+        status_resp = client.get(f"/api/v1/nodes/{node_id}/phone-status")
+        assert status_resp.status_code == 200
+        status = status_resp.json()
+        assert status["frames_received"] == 1
+        assert status["video_frames_received"] == 1
+        assert status["audio_downlink_frames"] == 1
+        assert status["audio_downlink_bytes"] == len(dl_audio_bytes)
+        assert status["video_downlink_frames"] == 1
+        assert status["video_downlink_bytes"] == len(dl_video_bytes)
+        assert status["doorbell"]["state"] == "active"
+        assert status["doorbell"]["talkback_active"] is True
+
+        # Verify Display IR metrics updated
+        ir_streamed = self._index_ir_nodes(client.get(f"/api/v1/nodes/{node_id}/display-ir").json())
+        assert ir_streamed["doorbell-uplink-metrics"]["value"] == "video=1 audio=1"
+        assert ir_streamed["doorbell-downlink-metrics"]["value"] == "video=1 audio=1"
+
+        # 6. Dispatch doorbell-unlock & doorbell-hangup -> verify widget UI returns to Idle
+        unlock_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": node_id, "action_id": "doorbell-unlock"},
+        )
+        assert unlock_resp.status_code == 200
+        assert unlock_resp.json()["doorbell_state"]["unlocked"] is True
+
+        ir_unlocked = self._index_ir_nodes(client.get(f"/api/v1/nodes/{node_id}/display-ir").json())
+        assert ir_unlocked["doorbell-lock-badge"]["value"] == "Unlocked"
+
+        hangup_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": node_id, "action_id": "doorbell-hangup"},
+        )
+        assert hangup_resp.status_code == 200
+        assert hangup_resp.json()["doorbell_state"]["state"] == "idle"
+        assert hangup_resp.json()["doorbell_state"]["talkback_active"] is False
+        assert hangup_resp.json()["doorbell_state"]["unlocked"] is False
+
+        ir_idle = self._index_ir_nodes(client.get(f"/api/v1/nodes/{node_id}/display-ir").json())
+        assert ir_idle["doorbell-status-badge"]["value"] == "Idle"
+        assert ir_idle["doorbell-talkback-badge"]["value"] == "Off"
+        assert ir_idle["doorbell-lock-badge"]["value"] == "Locked"
+
+    def test_downlink_validation_404_and_auth(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        assert client.get("/api/v1/nodes/missing-phone/phone-audio-downlink/latest").status_code == 404
+        assert client.get("/api/v1/nodes/missing-phone/phone-video-downlink/latest").status_code == 404
+
+        reg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={"device_id": "doorbell-test", "mesh_ip": "10.202.0.99"},
+        )
+        assert reg.status_code == 200
+
+        # Empty frame latest returns 404
+        assert client.get("/api/v1/nodes/doorbell-test/phone-audio-downlink/latest").status_code == 404
+        assert client.get("/api/v1/nodes/doorbell-test/phone-video-downlink/latest").status_code == 404
+
+        # Validation errors
+        bad_audio = client.post(
+            "/api/v1/nodes/doorbell-test/phone-audio-downlink",
+            json={"sample_rate_hz": 123, "channels": 1, "pcm_base64": "AQID"},
+        )
+        assert bad_audio.status_code == 400
+        assert bad_audio.json()["detail"]["code"] == "invalid_sample_rate"
+
+        bad_video = client.post(
+            "/api/v1/nodes/doorbell-test/phone-video-downlink",
+            json={"width": 640, "height": 480, "codec": "vp9", "frame_base64": "AQID"},
+        )
+        assert bad_video.status_code == 400
+        assert bad_video.json()["detail"]["code"] == "invalid_video_codec"
+
+        unauth = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        assert unauth.post("/api/v1/nodes/doorbell-test/phone-audio-downlink", json={}).status_code == 401
+        assert unauth.get("/api/v1/nodes/doorbell-test/phone-audio-downlink/latest").status_code == 401
+        assert unauth.post("/api/v1/nodes/doorbell-test/phone-video-downlink", json={}).status_code == 401
+        assert unauth.get("/api/v1/nodes/doorbell-test/phone-video-downlink/latest").status_code == 401
+
+
+

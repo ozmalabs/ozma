@@ -696,6 +696,9 @@ class MobileEnrollmentManager:
         self._next_ip_offset = 2  # skip .0.0 (network) and .0.1 (controller gateway)
         self._agent_queue = AgentApprovalQueue(now_fn=self._now_fn)
         self._display_ir_actions: list[dict[str, Any]] = []
+        self._doorbell_states: dict[str, dict[str, Any]] = {}
+        self._phone_audio_downlink: dict[str, dict[str, Any]] = {}
+        self._phone_video_downlink: dict[str, dict[str, Any]] = {}
 
     @property
     def agent_queue(self) -> AgentApprovalQueue:
@@ -1231,7 +1234,22 @@ class MobileEnrollmentManager:
 
         return decoded
 
-    def ingest_phone_audio(
+    @staticmethod
+    def _default_doorbell_state() -> dict[str, Any]:
+        return {
+            "state": "idle",
+            "talkback_active": False,
+            "unlocked": False,
+            "last_event_at": None,
+        }
+
+    def _get_doorbell_state_locked(self, node_id: str) -> dict[str, Any]:
+        state = self._doorbell_states.get(node_id)
+        if state is None:
+            return self._default_doorbell_state()
+        return dict(state)
+
+    def _validate_audio_frame(
         self,
         node_id: str,
         *,
@@ -1239,8 +1257,7 @@ class MobileEnrollmentManager:
         channels: Any,
         pcm_base64: Any,
         seq: Any = None,
-    ) -> dict[str, Any]:
-        """Validate and record a bounded Phone-as-Node PCM audio uplink frame."""
+    ) -> tuple[str, int, int, int | None, bytes]:
         cleaned_id = (node_id or "").strip()
         if not cleaned_id:
             raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
@@ -1277,49 +1294,9 @@ class MobileEnrollmentManager:
             invalid_code="invalid_audio_payload",
             too_large_code="audio_payload_too_large",
         )
+        return cleaned_id, sample_rate_hz, channels, seq, pcm_bytes
 
-        now = self._now_fn()
-        with self._lock:
-            phone = self._phone_nodes.get(cleaned_id)
-            if phone is None:
-                raise MobileEnrollmentError(
-                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
-                )
-            phone.frames_received += 1
-            phone.bytes_received += len(pcm_bytes)
-            if seq is not None:
-                phone.last_seq = seq
-            phone.last_audio_at = now
-            phone.updated_at = now
-            frames_received = phone.frames_received
-            bytes_received = phone.bytes_received
-            last_seq = phone.last_seq
-
-        return {
-            "ok": True,
-            "node_id": cleaned_id,
-            "frames_received": frames_received,
-            "bytes_received": bytes_received,
-            "last_seq": last_seq,
-        }
-
-    def get_phone_status(self, node_id: str) -> dict[str, Any]:
-        """Return registered PhoneNode metadata and audio uplink counters."""
-        cleaned_id = (node_id or "").strip()
-        if not cleaned_id:
-            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
-
-        with self._lock:
-            phone = self._phone_nodes.get(cleaned_id)
-            if phone is None:
-                raise MobileEnrollmentError(
-                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
-                )
-            data = phone.to_dict()
-
-        return {"ok": True, **data}
-
-    def ingest_phone_video(
+    def _validate_video_frame(
         self,
         node_id: str,
         *,
@@ -1328,8 +1305,7 @@ class MobileEnrollmentManager:
         codec: Any,
         frame_base64: Any,
         seq: Any = None,
-    ) -> dict[str, Any]:
-        """Validate and record a bounded Phone-as-Node video/camera uplink frame."""
+    ) -> tuple[str, int, int, str, int | None, bytes]:
         cleaned_id = (node_id or "").strip()
         if not cleaned_id:
             raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
@@ -1368,6 +1344,194 @@ class MobileEnrollmentManager:
             invalid_code="invalid_video_payload",
             too_large_code="video_payload_too_large",
         )
+        return cleaned_id, width, height, normalized_codec, seq, frame_bytes
+
+    def ingest_phone_audio(
+        self,
+        node_id: str,
+        *,
+        sample_rate_hz: Any,
+        channels: Any,
+        pcm_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and record a bounded Phone-as-Node PCM audio uplink frame."""
+        cleaned_id, _, _, parsed_seq, pcm_bytes = self._validate_audio_frame(
+            node_id,
+            sample_rate_hz=sample_rate_hz,
+            channels=channels,
+            pcm_base64=pcm_base64,
+            seq=seq,
+        )
+
+        now = self._now_fn()
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            phone.frames_received += 1
+            phone.bytes_received += len(pcm_bytes)
+            if parsed_seq is not None:
+                phone.last_seq = parsed_seq
+            phone.last_audio_at = now
+            phone.updated_at = now
+            frames_received = phone.frames_received
+            bytes_received = phone.bytes_received
+            last_seq = phone.last_seq
+
+        return {
+            "ok": True,
+            "node_id": cleaned_id,
+            "frames_received": frames_received,
+            "bytes_received": bytes_received,
+            "last_seq": last_seq,
+        }
+
+    def ingest_phone_audio_downlink(
+        self,
+        node_id: str,
+        *,
+        sample_rate_hz: Any,
+        channels: Any,
+        pcm_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and buffer a bounded operator-to-phone PCM audio downlink frame."""
+        cleaned_id, parsed_rate, parsed_channels, parsed_seq, pcm_bytes = self._validate_audio_frame(
+            node_id,
+            sample_rate_hz=sample_rate_hz,
+            channels=channels,
+            pcm_base64=pcm_base64,
+            seq=seq,
+        )
+
+        now = self._now_fn()
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            entry = self._phone_audio_downlink.setdefault(
+                cleaned_id,
+                {
+                    "frames_sent": 0,
+                    "bytes_sent": 0,
+                    "last_seq": None,
+                    "last_audio_at": None,
+                    "sample_rate_hz": None,
+                    "channels": None,
+                    "last_frame": None,
+                },
+            )
+            entry["frames_sent"] += 1
+            entry["bytes_sent"] += len(pcm_bytes)
+            if parsed_seq is not None:
+                entry["last_seq"] = parsed_seq
+            entry["last_audio_at"] = now
+            entry["sample_rate_hz"] = parsed_rate
+            entry["channels"] = parsed_channels
+            entry["last_frame"] = pcm_bytes
+            phone.updated_at = now
+            frames_sent = entry["frames_sent"]
+            bytes_sent = entry["bytes_sent"]
+            last_seq = entry["last_seq"]
+
+        return {
+            "ok": True,
+            "node_id": cleaned_id,
+            "frames_sent": frames_sent,
+            "bytes_sent": bytes_sent,
+            "last_seq": last_seq,
+        }
+
+    def get_phone_audio_downlink_latest(self, node_id: str) -> tuple[bytes, str, dict[str, str]]:
+        """Return the latest operator-to-phone PCM audio downlink frame and headers."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            entry = self._phone_audio_downlink.get(cleaned_id)
+            if entry is None or entry.get("last_frame") is None:
+                raise MobileEnrollmentError(
+                    "audio_frame_not_found",
+                    f"no audio downlink frame sent yet for phone node {cleaned_id}",
+                    404,
+                )
+            pcm_bytes = entry["last_frame"]
+            headers = {
+                "X-Sample-Rate-Hz": str(entry["sample_rate_hz"]),
+                "X-Channels": str(entry["channels"]),
+                "X-Frames-Sent": str(entry["frames_sent"]),
+            }
+            if entry["last_seq"] is not None:
+                headers["X-Seq"] = str(entry["last_seq"])
+
+        return pcm_bytes, "application/octet-stream", headers
+
+    def get_phone_status(self, node_id: str) -> dict[str, Any]:
+        """Return registered PhoneNode metadata, uplink/downlink counters, and doorbell state."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            data = phone.to_dict()
+            audio_dl = self._phone_audio_downlink.get(cleaned_id, {})
+            video_dl = self._phone_video_downlink.get(cleaned_id, {})
+            doorbell = self._get_doorbell_state_locked(cleaned_id)
+
+        return {
+            "ok": True,
+            **data,
+            "audio_downlink_frames": audio_dl.get("frames_sent", 0),
+            "audio_downlink_bytes": audio_dl.get("bytes_sent", 0),
+            "last_audio_downlink_seq": audio_dl.get("last_seq"),
+            "last_audio_downlink_at": audio_dl.get("last_audio_at"),
+            "video_downlink_frames": video_dl.get("frames_sent", 0),
+            "video_downlink_bytes": video_dl.get("bytes_sent", 0),
+            "last_video_downlink_seq": video_dl.get("last_seq"),
+            "last_video_downlink_at": video_dl.get("last_video_at"),
+            "last_video_downlink_width": video_dl.get("width"),
+            "last_video_downlink_height": video_dl.get("height"),
+            "last_video_downlink_codec": video_dl.get("codec"),
+            "doorbell": doorbell,
+        }
+
+    def ingest_phone_video(
+        self,
+        node_id: str,
+        *,
+        width: Any,
+        height: Any,
+        codec: Any,
+        frame_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and record a bounded Phone-as-Node video/camera uplink frame."""
+        cleaned_id, parsed_width, parsed_height, normalized_codec, parsed_seq, frame_bytes = (
+            self._validate_video_frame(
+                node_id,
+                width=width,
+                height=height,
+                codec=codec,
+                frame_base64=frame_base64,
+                seq=seq,
+            )
+        )
 
         now = self._now_fn()
         with self._lock:
@@ -1378,11 +1542,11 @@ class MobileEnrollmentManager:
                 )
             phone.video_frames_received += 1
             phone.video_bytes_received += len(frame_bytes)
-            if seq is not None:
-                phone.last_video_seq = seq
+            if parsed_seq is not None:
+                phone.last_video_seq = parsed_seq
             phone.last_video_at = now
-            phone.last_video_width = width
-            phone.last_video_height = height
+            phone.last_video_width = parsed_width
+            phone.last_video_height = parsed_height
             phone.last_video_codec = normalized_codec
             phone.last_video_frame = frame_bytes
             phone.updated_at = now
@@ -1418,6 +1582,95 @@ class MobileEnrollmentManager:
                 )
             frame_bytes = phone.last_video_frame
             codec = phone.last_video_codec
+
+        media_type = "image/jpeg" if codec == "jpeg" else "application/octet-stream"
+        return frame_bytes, media_type
+
+    def ingest_phone_video_downlink(
+        self,
+        node_id: str,
+        *,
+        width: Any,
+        height: Any,
+        codec: Any,
+        frame_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and buffer a bounded operator-to-phone video downlink frame."""
+        cleaned_id, parsed_width, parsed_height, normalized_codec, parsed_seq, frame_bytes = (
+            self._validate_video_frame(
+                node_id,
+                width=width,
+                height=height,
+                codec=codec,
+                frame_base64=frame_base64,
+                seq=seq,
+            )
+        )
+
+        now = self._now_fn()
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            entry = self._phone_video_downlink.setdefault(
+                cleaned_id,
+                {
+                    "frames_sent": 0,
+                    "bytes_sent": 0,
+                    "last_seq": None,
+                    "last_video_at": None,
+                    "width": None,
+                    "height": None,
+                    "codec": None,
+                    "last_frame": None,
+                },
+            )
+            entry["frames_sent"] += 1
+            entry["bytes_sent"] += len(frame_bytes)
+            if parsed_seq is not None:
+                entry["last_seq"] = parsed_seq
+            entry["last_video_at"] = now
+            entry["width"] = parsed_width
+            entry["height"] = parsed_height
+            entry["codec"] = normalized_codec
+            entry["last_frame"] = frame_bytes
+            phone.updated_at = now
+            frames_sent = entry["frames_sent"]
+            bytes_sent = entry["bytes_sent"]
+            last_seq = entry["last_seq"]
+
+        return {
+            "ok": True,
+            "node_id": cleaned_id,
+            "video_frames_sent": frames_sent,
+            "video_bytes_sent": bytes_sent,
+            "last_video_seq": last_seq,
+        }
+
+    def get_phone_video_downlink_latest(self, node_id: str) -> tuple[bytes, str]:
+        """Return the latest operator-to-phone video downlink frame bytes and media type."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            entry = self._phone_video_downlink.get(cleaned_id)
+            if entry is None or entry.get("last_frame") is None:
+                raise MobileEnrollmentError(
+                    "video_frame_not_found",
+                    f"no video downlink frame sent yet for phone node {cleaned_id}",
+                    404,
+                )
+            frame_bytes = entry["last_frame"]
+            codec = entry["codec"]
 
         media_type = "image/jpeg" if codec == "jpeg" else "application/octet-stream"
         return frame_bytes, media_type
@@ -1682,6 +1935,174 @@ class MobileEnrollmentManager:
             ],
         )
 
+    def _doorbell_widget_card(
+        self,
+        *,
+        node_id: str,
+        doorbell_state: dict[str, Any],
+        uplink_video_frames: int,
+        uplink_audio_frames: int,
+        downlink_video_frames: int,
+        downlink_audio_frames: int,
+        y: int,
+    ) -> dict[str, Any]:
+        raw_state = doorbell_state.get("state", "idle")
+        status_label = {
+            "idle": "Idle",
+            "ringing": "Ringing",
+            "active": "Two-Way Active",
+        }.get(raw_state, "Idle")
+        talkback_active = bool(doorbell_state.get("talkback_active", False))
+        unlocked = bool(doorbell_state.get("unlocked", False))
+
+        return self._ir_node(
+            "doorbell-widget-card",
+            x=0,
+            y=y,
+            width=1080,
+            height=220,
+            role="card",
+            label="Two-Way Video Doorbell",
+            value=f"Doorbell {node_id}",
+            children=[
+                self._ir_node(
+                    "doorbell-status-row",
+                    x=16,
+                    y=y + 44,
+                    width=1048,
+                    height=36,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "doorbell-status-badge",
+                            x=16,
+                            y=y + 44,
+                            width=260,
+                            height=36,
+                            role="text",
+                            label="Doorbell Status",
+                            value=status_label,
+                        ),
+                        self._ir_node(
+                            "doorbell-talkback-badge",
+                            x=292,
+                            y=y + 44,
+                            width=220,
+                            height=36,
+                            role="text",
+                            label="Talkback",
+                            value="On" if talkback_active else "Off",
+                        ),
+                        self._ir_node(
+                            "doorbell-lock-badge",
+                            x=528,
+                            y=y + 44,
+                            width=220,
+                            height=36,
+                            role="text",
+                            label="Door Lock",
+                            value="Unlocked" if unlocked else "Locked",
+                        ),
+                    ],
+                ),
+                self._ir_node(
+                    "doorbell-metrics-row",
+                    x=16,
+                    y=y + 92,
+                    width=1048,
+                    height=36,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "doorbell-uplink-metrics",
+                            x=16,
+                            y=y + 92,
+                            width=420,
+                            height=36,
+                            role="text",
+                            label="Uplink Frames",
+                            value=f"video={uplink_video_frames} audio={uplink_audio_frames}",
+                        ),
+                        self._ir_node(
+                            "doorbell-downlink-metrics",
+                            x=452,
+                            y=y + 92,
+                            width=420,
+                            height=36,
+                            role="text",
+                            label="Downlink Frames",
+                            value=f"video={downlink_video_frames} audio={downlink_audio_frames}",
+                        ),
+                    ],
+                ),
+                self._ir_node(
+                    "doorbell-actions-row",
+                    x=16,
+                    y=y + 144,
+                    width=1048,
+                    height=44,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "doorbell-ring",
+                            x=16,
+                            y=y + 144,
+                            width=160,
+                            height=40,
+                            role="button",
+                            label="Ring",
+                            interactive=True,
+                            focused=(raw_state == "idle"),
+                        ),
+                        self._ir_node(
+                            "doorbell-answer",
+                            x=192,
+                            y=y + 144,
+                            width=160,
+                            height=40,
+                            role="button",
+                            label="Answer",
+                            interactive=True,
+                            focused=(raw_state == "ringing"),
+                        ),
+                        self._ir_node(
+                            "doorbell-talk",
+                            x=368,
+                            y=y + 144,
+                            width=160,
+                            height=40,
+                            role="button",
+                            label="Mute Mic" if talkback_active else "Talk",
+                            interactive=True,
+                            focused=(raw_state == "active" and not talkback_active),
+                        ),
+                        self._ir_node(
+                            "doorbell-unlock",
+                            x=544,
+                            y=y + 144,
+                            width=160,
+                            height=40,
+                            role="button",
+                            label="Lock" if unlocked else "Unlock",
+                            interactive=True,
+                            focused=False,
+                        ),
+                        self._ir_node(
+                            "doorbell-hangup",
+                            x=720,
+                            y=y + 144,
+                            width=160,
+                            height=40,
+                            role="button",
+                            label="Hang Up",
+                            interactive=True,
+                            focused=(raw_state == "active" and talkback_active),
+                        ),
+                    ],
+                ),
+            ],
+        )
+
     def build_node_display_ir(self, node_id: str) -> dict[str, Any]:
         """Build a PhysicalScene Display IR payload for a specific node."""
         cleaned_id = (node_id or "").strip()
@@ -1692,6 +2113,9 @@ class MobileEnrollmentManager:
             onboarded = self._onboarded_nodes.get(cleaned_id)
             phone = self._phone_nodes.get(cleaned_id)
             device = self._devices.get(cleaned_id)
+            doorbell_state = self._get_doorbell_state_locked(cleaned_id)
+            audio_dl = self._phone_audio_downlink.get(cleaned_id, {})
+            video_dl = self._phone_video_downlink.get(cleaned_id, {})
 
         if onboarded is not None:
             status = "online"
@@ -1713,11 +2137,29 @@ class MobileEnrollmentManager:
             detail=detail,
             y=0,
         )
+        nodes: list[dict[str, Any]] = [card]
+        viewport_height = 360
+
+        is_doorbell_or_phone = phone is not None or cleaned_id.startswith(("doorbell", "phone"))
+        if is_doorbell_or_phone:
+            nodes.append(
+                self._doorbell_widget_card(
+                    node_id=cleaned_id,
+                    doorbell_state=doorbell_state,
+                    uplink_video_frames=phone.video_frames_received if phone is not None else 0,
+                    uplink_audio_frames=phone.frames_received if phone is not None else 0,
+                    downlink_video_frames=int(video_dl.get("frames_sent", 0)),
+                    downlink_audio_frames=int(audio_dl.get("frames_sent", 0)),
+                    y=156,
+                )
+            )
+            viewport_height = 400
+
         return {
             "schema": "org.ozma.physical-scene/1",
             "node_id": cleaned_id,
-            "viewport": {"x": 0, "y": 0, "width": 1080, "height": 360},
-            "nodes": [card],
+            "viewport": {"x": 0, "y": 0, "width": 1080, "height": viewport_height},
+            "nodes": nodes,
         }
 
     def record_display_ir_action(
@@ -1732,21 +2174,55 @@ class MobileEnrollmentManager:
         if not cleaned_action:
             raise MobileEnrollmentError("invalid_action", "action_id is required", 400)
         cleaned_node = (node_id or "").strip()
-        recorded_at = _utc_now(self._now_fn).isoformat()
+        now = self._now_fn()
+        recorded_at = _utc_now(lambda: now).isoformat()
         entry = {
             "action_id": cleaned_action,
             "node_id": cleaned_node,
             "actor": actor,
             "recorded_at": recorded_at,
         }
+        doorbell_actions = {
+            "doorbell-ring",
+            "doorbell-answer",
+            "doorbell-talk",
+            "doorbell-unlock",
+            "doorbell-hangup",
+        }
+        updated_doorbell: dict[str, Any] | None = None
         with self._lock:
             self._display_ir_actions.append(entry)
-        return {
+            if cleaned_node and cleaned_action in doorbell_actions:
+                db_state = self._doorbell_states.setdefault(
+                    cleaned_node, self._default_doorbell_state()
+                )
+                if cleaned_action == "doorbell-ring":
+                    db_state["state"] = "ringing"
+                    db_state["talkback_active"] = False
+                elif cleaned_action == "doorbell-answer":
+                    db_state["state"] = "active"
+                elif cleaned_action == "doorbell-talk":
+                    if db_state["state"] == "idle":
+                        db_state["state"] = "active"
+                    db_state["talkback_active"] = not bool(db_state["talkback_active"])
+                elif cleaned_action == "doorbell-unlock":
+                    db_state["unlocked"] = True
+                elif cleaned_action == "doorbell-hangup":
+                    db_state["state"] = "idle"
+                    db_state["talkback_active"] = False
+                    db_state["unlocked"] = False
+                db_state["last_event_at"] = now
+                updated_doorbell = dict(db_state)
+
+        result: dict[str, Any] = {
             "ok": True,
             "action_id": cleaned_action,
             "node_id": cleaned_node,
             "recorded_at": recorded_at,
         }
+        if updated_doorbell is not None:
+            result["doorbell_state"] = updated_doorbell
+        return result
 
     def list_display_ir_actions(self) -> list[dict[str, Any]]:
         """Return recorded Display IR actions."""
@@ -1981,6 +2457,61 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
         _require_auth_ctx(request)
         try:
             frame_bytes, media_type = manager.get_phone_video_latest(node_id)
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+        return Response(content=frame_bytes, media_type=media_type)
+
+    @nodes_router.post("/{node_id}/phone-audio-downlink")
+    def post_phone_audio_downlink(
+        request: Request,
+        node_id: str,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.ingest_phone_audio_downlink(
+                node_id,
+                sample_rate_hz=body.get("sample_rate_hz"),
+                channels=body.get("channels"),
+                pcm_base64=body.get("pcm_base64"),
+                seq=body.get("seq"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.get("/{node_id}/phone-audio-downlink/latest")
+    def get_phone_audio_downlink_latest(request: Request, node_id: str) -> Response:
+        _require_auth_ctx(request)
+        try:
+            pcm_bytes, media_type, headers = manager.get_phone_audio_downlink_latest(node_id)
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+        return Response(content=pcm_bytes, media_type=media_type, headers=headers)
+
+    @nodes_router.post("/{node_id}/phone-video-downlink")
+    def post_phone_video_downlink(
+        request: Request,
+        node_id: str,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.ingest_phone_video_downlink(
+                node_id,
+                width=body.get("width"),
+                height=body.get("height"),
+                codec=body.get("codec"),
+                frame_base64=body.get("frame_base64"),
+                seq=body.get("seq"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.get("/{node_id}/phone-video-downlink/latest")
+    def get_phone_video_downlink_latest(request: Request, node_id: str) -> Response:
+        _require_auth_ctx(request)
+        try:
+            frame_bytes, media_type = manager.get_phone_video_downlink_latest(node_id)
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
         return Response(content=frame_bytes, media_type=media_type)
