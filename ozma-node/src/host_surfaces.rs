@@ -2448,9 +2448,15 @@ fn unit_from_cgroup(text: &str) -> Option<String> {
 
 fn read_bounded(path: &Path, limit: u64) -> std::io::Result<String> {
     let file = File::open(path)?;
-    let mut reader = file.take(limit);
+    let mut reader = file.take(limit.saturating_add(1));
     let mut buffer = Vec::new();
     reader.read_to_end(&mut buffer)?;
+    if buffer.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} exceeds the {} byte limit", path.display(), limit),
+        ));
+    }
     String::from_utf8(buffer)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
@@ -3544,5 +3550,15 @@ JSON
     #[test]
     fn router_builds() {
         let _ = router(HostSurfacesState::host());
+    }
+
+    #[test]
+    fn read_bounded_rejects_files_that_exceed_limit() {
+        let root = fixture_root("bounded-read");
+        let path = root.join("value");
+        write(&path, "12345");
+        assert!(read_bounded(&path, 4).is_err());
+        assert_eq!(read_bounded(&path, 5).expect("at limit"), "12345");
+        let _ = fs::remove_dir_all(root);
     }
 }
