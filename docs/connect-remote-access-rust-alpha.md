@@ -47,6 +47,7 @@ ozma-client connect-account --connect-url https://connect.example redeem --email
 ozma-client connect-account --connect-url https://connect.example login --email tester@example.com
 ozma-client connect-account --connect-url https://connect.example controllers
 ozma-client connect-account --connect-url https://connect.example devices
+ozma-client connect-account --connect-url https://connect.example enroll --controller-id <uuid> --name laptop
 ozma-client connect-account --connect-url https://connect.example logout
 ```
 
@@ -54,6 +55,19 @@ Passwords and invitation codes are read from hidden terminal prompts, never
 command-line arguments. The CLI does not automatically refresh tokens. When a
 saved session expires or is revoked, sign in again; cross-process refresh
 serialization is needed before automatic rotation is safe.
+
+`connect-account enroll` is an unprivileged registration-only action. It
+creates or resumes the local WireGuard and Ed25519 service-proof identities in
+Secret Service, registers their public keys with Connect, and reports the
+server lifecycle state. It never creates a TUN, changes routes, invokes sudo,
+or starts a tunnel. If enrollment is still pending or the request outcome is
+ambiguous, rerun with the same controller ID and device name so the stable
+registration ID and protected keys can be reused. `--new-registration` starts
+a separate enrollment only when no registration is pending; it refuses to
+replace a pending-registration locator. Resume the pending enrollment first.
+A device enrolled without a supported proof-key store remains usable for
+WireGuard, but cannot request a service-session offer. The current Linux CLI
+uses Secret Service, which supports the proof key.
 
 The API client accepts a caller-provided WireGuard public key. `LinuxConnectTunnel`
 persists that private key and stable UUID v4 registration ID before enrollment,

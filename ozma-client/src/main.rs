@@ -27,10 +27,14 @@ use ozma_client::{
 };
 #[cfg(target_os = "linux")]
 use ozma_client::{
-    ConnectClient, ConnectInvitationRedeemRequest, ConnectLoginRequest, ConnectSession,
-    SecretServiceConnectSessionStore,
+    new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
+    ConnectDeviceKeyStore, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
+    ConnectLoginRequest, ConnectServiceProofKey, ConnectSession,
+    SecretServiceConnectDeviceKeyStore, SecretServiceConnectSessionStore,
 };
 use ozma_decode::VideoDecoder as _;
+#[cfg(target_os = "linux")]
+use ozma_mesh::WgPrivateKey;
 use ozma_protocol::{
     ApiError, AudioSpec, ChannelKind, ClientId, ConsentRequirement, DisplayMode, InputEvent,
     InputSpec, LocalDisplayAction, PointerMode, PrivacyPolicy, Session, SessionOffer, SessionSpec,
@@ -250,6 +254,18 @@ enum ConnectAccountCommand {
     Controllers,
     /// List devices owned by the stored account session.
     Devices,
+    /// Register this client with Connect without creating a tunnel or changing host routes.
+    Enroll {
+        /// UUID of an active controller owned by this account.
+        #[arg(long, value_name = "UUID")]
+        controller_id: String,
+        /// Friendly device name shown in Connect inventory.
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        /// Start a fresh registration instead of resuming the saved pending one.
+        #[arg(long)]
+        new_registration: bool,
+    },
     /// Revoke the current account session and remove it from Secret Service.
     Logout,
 }
@@ -443,6 +459,133 @@ async fn connect_account(
                     device.status,
                     device.provisioning_state
                 );
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Enroll {
+            controller_id,
+            name,
+            new_registration,
+        } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let key_store = SecretServiceConnectDeviceKeyStore;
+            let controller_id = uuid::Uuid::parse_str(&controller_id).map_err(|_| {
+                ApiError::new(codes::CLIENT_CONFIG, "Controller ID must be a UUID.")
+            })?;
+            let account_id = session.user.id.clone();
+            let pending_registration_id = key_store.pending_registration_id(&account_id)?;
+            let registration_id = if new_registration {
+                if pending_registration_id.is_some() {
+                    return Err(ApiError::new(
+                        codes::CLIENT_CONNECT_KEY_STORE,
+                        "A pending Connect enrollment must be resumed before starting another.",
+                    )
+                    .with_remediation(
+                        "Rerun enroll with the same controller ID and device name to finish the pending registration. Start a new registration after it becomes active and its keys are bound.",
+                    ));
+                }
+                new_connect_registration_id()
+            } else {
+                pending_registration_id.unwrap_or_else(new_connect_registration_id)
+            };
+            let wireguard_key =
+                match key_store.load_registration_key(&account_id, &registration_id)? {
+                    Some(key) => key,
+                    None => {
+                        let key = WgPrivateKey::generate();
+                        key_store.store_registration_key(&account_id, &registration_id, &key)?;
+                        key
+                    }
+                };
+            let proof_key = match key_store
+                .load_registration_service_proof_key(&account_id, &registration_id)?
+            {
+                Some(key) => Some(key),
+                None => {
+                    let key = ConnectServiceProofKey::generate()?;
+                    if key_store.store_registration_service_proof_key(
+                        &account_id,
+                        &registration_id,
+                        &key,
+                    )? {
+                        Some(key)
+                    } else {
+                        None
+                    }
+                }
+            };
+            let request = ConnectDeviceEnrollmentRequest {
+                controller_id: controller_id.to_string(),
+                registration_id: registration_id.clone(),
+                name,
+                public_key: wireguard_key.public_key().0,
+                service_proof_public_key: proof_key
+                    .as_ref()
+                    .map(ConnectServiceProofKey::public_key_base64)
+                    .transpose()?,
+                platform: "linux".to_owned(),
+                client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            };
+            let enrollment = client.enroll_device(&session, &request).await?;
+            if enrollment.device.controller_id != request.controller_id {
+                return Err(ApiError::new(
+                    codes::CLIENT_CONNECT,
+                    "Connect returned an enrolled device for a different controller.",
+                ));
+            }
+            if enrollment.config.device_id != enrollment.device.id {
+                return Err(ApiError::new(
+                    codes::CLIENT_CONNECT,
+                    "Connect returned remote configuration for a different device.",
+                ));
+            }
+            let active = enrollment.device.provisioning_state == ConnectDeviceStatus::Active
+                && enrollment.config.status == ozma_client::ConnectRemoteConfigStatus::Ready;
+            let config_status = match &enrollment.config.status {
+                ozma_client::ConnectRemoteConfigStatus::Pending => "pending",
+                ozma_client::ConnectRemoteConfigStatus::Ready => "ready",
+                ozma_client::ConnectRemoteConfigStatus::Revoked => "revoked",
+            };
+            if active {
+                key_store.bind_registration(
+                    &account_id,
+                    &registration_id,
+                    &enrollment.device.id,
+                )?;
+            }
+            if json_output {
+                println!(
+                    "{}",
+                    json!({
+                        "device_id": enrollment.device.id,
+                        "controller_id": enrollment.device.controller_id,
+                        "registration_id": registration_id,
+                        "name": enrollment.device.name,
+                        "status": enrollment.device.provisioning_state,
+                        "config_status": config_status,
+                        "service_proof_key_stored": proof_key.is_some(),
+                        "service_channel": "not_implemented",
+                        "tunnel_started": false,
+                    })
+                );
+            } else {
+                println!("device_id: {}", enrollment.device.id);
+                println!("registration_id: {registration_id}");
+                println!("status: {}", enrollment.device.provisioning_state);
+                println!("remote config: {config_status}");
+                println!("service proof key stored: {}", proof_key.is_some());
+                println!("tunnel started: no (enrollment does not change host networking)");
+                println!("service channel: not implemented");
+                if !active {
+                    println!(
+                        "device remains pending; re-run with the same controller and name to retry"
+                    );
+                }
+                if proof_key.is_none() {
+                    println!(
+                        "this key store does not support service proof; device is WireGuard-only"
+                    );
+                }
             }
             Ok(())
         }
