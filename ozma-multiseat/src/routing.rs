@@ -27,6 +27,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::PathBuf;
+use std::process::Stdio;
+use std::thread;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +37,8 @@ use crate::input::InputGroup;
 use crate::input_isolation::INPUT_ISOLATION_ROUTER_NAME;
 
 const SYSFS_DEVICE_NAME_MAX_BYTES: u64 = 4 * 1024;
+const COMMAND_STDOUT_MAX_BYTES: u64 = 256 * 1024;
+const COMMAND_STDERR_MAX_BYTES: u64 = 64 * 1024;
 
 /// Default `xinput` program name.
 pub const XINPUT_PROGRAM: &str = "xinput";
@@ -189,10 +193,13 @@ pub struct ProcessCommandRunner;
 
 impl CommandRunner for ProcessCommandRunner {
     fn run(&self, command: &RouteCommand) -> Result<CommandOutput, MultiseatError> {
-        let output = std::process::Command::new(&command.program)
+        let mut child = std::process::Command::new(&command.program)
             .args(&command.args)
             .envs(&command.env)
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|error| match error.kind() {
                 std::io::ErrorKind::NotFound => MultiseatError::CommandUnavailable {
                     program: command.program.clone(),
@@ -204,12 +211,42 @@ impl CommandRunner for ProcessCommandRunner {
                 },
             })?;
 
+        let stdout = child.stdout.take().ok_or_else(|| MultiseatError::Io {
+            path: command.program.clone(),
+            source: std::io::Error::other("command stdout was not piped"),
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| MultiseatError::Io {
+            path: command.program.clone(),
+            source: std::io::Error::other("command stderr was not piped"),
+        })?;
+        let stdout_thread = thread::spawn(move || read_bounded(stdout, COMMAND_STDOUT_MAX_BYTES));
+        let stderr_thread = thread::spawn(move || read_bounded(stderr, COMMAND_STDERR_MAX_BYTES));
+        let status = child.wait().map_err(|error| MultiseatError::Io {
+            path: command.program.clone(),
+            source: error,
+        })?;
+        let stdout = stdout_thread.join().unwrap_or_default();
+        let stderr = stderr_thread.join().unwrap_or_default();
         Ok(CommandOutput {
-            status: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            status: status.code().unwrap_or(-1),
+            stdout,
+            stderr,
         })
     }
+}
+
+fn read_bounded(reader: impl Read, limit: u64) -> String {
+    let mut bytes = Vec::new();
+    let _ = reader.take(limit.saturating_add(1)).read_to_end(&mut bytes);
+    let truncated = bytes.len() as u64 > limit;
+    if truncated {
+        bytes.truncate(limit as usize);
+    }
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if truncated {
+        text.push_str(" [output truncated]");
+    }
+    text
 }
 
 /// Resolve an evdev path to its kernel device name.
@@ -1172,6 +1209,19 @@ pub fn assign_seats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_command_output_is_truncated() {
+        let stdout = read_bounded(
+            std::io::Cursor::new(vec![b'x'; 256 * 1024 + 1]),
+            COMMAND_STDOUT_MAX_BYTES,
+        );
+        assert_eq!(
+            stdout.len(),
+            COMMAND_STDOUT_MAX_BYTES as usize + " [output truncated]".len()
+        );
+        assert!(stdout.ends_with("[output truncated]"));
+    }
 
     #[test]
     fn parses_short_and_full_xinput_lists() {
