@@ -4,6 +4,7 @@ members = [
     "ozma-node",
     "ozma-softnode",
     "ozma-agent",
+    "ozma-agent-ui",
     "ozma-desktop",
     "ozma-drivers",
     "ozma-proto",
