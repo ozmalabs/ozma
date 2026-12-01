@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{System, SystemExt};
@@ -677,6 +677,15 @@ impl LinuxHardwareCollector {
 }
 
 fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
+    Ok(bounded_command_output(program, args, limit)?
+        .and_then(|(status, bytes)| status.success().then_some(bytes)))
+}
+
+fn bounded_command_output(
+    program: &str,
+    args: &[&str],
+    limit: usize,
+) -> Result<Option<(ExitStatus, Vec<u8>)>> {
     let mut child = Command::new(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -704,10 +713,14 @@ fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Result<
         .join()
         .map_err(|_| anyhow!("stdout reader panicked"))??;
     let _ = err.join();
-    if !status.success() || bytes.len() > limit {
+    if bytes.len() > limit {
         return Ok(None);
     }
-    Ok(Some(bytes))
+    Ok(Some((status, bytes)))
+}
+
+fn smartctl_status_allows_json(status: ExitStatus) -> bool {
+    status.success() || status.code() == Some(1)
 }
 
 impl HardwareCollector for LinuxHardwareCollector {
@@ -1823,16 +1836,18 @@ impl LinuxHardwareCollector {
     }
 
     fn collect_smart(&self, device: &str, _interface: &str) -> Result<Option<SmartData>> {
-        let output = Command::new("smartctl")
-            .args(["-x", "--json=c", &format!("/dev/{}", device)])
-            .output();
+        let output = bounded_command_output(
+            "smartctl",
+            &["-x", "--json=c", &format!("/dev/{}", device)],
+            MAX_COMMAND_STDOUT_BYTES,
+        );
 
-        if let Ok(output) = output {
-            if !output.status.success() && !output.status.code().unwrap_or(1) & !0x01 != 0 {
+        if let Ok(Some((status, stdout))) = output {
+            if !smartctl_status_allows_json(status) {
                 return Ok(None);
             }
 
-            let smart_output = String::from_utf8_lossy(&output.stdout);
+            let smart_output = String::from_utf8_lossy(&stdout);
             if let Ok(data) = serde_json::from_str::<serde_json::Value>(&smart_output) {
                 let mut smart = SmartData::default();
 
@@ -2733,7 +2748,8 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::{
-        counter_rate_mbs, read_bounded_system_text, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
+        counter_rate_mbs, read_bounded_system_text, smartctl_status_allows_json,
+        LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
 
@@ -2761,5 +2777,21 @@ mod tests {
         fs::write(&path, vec![b'x'; 8]).unwrap();
         assert!(read_bounded_system_text(path.to_str().unwrap(), 7).is_none());
         let _ = fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn smartctl_status_allows_health_warning_but_not_other_failures() {
+        use std::os::unix::process::ExitStatusExt;
+
+        assert!(smartctl_status_allows_json(
+            std::process::ExitStatus::from_raw(0)
+        ));
+        assert!(smartctl_status_allows_json(
+            std::process::ExitStatus::from_raw(1 << 8)
+        ));
+        assert!(!smartctl_status_allows_json(
+            std::process::ExitStatus::from_raw(2 << 8)
+        ));
     }
 }
