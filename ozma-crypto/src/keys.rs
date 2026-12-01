@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 #[derive(Debug, PartialEq, Eq)]
 pub enum CryptoError {
     InvalidKeyLength { expected: usize, got: usize },
+    InvalidPublicKey,
     SignatureVerificationFailed,
     DecryptionFailed,
 }
@@ -25,6 +26,9 @@ impl std::fmt::Display for CryptoError {
         match self {
             CryptoError::InvalidKeyLength { expected, got } => {
                 write!(f, "invalid key length: expected {expected}, got {got}")
+            }
+            CryptoError::InvalidPublicKey => {
+                write!(f, "private key public half does not match seed")
             }
             CryptoError::SignatureVerificationFailed => {
                 write!(f, "signature verification failed")
@@ -73,7 +77,11 @@ impl IdentityKeyPair {
             });
         }
         let seed: &[u8; 32] = bytes[..32].try_into().unwrap();
-        Ok(Self::from_seed(seed))
+        let key = Self::from_seed(seed);
+        if bytes[32..] != key.public_key() {
+            return Err(CryptoError::InvalidPublicKey);
+        }
+        Ok(key)
     }
 
     /// 32-byte Ed25519 public key.
@@ -130,6 +138,25 @@ impl IdentityKeyPair {
             })
             .collect::<Vec<_>>()
             .join(" ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_key_round_trip_requires_matching_public_half() {
+        let key = IdentityKeyPair::from_seed(&[7u8; 32]);
+        let private = key.private_key_bytes();
+        assert!(IdentityKeyPair::from_private_bytes(&private).is_ok());
+
+        let mut corrupted = private.to_vec();
+        corrupted[63] ^= 1;
+        assert!(matches!(
+            IdentityKeyPair::from_private_bytes(&corrupted),
+            Err(CryptoError::InvalidPublicKey)
+        ));
     }
 }
 
