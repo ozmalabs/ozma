@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -105,12 +106,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import labs.ozma.android.crypto.KeystoreIdentityManager
@@ -133,6 +137,7 @@ import labs.ozma.android.network.MobileEnrollmentClient
 import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
 import labs.ozma.android.node.PhoneAudioCapture
+import labs.ozma.android.node.PhoneAudioUplinkQueue
 import labs.ozma.android.node.buildPhoneNodeRegistrationPayload
 import labs.ozma.android.onboarding.NodeOnboardingFormat
 import labs.ozma.android.onboarding.OnboardingPayload
@@ -140,6 +145,8 @@ import labs.ozma.android.onboarding.QrAndNfcOnboarding
 import labs.ozma.android.onboarding.QrImageAnalyzer
 import labs.ozma.android.usb.EnumeratedUsbDevice
 import labs.ozma.android.usb.UsbOtgProvisioner
+import labs.ozma.android.usb.UsbSerialLineBuffer
+import labs.ozma.android.usb.UsbSerialSession
 import labs.ozma.android.workers.CertLifecycleState
 import labs.ozma.android.workers.RenewalSchedule
 import org.json.JSONArray
@@ -1861,6 +1868,7 @@ private fun DevicesScreen(
     val usbProvisioner = remember(context) { UsbOtgProvisioner(context) }
     var usbDevices by remember { mutableStateOf<List<EnumeratedUsbDevice>>(emptyList()) }
     var usbStatusMessage by remember { mutableStateOf<String?>(null) }
+    var activeSerialDevice by remember { mutableStateOf<EnumeratedUsbDevice?>(null) }
 
     var devices by remember { mutableStateOf<List<MobileDeviceInfo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
@@ -1881,20 +1889,45 @@ private fun DevicesScreen(
         )
     }
     val audioCapture = remember { PhoneAudioCapture() }
+    val audioUplinkQueue = remember { PhoneAudioUplinkQueue() }
     val micFrameCounter = remember { AtomicLong(0L) }
     var isMicCapturing by remember { mutableStateOf(false) }
     var capturedAudioFrames by remember { mutableLongStateOf(0L) }
+    var uplinkSentFrames by remember { mutableLongStateOf(0L) }
+    var uplinkDroppedFrames by remember { mutableLongStateOf(0L) }
+    var uplinkQueuedFrames by remember { mutableIntStateOf(0) }
     var micCaptureStatus by remember { mutableStateOf<String?>(null) }
+    var uplinkStatus by remember { mutableStateOf<String?>(null) }
+
+    val activePhoneNodeId = remember(devices) {
+        val activeDevice = devices.firstOrNull { !it.revoked }
+        val fallbackModel = Build.MODEL
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifEmpty { "android" }
+        activeDevice?.id?.takeIf { it.isNotBlank() } ?: "phone-$fallbackModel"
+    }
 
     fun startMicCapture() {
         if (isMicCapturing) return
         micFrameCounter.set(0L)
+        audioUplinkQueue.reset()
         capturedAudioFrames = 0L
+        uplinkSentFrames = 0L
+        uplinkDroppedFrames = 0L
+        uplinkQueuedFrames = 0
+        uplinkStatus = null
         runCatching {
-            audioCapture.start { _ ->
+            audioCapture.start { frame ->
                 val count = micFrameCounter.incrementAndGet()
+                audioUplinkQueue.enqueue(frame)
+                val queued = audioUplinkQueue.queuedCount
+                val dropped = audioUplinkQueue.droppedCount
                 scope.launch {
                     capturedAudioFrames = count
+                    uplinkQueuedFrames = queued
+                    uplinkDroppedFrames = dropped
                 }
             }
         }.fold(
@@ -1911,8 +1944,42 @@ private fun DevicesScreen(
 
     fun stopMicCapture() {
         audioCapture.stop()
+        audioUplinkQueue.clear()
+        uplinkQueuedFrames = 0
         isMicCapturing = false
         micCaptureStatus = "Mic capture stopped ($capturedAudioFrames frames)"
+    }
+
+    LaunchedEffect(isMicCapturing, fleetClient, activePhoneNodeId) {
+        if (!isMicCapturing) return@LaunchedEffect
+        if (fleetClient == null) {
+            uplinkStatus = "Local capture only (enroll controller for audio uplink)"
+            return@LaunchedEffect
+        }
+        uplinkStatus = "Connecting audio uplink to $activePhoneNodeId..."
+        while (isActive && isMicCapturing) {
+            val frame = audioUplinkQueue.dequeue()
+            if (frame == null) {
+                delay(20)
+                continue
+            }
+            val payloadJson = audioUplinkQueue.buildUplinkPayloadJson(activePhoneNodeId, frame)
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.pushPhoneAudioFrame(activePhoneNodeId, payloadJson)
+            }
+            uplinkQueuedFrames = audioUplinkQueue.queuedCount
+            result.fold(
+                onSuccess = {
+                    val sent = audioUplinkQueue.markSent()
+                    uplinkSentFrames = sent
+                    uplinkStatus = "Uplink active -> $activePhoneNodeId ($sent sent)"
+                },
+                onFailure = { err ->
+                    uplinkStatus = "Uplink error: ${err.message}"
+                    delay(100)
+                },
+            )
+        }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -2021,6 +2088,9 @@ private fun DevicesScreen(
                     if (!requested) {
                         usbStatusMessage = "USB OTG host service unavailable"
                     }
+                },
+                onOpenSerial = { dev ->
+                    activeSerialDevice = dev
                 },
             )
         }
@@ -2154,7 +2224,7 @@ private fun DevicesScreen(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                         ) {
                             Text(
-                                "Frames: $capturedAudioFrames",
+                                "Frames: $capturedAudioFrames • Sent: $uplinkSentFrames • Q: $uplinkQueuedFrames • Drop: $uplinkDroppedFrames",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2164,6 +2234,13 @@ private fun DevicesScreen(
                     if (!micCaptureStatus.isNullOrBlank()) {
                         Text(
                             micCaptureStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!uplinkStatus.isNullOrBlank()) {
+                        Text(
+                            uplinkStatus.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2286,6 +2363,13 @@ private fun DevicesScreen(
             },
         )
     }
+
+    activeSerialDevice?.let { serialDev ->
+        UsbSerialConsoleDialog(
+            device = serialDev,
+            onDismiss = { activeSerialDevice = null },
+        )
+    }
 }
 
 @Composable
@@ -2394,6 +2478,7 @@ private fun UsbOtgHardwareCard(
     statusMessage: String?,
     onScan: () -> Unit,
     onRequestPermission: (EnumeratedUsbDevice) -> Unit,
+    onOpenSerial: (EnumeratedUsbDevice) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2470,16 +2555,24 @@ private fun UsbOtgHardwareCard(
                                 )
                             }
                             if (dev.hasPermission) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        "Permitted",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                    ) {
+                                        Text(
+                                            "Permitted",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    OutlinedButton(onClick = { onOpenSerial(dev) }) {
+                                        Text("Open Serial")
+                                    }
                                 }
                             } else {
                                 OutlinedButton(onClick = { onRequestPermission(dev) }) {
@@ -2492,6 +2585,150 @@ private fun UsbOtgHardwareCard(
             }
         }
     }
+}
+
+@Composable
+private fun UsbSerialConsoleDialog(
+    device: EnumeratedUsbDevice,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lineBuffer = remember(device.deviceName) { UsbSerialLineBuffer() }
+    var baudRate by remember { mutableIntStateOf(UsbSerialSession.DEFAULT_BAUD_RATE) }
+    var activeSession by remember { mutableStateOf<UsbSerialSession?>(null) }
+    var serialStatus by remember { mutableStateOf("Opening USB serial session...") }
+    var consoleOutput by remember { mutableStateOf("") }
+    var commandInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(device.deviceName, baudRate) {
+        val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        if (manager == null) {
+            serialStatus = "USB host service unavailable"
+            return@LaunchedEffect
+        }
+        val openResult = withContext(Dispatchers.IO) {
+            UsbSerialSession.open(manager, device.device, baudRate)
+        }
+        openResult.fold(
+            onSuccess = { session ->
+                activeSession = session
+                serialStatus = "Connected at $baudRate baud"
+                try {
+                    while (isActive) {
+                        val chunk = withContext(Dispatchers.IO) {
+                            session.readAvailable(maxBytes = 512, timeoutMs = 100)
+                        }
+                        if (chunk.isNotEmpty()) {
+                            lineBuffer.appendBytes(chunk)
+                            consoleOutput = lineBuffer.allText()
+                        } else {
+                            delay(25)
+                        }
+                    }
+                } finally {
+                    withContext(Dispatchers.IO) {
+                        session.close()
+                    }
+                    if (activeSession === session) {
+                        activeSession = null
+                    }
+                }
+            },
+            onFailure = { err ->
+                serialStatus = "Serial open failed: ${err.message}"
+            },
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(device.match?.label ?: device.deviceName)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    serialStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(115_200, 9_600).forEach { rate ->
+                        FilterChip(
+                            selected = baudRate == rate,
+                            onClick = { baudRate = rate },
+                            label = { Text("$rate") },
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Text(
+                        text = consoleOutput.ifEmpty { "(waiting for serial output)" },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = commandInput,
+                        onValueChange = { commandInput = it },
+                        label = { Text("Command") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = activeSession != null,
+                        onClick = {
+                            val session = activeSession ?: return@Button
+                            val textToSend = commandInput
+                            commandInput = ""
+                            scope.launch {
+                                val written = withContext(Dispatchers.IO) {
+                                    session.writeLine(textToSend)
+                                }
+                                if (written >= 0) {
+                                    lineBuffer.append("> $textToSend\n")
+                                    consoleOutput = lineBuffer.allText()
+                                } else {
+                                    serialStatus = "Serial write failed ($written)"
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Send")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    lineBuffer.clear()
+                    consoleOutput = ""
+                },
+            ) {
+                Text("Clear")
+            }
+        },
+    )
 }
 
 
