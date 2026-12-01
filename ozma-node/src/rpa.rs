@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use ozma_display_ir::scene::{NodeRole, NodeSource, PhysicalNode, PhysicalScene, Rect};
@@ -31,6 +31,7 @@ pub const MAX_OCR_FRAME_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_OCR_PIXELS: u64 = 8192 * 4096;
 /// Largest tesseract stdout accepted (1 MiB).
 pub const MAX_OCR_TEXT_BYTES: usize = 1024 * 1024;
+const MAX_OCR_STDERR_BYTES: usize = 8 * 1024;
 
 /// A bounded text box produced by Tesseract TSV output.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -159,38 +160,8 @@ impl OcrControl {
             });
         }
 
-        let mut child = Command::new(program)
-            .arg("stdin")
-            .arg("stdout")
-            .arg("--psm")
-            .arg("3")
-            .arg("-l")
-            .arg("eng")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(OcrError::Spawn)?;
-
-        let mut stdin = child.stdin.take().ok_or_else(|| {
-            OcrError::Spawn(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "tesseract child has no stdin pipe",
-            ))
-        })?;
-        stdin.write_all(jpeg).await.map_err(OcrError::Io)?;
-        drop(stdin);
-
-        let output = match tokio::time::timeout(self.timeout, child.wait_with_output()).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => return Err(OcrError::Spawn(error)),
-            Err(_) => {
-                return Err(OcrError::Timeout {
-                    timeout: self.timeout,
-                })
-            }
-        };
+        let output =
+            run_tesseract(program, &["--psm", "3", "-l", "eng"], jpeg, self.timeout).await?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -225,37 +196,13 @@ impl OcrControl {
         };
         validate_ocr_frame(jpeg, width, height)?;
 
-        let mut child = Command::new(program)
-            .arg("stdin")
-            .arg("stdout")
-            .arg("--psm")
-            .arg("3")
-            .arg("-l")
-            .arg("eng")
-            .arg("tsv")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(OcrError::Spawn)?;
-        let mut stdin = child.stdin.take().ok_or_else(|| {
-            OcrError::Spawn(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "tesseract child has no stdin pipe",
-            ))
-        })?;
-        stdin.write_all(jpeg).await.map_err(OcrError::Io)?;
-        drop(stdin);
-        let output = match tokio::time::timeout(self.timeout, child.wait_with_output()).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => return Err(OcrError::Spawn(error)),
-            Err(_) => {
-                return Err(OcrError::Timeout {
-                    timeout: self.timeout,
-                })
-            }
-        };
+        let output = run_tesseract(
+            program,
+            &["--psm", "3", "-l", "eng", "tsv"],
+            jpeg,
+            self.timeout,
+        )
+        .await?;
         if !output.status.success() {
             return Err(OcrError::Failed {
                 status: output.status.to_string(),
@@ -269,6 +216,91 @@ impl OcrControl {
             });
         }
         parse_tesseract_tsv(&output.stdout)
+    }
+}
+
+struct TesseractOutput {
+    status: std::process::ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Run Tesseract while retaining bounded stdout/stderr. Readers keep draining
+/// after reaching their cap so a noisy child cannot block on a full pipe.
+async fn run_tesseract(
+    program: &Path,
+    args: &[&str],
+    jpeg: &[u8],
+    timeout: Duration,
+) -> Result<TesseractOutput, OcrError> {
+    let mut child = Command::new(program)
+        .arg("stdin")
+        .arg("stdout")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(OcrError::Spawn)?;
+    let mut stdin = child.stdin.take().ok_or_else(|| {
+        OcrError::Spawn(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "missing tesseract stdin",
+        ))
+    })?;
+    let mut stdout = child.stdout.take().ok_or_else(|| {
+        OcrError::Spawn(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "missing tesseract stdout",
+        ))
+    })?;
+    let mut stderr = child.stderr.take().ok_or_else(|| {
+        OcrError::Spawn(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "missing tesseract stderr",
+        ))
+    })?;
+    let stdout_reader =
+        tokio::spawn(async move { read_capped(&mut stdout, MAX_OCR_TEXT_BYTES + 1).await });
+    let stderr_reader =
+        tokio::spawn(async move { read_capped(&mut stderr, MAX_OCR_STDERR_BYTES).await });
+    stdin.write_all(jpeg).await.map_err(OcrError::Io)?;
+    drop(stdin);
+
+    match tokio::time::timeout(timeout, async {
+        let status = child.wait().await.map_err(OcrError::Spawn)?;
+        let stdout = stdout_reader
+            .await
+            .map_err(|e| OcrError::Spawn(io::Error::other(e)))?
+            .map_err(OcrError::Io)?;
+        let stderr = stderr_reader
+            .await
+            .map_err(|e| OcrError::Spawn(io::Error::other(e)))?
+            .map_err(OcrError::Io)?;
+        Ok::<_, OcrError>(TesseractOutput {
+            status,
+            stdout,
+            stderr,
+        })
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(OcrError::Timeout { timeout }),
+    }
+}
+
+async fn read_capped(reader: &mut (impl AsyncRead + Unpin), cap: usize) -> io::Result<Vec<u8>> {
+    let mut kept = Vec::with_capacity(cap.min(16 * 1024));
+    let mut buffer = [0u8; 8192];
+    loop {
+        let read = reader.read(&mut buffer).await?;
+        if read == 0 {
+            return Ok(kept);
+        }
+        let retain = (cap - kept.len()).min(read);
+        kept.extend_from_slice(&buffer[..retain]);
     }
 }
 
@@ -1111,6 +1143,42 @@ mod tests {
         assert!(matches!(error, OcrError::FrameTooManyPixels { .. }));
     }
 
+    #[tokio::test]
+    async fn capped_ocr_reader_drains_without_retaining_excess_output() {
+        let input = vec![b'x'; 64 * 1024];
+        let mut reader = Cursor::new(input);
+        let retained = read_capped(&mut reader, 17).await.unwrap();
+        assert_eq!(retained, vec![b'x'; 17]);
+        assert_eq!(reader.position(), 64 * 1024);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn tesseract_runner_caps_stdout_and_stderr_while_draining() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("noisy-tesseract");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nhead -c 1200000 /dev/zero\nhead -c 20000 /dev/zero >&2\ncat >/dev/null\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let output = run_tesseract(
+            &program,
+            &["--psm", "3", "-l", "eng"],
+            b"frame",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), MAX_OCR_TEXT_BYTES + 1);
+        assert_eq!(output.stderr.len(), MAX_OCR_STDERR_BYTES);
+    }
+
     #[test]
     fn ocr_regions_group_into_physical_scene_rows() {
         let regions = vec![
@@ -1162,9 +1230,11 @@ mod tests {
         let h = 120u16;
         let blank = vec![0u8; usize::from(w) * usize::from(h) * 3];
         let blank_jpeg = encode_rgb_jpeg(w, h, &blank);
-        assert!(detect_bios_bitmap_screen(&blank_jpeg, &[])
-            .unwrap()
-            .is_none());
+        assert!(
+            detect_bios_bitmap_screen(&blank_jpeg, &[])
+                .unwrap()
+                .is_none()
+        );
 
         // Classic BIOS blue background (#0018A8) with white header/text bars.
         let mut blue_bios = vec![0u8; usize::from(w) * usize::from(h) * 3];
@@ -1249,9 +1319,11 @@ mod tests {
             min_coverage: 0.5,
             min_contrast: None,
         }];
-        assert!(detect_bios_bitmap_screen(&uefi_jpeg, &miss)
-            .unwrap()
-            .is_none());
+        assert!(
+            detect_bios_bitmap_screen(&uefi_jpeg, &miss)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
