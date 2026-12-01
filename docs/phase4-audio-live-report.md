@@ -281,11 +281,17 @@ python3 -m pytest tests/unit/controller/test_node_api_token_proxy.py -q
    `remove_source`, `move_stream` and `move_source_output` exist on the router
    and are unit-tested with fakes, but the controller surface only exposes
    volume/mute for an existing sink/source.
-4. **Controller apply/remove proxy is thin.** The room-correction
-   apply/remove proxies forward only `profile_id` (plus `node_id`), not
-   sink/source/volume/mute, and map a node HTTP error to
-   `{"ok": false, "status": N}` without the node's typed body. They rely on the
-   node's `--audio-sink` default.
+4. **Controller apply/remove proxies preserve the node contract.** The
+   controller apply route forwards `profile_id`, an inline `profile`, and
+   optional `sink`/`target_sink`, `rate`, and `channels`; remove issues the
+   node's DELETE operation. Both preserve the node's response status and JSON
+   body, including typed errors. Focused coverage is in
+   `tests/unit/controller/test_node_api_token_proxy.py`:
+   `test_audio_room_eq_apply_proxies_to_the_node_and_preserves_typed_errors`
+   and `test_audio_room_eq_remove_proxies_delete_and_returns_the_node_body`.
+   The node still applies to an existing sink or its configured
+   `--audio-sink` default. These routes do not create sinks or add source,
+   stream-move, volume, or mute controls to the room-correction contract.
 5. **Play success is still return-on-spawn.** The player is checked for a
    missing sink and track, but a player that exits immediately after spawning
    (for example a corrupt file with a valid name) can still report 200 until
