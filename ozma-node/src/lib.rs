@@ -31,6 +31,7 @@ pub mod hls;
 pub mod host_surfaces;
 pub mod input_select;
 pub mod keyboard_layout;
+pub mod kvm_bridge;
 pub mod mdns;
 pub mod mesh_service;
 pub mod multi_hls;
