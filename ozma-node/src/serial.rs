@@ -36,7 +36,7 @@ use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::extract::{Query, State};
@@ -80,6 +80,8 @@ const READ_CHUNK_BYTES: usize = 4096;
 const MAX_LEGACY_SEND_BODY_BYTES: usize = MAX_WRITE_BYTES * 6 + 128;
 /// Legacy state parity retains no more than this many decoded serial lines.
 pub const MAX_RETAINED_LINES: usize = 1_000;
+/// Default number of decoded lines returned by the legacy text/buffer APIs.
+pub const DEFAULT_LEGACY_LINES: usize = 200;
 /// An unterminated or maliciously long line cannot grow beyond this bound.
 pub const MAX_SERIAL_LINE_BYTES: usize = 16 * 1024;
 /// Longest error detail copied into a response.
@@ -1076,10 +1078,16 @@ struct SerialBuffer {
     data: VecDeque<u8>,
     start: u64,
     capacity: usize,
-    lines: VecDeque<String>,
+    lines: VecDeque<DecodedSerialLine>,
     pending_line: Vec<u8>,
     discarding_long_line: bool,
     line_overflows: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct DecodedSerialLine {
+    ts: f64,
+    text: String,
 }
 
 #[derive(Debug)]
@@ -1152,7 +1160,14 @@ impl SerialBuffer {
                     if self.lines.len() == MAX_RETAINED_LINES {
                         self.lines.pop_front();
                     }
-                    self.lines.push_back(line.to_owned());
+                    let ts = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs_f64();
+                    self.lines.push_back(DecodedSerialLine {
+                        ts,
+                        text: line.to_owned(),
+                    });
                 }
                 self.pending_line.clear();
                 continue;
@@ -1172,6 +1187,14 @@ impl SerialBuffer {
 
     fn line_count(&self) -> usize {
         self.lines.len()
+    }
+
+    fn recent_lines(&self, limit: usize) -> Vec<DecodedSerialLine> {
+        self.lines
+            .iter()
+            .skip(self.lines.len().saturating_sub(limit))
+            .cloned()
+            .collect()
     }
 
     fn line_overflows(&self) -> u64 {
@@ -1388,6 +1411,15 @@ impl SerialService {
     /// Number of complete, non-blank decoded lines retained for legacy state.
     pub fn buffered_line_count(&self) -> usize {
         lock(&self.inner.buffer).line_count()
+    }
+
+    /// Recent decoded lines with their actual receive-completion timestamps.
+    pub fn buffered_lines(&self, limit: usize) -> Vec<(f64, String)> {
+        lock(&self.inner.buffer)
+            .recent_lines(limit)
+            .into_iter()
+            .map(|line| (line.ts, line.text))
+            .collect()
     }
 
     /// Number of overlong line records dropped by the bounded line tracker.
@@ -2215,6 +2247,12 @@ struct SerialReadQuery {
 }
 
 #[derive(Debug, Default, Deserialize)]
+struct LegacyLinesQuery {
+    #[serde(default)]
+    lines: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
 struct SerialStreamQuery {
     #[serde(default)]
     since: Option<u64>,
@@ -2236,6 +2274,8 @@ pub fn router(service: Option<SerialService>) -> Router {
     Router::new()
         .route("/serial/status", get(status_handler))
         .route("/serial/state", get(legacy_state_handler))
+        .route("/serial/buffer", get(legacy_buffer_handler))
+        .route("/serial/text", get(legacy_text_handler))
         .route("/serial/write", post(write_handler))
         .route(
             "/serial/send",
@@ -2308,6 +2348,75 @@ async fn legacy_state_handler(State(state): State<SerialRouteState>) -> Response
             "line_overflows": service.buffered_line_overflows(),
         }),
     )
+}
+
+fn legacy_line_limit(query: LegacyLinesQuery) -> Result<usize, Response> {
+    let limit = match query.lines {
+        None => DEFAULT_LEGACY_LINES,
+        Some(value) => match value.parse::<usize>() {
+            Ok(limit) => limit,
+            Err(_) => {
+                return Err(SerialError::InvalidLimit {
+                    max: MAX_RETAINED_LINES,
+                }
+                .into_response())
+            }
+        },
+    };
+    if !(1..=MAX_RETAINED_LINES).contains(&limit) {
+        return Err(SerialError::InvalidLimit {
+            max: MAX_RETAINED_LINES,
+        }
+        .into_response());
+    }
+    Ok(limit)
+}
+
+async fn legacy_buffer_handler(
+    State(state): State<SerialRouteState>,
+    Query(query): Query<LegacyLinesQuery>,
+) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let limit = match legacy_line_limit(query) {
+        Ok(limit) => limit,
+        Err(response) => return response,
+    };
+    let lines = service
+        .buffered_lines(limit)
+        .into_iter()
+        .map(|(ts, text)| json!({"ts": ts, "text": text}))
+        .collect::<Vec<_>>();
+    json_no_store(StatusCode::OK, Value::Array(lines))
+}
+
+async fn legacy_text_handler(
+    State(state): State<SerialRouteState>,
+    Query(query): Query<LegacyLinesQuery>,
+) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let limit = match legacy_line_limit(query) {
+        Ok(limit) => limit,
+        Err(response) => return response,
+    };
+    let text = service
+        .buffered_lines(limit)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut response = (StatusCode::OK, text).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "text/plain; charset=utf-8".parse().unwrap(),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
 }
 
 async fn legacy_send_handler(
@@ -3403,9 +3512,9 @@ mod tests {
         buffer.push(b"first  \r\n \t\ninvalid \xff\npar");
         buffer.push(b"tial\n");
         assert_eq!(buffer.line_count(), 3);
-        assert_eq!(buffer.lines[0], "first");
-        assert_eq!(buffer.lines[1], "invalid �");
-        assert_eq!(buffer.lines[2], "partial");
+        assert_eq!(buffer.lines[0].text, "first");
+        assert_eq!(buffer.lines[1].text, "invalid �");
+        assert_eq!(buffer.lines[2].text, "partial");
         assert_eq!(
             buffer.status().bytes,
             0,
@@ -3416,8 +3525,14 @@ mod tests {
             buffer.push(format!("line-{index}\n").as_bytes());
         }
         assert_eq!(buffer.line_count(), MAX_RETAINED_LINES);
-        assert_eq!(buffer.lines.front().map(String::as_str), Some("line-1"));
-        assert_eq!(buffer.lines.back().map(String::as_str), Some("line-1000"));
+        assert_eq!(
+            buffer.lines.front().map(|line| line.text.as_str()),
+            Some("line-1")
+        );
+        assert_eq!(
+            buffer.lines.back().map(|line| line.text.as_str()),
+            Some("line-1000")
+        );
     }
 
     #[test]
@@ -3431,7 +3546,10 @@ mod tests {
         assert!(!buffer.discarding_long_line);
         assert_eq!(buffer.line_overflows(), 1);
         assert_eq!(buffer.line_count(), 1);
-        assert_eq!(buffer.lines.front().map(String::as_str), Some("kept"));
+        assert_eq!(
+            buffer.lines.front().map(|line| line.text.as_str()),
+            Some("kept")
+        );
 
         buffer.push(b"partial");
         buffer.reset();
@@ -3477,6 +3595,17 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body_json(&body)["code"], "serial.not-configured");
 
+        for uri in ["/serial/buffer", "/serial/text"] {
+            let response = app
+                .clone()
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body_json(&body)["code"], "serial.not-configured");
+        }
+
         for (method, uri) in [
             ("POST", "/serial/write"),
             ("POST", "/serial/send"),
@@ -3514,6 +3643,60 @@ mod tests {
         assert_eq!(body["buffer_lines"], 2);
         assert_eq!(body["line_overflows"], 0);
         assert_eq!(body.as_object().unwrap().len(), 5);
+    }
+
+    #[tokio::test]
+    async fn legacy_buffer_and_text_return_timestamped_ordered_bounded_lines() {
+        let service = SerialService::new(test_config("/dev/ttyS0"));
+        lock(&service.inner.buffer).push(b"one\ntwo  \nthree\n");
+        let app = router(Some(service));
+
+        let (status, body) = get(&app, "/serial/buffer?lines=2").await;
+        assert_eq!(status, StatusCode::OK);
+        let rows = body_json(&body);
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["text"], "two");
+        assert_eq!(rows[1]["text"], "three");
+        for row in rows.as_array().unwrap() {
+            let ts = row["ts"].as_f64().expect("receive timestamp");
+            assert!(
+                ts > 1_700_000_000.0,
+                "timestamp must be measured epoch time"
+            );
+        }
+
+        let (status, text) = get(&app, "/serial/text?lines=2").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(String::from_utf8(text).unwrap(), "two\nthree");
+        let response = app
+            .clone()
+            .oneshot(Request::get("/serial/text").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/plain; charset=utf-8"
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_line_limit_defaults_and_rejects_out_of_range_values() {
+        let service = SerialService::new(test_config("/dev/ttyS0"));
+        lock(&service.inner.buffer).push(b"one\ntwo\n");
+        let app = router(Some(service));
+        let (status, body) = get(&app, "/serial/buffer").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body_json(&body).as_array().unwrap().len(), 2);
+
+        for uri in [
+            "/serial/buffer?lines=0",
+            "/serial/text?lines=1001",
+            "/serial/buffer?lines=nope",
+        ] {
+            let (status, body) = get(&app, uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(body_json(&body)["code"], "serial.invalid-limit");
+        }
     }
 
     #[tokio::test]
