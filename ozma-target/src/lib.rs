@@ -7,6 +7,7 @@ pub mod detect;
 pub mod plan;
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::Path;
 
 pub use catalog::{
@@ -20,9 +21,28 @@ pub use plan::{
 
 /// Loads a [`HardwareSpec`] from a JSON file on disk.
 pub fn load_spec_file(path: &Path) -> Result<HardwareSpec, TargetError> {
-    let raw = fs::read_to_string(path).map_err(|source| TargetError::ReadSpec {
+    const MAX_SPEC_BYTES: u64 = 1024 * 1024;
+    let mut file = fs::File::open(path).map_err(|source| TargetError::ReadSpec {
         path: path.display().to_string(),
         source,
+    })?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_SPEC_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|source| TargetError::ReadSpec {
+            path: path.display().to_string(),
+            source,
+        })?;
+    if bytes.len() as u64 > MAX_SPEC_BYTES {
+        return Err(TargetError::ReadSpec {
+            path: path.display().to_string(),
+            source: io::Error::new(io::ErrorKind::InvalidData, "hardware spec exceeds 1 MiB"),
+        });
+    }
+    let raw = String::from_utf8(bytes).map_err(|error| TargetError::ReadSpec {
+        path: path.display().to_string(),
+        source: io::Error::new(io::ErrorKind::InvalidData, error),
     })?;
     let spec: HardwareSpec = serde_json::from_str(&raw)?;
     Ok(spec)
@@ -127,6 +147,15 @@ mod tests {
         assert!(!milkv.desktop_gpu);
         assert_eq!(milkv.default_profile, "hardware");
         assert_eq!(milkv.effective_rust_target(), "riscv64gc-unknown-linux-gnu");
+    }
+
+    #[test]
+    fn load_spec_file_rejects_oversized_input() {
+        let root = TestRoot::new("oversized-spec");
+        root.write_file("hardware.json", &vec![b'{'; 1024 * 1024 + 1]);
+
+        let error = load_spec_file(&root.path.join("hardware.json")).expect_err("oversized spec");
+        assert!(error.to_string().contains("exceeds 1 MiB"));
     }
 
     #[test]
