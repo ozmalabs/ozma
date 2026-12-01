@@ -37,8 +37,12 @@ pub enum XpraUpdate {
 pub enum UpdateError {
     UnknownWindow,
     InvalidGeometry,
+    TooManyWindows,
     RevisionOverflow,
 }
+
+/// Maximum number of concurrently tracked Xpra windows.
+pub const MAX_XPRA_WINDOWS: usize = 4096;
 
 #[derive(Clone, Debug)]
 struct Window {
@@ -69,6 +73,10 @@ impl XpraSceneMapper {
             } => {
                 if width == 0 || height == 0 {
                     return Err(UpdateError::InvalidGeometry);
+                }
+                if !self.windows.contains_key(&window_id) && self.windows.len() >= MAX_XPRA_WINDOWS
+                {
+                    return Err(UpdateError::TooManyWindows);
                 }
                 let window = self.windows.entry(window_id).or_insert_with(|| Window {
                     placement: ImagePlacement {
@@ -219,6 +227,42 @@ mod tests {
             }),
             Err(UpdateError::InvalidGeometry)
         );
+    }
+
+    #[test]
+    fn bounds_concurrent_window_state() {
+        let mut mapper = XpraSceneMapper::default();
+        for window_id in 0..MAX_XPRA_WINDOWS as u32 {
+            mapper
+                .apply(XpraUpdate::Geometry {
+                    window_id,
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            mapper.apply(XpraUpdate::Geometry {
+                window_id: MAX_XPRA_WINDOWS as u32,
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            }),
+            Err(UpdateError::TooManyWindows)
+        );
+        mapper.apply(XpraUpdate::Remove { window_id: 0 }).unwrap();
+        mapper
+            .apply(XpraUpdate::Geometry {
+                window_id: MAX_XPRA_WINDOWS as u32,
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            })
+            .unwrap();
     }
 
     #[test]
