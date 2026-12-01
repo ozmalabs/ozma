@@ -2640,6 +2640,15 @@ private fun DevicesScreen(
             }
         }
 
+        item(key = "doorbell-widget") {
+            DoorbellWidgetCard(
+                fleetClient = fleetClient,
+                activePhoneNodeId = activePhoneNodeId,
+                videoUplinkFrames = videoSentFrames,
+                audioUplinkFrames = uplinkSentFrames,
+            )
+        }
+
         item(key = "enrolled-devices-header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
