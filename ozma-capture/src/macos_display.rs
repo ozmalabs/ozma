@@ -5,6 +5,7 @@
 //! the primary display in both real Macs and QEMU/KVM macOS VMs (which lack
 //! Metal/GPU acceleration for `ScreenCaptureKit`) with zero extra crate deps.
 
+use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ pub const MACOS_DEFAULT_WIDTH: u32 = 1920;
 pub const MACOS_DEFAULT_HEIGHT: u32 = 1080;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(0);
+const MAX_CAPTURE_BMP_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Discovers and opens the primary macOS display.
 #[derive(Clone, Debug)]
@@ -140,7 +142,7 @@ fn capture_bmp_rgb24() -> Result<(u32, u32, Vec<u8>), MediaError> {
         .status()
         .map_err(|e| MediaError::capture(MACOS_DEFAULT_ID, format!("screencapture failed: {e}")))?;
 
-    let bytes = std::fs::read(&tmp);
+    let bytes = read_capture_bmp(&tmp);
     let _ = std::fs::remove_file(&tmp);
 
     if !status.success() {
@@ -156,6 +158,23 @@ fn capture_bmp_rgb24() -> Result<(u32, u32, Vec<u8>), MediaError> {
         )
     })?;
     parse_bmp_rgb24(&bmp)
+}
+
+fn read_capture_bmp(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    read_capture_bmp_with_limit(path, MAX_CAPTURE_BMP_BYTES)
+}
+
+fn read_capture_bmp_with_limit(path: &std::path::Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "screencapture BMP exceeds the configured limit",
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Parse an uncompressed 24-bit or 32-bit BMP into packed top-down RGB24.
@@ -227,7 +246,8 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_bmp_rgb24;
+    use super::{parse_bmp_rgb24, read_capture_bmp_with_limit};
+    use std::io::Write;
 
     #[test]
     fn rejects_bmp_dimensions_before_allocating() {
@@ -237,5 +257,17 @@ mod tests {
         bmp[22..26].copy_from_slice(&i32::MAX.to_le_bytes());
         bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
         assert!(parse_bmp_rgb24(&bmp).is_err());
+    }
+
+    #[test]
+    fn rejects_capture_bmp_that_exceeds_read_limit() {
+        let path =
+            std::env::temp_dir().join(format!("ozma-capture-test-{}.bmp", std::process::id()));
+        let mut file = std::fs::File::create(&path).expect("create test BMP");
+        file.write_all(b"12345").expect("write test BMP");
+        drop(file);
+        let result = read_capture_bmp_with_limit(&path, 4);
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err());
     }
 }
