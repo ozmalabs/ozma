@@ -43,6 +43,7 @@ use axum::routing::get;
 use axum::Router;
 use ozma_display::vm::{VmConsoleBackend, MAX_VM_CONSOLES};
 use serde::Serialize;
+use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 use crate::display_control::{
@@ -60,6 +61,8 @@ pub const DEFAULT_MAX_CONSOLE_HLS: usize = 2;
 pub const DEFAULT_CONSOLE_HLS_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Largest status error retained (matches the HLS status bound).
 const MAX_STATUS_ERROR_CHARS: usize = 512;
+/// Largest playlist or media segment served by the per-console HLS router.
+const MAX_CONSOLE_HLS_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Bounds and output settings for per-console HLS.
 #[derive(Clone, Debug)]
@@ -1252,7 +1255,7 @@ async fn serve_file(manager: &MultiConsoleHls, console: u32, file: &str) -> Resp
     }
     let running = manager.touch(console).await;
     let path = manager.console_dir(console).join(file);
-    match tokio::fs::read(&path).await {
+    match read_hls_file(&path).await {
         Ok(bytes) => (
             [
                 (header::CONTENT_TYPE, content_type(file)),
@@ -1279,6 +1282,21 @@ async fn serve_file(manager: &MultiConsoleHls, console: u32, file: &str) -> Resp
         )
             .into_response(),
     }
+}
+
+async fn read_hls_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    let file = tokio::fs::File::open(path).await?;
+    let mut bytes = Vec::new();
+    file.take(MAX_CONSOLE_HLS_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() as u64 > MAX_CONSOLE_HLS_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "per-console HLS file exceeds size limit",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn valid_file_name(file: &str) -> bool {
@@ -1879,6 +1897,28 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn stream_router_rejects_oversized_hls_files() {
+        let root = temp_dir("oversized-file");
+        let factory = Arc::new(FakeFactory::new(Some(VmConsoleBackend::Dbus)));
+        let manager = manager(factory, &root, 1, Duration::ZERO);
+        manager.sync(&selection(0, &[0], "dbus")).await;
+        let path = manager.console_dir(0).join("stream.m3u8");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_CONSOLE_HLS_FILE_BYTES + 1).unwrap();
+
+        let response = stream_router(manager)
+            .oneshot(
+                Request::builder()
+                    .uri("/stream/stream.m3u8")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[test]
