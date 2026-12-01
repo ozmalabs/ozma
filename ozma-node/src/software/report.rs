@@ -8,6 +8,7 @@
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -20,6 +21,8 @@ use super::model::SoftwareRecord;
 pub const DEFAULT_REPORT_INTERVAL: Duration = Duration::from_secs(3600);
 /// Retry delay after a failed report (controller restart, auth, transient I/O).
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(300);
+/// Maximum controller error payload retained in a rejected report.
+pub const MAX_REPORT_ERROR_BYTES: usize = 16 * 1024;
 
 /// Errors raised while collecting or reporting inventory.
 #[derive(Debug, thiserror::Error)]
@@ -120,7 +123,7 @@ impl InventoryReporter {
         if status.is_success() {
             Ok(status.as_u16())
         } else {
-            let body = response.text().await.unwrap_or_default();
+            let body = bounded_error_body(response).await;
             Err(ReportError::Rejected {
                 status: status.as_u16(),
                 body,
@@ -175,6 +178,28 @@ impl InventoryReporter {
             }
         }
     }
+}
+
+async fn bounded_error_body(response: reqwest::Response) -> String {
+    let mut bytes = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else { break };
+        let remaining = MAX_REPORT_ERROR_BYTES
+            .saturating_add(1)
+            .saturating_sub(bytes.len());
+        if remaining == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+    }
+    let truncated = bytes.len() > MAX_REPORT_ERROR_BYTES;
+    bytes.truncate(MAX_REPORT_ERROR_BYTES);
+    let mut body = String::from_utf8_lossy(&bytes).into_owned();
+    if truncated {
+        body.push_str(" [response body truncated]");
+    }
+    body
 }
 
 /// Convenience helper for one-shot reports.
@@ -288,5 +313,40 @@ mod tests {
         let body: Value = serde_json::from_str(&body_rx.await.unwrap()).unwrap();
         assert_eq!(body["records"][0]["source"], "steam");
         assert!(body["reported_at"].as_f64().unwrap() > 0.0);
+    }
+
+    #[tokio::test]
+    async fn report_bounds_controller_error_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut chunk).await.unwrap();
+                if read == 0 {
+                    return;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            let body = "x".repeat(MAX_REPORT_ERROR_BYTES + 1024);
+            let response = format!(
+                "HTTP/1.1 413 Payload Too Large\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let reporter = InventoryReporter::new(format!("http://{address}"), "node-1").unwrap();
+        let error = reporter.report(&[record()]).await.unwrap_err();
+        let ReportError::Rejected { body, .. } = error else {
+            panic!("expected rejected response");
+        };
+        assert!(body.ends_with(" [response body truncated]"));
+        assert_eq!(
+            body.len(),
+            MAX_REPORT_ERROR_BYTES + " [response body truncated]".len()
+        );
     }
 }
