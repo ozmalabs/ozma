@@ -488,6 +488,55 @@ def test_proxy_sends_configured_bearer_token(
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_capture_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_routes = [
+        ("/api/v1/captures", "get", None),
+        ("/api/v1/captures/source0", "get", None),
+        ("/api/v1/captures/source0/mjpeg", "get", None),
+        ("/api/v1/captures/source0/ocr", "post", {}),
+        ("/api/v1/captures/source0/text", "get", None),
+        ("/api/v1/captures/resolutions", "get", None),
+    ]
+    write_routes = [("/api/v1/captures/source0/edid", "post", {})]
+
+    def call(url, method, body, token):
+        headers = {"Authorization": f"Bearer {token}"}
+        return client.get(url, headers=headers) if method == "get" else client.post(
+            url, json=body, headers=headers
+        )
+
+    for route in read_routes:
+        assert call(*route, "read-token").status_code != 403
+        assert call(*route, "write-token").status_code != 403
+    for route in write_routes:
+        assert call(*route, "read-token").status_code == 403
+        assert call(*route, "write-token").status_code != 403
+
+
 def test_usb_hotplug_proxy_forwards_validated_query(fake_node, tmp_path):
     expected = {
         "ok": True,

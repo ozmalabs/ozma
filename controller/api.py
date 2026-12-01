@@ -5481,14 +5481,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Display capture endpoints ---
 
     @app.get("/api/v1/captures")
-    async def list_captures() -> dict[str, Any]:
+    async def list_captures(request: Request) -> dict[str, Any]:
         """List all HDMI capture sources and their state."""
+        _require_scope(request, SCOPE_READ)
         if not captures:
             return {"sources": []}
         return {"sources": captures.list_sources()}
 
     @app.get("/api/v1/captures/{source_id}")
-    async def get_capture(source_id: str) -> dict[str, Any]:
+    async def get_capture(request: Request, source_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not captures:
             raise HTTPException(status_code=404, detail="No capture sources")
         source = captures.get_source(source_id)
@@ -5497,8 +5499,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return source.to_dict()
 
     @app.get("/api/v1/captures/{source_id}/mjpeg")
-    async def capture_mjpeg(source_id: str) -> StreamingResponse:
+    async def capture_mjpeg(request: Request, source_id: str) -> StreamingResponse:
         """MJPEG stream from a capture source (low-latency fallback)."""
+        _require_scope(request, SCOPE_READ)
         if not captures:
             raise HTTPException(status_code=404, detail="No capture sources")
         frames = await captures.mjpeg_frames(source_id)
@@ -5515,10 +5518,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.post("/api/v1/captures/{source_id}/edid")
-    async def set_capture_edid(source_id: str, body: dict = {}) -> dict[str, Any]:
+    async def set_capture_edid(request: Request, source_id: str, body: dict = {}) -> dict[str, Any]:
         """Set EDID on a capture card to force a resolution.
         Body: {"resolution": "3440x1440"} or {"width": 3440, "height": 1440, "refresh": 60}
         """
+        _require_scope(request, SCOPE_WRITE)
         if not captures:
             raise HTTPException(status_code=503, detail="No capture sources")
         source = captures.get_source(source_id)
@@ -5548,10 +5552,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _text_ocr = TextCapture()
 
     @app.post("/api/v1/captures/{source_id}/ocr")
-    async def capture_ocr(source_id: str, body: dict = {}) -> dict[str, Any]:
+    async def capture_ocr(request: Request, source_id: str, body: dict = {}) -> dict[str, Any]:
         """Run OCR on the current frame of a capture source.
         Optional body: {"region": [x1, y1, x2, y2]} for partial OCR.
         """
+        _require_scope(request, SCOPE_READ)
         if not captures:
             raise HTTPException(status_code=503, detail="No capture sources")
         source = captures.get_source(source_id)
@@ -5621,15 +5626,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result.to_dict()
 
     @app.get("/api/v1/captures/{source_id}/text")
-    async def get_capture_text(source_id: str) -> dict[str, Any]:
+    async def get_capture_text(request: Request, source_id: str) -> dict[str, Any]:
         """Get the last OCR result for a capture source."""
+        _require_scope(request, SCOPE_READ)
         if _text_ocr.last_result:
             return _text_ocr.last_result.to_dict()
         return {"text": "", "lines": [], "confidence": 0}
 
     @app.get("/api/v1/captures/resolutions")
-    async def list_resolutions() -> dict[str, Any]:
+    async def list_resolutions(request: Request) -> dict[str, Any]:
         """List common resolution presets available for EDID override."""
+        _require_scope(request, SCOPE_READ)
         from display_capture import COMMON_RESOLUTIONS
         return {
             "resolutions": {

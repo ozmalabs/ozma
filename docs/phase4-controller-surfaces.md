@@ -11,6 +11,10 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+Local capture inventory, MJPEG, OCR, text, and resolution reads require
+`SCOPE_READ`; capture EDID changes require `SCOPE_WRITE`. These routes expose
+the configured capture manager only and preserve its unavailable-source errors.
+
 The controller-local Bluetooth migration helpers are also scope-guarded:
 device discovery and pair-key listing/export require `SCOPE_READ`, while
 discovery actions, pairing, connection changes, key import, and pushing keys to
