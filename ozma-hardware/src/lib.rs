@@ -1301,104 +1301,102 @@ impl LinuxHardwareCollector {
     fn collect_memory(&self) -> Result<Vec<MemorySlotInfo>> {
         let mut slots = Vec::new();
 
-        // Try to run dmidecode
-        let output = Command::new("dmidecode").args(["-t", "memory"]).output();
+        // Try to run dmidecode, keeping both pipes drained and the report bounded.
+        let output =
+            bounded_command_stdout("dmidecode", &["-t", "memory"], MAX_COMMAND_STDOUT_BYTES);
 
-        if let Ok(output) = output {
-            if output.status.success() {
-                let dmi_output = String::from_utf8_lossy(&output.stdout);
+        if let Ok(Some(stdout)) = output {
+            let dmi_output = String::from_utf8_lossy(&stdout);
 
-                let mut current_slot: Option<MemorySlotInfo> = None;
+            let mut current_slot: Option<MemorySlotInfo> = None;
 
-                for line in dmi_output.lines() {
-                    if line.trim().is_empty() {
-                        if let Some(slot) = current_slot.take() {
-                            if slot.size_gb > 0.0 {
-                                slots.push(slot);
-                            }
-                        }
-                        continue;
-                    }
-
-                    if line.contains("Memory Device") && !line.contains("No Module Installed") {
-                        current_slot = Some(MemorySlotInfo::default());
-                        continue;
-                    }
-
-                    if line.contains("No Module Installed") {
-                        current_slot = None;
-                        continue;
-                    }
-
-                    if let Some(slot) = current_slot.as_mut() {
-                        let parts: Vec<&str> = line.split(':').collect();
-                        if parts.len() != 2 {
-                            continue;
-                        }
-
-                        let key = parts[0].trim();
-                        let value = parts[1].trim();
-
-                        match key {
-                            "Locator" => slot.slot = value.to_string(),
-                            "Bank Locator" => slot.bank = value.to_string(),
-                            "Size" => {
-                                let mut fields = value.split_whitespace();
-                                if let (Some(size_str), Some(unit)) = (fields.next(), fields.next())
-                                {
-                                    if let Ok(size) = size_str.parse::<f32>() {
-                                        let factor = match unit.to_lowercase().as_str() {
-                                            "mb" => 1.0 / 1024.0,
-                                            "gb" => 1.0,
-                                            "tb" => 1024.0,
-                                            _ => 1.0,
-                                        };
-                                        slot.size_gb = size * factor;
-                                    }
-                                }
-                            }
-                            "Type" => slot.memory_type = value.to_string(),
-                            "Speed" => {
-                                if let Some(speed_str) = value.split_whitespace().next() {
-                                    if let Ok(speed) = speed_str.parse::<u32>() {
-                                        slot.speed_mhz = speed;
-                                    }
-                                }
-                            }
-                            "Configured Memory Speed" => {
-                                if let Some(speed_str) = value.split_whitespace().next() {
-                                    if let Ok(speed) = speed_str.parse::<u32>() {
-                                        slot.configured_speed_mhz = speed;
-                                    }
-                                }
-                            }
-                            "Manufacturer" => slot.manufacturer = value.to_string(),
-                            "Part Number" => slot.part_number = value.trim().to_string(),
-                            "Serial Number" => slot.serial_number = value.to_string(),
-                            "Form Factor" => slot.form_factor = value.to_string(),
-                            "Rank" => slot.rank = value.to_string(),
-                            "Configured Voltage" => {
-                                if let Some(volt_str) = value.split_whitespace().next() {
-                                    if let Ok(volt) = volt_str.parse::<f32>() {
-                                        slot.timing.voltage_v = volt;
-                                    }
-                                }
-                            }
-                            "CAS Latency" => {
-                                if let Ok(cl) = value.parse::<u32>() {
-                                    slot.timing.cl = cl;
-                                }
-                            }
-                            _ => {}
+            for line in dmi_output.lines() {
+                if line.trim().is_empty() {
+                    if let Some(slot) = current_slot.take() {
+                        if slot.size_gb > 0.0 {
+                            slots.push(slot);
                         }
                     }
+                    continue;
                 }
 
-                // Add last slot if exists
-                if let Some(slot) = current_slot {
-                    if slot.size_gb > 0.0 {
-                        slots.push(slot);
+                if line.contains("Memory Device") && !line.contains("No Module Installed") {
+                    current_slot = Some(MemorySlotInfo::default());
+                    continue;
+                }
+
+                if line.contains("No Module Installed") {
+                    current_slot = None;
+                    continue;
+                }
+
+                if let Some(slot) = current_slot.as_mut() {
+                    let parts: Vec<&str> = line.split(':').collect();
+                    if parts.len() != 2 {
+                        continue;
                     }
+
+                    let key = parts[0].trim();
+                    let value = parts[1].trim();
+
+                    match key {
+                        "Locator" => slot.slot = value.to_string(),
+                        "Bank Locator" => slot.bank = value.to_string(),
+                        "Size" => {
+                            let mut fields = value.split_whitespace();
+                            if let (Some(size_str), Some(unit)) = (fields.next(), fields.next()) {
+                                if let Ok(size) = size_str.parse::<f32>() {
+                                    let factor = match unit.to_lowercase().as_str() {
+                                        "mb" => 1.0 / 1024.0,
+                                        "gb" => 1.0,
+                                        "tb" => 1024.0,
+                                        _ => 1.0,
+                                    };
+                                    slot.size_gb = size * factor;
+                                }
+                            }
+                        }
+                        "Type" => slot.memory_type = value.to_string(),
+                        "Speed" => {
+                            if let Some(speed_str) = value.split_whitespace().next() {
+                                if let Ok(speed) = speed_str.parse::<u32>() {
+                                    slot.speed_mhz = speed;
+                                }
+                            }
+                        }
+                        "Configured Memory Speed" => {
+                            if let Some(speed_str) = value.split_whitespace().next() {
+                                if let Ok(speed) = speed_str.parse::<u32>() {
+                                    slot.configured_speed_mhz = speed;
+                                }
+                            }
+                        }
+                        "Manufacturer" => slot.manufacturer = value.to_string(),
+                        "Part Number" => slot.part_number = value.trim().to_string(),
+                        "Serial Number" => slot.serial_number = value.to_string(),
+                        "Form Factor" => slot.form_factor = value.to_string(),
+                        "Rank" => slot.rank = value.to_string(),
+                        "Configured Voltage" => {
+                            if let Some(volt_str) = value.split_whitespace().next() {
+                                if let Ok(volt) = volt_str.parse::<f32>() {
+                                    slot.timing.voltage_v = volt;
+                                }
+                            }
+                        }
+                        "CAS Latency" => {
+                            if let Ok(cl) = value.parse::<u32>() {
+                                slot.timing.cl = cl;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            // Add last slot if exists
+            if let Some(slot) = current_slot {
+                if slot.size_gb > 0.0 {
+                    slots.push(slot);
                 }
             }
         }
