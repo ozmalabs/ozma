@@ -780,7 +780,7 @@ step; **Gap** = no Rust path.
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
 | Desktop agent core (capture/input/audio/clipboard/geometry/metrics) | `ozma-node --profile desktop` | Partial | **Partial** | Capture/input/audio, display geometry, desktop wallpaper, and one-way controller clipboard reads are implemented. Full `ozma-clipboard` sync, room correction, backup/storage, app monitoring, chassis DB, tray, and Windows/macOS remain absent or partial. |
-| `multiseat/*` | `ozma-multiseat` + `ozma-node` | Partial | **Partial (substantially narrowed)** | New: explicit `seat_id` registration (`OZMA_SEAT_ID`), read-only public `GET /api/v1/seats` from a persisted plan, per-seat Xvfb private display with real X11 handshake, and a privileged `ozma-seat-input` helper (`EVIOCGRAB` + uinput, rollback/SIGTERM cleanup) with supervisor integration. Still: no node-owned seat start/stop, no DRM leasing/compositor/physical handoff, node/compositor does not consume the per-seat uinput devices, no cgroups/namespaces, `ozma-softnode` not integrated, `ozma-multiseat` not installed. |
+| `multiseat/*` | `ozma-multiseat` + `ozma-node` | Partial | **Partial (substantially narrowed)** | New: explicit `seat_id` registration (`OZMA_SEAT_ID`), read-only public `GET /api/v1/seats` from a persisted plan, per-seat Xvfb private display with real X11 handshake, and a privileged `ozma-seat-input` helper (`EVIOCGRAB` + uinput, rollback/SIGTERM cleanup) with supervisor integration. `install-rust.sh` packages the binary when built/present and includes its service/env assets. Still: no node-owned seat start/stop, no DRM leasing/compositor/physical handoff, node/compositor does not consume the per-seat uinput devices, no cgroups/namespaces, and `ozma-softnode` is not integrated; privileged host installation remains operator work. |
 | `ozma_agent.py` (clipboard/geometry) | `ozma-clipboard` | Gap/Partial | **Partial** | Crate exists but no node process exposes controller clipboard/geometry sync. |
 | `backup.py`, `storage_manager.py`, `storage_admin.py`, `hardware_info.py`, `app_monitor.py`, `chassis_db.py`, `tray.py` | none | Gap | **Gap** | Controller `/backup/*` proxy now receives a stable typed 501 instead of a 502, but no storage/backup/hardware-inventory provider exists. |
 | `ui_hints.py` | `ozma-node /ui/hints` | Partial | **Partial** | Honest empty hint document; no window/control discovery. |
@@ -817,10 +817,15 @@ step; **Gap** = no Rust path.
    `ozma-agent`; dev scripts (`dev/riscv-node`, `dev/windows-vm`,
    `dev/scripts/*usb*.sh`) still start or instruct `softnode/`; Python tests
    still import the trees.
-7. **Packaging scope is unresolved.** `ozma-multiseat` and
-   `ozma-meeting-detect` are still not installed by `install-rust.sh`; if seats
-   and meeting detection are in scope, this must be closed or explicitly
-   dropped.
+7. **Packaging assets are resolved; host and integration work remains.**
+   `install-rust.sh` packages `ozma-multiseat` and `ozma-meeting-detect` when
+   their binaries are built/present (with opt-outs), and includes the
+   multiseat service/env assets. Privileged host installation remains an
+   operator step. Multiseat still lacks node-owned seat start/stop, physical
+   display/input handoff, compositor consumption of per-seat uinput devices,
+   cgroups/namespaces, and `ozma-softnode` integration. The meeting detector
+   is on-demand in its owning user session and has no system unit by design;
+   supervisor spawn/attach and controller status reporting are implemented.
 8. **One-release overlap and rollback tag not shipped.** Several
    `rust-cutover-preview-*` tags exist (latest at `437468a`), but none is the
    required `rust-cutover-<version>-python-rollback` tag.
