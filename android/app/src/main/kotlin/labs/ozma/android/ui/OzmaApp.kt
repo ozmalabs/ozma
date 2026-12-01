@@ -272,17 +272,24 @@ private fun FleetScreen(
 ) {
     val scope = rememberCoroutineScope()
     var nodes by remember { mutableStateOf(DefaultSampleNodes) }
+    var liveDisplayIr by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     fun refreshNodes() {
         if (fleetClient == null) {
+            liveDisplayIr = null
             statusMessage = "Showing offline preview fleet (controller not enrolled)"
             return
         }
         scope.launch {
             isLoading = true
-            val result = withContext(Dispatchers.IO) { fleetClient.listNodes() }
+            val (result, irResult) = withContext(Dispatchers.IO) {
+                fleetClient.listNodes() to fleetClient.fetchDisplayIr()
+            }
+            irResult.getOrNull()?.takeIf { it.isNotBlank() }?.let { fetchedIr ->
+                liveDisplayIr = fetchedIr
+            }
             result.fold(
                 onSuccess = { fetched ->
                     nodes = fetched
@@ -293,6 +300,22 @@ private fun FleetScreen(
                 },
             )
             isLoading = false
+        }
+    }
+
+    fun dispatchDisplayIrAction(actionId: String) {
+        if (fleetClient == null) {
+            statusMessage = "Queued Display IR action $actionId (preview mode)"
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.dispatchDisplayAction(nodeId = null, actionId = actionId)
+            }
+            result.fold(
+                onSuccess = { statusMessage = "Display IR action $actionId sent" },
+                onFailure = { err -> statusMessage = "Display IR action $actionId failed: ${err.message}" },
+            )
         }
     }
 
@@ -426,18 +449,27 @@ private fun FleetScreen(
         ) {
             item(key = "controller-display-ir-dashboard") {
                 DisplayIrRenderer(
-                    irJson = controllerDashboardIr,
+                    irJson = liveDisplayIr ?: controllerDashboardIr,
                     onAction = { actionId ->
                         when (actionId) {
-                            "ctrl-action-refresh" -> refreshNodes()
-                            "ctrl-action-primary-kvm" -> {
+                            "ctrl-action-refresh", "btn-refresh" -> {
+                                refreshNodes()
+                                if (fleetClient != null) {
+                                    dispatchDisplayIrAction(actionId)
+                                }
+                            }
+                            "ctrl-action-primary-kvm", "btn-kvm" -> {
                                 val target = nodes.firstOrNull { it.online } ?: nodes.firstOrNull()
                                 if (target != null) {
                                     onOpenKvm(target)
                                 } else {
                                     statusMessage = "No fleet nodes available"
                                 }
+                                if (fleetClient != null) {
+                                    dispatchDisplayIrAction(actionId)
+                                }
                             }
+                            else -> dispatchDisplayIrAction(actionId)
                         }
                     },
                 )
@@ -613,6 +645,43 @@ private fun KvmConsoleScreen(
     var keyboardInputText by remember { mutableStateOf("") }
     var showClipboardDialog by remember { mutableStateOf(false) }
     var clipboardInputText by remember { mutableStateOf("") }
+    var liveDisplayIr by remember(node?.id) { mutableStateOf<String?>(null) }
+
+    fun refreshNodeDisplayIr() {
+        val targetNode = node
+        if (fleetClient == null || targetNode == null) {
+            liveDisplayIr = null
+            return
+        }
+        scope.launch {
+            val irResult = withContext(Dispatchers.IO) {
+                fleetClient.fetchDisplayIr(targetNode.id)
+            }
+            irResult.getOrNull()?.takeIf { it.isNotBlank() }?.let { fetchedIr ->
+                liveDisplayIr = fetchedIr
+            }
+        }
+    }
+
+    fun dispatchKvmDisplayAction(actionId: String) {
+        if (fleetClient == null) {
+            lastMacroStatus = "Display IR action: $actionId (preview)"
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.dispatchDisplayAction(node?.id, actionId)
+            }
+            result.fold(
+                onSuccess = { lastMacroStatus = "Display IR action sent: $actionId" },
+                onFailure = { err -> lastMacroStatus = "Display IR action failed: ${err.message}" },
+            )
+        }
+    }
+
+    LaunchedEffect(node?.id, fleetClient) {
+        refreshNodeDisplayIr()
+    }
 
     fun sendSerializedEvents(eventsJson: String) {
         if (sessionHandle != 0L) {
@@ -984,6 +1053,7 @@ private fun KvmConsoleScreen(
                                                 onSuccess = { handle ->
                                                     sessionHandle = handle
                                                     connectionStatus = "Connected"
+                                                    refreshNodeDisplayIr()
                                                 },
                                                 onFailure = {
                                                     connectionStatus = "Disconnected"
@@ -1099,7 +1169,7 @@ private fun KvmConsoleScreen(
 
         Text("Display IR Native Renderer", style = MaterialTheme.typography.titleSmall)
         DisplayIrRenderer(
-            irJson = sampleSceneJson,
+            irJson = liveDisplayIr ?: sampleSceneJson,
             onAction = { actionId ->
                 when (actionId) {
                     "btn-bios" -> {
@@ -1108,11 +1178,24 @@ private fun KvmConsoleScreen(
                             scope.launch(Dispatchers.IO) {
                                 fleetClient.rpaEnterBios(node.id)
                             }
+                            dispatchKvmDisplayAction(actionId)
                         }
                     }
-                    else -> {
-                        lastMacroStatus = "Display IR action: $actionId"
+                    "btn-refresh" -> {
+                        refreshNodeDisplayIr()
+                        if (fleetClient != null) {
+                            dispatchKvmDisplayAction(actionId)
+                        } else {
+                            lastMacroStatus = "Display IR refreshed (preview)"
+                        }
                     }
+                    "btn-kvm" -> {
+                        lastMacroStatus = "KVM active for ${node?.name ?: "preview"}"
+                        if (fleetClient != null) {
+                            dispatchKvmDisplayAction(actionId)
+                        }
+                    }
+                    else -> dispatchKvmDisplayAction(actionId)
                 }
             },
         )

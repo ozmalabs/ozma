@@ -152,6 +152,25 @@ class ControllerFleetClient(
         return executeRaw(req) { body -> body }
     }
 
+    /** `GET /api/v1/nodes/{id}/display-ir` or `GET /api/v1/display/ir` */
+    fun fetchDisplayIr(nodeId: String? = null): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${displayIrPath(nodeId)}")
+            .get()
+            .build()
+        return executeRaw(req) { body -> body }
+    }
+
+    /** `POST /api/v1/display/ir/action` */
+    fun dispatchDisplayAction(nodeId: String?, actionId: String): Result<Unit> {
+        val payload = buildDisplayActionPayload(nodeId, actionId)
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${displayActionPath()}")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { Unit }
+    }
+
     private fun <T> executeRaw(request: Request, mapper: (String) -> T): Result<T> {
         return try {
             buildMtlsClient().newCall(request).execute().use { response ->
@@ -249,6 +268,25 @@ class ControllerFleetClient(
             "/api/v1/nodes/$nodeId/power/${action.wireValue}"
 
         internal fun registerPhoneNodePath(): String = "/api/v1/nodes/register-phone"
+
+        internal fun displayIrPath(nodeId: String? = null): String =
+            if (!nodeId.isNullOrBlank()) {
+                "/api/v1/nodes/$nodeId/display-ir"
+            } else {
+                "/api/v1/display/ir"
+            }
+
+        internal fun displayActionPath(): String = "/api/v1/display/ir/action"
+
+        fun buildDisplayActionPayload(nodeId: String?, actionId: String): String =
+            JSONObject()
+                .put("action_id", actionId)
+                .apply {
+                    if (!nodeId.isNullOrBlank()) {
+                        put("node_id", nodeId)
+                    }
+                }
+                .toString()
 
         fun buildPowerActionPayload(action: PowerAction): String =
             JSONObject().put("action", action.wireValue).toString()
