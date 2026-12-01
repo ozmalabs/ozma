@@ -2,8 +2,7 @@
 
 This guide covers the local controller repository: sync modes, the offline
 cache, install/update/rollback, the asset-db API, private imports, and common
-failures. A local repository works without Connect; the optional Connect
-service exposes a shared, signed index for multi-controller deployments.
+failures. A local repository works without Connect. Optional signed-index sync is a client capability for a repository endpoint configured by the deployment; the hosted Connect server is private and is not part of this public repository.
 
 Configuration comes from `controller/display_config.py`. The repository itself
 is in `controller/asset_repository.py`, and the HTTP router is wired into the
@@ -27,6 +26,30 @@ network sync. Set `OZMA_DISPLAY_SYNC_MODE` explicitly (for example `installed`)
 and configure `OZMA_DISPLAY_ASSET_INDEX_URL` if you want the controller to fetch
 a remote index. Set `OZMA_DISPLAY_PROFILE=off` to restore the previous all-off
 deployment.
+
+For offline browsing of the free community widget repository, clone or update
+[`ozmalabs/ozma-widgets`](https://github.com/ozmalabs/ozma-widgets) outside Ozma and set
+`OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` to its checkout root. The asset-db
+API then lists packs under `packs/` and installs a selected pack locally:
+
+```text
+GET  /api/v1/asset-db/community
+POST /api/v1/asset-db/community/install/{pack_id}
+```
+
+Ozma does not clone or update this checkout, and no Connect account or hosted
+marketplace is involved. The installer validates the pack's manifest, file
+paths, declared hashes, and configured signature/licence policy before storing
+it in the local cache and widget-pack directory. The display editor converts
+supported semantic Widget IR kinds into editable ScreenLayout widgets for the
+current canvas. It maps literal `accent`/`color.accent`, `bar.fill`, and
+`gauge.fill` colors to the widget accent; `warn`/`color.warn`/`gauge.warn` and
+`crit`/`color.crit`/`gauge.crit` map to existing threshold colors. Values must
+pass the runtime's literal-color allowlist;
+theme references, other palette/surface/text tokens, arbitrary style tokens,
+custom kinds, executable pack code, full IR styling, and registration in other
+renderer/editor surfaces remain unsupported. Unsupported styling stays in the
+installed IR and uses the built-in renderer defaults.
 
 The profile does not weaken trust policy. Unsigned first-party packs still need
 `OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS=1`, or a configured verifier/trusted key and
@@ -117,13 +140,11 @@ Local controller routes from the plan:
 | `GET /api/v1/display/imports/{id}/raw` | Fetch the retained raw source | Wired |
 | `DELETE /api/v1/display/imports/{id}` | Delete a private import | Wired |
 
-Connect routes (`/assets/search`, `/assets/entry/{id}`,
-`/assets/versions/{id}`, `/assets/categories`, `/assets/submit`,
-`/assets/stats`, `/assets/index/{channel}`) are served by `connect/assets/`.
-The controller verifies the signed index and replaces its cache only after
-canonical-JSON signature and ETag checks succeed. See [connect.md](connect.md)
-for deploying that service: environment variables, storage layout, SQLite vs
-Postgres, key generation, TLS, and backup/restore.
+A deployment may configure a compatible signed index URL for optional client
+sync. Ozma validates signatures according to its local trust policy and keeps
+its previous cache if a fetch fails. The server that hosts a shared index is
+outside the public Ozma repository; see [connect.md](connect.md) for the
+repository and service boundary.
 
 ## Configuration example
 
@@ -136,7 +157,10 @@ export OZMA_DISPLAY_PROFILE=local
 
 # Opt into network index sync for this deployment.
 export OZMA_DISPLAY_SYNC_MODE=installed
-export OZMA_DISPLAY_ASSET_INDEX_URL=https://assets.example.test/index.json
+export OZMA_DISPLAY_ASSET_INDEX_URL=https://widgets.example.test/index/stable
+
+# Optional offline community pack browser; update this checkout with Git.
+export OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY=/var/lib/ozma/ozma-widgets
 
 export OZMA_DISPLAY_CACHE_DIR=/var/lib/ozma/asset-cache
 export OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS=0

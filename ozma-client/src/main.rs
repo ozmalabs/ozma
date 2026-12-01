@@ -26,13 +26,24 @@ use ozma_client::{
     ClientEvent, ControllerClient, ControllerNode, NativeClientConfig, NativeSessionClient,
     NodeApiClient, VideoAssembler, VideoFrame,
 };
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+use ozma_client::{
+    new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
+    ConnectDeviceKeyStore, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
+    ConnectLoginRequest, ConnectServiceProofKey, ConnectSession, NativeConnectDeviceKeyStore,
+    NativeConnectSessionStore,
+};
 use ozma_decode::VideoDecoder as _;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+use ozma_mesh::WgPrivateKey;
 use ozma_protocol::{
     ApiError, AudioSpec, ChannelKind, ClientId, ConsentRequirement, DisplayMode, InputEvent,
     InputSpec, LocalDisplayAction, PointerMode, PrivacyPolicy, Session, SessionOffer, SessionSpec,
     SessionState, TrackId, TrackKind, TrackSpec, TransportPreference,
 };
 use serde_json::json;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+use zeroize::Zeroizing;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -214,6 +225,50 @@ enum Command {
         #[arg(long)]
         input_latency: bool,
     },
+
+    /// Manage an Ozma Connect account using the OS credential store.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    ConnectAccount {
+        /// Private Connect API base URL; credentials are stored bound to this URL.
+        #[arg(long, env = "OZMA_CONNECT_URL", value_name = "URL")]
+        connect_url: String,
+
+        #[command(subcommand)]
+        command: ConnectAccountCommand,
+    },
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[derive(Debug, Subcommand)]
+enum ConnectAccountCommand {
+    /// Activate an invitation. Code and password are read from hidden prompts.
+    Redeem {
+        #[arg(long, value_name = "EMAIL")]
+        email: String,
+    },
+    /// Sign in. Password is read from a hidden prompt.
+    Login {
+        #[arg(long, value_name = "EMAIL")]
+        email: String,
+    },
+    /// List controllers owned by the stored account session.
+    Controllers,
+    /// List devices owned by the stored account session.
+    Devices,
+    /// Register this client with Connect without creating a tunnel or changing host routes.
+    Enroll {
+        /// UUID of an active controller owned by this account.
+        #[arg(long, value_name = "UUID")]
+        controller_id: String,
+        /// Friendly device name shown in Connect inventory.
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        /// Start a fresh registration instead of resuming the saved pending one.
+        #[arg(long)]
+        new_registration: bool,
+    },
+    /// Revoke the current account session and remove it from the OS credential store.
+    Logout,
 }
 
 #[tokio::main]
@@ -319,6 +374,290 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
             )
             .await
         }
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        Command::ConnectAccount {
+            connect_url,
+            command,
+        } => connect_account(&connect_url, command, options.json).await,
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+async fn connect_account(
+    service_url: &str,
+    command: ConnectAccountCommand,
+    json_output: bool,
+) -> Result<(), ApiError> {
+    let client = ConnectClient::new(service_url)?;
+    let sessions = NativeConnectSessionStore;
+    match command {
+        ConnectAccountCommand::Redeem { email } => {
+            let invitation_code = prompt_hidden("Invitation code: ")?;
+            let password = prompt_hidden("New password: ")?;
+            let request = ConnectInvitationRedeemRequest {
+                invitation_code: invitation_code.to_string(),
+                email,
+                password: password.to_string(),
+            };
+            let session = client.redeem_invitation(&request).await?;
+            sessions.save_for_origin(&session, client.base_url())?;
+            print_session_identity(
+                &session.user.id,
+                &session.user.email,
+                &session.user.plan,
+                json_output,
+            );
+            Ok(())
+        }
+        ConnectAccountCommand::Login { email } => {
+            let password = prompt_hidden("Connect password: ")?;
+            let request = ConnectLoginRequest {
+                email,
+                password: password.to_string(),
+            };
+            let session = client.login(&request).await?;
+            sessions.save_for_origin(&session, client.base_url())?;
+            print_session_identity(
+                &session.user.id,
+                &session.user.email,
+                &session.user.plan,
+                json_output,
+            );
+            Ok(())
+        }
+        ConnectAccountCommand::Controllers => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let controllers = client.controllers(&session).await?;
+            if json_output {
+                println!("{}", json!({"items": controllers}));
+                return Ok(());
+            }
+            for controller in controllers {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    controller.id,
+                    controller.name,
+                    controller.status,
+                    controller.provisioning_state,
+                    controller.version.as_deref().unwrap_or("-")
+                );
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Devices => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let devices = client.devices(&session).await?;
+            if json_output {
+                println!("{}", json!({"items": devices}));
+                return Ok(());
+            }
+            for device in devices {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    device.id,
+                    device.controller_id,
+                    device.name,
+                    device.status,
+                    device.provisioning_state
+                );
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Enroll {
+            controller_id,
+            name,
+            new_registration,
+        } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let key_store = NativeConnectDeviceKeyStore;
+            let controller_id = uuid::Uuid::parse_str(&controller_id).map_err(|_| {
+                ApiError::new(codes::CLIENT_CONFIG, "Controller ID must be a UUID.")
+            })?;
+            let account_id = session.user.id.clone();
+            let pending_registration_id = key_store.pending_registration_id(&account_id)?;
+            let registration_id = if new_registration {
+                if pending_registration_id.is_some() {
+                    return Err(ApiError::new(
+                        codes::CLIENT_CONNECT_KEY_STORE,
+                        "A pending Connect enrollment must be resumed before starting another.",
+                    )
+                    .with_remediation(
+                        "Rerun enroll with the same controller ID and device name to finish the pending registration. Start a new registration after it becomes active and its keys are bound.",
+                    ));
+                }
+                new_connect_registration_id()
+            } else {
+                pending_registration_id.unwrap_or_else(new_connect_registration_id)
+            };
+            let wireguard_key =
+                match key_store.load_registration_key(&account_id, &registration_id)? {
+                    Some(key) => key,
+                    None => {
+                        let key = WgPrivateKey::generate();
+                        key_store.store_registration_key(&account_id, &registration_id, &key)?;
+                        key
+                    }
+                };
+            let proof_key = match key_store
+                .load_registration_service_proof_key(&account_id, &registration_id)?
+            {
+                Some(key) => Some(key),
+                None => {
+                    let key = ConnectServiceProofKey::generate()?;
+                    if key_store.store_registration_service_proof_key(
+                        &account_id,
+                        &registration_id,
+                        &key,
+                    )? {
+                        Some(key)
+                    } else {
+                        None
+                    }
+                }
+            };
+            let request = ConnectDeviceEnrollmentRequest {
+                controller_id: controller_id.to_string(),
+                registration_id: registration_id.clone(),
+                name,
+                public_key: wireguard_key.public_key().0,
+                service_proof_public_key: proof_key
+                    .as_ref()
+                    .map(ConnectServiceProofKey::public_key_base64)
+                    .transpose()?,
+                platform: std::env::consts::OS.to_owned(),
+                client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            };
+            let enrollment = client.enroll_device(&session, &request).await?;
+            if enrollment.device.controller_id != request.controller_id {
+                return Err(ApiError::new(
+                    codes::CLIENT_CONNECT,
+                    "Connect returned an enrolled device for a different controller.",
+                ));
+            }
+            if enrollment.config.device_id != enrollment.device.id {
+                return Err(ApiError::new(
+                    codes::CLIENT_CONNECT,
+                    "Connect returned remote configuration for a different device.",
+                ));
+            }
+            let active = enrollment.device.provisioning_state == ConnectDeviceStatus::Active
+                && enrollment.config.status == ozma_client::ConnectRemoteConfigStatus::Ready;
+            let config_status = match &enrollment.config.status {
+                ozma_client::ConnectRemoteConfigStatus::Pending => "pending",
+                ozma_client::ConnectRemoteConfigStatus::Ready => "ready",
+                ozma_client::ConnectRemoteConfigStatus::Revoked => "revoked",
+            };
+            if active {
+                key_store.bind_registration(
+                    &account_id,
+                    &registration_id,
+                    &enrollment.device.id,
+                )?;
+            }
+            if json_output {
+                println!(
+                    "{}",
+                    json!({
+                        "device_id": enrollment.device.id,
+                        "controller_id": enrollment.device.controller_id,
+                        "registration_id": registration_id,
+                        "name": enrollment.device.name,
+                        "status": enrollment.device.provisioning_state,
+                        "config_status": config_status,
+                        "service_proof_key_stored": proof_key.is_some(),
+                        "service_channel": "not_implemented",
+                        "tunnel_started": false,
+                    })
+                );
+            } else {
+                println!("device_id: {}", enrollment.device.id);
+                println!("registration_id: {registration_id}");
+                println!("status: {}", enrollment.device.provisioning_state);
+                println!("remote config: {config_status}");
+                println!("service proof key stored: {}", proof_key.is_some());
+                println!("tunnel started: no (enrollment does not change host networking)");
+                println!("service channel: not implemented");
+                if !active {
+                    println!(
+                        "device remains pending; re-run with the same controller and name to retry"
+                    );
+                }
+                if proof_key.is_none() {
+                    println!(
+                        "this key store does not support service proof; the device is not eligible for service-session offers"
+                    );
+                }
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Logout => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let account_id = session.user.id.clone();
+            client.logout(session).await?;
+            sessions.delete(&account_id).map_err(|error| {
+                error.with_remediation(
+                    "Connect revoked the remote session, but the local credential remains in the OS credential store. Retry logout or remove the `io.ozmalabs.ozma-connect.session` credential for this account.",
+                )
+            })?;
+            if json_output {
+                println!("{}", json!({"status":"logged_out"}));
+            } else {
+                println!("Connect session revoked and removed from the OS credential store.");
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+async fn load_connect_session(
+    client: &ConnectClient,
+    sessions: &NativeConnectSessionStore,
+) -> Result<ConnectSession, ApiError> {
+    let session = sessions
+        .load_last_for_origin(client.base_url())?
+        .ok_or_else(|| {
+            ApiError::new(
+                codes::CLIENT_CONFIG,
+                "No Connect session is stored for this service.",
+            )
+            .with_remediation(
+                "Run `ozma-client connect-account --connect-url URL login --email EMAIL`.",
+            )
+        })?;
+    client.session(&session).await.map_err(|error| {
+        error.with_remediation(
+            "The saved session is expired or revoked. Sign in again with the same Connect service URL.",
+        )
+    })?;
+    Ok(session)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+fn prompt_hidden(prompt: &str) -> Result<Zeroizing<String>, ApiError> {
+    rpassword::prompt_password(prompt)
+        .map(Zeroizing::new)
+        .map_err(|_| {
+            ApiError::new(
+                codes::CLIENT_CONFIG,
+                "Could not read a hidden secret from the terminal.",
+            )
+            .with_remediation("Run this command from an interactive terminal.")
+        })
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+fn print_session_identity(account_id: &str, email: &str, plan: &str, json_output: bool) {
+    if json_output {
+        println!(
+            "{}",
+            json!({"account_id":account_id,"email":email,"plan":plan})
+        );
+    } else {
+        println!("Connect session stored in the OS credential service.");
+        println!("account_id: {account_id}");
+        println!("email: {email}");
+        println!("plan: {plan}");
     }
 }
 

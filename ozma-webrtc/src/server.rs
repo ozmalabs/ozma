@@ -45,8 +45,8 @@ use crate::sdp::{
 };
 use crate::shm::{read_frame, FrameSpec};
 use crate::signaling::{
-    answer_response, bitrate_ack, candidate_ack, error_ack, error_response, parse_message,
-    ClientMessage, IceKind,
+    answer_response, bitrate_ack, candidate_ack, configure_ice_ack, error_ack, error_response,
+    normalize_ice_server, parse_message, ClientMessage, IceKind,
 };
 
 /// Shared-memory and frame pacing configuration.
@@ -67,6 +67,11 @@ pub struct ServerConfig {
     /// Optional native Opus capture; `None` keeps the helper video-only.
     pub audio: Option<AudioConfig>,
     pub ice_servers: Vec<RTCIceServer>,
+    /// Non-secret server marker. When present without CLI credentials, the
+    /// node must complete the protected configure-ice handshake before offers.
+    pub turn_server: Option<String>,
+    /// True when complete legacy CLI credentials preconfigure TURN.
+    pub turn_configured: bool,
     pub gather_timeout: Duration,
     pub max_sessions: usize,
 }
@@ -410,6 +415,14 @@ pub struct NativeHelper {
     video: Arc<VideoStream>,
     audio: Option<Arc<AudioStream>>,
     sessions: Arc<Mutex<HashMap<String, SessionEntry>>>,
+    ice_state: tokio::sync::Mutex<IceState>,
+}
+
+struct IceState {
+    servers: Vec<RTCIceServer>,
+    required_turn_server: Option<String>,
+    turn_configured: bool,
+    sessions_started: bool,
 }
 
 /// The single H.264 capability this helper sends.
@@ -488,6 +501,12 @@ impl NativeHelper {
             None => None,
         };
         Ok(Arc::new(Self {
+            ice_state: tokio::sync::Mutex::new(IceState {
+                servers: config.ice_servers.clone(),
+                required_turn_server: config.turn_server.clone(),
+                turn_configured: config.turn_configured,
+                sessions_started: false,
+            }),
             config,
             video,
             audio,
@@ -517,10 +536,11 @@ impl NativeHelper {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(
+            std::fs::set_permissions(
                 &self.config.socket_path,
-                std::fs::Permissions::from_mode(0o777),
-            );
+                std::fs::Permissions::from_mode(0o600),
+            )
+            .map_err(|error| format!("could not restrict signaling socket permissions: {error}"))?;
         }
         info!(
             socket = %self.config.socket_path.display(),
@@ -539,6 +559,14 @@ impl NativeHelper {
                         Ok((stream, _addr)) => {
                             let helper = self.clone();
                             tokio::spawn(async move {
+                                let same_uid = stream
+                                    .peer_cred()
+                                    .map(|credentials| credentials.uid() == unsafe { libc::geteuid() })
+                                    .unwrap_or(false);
+                                if !same_uid {
+                                    warn!("rejected signaling client with different or unavailable peer UID");
+                                    return;
+                                }
                                 helper.handle_connection(stream).await;
                             });
                         }
@@ -582,6 +610,17 @@ impl NativeHelper {
             }
 
             let response = match parse_message(&line) {
+                Ok(ClientMessage::ConfigureIce {
+                    version,
+                    turn_server,
+                    username,
+                    password,
+                }) => {
+                    let ok = self
+                        .configure_ice(version, &turn_server, &username, &password)
+                        .await;
+                    configure_ice_ack(ok)
+                }
                 Ok(ClientMessage::Offer { sdp }) => match self.create_session(&sdp).await {
                     Ok((answer, session)) => {
                         owned.push(session.clone());
@@ -624,6 +663,16 @@ impl NativeHelper {
     }
 
     async fn create_session(&self, offer_sdp: &str) -> Result<(String, String), String> {
+        let ice_servers = {
+            let mut ice = self.ice_state.lock().await;
+            if ice.required_turn_server.is_some() && !ice.turn_configured {
+                return Err(
+                    "TURN is required but protected ICE configuration was not completed".to_owned(),
+                );
+            }
+            ice.sessions_started = true;
+            ice.servers.clone()
+        };
         let session_count = self
             .sessions
             .lock()
@@ -680,7 +729,7 @@ impl NativeHelper {
             .build();
 
         let mut configuration = RTCConfiguration::default();
-        configuration.ice_servers = self.config.ice_servers.clone();
+        configuration.ice_servers = ice_servers;
         let pc = Arc::new(
             api.new_peer_connection(configuration)
                 .await
@@ -865,6 +914,42 @@ impl NativeHelper {
         Ok((answer_sdp, session))
     }
 
+    async fn configure_ice(
+        &self,
+        version: u64,
+        turn_server: &str,
+        username: &str,
+        password: &str,
+    ) -> bool {
+        if version != 1 || username.is_empty() || password.is_empty() {
+            return false;
+        }
+        let Ok(normalized) = normalize_ice_server(turn_server, IceKind::Turn) else {
+            return false;
+        };
+        let mut ice = self.ice_state.lock().await;
+        if ice.sessions_started || ice.turn_configured {
+            return false;
+        }
+        let Some(expected) = ice.required_turn_server.as_deref() else {
+            return false;
+        };
+        let Ok(expected) = normalize_ice_server(expected, IceKind::Turn) else {
+            return false;
+        };
+        if normalized != expected {
+            return false;
+        }
+        ice.servers.push(RTCIceServer {
+            urls: vec![normalized],
+            username: username.to_owned(),
+            credential: password.to_owned(),
+            credential_type: RTCIceCredentialType::Password,
+        });
+        ice.turn_configured = true;
+        true
+    }
+
     async fn add_ice_candidate(
         &self,
         session: Option<&str>,
@@ -940,13 +1025,21 @@ pub fn ice_servers(
         });
     }
     if let Some(turn) = turn_server {
-        servers.push(RTCIceServer {
-            urls: vec![crate::signaling::normalize_ice_server(turn, IceKind::Turn)
-                .map_err(|e| e.to_string())?],
-            username: turn_user.unwrap_or_default().to_owned(),
-            credential: turn_password.unwrap_or_default().to_owned(),
-            credential_type: RTCIceCredentialType::Password,
-        });
+        let normalized = crate::signaling::normalize_ice_server(turn, IceKind::Turn)
+            .map_err(|e| e.to_string())?;
+        match (turn_user, turn_password) {
+            (Some(username), Some(password)) => servers.push(RTCIceServer {
+                urls: vec![normalized],
+                username: username.to_owned(),
+                credential: password.to_owned(),
+                credential_type: RTCIceCredentialType::Password,
+            }),
+            (None, None) => {
+                // Node-managed mode passes the non-secret TURN server marker
+                // here and sends credentials after socket authorization.
+            }
+            _ => return Err("TURN username and password must be configured together".to_owned()),
+        }
     }
     Ok(servers)
 }

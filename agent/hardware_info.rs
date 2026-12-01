@@ -19,7 +19,8 @@
 //!    hardware sensors as additional ozma_node_* gauge metrics.
 
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::thread;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
@@ -603,6 +604,50 @@ pub struct LinuxHardwareCollector {
 }
 
 const MAX_HARDWARE_TEXT_BYTES: usize = 64 * 1024;
+const MAX_HARDWARE_COMMAND_STDOUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HARDWARE_COMMAND_STDERR_BYTES: usize = 64 * 1024;
+
+fn read_hardware_command_stream(reader: impl Read, limit: usize, stream: &str) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("failed to read hardware probe {stream}"))?;
+    if bytes.len() > limit {
+        return Err(anyhow!("hardware probe {stream} output exceeds {limit} byte limit"));
+    }
+    Ok(bytes)
+}
+
+/// Run an optional hardware probe without allowing either pipe to block it.
+fn run_bounded_hardware_command(command: &mut Command) -> Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("failed to start hardware probe")?;
+    let stdout = child.stdout.take().map(|reader| {
+        thread::spawn(move || {
+            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDOUT_BYTES, "stdout")
+        })
+    });
+    let stderr = child.stderr.take().map(|reader| {
+        thread::spawn(move || {
+            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDERR_BYTES, "stderr")
+        })
+    });
+    let status = child.wait().context("failed to wait for hardware probe")?;
+    let stdout = stdout
+        .map(|thread| thread.join().map_err(|_| anyhow!("hardware stdout reader panicked"))?)
+        .transpose()?
+        .unwrap_or_default();
+    let stderr = stderr
+        .map(|thread| thread.join().map_err(|_| anyhow!("hardware stderr reader panicked"))?)
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Output { status, stdout, stderr })
+}
 
 fn read_bounded_hardware_text(path: &str) -> Result<String> {
     let mut bytes = Vec::new();
@@ -636,11 +681,11 @@ impl LinuxHardwareCollector {
             .unwrap_or_default()
             .as_secs_f64()
     }
-    
+
     fn read_file_to_string(&self, path: &str) -> Result<String> {
         read_bounded_hardware_text(path)
     }
-    
+
     fn read_file_to_int(&self, path: &str) -> Result<i64> {
         let content = self.read_file_to_string(path)?;
         content.trim().parse::<i64>()
@@ -652,12 +697,12 @@ impl HardwareCollector for LinuxHardwareCollector {
     fn collect(&self) -> Result<HardwareSnapshot> {
         let mut snap = HardwareSnapshot::default();
         snap.timestamp = self.get_timestamp();
-        
+
         // Collect basic system info
         snap.hostname = get_hostname();
         snap.os = "Linux".to_string();
         snap.os_version = get_os_version();
-        
+
         // Collect hardware components
         snap.cpu = self.collect_cpu()?;
         snap.memory_slots = self.collect_memory()?;
@@ -665,15 +710,15 @@ impl HardwareCollector for LinuxHardwareCollector {
         snap.gpus = self.collect_gpus()?;
         snap.storage = self.collect_storage()?;
         snap.motherboard = self.collect_motherboard()?;
-        
+
         let (fans, voltages) = self.collect_hwmon_fans_voltages()?;
         snap.fans = fans;
         snap.voltages = voltages;
-        
+
         snap.batteries = self.collect_batteries()?;
         snap.pcie_devices = self.collect_pcie()?;
         snap.network = self.collect_network()?;
-        
+
         Ok(snap)
     }
 }
@@ -681,7 +726,7 @@ impl HardwareCollector for LinuxHardwareCollector {
 impl LinuxHardwareCollector {
     fn collect_cpu(&self) -> Result<CpuPackageInfo> {
         let mut cpu = CpuPackageInfo::default();
-        
+
         // Get basic CPU info from /proc/cpuinfo
         let cpuinfo = self.read_file_to_string("/proc/cpuinfo")?;
         for line in cpuinfo.lines() {
@@ -689,10 +734,10 @@ impl LinuxHardwareCollector {
             if parts.len() != 2 {
                 continue;
             }
-            
+
             let key = parts[0].trim();
             let value = parts[1].trim();
-            
+
             match key {
                 "model name" => {
                     if cpu.brand.is_empty() {
@@ -730,7 +775,7 @@ impl LinuxHardwareCollector {
                             "tsc_deadline_timer", "xsave", "xsavec",
                             "hypervisor", "ept", "vnmi", "x2apic", "lm"
                         ];
-                        
+
                         for flag in value.split_whitespace() {
                             if known_flags.contains(&flag) {
                                 cpu.instructions.push(flag.to_uppercase());
@@ -742,7 +787,7 @@ impl LinuxHardwareCollector {
                 _ => {}
             }
         }
-        
+
         // Get socket count
         let physical_ids: Vec<&str> = cpuinfo
             .lines()
@@ -758,7 +803,7 @@ impl LinuxHardwareCollector {
         if cpu.sockets == 0 {
             cpu.sockets = 1;
         }
-        
+
         // Get core counts
         let cores_list: Vec<&str> = cpuinfo
             .lines()
@@ -770,13 +815,13 @@ impl LinuxHardwareCollector {
                 }
             })
             .collect();
-        
+
         if let Some(cores_str) = cores_list.first() {
             if let Ok(cores_per_socket) = cores_str.parse::<u32>() {
                 cpu.physical_cores = cores_per_socket * cpu.sockets;
             }
         }
-        
+
         // Use sysinfo for logical cores
         let mut sys = System::new_all();
         sys.refresh_cpu();
@@ -784,7 +829,7 @@ impl LinuxHardwareCollector {
         if cpu.logical_cores == 0 {
             cpu.logical_cores = 1;
         }
-        
+
         // Get microcode from /proc/cpuinfo
         for line in cpuinfo.lines() {
             if line.starts_with("microcode") {
@@ -795,10 +840,10 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         // Collect per-core data
         cpu.cores = self.collect_cpu_cores(cpu.logical_cores)?;
-        
+
         // Package temperature
         let pkg_temp = self.read_hwmon_package_temp()?;
         if pkg_temp > 0.0 {
@@ -808,30 +853,30 @@ impl LinuxHardwareCollector {
                 .map(|c| c.temperature_c)
                 .fold(0.0, f32::max);
         }
-        
+
         // RAPL power
         let (pkg_power, core_power, uncore_power, dram_power) = self.read_rapl_power()?;
         cpu.package_power_w = pkg_power;
         cpu.core_power_w = core_power;
         cpu.uncore_power_w = uncore_power;
         cpu.dram_power_w = dram_power;
-        
+
         // VCore voltage
         cpu.core_voltage_v = self.read_vcore()?;
-        
+
         Ok(cpu)
     }
-    
+
     fn collect_cpu_cores(&self, num_cores: u32) -> Result<Vec<CpuCoreInfo>> {
         let mut cores = Vec::new();
         let hwmon_temps = self.read_hwmon_core_temps()?;
-        
+
         for i in 0..num_cores {
             let mut core = CpuCoreInfo {
                 index: i,
                 ..Default::default()
             };
-            
+
             // Clock frequency
             let freq_path = format!("/sys/devices/system/cpu/cpu{}/cpufreq/scaling_cur_freq", i);
             if Path::new(&freq_path).exists() {
@@ -841,49 +886,49 @@ impl LinuxHardwareCollector {
                     }
                 }
             }
-            
+
             // Temperature
             if (i as usize) < hwmon_temps.len() {
                 core.temperature_c = hwmon_temps[i as usize];
             }
-            
+
             cores.push(core);
         }
-        
+
         Ok(cores)
     }
-    
+
     fn read_hwmon_core_temps(&self) -> Result<Vec<f32>> {
         let mut temps = HashMap::new();
         let hwmon_base = "/sys/class/hwmon";
-        
+
         if !Path::new(hwmon_base).exists() {
             return Ok(Vec::new());
         }
-        
+
         let paths = fs::read_dir(hwmon_base)?;
         for entry in paths {
             let entry = entry?;
             let path = entry.path();
-            
+
             if !path.is_dir() {
                 continue;
             }
-            
+
             let name_path = path.join("name");
             if !name_path.exists() {
                 continue;
             }
-            
+
             let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                 .trim()
                 .to_string();
-            
-            if !["coretemp", "k10temp", "zenpower", "nct6775", 
+
+            if !["coretemp", "k10temp", "zenpower", "nct6775",
                  "nct6779", "w83795g"].contains(&name.as_str()) {
                 continue;
             }
-            
+
             let temp_inputs = path.join("temp*_input");
             // In real implementation, we'd glob this pattern
             // For now, we'll check a few common ones
@@ -892,7 +937,7 @@ impl LinuxHardwareCollector {
                 if !inp_path.exists() {
                     continue;
                 }
-                
+
                 let label_path = path.join(format!("temp{}_label", i));
                 let label = if label_path.exists() {
                     self.read_file_to_string(label_path.to_str().unwrap_or(""))?
@@ -901,7 +946,7 @@ impl LinuxHardwareCollector {
                 } else {
                     String::new()
                 };
-                
+
                 if label.contains("Core") {
                     if let Ok(temp_str) = self.read_file_to_string(inp_path.to_str().unwrap_or("")) {
                         if let Ok(temp) = temp_str.trim().parse::<f32>() {
@@ -916,49 +961,49 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         if temps.is_empty() {
             return Ok(Vec::new());
         }
-        
+
         let max_idx = *temps.keys().max().unwrap_or(&0);
         let mut result = Vec::new();
         for i in 0..=max_idx {
             result.push(*temps.get(&i).unwrap_or(&0.0));
         }
-        
+
         Ok(result)
     }
-    
+
     fn read_hwmon_package_temp(&self) -> Result<f32> {
         let hwmon_base = "/sys/class/hwmon";
-        
+
         if !Path::new(hwmon_base).exists() {
             return Ok(0.0);
         }
-        
+
         let paths = fs::read_dir(hwmon_base)?;
         for entry in paths {
             let entry = entry?;
             let path = entry.path();
-            
+
             if !path.is_dir() {
                 continue;
             }
-            
+
             let name_path = path.join("name");
             if !name_path.exists() {
                 continue;
             }
-            
+
             let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                 .trim()
                 .to_string();
-            
+
             if !["coretemp", "k10temp", "zenpower"].contains(&name.as_str()) {
                 continue;
             }
-            
+
             let temp_inputs = path.join("temp*_input");
             // Check common temp inputs
             for i in 1..=8 {
@@ -966,7 +1011,7 @@ impl LinuxHardwareCollector {
                 if !inp_path.exists() {
                     continue;
                 }
-                
+
                 let label_path = path.join(format!("temp{}_label", i));
                 let label = if label_path.exists() {
                     self.read_file_to_string(label_path.to_str().unwrap_or(""))?
@@ -975,7 +1020,7 @@ impl LinuxHardwareCollector {
                 } else {
                     String::new()
                 };
-                
+
                 if label.contains("Package") || label.contains("Tdie") || label.contains("Tccd") {
                     if let Ok(temp_str) = self.read_file_to_string(inp_path.to_str().unwrap_or("")) {
                         if let Ok(temp) = temp_str.trim().parse::<f32>() {
@@ -985,51 +1030,51 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok(0.0)
     }
-    
+
     fn read_rapl_power(&self) -> Result<(f32, f32, f32, f32)> {
         let rapl_base = "/sys/class/powercap";
-        
+
         if !Path::new(rapl_base).exists() {
             return Ok((0.0, 0.0, 0.0, 0.0));
         }
-        
+
         let mut pkg = 0.0;
         let mut core = 0.0;
         let mut uncore = 0.0;
         let mut dram = 0.0;
-        
+
         let paths = fs::read_dir(rapl_base)?;
         for entry in paths {
             let entry = entry?;
             let path = entry.path();
-            
+
             if !path.is_dir() {
                 continue;
             }
-            
+
             let name_path = path.join("name");
             let energy_path = path.join("energy_uj");
-            
+
             if !name_path.exists() || !energy_path.exists() {
                 continue;
             }
-            
+
             let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                 .trim()
                 .to_string();
-            
+
             // Sample energy over 100ms for instantaneous power
             if let Ok(e1_str) = self.read_file_to_string(energy_path.to_str().unwrap_or("")) {
                 if let Ok(e1) = e1_str.trim().parse::<f64>() {
                     std::thread::sleep(std::time::Duration::from_millis(100));
-                    
+
                     if let Ok(e2_str) = self.read_file_to_string(energy_path.to_str().unwrap_or("")) {
                         if let Ok(e2) = e2_str.trim().parse::<f64>() {
                             let power = ((e2 - e1) / 1e5) as f32; // uj/0.1s → watts
-                            
+
                             if name.contains("package") && !name.contains("core") {
                                 pkg += power;
                             } else if name.contains("core") {
@@ -1044,53 +1089,53 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok((pkg, core, uncore, dram))
     }
-    
+
     fn read_vcore(&self) -> Result<f32> {
         let hwmon_base = "/sys/class/hwmon";
-        
+
         if !Path::new(hwmon_base).exists() {
             return Ok(0.0);
         }
-        
+
         let paths = fs::read_dir(hwmon_base)?;
         for entry in paths {
             let entry = entry?;
             let path = entry.path();
-            
+
             if !path.is_dir() {
                 continue;
             }
-            
+
             let name_path = path.join("name");
             if !name_path.exists() {
                 continue;
             }
-            
+
             let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                 .trim()
                 .to_string();
-            
+
             let valid_names = [
                 "nct6775", "nct6779", "nct6776", "nct6791",
                 "nct6792", "nct6793", "nct6795", "nct6796",
                 "nct6797", "nct6798", "it8720f", "it8728f",
                 "it8771e", "w83627ehf", "asus_ec"
             ];
-            
+
             if !valid_names.contains(&name.as_str()) {
                 continue;
             }
-            
+
             // Check voltage inputs
             for i in 0..=16 {
                 let inp_path = path.join(format!("in{}_input", i));
                 if !inp_path.exists() {
                     continue;
                 }
-                
+
                 let label_path = path.join(format!("in{}_label", i));
                 let label = if label_path.exists() {
                     self.read_file_to_string(label_path.to_str().unwrap_or(""))?
@@ -1099,7 +1144,7 @@ impl LinuxHardwareCollector {
                 } else {
                     String::new()
                 };
-                
+
                 if label.contains("vcore") || label.contains("cpu") {
                     if let Ok(volt_str) = self.read_file_to_string(inp_path.to_str().unwrap_or("")) {
                         if let Ok(volt) = volt_str.trim().parse::<f32>() {
@@ -1109,24 +1154,24 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok(0.0)
     }
-    
+
     fn collect_memory(&self) -> Result<Vec<MemorySlotInfo>> {
         let mut slots = Vec::new();
-        
+
         // Try to run dmidecode
-        let output = Command::new("dmidecode")
-            .args(&["-t", "memory"])
-            .output();
-            
+        let output = run_bounded_hardware_command(
+            Command::new("dmidecode").args(["-t", "memory"]),
+        );
+
         if let Ok(output) = output {
             if output.status.success() {
                 let dmi_output = String::from_utf8_lossy(&output.stdout);
-                
+
                 let mut current_slot: Option<MemorySlotInfo> = None;
-                
+
                 for line in dmi_output.lines() {
                     if line.trim().is_empty() {
                         if let Some(slot) = current_slot.take() {
@@ -1136,26 +1181,26 @@ impl LinuxHardwareCollector {
                         }
                         continue;
                     }
-                    
+
                     if line.contains("Memory Device") && !line.contains("No Module Installed") {
                         current_slot = Some(MemorySlotInfo::default());
                         continue;
                     }
-                    
+
                     if line.contains("No Module Installed") {
                         current_slot = None;
                         continue;
                     }
-                    
+
                     if let Some(slot) = current_slot.as_mut() {
                         let parts: Vec<&str> = line.split(':').collect();
                         if parts.len() != 2 {
                             continue;
                         }
-                        
+
                         let key = parts[0].trim();
                         let value = parts[1].trim();
-                        
+
                         match key {
                             "Locator" => slot.slot = value.to_string(),
                             "Bank Locator" => slot.bank = value.to_string(),
@@ -1208,7 +1253,7 @@ impl LinuxHardwareCollector {
                         }
                     }
                 }
-                
+
                 // Add last slot if exists
                 if let Some(slot) = current_slot {
                     if slot.size_gb > 0.0 {
@@ -1217,20 +1262,20 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         // Try to read memory temperatures from jc42 sensors
         let hwmon_base = "/sys/class/hwmon";
         if Path::new(hwmon_base).exists() {
             if let Ok(paths) = fs::read_dir(hwmon_base) {
                 let mut dimm_temps = Vec::new();
-                
+
                 for entry in paths {
                     if let Ok(entry) = entry {
                         let path = entry.path();
                         if !path.is_dir() {
                             continue;
                         }
-                        
+
                         let name_path = path.join("name");
                         if name_path.exists() {
                             if let Ok(name) = self.read_file_to_string(name_path.to_str().unwrap_or("")) {
@@ -1248,7 +1293,7 @@ impl LinuxHardwareCollector {
                         }
                     }
                 }
-                
+
                 // Apply temperatures to slots
                 for (i, slot) in slots.iter_mut().enumerate() {
                     if i < dimm_temps.len() {
@@ -1257,34 +1302,32 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok(slots)
     }
-    
+
     fn collect_gpus(&self) -> Result<Vec<GpuInfo>> {
         let mut gpus = Vec::new();
-        
+
         // Try NVIDIA via nvidia-smi
-        let output = Command::new("nvidia-smi")
-            .args(&[
+        let output = run_bounded_hardware_command(Command::new("nvidia-smi").args([
                 "--query-gpu=index,name,memory.total,memory.used,driver_version,temperature.gpu,temperature.memory,clocks.current.graphics,clocks.current.memory,clocks.current.sm,power.draw,power.limit,fan.speed,utilization.gpu,utilization.nvenc,utilization.nvdec,pcie.link.width.current,pcie.link.gen.current,vbios_version",
                 "--format=csv,noheader,nounits"
-            ])
-            .output();
-            
+            ]));
+
         if let Ok(output) = output {
             if output.status.success() {
                 let nvidia_output = String::from_utf8_lossy(&output.stdout);
-                
+
                 for line in nvidia_output.lines() {
                     let parts: Vec<&str> = line.split(',').collect();
                     if parts.len() < 19 {
                         continue;
                     }
-                    
+
                     let parse_float = |s: &str| s.trim().parse::<f32>().unwrap_or(0.0);
                     let parse_int = |s: &str| s.trim().parse::<u32>().unwrap_or(0);
-                    
+
                     let gpu = GpuInfo {
                         index: parse_int(parts[0]),
                         vendor: "NVIDIA".to_string(),
@@ -1308,30 +1351,30 @@ impl LinuxHardwareCollector {
                         bios_version: if parts.len() > 18 { parts[18].trim().to_string() } else { String::new() },
                         ..Default::default()
                     };
-                    
+
                     gpus.push(gpu);
                 }
             }
         }
-        
+
         // If no NVIDIA GPUs found, try AMD
         if gpus.is_empty() {
             gpus.extend(self.collect_amd_gpus()?);
         }
-        
+
         Ok(gpus)
     }
-    
+
     fn collect_amd_gpus(&self) -> Result<Vec<GpuInfo>> {
         let mut gpus = Vec::new();
         let hwmon_base = "/sys/class/hwmon";
-        
+
         if !Path::new(hwmon_base).exists() {
             return Ok(gpus);
         }
-        
+
         let mut idx = 0;
-        
+
         if let Ok(paths) = fs::read_dir(hwmon_base) {
             for entry in paths {
                 if let Ok(entry) = entry {
@@ -1339,26 +1382,26 @@ impl LinuxHardwareCollector {
                     if !path.is_dir() {
                         continue;
                     }
-                    
+
                     let name_path = path.join("name");
                     if !name_path.exists() {
                         continue;
                     }
-                    
+
                     let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                         .trim()
                         .to_string();
-                    
+
                     if name != "amdgpu" {
                         continue;
                     }
-                    
+
                     let mut gpu = GpuInfo {
                         index: idx,
                         vendor: "AMD".to_string(),
                         ..Default::default()
                     };
-                    
+
                     // Model from device/product_name or PCI subsystem
                     let device_path = path.join("device");
                     for fname in &["product_name", "label"] {
@@ -1370,7 +1413,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // Temperature sensors
                     if let Ok(temp_entries) = fs::read_dir(&path) {
                         for temp_entry in temp_entries {
@@ -1379,12 +1422,12 @@ impl LinuxHardwareCollector {
                                 if !temp_path.file_name().unwrap_or_default().to_string_lossy().ends_with("_input") {
                                     continue;
                                 }
-                                
+
                                 let label_path = temp_path.with_file_name(
                                     temp_path.file_name().unwrap_or_default().to_string_lossy()
                                         .replace("_input", "_label")
                                 );
-                                
+
                                 let label = if label_path.exists() {
                                     self.read_file_to_string(label_path.to_str().unwrap_or(""))?
                                         .trim()
@@ -1392,11 +1435,11 @@ impl LinuxHardwareCollector {
                                 } else {
                                     String::new()
                                 };
-                                
+
                                 if let Ok(temp_str) = self.read_file_to_string(temp_path.to_str().unwrap_or("")) {
                                     if let Ok(temp) = temp_str.trim().parse::<f32>() {
                                         let temp_c = temp / 1000.0;
-                                        
+
                                         if label.contains("edge") || !label.contains("junction") {
                                             gpu.temperature_c = temp_c;
                                         } else if label.contains("junction") || label.contains("hotspot") {
@@ -1409,7 +1452,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // Power
                     let power_path = device_path.join("power1_average");
                     if power_path.exists() {
@@ -1419,7 +1462,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // Fan
                     let fan_path = path.join("fan1_input");
                     if fan_path.exists() {
@@ -1429,7 +1472,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // GPU clock via pp_dpm_sclk
                     let sclk_path = device_path.join("pp_dpm_sclk");
                     if sclk_path.exists() {
@@ -1445,11 +1488,11 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // VRAM
                     let vram_total_path = device_path.join("mem_info_vram_total");
                     let vram_used_path = device_path.join("mem_info_vram_used");
-                    
+
                     if vram_total_path.exists() {
                         if let Ok(vram_str) = self.read_file_to_string(vram_total_path.to_str().unwrap_or("")) {
                             if let Ok(vram) = vram_str.trim().parse::<f32>() {
@@ -1457,7 +1500,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     if vram_used_path.exists() {
                         if let Ok(vram_str) = self.read_file_to_string(vram_used_path.to_str().unwrap_or("")) {
                             if let Ok(vram) = vram_str.trim().parse::<f32>() {
@@ -1465,26 +1508,26 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     gpus.push(gpu);
                     idx += 1;
                 }
             }
         }
-        
+
         Ok(gpus)
     }
-    
+
     fn collect_storage(&self) -> Result<Vec<StorageInfo>> {
         let mut devices = Vec::new();
         let block_path = "/sys/block";
-        
+
         if !Path::new(block_path).exists() {
             return Ok(devices);
         }
-        
+
         let now = self.get_timestamp();
-        
+
         if let Ok(entries) = fs::read_dir(block_path) {
             for entry in entries {
                 if let Ok(entry) = entry {
@@ -1494,37 +1537,37 @@ impl LinuxHardwareCollector {
                     } else {
                         continue;
                     };
-                    
+
                     // Skip loop, ram, dm, sr, fd, zram devices
-                    if name.starts_with("loop") || name.starts_with("ram") || 
-                       name.starts_with("dm-") || name.starts_with("sr") || 
+                    if name.starts_with("loop") || name.starts_with("ram") ||
+                       name.starts_with("dm-") || name.starts_with("sr") ||
                        name.starts_with("fd") || name.starts_with("zram") {
                         continue;
                     }
-                    
+
                     let size_path = dev_path.join("size");
                     if !size_path.exists() {
                         continue;
                     }
-                    
+
                     let size_sectors = match self.read_file_to_int(size_path.to_str().unwrap_or("")) {
                         Ok(size) => size,
                         Err(_) => continue,
                     };
-                    
+
                     if size_sectors == 0 {
                         continue;
                     }
-                    
+
                     let mut dev = StorageInfo {
                         device: format!("/dev/{}", name),
                         capacity_bytes: (size_sectors * 512) as u64,
                         ..Default::default()
                     };
-                    
+
                     // Model, serial, rotational, interface
                     let device_path = dev_path.join("device");
-                    for (fname, attr) in &[("model", "model"), ("serial", "serial"), 
+                    for (fname, attr) in &[("model", "model"), ("serial", "serial"),
                                           ("vendor", ""), ("firmware_rev", "firmware")] {
                         let p = device_path.join(fname);
                         if p.exists() {
@@ -1539,14 +1582,14 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     let rotational_path = dev_path.join("queue/rotational");
                     if rotational_path.exists() {
                         if let Ok(rot_str) = self.read_file_to_string(rotational_path.to_str().unwrap_or("")) {
                             dev.rotational = rot_str.trim() == "1";
                         }
                     }
-                    
+
                     // Interface detection
                     if name.starts_with("nvme") {
                         dev.interface = "NVMe".to_string();
@@ -1560,7 +1603,7 @@ impl LinuxHardwareCollector {
                             dev.interface = if dev.rotational { "HDD/SATA".to_string() } else { "SATA".to_string() };
                         }
                     }
-                    
+
                     // Read/write rates from /sys/block/*/stat
                     let stat_path = dev_path.join("stat");
                     if stat_path.exists() {
@@ -1584,35 +1627,35 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // SMART data
                     dev.smart = self.collect_smart(&name, &dev.interface)?;
                     if let Some(ref smart) = dev.smart {
                         dev.temperature_c = smart.temperature_c;
                     }
-                    
+
                     devices.push(dev);
                 }
             }
         }
-        
+
         Ok(devices)
     }
-    
+
     fn collect_smart(&self, device: &str, interface: &str) -> Result<Option<SmartData>> {
-        let output = Command::new("smartctl")
-            .args(&["-x", "--json=c", &format!("/dev/{}", device)])
-            .output();
-            
+        let output = run_bounded_hardware_command(
+            Command::new("smartctl").args(["-x", "--json=c", &format!("/dev/{device}")]),
+        );
+
         if let Ok(output) = output {
             if !output.status.success() && !output.status.code().unwrap_or(1) & !0x01 != 0 {
                 return Ok(None);
             }
-            
+
             let smart_output = String::from_utf8_lossy(&output.stdout);
             if let Ok(data) = serde_json::from_str::<serde_json::Value>(&smart_output) {
                 let mut smart = SmartData::default();
-                
+
                 // Overall health
                 if let Some(status) = data.get("smart_status") {
                     if let Some(passed) = status.get("passed") {
@@ -1623,21 +1666,21 @@ impl LinuxHardwareCollector {
                         }
                     }
                 }
-                
+
                 // Power-on hours
                 if let Some(poh) = data.get("power_on_time") {
                     if let Some(hours) = poh.get("hours") {
                         smart.power_on_hours = hours.as_u64().unwrap_or(0);
                     }
                 }
-                
+
                 // Temperature
                 if let Some(temp) = data.get("temperature") {
                     if let Some(current) = temp.get("current") {
                         smart.temperature_c = current.as_f64().unwrap_or(0.0) as f32;
                     }
                 }
-                
+
                 // ATA attributes
                 if let Some(ata_attrs) = data.get("ata_smart_attributes") {
                     if let Some(table) = ata_attrs.get("table") {
@@ -1651,7 +1694,7 @@ impl LinuxHardwareCollector {
                                 let threshold = attr.get("thresh").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                                 let flags = attr.get("flags").and_then(|v| v.get("value")).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                                 let pre_fail = attr.get("flags").and_then(|v| v.get("prefailure")).and_then(|v| v.as_bool()).unwrap_or(false);
-                                
+
                                 let sa = SmartAttribute {
                                     id,
                                     name,
@@ -1663,9 +1706,9 @@ impl LinuxHardwareCollector {
                                     pre_fail,
                                     failing: value != 0 && value <= threshold && pre_fail,
                                 };
-                                
+
                                 smart.attributes.push(sa);
-                                
+
                                 // Extract key attrs
                                 if id == 5 {
                                     smart.reallocated_sectors = raw;
@@ -1678,13 +1721,13 @@ impl LinuxHardwareCollector {
                         }
                     }
                 }
-                
+
                 // Calculate health from reallocated/pending/uncorrectable
                 let penalty = (smart.reallocated_sectors * 2 +
                               smart.pending_sectors * 2 +
                               smart.uncorrectable_errors * 5) as u32;
                 smart.health_percent = 100u32.saturating_sub(penalty.min(100));
-                
+
                 // NVMe data
                 if let Some(nvme_health) = data.get("nvme_smart_health_information_log") {
                     let nvme = NvmeData {
@@ -1702,25 +1745,25 @@ impl LinuxHardwareCollector {
                         unsafe_shutdowns: nvme_health.get("unsafe_shutdowns").and_then(|v| v.as_u64()).unwrap_or(0),
                         critical_warning: nvme_health.get("critical_warning").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                     };
-                    
+
                     smart.nvme = Some(nvme);
                     smart.health_percent = 100u32.saturating_sub(nvme.percentage_used);
-                    
+
                     if nvme.critical_warning != 0 {
                         smart.overall_status = "FAILED".to_string();
                     }
                 }
-                
+
                 return Ok(Some(smart));
             }
         }
-        
+
         Ok(None)
     }
-    
+
     fn collect_motherboard(&self) -> Result<MotherboardInfo> {
         let mut mb = MotherboardInfo::default();
-        
+
         // DMI fields
         let dmi_fields = [
             ("/sys/class/dmi/id/board_vendor", "manufacturer"),
@@ -1730,7 +1773,7 @@ impl LinuxHardwareCollector {
             ("/sys/class/dmi/id/bios_version", "bios_version"),
             ("/sys/class/dmi/id/bios_date", "bios_date"),
         ];
-        
+
         for (path, attr) in &dmi_fields {
             if Path::new(path).exists() {
                 if let Ok(content) = self.read_file_to_string(path) {
@@ -1747,12 +1790,12 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         // Chipset from lspci
-        let output = Command::new("lspci")
-            .args(&["-mm", "-d", "::0600"])
-            .output();
-            
+        let output = run_bounded_hardware_command(
+            Command::new("lspci").args(["-mm", "-d", "::0600"]),
+        );
+
         if let Ok(output) = output {
             if output.status.success() && !output.stdout.is_empty() {
                 let lspci_output = String::from_utf8_lossy(&output.stdout);
@@ -1765,7 +1808,7 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         // VRM / PCH temperatures from hwmon
         let hwmon_base = "/sys/class/hwmon";
         if Path::new(hwmon_base).exists() {
@@ -1776,27 +1819,27 @@ impl LinuxHardwareCollector {
                         if !path.is_dir() {
                             continue;
                         }
-                        
+
                         let name_path = path.join("name");
                         if !name_path.exists() {
                             continue;
                         }
-                        
+
                         let valid_names = [
                             "nct6775", "nct6779", "nct6776", "nct6791",
                             "nct6792", "nct6793", "nct6795", "nct6796",
                             "nct6797", "nct6798", "asus_ec", "it8720f",
                             "it8728f", "it8771e", "w83627ehf"
                         ];
-                        
+
                         let name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                             .trim()
                             .to_string();
-                        
+
                         if !valid_names.contains(&name.as_str()) {
                             continue;
                         }
-                        
+
                         // Check temperature inputs
                         if let Ok(temp_entries) = fs::read_dir(&path) {
                             for temp_entry in temp_entries {
@@ -1805,12 +1848,12 @@ impl LinuxHardwareCollector {
                                     if !temp_path.file_name().unwrap_or_default().to_string_lossy().ends_with("_input") {
                                         continue;
                                     }
-                                    
+
                                     let label_path = temp_path.with_file_name(
                                         temp_path.file_name().unwrap_or_default().to_string_lossy()
                                             .replace("_input", "_label")
                                     );
-                                    
+
                                     let label = if label_path.exists() {
                                         self.read_file_to_string(label_path.to_str().unwrap_or(""))?
                                             .trim()
@@ -1818,12 +1861,12 @@ impl LinuxHardwareCollector {
                                     } else {
                                         String::new()
                                     };
-                                    
+
                                     if let Ok(temp_str) = self.read_file_to_string(temp_path.to_str().unwrap_or("")) {
                                         if let Ok(temp) = temp_str.trim().parse::<f32>() {
                                             let temp_c = temp / 1000.0;
                                             let ll = label.to_lowercase();
-                                            
+
                                             if ll.contains("vrm") || ll.contains("vcore") {
                                                 mb.vrm_temp_c = temp_c;
                                             } else if ll.contains("pch") {
@@ -1842,19 +1885,19 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok(mb)
     }
-    
+
     fn collect_hwmon_fans_voltages(&self) -> Result<(Vec<FanReading>, Vec<VoltageReading>)> {
         let mut fans = Vec::new();
         let mut voltages = Vec::new();
         let hwmon_base = "/sys/class/hwmon";
-        
+
         if !Path::new(hwmon_base).exists() {
             return Ok((fans, voltages));
         }
-        
+
         if let Ok(paths) = fs::read_dir(hwmon_base) {
             for entry in paths {
                 if let Ok(entry) = entry {
@@ -1862,16 +1905,16 @@ impl LinuxHardwareCollector {
                     if !path.is_dir() {
                         continue;
                     }
-                    
+
                     let name_path = path.join("name");
                     if !name_path.exists() {
                         continue;
                     }
-                    
+
                     let chip_name = self.read_file_to_string(name_path.to_str().unwrap_or(""))?
                         .trim()
                         .to_string();
-                    
+
                     // Fan inputs
                     if let Ok(fan_entries) = fs::read_dir(&path) {
                         for fan_entry in fan_entries {
@@ -1880,7 +1923,7 @@ impl LinuxHardwareCollector {
                                 if !fan_path.file_name().unwrap_or_default().to_string_lossy().ends_with("_input") {
                                     continue;
                                 }
-                                
+
                                 let file_name = fan_path.file_name().unwrap_or_default().to_string_lossy();
                                 if let Some(n) = file_name.strip_suffix("_input").and_then(|s| s.strip_prefix("fan")) {
                                     let label_path = path.join(format!("fan{}_label", n));
@@ -1891,7 +1934,7 @@ impl LinuxHardwareCollector {
                                     } else {
                                         format!("{} Fan{}", chip_name, n)
                                     };
-                                    
+
                                     if let Ok(rpm_str) = self.read_file_to_string(fan_path.to_str().unwrap_or("")) {
                                         if let Ok(rpm) = rpm_str.trim().parse::<u32>() {
                                             if rpm > 0 && rpm <= 20000 {
@@ -1903,7 +1946,7 @@ impl LinuxHardwareCollector {
                                                 } else {
                                                     0
                                                 };
-                                                
+
                                                 fans.push(FanReading {
                                                     name: label,
                                                     rpm,
@@ -1918,7 +1961,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // Voltage inputs
                     if let Ok(volt_entries) = fs::read_dir(&path) {
                         for volt_entry in volt_entries {
@@ -1927,7 +1970,7 @@ impl LinuxHardwareCollector {
                                 if !volt_path.file_name().unwrap_or_default().to_string_lossy().ends_with("_input") {
                                     continue;
                                 }
-                                
+
                                 let file_name = volt_path.file_name().unwrap_or_default().to_string_lossy();
                                 if let Some(n) = file_name.strip_suffix("_input").and_then(|s| s.strip_prefix("in")) {
                                     let label_path = path.join(format!("in{}_label", n));
@@ -1938,7 +1981,7 @@ impl LinuxHardwareCollector {
                                     } else {
                                         format!("{} V{}", chip_name, n)
                                     };
-                                    
+
                                     if let Ok(mv_str) = self.read_file_to_string(volt_path.to_str().unwrap_or("")) {
                                         if let Ok(mv) = mv_str.trim().parse::<f32>() {
                                             let v = mv / 1000.0;
@@ -1955,7 +1998,7 @@ impl LinuxHardwareCollector {
                                                         0.0
                                                     }
                                                 };
-                                                
+
                                                 let max_v = {
                                                     let max_path = path.join(format!("in{}_max", n));
                                                     if max_path.exists() {
@@ -1968,7 +2011,7 @@ impl LinuxHardwareCollector {
                                                         0.0
                                                     }
                                                 };
-                                                
+
                                                 voltages.push(VoltageReading {
                                                     name: label,
                                                     voltage_v: v,
@@ -1986,53 +2029,53 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok((fans, voltages))
     }
-    
+
     fn collect_batteries(&self) -> Result<Vec<BatteryInfo>> {
         let mut bats = Vec::new();
         let ps_base = "/sys/class/power_supply";
-        
+
         if !Path::new(ps_base).exists() {
             return Ok(bats);
         }
-        
+
         if let Ok(entries) = fs::read_dir(ps_base) {
             for entry in entries {
                 if let Ok(entry) = entry {
                     let ps_path = entry.path();
-                    
+
                     let type_path = ps_path.join("type");
                     if !type_path.exists() {
                         continue;
                     }
-                    
+
                     let ps_type = self.read_file_to_string(type_path.to_str().unwrap_or(""))?
                         .trim()
                         .to_string();
-                    
+
                     if ps_type != "Battery" {
                         continue;
                     }
-                    
+
                     let name = if let Some(name) = ps_path.file_name() {
                         name.to_string_lossy().to_string()
                     } else {
                         continue;
                     };
-                    
+
                     let mut bat = BatteryInfo {
                         name,
                         ..Default::default()
                     };
-                    
+
                     let read_int = |fname: &str| -> i64 {
                         let p = ps_path.join(fname);
                         self.read_file_to_int(p.to_str().unwrap_or(""))
                             .unwrap_or(0)
                     };
-                    
+
                     let read_string = |fname: &str| -> String {
                         let p = ps_path.join(fname);
                         self.read_file_to_string(p.to_str().unwrap_or(""))
@@ -2040,12 +2083,12 @@ impl LinuxHardwareCollector {
                             .trim()
                             .to_string()
                     };
-                    
+
                     bat.status = read_string("status");
                     bat.technology = read_string("technology");
                     bat.cycle_count = read_int("cycle_count") as u32;
                     bat.voltage_mv = (read_int("voltage_now") / 1000) as u32;
-                    
+
                     // Energy units (preferred) or charge units
                     if ps_path.join("energy_full_design").exists() {
                         bat.capacity_design_mwh = (read_int("energy_full_design") / 1000) as u32;
@@ -2060,27 +2103,25 @@ impl LinuxHardwareCollector {
                         bat.capacity_now_mwh = (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
                         bat.charge_rate_mw = (read_int("current_now") * v_uv / 1_000_000_000) as u32;
                     }
-                    
+
                     bats.push(bat);
                 }
             }
         }
-        
+
         Ok(bats)
     }
-    
+
     fn collect_pcie(&self) -> Result<Vec<PcieDevice>> {
         let mut devices = Vec::new();
-        
-        let output = Command::new("lspci")
-            .args(&["-vmm"])
-            .output();
-            
+
+        let output = run_bounded_hardware_command(Command::new("lspci").args(["-vmm"]));
+
         if let Ok(output) = output {
             if output.status.success() {
                 let lspci_output = String::from_utf8_lossy(&output.stdout);
                 let mut current = std::collections::HashMap::new();
-                
+
                 for line in lspci_output.lines() {
                     if line.trim().is_empty() {
                         if !current.is_empty() {
@@ -2093,16 +2134,16 @@ impl LinuxHardwareCollector {
                                 driver: current.get("Driver").cloned().unwrap_or_default(),
                                 ..Default::default()
                             };
-                            
+
                             // Check PCIe link width for this device
                             let slot_id = d.slot.replace(":", "/").replace(".", "/");
                             let link_path = format!("/sys/bus/pci/devices/0000:{}", d.slot);
                             let link_path = Path::new(&link_path);
-                            
+
                             if link_path.exists() {
                                 let width_path = link_path.join("current_link_width");
                                 let gen_path = link_path.join("current_link_speed");
-                                
+
                                 if width_path.exists() {
                                     if let Ok(width_str) = self.read_file_to_string(width_path.to_str().unwrap_or("")) {
                                         if let Ok(width) = width_str.trim().parse::<u32>() {
@@ -2110,7 +2151,7 @@ impl LinuxHardwareCollector {
                                         }
                                     }
                                 }
-                                
+
                                 if gen_path.exists() {
                                     if let Ok(gen_str) = self.read_file_to_string(gen_path.to_str().unwrap_or("")) {
                                         if let Some(gen_num) = gen_str.trim().split('.').next() {
@@ -2121,7 +2162,7 @@ impl LinuxHardwareCollector {
                                     }
                                 }
                             }
-                            
+
                             devices.push(d);
                             current.clear();
                         }
@@ -2131,20 +2172,20 @@ impl LinuxHardwareCollector {
                 }
             }
         }
-        
+
         Ok(devices)
     }
-    
+
     fn collect_network(&self) -> Result<Vec<NetworkInfo>> {
         let mut nics = Vec::new();
         let net_base = "/sys/class/net";
-        
+
         if !Path::new(net_base).exists() {
             return Ok(nics);
         }
-        
+
         let now = self.get_timestamp();
-        
+
         if let Ok(entries) = fs::read_dir(net_base) {
             for entry in entries {
                 if let Ok(entry) = entry {
@@ -2154,16 +2195,16 @@ impl LinuxHardwareCollector {
                     } else {
                         continue;
                     };
-                    
+
                     if name == "lo" {
                         continue;
                     }
-                    
+
                     let mut nic = NetworkInfo {
                         name: name.clone(),
                         ..Default::default()
                     };
-                    
+
                     // MAC
                     let addr_path = iface_path.join("address");
                     if addr_path.exists() {
@@ -2171,7 +2212,7 @@ impl LinuxHardwareCollector {
                             nic.mac = mac.trim().to_string();
                         }
                     }
-                    
+
                     // Speed
                     let speed_path = iface_path.join("speed");
                     if speed_path.exists() {
@@ -2181,7 +2222,7 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // Link state
                     let state_path = iface_path.join("operstate");
                     if state_path.exists() {
@@ -2189,7 +2230,7 @@ impl LinuxHardwareCollector {
                             nic.link_up = state.trim() == "up";
                         }
                     }
-                    
+
                     // Driver
                     let driver_link = iface_path.join("device/driver");
                     if driver_link.is_symlink() {
@@ -2199,23 +2240,23 @@ impl LinuxHardwareCollector {
                             }
                         }
                     }
-                    
+
                     // RX/TX bytes and rates
                     let rx_path = iface_path.join("statistics/rx_bytes");
                     let tx_path = iface_path.join("statistics/tx_bytes");
                     let rx_err_path = iface_path.join("statistics/rx_errors");
                     let tx_err_path = iface_path.join("statistics/tx_errors");
-                    
+
                     let rx = self.read_file_to_int(rx_path.to_str().unwrap_or("")).unwrap_or(0) as u64;
                     let tx = self.read_file_to_int(tx_path.to_str().unwrap_or("")).unwrap_or(0) as u64;
                     let rx_err = self.read_file_to_int(rx_err_path.to_str().unwrap_or("")).unwrap_or(0) as u64;
                     let tx_err = self.read_file_to_int(tx_err_path.to_str().unwrap_or("")).unwrap_or(0) as u64;
-                    
+
                     nic.rx_bytes = rx;
                     nic.tx_bytes = tx;
                     nic.rx_errors = rx_err;
                     nic.tx_errors = tx_err;
-                    
+
                     if let Some(prev) = self.prev_net.get(&name) {
                         let (prx, ptx, pt) = *prev;
                         let dt = now - pt;
@@ -2224,13 +2265,13 @@ impl LinuxHardwareCollector {
                             nic.tx_rate_mbs = ((tx - ptx) as f32) / 1_000_000.0 / dt as f32;
                         }
                     }
-                    
+
                     self.prev_net.insert(name, (rx, tx, now));
                     nics.push(nic);
                 }
             }
         }
-        
+
         Ok(nics)
     }
 }
@@ -2260,10 +2301,10 @@ impl HardwareInfoCollector {
         } else {
             return Err(anyhow!("Unsupported platform"));
         };
-        
+
         Ok(Self { collector })
     }
-    
+
     pub fn snapshot(&self) -> Result<HardwareSnapshot> {
         self.collector.collect()
     }
@@ -2272,6 +2313,7 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     fn temp_path(label: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
@@ -2297,5 +2339,24 @@ mod tests {
         let error = read_bounded_hardware_text(path.to_str().unwrap()).unwrap_err();
         assert!(error.to_string().contains("byte limit"));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn hardware_command_stream_rejects_oversized_output_but_accepts_exact_limit() {
+        let exact = read_hardware_command_stream(
+            Cursor::new(vec![b'x'; MAX_HARDWARE_COMMAND_STDERR_BYTES]),
+            MAX_HARDWARE_COMMAND_STDERR_BYTES,
+            "stderr",
+        )
+        .unwrap();
+        assert_eq!(exact.len(), MAX_HARDWARE_COMMAND_STDERR_BYTES);
+
+        let oversized = read_hardware_command_stream(
+            Cursor::new(vec![b'x'; MAX_HARDWARE_COMMAND_STDERR_BYTES + 1]),
+            MAX_HARDWARE_COMMAND_STDERR_BYTES,
+            "stderr",
+        )
+        .unwrap_err();
+        assert!(oversized.to_string().contains("exceeds"));
     }
 }

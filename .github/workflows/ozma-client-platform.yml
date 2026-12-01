@@ -1,0 +1,48 @@
+name: Ozma client platform checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ozma-*/**"
+      - "proto/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ozma-client-platform.yml"
+  pull_request:
+    paths:
+      - "ozma-*/**"
+      - "proto/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ozma-client-platform.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  connect-client:
+    name: ozma-client (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+          - os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install cmake opus
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check ozma-client for the native platform
+        run: cargo check -p ozma-client --lib --bins

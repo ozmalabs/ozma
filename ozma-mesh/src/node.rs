@@ -5,6 +5,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroizing;
 
 use crate::error::{MeshError, Result};
 
@@ -57,11 +58,14 @@ impl WgPrivateKey {
 
     /// Restore a private key from base64.
     pub fn from_base64(s: &str) -> Result<Self> {
-        let bytes = B64.decode(s)?;
-        let arr: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| MeshError::KeyError("private key must be 32 bytes".into()))?;
-        Ok(Self(StaticSecret::from(arr)))
+        let bytes = Zeroizing::new(B64.decode(s)?);
+        let arr: Zeroizing<[u8; 32]> = Zeroizing::new(
+            bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| MeshError::KeyError("private key must be 32 bytes".into()))?,
+        );
+        Ok(Self(StaticSecret::from(*arr)))
     }
 
     /// Return the raw 32-byte secret key material.

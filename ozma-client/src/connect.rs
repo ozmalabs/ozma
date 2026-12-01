@@ -1,0 +1,760 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Native client for Ozma Connect account sessions and remote-access devices.
+//!
+//! Connect access and refresh credentials are distinct from local controller
+//! API tokens: they are held only in [`ConnectSession`] and are sent only to
+//! this client's configured Connect service. This module does not persist
+//! credentials, generate or store WireGuard keys, or apply the returned tunnel
+//! configuration.
+
+use std::fmt;
+use std::time::Duration;
+
+use ozma_protocol::ApiError;
+use reqwest::{Client, Method, RequestBuilder, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::error;
+use crate::http::{self, DEFAULT_HTTP_TIMEOUT};
+
+/// Create a fresh UUID v4 registration identity for one pending Connect device.
+///
+/// Call this before generating/storing the private key, persist the returned
+/// string with that key, and reuse the same value when retrying enrollment.
+/// Never create a new registration ID for a retry of an existing registration.
+pub fn new_connect_registration_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+/// User identity returned by Connect auth endpoints.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectUser {
+    pub id: String,
+    pub email: String,
+    pub plan: String,
+}
+
+/// Connect access credential. Its contents are deliberately not serializable
+/// and its `Debug` output is redacted.
+struct ConnectAccessToken(String);
+
+/// Rotating Connect refresh credential. Its contents are deliberately not
+/// serializable and its `Debug` output is redacted.
+struct ConnectRefreshToken(String);
+
+/// An in-memory Connect session, separate from any local ControllerClient
+/// token. The caller must keep refresh calls serialized and replace the token
+/// pair returned by each successful refresh.
+pub struct ConnectSession {
+    pub user: ConnectUser,
+    access_token: ConnectAccessToken,
+    refresh_token: ConnectRefreshToken,
+    pub expires_in: u64,
+}
+
+impl fmt::Debug for ConnectSession {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectSession")
+            .field("user", &self.user)
+            .field("access_token", &"[REDACTED]")
+            .field("refresh_token", &"[REDACTED]")
+            .field("expires_in", &self.expires_in)
+            .finish()
+    }
+}
+
+impl ConnectSession {
+    /// Clone the opaque credentials for an OS credential-store write.
+    /// Callers should promptly zeroize the returned values after storing them.
+    pub(crate) fn persistence_parts(&self) -> (ConnectUser, String, String, u64) {
+        (
+            self.user.clone(),
+            self.access_token.0.clone(),
+            self.refresh_token.0.clone(),
+            self.expires_in,
+        )
+    }
+
+    /// Reconstitute a session after a credential-store read.
+    pub(crate) fn from_persistence_parts(
+        user: ConnectUser,
+        mut access_token: String,
+        mut refresh_token: String,
+        expires_in: u64,
+    ) -> Option<Self> {
+        if user.id.trim().is_empty() || access_token.is_empty() || refresh_token.is_empty() {
+            access_token.zeroize();
+            refresh_token.zeroize();
+            return None;
+        }
+        Some(Self {
+            user,
+            access_token: ConnectAccessToken(access_token),
+            refresh_token: ConnectRefreshToken(refresh_token),
+            expires_in,
+        })
+    }
+}
+
+impl fmt::Debug for ConnectAccessToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+impl Drop for ConnectAccessToken {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl fmt::Debug for ConnectRefreshToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+impl Drop for ConnectRefreshToken {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// Login credentials accepted by `POST /api/v1/auth/login`.
+#[derive(Serialize)]
+pub struct ConnectLoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+impl Drop for ConnectLoginRequest {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
+}
+
+/// Invitation redemption accepted by `POST /api/v1/auth/invitations/redeem`.
+///
+/// The private Connect schema requires a non-empty invitation code (maximum
+/// 1024 characters), a valid email, and a password between 12 and 1024
+/// characters. Passwords are not included in `Debug` output because this
+/// request intentionally does not implement `Debug`.
+#[derive(Serialize)]
+pub struct ConnectInvitationRedeemRequest {
+    pub invitation_code: String,
+    pub email: String,
+    pub password: String,
+}
+
+impl Drop for ConnectInvitationRedeemRequest {
+    fn drop(&mut self) {
+        self.invitation_code.zeroize();
+        self.password.zeroize();
+    }
+}
+
+/// A WireGuard public key and client metadata for device enrollment.
+///
+/// `controller_id` must be the UUID of an active controller owned by the
+/// authenticated Connect account. This client accepts the public key as input;
+/// private-key generation/storage is deliberately outside this API slice.
+#[derive(Clone, Debug, Serialize)]
+pub struct ConnectDeviceEnrollmentRequest {
+    pub controller_id: String,
+    /// Stable UUID created before key persistence and enrollment. The server
+    /// uses it as the idempotency identity for retry-safe device creation.
+    pub registration_id: String,
+    pub name: String,
+    pub public_key: String,
+    /// Optional standard-base64 raw 32-byte Ed25519 service-proof public key.
+    /// This is separate from the WireGuard X25519 `public_key`; omitting it
+    /// leaves the device usable for WireGuard but ineligible for service grants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_proof_public_key: Option<String>,
+    pub platform: String,
+    pub client_version: String,
+}
+
+/// Device lifecycle states returned by the Connect remote-access API.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectDeviceStatus {
+    Pending,
+    Active,
+    Revoked,
+    RevocationPending,
+    Failed,
+}
+
+impl fmt::Display for ConnectDeviceStatus {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::Revoked => "revoked",
+            Self::RevocationPending => "revocation_pending",
+            Self::Failed => "failed",
+        };
+        formatter.write_str(state)
+    }
+}
+
+/// A Connect client-device record.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectDevice {
+    pub id: String,
+    pub controller_id: String,
+    pub name: String,
+    pub status: ConnectDeviceStatus,
+    pub provisioning_state: ConnectDeviceStatus,
+    pub created_at: String,
+    pub last_seen_at: Option<String>,
+}
+
+/// Controller provisioning states returned by the owner-scoped inventory API.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectControllerProvisioningState {
+    Pending,
+    Active,
+    Failed,
+    RevocationPending,
+}
+
+impl fmt::Display for ConnectControllerProvisioningState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::Failed => "failed",
+            Self::RevocationPending => "revocation_pending",
+        };
+        formatter.write_str(state)
+    }
+}
+
+/// A controller owned by the authenticated Connect account.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectController {
+    pub id: String,
+    pub name: String,
+    /// Online/degraded/offline or another service-reported runtime state.
+    pub status: String,
+    pub provisioning_state: ConnectControllerProvisioningState,
+    pub version: Option<String>,
+    pub last_seen_at: Option<String>,
+}
+
+/// Remote-access configuration returned by enrollment or config read.
+///
+/// These values describe the relay peer only. They are not applied to a local
+/// tunnel by this client.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectRemoteConfigStatus {
+    Pending,
+    Ready,
+    Revoked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConnectRemoteAccessConfig {
+    pub device_id: String,
+    pub status: ConnectRemoteConfigStatus,
+    pub endpoint: Option<String>,
+    pub relay_pubkey: Option<String>,
+    pub assigned_address: Option<String>,
+    #[serde(default)]
+    pub allowed_routes: Vec<String>,
+    pub config_revision: Option<String>,
+}
+
+/// Response returned by `POST /api/v1/devices`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConnectDeviceEnrollmentResponse {
+    pub device: ConnectDevice,
+    pub config: ConnectRemoteAccessConfig,
+}
+
+/// The sole service enabled by Connect's v1 authorization-offer contract.
+/// This identifies an application service; it is not a host or network route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectServiceId {
+    #[serde(rename = "ozma.controller.ui-api")]
+    ControllerUiApi,
+}
+
+/// Request for a short-lived authorization offer from
+/// `POST /api/v1/service-sessions`. The nonce must be fresh for every request.
+#[derive(Serialize)]
+pub struct ConnectServiceSessionRequest {
+    contract_version: u8,
+    device_id: String,
+    controller_id: String,
+    service_id: ConnectServiceId,
+    client_nonce: String,
+    /// Local expectation only; the v1 request body does not include this key.
+    #[serde(skip)]
+    expected_service_proof_public_key: String,
+}
+
+impl fmt::Debug for ConnectServiceSessionRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectServiceSessionRequest")
+            .field("contract_version", &self.contract_version)
+            .field("device_id", &self.device_id)
+            .field("controller_id", &self.controller_id)
+            .field("service_id", &self.service_id)
+            .field("client_nonce", &"[REDACTED]")
+            .field(
+                "expected_service_proof_public_key",
+                &self.expected_service_proof_public_key,
+            )
+            .finish()
+    }
+}
+
+impl ConnectServiceSessionRequest {
+    /// Construct a v1 request from a fresh 32-byte nonce.
+    pub fn new(
+        device_id: Uuid,
+        controller_id: Uuid,
+        expected_service_proof_public_key: impl Into<String>,
+        client_nonce: [u8; 32],
+    ) -> Self {
+        let client_nonce = client_nonce
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Self {
+            contract_version: 1,
+            device_id: device_id.to_string(),
+            controller_id: controller_id.to_string(),
+            service_id: ConnectServiceId::ControllerUiApi,
+            client_nonce,
+            expected_service_proof_public_key: expected_service_proof_public_key.into(),
+        }
+    }
+}
+
+/// Opaque short-lived ticket returned by Connect. It is redacted from Debug
+/// output and zeroized when dropped. No data channel is established by it.
+pub struct ConnectServiceSessionTicket(String);
+
+impl ConnectServiceSessionTicket {
+    /// Borrow the opaque ticket for a future gateway protocol.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for ConnectServiceSessionTicket {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+impl Drop for ConnectServiceSessionTicket {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl<'de> Deserialize<'de> for ConnectServiceSessionTicket {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let ticket = String::deserialize(deserializer)?;
+        if ticket.is_empty() {
+            return Err(serde::de::Error::custom("ticket must not be empty"));
+        }
+        Ok(Self(ticket))
+    }
+}
+
+/// Authorization offer returned by Connect. It records an offer only: the
+/// gateway does not yet consume the ticket and this response does not mean a
+/// service channel is connected.
+#[derive(Debug, Deserialize)]
+pub struct ConnectServiceSessionOffer {
+    pub contract_version: u8,
+    pub session_id: String,
+    pub device_id: String,
+    pub controller_id: String,
+    pub service_id: ConnectServiceId,
+    pub service_proof_public_key: String,
+    pub audience: ConnectServiceSessionAudience,
+    pub ticket: ConnectServiceSessionTicket,
+    /// RFC 3339 timestamp returned by Connect.
+    pub issued_at: String,
+    /// RFC 3339 expiry timestamp returned by Connect (five minutes after issue).
+    pub expires_at: String,
+}
+
+/// Fixed audience for a ticket presented to the controller-side service adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum ConnectServiceSessionAudience {
+    #[serde(rename = "ozma-controller-service-v1")]
+    ControllerServiceV1,
+}
+
+/// Builder for [`ConnectClient`].
+#[derive(Clone, Debug)]
+pub struct ConnectClientBuilder {
+    base_url: String,
+    insecure: bool,
+    timeout: Duration,
+    no_proxy: bool,
+}
+
+impl ConnectClientBuilder {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into(),
+            insecure: false,
+            timeout: DEFAULT_HTTP_TIMEOUT,
+            no_proxy: false,
+        }
+    }
+
+    /// Accept invalid TLS certificates. Use only for local development.
+    pub fn insecure(mut self, insecure: bool) -> Self {
+        self.insecure = insecure;
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn no_proxy(mut self, no_proxy: bool) -> Self {
+        self.no_proxy = no_proxy;
+        self
+    }
+
+    pub fn build(self) -> Result<ConnectClient, ApiError> {
+        let base_url = http::normalize_base_url(&self.base_url)?;
+        // No default Authorization header is installed here. Connect tokens
+        // are added only by the explicitly authenticated methods below.
+        let client = http::build_client(None, self.insecure, self.timeout, self.no_proxy)?;
+        Ok(ConnectClient {
+            base_url,
+            http: client,
+        })
+    }
+}
+
+/// Typed client for Connect auth and client-device endpoints.
+#[derive(Clone, Debug)]
+pub struct ConnectClient {
+    base_url: String,
+    http: Client,
+}
+
+impl ConnectClient {
+    pub fn new(base_url: impl Into<String>) -> Result<Self, ApiError> {
+        Self::builder(base_url).build()
+    }
+
+    pub fn builder(base_url: impl Into<String>) -> ConnectClientBuilder {
+        ConnectClientBuilder::new(base_url)
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// Authenticate using `POST /api/v1/auth/login`.
+    pub async fn login(&self, request: &ConnectLoginRequest) -> Result<ConnectSession, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/auth/login")?;
+        let payload: AuthSessionPayload = self
+            .send_json(
+                self.http.request(Method::POST, url).json(request),
+                "Connect login",
+            )
+            .await?;
+        payload.into_session()
+    }
+
+    /// Redeem an invite and create an authenticated session using
+    /// `POST /api/v1/auth/invitations/redeem`.
+    pub async fn redeem_invitation(
+        &self,
+        request: &ConnectInvitationRedeemRequest,
+    ) -> Result<ConnectSession, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/auth/invitations/redeem")?;
+        let payload: AuthSessionPayload = self
+            .send_json(
+                self.http.request(Method::POST, url).json(request),
+                "Connect invitation redemption",
+            )
+            .await?;
+        payload.into_session()
+    }
+
+    /// Validate the access token using `GET /api/v1/auth/session`.
+    pub async fn session(&self, session: &ConnectSession) -> Result<ConnectUser, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/auth/session")?;
+        let payload: AuthUserPayload = self
+            .send_json(
+                self.authorized(Method::GET, url, session),
+                "Connect session",
+            )
+            .await?;
+        Ok(payload.user)
+    }
+
+    /// Rotate the Connect refresh token using `POST /api/v1/auth/refresh`.
+    ///
+    /// The supplied session is replaced only after the server returns the new
+    /// token pair. Callers must serialize concurrent refresh operations: the
+    /// previous refresh token is consumed exactly once by the server.
+    pub async fn refresh(&self, session: &mut ConnectSession) -> Result<(), ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/auth/refresh")?;
+        let request = self.http.request(Method::POST, url).json(&RefreshRequest {
+            refresh_token: &session.refresh_token.0,
+        });
+        let payload: AuthSessionPayload = self.send_json(request, "Connect refresh").await?;
+        *session = payload.into_session()?;
+        Ok(())
+    }
+
+    /// Revoke the current Connect session using `POST /api/v1/auth/logout`.
+    /// This consumes the in-memory session so callers cannot reuse its tokens.
+    pub async fn logout(&self, session: ConnectSession) -> Result<(), ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/auth/logout")?;
+        self.send_empty(
+            self.authorized(Method::POST, url, &session),
+            "Connect logout",
+        )
+        .await
+    }
+
+    /// List controllers owned by this account from `GET /api/v1/controllers`.
+    pub async fn controllers(
+        &self,
+        session: &ConnectSession,
+    ) -> Result<Vec<ConnectController>, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/controllers")?;
+        let payload: ItemsPayload<ConnectController> = self
+            .send_json(
+                self.authorized(Method::GET, url, session),
+                "Connect controller inventory",
+            )
+            .await?;
+        Ok(payload.items)
+    }
+
+    /// List all client devices owned by this account from `GET /api/v1/devices`.
+    /// The response includes pending and recovery states, not only active devices.
+    pub async fn devices(&self, session: &ConnectSession) -> Result<Vec<ConnectDevice>, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/devices")?;
+        let payload: ItemsPayload<ConnectDevice> = self
+            .send_json(
+                self.authorized(Method::GET, url, session),
+                "Connect device inventory",
+            )
+            .await?;
+        Ok(payload.items)
+    }
+
+    /// Enroll a client public key through `POST /api/v1/devices`.
+    pub async fn enroll_device(
+        &self,
+        session: &ConnectSession,
+        request: &ConnectDeviceEnrollmentRequest,
+    ) -> Result<ConnectDeviceEnrollmentResponse, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/devices")?;
+        self.send_json(
+            self.authorized(Method::POST, url, session).json(request),
+            "Connect device enrollment",
+        )
+        .await
+    }
+
+    /// Revoke an owner-scoped device with `DELETE /api/v1/devices/{id}`.
+    pub async fn revoke_device(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<(), ApiError> {
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{}", urlencoding::encode(device_id)),
+        )?;
+        self.send_empty(
+            self.authorized(Method::DELETE, url, session),
+            "Connect device revocation",
+        )
+        .await
+    }
+
+    /// Read the owner-scoped relay configuration at
+    /// `GET /api/v1/devices/{id}/config`.
+    pub async fn device_config(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<ConnectRemoteAccessConfig, ApiError> {
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{}/config", urlencoding::encode(device_id)),
+        )?;
+        self.send_json(
+            self.authorized(Method::GET, url, session),
+            "Connect device config",
+        )
+        .await
+    }
+
+    /// Request a short-lived authorization offer for the fixed v1 controller
+    /// UI API service. This endpoint does not establish a channel or prove that
+    /// a gateway consumed the returned ticket.
+    pub async fn create_service_session_offer(
+        &self,
+        session: &ConnectSession,
+        request: &ConnectServiceSessionRequest,
+    ) -> Result<ConnectServiceSessionOffer, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/service-sessions")?;
+        let offer: ConnectServiceSessionOffer = self
+            .send_json(
+                self.authorized(Method::POST, url, session).json(request),
+                "Connect service-session authorization offer",
+            )
+            .await?;
+        if offer.contract_version != 1 {
+            return Err(error::connect(
+                "Connect returned an unsupported service-session contract version",
+            )
+            .with_details(json!({"contract_version": offer.contract_version})));
+        }
+        let response_ids_are_uuids = Uuid::parse_str(&offer.session_id).is_ok()
+            && Uuid::parse_str(&offer.device_id).is_ok()
+            && Uuid::parse_str(&offer.controller_id).is_ok();
+        if !response_ids_are_uuids
+            || offer.device_id != request.device_id
+            || offer.controller_id != request.controller_id
+            || offer.service_id != ConnectServiceId::ControllerUiApi
+            || offer.service_proof_public_key != request.expected_service_proof_public_key
+        {
+            return Err(error::connect(
+                "Connect returned a service-session offer that does not match the request",
+            ));
+        }
+        Ok(offer)
+    }
+
+    fn authorized(
+        &self,
+        method: Method,
+        url: reqwest::Url,
+        session: &ConnectSession,
+    ) -> RequestBuilder {
+        self.http
+            .request(method, url)
+            .bearer_auth(&session.access_token.0)
+    }
+
+    async fn send_json<T: serde::de::DeserializeOwned>(
+        &self,
+        request: RequestBuilder,
+        surface: &str,
+    ) -> Result<T, ApiError> {
+        let response = request.send().await.map_err(error::transport_error)?;
+        let status = response.status();
+        let bytes = Zeroizing::new(
+            response
+                .bytes()
+                .await
+                .map_err(error::transport_error)?
+                .to_vec(),
+        );
+        if !status.is_success() {
+            return Err(connect_http_error(status));
+        }
+        serde_json::from_slice(&bytes).map_err(|_| {
+            error::connect(format!("The {surface} returned invalid JSON"))
+                .with_details(json!({"status": status.as_u16()}))
+        })
+    }
+
+    async fn send_empty(&self, request: RequestBuilder, surface: &str) -> Result<(), ApiError> {
+        let response: Response = request.send().await.map_err(error::transport_error)?;
+        let status = response.status();
+        let bytes = Zeroizing::new(
+            response
+                .bytes()
+                .await
+                .map_err(error::transport_error)?
+                .to_vec(),
+        );
+        if !status.is_success() {
+            return Err(connect_http_error(status));
+        }
+        // The API intentionally returns 204 for logout and device revoke.
+        // Accept a JSON response too for forward-compatible controller proxies.
+        if !bytes.is_empty() && serde_json::from_slice::<serde_json::Value>(&bytes).is_err() {
+            return Err(
+                error::connect(format!("The {surface} returned invalid JSON"))
+                    .with_details(json!({ "status": status.as_u16() })),
+            );
+        }
+        Ok(())
+    }
+}
+
+fn connect_http_error(status: reqwest::StatusCode) -> ApiError {
+    error::connect(format!("Connect returned HTTP {status}"))
+        .with_details(json!({ "status": status.as_u16() }))
+}
+
+#[derive(Deserialize)]
+struct AuthSessionPayload {
+    user: ConnectUser,
+    access_token: String,
+    refresh_token: String,
+    expires_in: u64,
+}
+
+impl AuthSessionPayload {
+    fn into_session(mut self) -> Result<ConnectSession, ApiError> {
+        if self.user.id.trim().is_empty()
+            || self.access_token.is_empty()
+            || self.refresh_token.is_empty()
+        {
+            self.access_token.zeroize();
+            self.refresh_token.zeroize();
+            return Err(error::connect(
+                "Connect returned an invalid authentication response",
+            ));
+        }
+        Ok(ConnectSession {
+            user: self.user,
+            access_token: ConnectAccessToken(std::mem::take(&mut self.access_token)),
+            refresh_token: ConnectRefreshToken(std::mem::take(&mut self.refresh_token)),
+            expires_in: self.expires_in,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct AuthUserPayload {
+    user: ConnectUser,
+}
+
+#[derive(Deserialize)]
+struct ItemsPayload<T> {
+    items: Vec<T>,
+}
+
+#[derive(Serialize)]
+struct RefreshRequest<'a> {
+    refresh_token: &'a str,
+}

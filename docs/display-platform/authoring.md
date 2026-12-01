@@ -36,6 +36,36 @@ Practical rules:
 5. Keep the wire projection small. The wire definition is limited to 1 MiB;
    full source, previews, and large assets belong in the pack.
 
+## Free community packs in the alpha editor
+
+Ozma can browse an explicitly configured local clone of the public
+[`ozmalabs/ozma-widgets`](https://github.com/ozmalabs/ozma-widgets) repository
+from the display editor. Configure
+`OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` to the checkout root; update that
+checkout with Git outside Ozma. Pack installation remains local, validates the
+declared license, paths, hashes, and sizes, and stores files in the controller's
+asset repository. It does not contact Connect or submit contributions.
+
+The alpha editor can add validated semantic Widget IR documents whose kinds
+map to existing built-in ScreenLayout widgets (`number`, `text`, `gauge`, `bar`,
+`sparkline`, `status`, or `icon`). IR layout coordinates and dimensions are
+normalized fractions; Ozma scales them to the current editor canvas dimensions
+and converts them into ordinary ScreenLayout data. The added widget remains
+editable and uses the existing screen renderer. `custom` kinds and executable
+pack assets are not run by this path. Unsupported packs may install for local
+storage, but the editor reports that they cannot yet be composed by the alpha
+semantic renderer. Runtime appearance is limited to the existing built-in
+widget fields. A small style-token subset maps literal `accent`/`color.accent`,
+`bar.fill`, and `gauge.fill` colors to the widget accent, and `warn`/`color.warn`/
+`gauge.warn` and `crit`/`color.crit`/`gauge.crit` to the existing threshold
+colors. Values must be a safe literal hex, RGB/HSL color, or a small named-color
+allowlist; typed color values using `$type: "color"` and `$value` are accepted
+too. Theme references such as `{color.accent}`, theme-level styles, surface or
+text colors, typography tokens, classes, and arbitrary token names are not
+resolved yet. They remain in the installed Widget IR and render with the
+built-in defaults. Renderer-specific code and executable assets are never
+interpreted by this path.
+
 ## Theme tokens
 
 Themes express a design language through tokens rather than per-widget colours.

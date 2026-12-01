@@ -32,18 +32,19 @@ _LEVEL_INDEX = {level: i for i, level in enumerate(PERMISSION_LEVELS)}
 
 
 def check_node_permission(node: NodeInfo, user_id: str, required: str,
-                          state: AppState | None = None) -> bool:
+                          state: AppState | None = None, *,
+                          allow_unowned: bool = True) -> bool:
     """Check if user has required permission on this node.
 
     required: "use", "manage", "admin", "owner"
 
     Returns True if:
-    - node is unowned (owner_id is empty — backward compat, no restrictions)
+    - node is unowned and allow_unowned is True (the legacy default)
     - user is the owner (always has all permissions)
     - user is the parent machine owner (for seats)
     - user is shared with >= required permission level
     """
-    if not node.owner_id:
+    if not node.owner_id and allow_unowned:
         # Unowned node — no restrictions
         return True
 

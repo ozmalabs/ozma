@@ -467,6 +467,20 @@ impl MeshServiceConfig {
                 "kernel WireGuard requires the wg binary, which is not on PATH",
             ));
         }
+        for (id, endpoint) in &self.peer_endpoints {
+            if !self.peers.iter().any(|peer| &peer.id == id) {
+                return Err(MeshServiceError::new(
+                    "mesh.peer-invalid",
+                    format!("peer endpoint {id} has no matching configured peer"),
+                ));
+            }
+            if !endpoint.is_ipv4() || endpoint.port() == 0 {
+                return Err(MeshServiceError::new(
+                    "mesh.peer-invalid",
+                    format!("peer endpoint for {id} must be IPv4 with a non-zero port"),
+                ));
+            }
+        }
         if let Some(kernel) = &self.kernel {
             kernel.validate().map_err(MeshServiceError::from)?;
             if kernel.address.to_string() != self.mesh_ip.trim() {
@@ -506,20 +520,6 @@ impl MeshServiceConfig {
                     "mesh.dataplane-unavailable",
                     "kernel WireGuard requires the wg binary; install wireguard-tools",
                 ));
-            }
-            for (id, endpoint) in &self.peer_endpoints {
-                if !self.peers.iter().any(|peer| &peer.id == id) {
-                    return Err(MeshServiceError::new(
-                        "mesh.peer-invalid",
-                        format!("peer endpoint {id} has no matching configured peer"),
-                    ));
-                }
-                if !endpoint.is_ipv4() || endpoint.port() == 0 {
-                    return Err(MeshServiceError::new(
-                        "mesh.peer-invalid",
-                        format!("peer endpoint for {id} must be IPv4 with a non-zero port"),
-                    ));
-                }
             }
         }
         if let Some(dataplane) = &self.dataplane {
@@ -695,6 +695,9 @@ pub struct BoringtunMeshBackend {
     identity: Mutex<MeshNode>,
     private_key: Mutex<WgPrivateKey>,
     configured_peers: Vec<MeshNode>,
+    /// Explicit UDP underlay endpoints for static peers. Overlay addresses
+    /// remain in each `MeshNode` and are used by the optional packet pump.
+    configured_peer_endpoints: BTreeMap<String, SocketAddr>,
     capabilities: Vec<String>,
     /// Optional shared cluster key used to sign advertisements.
     cluster_key: Option<Arc<ClusterSigningKey>>,
@@ -721,10 +724,33 @@ impl BoringtunMeshBackend {
         cluster_key: Option<Arc<ClusterSigningKey>>,
         log: MeshEventLog,
     ) -> Self {
+        Self::new_with_peer_endpoints(
+            identity,
+            private_key,
+            configured_peers,
+            BTreeMap::new(),
+            capabilities,
+            cluster_key,
+            log,
+        )
+    }
+
+    /// Construct the userspace backend with optional explicit peer underlay
+    /// endpoints. Peers without an entry keep the legacy mesh-IP endpoint.
+    pub fn new_with_peer_endpoints(
+        identity: MeshNode,
+        private_key: WgPrivateKey,
+        configured_peers: Vec<MeshNode>,
+        configured_peer_endpoints: BTreeMap<String, SocketAddr>,
+        capabilities: Vec<String>,
+        cluster_key: Option<Arc<ClusterSigningKey>>,
+        log: MeshEventLog,
+    ) -> Self {
         Self {
             identity: Mutex::new(identity),
             private_key: Mutex::new(private_key),
             configured_peers,
+            configured_peer_endpoints,
             capabilities,
             cluster_key,
             manager: Arc::new(tokio::sync::Mutex::new(None)),
@@ -824,7 +850,15 @@ impl MeshBackend for BoringtunMeshBackend {
         let manager = manager.as_ref().expect("manager was just created");
 
         for peer in &self.configured_peers {
-            if let Err(error) = manager.add_peer(peer.clone()).await {
+            let result = match self.configured_peer_endpoints.get(&peer.id) {
+                Some(endpoint) => {
+                    manager
+                        .add_peer_with_endpoint(peer.clone(), *endpoint)
+                        .await
+                }
+                None => manager.add_peer(peer.clone()).await,
+            };
+            if let Err(error) = result {
                 if !matches!(error, ozma_mesh::MeshError::PeerAlreadyExists(_)) {
                     let typed = MeshServiceError::new(
                         "mesh.peer-invalid",
@@ -2026,10 +2060,11 @@ impl MeshService {
                 sysfs,
                 log.clone(),
             )),
-            None => Arc::new(BoringtunMeshBackend::new(
+            None => Arc::new(BoringtunMeshBackend::new_with_peer_endpoints(
                 identity,
                 private_key,
                 config.peers.clone(),
+                config.peer_endpoints.clone(),
                 config.capabilities.clone(),
                 config.cluster_key.clone(),
                 log.clone(),

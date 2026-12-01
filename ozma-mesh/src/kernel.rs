@@ -907,7 +907,7 @@ impl KernelWireguard {
                     record.node.id
                 ))
             })?;
-            self.run(&route_replace_spec(&interface, route))?;
+            self.run(&route_add_spec(&interface, route))?;
             applied.push(Applied::Route(route));
         }
         Ok(())
@@ -921,7 +921,7 @@ impl KernelWireguard {
             ))
         })?;
         self.run(&peer_set_spec(&self.settings, &record))?;
-        if let Err(error) = self.run(&route_replace_spec(&self.settings.interface, route)) {
+        if let Err(error) = self.run(&route_add_spec(&self.settings.interface, route)) {
             let _ = self.run_teardown(&peer_remove_spec(&self.settings.interface, &record.node));
             return Err(error);
         }
@@ -1207,12 +1207,12 @@ impl KernelWireguard {
     }
 }
 
-fn route_replace_spec(interface: &str, route: Ipv4Addr) -> CommandSpec {
+fn route_add_spec(interface: &str, route: Ipv4Addr) -> CommandSpec {
     CommandSpec::new(
         "ip",
         [
             "route".to_owned(),
-            "replace".to_owned(),
+            "add".to_owned(),
             format!("{route}/32"),
             "dev".to_owned(),
             interface.to_owned(),
@@ -1722,7 +1722,7 @@ mod tests {
                     "25",
                 ],
             ),
-            cmd("ip", &["route", "replace", "10.200.9.2/32", "dev", "ozma0"]),
+            cmd("ip", &["route", "add", "10.200.9.2/32", "dev", "ozma0"]),
             cmd(
                 "wg",
                 &[
@@ -1738,7 +1738,7 @@ mod tests {
                     "25",
                 ],
             ),
-            cmd("ip", &["route", "replace", "10.200.9.3/32", "dev", "ozma0"]),
+            cmd("ip", &["route", "add", "10.200.9.3/32", "dev", "ozma0"]),
             cmd("wg", &["show", "ozma0", "dump"]),
         ];
         assert_eq!(runner.calls(), expected);
@@ -1792,7 +1792,7 @@ mod tests {
         assert!(!peer_call.args.contains(&"10.200.9.2:51820".to_owned()));
         assert!(runner.calls().contains(&cmd(
             "ip",
-            &["route", "replace", "10.200.9.2/32", "dev", "ozma0"],
+            &["route", "add", "10.200.9.2/32", "dev", "ozma0"],
         )));
     }
 
@@ -1821,7 +1821,7 @@ mod tests {
                         "25",
                     ],
                 ),
-                cmd("ip", &["route", "replace", "10.200.9.4/32", "dev", "ozma0"],),
+                cmd("ip", &["route", "add", "10.200.9.4/32", "dev", "ozma0"],),
             ]
         );
 
@@ -1843,7 +1843,7 @@ mod tests {
         runner.clear();
         runner.fail_on(cmd(
             "ip",
-            &["route", "replace", "10.200.9.5/32", "dev", "ozma0"],
+            &["route", "add", "10.200.9.5/32", "dev", "ozma0"],
         ));
         let error = kernel
             .add_peer(peer("d", PEER_C, "10.200.9.5"))
@@ -1902,7 +1902,7 @@ mod tests {
                         "25",
                     ],
                 ),
-                cmd("ip", &["route", "replace", "10.200.9.6/32", "dev", "ozma0"],),
+                cmd("ip", &["route", "add", "10.200.9.6/32", "dev", "ozma0"],),
             ]
         );
 
@@ -2046,7 +2046,7 @@ mod tests {
         );
         runner.fail_on(cmd(
             "ip",
-            &["route", "replace", "10.200.9.2/32", "dev", "ozma0"],
+            &["route", "add", "10.200.9.2/32", "dev", "ozma0"],
         ));
         let error = kernel.start().unwrap_err();
         assert_eq!(error.code, "mesh.dataplane-command-failed");

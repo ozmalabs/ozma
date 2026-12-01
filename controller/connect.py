@@ -24,6 +24,7 @@ import json
 import logging
 import time
 from pathlib import Path
+from uuid import UUID
 
 log = logging.getLogger("ozma.connect")
 
@@ -51,6 +52,10 @@ class OzmaConnect:
     def __init__(self, api_base: str = CONNECT_API_BASE) -> None:
         self._api_base = api_base.rstrip("/")
         self._token: str = ""
+        self._refresh_token: str = ""
+        self._refresh_attempted_token: str = ""
+        self._refresh_lock = asyncio.Lock()
+        self._machine_credential: str = ""
         self._account_id: str = ""
         self._tier: str = "free"
         self._authenticated = False
@@ -58,6 +63,8 @@ class OzmaConnect:
         self._cache_valid_until: float = 0
         self._relay_controller_id: str = ""
         self._relay_config: dict | None = None
+        self._node_remote_access: dict[str, dict] = {}
+        self._last_api_status: int | None = None
 
     @property
     def authenticated(self) -> bool:
@@ -74,6 +81,10 @@ class OzmaConnect:
     async def start(self) -> None:
         """Load cached auth."""
         self._load_cache()
+        if self._refresh_token and not self._token:
+            # Access tokens can expire while the controller is stopped. Rotate
+            # the separately persisted refresh token before cloud operations.
+            await self._refresh_session()
         log.info("Ozma Connect: tier=%s, authenticated=%s, offline=%s",
                  self._tier, self._authenticated, self._offline_mode)
 
@@ -84,66 +95,143 @@ class OzmaConnect:
 
     async def login(self, email: str, password: str) -> bool:
         """Authenticate with the Ozma Connect service."""
-        from .build_info import build_info
-        result = await self._api_post("/auth/login", {
+        result = await self._api_post("/api/v1/auth/login", {
             "email": email, "password": password,
-        })
-        if result and (result.get("access_token") or result.get("token")):
-            self._token = result.get("access_token") or result["token"]
+        }, token="", retry_401=False)
+        return self._accept_user_session(result)
+
+    async def activate_invitation(
+        self, code: str, email: str, password: str
+    ) -> bool:
+        """Redeem an invite and persist the issued user session."""
+        result = await self._api_post(
+            "/api/v1/auth/invitations/redeem",
+            {
+                "invitation_code": code,
+                "email": email,
+                "password": password,
+            },
+            token="",
+            retry_401=False,
+        )
+        return self._accept_user_session(result)
+
+    def _accept_user_session(self, result: dict | None) -> bool:
+        """Persist the token pair returned by login or invitation redemption."""
+        if result and result.get("access_token") and result.get("refresh_token"):
+            self._token = result["access_token"]
+            self._refresh_token = result["refresh_token"]
+            self._refresh_attempted_token = ""
             self._account_id = str(result.get("user", {}).get("id", ""))
             self._tier = result.get("user", {}).get("plan", "free")
             self._authenticated = True
             self._offline_mode = False
             self._cache_valid_until = time.time() + 7 * 86400  # 7 days
             self._save_cache()
-            log.info("Ozma Connect: logged in as %s (tier: %s)", email, self._tier)
+            user_email = result.get("user", {}).get("email", "")
+            log.info("Ozma Connect: logged in as %s (tier: %s)", user_email, self._tier)
             return True
         return False
 
-    async def login_with_token(self, token: str) -> bool:
-        """Authenticate with an existing JWT token."""
-        result = await self._api_get("/auth/verify", token=token)
-        if result and result.get("valid"):
-            self._token = token
-            self._account_id = str(result.get("user", {}).get("id") or result.get("account_id", ""))
-            self._tier = result.get("user", {}).get("plan") or result.get("tier", "free")
+    async def get_billing_status(self) -> dict | None:
+        """Return the authenticated alpha billing status stub."""
+        return await self._api_get("/api/v1/billing/status")
+
+    async def billing_checkout(self) -> dict | None:
+        """Return the authenticated no-payment checkout stub."""
+        return await self._api_request("POST", "/api/v1/billing/checkout")
+
+    async def billing_portal(self) -> dict | None:
+        """Return the authenticated no-payment portal stub."""
+        return await self._api_request("POST", "/api/v1/billing/portal")
+
+    async def login_with_token(self, token: str, refresh_token: str = "") -> bool:
+        """Restore a bearer session using the current-session endpoint."""
+        self._token = token
+        self._refresh_token = refresh_token
+        self._refresh_attempted_token = ""
+        result = await self._api_get("/api/v1/auth/session")
+        if result and result.get("user"):
+            self._account_id = str(result["user"].get("id", ""))
+            self._tier = result["user"].get("plan", "free")
             self._authenticated = True
             self._offline_mode = False
             self._cache_valid_until = time.time() + 7 * 86400
             self._save_cache()
             return True
+        self._token = ""
+        self._refresh_token = ""
+        self._authenticated = False
+        self._cache_valid_until = 0
+        self._save_cache()
         return False
 
-    def logout(self) -> None:
+    def _clear_user_session(self) -> None:
         self._token = ""
+        self._refresh_token = ""
+        self._refresh_attempted_token = ""
         self._account_id = ""
         self._tier = "free"
         self._authenticated = False
         self._save_cache()
 
+    async def logout_remote(self) -> None:
+        """Revoke the current Connect session, then clear local user tokens."""
+        token = self._token
+        try:
+            if token:
+                await self._api_post(
+                    "/api/v1/auth/logout", {}, token=token, retry_401=False
+                )
+        finally:
+            self._clear_user_session()
+
+    def logout(self) -> None:
+        """Clear local session immediately and best-effort revoke it remotely."""
+        token = self._token
+        if token:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                asyncio.run(self.logout_remote())
+                return
+            loop.create_task(
+                self._api_post(
+                    "/api/v1/auth/logout", {}, token=token, retry_401=False
+                ),
+                name="ozma-connect-logout",
+            )
+        self._clear_user_session()
+
     # ── Controller registration ──────────────────────────────────────────
 
-    async def register_controller(self, controller_id: str, name: str = "",
-                                    node_count: int = 0,
-                                    mesh_ca_fingerprint: str = "") -> dict | None:
+    async def register_controller(
+        self,
+        name: str,
+        wg_pubkey: str,
+        ed25519_pubkey: str,
+        version: str | None = None,
+        zone_hint: str | None = None,
+    ) -> dict | None:
         """
         Register this controller with Connect.
 
-        Sends build info (version, edition, signature) so Connect can
-        label the controller correctly in the dashboard.
+        Register with the user session and retain the returned machine
+        credential for controller-only operations.
         """
         if not self._authenticated:
             return None
 
-        from .build_info import build_info
-        result = await self._api_post("/controllers/register", {
-            "id": controller_id,
+        result = await self._api_post("/api/v1/controllers", {
             "name": name,
-            "node_count": node_count,
-            "mesh_ca_fingerprint": mesh_ca_fingerprint,
-            "build": build_info(),
+            "wireguard_public_key": wg_pubkey,
+            "signing_public_key": ed25519_pubkey,
+            "version": version,
+            "zone_hint": zone_hint,
         })
-        return result
+        if not result:
+            return None
+        return self._accept_controller_enrollment(result)
 
     # ── Relay-aware controller & node registration ───────────────────────
 
@@ -160,35 +248,56 @@ class OzmaConnect:
         Sends the WireGuard and Ed25519 public keys. Connect:
         1. Creates the controller record
         2. Provisions a WireGuard mesh on the nearest relay daemon
-        3. Returns relay connection details and an API key (shown once)
+        3. Returns relay connection details and a machine credential
 
-        The returned api_key must be persisted by the caller — it is not
-        recoverable. Store in the controller's config (600 permissions).
+        The returned machine credential is persisted in the local cache with
+        mode 0600 and is used only for controller-authenticated endpoints.
 
-        Returns dict with: controller_id, api_key, relay_pubkey,
+        Returns dict with: controller_id, machine_credential, relay_pubkey,
         relay_endpoint, mesh_ip, zone
         """
-        result = await self._api_post("/api/controllers/register", {
-            "name": name,
-            "wg_pubkey": wg_pubkey,
-            "ed25519_pubkey": ed25519_pubkey,
-            "version": version,
-            "zone_hint": zone_hint,
-        })
-        if result and result.get("controller_id"):
-            self._relay_controller_id = result["controller_id"]
-            self._relay_config = {
-                "relay_pubkey": result["relay_pubkey"],
-                "relay_endpoint": result["relay_endpoint"],
-                "mesh_ip": result["mesh_ip"],
-                "zone": result["zone"],
-            }
-            self._save_cache()
-            log.info(
-                "Controller registered with Connect relay: id=%s zone=%s mesh_ip=%s",
-                result["controller_id"], result["zone"], result["mesh_ip"],
-            )
-        return result
+        return await self.register_controller(
+            name=name,
+            wg_pubkey=wg_pubkey,
+            ed25519_pubkey=ed25519_pubkey,
+            version=version,
+            zone_hint=zone_hint,
+        )
+
+    def _accept_controller_enrollment(self, result: dict) -> dict | None:
+        controller = result.get("controller")
+        relay = result.get("relay")
+        credential = result.get("machine_credential")
+        if not isinstance(controller, dict) or not isinstance(relay, dict):
+            return None
+        controller_id = controller.get("id")
+        if not controller_id or not credential:
+            return None
+        if not all(relay.get(key) for key in ("relay_pubkey", "relay_endpoint", "mesh_ip")):
+            return None
+
+        self._relay_controller_id = str(controller_id)
+        self._machine_credential = str(credential)
+        self._relay_config = {
+            "relay_pubkey": relay["relay_pubkey"],
+            "relay_endpoint": relay["relay_endpoint"],
+            "mesh_ip": relay["mesh_ip"],
+            "zone": relay.get("zone", ""),
+        }
+        self._save_cache()
+        log.info(
+            "Controller registered with Connect relay: id=%s zone=%s mesh_ip=%s",
+            self._relay_controller_id,
+            self._relay_config["zone"],
+            self._relay_config["mesh_ip"],
+        )
+        # Preserve the typed API response and expose compatibility aliases to
+        # existing controller-side callers.
+        return {
+            **result,
+            "controller_id": self._relay_controller_id,
+            **self._relay_config,
+        }
 
     async def poll_relay_config(self) -> dict | None:
         """Fetch current relay config from Connect.
@@ -204,18 +313,63 @@ class OzmaConnect:
         cid = getattr(self, "_relay_controller_id", None)
         if not cid:
             return None
-        result = await self._api_get(f"/api/controllers/{cid}/config")
+        if not self._machine_credential:
+            return None
+        result = await self._api_get(
+            f"/api/v1/controllers/{cid}/relay/config",
+            token=self._machine_credential,
+        )
         if result and result.get("relay_pubkey"):
             self._relay_config = {
                 "relay_pubkey": result["relay_pubkey"],
                 "relay_endpoint": result["relay_endpoint"],
-                "mesh_ip": result.get("mesh_ip", "10.200.0.1"),
+                "mesh_ip": result["mesh_ip"],
                 "zone": result.get("zone", ""),
             }
             self._save_cache()
             log.info("Relay config updated: pubkey=%s...  endpoint=%s",
                      result["relay_pubkey"][:12], result["relay_endpoint"])
         return result
+
+    async def enroll_client_device(
+        self,
+        controller_id: str,
+        registration_id: str,
+        name: str,
+        public_wg_key: str,
+        platform: str,
+        client_version: str,
+    ) -> dict | None:
+        """Enroll a remote device with a caller-persisted retry identity.
+
+        The caller owns the private key and must persist ``registration_id``
+        alongside it before calling this method, then reuse both after any
+        ambiguous failure. This method only sends the public key and never
+        generates, stores, or replaces private key material.
+        """
+        if not self._authenticated:
+            return None
+        try:
+            parsed_registration_id = UUID(registration_id)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError("registration_id must be a UUID v4 string") from exc
+        if parsed_registration_id.version != 4:
+            raise ValueError("registration_id must be a UUID v4 string")
+        return await self._api_post("/api/v1/devices", {
+            "controller_id": controller_id,
+            "registration_id": str(parsed_registration_id),
+            "name": name,
+            "public_key": public_wg_key,
+            "platform": platform,
+            "client_version": client_version,
+        })
+
+    async def revoke_client_device(self, device_id: str) -> bool:
+        """Revoke an enrolled user device through the owner-scoped API."""
+        if not self._authenticated:
+            return False
+        result = await self._api_delete(f"/api/v1/devices/{device_id}")
+        return result is not None
 
     def sign_node_registration(
         self,
@@ -266,17 +420,71 @@ class OzmaConnect:
             log.error("Cannot register node: controller not registered with Connect relay")
             return None
 
-        result = await self._api_post("/api/nodes/register", {
-            "controller_id": cid,
-            "name": name,
-            "wg_pubkey": node_wg_pubkey,
-            "controller_signature": controller_signature,
-            "timestamp": timestamp,
-        })
-        if result and result.get("node_id"):
+        if not self._machine_credential:
+            log.error("Cannot register node: controller machine credential is missing")
+            return None
+
+        result = await self._api_post(
+            f"/api/v1/controllers/{cid}/nodes",
+            {
+                "name": name,
+                "wireguard_public_key": node_wg_pubkey,
+                "timestamp": timestamp,
+                "signature": controller_signature,
+            },
+            token=self._machine_credential,
+        )
+        if not result:
+            return None
+
+        node = result.get("node")
+        remote_access = result.get("remote_access")
+        if not isinstance(node, dict) or not isinstance(remote_access, dict):
+            log.error("Connect node registration returned an incomplete response")
+            return None
+        node_id = node.get("id") or node.get("node_id")
+        if not node_id:
+            log.error("Connect node registration response omitted node ID")
+            return None
+
+        assigned_address = remote_access.get("assigned_address")
+        allowed_routes = remote_access.get("allowed_routes") or []
+        controller_mesh_ip = None
+        if (
+            isinstance(allowed_routes, list)
+            and allowed_routes
+            and isinstance(allowed_routes[0], str)
+        ):
+            try:
+                import ipaddress
+                controller_mesh_ip = str(
+                    ipaddress.ip_interface(allowed_routes[0]).ip
+                )
+            except ValueError:
+                log.warning("Connect returned an invalid node allowed route")
+
+        # Keep the aliases consumed by controller setup while preserving the
+        # nested Connect API response for callers that need its full shape.
+        adapted = {
+            **result,
+            "node_id": str(node_id),
+            "mesh_ip": assigned_address,
+            "relay_pubkey": remote_access.get("relay_pubkey"),
+            "relay_endpoint": remote_access.get("endpoint"),
+            "controller_mesh_ip": controller_mesh_ip,
+        }
+        self._node_remote_access[str(node_id)] = {
+            "mesh_ip": adapted["mesh_ip"],
+            "relay_pubkey": adapted["relay_pubkey"],
+            "relay_endpoint": adapted["relay_endpoint"],
+            "controller_mesh_ip": adapted["controller_mesh_ip"],
+            "remote_access": remote_access,
+        }
+        self._save_cache()
+        if adapted["mesh_ip"] and adapted["relay_pubkey"] and adapted["relay_endpoint"]:
             log.info("Node registered with Connect relay: node_id=%s mesh_ip=%s",
-                     result["node_id"], result.get("mesh_ip"))
-        return result
+                     adapted["node_id"], adapted["mesh_ip"])
+        return adapted
 
     @property
     def relay_controller_id(self) -> str:
@@ -388,10 +596,7 @@ class OzmaConnect:
 
     async def get_relay_config(self) -> dict | None:
         """Get WireGuard relay configuration for remote access."""
-        if not self._authenticated:
-            return None
-        result = await self._api_get("/relay/config")
-        return result
+        return await self.poll_relay_config()
 
     async def register_for_relay(self, mesh_public_key: bytes) -> dict | None:
         """Register this controller's mesh public key with the relay."""
@@ -606,16 +811,6 @@ class OzmaConnect:
             return None
         return await self._api_post("/failover/decline", {})
 
-    async def extend_failover(self, days: int) -> dict | None:
-        """Purchase additional days of virtual failover beyond the free tier.
-
-        Connect creates a Stripe payment intent. Returns:
-          {ok, checkout_url, paid_until}
-        """
-        if not self._authenticated:
-            return None
-        return await self._api_post("/failover/extend", {"days": days})
-
     async def push_sync_delta(self, delta: dict) -> bool:
         """Virtual controller pushes its state delta to Connect for local to pull.
 
@@ -669,63 +864,153 @@ class OzmaConnect:
         except Exception:
             return None
 
-    async def _api_get(self, path: str, token: str = "") -> dict | None:
+    async def _api_get(self, path: str, token: str | None = None) -> dict | None:
+        return await self._api_request("GET", path, token=token)
+
+    async def _api_post(
+        self,
+        path: str,
+        body: dict,
+        token: str | None = None,
+        retry_401: bool = True,
+    ) -> dict | None:
+        return await self._api_request(
+            "POST", path, body=body, token=token, retry_401=retry_401
+        )
+
+    async def _api_delete(self, path: str, token: str | None = None) -> dict | None:
+        return await self._api_request("DELETE", path, token=token)
+
+    async def _api_request(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        token: str | None = None,
+        retry_401: bool = True,
+    ) -> dict | None:
+        """Make one request, refreshing a user session once after HTTP 401."""
+        import urllib.error
         import urllib.request
-        t = token or self._token
+
+        request_token = self._token if token is None else token
         try:
             loop = asyncio.get_running_loop()
-            def _fetch():
+
+            def _send():
+                payload = json.dumps(body).encode() if body is not None else None
+                headers = {}
+                if payload is not None:
+                    headers["Content-Type"] = "application/json"
+                if request_token:
+                    headers["Authorization"] = f"Bearer {request_token}"
                 req = urllib.request.Request(
                     f"{self._api_base}{path}",
-                    headers={"Authorization": f"Bearer {t}"} if t else {},
+                    data=payload,
+                    headers=headers,
+                    method=method,
                 )
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    return json.loads(r.read())
-            return await loop.run_in_executor(None, _fetch)
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    raw = response.read()
+                    return response.status, json.loads(raw) if raw else {}
+
+            self._last_api_status, result = await loop.run_in_executor(None, _send)
+            self._offline_mode = False
+            return result if isinstance(result, dict) else None
+        except urllib.error.HTTPError as exc:
+            self._last_api_status = exc.code
+            self._offline_mode = False
+            if (
+                exc.code == 401
+                and retry_401
+                and token is None
+                and request_token
+                and self._refresh_token
+                and await self._refresh_session(rejected_access_token=request_token)
+            ):
+                return await self._api_request(
+                    method, path, body=body, token=None, retry_401=False
+                )
+            return None
         except Exception:
+            self._last_api_status = None
             self._offline_mode = True
             return None
 
-    async def _api_post(self, path: str, body: dict) -> dict | None:
-        import urllib.request
-        try:
-            loop = asyncio.get_running_loop()
-            def _post():
-                data = json.dumps(body).encode()
-                req = urllib.request.Request(
-                    f"{self._api_base}{path}",
-                    data=data,
-                    headers={
-                        "Content-Type": "application/json",
-                        **({"Authorization": f"Bearer {self._token}"} if self._token else {}),
-                    },
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    return json.loads(r.read())
-            return await loop.run_in_executor(None, _post)
-        except Exception:
-            self._offline_mode = True
-            return None
+    async def _refresh_session(
+        self, rejected_access_token: str | None = None
+    ) -> bool:
+        """Rotate refresh token; called once after an authenticated 401."""
+        async with self._refresh_lock:
+            # Concurrent 401s must share the first refresh. Connect rotates
+            # refresh tokens once and treats reuse as a session compromise.
+            if (
+                rejected_access_token
+                and self._token
+                and self._token != rejected_access_token
+            ):
+                return True
+            if not self._refresh_token:
+                return False
+            if self._refresh_attempted_token == self._refresh_token:
+                return False
+            # A refresh token is one-use. Do not retry an ambiguous network
+            # failure with the same token: the server may already have rotated it.
+            self._refresh_attempted_token = self._refresh_token
+            result = await self._api_post(
+                "/api/v1/auth/refresh",
+                {"refresh_token": self._refresh_token},
+                token="",
+                retry_401=False,
+            )
+            if result and result.get("access_token") and result.get("refresh_token"):
+                self._token = result["access_token"]
+                self._refresh_token = result["refresh_token"]
+                self._refresh_attempted_token = ""
+                user = result.get("user") or {}
+                if user.get("id"):
+                    self._account_id = str(user["id"])
+                if user.get("plan"):
+                    self._tier = str(user["plan"])
+                self._authenticated = True
+                self._cache_valid_until = time.time() + 7 * 86400
+                self._save_cache()
+                return True
+            # The server may have consumed the one-use token even if the
+            # response was lost or malformed. Never persist/replay it, and do
+            # not advertise the access token as an authenticated session.
+            self._clear_user_session()
+            return False
 
     # ── Cache ───────────────────────────────────────────────────────────────
 
     def _load_cache(self) -> None:
         if CACHE_PATH.exists():
             try:
+                import os
+                # Refuse to load secrets if their permissions cannot be
+                # restricted; check before reading token contents.
+                os.chmod(CACHE_PATH, 0o600)
                 data = json.loads(CACHE_PATH.read_text())
+                self._refresh_token = data.get("refresh_token", "")
+                self._account_id = data.get("account_id", "")
+                self._tier = data.get("tier", "free")
                 if data.get("valid_until", 0) > time.time():
-                    self._tier = data.get("tier", "free")
-                    self._account_id = data.get("account_id", "")
-                    self._token = data.get("token", "")
+                    self._token = data.get("access_token", data.get("token", ""))
                     self._authenticated = bool(self._token)
                     self._cache_valid_until = data["valid_until"]
                     self._offline_mode = True  # using cache = offline
                 # Relay config survives token expiry
                 if data.get("relay_controller_id"):
                     self._relay_controller_id = data["relay_controller_id"]
+                if data.get("machine_credential"):
+                    self._machine_credential = data["machine_credential"]
                 if data.get("relay_config"):
                     self._relay_config = data["relay_config"]
+                node_access = data.get("node_remote_access", {})
+                self._node_remote_access = (
+                    node_access if isinstance(node_access, dict) else {}
+                )
             except Exception:
                 pass
 
@@ -733,15 +1018,39 @@ class OzmaConnect:
         data = {
             "tier": self._tier,
             "account_id": self._account_id,
-            "token": self._token,
+            "access_token": self._token,
+            "refresh_token": self._refresh_token,
             "valid_until": self._cache_valid_until,
             "relay_controller_id": getattr(self, "_relay_controller_id", ""),
+            "machine_credential": self._machine_credential,
             "relay_config": getattr(self, "_relay_config", None),
+            "node_remote_access": self._node_remote_access,
         }
         try:
             import os
-            CACHE_PATH.write_text(json.dumps(data, indent=2))
-            os.chmod(CACHE_PATH, 0o600)
+            import tempfile
+            CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            fd, temp_path = tempfile.mkstemp(
+                prefix=f".{CACHE_PATH.name}.", dir=str(CACHE_PATH.parent)
+            )
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as cache_file:
+                    cache_file.write(json.dumps(data, indent=2))
+                    cache_file.flush()
+                    os.fsync(cache_file.fileno())
+                os.replace(temp_path, CACHE_PATH)
+                os.chmod(CACHE_PATH, 0o600)
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+                raise
         except Exception:
             pass
 

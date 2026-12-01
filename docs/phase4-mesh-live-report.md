@@ -257,3 +257,36 @@ link/route/rule/sysctl changes were inside `ozma-a`/`ozma-b` or the veth pair.
    here, no controller↔node mesh test.
 4. **Session expiry is reported and driven, but no explicit reconnect policy
    beyond boringtun's own rekey/handshake attempts.**
+
+## Current implementation status (2026-12-01)
+
+The list above records gaps at the time of this 2026-11-25 run; the first two
+have since been addressed in the current tree:
+
+1. **Underlay and overlay addresses are now distinct inputs.** The repeatable
+   `--mesh-peer-endpoint ID=ADDRESS:PORT` option configures an explicit UDP
+   underlay endpoint for static peers in both userspace boringtun and kernel
+   WireGuard modes. `MeshNode::mesh_ip` remains the overlay identity/address.
+   The userspace `MeshManager::add_peer_with_endpoint` API validates and uses
+   the endpoint without changing the legacy `add_peer` behavior.
+2. **Automatic LAN discovery and peer reconciliation are implemented, opt-in.**
+   `--mesh-discover` browses `_ozma-mesh._udp.local`; discovered peers are
+   checked against the configured trust policy or shared cluster signature,
+   bounded by peer count and TTL, then added/updated/removed from the userspace
+   peer table. The optional TUN dataplane also reconciles the corresponding
+   `/32` route. Endpoint/key changes replace the single peer entry and trigger
+   a handshake. See the live [authenticated discovery report](phase4-mesh-discovery-auth-report.md).
+
+Remaining dynamic-network work is narrower than the historical list suggests:
+
+- mDNS covers a local multicast domain only. There is no WAN rendezvous or
+  Connect-authorized discovery/path service, and discovery being enabled never
+  grants access by itself.
+- `--mesh-peer-endpoint` currently provides a static candidate; discovery
+  provides an observed IPv4 underlay address. There is no ordered candidate
+  set, active direct-versus-relay selection, or path failover policy.
+- Liveness expiry is reported and boringtun timers are driven. An explicit
+  reconnect/backoff policy after a peer becomes unreachable is not yet
+  specified or live-accepted across NAT changes.
+- The optional packet pump remains IPv4-only and single-queue; PMTU/ICMP and
+  external NAT/controller-to-node acceptance remain open.

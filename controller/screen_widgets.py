@@ -8,7 +8,8 @@ rendering code (for both server and native tiers), themes, and options.
 Architecture:
   - Built-in widgets ship with ozma (gauge, bar, vu_meter, etc.)
   - User widget packs are installed to controller/widget_packs/
-  - Ozma Connect (online) hosts a widget pack marketplace
+  - Community widget packs are contributed through a free public Git repository
+  - Controllers can install packs locally and continue using them offline
   - Each pack has: manifest.json, renderer code, options schema, preview
 
 A screen layout is a JSON document describing widgets, their positions,
@@ -253,13 +254,14 @@ class WidgetPackOption:
 @dataclass
 class WidgetPack:
     """
-    An installable widget pack — downloaded from Ozma Connect or created locally.
+    An installable widget pack — sourced from the community Git repository or
+    created locally.
 
     Pack structure on disk (controller/widget_packs/{pack_id}/):
       manifest.json     — metadata, widget types, options schema
       renderer.js       — Node.js rendering code (for Tier 1 server render)
       native.json       — native render instructions (for Tier 2 ESP32/Android)
-      preview.png       — thumbnail preview for the marketplace
+      preview.png       — thumbnail preview for the local widget browser
       theme.json        — default theme (colours, fonts, effects)
 
     manifest.json example:
@@ -277,8 +279,7 @@ class WidgetPack:
           {"key": "glow_enabled", "label": "Glow Effect", "type": "boolean", "default": true}
         ],
         "themes": ["dark", "light", "amber", "green-phosphor"],
-        "tags": ["retro", "analog", "skeuomorphic"],
-        "ozma_connect_url": "https://connect.ozma.io/packs/retro-gauges"
+        "tags": ["retro", "analog", "skeuomorphic"]
       }
     """
 
@@ -367,7 +368,8 @@ class WidgetPackManager:
     Manages installed widget packs — load, install, configure, remove.
 
     Scans controller/widget_packs/ for installed packs.
-    Downloads packs from Ozma Connect marketplace.
+    Loads locally installed packs. Repository sync and download are handled by
+    the separate controller asset repository.
     """
 
     def __init__(self) -> None:

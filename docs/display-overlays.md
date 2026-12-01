@@ -388,7 +388,7 @@ my-widget-pack/
     my_widget.js        client-side renderer for Tier 1 (server frames)
     my_widget_native.js client-side renderer for Tier 2 (native endpoints)
   preview/
-    screenshot.png      Connect marketplace preview image
+    screenshot.png      Git widget repository preview image
   README.md
 ```
 
@@ -441,7 +441,7 @@ permission cannot make outbound requests.
 | Page / layout switching | Scenes (controller-stored, event-triggered) | Planned |
 | Display on/off (proximity) | presence.away event → screen off | Planned |
 | Update notification | Part of OTA update system | Planned |
-| Community modules (1000+) | Widget pack marketplace on Connect | Planned |
+| Community modules (1000+) | Free Git widget repository | Planned |
 | Photo slideshow | `image` widget with URL rotation (provider) | Planned |
 | Countdown to date | `countdown` widget + `countdown` provider | Planned |
 | iFrame embed | `iframe_widget` type | Planned |

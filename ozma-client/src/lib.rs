@@ -25,6 +25,12 @@
 
 pub mod capture;
 pub mod cert;
+pub mod connect;
+pub mod connect_key_store;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub mod connect_session_store;
+#[cfg(target_os = "linux")]
+pub mod connect_tunnel;
 mod controller;
 pub mod error;
 pub mod frame_output;
@@ -45,6 +51,25 @@ pub use cert::{
     certificate_der_from_base64, certificate_fingerprint, load_certificate, normalize_fingerprint,
     parse_certificate, verify_certificate_fingerprint,
 };
+pub use connect::{
+    new_connect_registration_id, ConnectClient, ConnectClientBuilder, ConnectController,
+    ConnectControllerProvisioningState, ConnectDevice, ConnectDeviceEnrollmentRequest,
+    ConnectDeviceEnrollmentResponse, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
+    ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectServiceId,
+    ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
+    ConnectServiceSessionTicket, ConnectSession, ConnectUser,
+};
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub use connect_key_store::SecretServiceConnectDeviceKeyStore;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub use connect_key_store::SecretServiceConnectDeviceKeyStore as NativeConnectDeviceKeyStore;
+pub use connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub use connect_session_store::SecretServiceConnectSessionStore;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub use connect_session_store::SecretServiceConnectSessionStore as NativeConnectSessionStore;
+#[cfg(target_os = "linux")]
+pub use connect_tunnel::{LinuxConnectDeviceInfo, LinuxConnectTunnel, LinuxConnectTunnelStatus};
 pub use controller::{
     ActivateResponse, ControllerClient, ControllerClientBuilder, ControllerNode, NodeList,
 };

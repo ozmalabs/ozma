@@ -2779,6 +2779,23 @@ impl EncoderProbe for StaticEncoderProbe {
 const ENCODER_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_ENCODER_PROBE_BYTES: u64 = 1024 * 1024;
 
+fn read_encoder_probe(mut reader: impl Read) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take(MAX_ENCODER_PROBE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("could not read ffmpeg encoder listing: {error}"))?;
+    if bytes.len() as u64 > MAX_ENCODER_PROBE_BYTES {
+        return Err(format!(
+            "ffmpeg encoder listing exceeds {} byte limit",
+            MAX_ENCODER_PROBE_BYTES
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| format!("ffmpeg encoder listing is not UTF-8: {error}"))
+}
+
 /// The production probe: run `ffmpeg -hide_banner -loglevel error -encoders`
 /// with a bounded wait and parse the table once.
 #[derive(Debug, Default)]
@@ -2822,16 +2839,15 @@ impl EncoderProbe for SystemEncoderProbe {
 
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = stdout
-                .by_ref()
-                .take(MAX_ENCODER_PROBE_BYTES)
-                .read_to_string(&mut text);
-            let _ = sender.send(text);
+            let _ = sender.send(read_encoder_probe(&mut stdout));
         });
 
         let text = match receiver.recv_timeout(ENCODER_PROBE_TIMEOUT) {
-            Ok(text) => text,
+            Ok(Ok(text)) => text,
+            Ok(Err(error)) => {
+                let _ = child.wait();
+                return Err(error);
+            }
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -5057,6 +5073,19 @@ mod tests {
 
     use super::*;
     use ozma_media::Frame;
+
+    #[test]
+    fn encoder_probe_rejects_oversized_listing_before_parsing() {
+        let bytes = vec![b'x'; MAX_ENCODER_PROBE_BYTES as usize + 1];
+        let error = read_encoder_probe(std::io::Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("exceeds"));
+    }
+
+    #[test]
+    fn encoder_probe_accepts_valid_listing() {
+        let text = read_encoder_probe(std::io::Cursor::new(b" V..... h264\n".to_vec())).unwrap();
+        assert!(text.contains("h264"));
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         static COUNTER: AtomicU64 = AtomicU64::new(0);

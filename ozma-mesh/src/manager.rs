@@ -160,9 +160,9 @@ impl TunnelFactory for BoringtunTunnelFactory {
 
 pub(crate) struct PeerState {
     node: MeshNode,
-    /// WireGuard UDP endpoint actually used for this peer. Static peers use
-    /// `mesh_ip:wg_port`; discovered peers use the observed underlay address
-    /// when one was advertised, keeping transport separate from the overlay.
+    /// WireGuard UDP underlay endpoint actually used for this peer. The
+    /// `MeshNode::mesh_ip` remains its overlay identity/address and is never
+    /// used to infer the endpoint when an explicit candidate is configured.
     endpoint: SocketAddr,
     /// boringtun userspace WireGuard tunnel for this peer, using the current
     /// local private key.
@@ -997,7 +997,8 @@ impl MeshManager {
 
     // ── Peer management ───────────────────────────────────────────────────────
 
-    /// Add a remote peer and create a WireGuard tunnel to it.
+    /// Add a remote peer and create a WireGuard tunnel to it, using the legacy
+    /// `mesh_ip:wg_port` endpoint convention.
     ///
     /// `peer_node.mesh_ip` and `peer_node.wg_port` are used as the UDP
     /// endpoint for outgoing packets. The peer is tagged [`PeerOrigin::Static`]
@@ -1006,13 +1007,29 @@ impl MeshManager {
     /// Returns [`MeshError::PeerAlreadyExists`] if a peer with the same id is
     /// already registered.
     pub async fn add_peer(&self, peer_node: MeshNode) -> Result<()> {
+        let endpoint = peer_endpoint(&peer_node, None)?;
+        self.add_peer_with_endpoint(peer_node, endpoint).await
+    }
+
+    /// Add a static peer with an explicit IPv4 UDP underlay endpoint.
+    ///
+    /// This keeps the peer's overlay address (`MeshNode::mesh_ip`) separate
+    /// from the address and port used to carry encrypted WireGuard datagrams.
+    /// The endpoint is not an identity or authorization signal; the peer's
+    /// WireGuard public key still authenticates tunnel traffic.
+    pub async fn add_peer_with_endpoint(
+        &self,
+        peer_node: MeshNode,
+        endpoint: SocketAddr,
+    ) -> Result<()> {
+        validate_peer_node(&peer_node)?;
+        validate_peer_endpoint(endpoint)?;
         let mut guard = self.inner.write().await;
 
         if guard.peers.contains_key(&peer_node.id) {
             return Err(MeshError::PeerAlreadyExists(peer_node.id.clone()));
         }
 
-        let endpoint = peer_endpoint(&peer_node, None)?;
         let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
 
         info!(
@@ -1588,7 +1605,18 @@ fn peer_endpoint(node: &MeshNode, underlay_ip: Option<Ipv4Addr>) -> Result<Socke
             .parse::<Ipv4Addr>()
             .map_err(|_| MeshError::InvalidIp(node.mesh_ip.clone()))?,
     };
-    Ok(SocketAddr::new(IpAddr::V4(address), node.wg_port))
+    let endpoint = SocketAddr::new(IpAddr::V4(address), node.wg_port);
+    validate_peer_endpoint(endpoint)?;
+    Ok(endpoint)
+}
+
+fn validate_peer_endpoint(endpoint: SocketAddr) -> Result<()> {
+    if !endpoint.is_ipv4() || endpoint.port() == 0 {
+        return Err(MeshError::InvalidIp(format!(
+            "WireGuard underlay endpoint {endpoint} must be IPv4 with a non-zero port"
+        )));
+    }
+    Ok(())
 }
 
 /// Sanitize a node id into a DNS-SD instance label.
