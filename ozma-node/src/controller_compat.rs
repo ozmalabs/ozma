@@ -3889,6 +3889,18 @@ pub const SERIAL_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
     },
 ];
 
+/// Scene-backed subset of the legacy desktop UI surfaces.
+pub const UI_SCENE_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[ControllerSurface {
+    surface: "/ui/windows",
+    capability: "ui_windows",
+    supported: true,
+    reason: "Projects Window/Dialog nodes from the active configured scene; it does not enumerate all OS windows or provide PID, process, class, or minimized state.",
+    python_reference: "agent/ozma_desktop_agent.py:996",
+    path_prefix: "/ui/windows",
+    code: "ui.windows.scene",
+    remediation: "Configure a scene provider for the desktop/guest view; unavailable scenes return an empty list with available=false.",
+}];
+
 /// Controller-only surfaces that this node advertises as unsupported.
 ///
 /// Each entry is backed by a typed 501 route: the controller gets a stable
@@ -3917,17 +3929,6 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         path_prefix: "/backup",
         code: "backup.unsupported",
         remediation: "Use /backup/status|init|run|snapshots|restore|stats|verify|estimate and DELETE /backup/snapshots/{id}, or run the Python desktop agent with restic for app inventory, cloud destinations, and scheduling.",
-    },
-    ControllerSurface {
-        surface: "/ui/windows",
-        capability: "ui_windows",
-        supported: false,
-        reason: "This node has no in-guest accessibility or window provider.",
-        python_reference: "agent/ozma_desktop_agent.py:996",
-        path_prefix: "/ui/windows",
-        code: "ui.windows_unsupported",
-        remediation: "Install an in-guest accessibility agent on the target; this node does not \
-                      invent window metadata.",
     },
     ControllerSurface {
         surface: "/serial/*",
@@ -5202,6 +5203,7 @@ async fn connection(State(state): State<ConnectionState>) -> Json<ConnectionResp
         .chain(CONTROLLER_ONLY_SURFACES)
         .copied()
         .collect();
+    controller_surfaces.extend_from_slice(UI_SCENE_IMPLEMENTED_SURFACES);
     if state.bluetooth.is_some() {
         controller_surfaces.extend_from_slice(BLUETOOTH_IMPLEMENTED_SURFACES);
     } else {
@@ -6138,17 +6140,33 @@ async fn legacy_stub(State(_state): State<ConnectionState>, uri: Uri) -> Respons
     )
 }
 
-/// `GET /ui/windows` — the Python agent's window-only hint surface.
-///
-/// This node has no in-guest accessibility provider, so it returns the same
-/// typed 501 advertisement as the other controller-only surfaces instead of an
-/// empty 200 that would look like a real window list.
-async fn ui_windows() -> Response {
-    let surface = CONTROLLER_ONLY_SURFACES
-        .iter()
-        .find(|surface| surface.capability == "ui_windows")
-        .expect("ui_windows surface is advertised");
-    unsupported_surface_response(surface)
+/// `GET /ui/windows` — a partial, scene-backed projection of legacy window
+/// hints. It reports only measured Window/Dialog nodes from the configured
+/// active scene, not every operating-system window.
+async fn ui_windows(State(state): State<ConnectionState>) -> Json<serde_json::Value> {
+    let Some(mut scene) = capture_configured_scene(&state, None).await else {
+        return Json(serde_json::json!({
+            "ok": true,
+            "available": false,
+            "scope": "active_scene",
+            "windows": [],
+            "focused": serde_json::Value::Null,
+            "hint": "No configured UI scene is available.",
+        }));
+    };
+    scene.truncate_to_node_limit(ozma_display_ir::scene::MAX_SCENE_NODES);
+    scene.clip_to_viewport();
+    scene.mark_occluded();
+    scene.prune_occluded();
+    let hints = scene.to_ui_hints(1);
+    Json(serde_json::json!({
+        "ok": true,
+        "available": hints["available"].as_bool().unwrap_or(false),
+        "scope": "active_scene",
+        "windows": hints["windows"].as_array().cloned().unwrap_or_default(),
+        "focused": hints["focused_window"].clone(),
+        "hint": "Window hints are limited to measured Window/Dialog nodes in the active scene; PID, process, class, and minimized state are not provided.",
+    }))
 }
 
 /// `GET /usb` — read-only gadget status/capabilities.
@@ -13983,7 +14001,7 @@ mod tests {
             ),
             CompatStats::default(),
         );
-        let (status, body) = get_json(&public_router(state), "/ui/hints?level=3").await;
+        let (status, body) = get_json(&public_router(state.clone()), "/ui/hints?level=3").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
         assert_eq!(body["available"], false);
@@ -13992,6 +14010,13 @@ mod tests {
         assert!(body["focused_window"].is_null());
         assert_eq!(body["controls"], serde_json::json!([]));
         assert!(body["focused_control"].is_null());
+
+        let (status, windows) = get_json(&public_router(state), "/ui/windows").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(windows["available"], false);
+        assert_eq!(windows["scope"], "active_scene");
+        assert_eq!(windows["windows"], serde_json::json!([]));
+        assert!(windows["focused"].is_null());
     }
 
     #[tokio::test]
@@ -14037,13 +14062,17 @@ mod tests {
         let scene = PhysicalScene::new(
             Rect::new(0, 0, 1280, 720),
             vec![
-                PhysicalNode::leaf(
-                    "win-1",
-                    Rect::new(0, 0, 1280, 720),
-                    NodeRole::Window,
-                    NodeSource::Accessibility,
-                )
-                .with_label("Browser"),
+                {
+                    let mut window = PhysicalNode::leaf(
+                        "win-1",
+                        Rect::new(0, 0, 1280, 720),
+                        NodeRole::Window,
+                        NodeSource::Accessibility,
+                    )
+                    .with_label("Browser");
+                    window.focused = true;
+                    window
+                },
                 PhysicalNode::leaf(
                     "btn-1",
                     Rect::new(40, 40, 120, 36),
@@ -14064,6 +14093,18 @@ mod tests {
         assert_eq!(hints["available"], true);
         assert_eq!(hints["windows"].as_array().unwrap().len(), 1);
         assert_eq!(hints["controls"].as_array().unwrap().len(), 1);
+
+        let (status, windows) = get_json(&router, "/ui/windows").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(windows["available"], true);
+        assert_eq!(windows["scope"], "active_scene");
+        assert_eq!(windows["windows"][0]["title"], "Browser");
+        assert_eq!(windows["windows"][0]["x"], 0);
+        assert_eq!(windows["windows"][0]["width"], 1280);
+        assert_eq!(windows["windows"][0]["focused"], true);
+        assert!(windows["windows"][0].get("pid").is_none());
+        assert!(windows["windows"][0].get("process").is_none());
+        assert_eq!(windows["focused"]["title"], "Browser");
 
         let (status, wf) = get_json(&router, "/ui/scene?format=wireframe").await;
         assert_eq!(status, StatusCode::OK);
@@ -14368,6 +14409,7 @@ mod tests {
             ("/api/v1/rpa/screenshot", "rpa.screenshot"),
             ("/api/v1/rpa/ocr", "rpa.ocr"),
             ("/api/v1/rpa/scene", "rpa.scene_ingest"),
+            ("/ui/windows", "ui_windows"),
             ("/backup/status", "backup.status"),
             ("/backup/init", "backup.init"),
             ("/backup/run", "backup.run"),
@@ -14381,7 +14423,6 @@ mod tests {
         let unsupported = [
             ("/api/v1/rpa/*", "rpa"),
             ("/backup/*", "backup"),
-            ("/ui/windows", "ui_windows"),
             ("/serial/*", "serial"),
             ("/rgb/*", "rgb"),
             ("/current", "current"),
@@ -14429,7 +14470,6 @@ mod tests {
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),
             ("/backup/apps/restore", "POST", "backup"),
-            ("/ui/windows", "GET", "ui_windows"),
             ("/serial/state", "GET", "serial"),
             ("/rgb/state", "GET", "rgb"),
             ("/current", "GET", "current"),

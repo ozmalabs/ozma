@@ -1245,5 +1245,11 @@ tests above passed.
 Tesseract to detect a common setup marker before returning success; BIOS boot
 order navigation remains unsupported. Tests cover the bounded request and route
 contract; live firmware/OCR validation remains outstanding.
+`GET /ui/windows` now projects measured Window/Dialog nodes from the configured
+active physical scene, with labels, bounds, and focus. No scene returns an
+explicit `available:false`; PID/process/class/minimized fields and full OS-wide
+enumeration remain unsupported. The active-scene and unavailable cases passed
+the focused `ui_hints` tests, and the controller-surface advertisement test
+passed.
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.

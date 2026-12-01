@@ -1,9 +1,10 @@
 # Phase 4 — controller-only node surfaces
 
-Status: RPA, local Restic backup, Bluetooth, and an opt-in serial/UART console
-have real, honest subsets; the remaining controller-only surfaces stay **typed
-stubs**. No stub returns a fabricated success, empty buffer, or fake image, and
-RPA actions report only input and text they actually produced.
+Status: RPA, local Restic backup, Bluetooth, an opt-in serial/UART console, and
+scene-backed `/ui/windows` hints have real, honest subsets; remaining
+controller-only surfaces stay **typed stubs**. No stub returns a fabricated
+success, empty buffer, or fake image, and RPA actions report only input and text
+they actually produced.
 
 This document covers the Rust `ozma-node` side of the controller-only proxies
 (`/rpa/*`, `/backup/*`, `/ui/windows`, `/serial/*`, `/buses/*`, `/rgb/*`, plus `/current`)
@@ -30,7 +31,7 @@ and the controller behaviour that preserves typed results.
 | `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit MAC addresses only, exact argv, no shell, no auto-trust, scan bounded to 1–15 s with `scan off` cleanup, lists bounded. Without the flag the routes return a typed 503 `bluetooth.not-configured`. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
 | `/buses/*` documented GET/POST operations | `controller/api.py::node_bus_surface` | **Implemented (allowlisted proxy)** | Forwards only explicit 1-Wire/I²C/SPI/GPIO/CAN/PMBus/IIO/PWM/DDC routes; GET requires `SCOPE_READ`, POST requires `SCOPE_WRITE`. Preserves typed `bus.*` errors, forwards query values, and bounds JSON bodies. Unknown bus paths/methods are rejected. See [`phase4-bus-protocols-report.md`](phase4-bus-protocols-report.md). |
 | `/ui/scene` | `controller/api.py::node_ui_scene` → guarded `controller_compat::ui_scene` | **Partial (browser scene/OCR, pushed DOM snapshot, optional provider)** | Returns a physical scene as JSON, region hints, or a bounded wireframe (240×100 maximum); scenes retain at most 2,048 nodes. The bearer-guarded route forwards through the controller. Live `BrowserSceneHub` placements use captured viewport dimensions and fuse with Tesseract regions; guarded node `POST /api/v1/rpa/scene` and controller `POST /api/v1/nodes/{id}/rpa/scene` accept a `PhysicalScene` or CDP DOM snapshot and feed `/ui/hints` and `/ui/scene`; the controller proxy requires `SCOPE_WRITE` and limits the body to 2 MiB. Oversized serialized `PhysicalScene` trees receive typed 413 errors; CDP target lists are capped at 256 KiB, snapshot messages at 8 MiB, and converted scenes at 2,048 nodes. Linux AT-SPI2, heuristic vision, and CDP are opt-in desktop modes (`--ui-accessibility`, `--ui-vision`, or `--ui-cdp-endpoint`); they are mutually exclusive. CDP requires an explicit debugging endpoint and viewport; no endpoint is discovered automatically. The vision detector rejects frames above 16,777,216 pixels, bounds candidate boxes at 8,192, and caps output at 2,048 nodes. There are no Windows/macOS accessibility adapters. |
-| `/ui/windows` | Python desktop agent (`agent/ozma_desktop_agent.py:996`); the controller consumes `/ui/hints` | **Typed stub** (501, public read-only) | Python `agent/ozma_desktop_agent.py` uses an in-guest accessibility provider. Rust has a Linux AT-SPI2 provider implementation, but startup does not select it and `/ui/windows` does not expose a window list. Windows/macOS accessibility adapters remain unimplemented. `/ui/hints` can project a configured physical scene; without one it returns its empty-shape `available:false` response. `/ui/windows` remains explicitly unsupported. |
+| `/ui/windows` | Python desktop agent (`agent/ozma_desktop_agent.py:996`); the controller consumes `/ui/hints` | **Implemented (active-scene subset, public read-only)** | Projects measured `Window`/`Dialog` scene nodes to the Python-compatible `windows` and `focused` fields. Adds `scope: active_scene`; it does not enumerate all OS windows or invent PID/process/class/minimized state. With no configured or pushed scene, returns `available:false`, empty windows, and null focus. Linux AT-SPI2/vision/CDP providers and pushed scenes can feed this projection; Windows/macOS window providers remain unimplemented. |
 | `/serial/{status,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` consumes cursor reads with a legacy line-buffer fallback | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed ring buffer, returns exact text/hex writes, and streams bounded SSE. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
 | remaining `/serial/*` (`buffer`, `send`, `state`, `text`, `setup`) | `controller/serial_console.py::_poll_node_serial` and legacy panels | **Typed stub** (501) | The Python node's legacy buffer/send/state/text/setup names are not aliased. Use `/serial/read` and `/serial/write`; a controller that still polls `/serial/buffer` sees the stable `serial.unsupported` body. |
 | `/rgb/*` | `controller/api.py` RGB proxy, `controller/rgb_outputs.py::_push_node` | **Typed stub** (501) | Python `node/rgb_leds.py` drives WS2812B/SK6812 over SPI and runs effects. `ozma-usb`/`ozma-hid` are gadget/HID injectors, not SPI LED drivers; no WS2812 or SPI crate is used by the node. |
@@ -64,8 +65,9 @@ a real implementation backed by a node primitive or a discoverable typed result.
   `restic` CLI. Only explicitly allow-listed sources and restore roots are
   accepted; every platform-global default, cloud destination, app inventory,
   DB hook, scheduler, and retention policy remains absent and typed 501.
-- Full `/ui/windows` parity requires an in-guest accessibility agent; `/ui/scene`
-  supplies bounded OCR/scene projections and an adapter seam, not that agent.
+- Full `/ui/windows` parity still requires a whole-desktop window provider;
+  the current endpoint exposes only active-scene Window/Dialog nodes and does
+  not claim OS-wide window enumeration or process metadata.
 
 Implementing a partial surface (for example RGB state tracking without hardware
 output, or a script runner that logs but does not execute) would create exactly
