@@ -37,6 +37,18 @@ object OzmaNative {
     /** Native C-ABI/JNI entry point for flattening `ozma-display-ir` `PhysicalScene` JSON. */
     external fun projectDisplayIr(sceneJson: String): String
 
+    /** Native C-ABI/JNI entry point for opening a KVM streaming session. */
+    external fun connectSession(configJson: String, callback: SessionCallback): Long
+
+    /** Native C-ABI/JNI entry point for sending serialized `InputEvent`s to an active session. */
+    external fun sendInputEvents(handle: Long, eventsJson: String): String
+
+    /** Native C-ABI/JNI entry point for closing an active KVM streaming session. */
+    external fun disconnectSession(handle: Long): Boolean
+
+    /** Native C-ABI/JNI entry point for querying current KVM session telemetry/state. */
+    external fun getSessionSnapshot(handle: Long): String
+
     /**
      * Parses an `ozma-enroll://v1/<token>/<fingerprint>/<endpoint>` URI using the native
      * library when available, or the pure-Kotlin fallback otherwise.
@@ -110,6 +122,108 @@ object OzmaNative {
                 nodes = nodes,
             )
         }
+    }
+
+    /**
+     * Opens a KVM session via the native library when loaded, or notifies [callback]
+     * with a disconnected fallback state in JVM tests / preview environments.
+     */
+    fun connectSessionSafe(configJson: String, callback: SessionCallback): Result<Long> {
+        if (!isNativeLoaded) {
+            callback.onStateChanged(
+                JSONObject()
+                    .put("state", "disconnected")
+                    .put("reason", "native_library_not_loaded")
+                    .toString(),
+            )
+            return Result.failure(IllegalStateException("native library ozma_android_ffi is not loaded"))
+        }
+        return try {
+            val handle = connectSession(configJson, callback)
+            if (handle == 0L) {
+                Result.failure(IllegalStateException("connectSession returned null handle"))
+            } else {
+                Result.success(handle)
+            }
+        } catch (e: UnsatisfiedLinkError) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends serialized input events to an active KVM session, or validates the JSON payload
+     * via the pure-Kotlin fallback when the native library is not loaded.
+     */
+    fun sendInputEventsSafe(handle: Long, eventsJson: String): Result<Int> {
+        val json = if (isNativeLoaded) {
+            sendInputEvents(handle, eventsJson)
+        } else {
+            sendInputEventsFallback(handle, eventsJson)
+        }
+        return decodeEnvelope(json) { data -> data.optInt("sent", 0) }
+    }
+
+    /**
+     * Disconnects an active KVM session when the native library is loaded.
+     */
+    fun disconnectSessionSafe(handle: Long): Boolean {
+        if (!isNativeLoaded || handle == 0L) return false
+        return try {
+            disconnectSession(handle)
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    /**
+     * Returns a snapshot of the active KVM session state, or a pure-Kotlin fallback
+     * when the native library is not loaded.
+     */
+    fun getSessionSnapshotSafe(handle: Long): Result<SessionSnapshotData> {
+        val json = if (isNativeLoaded) {
+            getSessionSnapshot(handle)
+        } else {
+            getSessionSnapshotFallback(handle)
+        }
+        return decodeEnvelope(json) { data ->
+            SessionSnapshotData(
+                state = data.optString("state", "disconnected"),
+                codec = data.optString("codec", "h264"),
+                width = data.optInt("width", 0),
+                height = data.optInt("height", 0),
+                fps = data.optDouble("fps", 0.0),
+                rttMs = data.optLong("rtt_ms", 0L),
+            )
+        }
+    }
+
+    internal fun sendInputEventsFallback(handle: Long, eventsJson: String): String {
+        if (handle == 0L) {
+            return errorJson("session handle must be non-zero")
+        }
+        return try {
+            val trimmed = eventsJson.trim()
+            val count = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed).length()
+            } else {
+                JSONObject(trimmed).optJSONArray("events")?.length() ?: 1
+            }
+            JSONObject().put("ok", true).put("data", JSONObject().put("sent", count)).toString()
+        } catch (e: Exception) {
+            errorJson("invalid input events JSON: ${e.message}")
+        }
+    }
+
+    internal fun getSessionSnapshotFallback(handle: Long): String {
+        val state = if (handle == 0L) "disconnected" else "offline_stub"
+        val data = JSONObject()
+            .put("state", state)
+            .put("codec", "h264")
+            .put("width", 1920)
+            .put("height", 1080)
+            .put("fps", 0.0)
+            .put("rtt_ms", 0L)
+        return JSONObject().put("ok", true).put("data", data).toString()
     }
 
     internal fun parseEnrollmentUriFallback(raw: String): String {
@@ -395,4 +509,19 @@ data class DisplayNodeData(
 data class DisplayProjectionData(
     val nodeCount: Int,
     val nodes: List<DisplayNodeData>,
+)
+
+interface SessionCallback {
+    fun onVideoAccessUnit(data: ByteArray, ptsUs: Long, isKeyframe: Boolean)
+    fun onAudioPcm(pcm: ByteArray)
+    fun onStateChanged(stateJson: String)
+}
+
+data class SessionSnapshotData(
+    val state: String,
+    val codec: String,
+    val width: Int,
+    val height: Int,
+    val fps: Double,
+    val rttMs: Long,
 )
