@@ -151,10 +151,10 @@ case "$ROOT" in
     *) die_usage "--root must be an absolute path" ;;
 esac
 case "$ROOT" in
-    *[[:space:]\&\|]*) die_usage "--root may not contain whitespace, '&', or '|'" ;;
+    *[[:space:]\&\|\\]*) die_usage "--root may not contain whitespace, '&', '|', or '\\'" ;;
 esac
 case "$PREFIX" in
-    *[[:space:]\&\|]*) die_usage "--prefix may not contain whitespace, '&', or '|'" ;;
+    *[[:space:]\&\|\\]*) die_usage "--prefix may not contain whitespace, '&', '|', or '\\'" ;;
 esac
 if [ "$STAGING" -eq 0 ] && [ "$IS_ROOT" -ne 1 ] && [ "$DRY_RUN" -ne 1 ]; then
     die "a live system install requires root; use --root DIR for a rootless temp-prefix test, or --dry-run"
