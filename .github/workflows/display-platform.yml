@@ -94,7 +94,7 @@ jobs:
       - name: Install test tools
         run: |
           uv pip install --system pytest ruff fastapi httpx sqlalchemy pyyaml jsonschema \
-            fonttools pillow cryptography
+            fonttools pillow cryptography blake3
       - name: Display platform tests
         run: |
           python -m pytest \

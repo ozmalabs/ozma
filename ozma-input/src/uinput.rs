@@ -70,9 +70,9 @@ use ozma_protocol::ApiError;
 
 use crate::error;
 use crate::keymap::hid_usage_to_linux_keycode;
-use crate::report::{
-    pointer_button_bit, AbsoluteMapping, AbsolutePoint, MouseProtocol, HID_ABSOLUTE_MAX,
-};
+#[cfg(target_os = "linux")]
+use crate::report::HID_ABSOLUTE_MAX;
+use crate::report::{pointer_button_bit, AbsoluteMapping, AbsolutePoint, MouseProtocol};
 use crate::sink::{InputSink, SubmitReport};
 use crate::state::HeldInput;
 

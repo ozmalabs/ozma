@@ -776,7 +776,6 @@ impl InputSink for MacOsCgEventSink {
         {
             use core_graphics::event::{
                 CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField,
-                ScrollEventUnit,
             };
             use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
             use core_graphics::geometry::CGPoint;
@@ -868,10 +867,19 @@ impl InputSink for MacOsCgEventSink {
                     })
                 }
                 (DesktopInputOp::Wheel { dx, dy }, _) => {
-                    let ev = CGEvent::new_scroll_event(source, ScrollEventUnit::LINE, 2, dy, dx, 0)
-                        .map_err(|_| {
-                            ApiError::new(codes::INPUT_UNAVAILABLE, "CGEvent scroll failed")
-                        })?;
+                    let ev = CGEvent::new(source).map_err(|_| {
+                        ApiError::new(codes::INPUT_UNAVAILABLE, "CGEvent scroll failed")
+                    })?;
+                    ev.set_type(CGEventType::ScrollWheel);
+                    ev.set_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS, 0);
+                    ev.set_integer_value_field(
+                        EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_1,
+                        i64::from(dy),
+                    );
+                    ev.set_integer_value_field(
+                        EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_2,
+                        i64::from(dx),
+                    );
                     ev.post(CGEventTapLocation::HID);
                     Ok(SubmitReport {
                         reports_written: 1,

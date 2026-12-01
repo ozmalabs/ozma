@@ -181,6 +181,11 @@ async fn metrics_endpoint_returns_prometheus_text() {
     let body = resp.text().await.unwrap();
     // Prometheus text format always starts with #
     assert!(
+        body.contains("ozma_agent_up"),
+        "metrics output should contain ozma_agent_up metric, got: {body:.200}"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
         body.contains("process_"),
         "metrics output should contain process_ metrics, got: {body:.200}"
     );

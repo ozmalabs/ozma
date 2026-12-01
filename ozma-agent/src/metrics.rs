@@ -41,13 +41,20 @@ pub fn collect() -> SystemMetrics {
 
 #[cfg(unix)]
 use prometheus::process_collector::ProcessCollector;
-use prometheus::{Encoder, Registry, TextEncoder};
+use prometheus::{Encoder, IntGauge, Registry, TextEncoder};
 use std::sync::Arc;
 use tracing::info;
 
-/// Build a Prometheus registry pre-populated with process metrics.
+/// Build a Prometheus registry pre-populated with agent and process metrics.
 pub fn build_registry() -> Arc<Registry> {
     let registry = Registry::new();
+    let up = IntGauge::new(
+        "ozma_agent_up",
+        "Whether the Ozma agent metrics endpoint is up",
+    )
+    .expect("ozma_agent_up gauge");
+    up.set(1);
+    registry.register(Box::new(up)).ok();
     #[cfg(unix)]
     {
         let pc = ProcessCollector::for_self();
