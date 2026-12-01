@@ -1325,7 +1325,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _node_config_ws: dict[str, WebSocket] = {}
 
     @app.get("/api/v1/nodes/{node_id}/seats")
-    async def get_seat_config(node_id: str) -> dict[str, Any]:
+    async def get_seat_config(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -1441,8 +1442,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Seat ownership and sharing ---
 
     @app.get("/api/v1/nodes/{node_id}/owner")
-    async def get_node_owner(node_id: str) -> dict[str, Any]:
+    async def get_node_owner(request: Request, node_id: str) -> dict[str, Any]:
         """Get owner info for a node/seat."""
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -1482,8 +1484,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "node_id": node_id, "owner_id": user_id}
 
     @app.get("/api/v1/nodes/{node_id}/sharing")
-    async def get_node_sharing(node_id: str) -> dict[str, Any]:
+    async def get_node_sharing(request: Request, node_id: str) -> dict[str, Any]:
         """Get share list with permissions for a node/seat."""
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -1686,7 +1689,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "node_id": node_id, "seat_count": seats, "seat_config": node.seat_config}
 
     @app.post("/api/v1/nodes/{node_id}/activate")
-    async def activate_node(node_id: str) -> dict[str, Any]:
+    async def activate_node(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         try:
             await state.set_active_node(node_id)
         except KeyError:
