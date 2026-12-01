@@ -31,6 +31,7 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
+use std::{fs::File, io::Read};
 
 use alsa::{
     pcm::{Access, Format, Frames, HwParams, PCM},
@@ -47,6 +48,7 @@ use tracing::{debug, info, warn};
 const UAC2_FUNC_DIR: &str = "/sys/kernel/config/usb_gadget/ozma/functions/uac2.usb0";
 
 const PROC_ASOUND_CARDS: &str = "/proc/asound/cards";
+const MAX_PROC_ASOUND_CARDS_BYTES: usize = 256 * 1024;
 
 /// Sample rate used for both playback and capture streams.
 const SAMPLE_RATE: u32 = 48_000;
@@ -72,7 +74,7 @@ const BUFFER_PERIODS: u32 = 4;
 ///  1 [UAC2Gadget     ]: UAC2_Gadget - UAC2_Gadget
 /// ```
 pub fn find_uac2_playback_device() -> Option<String> {
-    let content = std::fs::read_to_string(PROC_ASOUND_CARDS).ok()?;
+    let content = read_proc_asound_cards(PROC_ASOUND_CARDS)?;
 
     for line in content.lines() {
         let trimmed = line.trim_start();
@@ -91,6 +93,19 @@ pub fn find_uac2_playback_device() -> Option<String> {
         }
     }
     None
+}
+
+fn read_proc_asound_cards(path: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(4096);
+    File::open(path)
+        .ok()?
+        .take((MAX_PROC_ASOUND_CARDS_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > MAX_PROC_ASOUND_CARDS_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Return the ALSA device string for the UAC2 gadget's **capture** interface
@@ -536,6 +551,16 @@ mod tests {
         };
 
         assert_eq!(result, Some("hw:1,0".to_string()));
+    }
+
+    #[test]
+    fn proc_asound_cards_reader_rejects_oversized_input() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("cards");
+        std::fs::write(&path, vec![b'x'; MAX_PROC_ASOUND_CARDS_BYTES + 1])
+            .expect("write oversized cards file");
+
+        assert!(read_proc_asound_cards(path.to_str().expect("utf8 path")).is_none());
     }
 
     /// Verify that the capture device follows the gadget card's real PCM
