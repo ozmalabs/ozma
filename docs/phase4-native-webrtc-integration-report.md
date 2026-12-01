@@ -416,9 +416,23 @@ the default source.
    The current node launches the helper with TURN username/password in argv
    (`ozma-node/src/webrtc.rs::helper_argv`). Although config Debug and logs
    redact values, process arguments can expose secrets to local process
-   inspection. Replace argv handoff with a protected local IPC/config handoff
-   and use scoped, expiring credentials from Connect where supported; verify
-   no credential appears in logs, status, diagnostics, or process arguments.
+   inspection. Recommended protocol: remove TURN credentials from argv and
+   environment; after the helper creates its local signaling socket, the node
+   sends a versioned first message such as
+   `{"type":"configure-ice","version":1,"turn_server":"…","username":"…","password":"…"}`.
+   The helper applies the configuration before accepting any offer and replies
+   with a versioned success acknowledgement. The current Python and native
+   helpers set their signaling socket mode to `0777`; change this to `0600` or
+   an equivalent owner- and peer-credential-checked authorization before using
+   it for secrets. If TURN credentials are configured but the helper does not
+   acknowledge the supported configuration version, fail helper startup closed
+   and do not fall back to argv, environment, or an unauthenticated socket.
+   This changes the helper protocol for custom external helpers: those used
+   with TURN must implement the versioned handshake; helpers without TURN
+   configuration can retain the existing offer/candidate protocol. Verify no
+   credential appears in logs, status, diagnostics, process arguments, or
+   persistent files, and use scoped, expiring credentials from Connect where
+   supported.
 6. **No browser matrix** was rerun; the live peer is GStreamer. The Opus
    `sendonly`/`inactive` shapes are designed for browsers but not
    browser-tested in this pass.
