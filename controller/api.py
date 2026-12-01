@@ -4267,30 +4267,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail=str(e))
 
     @app.post("/api/v1/nodes/{node_id:path}/proxy/input/key")
-    async def proxy_input_key(node_id: str, body: dict) -> dict[str, Any]:
+    async def proxy_input_key(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Proxy key input to a node's soft node API."""
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_to_node(node_id, "/input/key", body)
 
     @app.post("/api/v1/nodes/{node_id:path}/proxy/input/mouse")
-    async def proxy_input_mouse(node_id: str, body: dict) -> dict[str, Any]:
+    async def proxy_input_mouse(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Proxy mouse input to a node's soft node API."""
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_to_node(node_id, "/input/mouse", body)
 
     @app.post("/api/v1/nodes/{node_id:path}/proxy/webrtc/bitrate")
-    async def proxy_webrtc_bitrate(node_id: str, body: dict) -> dict[str, Any]:
+    async def proxy_webrtc_bitrate(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Adjust WebRTC video bitrate."""
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_to_node(node_id, "/webrtc/bitrate", body)
 
     @app.post("/api/v1/nodes/{node_id:path}/proxy/input/type")
-    async def proxy_input_type(node_id: str, body: dict) -> dict[str, Any]:
+    async def proxy_input_type(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Proxy text typing to a node's soft node API."""
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_to_node(node_id, "/input/type", body)
 
     # --- KVM input (dashboard → VNC, legacy) ---
 
     @app.post("/api/v1/input/{node_id}/key")
-    async def input_key(node_id: str, body: dict) -> dict[str, Any]:
+    async def input_key(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Send a key press/release to a node via VNC."""
+        _require_scope(request, SCOPE_WRITE)
         if not streams:
             raise HTTPException(status_code=503, detail="Streams not available")
         key_name = body.get("key", "")
@@ -4299,8 +4304,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/input/{node_id}/pointer")
-    async def input_pointer(node_id: str, body: dict) -> dict[str, Any]:
+    async def input_pointer(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Send a mouse event to a node via VNC."""
+        _require_scope(request, SCOPE_WRITE)
         if not streams:
             raise HTTPException(status_code=503, detail="Streams not available")
         x = body.get("x", 0)

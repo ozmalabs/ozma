@@ -204,6 +204,54 @@ def test_node_connect_read_proxies_require_read_scope(fake_node, tmp_path, monke
     ]
 
 
+@pytest.mark.parametrize(
+    "url,body",
+    [
+        (f"/api/v1/nodes/{NODE_ID}/proxy/input/key", {"key": "a"}),
+        (f"/api/v1/nodes/{NODE_ID}/proxy/input/mouse", {"x": 1, "y": 2}),
+        (f"/api/v1/nodes/{NODE_ID}/proxy/input/type", {"text": "hello"}),
+        (f"/api/v1/nodes/{NODE_ID}/proxy/webrtc/bitrate", {"bitrate": 1000}),
+        (f"/api/v1/input/{NODE_ID}/key", {"key": "a"}),
+        (f"/api/v1/input/{NODE_ID}/pointer", {"x": 1, "y": 2}),
+    ],
+)
+def test_kvm_input_routes_require_write_scope(
+    fake_node, tmp_path, monkeypatch, url, body
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    denied = client.post(
+        url, json=body, headers={"Authorization": "Bearer read-token"}
+    )
+    assert denied.status_code == 403, denied.text
+    allowed = client.post(
+        url, json=body, headers={"Authorization": "Bearer write-token"}
+    )
+    assert allowed.status_code != 403, allowed.text
+
+
 # (method, controller URL, request JSON, expected node path prefix)
 PROXY_CASES = [
     ("post", f"/api/v1/nodes/{NODE_ID}/proxy/input/key", {"key": "a"}, "/input/key"),
