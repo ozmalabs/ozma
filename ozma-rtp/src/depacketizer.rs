@@ -389,7 +389,13 @@ impl H264Depacketizer {
         let (Some(first), Some(marker)) = (unit.first_seq, unit.marker_seq) else {
             return Ok(None);
         };
-        let range_len = marker.wrapping_sub(first) as usize + 1;
+        let Some(range_len) = inclusive_sequence_span(first, marker) else {
+            self.pending.remove(&timestamp);
+            self.stats.dropped_access_units = self.stats.dropped_access_units.saturating_add(1);
+            return Err(RtpError::InvalidPayload(
+                "RTP sequence span overflows usize",
+            ));
+        };
         if range_len > self.config.max_sequence_span {
             self.pending.remove(&timestamp);
             self.stats.dropped_access_units = self.stats.dropped_access_units.saturating_add(1);
@@ -624,6 +630,10 @@ fn count_missing(unit: &PendingUnit, marker: u16) -> usize {
     missing
 }
 
+fn inclusive_sequence_span(first: u16, marker: u16) -> Option<usize> {
+    (marker.wrapping_sub(first) as usize).checked_add(1)
+}
+
 fn sequence_after(a: u16, b: u16) -> bool {
     let distance = a.wrapping_sub(b);
     distance != 0 && distance < 0x8000
@@ -675,5 +685,11 @@ mod tests {
         // The inclusive sequence range contains 16,386 packets. The first
         // and marker packets are present, leaving 16,384 missing packets.
         assert_eq!(count_missing(&unit, 16_385), 16_384);
+    }
+
+    #[test]
+    fn sequence_span_includes_both_endpoints_across_wrap() {
+        assert_eq!(inclusive_sequence_span(65_535, 0), Some(2));
+        assert_eq!(inclusive_sequence_span(10, 10), Some(1));
     }
 }
