@@ -4979,3 +4979,48 @@ def test_security_routes_require_matching_scope(tmp_path, monkeypatch):
     assert client.get("/api/v1/security/pending", headers=write_headers).status_code == 403
     assert client.post("/api/v1/security/approve", json={}, headers=write_headers).status_code == 404
     assert client.post("/api/v1/security/revoke", json={}, headers=write_headers).status_code == 200
+
+
+def test_wifi_audio_and_kdeconnect_routes_require_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else {"sub": "write-only", "scopes": ["write"]}
+            if token == "write-only-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        0,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    reader = {"Authorization": "Bearer read-token"}
+    writer = {"Authorization": "Bearer write-token"}
+    write_only = {"Authorization": "Bearer write-only-token"}
+
+    assert client.get("/api/v1/wifi-audio", headers=reader).status_code == 200
+    assert client.get("/api/v1/kdeconnect/devices", headers=reader).status_code == 200
+    assert client.get("/api/v1/wifi-audio", headers=write_only).status_code == 403
+    assert client.get("/api/v1/kdeconnect/devices", headers=write_only).status_code == 403
+    for path, body in (
+        ("ping", {"message": "hello"}),
+        ("find", {}),
+        ("media", {"action": "play"}),
+    ):
+        url = f"/api/v1/kdeconnect/device-1/{path}"
+        assert client.post(url, json=body, headers=reader).status_code == 403
+        assert client.post(url, json=body, headers=writer).status_code == 503

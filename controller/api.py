@@ -5660,8 +5660,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Wi-Fi audio receiver endpoints ---
 
     @app.get("/api/v1/wifi-audio")
-    async def wifi_audio_state() -> dict[str, Any]:
+    async def wifi_audio_state(request: Request) -> dict[str, Any]:
         """AirPlay + Spotify Connect receiver status."""
+        _require_scope(request, SCOPE_READ)
         if not wifi_audio:
             return {"airplay": {"available": False}, "spotify": {"available": False}}
         return wifi_audio.state_dict()
@@ -5669,27 +5670,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- KDE Connect endpoints ---
 
     @app.get("/api/v1/kdeconnect/devices")
-    async def list_kdeconnect_devices() -> dict[str, Any]:
+    async def list_kdeconnect_devices(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not kdeconnect:
             return {"devices": []}
         return {"devices": kdeconnect.list_devices()}
 
     @app.post("/api/v1/kdeconnect/{device_id}/ping")
-    async def kdeconnect_ping(device_id: str, body: dict = {}) -> dict[str, Any]:
+    async def kdeconnect_ping(request: Request, device_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not kdeconnect:
             raise HTTPException(status_code=503, detail="KDE Connect disabled")
         ok = await kdeconnect.ping(device_id, body.get("message", ""))
         return {"ok": ok}
 
     @app.post("/api/v1/kdeconnect/{device_id}/find")
-    async def kdeconnect_find(device_id: str) -> dict[str, Any]:
+    async def kdeconnect_find(request: Request, device_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not kdeconnect:
             raise HTTPException(status_code=503, detail="KDE Connect disabled")
         ok = await kdeconnect.find_my_phone(device_id)
         return {"ok": ok}
 
     @app.post("/api/v1/kdeconnect/{device_id}/media")
-    async def kdeconnect_media(device_id: str, body: dict = {}) -> dict[str, Any]:
+    async def kdeconnect_media(request: Request, device_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not kdeconnect:
             raise HTTPException(status_code=503, detail="KDE Connect disabled")
         ok = await kdeconnect.media_action(device_id, body.get("action", "play"))
