@@ -161,6 +161,15 @@ class ControllerFleetClient(
         return executeRaw(req) { Unit }
     }
 
+    /** `POST /api/v1/nodes/{id}/phone-video` */
+    fun pushPhoneVideoFrame(nodeId: String, payloadJson: String): Result<Unit> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${phoneVideoPath(nodeId)}")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { Unit }
+    }
+
     /** `GET /api/v1/nodes/{id}/display-ir` or `GET /api/v1/display/ir` */
     fun fetchDisplayIr(nodeId: String? = null): Result<String> {
         val req = Request.Builder()
@@ -279,6 +288,8 @@ class ControllerFleetClient(
         internal fun registerPhoneNodePath(): String = "/api/v1/nodes/register-phone"
 
         internal fun phoneAudioPath(nodeId: String): String = "/api/v1/nodes/$nodeId/phone-audio"
+
+        internal fun phoneVideoPath(nodeId: String): String = "/api/v1/nodes/$nodeId/phone-video"
 
         internal fun displayIrPath(nodeId: String? = null): String =
             if (!nodeId.isNullOrBlank()) {
