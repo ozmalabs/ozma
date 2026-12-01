@@ -43,7 +43,12 @@ pub fn encode_datagram(
     capacity: Option<usize>,
 ) -> Result<Vec<u8>> {
     if let Some(capacity) = capacity {
-        if payload.len() + 1 > capacity {
+        // Keep the size check overflow-safe on targets where a caller can
+        // provide a slice near the address-space limit.
+        let datagram_len = payload.len().checked_add(1).ok_or_else(|| {
+            ozma_transport::payload_too_large(channel, payload.len(), capacity.saturating_sub(1))
+        })?;
+        if datagram_len > capacity {
             return Err(ozma_transport::payload_too_large(
                 channel,
                 payload.len(),
@@ -199,5 +204,16 @@ mod tests {
         assert_eq!(channel, ChannelId::VIDEO);
         assert_eq!(payload.as_ref(), b"fragment");
         assert!(encode_datagram(ChannelId::VIDEO, &[0; 1200], Some(1200)).is_err());
+    }
+
+    #[test]
+    fn datagram_capacity_check_handles_maximum_capacity_without_overflow() {
+        let payload = [ChannelId::VIDEO.raw()];
+        // A one-byte payload still needs one byte for the channel header.
+        assert!(encode_datagram(ChannelId::VIDEO, &payload, Some(1)).is_err());
+        assert_eq!(
+            encode_datagram(ChannelId::VIDEO, &payload, Some(2)).unwrap(),
+            vec![ChannelId::VIDEO.raw(), ChannelId::VIDEO.raw()]
+        );
     }
 }
