@@ -99,6 +99,11 @@ jobs:
             os: ubuntu-24.04
             target: aarch64-unknown-linux-gnu
             cross: true
+          - arch: riscv64
+            os: ubuntu-24.04
+            target: riscv64gc-unknown-linux-gnu
+            cross: true
+            no_default_features: true
     steps:
       - uses: actions/checkout@v4
 
@@ -134,8 +139,12 @@ jobs:
       - name: Build release binaries (cross)
         if: ${{ matrix.cross }}
         run: |
+          extra_flags=""
+          if [ "${{ matrix.no_default_features }}" = "true" ]; then
+            extra_flags="--no-default-features"
+          fi
           cross build --release --target ${{ matrix.target }} --bins \
-            -p ozma-node -p ozma-softnode -p ozma-multiseat
+            -p ozma-node -p ozma-softnode -p ozma-multiseat $extra_flags
 
       - name: Package install-rust layout
         run: |
