@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 #[cfg(unix)]
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,20 @@ pub const DRM_LEASE_PLANE_ID_ENV: &str = "OZMA_DRM_PLANE_ID";
 pub const DRM_LEASE_ENV: &str = "OZMA_DRM_LEASE";
 /// Driver name treated as a safe virtual card for automatic selection.
 pub const VIRTUAL_DRM_DRIVER: &str = "vkms";
+const MAX_UEVENT_BYTES: u64 = 64 * 1024;
+
+fn read_bounded_text(path: &Path, limit: u64) -> io::Result<String> {
+    let file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} exceeds the {limit}-byte limit", path.display()),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
 
 /// A DRM object type that can be leased.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -988,7 +1002,7 @@ fn is_vkms_card(sysfs_card: &Path, driver: &str) -> bool {
             return true;
         }
     }
-    fs::read_to_string(sysfs_card.join("device/uevent"))
+    read_bounded_text(&sysfs_card.join("device/uevent"), MAX_UEVENT_BYTES)
         .ok()
         .is_some_and(|uevent| uevent.lines().any(|line| line.trim() == "DRIVER=vkms"))
 }
@@ -1000,7 +1014,7 @@ fn read_driver(sysfs_card: &Path) -> Option<String> {
             return Some(name.to_owned());
         }
     }
-    let uevent = fs::read_to_string(sysfs_card.join("device/uevent")).ok()?;
+    let uevent = read_bounded_text(&sysfs_card.join("device/uevent"), MAX_UEVENT_BYTES).ok()?;
     uevent.lines().find_map(|line| {
         line.strip_prefix("DRIVER=")
             .map(str::trim)
@@ -1988,3 +2002,35 @@ mod real {
 
 #[cfg(target_os = "linux")]
 pub use real::RealDrmLeaseBackend;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn read_driver_ignores_oversized_uevent() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let device = root.path().join("device");
+        fs::create_dir(&device).expect("device directory");
+        fs::write(
+            device.join("uevent"),
+            vec![b'X'; (MAX_UEVENT_BYTES + 1) as usize],
+        )
+        .expect("uevent");
+
+        assert_eq!(read_driver(root.path()), None);
+        assert!(!is_vkms_card(root.path(), "unknown"));
+    }
+
+    #[test]
+    fn read_driver_accepts_small_uevent() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let device = root.path().join("device");
+        fs::create_dir(&device).expect("device directory");
+        fs::write(device.join("uevent"), b"DRIVER=vkms\n").expect("uevent");
+
+        assert_eq!(read_driver(root.path()).as_deref(), Some("vkms"));
+        assert!(is_vkms_card(root.path(), "unknown"));
+    }
+}
