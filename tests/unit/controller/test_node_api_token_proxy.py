@@ -498,6 +498,89 @@ def test_usb_media_stop_proxy_forwards_without_body(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_usb_media_attach_detach_proxies_forward_body_and_node_token(fake_node, tmp_path):
+    expected = {"ok": True, "function": "usb0", "media": {"state": "attached"}}
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+    attach_body = {
+        "path": "/srv/images/boot.iso",
+        "function": "mass_storage.usb0",
+        "read_only": True,
+        "cdrom": True,
+    }
+    attach = client.post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/attach", json=attach_body
+    )
+    detach_body = {"function": "usb0"}
+    detach = client.post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/detach", json=detach_body
+    )
+
+    assert attach.status_code == 200, attach.text
+    assert attach.json() == expected
+    assert detach.status_code == 200, detach.text
+    assert detach.json() == expected
+    assert [record["path"] for record in fake_node.requests] == [
+        "/usb/media/attach",
+        "/usb/media/detach",
+    ]
+    assert [record["body"] for record in fake_node.requests] == [
+        attach_body,
+        detach_body,
+    ]
+    assert all(
+        record["headers"]["authorization"] == f"Bearer {TOKEN}"
+        for record in fake_node.requests
+    )
+
+
+def test_usb_media_attach_detach_require_write_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    attach_url = f"/api/v1/nodes/{NODE_ID}/usb/media/attach"
+    detach_url = f"/api/v1/nodes/{NODE_ID}/usb/media/detach"
+    attach_body = {"path": "/srv/images/disk.raw"}
+    detach_body = {}
+    reader_headers = {"Authorization": "Bearer read-token"}
+    denied_attach = client.post(attach_url, json=attach_body, headers=reader_headers)
+    denied_detach = client.post(detach_url, json=detach_body, headers=reader_headers)
+    writer_headers = {"Authorization": "Bearer write-token"}
+    allowed_attach = client.post(attach_url, json=attach_body, headers=writer_headers)
+    allowed_detach = client.post(detach_url, json=detach_body, headers=writer_headers)
+
+    assert denied_attach.status_code == 403, denied_attach.text
+    assert denied_detach.status_code == 403, denied_detach.text
+    assert allowed_attach.status_code == 200, allowed_attach.text
+    assert allowed_detach.status_code == 200, allowed_detach.text
+    assert [record["path"] for record in fake_node.requests] == [
+        "/usb/media/attach",
+        "/usb/media/detach",
+    ]
+
+
 def test_usb_media_start_stop_require_write_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -577,6 +660,44 @@ def test_usb_media_start_proxy_rejects_invalid_body(
 
 
 @pytest.mark.parametrize(
+    "surface,payload,expected_status",
+    [
+        ("attach", b"{", 400),
+        ("attach", b"[]", 400),
+        ("attach", b"{}", 400),
+        ("attach", b'{"path":null}', 400),
+        ("attach", b'{"path":"relative.iso"}', 400),
+        ("attach", b'{"path":"/srv/disk\\u0000.iso"}', 400),
+        ("attach", b'{"path":"/srv/disk.iso","extra":true}', 400),
+        ("attach", b'{"path":"/srv/disk.iso","function":4}', 400),
+        ("attach", b'{"path":"/srv/disk.iso","read_only":1}', 400),
+        ("attach", b'{"path":"/srv/disk.iso","cdrom":"true"}', 400),
+        ("attach", b'{"path":"/srv/disk.iso","path":"/tmp/other.iso"}', 400),
+        ("attach", b'{"path":"/srv/"}' + b" " * (16 * 1024), 413),
+        ("detach", b"{", 400),
+        ("detach", b"[]", 400),
+        ("detach", b'{"extra":true}', 400),
+        ("detach", b'{"function":4}', 400),
+        ("detach", b'{"function":"usb0","function":"usb1"}', 400),
+        ("detach", b"{}" + b" " * (16 * 1024), 413),
+    ],
+)
+def test_usb_media_attach_detach_proxy_rejects_invalid_body(
+    fake_node, tmp_path, surface, payload, expected_status
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/{surface}",
+        content=payload,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
+
+
+@pytest.mark.parametrize(
     "body,expected_status",
     [
         (b'{"unexpected":true}', 400),
@@ -603,6 +724,8 @@ def test_usb_media_stop_proxy_rejects_request_body(
     [
         ("start", 400, "usb-invalid-media-path"),
         ("stop", 409, "usb-media-not-running"),
+        ("attach", 400, "usb-invalid-media-path"),
+        ("detach", 503, "usb-not-configured"),
     ],
 )
 def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, status, code):
@@ -620,7 +743,11 @@ def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, sta
             f"/api/v1/nodes/{NODE_ID}/usb/media/start",
             json={"path": "/srv/images/disk.raw"},
         )
-        if path == "start"
+        if path in {"start", "attach"}
+        else client.post(
+            f"/api/v1/nodes/{NODE_ID}/usb/media/{path}", json={}
+        )
+        if path == "detach"
         else client.post(f"/api/v1/nodes/{NODE_ID}/usb/media/stop")
     )
 

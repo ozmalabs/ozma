@@ -1934,6 +1934,96 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 raise HTTPException(400, "USB persist_path must be absolute on the target node")
         return body
 
+    async def _read_usb_media_attach_body(request: Request) -> dict[str, Any]:
+        """Validate the bounded controller-visible form of UsbMediaAttachRequest."""
+        max_body_bytes = 16 * 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > max_body_bytes:
+                    raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "USB media Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            raw.extend(chunk)
+
+        def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            parsed: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON object key")
+                parsed[key] = value
+            return parsed
+
+        try:
+            body = json.loads(raw, object_pairs_hook=reject_duplicate_keys)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "USB media attach body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "USB media attach body must be a JSON object")
+        allowed = {"path", "function", "read_only", "cdrom"}
+        if set(body) - allowed:
+            raise HTTPException(400, "USB media attach body contains unsupported fields")
+        path = body.get("path")
+        if not isinstance(path, str):
+            raise HTTPException(400, "USB media path must be a string")
+        trimmed_path = path.strip()
+        if not trimmed_path or "\0" in trimmed_path:
+            raise HTTPException(400, "USB media path must be non-empty and contain no NUL")
+        from pathlib import PurePosixPath
+
+        if not PurePosixPath(trimmed_path).is_absolute():
+            raise HTTPException(400, "USB media path must be absolute on the target node")
+        function = body.get("function")
+        if function is not None and not isinstance(function, str):
+            raise HTTPException(400, "USB media field 'function' must be a string or null")
+        for key in ("read_only", "cdrom"):
+            if key in body and type(body[key]) is not bool:
+                raise HTTPException(400, f"USB media field '{key}' must be a boolean")
+        return body
+
+    async def _read_usb_media_detach_body(request: Request) -> dict[str, Any]:
+        """Validate the bounded controller-visible form of UsbMediaDetachRequest."""
+        max_body_bytes = 16 * 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > max_body_bytes:
+                    raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "USB media Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            raw.extend(chunk)
+        if not raw:
+            raise HTTPException(400, "USB media detach body must be a JSON object")
+
+        def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            parsed: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON object key")
+                parsed[key] = value
+            return parsed
+
+        try:
+            body = json.loads(raw, object_pairs_hook=reject_duplicate_keys)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "USB media detach body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "USB media detach body must be a JSON object")
+        if set(body) - {"function"}:
+            raise HTTPException(400, "USB media detach body contains unsupported fields")
+        function = body.get("function")
+        if function is not None and not isinstance(function, str):
+            raise HTTPException(400, "USB media field 'function' must be a string or null")
+        return body
+
     @app.get("/api/v1/nodes/{node_id}/usb/media")
     async def node_usb_media_status(request: Request, node_id: str) -> Any:
         """Read bounded USB media-export state and transfer counters."""
@@ -1977,6 +2067,24 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         body = await _read_usb_media_start_body(request)
         return await _proxy_node_usb_surface(
             node_id, "/usb/media/start", method="POST", body=body
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/usb/media/attach")
+    async def node_usb_media_attach(request: Request, node_id: str) -> Any:
+        """Attach an existing node-local image to the configured mass-storage LUN."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _read_usb_media_attach_body(request)
+        return await _proxy_node_usb_surface(
+            node_id, "/usb/media/attach", method="POST", body=body
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/usb/media/detach")
+    async def node_usb_media_detach(request: Request, node_id: str) -> Any:
+        """Detach media from the configured node-local mass-storage LUN."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _read_usb_media_detach_body(request)
+        return await _proxy_node_usb_surface(
+            node_id, "/usb/media/detach", method="POST", body=body
         )
 
     @app.post("/api/v1/nodes/{node_id}/usb/media/stop")

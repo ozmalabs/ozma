@@ -168,19 +168,23 @@ binds `usb-storage` automatically.
 | `GET /usb` | Now includes a nested `media_export` object with the same state. |
 | `GET /usb/nbd` | Loopback NBD export state, overlay state, and transfer counters. |
 
-### Controller read-only observability proxies
+### Controller observability and media proxies
 
 The controller exposes `GET /api/v1/nodes/{node_id}/usb/media`,
 `GET /api/v1/nodes/{node_id}/usb/nbd`, and
 `GET /api/v1/nodes/{node_id}/usb/hotplug`. These require `SCOPE_READ`, forward
 the registered node bearer token, and preserve typed USB errors. The hotplug
 proxy accepts only `since` in `0..=u64::MAX` and `limit` in `0..=64`; the node
-clamps the effective limit to its retained log capacity. No media or NBD
-status proxy accepts `POST /api/v1/nodes/{node_id}/usb/media/start` and
-`POST /api/v1/nodes/{node_id}/usb/media/stop` with `SCOPE_WRITE`. Start accepts
-only the Rust `UsbMediaStartRequest` fields in a ≤16 KiB JSON object; `path`
-must identify an existing absolute file on the target node, which the
-controller does not upload. Attach/detach and NBD controls remain node-only.
+clamps the effective limit to its retained log capacity. Write-scoped controller
+proxies expose `POST /api/v1/nodes/{node_id}/usb/media/start|stop|attach|detach`.
+Start accepts only the Rust `UsbMediaStartRequest` fields in a ≤16 KiB JSON
+object; attach accepts only `path`, `function`, `read_only`, and `cdrom`, and
+detach accepts only optional `function`. All mutation bodies must be JSON
+objects no larger than 16 KiB; unknown fields and invalid types are rejected.
+Attach requires an absolute path to an existing regular file on the target node;
+the controller does not upload it. Typed USB errors are preserved. NBD start/stop
+remain node-only. These proxies do not change the real-UDC/kernel validation
+limitation described below.
 
 Start request fields: `path`, optional `function`, `format`
 (`raw`/`fat32`/`iso9660`), `read_only`, `persist_path`, `persist_on_flush`,
