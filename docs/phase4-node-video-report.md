@@ -20,6 +20,18 @@ at both paths:
 
 No placeholder JPEG, synthetic frame, or success-shaped empty stream is sent.
 
+The controller also exposes this Rust stream at
+`GET /api/v1/nodes/{node_id}/video`. It requires controller read scope, forwards
+the registered node bearer token, and relays the upstream status and body
+incrementally. The allowlisted query names are `codec`, `fps`, `quality`,
+`bitrate`, and `console`; codec aliases and numeric clamping follow
+`VideoParams` in `ozma-node/src/video.rs`. Numeric text must be an ASCII unsigned
+64-bit integer, and `console` must be non-empty, at most 256 UTF-8 bytes, and
+free of control characters. MJPEG's full multipart Content-Type, including its
+boundary parameter, is preserved. This is a proxy for the Rust stream contract;
+it does not claim Python `/video` parity, whose historical README describes a
+different V4L2-info surface.
+
 ## Endpoint contract
 
 `GET /video?codec=<mjpeg|h264|hevc|av1>&fps=<1..30>&quality=<1..100>&bitrate=<100..50000>&console=<N|label|Console_N|source-id>`

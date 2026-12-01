@@ -4884,6 +4884,101 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             relay(), media_type=media_type, headers={"Cache-Control": "no-store"}
         )
 
+    @app.get("/api/v1/nodes/{node_id}/video")
+    async def node_video_stream(request: Request, node_id: str) -> Any:
+        """Relay the node's bounded MJPEG or encoded video stream."""
+        _require_scope(request, SCOPE_READ)
+        node = state.nodes.get(node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        if not node.api_port:
+            raise HTTPException(status_code=503, detail="Node has no HTTP API")
+
+        from urllib.parse import urlencode
+        import httpx
+
+        allowed = {"codec", "fps", "quality", "bitrate", "console"}
+        unknown = set(request.query_params.keys()) - allowed
+        if unknown or any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
+            raise HTTPException(status_code=400, detail="Invalid video query parameters")
+        params = dict(request.query_params)
+        codec = params.get("codec", "mjpeg").strip().lower()
+        if codec not in {"mjpeg", "mjpg", "jpeg", "h264", "avc", "h.264", "hevc", "h265", "h.265", "av1", "av01"}:
+            raise HTTPException(status_code=400, detail="Invalid video codec")
+        for key in ("fps", "quality", "bitrate"):
+            if key in params:
+                value = params[key].strip()
+                if (
+                    not value.isascii()
+                    or not value.isdigit()
+                    or len(value) > 20
+                    or int(value) > 18446744073709551615
+                ):
+                    raise HTTPException(status_code=400, detail=f"Invalid video {key}")
+        if "console" in params and (
+            not params["console"]
+            or len(params["console"].encode("utf-8")) > 256
+            or any(ord(char) < 32 or ord(char) == 127 for char in params["console"])
+        ):
+            raise HTTPException(status_code=400, detail="Invalid video console")
+
+        path = "/video"
+        if params:
+            path += "?" + urlencode(params)
+        url = _registered_node_api_url(node, path)
+        client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
+        try:
+            upstream = client.build_request("GET", url, headers=_node_headers(node))
+            response = await client.send(upstream, stream=True)
+        except httpx.HTTPError as error:
+            await client.aclose()
+            raise HTTPException(
+                status_code=502, detail=f"Node unreachable: {type(error).__name__}"
+            )
+        if response.status_code >= 400:
+            upstream_status = response.status_code
+            raw = await response.aread()
+            await response.aclose()
+            await client.aclose()
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = raw.decode("utf-8", "replace")
+            typed_video = (
+                isinstance(payload, dict)
+                and isinstance(payload.get("code"), str)
+                and payload["code"].startswith("video.")
+                and isinstance(payload.get("error"), str)
+            )
+            if upstream_status in (401, 403) and not typed_video:
+                raise HTTPException(status_code=502, detail=_node_auth_error(upstream_status))
+            if typed_video or _is_typed_unsupported(payload):
+                return JSONResponse(status_code=upstream_status, content=payload)
+            raise HTTPException(status_code=502, detail=f"Node returned HTTP {upstream_status}")
+
+        headers = {}
+        for name in ("cache-control", "pragma", "x-accel-buffering", "x-ozma-codec", "x-ozma-fps", "x-ozma-quality"):
+            value = response.headers.get(name)
+            if value is not None:
+                headers[name] = value
+
+        async def relay_video():
+            try:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+            finally:
+                await response.aclose()
+                await client.aclose()
+
+        # Keep the complete content type. In particular, MJPEG's multipart
+        # boundary is required by clients to parse individual frames.
+        headers["Content-Type"] = response.headers.get(
+            "content-type", "application/octet-stream"
+        )
+        return StreamingResponse(
+            relay_video(), status_code=response.status_code, headers=headers
+        )
+
     def _is_typed_bus_error(payload: Any) -> bool:
         return (
             isinstance(payload, dict)

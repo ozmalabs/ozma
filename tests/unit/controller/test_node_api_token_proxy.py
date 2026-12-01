@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from api import build_app
-from auth import AuthConfig
+from auth import AuthConfig, AuthContext
 from config import Config
 import api as controller_api
 from device_metrics import MetricSource, MetricsCollector
@@ -2655,6 +2655,246 @@ def test_serial_stream_proxy_forwards_sse_and_token(fake_node, tmp_path):
     assert record["path"] == "/serial/stream?since=0&idle_ms=150"
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
     assert TOKEN not in response.text
+
+
+def test_node_video_stream_forwards_query_auth_and_closes_upstream(
+    tmp_path, monkeypatch
+):
+    import httpx
+
+    class FakeResponse:
+        status_code = 206
+        headers = {
+            "content-type": "multipart/x-mixed-replace; boundary=frame-boundary",
+            "cache-control": "no-store",
+            "x-ozma-codec": "mjpeg",
+        }
+
+        def __init__(self):
+            self.closed = False
+
+        async def aiter_bytes(self):
+            yield b"ts-one"
+            yield b"ts-two"
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.closed = False
+
+        def build_request(self, method, url, headers):
+            self.request = (method, url, headers)
+            return self.request
+
+        async def send(self, request, stream):
+            self.sent = (request, stream)
+            return self.response
+
+        async def aclose(self):
+            self.closed = True
+
+    client = FakeClient()
+    client.response = FakeResponse()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
+    app, state = _build_app(43123, tmp_path, global_token=TOKEN)
+    state.nodes[NODE_ID].host = "2001:db8::44"
+
+    response = _client(app).get(
+        f"/api/v1/nodes/{NODE_ID}/video",
+        params={"codec": "mjpeg", "fps": "30", "quality": "70", "bitrate": "4000", "console": "Console_1"},
+    )
+
+    assert response.status_code == 206
+    assert response.headers["content-type"] == "multipart/x-mixed-replace; boundary=frame-boundary"
+    assert response.headers["x-ozma-codec"] == "mjpeg"
+    assert response.content == b"ts-onets-two"
+    method, url, headers = client.request
+    assert method == "GET"
+    assert url == (
+        "http://[2001:db8::44]:43123/video?codec=mjpeg&fps=30&quality=70"
+        "&bitrate=4000&console=Console_1"
+    )
+    assert headers["Authorization"] == f"Bearer {TOKEN}"
+    assert client.response.closed and client.closed
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"unknown": "1"},
+        {"codec": "vp9"},
+        {"fps": "fast"},
+        {"fps": "18446744073709551616"},
+        {"bitrate": "-1"},
+        {"console": "bad\nvalue"},
+    ],
+)
+def test_node_video_stream_rejects_invalid_query_without_upstream(
+    fake_node, tmp_path, query
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/video", params=query)
+    assert response.status_code == 400
+    assert fake_node.requests == []
+
+
+def test_node_video_stream_rejects_duplicate_query_without_upstream(fake_node, tmp_path):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    response = _client(app).get(
+        f"/api/v1/nodes/{NODE_ID}/video", params=[("fps", "10"), ("fps", "20")]
+    )
+    assert response.status_code == 400
+    assert fake_node.requests == []
+
+
+def test_node_video_stream_preserves_typed_error(tmp_path, monkeypatch):
+    import httpx
+
+    payload = {
+        "ok": False,
+        "code": "video.encoder_unavailable",
+        "error": "No H.264 encoder is available.",
+        "remediation": "Install a supported encoder.",
+    }
+
+    class FakeResponse:
+        status_code = 503
+        headers = {"content-type": "application/json"}
+
+        def __init__(self):
+            self.closed = False
+
+        async def aread(self):
+            return json.dumps(payload).encode()
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakeClient:
+        response = FakeResponse()
+
+        def __init__(self, **_kwargs):
+            self.closed = False
+
+        def build_request(self, method, url, headers):
+            return (method, url, headers)
+
+        async def send(self, _request, stream):
+            assert stream is True
+            return self.response
+
+        async def aclose(self):
+            self.closed = True
+
+    client = FakeClient()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
+    app, _ = _build_app(43123, tmp_path, global_token=TOKEN)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/video?codec=h264")
+    assert response.status_code == 503
+    assert response.json() == payload
+    assert client.response.closed and client.closed
+
+
+@pytest.mark.asyncio
+async def test_node_video_stream_closes_upstream_when_consumer_cancels(
+    tmp_path, monkeypatch
+):
+    import httpx
+    from starlette.requests import Request
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "video/mp2t"}
+
+        def __init__(self):
+            self.closed = False
+
+        async def aiter_bytes(self):
+            yield b"first chunk"
+            yield b"second chunk"
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.response = FakeResponse()
+            self.closed = False
+
+        def build_request(self, method, url, headers):
+            return (method, url, headers)
+
+        async def send(self, _request, stream):
+            assert stream is True
+            return self.response
+
+        async def aclose(self):
+            self.closed = True
+
+    client = FakeClient()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
+    app, _ = _build_app(43123, tmp_path, global_token=TOKEN)
+    route = next(
+        route for route in app.routes
+        if getattr(route, "path", None) == "/api/v1/nodes/{node_id}/video"
+    )
+    request = Request(
+        {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": f"/api/v1/nodes/{NODE_ID}/video",
+            "raw_path": f"/api/v1/nodes/{NODE_ID}/video".encode(),
+            "query_string": b"",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 123),
+        }
+    )
+    request.state.auth = AuthContext(
+        authenticated=True, scopes=["read"], source_ip="test", auth_method="test"
+    )
+    streaming = await route.endpoint(request, NODE_ID)
+    iterator = streaming.body_iterator
+    assert await anext(iterator) == b"first chunk"
+    await iterator.aclose()
+    assert client.response.closed and client.closed
+
+
+def test_node_video_stream_requires_read_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    path = f"/api/v1/nodes/{NODE_ID}/video"
+    denied = client.get(path, headers={"Authorization": "Bearer write-token"})
+    allowed = client.get(path, headers={"Authorization": "Bearer read-token"})
+    assert denied.status_code == 403
+    assert allowed.status_code == 200
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["path"] == "/video"
+    assert fake_node.requests[0]["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
 def test_backup_init_proxy_preserves_typed_missing_binary(fake_node, tmp_path):
