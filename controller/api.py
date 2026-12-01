@@ -4508,22 +4508,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- RGB zone endpoints ---
 
     @app.get("/api/v1/rgb/zones")
-    async def list_rgb_zones() -> dict[str, Any]:
+    async def list_rgb_zones(request: Request) -> dict[str, Any]:
         """List all RGB output zones (nodes, WLED, Art-Net)."""
+        _require_scope(request, SCOPE_READ)
         if not rgb_out:
             return {"zones": []}
         return {"zones": rgb_out.list_zones()}
 
     @app.get("/api/v1/rgb/compositor")
-    async def get_compositor_state() -> dict[str, Any]:
+    async def get_compositor_state(request: Request) -> dict[str, Any]:
         """Get compositor state: ambient config, active layers."""
+        _require_scope(request, SCOPE_READ)
         if not rgb_out:
             return {}
         return rgb_out.compositor.state_dict()
 
     @app.post("/api/v1/rgb/ambient")
-    async def set_ambient(body: dict = {}) -> dict[str, Any]:
+    async def set_ambient(request: Request, body: dict = {}) -> dict[str, Any]:
         """Set ambient effect: {effect, color, speed, brightness}."""
+        _require_scope(request, SCOPE_WRITE)
         if not rgb_out:
             raise HTTPException(status_code=503, detail="RGB disabled")
         from rgb_compositor import AmbientConfig
@@ -4537,8 +4540,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/rgb/note")
-    async def add_note(body: dict = {}) -> dict[str, Any]:
+    async def add_note(request: Request, body: dict = {}) -> dict[str, Any]:
         """Add a notification layer: {name, color, ttl, effect}."""
+        _require_scope(request, SCOPE_WRITE)
         if not rgb_out:
             raise HTTPException(status_code=503, detail="RGB disabled")
         rgb_out.compositor.add_note(
@@ -4552,15 +4556,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Motion device endpoints ---
 
     @app.get("/api/v1/motion/devices")
-    async def list_motion_devices() -> dict[str, Any]:
+    async def list_motion_devices(request: Request) -> dict[str, Any]:
         """List all motion devices and their state."""
+        _require_scope(request, SCOPE_READ)
         if not motion:
             return {"devices": []}
         return {"devices": motion.list_devices()}
 
     @app.post("/api/v1/motion/{device_id}/move")
-    async def motion_move(device_id: str, body: dict = {}) -> dict[str, Any]:
+    async def motion_move(request: Request, device_id: str, body: dict = {}) -> dict[str, Any]:
         """Move an axis: {"axis": "pan", "value": 0.5}"""
+        _require_scope(request, SCOPE_WRITE)
         if not motion:
             raise HTTPException(status_code=503, detail="Motion disabled")
         axis = body.get("axis", "")
@@ -4571,16 +4577,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/motion/{device_id}/stop")
-    async def motion_stop(device_id: str, body: dict = {}) -> dict[str, Any]:
+    async def motion_stop(request: Request, device_id: str, body: dict = {}) -> dict[str, Any]:
         """Stop movement: {"axis": "pan"} or {} for all."""
+        _require_scope(request, SCOPE_WRITE)
         if not motion:
             raise HTTPException(status_code=503, detail="Motion disabled")
         ok = await motion.stop_axis(device_id, body.get("axis"))
         return {"ok": ok}
 
     @app.post("/api/v1/motion/{device_id}/preset")
-    async def motion_preset(device_id: str, body: dict = {}) -> dict[str, Any]:
+    async def motion_preset(request: Request, device_id: str, body: dict = {}) -> dict[str, Any]:
         """Go to preset: {"name": "standing"}"""
+        _require_scope(request, SCOPE_WRITE)
         if not motion:
             raise HTTPException(status_code=503, detail="Motion disabled")
         ok = await motion.go_to_preset(device_id, body.get("name", ""))

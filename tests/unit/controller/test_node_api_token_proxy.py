@@ -155,6 +155,55 @@ def _client(app):
     return TestClient(app)
 
 
+def test_local_rgb_and_motion_routes_require_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-only-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_routes = [
+        ("/api/v1/rgb/zones", "get"),
+        ("/api/v1/rgb/compositor", "get"),
+        ("/api/v1/motion/devices", "get"),
+    ]
+    write_routes = [
+        ("/api/v1/rgb/ambient", "post"),
+        ("/api/v1/rgb/note", "post"),
+        ("/api/v1/motion/camera/move", "post"),
+        ("/api/v1/motion/camera/stop", "post"),
+        ("/api/v1/motion/camera/preset", "post"),
+    ]
+    for path, method in read_routes:
+        denied = getattr(client, method)(path, headers={"Authorization": "Bearer write-only-token"})
+        allowed = getattr(client, method)(path, headers={"Authorization": "Bearer read-token"})
+        assert denied.status_code == 403, (path, denied.text)
+        assert allowed.status_code != 403, (path, allowed.text)
+    for path, method in write_routes:
+        denied = getattr(client, method)(path, json={}, headers={"Authorization": "Bearer read-token"})
+        allowed = getattr(client, method)(path, json={}, headers={"Authorization": "Bearer write-only-token"})
+        assert denied.status_code == 403, (path, denied.text)
+        assert allowed.status_code != 403, (path, allowed.text)
+
+
 def test_node_connect_read_proxies_require_read_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
