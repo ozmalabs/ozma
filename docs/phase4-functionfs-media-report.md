@@ -171,7 +171,9 @@ binds `usb-storage` automatically.
 ### Controller observability and media proxies
 
 The controller exposes `GET /api/v1/nodes/{node_id}/usb/media`,
-`GET /api/v1/nodes/{node_id}/usb/nbd`, and
+`GET /api/v1/nodes/{node_id}/usb/nbd`,
+`POST /api/v1/nodes/{node_id}/usb/nbd/start`, and
+`POST /api/v1/nodes/{node_id}/usb/nbd/stop`, and
 `GET /api/v1/nodes/{node_id}/usb/hotplug`. These require `SCOPE_READ`, forward
 the registered node bearer token, and preserve typed USB errors. The hotplug
 proxy accepts only `since` in `0..=u64::MAX` and `limit` in `0..=64`; the node
@@ -179,11 +181,11 @@ clamps the effective limit to its retained log capacity. Write-scoped controller
 proxies expose `POST /api/v1/nodes/{node_id}/usb/media/start|stop|attach|detach`.
 Start accepts only the Rust `UsbMediaStartRequest` fields in a ≤16 KiB JSON
 object; attach accepts only `path`, `function`, `read_only`, and `cdrom`, and
-detach accepts only optional `function`. All mutation bodies must be JSON
+detach accepts only optional `function`. NBD start accepts bounded export,
+format, read-only, and overlay fields; NBD stop accepts no body. All mutation bodies must be JSON
 objects no larger than 16 KiB; unknown fields and invalid types are rejected.
 Attach requires an absolute path to an existing regular file on the target node;
-the controller does not upload it. Typed USB errors are preserved. NBD start/stop
-remain node-only. These proxies do not change the real-UDC/kernel validation
+the controller does not upload it. Typed USB errors are preserved. These proxies do not change the real-UDC/kernel validation
 limitation described below.
 
 Start request fields: `path`, optional `function`, `format`

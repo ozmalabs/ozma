@@ -2024,6 +2024,58 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(400, "USB media field 'function' must be a string or null")
         return body
 
+    async def _read_usb_nbd_start_body(request: Request) -> dict[str, Any]:
+        """Validate the bounded controller-visible form of UsbNbdStartRequest."""
+        max_body_bytes = 16 * 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > max_body_bytes:
+                    raise HTTPException(413, "USB NBD request body exceeds 16384 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "USB NBD Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "USB NBD request body exceeds 16384 bytes")
+            raw.extend(chunk)
+        if not raw:
+            raise HTTPException(400, "USB NBD start body must be a JSON object")
+
+        def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            parsed: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON object key")
+                parsed[key] = value
+            return parsed
+
+        try:
+            body = json.loads(raw, object_pairs_hook=reject_duplicate_keys)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "USB NBD start body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "USB NBD start body must be a JSON object")
+        allowed = {
+            "path", "export", "format", "read_only", "overlay", "overlay_path",
+            "persist_path", "persist_on_flush", "persist_on_stop",
+        }
+        if set(body) - allowed:
+            raise HTTPException(400, "USB NBD start body contains unsupported fields")
+        path = body.get("path")
+        if not isinstance(path, str) or not path.strip() or "\0" in path:
+            raise HTTPException(400, "USB NBD path must be a non-empty string without NUL")
+        from pathlib import PurePosixPath
+        if not PurePosixPath(path.strip()).is_absolute():
+            raise HTTPException(400, "USB NBD path must be absolute on the target node")
+        for key in ("export", "format", "overlay_path", "persist_path"):
+            if key in body and body[key] is not None and not isinstance(body[key], str):
+                raise HTTPException(400, f"USB NBD field '{key}' must be a string or null")
+        for key in ("read_only", "overlay", "persist_on_flush", "persist_on_stop"):
+            if key in body and body[key] is not None and type(body[key]) is not bool:
+                raise HTTPException(400, f"USB NBD field '{key}' must be a boolean or null")
+        return body
+
     @app.get("/api/v1/nodes/{node_id}/usb/media")
     async def node_usb_media_status(request: Request, node_id: str) -> Any:
         """Read bounded USB media-export state and transfer counters."""
@@ -2035,6 +2087,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         """Read node-local NBD export status and counters."""
         _require_scope(request, SCOPE_READ)
         return await _proxy_node_usb_surface(node_id, "/usb/nbd")
+
+    @app.post("/api/v1/nodes/{node_id}/usb/nbd/start")
+    async def node_usb_nbd_start(request: Request, node_id: str) -> Any:
+        """Start a node-local loopback NBD export for an existing image."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _read_usb_nbd_start_body(request)
+        return await _proxy_node_usb_surface(node_id, "/usb/nbd/start", method="POST", body=body)
+
+    @app.post("/api/v1/nodes/{node_id}/usb/nbd/stop")
+    async def node_usb_nbd_stop(request: Request, node_id: str) -> Any:
+        """Stop the node-local loopback NBD export."""
+        _require_scope(request, SCOPE_WRITE)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 16 * 1024:
+                raise HTTPException(413, "USB NBD request body exceeds 16384 bytes")
+            raw.extend(chunk)
+        if raw:
+            raise HTTPException(400, "USB NBD stop does not accept a request body")
+        return await _proxy_node_usb_surface(node_id, "/usb/nbd/stop", method="POST", body={})
 
     @app.get("/api/v1/nodes/{node_id}/usb/hotplug")
     async def node_usb_hotplug(request: Request, node_id: str) -> Any:
