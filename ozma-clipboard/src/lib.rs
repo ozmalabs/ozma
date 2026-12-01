@@ -18,7 +18,7 @@ use arboard::Clipboard;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{broadcast, Mutex};
 use tracing::{debug, info, warn};
 
@@ -301,17 +301,36 @@ fn decode_wl_paste(bytes: Vec<u8>) -> Option<String> {
 #[cfg(target_os = "linux")]
 async fn wl_copy(text: &str) -> Result<(), String> {
     which::which("wl-copy").map_err(|_| "wl-copy not found".to_string())?;
-    let status = tokio::process::Command::new("wl-copy")
-        .arg("--")
-        .arg(text)
-        .status()
+    // Stream the payload over stdin instead of putting it in argv.  Besides
+    // avoiding shell/argument escaping, this keeps large clipboard entries
+    // usable on systems whose ARG_MAX is far below the clipboard limit.
+    let mut child = tokio::process::Command::new("wl-copy")
+        .args(wl_copy_args())
+        .stdin(std::process::Stdio::piped())
+        .spawn()
         .await
         .map_err(|e| e.to_string())?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "wl-copy stdin was not piped".to_string())?;
+    stdin
+        .write_all(text.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    drop(stdin);
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+
     if status.success() {
         Ok(())
     } else {
         Err(format!("wl-copy exited with {status}"))
     }
+}
+
+#[cfg(target_os = "linux")]
+fn wl_copy_args() -> [&'static str; 1] {
+    ["--"]
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -321,5 +340,10 @@ mod wl_tests {
     #[test]
     fn wl_paste_rejects_oversized_output() {
         assert!(decode_wl_paste(vec![b'x'; MAX_WL_PASTE_BYTES + 1]).is_none());
+    }
+
+    #[test]
+    fn wl_copy_does_not_place_payload_in_argv() {
+        assert_eq!(super::wl_copy_args(), ["--"]);
     }
 }
