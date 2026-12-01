@@ -7023,7 +7023,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return JSONResponse(status_code=resp.status_code, content=content)
 
     @app.get("/api/v1/codecs")
-    async def list_codecs() -> dict[str, Any]:
+    async def list_codecs(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not codec_mgr:
             return {"codecs": {}, "configs": {}}
         available = codec_mgr.list_available()
@@ -7045,7 +7046,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "source_id": source_id, "resolved": resolved.to_dict()}
 
     @app.post("/api/v1/codecs/resolve")
-    async def resolve_codec(body: dict = {}) -> dict[str, Any]:
+    async def resolve_codec(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not codec_mgr:
             raise HTTPException(status_code=503, detail="Codec manager not available")
         cfg = CodecConfig.from_dict(body)

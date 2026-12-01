@@ -197,6 +197,39 @@ def test_notification_replay_itsm_and_schedule_scopes(tmp_path, monkeypatch):
         assert write_response.status_code != 403, write_response.text
 
 
+def test_codec_inventory_and_resolution_require_read_scope(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    for method, path, kwargs in (
+        ("get", "/api/v1/codecs", {}),
+        ("post", "/api/v1/codecs/resolve", {"json": {}}),
+    ):
+        allowed = getattr(client, method)(path, headers=read_headers, **kwargs)
+        denied = getattr(client, method)(path, headers=write_headers, **kwargs)
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+
+
 def test_camera_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
