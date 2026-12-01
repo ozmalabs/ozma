@@ -1081,7 +1081,7 @@ def test_capture_routes_require_matching_scopes(tmp_path, monkeypatch):
 
     for route in read_routes:
         assert call(*route, "read-token").status_code != 403
-        assert call(*route, "write-token").status_code != 403
+        assert call(*route, "write-token").status_code == 403
     for route in write_routes:
         assert call(*route, "read-token").status_code == 403
         assert call(*route, "write-token").status_code != 403
