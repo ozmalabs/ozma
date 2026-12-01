@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ozma_target::{
     builtin_profiles, detect_hardware, detect_hardware_with_root, find_profile, load_spec_file,
-    plan_build, write_spec_template, BuildOverrides, HardwareSpec, TargetError,
+    plan_build, write_spec_template, BuildOverrides, DeployRole, HardwareSpec, TargetError,
 };
 
 #[derive(Debug, Parser)]
@@ -68,6 +68,9 @@ struct PlanArgs {
     #[arg(long)]
     root: Option<PathBuf>,
 
+    /// Deployment role (`node`, `controller`, or `both`).
+    #[arg(long, value_enum, default_value_t = DeployRole::Node)]
+    role: DeployRole,
     /// Override the Cargo --target triple.
     #[arg(long)]
     target: Option<String>,
@@ -204,6 +207,7 @@ fn build_overrides(args: &PlanArgs) -> BuildOverrides {
     };
 
     BuildOverrides {
+        role: args.role,
         rust_target: args.target.clone(),
         use_cross,
         release: !args.debug,
@@ -293,6 +297,43 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn parse_plan_with_role_controller_and_both() {
+        let cli_ctrl = Cli::try_parse_from([
+            "ozma-target",
+            "plan",
+            "--board",
+            "rpi4-arm64",
+            "--role",
+            "controller",
+        ])
+        .expect("parse plan controller");
+        match cli_ctrl.command {
+            Commands::Plan(args) => {
+                assert_eq!(args.role, DeployRole::Controller);
+                assert_eq!(build_overrides(&args).role, DeployRole::Controller);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let cli_both = Cli::try_parse_from([
+            "ozma-target",
+            "plan",
+            "--board",
+            "rpi5-arm64",
+            "--role",
+            "both",
+        ])
+        .expect("parse plan both");
+        match cli_both.command {
+            Commands::Plan(args) => {
+                assert_eq!(args.role, DeployRole::Both);
+                assert_eq!(build_overrides(&args).role, DeployRole::Both);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
     }
 
     #[test]

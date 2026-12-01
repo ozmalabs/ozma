@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use crate::catalog::{default_rust_target, find_profile, HardwareSpec};
+use crate::catalog::{
+    default_rust_target, docker_platform_for_arch, find_profile, DeployRole, HardwareSpec,
+};
 
 /// Probes the local host root (`/`) using `std::env::consts::{ARCH, OS}`.
 pub fn detect_hardware() -> HardwareSpec {
@@ -24,21 +26,11 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
     let wifi = probe_wifi(&root.join("sys/class/net"));
     let video_capture = probe_video_capture(&root.join("dev"));
 
+    let arch = normalize_arch(host_arch);
+    let os = normalize_os(host_os);
+
     if let Some(model) = dt_model.as_deref() {
-        let lower = model.to_ascii_lowercase();
-        if lower.contains("milkv") || lower.contains("duo s") || lower.contains("sg2000") {
-            let mut spec = find_profile("milkv-duo-s-512m").expect("builtin milkv profile");
-            if let Some(mb) = mem_mb {
-                spec.ram_mb = mb;
-            }
-            spec.wifi |= wifi;
-            spec.bluetooth |= bluetooth;
-            spec.usb_otg_udc |= usb_otg_udc;
-            spec.video_capture |= video_capture;
-            return spec;
-        }
-        if lower.contains("raspberry pi 5") {
-            let mut spec = find_profile("rpi5-arm64").expect("builtin rpi5 profile");
+        if let Some(mut spec) = match_device_tree_profile(model, &arch) {
             if let Some(mb) = mem_mb {
                 spec.ram_mb = mb;
             }
@@ -50,8 +42,6 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
         }
     }
 
-    let arch = normalize_arch(host_arch);
-    let os = normalize_os(host_os);
     let ram_mb = mem_mb.unwrap_or_else(|| default_ram_mb(&arch, &os));
     let has_drm = dir_has_entries(&root.join("sys/class/drm"));
     let desktop_gpu =
@@ -65,6 +55,12 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
 
     let name = dt_model.unwrap_or_else(|| format!("Detected {arch} {os} host"));
     let rust_target = default_rust_target(&arch, &os).to_owned();
+    let supported_roles = if ram_mb <= 512 {
+        vec![DeployRole::Node]
+    } else {
+        vec![DeployRole::Node, DeployRole::Controller]
+    };
+    let docker_platform = docker_platform_for_arch(&arch).to_owned();
 
     HardwareSpec {
         id: format!("detected-{arch}-{os}"),
@@ -79,7 +75,39 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
         desktop_gpu,
         default_profile,
         rust_target,
+        supported_roles,
+        docker_platform,
     }
+}
+
+fn match_device_tree_profile(model: &str, normalized_arch: &str) -> Option<HardwareSpec> {
+    let lower = model.to_ascii_lowercase();
+    let profile_id =
+        if lower.contains("milkv") || lower.contains("duo s") || lower.contains("sg2000") {
+            "milkv-duo-s-512m"
+        } else if normalized_arch == "armv7"
+            && (lower.contains("raspberry pi 3")
+                || lower.contains("raspberry pi zero 2")
+                || lower.contains("raspberry pi"))
+        {
+            "rpi3-armv7"
+        } else if lower.contains("compute module 5") {
+            "rpi-cm5-arm64"
+        } else if lower.contains("compute module 4") {
+            "rpi-cm4-arm64"
+        } else if lower.contains("raspberry pi 5") {
+            "rpi5-arm64"
+        } else if lower.contains("raspberry pi 4") {
+            "rpi4-arm64"
+        } else if lower.contains("raspberry pi 3") {
+            "rpi3-arm64"
+        } else if lower.contains("raspberry pi zero 2") {
+            "rpi-zero2w"
+        } else {
+            return None;
+        };
+
+    find_profile(profile_id)
 }
 
 fn read_device_tree_model(root: &Path) -> Option<String> {
@@ -145,6 +173,7 @@ fn normalize_arch(arch: &str) -> String {
     match arch.trim().to_ascii_lowercase().as_str() {
         "x86_64" | "amd64" => "x86_64".to_owned(),
         "aarch64" | "arm64" => "aarch64".to_owned(),
+        "armv7l" | "armv7" | "arm" => "armv7".to_owned(),
         "riscv64" | "riscv64gc" => "riscv64".to_owned(),
         other => other.to_owned(),
     }
@@ -161,7 +190,7 @@ fn normalize_os(os: &str) -> String {
 
 fn default_ram_mb(arch: &str, os: &str) -> u64 {
     match (arch, os) {
-        ("riscv64", _) => 1024,
+        ("riscv64", _) | ("armv7", _) => 1024,
         ("aarch64", "linux") => 4096,
         _ => 8192,
     }

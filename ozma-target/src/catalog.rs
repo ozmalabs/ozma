@@ -24,12 +24,52 @@ pub enum TargetError {
     },
 }
 
+/// Deployment role for a target board or host.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum DeployRole {
+    /// Build and run `ozma-node` only.
+    #[default]
+    Node,
+    /// Deploy and run `ozma-controller` only.
+    Controller,
+    /// Build `ozma-node` and deploy `ozma-controller` on the same host.
+    Both,
+}
+
+impl DeployRole {
+    /// Returns `true` if this role includes building/running `ozma-node`.
+    pub fn includes_node(self) -> bool {
+        matches!(self, Self::Node | Self::Both)
+    }
+
+    /// Returns `true` if this role includes deploying/running `ozma-controller`.
+    pub fn includes_controller(self) -> bool {
+        matches!(self, Self::Controller | Self::Both)
+    }
+
+    /// Canonical lowercase label for display and scripting.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Controller => "controller",
+            Self::Both => "both",
+        }
+    }
+}
+
+impl std::fmt::Display for DeployRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Hardware capabilities and target metadata for a single Ozma node board or host.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HardwareSpec {
     pub id: String,
     pub name: String,
-    /// CPU architecture (`x86_64`, `aarch64`, `riscv64`).
+    /// CPU architecture (`x86_64`, `aarch64`, `armv7`, `riscv64`).
     pub arch: String,
     /// Operating system (`linux`, `macos`, `windows`).
     pub os: String,
@@ -44,6 +84,12 @@ pub struct HardwareSpec {
     /// Default Rust target triple for this board (e.g. `riscv64gc-unknown-linux-gnu`).
     #[serde(default)]
     pub rust_target: String,
+    /// Deployment roles well-suited for this board (`node`, `controller`, or both).
+    #[serde(default)]
+    pub supported_roles: Vec<DeployRole>,
+    /// OCI/Docker platform string for controller containers (e.g. `linux/arm64`).
+    #[serde(default)]
+    pub docker_platform: String,
 }
 
 impl HardwareSpec {
@@ -55,6 +101,26 @@ impl HardwareSpec {
             default_rust_target(&self.arch, &self.os).to_owned()
         }
     }
+
+    /// Returns `docker_platform` if explicitly set, or derives one from `arch`.
+    pub fn effective_docker_platform(&self) -> String {
+        if !self.docker_platform.trim().is_empty() {
+            self.docker_platform.clone()
+        } else {
+            docker_platform_for_arch(&self.arch).to_owned()
+        }
+    }
+
+    /// Returns `supported_roles` if explicitly set, or derives sensible defaults from `ram_mb`.
+    pub fn effective_supported_roles(&self) -> Vec<DeployRole> {
+        if !self.supported_roles.is_empty() {
+            self.supported_roles.clone()
+        } else if self.ram_mb <= 512 {
+            vec![DeployRole::Node]
+        } else {
+            vec![DeployRole::Node, DeployRole::Controller]
+        }
+    }
 }
 
 /// Maps `(arch, os)` to the canonical Rust target triple.
@@ -62,12 +128,24 @@ pub fn default_rust_target(arch: &str, os: &str) -> &'static str {
     match (arch, os) {
         ("riscv64", "linux") => "riscv64gc-unknown-linux-gnu",
         ("aarch64", "linux") => "aarch64-unknown-linux-gnu",
+        ("armv7", "linux") | ("arm", "linux") => "armv7-unknown-linux-gnueabihf",
         ("x86_64", "linux") => "x86_64-unknown-linux-gnu",
         ("aarch64", "macos") => "aarch64-apple-darwin",
         ("x86_64", "macos") => "x86_64-apple-darwin",
         ("x86_64", "windows") => "x86_64-pc-windows-msvc",
         ("aarch64", "windows") => "aarch64-pc-windows-msvc",
         _ => "x86_64-unknown-linux-gnu",
+    }
+}
+
+/// Maps a normalized CPU architecture to an OCI/Docker `--platform` string.
+pub fn docker_platform_for_arch(arch: &str) -> &'static str {
+    match arch.trim().to_ascii_lowercase().as_str() {
+        "x86_64" | "amd64" => "linux/amd64",
+        "aarch64" | "arm64" => "linux/arm64",
+        "armv7" | "armv7l" | "arm" => "linux/arm/v7",
+        "riscv64" | "riscv64gc" => "linux/riscv64",
+        _ => "linux/amd64",
     }
 }
 
@@ -87,10 +165,60 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: false,
             default_profile: "hardware".to_owned(),
             rust_target: "riscv64gc-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node],
+            docker_platform: "linux/riscv64".to_owned(),
         },
         HardwareSpec {
-            id: "rpi5-arm64".to_owned(),
-            name: "Raspberry Pi 5 (ARM64)".to_owned(),
+            id: "rpi-zero2w".to_owned(),
+            name: "Raspberry Pi Zero 2 W (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 512,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: true,
+            video_capture: false,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node],
+            docker_platform: "linux/arm64".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi3-arm64".to_owned(),
+            name: "Raspberry Pi 3 Model B/B+ (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 1024,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: false,
+            video_capture: false,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi3-armv7".to_owned(),
+            name: "Raspberry Pi 3 / Zero 2 W 32-bit Pi OS (ARMv7)".to_owned(),
+            arch: "armv7".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 1024,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: false,
+            video_capture: false,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "armv7-unknown-linux-gnueabihf".to_owned(),
+            supported_roles: vec![DeployRole::Node],
+            docker_platform: "linux/arm/v7".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi4-arm64".to_owned(),
+            name: "Raspberry Pi 4 Model B (ARM64)".to_owned(),
             arch: "aarch64".to_owned(),
             os: "linux".to_owned(),
             ram_mb: 4096,
@@ -101,6 +229,56 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: true,
             default_profile: "hardware".to_owned(),
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi5-arm64".to_owned(),
+            name: "Raspberry Pi 5 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 8192,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: true,
+            video_capture: false,
+            desktop_gpu: true,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi-cm4-arm64".to_owned(),
+            name: "Raspberry Pi Compute Module 4 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 4096,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: true,
+            video_capture: false,
+            desktop_gpu: true,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+        },
+        HardwareSpec {
+            id: "rpi-cm5-arm64".to_owned(),
+            name: "Raspberry Pi Compute Module 5 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 8192,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: true,
+            video_capture: false,
+            desktop_gpu: true,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
         },
         HardwareSpec {
             id: "x86_64-linux-gnu".to_owned(),
@@ -115,6 +293,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: true,
             default_profile: "desktop".to_owned(),
             rust_target: "x86_64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/amd64".to_owned(),
         },
         HardwareSpec {
             id: "aarch64-linux-gnu".to_owned(),
@@ -129,6 +309,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: false,
             default_profile: "hardware".to_owned(),
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
         },
         HardwareSpec {
             id: "macos-arm64".to_owned(),
@@ -143,6 +325,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: true,
             default_profile: "desktop".to_owned(),
             rust_target: "aarch64-apple-darwin".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
         },
         HardwareSpec {
             id: "windows-x86_64".to_owned(),
@@ -157,6 +341,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             desktop_gpu: true,
             default_profile: "desktop".to_owned(),
             rust_target: "x86_64-pc-windows-msvc".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/amd64".to_owned(),
         },
     ]
 }
