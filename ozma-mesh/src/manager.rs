@@ -66,6 +66,15 @@ const DEFAULT_TIMER_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// `established` past this age so a stale snapshot can never look reachable.
 const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// Maximum additional bytes boringtun needs for a data packet.
+const WIREGUARD_OVERHEAD_BYTES: usize = 148;
+
+fn wireguard_buffer_len(plaintext_len: usize) -> Result<usize> {
+    plaintext_len
+        .checked_add(WIREGUARD_OVERHEAD_BYTES)
+        .ok_or_else(|| MeshError::TunnelError("WireGuard packet size overflows usize".to_owned()))
+}
+
 /// Minimal boringtun surface used by [`MeshManager`]. Extracted so timer
 /// driving and expiry can be tested with a fake/clocked tunnel.
 pub(crate) trait PeerTunnel: Send + Sync {
@@ -1444,7 +1453,7 @@ impl MeshManager {
         };
 
         // WireGuard overhead is at most 148 bytes (header + auth tag).
-        let mut buf = vec![0u8; plaintext.len() + 148];
+        let mut buf = vec![0u8; wireguard_buffer_len(plaintext.len())?];
         let result = {
             let mut guard = self.inner.write().await;
             let peer = guard
@@ -1687,6 +1696,16 @@ mod tests {
     use boringtun::noise::errors::WireGuardError;
 
     use crate::node::WgPublicKey;
+
+    #[test]
+    fn wireguard_buffer_size_rejects_usize_overflow() {
+        assert_eq!(
+            wireguard_buffer_len(32).unwrap(),
+            32 + WIREGUARD_OVERHEAD_BYTES
+        );
+        let error = wireguard_buffer_len(usize::MAX).unwrap_err();
+        assert!(error.to_string().contains("overflows usize"));
+    }
 
     struct FakeState {
         update_calls: AtomicU64,
