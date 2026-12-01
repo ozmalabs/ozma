@@ -580,6 +580,16 @@ impl CaptureSource for SessionSource {
 /// QUIC datagrams are MTU-bound, so a video access unit is split into
 /// fragments with the protocol's reassembly header.
 const VIDEO_FRAGMENT_PAYLOAD: usize = 1_100;
+const MAX_VIDEO_FRAGMENTS: usize = u16::MAX as usize;
+
+fn video_fragment_count(len: usize) -> Result<u16, ozma_protocol::ApiError> {
+    let count = len.div_ceil(VIDEO_FRAGMENT_PAYLOAD).max(1);
+    u16::try_from(count).map_err(|_| {
+        ozma_protocol::ApiError::invalid(format!(
+            "encoded video frame requires {count} fragments, above the {MAX_VIDEO_FRAGMENTS}-fragment limit"
+        ))
+    })
+}
 
 async fn send_video_frame(
     transport: &dyn SessionTransport,
@@ -587,13 +597,13 @@ async fn send_video_frame(
 ) -> Result<(), ozma_protocol::ApiError> {
     use ozma_protocol::media::VideoFragmentHeader;
     let data = frame.data();
-    let count = data.len().div_ceil(VIDEO_FRAGMENT_PAYLOAD).max(1) as u16;
+    let count = video_fragment_count(data.len())?;
     for (index, chunk) in data.chunks(VIDEO_FRAGMENT_PAYLOAD).enumerate() {
         let header = VideoFragmentHeader::new(
             frame.is_keyframe(),
             0,
             frame.sequence(),
-            index as u16,
+            u16::try_from(index).expect("fragment index is bounded by fragment count"),
             count,
         );
         transport
@@ -1168,5 +1178,18 @@ mod latency_tests {
             backend.input_sink().held().is_empty(),
             "an unauthorized probe must not reach the input sink"
         );
+    }
+}
+
+#[cfg(test)]
+mod video_fragment_tests {
+    use super::*;
+
+    #[test]
+    fn video_fragment_count_rejects_u16_wraparound() {
+        let maximum = MAX_VIDEO_FRAGMENTS * VIDEO_FRAGMENT_PAYLOAD;
+        assert_eq!(video_fragment_count(0).unwrap(), 1);
+        assert_eq!(video_fragment_count(maximum).unwrap(), u16::MAX);
+        assert!(video_fragment_count(maximum + 1).is_err());
     }
 }
