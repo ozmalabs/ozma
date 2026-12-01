@@ -381,8 +381,10 @@ On clean `4b3b875`:
 - Full `cargo test --workspace` and controller `pytest tests/unit/controller`
   on the frozen cutover commit.
 - Live `demo/run_demo.sh --rust` rerun on the frozen commit.
-- Remote-node HLS proxy (controller currently fetches `127.0.0.1`) or an
-  explicit local-only product statement.
+- Remote-node HLS proxy is implemented using the registered node host/API
+  port and node bearer headers. Focused controller tests cover a non-loopback
+  registered hostname, authorization forwarding, and traversal/unsupported
+  filename rejection. Live multi-host deployment validation remains pending.
 
 ## 9. Deletion criteria
 
@@ -618,8 +620,11 @@ Conditions for the compat decision:
    Rust or a typed, documented 501/404 the controller handles.
 2. `seat_id` and (if VNC features remain) `vnc_host`/`vnc_port` are registered,
    or the controller’s fallbacks are documented.
-3. The controller HLS proxy’s loopback assumption is fixed or documented as
-   local-only.
+3. **Done (code + focused tests):** the controller HLS proxy uses the
+   registered node address and API port, sends node authorization headers,
+   validates playlist/segment paths, and keeps the existing response body and
+   inferred content-type behavior. Live multi-host deployment validation is
+   still pending.
 4. Controller tests cover the compat routes on the frozen commit.
 5. The controller is versioned/pinned with the node release; no silent drift.
 

@@ -105,10 +105,10 @@ def _isolate_mesh_config(monkeypatch, tmp_path):
     monkeypatch.setattr(mesh_network, "CONFIG_PATH", tmp_path / "mesh_network.json")
 
 
-def _node(port: int, *, api_token: str = "") -> NodeInfo:
+def _node(port: int, *, api_token: str = "", host: str = "127.0.0.1") -> NodeInfo:
     return NodeInfo(
         id=NODE_ID,
-        host="127.0.0.1",
+        host=host,
         port=7331,
         role="compute",
         hw="x86_64",
@@ -1252,6 +1252,74 @@ def test_hls_proxy_forwards_a_per_console_playlist_path(fake_node, tmp_path):
     assert response.content == playlist
     assert response.headers["content-type"].startswith("application/vnd.apple.mpegurl")
     assert fake_node.requests[-1]["path"] == "/stream/console-1/stream.m3u8"
+
+
+def test_hls_proxy_uses_registered_host_and_node_authorization(
+    fake_node, tmp_path, monkeypatch
+):
+    import aiohttp
+
+    requests = []
+    playlist = b"#EXTM3U\nseg_00000.ts\n"
+
+    class FakeResponse:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def read(self):
+            return playlist
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def get(self, url, **kwargs):
+            requests.append((url, kwargs))
+            return FakeResponse()
+
+    monkeypatch.setattr(aiohttp, "ClientSession", FakeSession)
+    state = AppState()
+    node = _node(fake_node.server_address[1], host="node.example", api_token=TOKEN)
+    state.nodes[NODE_ID] = node
+    streams = StreamManager(state, static_dir=tmp_path / "streams")
+    streams.register_node(node)
+    app = build_app(state, ScenarioManager(tmp_path / "scenarios.json", state),
+                    streams=streams, node_api_token="")
+
+    response = _client(app).get(f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8")
+
+    assert response.status_code == 200, response.text
+    assert len(requests) == 1
+    upstream_url, upstream_kwargs = requests[0]
+    assert upstream_url == (
+        f"http://node.example:{fake_node.server_address[1]}/stream/stream.m3u8"
+    )
+    assert upstream_kwargs["headers"] == {"Authorization": f"Bearer {TOKEN}"}
+    assert response.content == playlist
+    assert response.headers["content-type"].startswith("application/vnd.apple.mpegurl")
+
+
+@pytest.mark.parametrize("filename", [
+    "../stream.m3u8", "console-1/../../etc/passwd", "%2e%2e/secret",
+    "stream.php", "seg_00001.m4s",
+])
+def test_hls_proxy_rejects_traversal(fake_node, tmp_path, filename):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).get(
+        f"/api/v1/streams/{NODE_ID}/hls/{filename}", follow_redirects=False
+    )
+
+    assert response.status_code == 404
+    assert fake_node.requests == []
 
 
 def test_software_inventory_ingest_is_exempt_from_controller_auth(fake_node, tmp_path):

@@ -4813,18 +4813,67 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
-        api_port = getattr(node, "api_port", 0)
-        if not api_port:
+        api_port = getattr(node, "api_port", None)
+        host = getattr(node, "host", None)
+        if isinstance(api_port, bool):
             raise HTTPException(status_code=404, detail="Node has no API port")
+        if isinstance(api_port, str):
+            if not api_port.isascii() or not api_port.isdigit():
+                raise HTTPException(status_code=404, detail="Node has no API port")
+            api_port = int(api_port)
+        if not isinstance(api_port, int) or not 1 <= api_port <= 65535:
+            raise HTTPException(status_code=404, detail="Node has no API port")
+        # Registered node addresses are data, not URLs. Reject URL syntax and
+        # malformed authorities before constructing the fixed HTTP endpoint.
+        import ipaddress
+        import re
+
+        if (
+            not isinstance(host, str)
+            or not host
+            or host != host.strip()
+            or any(c in host for c in "/\\?#@%\r\n\t ")
+        ):
+            raise HTTPException(status_code=503, detail="HLS node address is invalid")
+        try:
+            parsed_ip = ipaddress.ip_address(host)
+            authority_host = f"[{host}]" if parsed_ip.version == 6 else host
+        except ValueError:
+            labels = host.rstrip(".").split(".")
+            if not labels or any(
+                not label
+                or len(label) > 63
+                or not re.fullmatch(
+                    r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label
+                )
+                for label in labels
+            ):
+                raise HTTPException(status_code=503, detail="HLS node address is invalid")
+            authority_host = host
+
+        # Only known HLS output names and the bounded per-console directory are
+        # routable. In particular, no encoded separators or URL components.
+        if (
+            not isinstance(filename, str)
+            or "?" in filename
+            or "#" in filename
+            or "%" in filename
+            or "\\" in filename
+        ):
+            raise HTTPException(status_code=404, detail="Invalid HLS file")
+        match = re.fullmatch(
+            r"(?:(console-[0-9]+)/)?(stream\.m3u8|seg_[0-9]{5,}\.ts)", filename
+        )
+        if not match:
+            raise HTTPException(status_code=404, detail="Invalid HLS file")
+        target = filename
         import aiohttp as _aiohttp
         content_type = "application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t"
-        target = filename.lstrip("/")
-        if not target or ".." in target.split("/"):
-            raise HTTPException(status_code=404, detail="Invalid HLS file")
         try:
             async with _aiohttp.ClientSession() as session:
                 async with session.get(
-                    f"http://127.0.0.1:{api_port}/stream/{target}",
+                    f"http://{authority_host}:{api_port}/stream/{target}",
+                    headers=_node_headers(node),
                     timeout=_aiohttp.ClientTimeout(total=10),
                 ) as resp:
                     if resp.status == 200:
