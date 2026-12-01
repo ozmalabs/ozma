@@ -36,6 +36,15 @@ const MAX_BEHIND_SECONDS: f64 = 0.250;
 /// monotonicity matters to WebCodecs.
 const OPUS_PACKET_MICROS: f64 = 20_000.0;
 
+/// Refuse unexpectedly large decoder outputs before allocating plane buffers.
+/// Normal Opus packets are 20 ms, so this leaves ample room for jitter while
+/// bounding memory use if a browser decoder returns malformed metadata.
+const MAX_AUDIO_FRAMES: u32 = 48_000;
+
+fn acceptable_audio_frames(frames: u32, channels: u32) -> bool {
+    frames > 0 && channels > 0 && frames <= MAX_AUDIO_FRAMES
+}
+
 pub struct AudioPipeline {
     context: AudioContext,
     analyser: AnalyserNode,
@@ -218,7 +227,7 @@ impl Playback {
     fn play(&self, data: AudioData) {
         let frames = data.number_of_frames();
         let channels = data.number_of_channels().min(2);
-        if frames == 0 || channels == 0 {
+        if !acceptable_audio_frames(frames, channels) {
             data.close();
             return;
         }
@@ -346,4 +355,17 @@ pub(crate) fn performance_seconds() -> f64 {
         .and_then(|window| window.performance())
         .map(|performance| performance.now() / 1000.0)
         .unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{acceptable_audio_frames, MAX_AUDIO_FRAMES};
+
+    #[test]
+    fn decoder_frame_limit_rejects_empty_and_oversized_output() {
+        assert!(!acceptable_audio_frames(0, 2));
+        assert!(!acceptable_audio_frames(1, 0));
+        assert!(acceptable_audio_frames(MAX_AUDIO_FRAMES, 2));
+        assert!(!acceptable_audio_frames(MAX_AUDIO_FRAMES + 1, 2));
+    }
 }
