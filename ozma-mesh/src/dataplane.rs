@@ -24,6 +24,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,27 @@ pub const TUN_DEVICE: &str = "/dev/net/tun";
 /// IPv4 forwarding sysctl.
 pub const IPV4_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
 const MAX_SYSFS_TEXT_BYTES: usize = 4096;
+const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
+
+fn read_command_stream(mut stream: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(MAX_COMMAND_OUTPUT_BYTES + 1);
+    stream
+        .by_ref()
+        .take((MAX_COMMAND_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn render_command_output(bytes: Vec<u8>, stream: &str) -> String {
+    if bytes.len() <= MAX_COMMAND_OUTPUT_BYTES {
+        return String::from_utf8_lossy(&bytes).into_owned();
+    }
+    let mut text = String::from_utf8_lossy(&bytes[..MAX_COMMAND_OUTPUT_BYTES]).into_owned();
+    text.push_str(&format!(
+        " [{stream} output truncated at {MAX_COMMAND_OUTPUT_BYTES} bytes]"
+    ));
+    text
+}
 
 fn read_bounded_text(mut reader: impl Read) -> io::Result<String> {
     let mut bytes = Vec::with_capacity(MAX_SYSFS_TEXT_BYTES + 1);
@@ -181,13 +203,26 @@ impl SystemCommandRunner {
 
 impl CommandRunner for SystemCommandRunner {
     fn run(&self, command: &CommandSpec) -> io::Result<CommandOutput> {
-        let output = std::process::Command::new(&command.program)
+        let mut child = std::process::Command::new(&command.program)
             .args(&command.args)
-            .output()?;
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        let stdout_thread = std::thread::spawn(|| read_command_stream(stdout));
+        let stderr_thread = std::thread::spawn(|| read_command_stream(stderr));
+        let status = child.wait()?;
+        let stdout = stdout_thread
+            .join()
+            .map_err(|_| io::Error::other("stdout reader panicked"))??;
+        let stderr = stderr_thread
+            .join()
+            .map_err(|_| io::Error::other("stderr reader panicked"))??;
         Ok(CommandOutput {
-            status: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            status: status.code().unwrap_or(-1),
+            stdout: render_command_output(stdout, "stdout"),
+            stderr: render_command_output(stderr, "stderr"),
         })
     }
 }
@@ -1881,6 +1916,13 @@ mod tests {
 
         let invalid = read_bounded_text(std::io::Cursor::new(vec![0xff]));
         assert_eq!(invalid.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn command_output_is_bounded_with_truncation_marker() {
+        let output = render_command_output(vec![b'x'; MAX_COMMAND_OUTPUT_BYTES + 1], "stdout");
+        assert!(output.contains("stdout output truncated"));
+        assert!(output.len() < MAX_COMMAND_OUTPUT_BYTES + 128);
     }
 
     /// Live kernel test. Ignored by default and additionally gated by
