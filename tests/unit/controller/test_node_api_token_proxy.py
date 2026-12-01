@@ -485,6 +485,58 @@ def test_kvm_input_routes_require_write_scope(
     assert allowed.status_code != 403, allowed.text
 
 
+@pytest.mark.parametrize(
+    "method,path,body,scope",
+    [
+        ("get", "/api/v1/macros", None, "read"),
+        ("post", "/api/v1/macros/record/start", {}, "write"),
+        ("post", "/api/v1/macros/record/stop", None, "write"),
+        ("post", "/api/v1/macros/example/play", None, "write"),
+        ("delete", "/api/v1/macros/example", None, "write"),
+        ("post", "/api/v1/macros/script", {"script": ""}, "write"),
+    ],
+)
+def test_macro_routes_require_matching_scope(
+    fake_node, tmp_path, monkeypatch, method, path, body, scope
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    request = getattr(client, method)
+    kwargs = {"headers": {"Authorization": "Bearer read-token"}}
+    if body is not None:
+        kwargs["json"] = body
+    wrong_scope = "read" if scope == "write" else "write"
+    kwargs["headers"] = {"Authorization": f"Bearer {wrong_scope}-token"}
+    denied = request(path, **kwargs)
+    assert denied.status_code == 403, denied.text
+    allowed_headers = {"Authorization": f"Bearer {scope}-token"}
+    kwargs["headers"] = allowed_headers
+    allowed = request(path, **kwargs)
+    assert allowed.status_code != 403, allowed.text
+
+
 # (method, controller URL, request JSON, expected node path prefix)
 PROXY_CASES = [
     ("post", f"/api/v1/nodes/{NODE_ID}/proxy/input/key", {"key": "a"}, "/input/key"),

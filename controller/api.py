@@ -6536,7 +6536,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Macro endpoints ---
 
     @app.get("/api/v1/macros")
-    async def list_macros() -> dict[str, Any]:
+    async def list_macros(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
         return {"macros": macro_mgr.list_macros()}
@@ -6559,14 +6560,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=400, detail=f"Invalid macro data or manager error: {e}")
 
     @app.post("/api/v1/macros/record/start")
-    async def macro_record_start(body: dict = {}) -> dict[str, Any]:
+    async def macro_record_start(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
         macro_mgr.start_recording(body.get("id", "macro"), body.get("name", ""))
         return {"ok": True, "recording": True}
 
     @app.post("/api/v1/macros/record/stop")
-    async def macro_record_stop() -> dict[str, Any]:
+    async def macro_record_stop(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
         macro = macro_mgr.stop_recording()
@@ -6575,7 +6578,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "macro": macro.to_dict()}
 
     @app.post("/api/v1/macros/{macro_id}/play")
-    async def macro_play(macro_id: str) -> dict[str, Any]:
+    async def macro_play(request: Request, macro_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
 
@@ -6590,7 +6594,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.delete("/api/v1/macros/{macro_id}")
-    async def macro_delete(macro_id: str) -> dict[str, Any]:
+    async def macro_delete(request: Request, macro_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
         ok = macro_mgr.delete_macro(macro_id)
@@ -6599,8 +6604,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/macros/script")
-    async def macro_script(body: dict = {}) -> dict[str, Any]:
+    async def macro_script(request: Request, body: dict = {}) -> dict[str, Any]:
         """Execute a macro script (DSL)."""
+        _require_scope(request, SCOPE_WRITE)
         if not macro_mgr:
             raise HTTPException(status_code=503, detail="Macro manager not available")
         script = body.get("script", "")
