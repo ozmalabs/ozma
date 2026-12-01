@@ -937,13 +937,12 @@ fn configure_ice_v1(
         username,
         password,
     };
-    let mut message = serde_json::to_vec(&request).map_err(|_| {
+    let message = zeroize::Zeroizing::new(serde_json::to_vec(&request).map_err(|_| {
         WebRtcError::HelperError("could not encode protected ICE configuration".to_owned())
-    })?;
+    })?);
     let sent = stream
         .write_all(&message)
         .and_then(|()| stream.write_all(b"\n"));
-    message.fill(0);
     sent.map_err(|_| {
         WebRtcError::HelperError("helper did not accept protected ICE configuration v1".to_owned())
     })?;
@@ -1029,7 +1028,46 @@ fn verify_helper_peer_pid(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+/// macOS exposes the connected Unix peer PID through `LOCAL_PEERPID`.
+#[cfg(target_os = "macos")]
+fn verify_helper_peer_pid(
+    stream: &std::os::unix::net::UnixStream,
+    expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    use std::os::fd::AsRawFd;
+
+    let mut peer_pid = std::mem::MaybeUninit::<libc::pid_t>::uninit();
+    let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `peer_pid` is writable storage of the size supplied in
+    // `length`; the connected Unix socket remains alive for the call.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            peer_pid.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of::<libc::pid_t>() {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "could not authenticate WebRTC helper peer PID".to_owned(),
+        });
+    }
+    // SAFETY: getsockopt succeeded and returned exactly a pid_t.
+    let peer_pid = unsafe { peer_pid.assume_init() };
+    if peer_pid <= 0 || Some(peer_pid as u32) != expected_pid {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "WebRTC signaling socket is not owned by the spawned helper".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn verify_helper_peer_pid(
     _stream: &std::os::unix::net::UnixStream,
     _expected_pid: Option<u32>,
