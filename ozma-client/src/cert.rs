@@ -154,7 +154,7 @@ pub fn normalize_fingerprint(value: &str) -> String {
     let value = value.strip_prefix("sha256:").unwrap_or(&value);
     value
         .chars()
-        .filter(|character| character.is_ascii_hexdigit())
+        .filter(|character| !matches!(character, ':' | '-'))
         .collect()
 }
 
@@ -210,6 +210,15 @@ mod tests {
     #[test]
     fn mismatched_fingerprint_is_a_typed_error() {
         let error = verify_certificate_fingerprint(&der(), &"00".repeat(32)).unwrap_err();
+        assert_eq!(error.code, crate::error::codes::CLIENT_CERTIFICATE);
+    }
+
+    #[test]
+    fn fingerprint_with_unrecognized_characters_is_rejected() {
+        let certificate = der();
+        let fingerprint = certificate_fingerprint(&certificate);
+        let malformed = format!("{}!", fingerprint);
+        let error = verify_certificate_fingerprint(&certificate, &malformed).unwrap_err();
         assert_eq!(error.code, crate::error::codes::CLIENT_CERTIFICATE);
     }
 
