@@ -1775,8 +1775,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return _node_api_url(getattr(node, "host", None), port, path)
 
     @app.get("/api/v1/nodes/{node_id}/usb")
-    async def node_usb(node_id: str) -> dict[str, Any]:
+    async def node_usb(request: Request, node_id: str) -> dict[str, Any]:
         """Proxy /usb from the node's HTTP API."""
+        _require_scope(request, SCOPE_READ)
         import urllib.request
         node = state.nodes.get(node_id)
         if node is None:
