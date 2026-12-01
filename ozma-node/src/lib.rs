@@ -2,6 +2,8 @@
 //! `ozma-node` library crate — the supervisor, platform detection, discovery,
 //! registration, API, and audio bridge used by the binary and tests.
 
+#![allow(clippy::result_large_err)]
+
 pub mod agent_metrics;
 pub mod aida64;
 // Portable protocol plus an optional Windows-only shared-memory/Registry

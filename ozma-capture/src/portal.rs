@@ -1783,6 +1783,9 @@ impl PortalCaptureProvider {
             return None;
         }
         let node_id = self.node_id?;
+        if node_id == 0 {
+            return None;
+        }
         Some(CaptureCapability {
             id: self.config.id.clone(),
             name: self.config.name.clone(),
@@ -1800,7 +1803,6 @@ impl PortalCaptureProvider {
             hdr: false,
             has_audio: false,
         })
-        .filter(|_| node_id > 0)
     }
 
     fn fd_error(&self) -> ApiError {

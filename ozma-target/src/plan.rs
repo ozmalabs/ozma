@@ -494,14 +494,10 @@ fn is_primary_system_disk(rel: &str) -> bool {
             }
         }
     }
-    if rel == "nvme0n1"
+    rel == "nvme0n1"
         || rel
             .strip_prefix("nvme0n1p")
             .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
-    {
-        return true;
-    }
-    false
 }
 
 impl FlashPlan {

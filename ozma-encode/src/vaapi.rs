@@ -1806,10 +1806,10 @@ mod tests {
         let mut encoder = VaapiH264Encoder::new(input, request).expect("VAAPI encoder");
 
         let mut rgb = vec![0u8; usize::from(width) * usize::from(height) * 3];
-        for (index, chunk) in rgb.chunks_exact_mut(3).enumerate() {
-            chunk[0] = ((index * 3) & 0xff) as u8;
-            chunk[1] = ((index * 5) & 0xff) as u8;
-            chunk[2] = ((index * 7) & 0xff) as u8;
+        for index in 0..(rgb.len() / 3) {
+            rgb[index * 3] = ((index * 3) & 0xff) as u8;
+            rgb[index * 3 + 1] = ((index * 5) & 0xff) as u8;
+            rgb[index * 3 + 2] = ((index * 7) & 0xff) as u8;
         }
         let mut jpeg = Vec::new();
         let encoder_settings = jpeg_encoder::Encoder::new(&mut jpeg, 90);
@@ -1951,10 +1951,10 @@ mod tests {
         let mut last_len = 0;
         for index in 0u64..4 {
             let mut data = vec![0u8; 160 * 96 * 3];
-            for (pixel, chunk) in data.chunks_exact_mut(3).enumerate() {
-                chunk[0] = ((pixel + index as usize * 3) & 0xff) as u8;
-                chunk[1] = ((pixel / 2 + index as usize) & 0xff) as u8;
-                chunk[2] = ((pixel / 3) & 0xff) as u8;
+            for pixel in 0..(data.len() / 3) {
+                data[pixel * 3] = ((pixel + index as usize * 3) & 0xff) as u8;
+                data[pixel * 3 + 1] = ((pixel / 2 + index as usize) & 0xff) as u8;
+                data[pixel * 3 + 2] = ((pixel / 3) & 0xff) as u8;
             }
             let frame = Frame::with_data(input, index * 33_333, index, index == 0, data).unwrap();
             let encoded = encoder.encode(frame).await.expect("VAAPI RGB24 encode");

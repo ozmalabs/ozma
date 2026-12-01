@@ -4794,18 +4794,18 @@ mod tests {
                     .unwrap_or((sequence as u8, (sequence * 2) as u8, (sequence * 3) as u8));
             match frame_format.pixel_format {
                 PixelFormat::Rgb24 => {
-                    for pixel in data.chunks_exact_mut(3) {
-                        pixel[0] = red;
-                        pixel[1] = green;
-                        pixel[2] = blue;
+                    for idx in 0..(data.len() / 3) {
+                        data[idx * 3] = red;
+                        data[idx * 3 + 1] = green;
+                        data[idx * 3 + 2] = blue;
                     }
                 }
                 PixelFormat::Bgra => {
-                    for pixel in data.chunks_exact_mut(4) {
-                        pixel[0] = blue;
-                        pixel[1] = green;
-                        pixel[2] = red;
-                        pixel[3] = 0xff;
+                    for idx in 0..(data.len() / 4) {
+                        data[idx * 4] = blue;
+                        data[idx * 4 + 1] = green;
+                        data[idx * 4 + 2] = red;
+                        data[idx * 4 + 3] = 0xff;
                     }
                 }
                 _ => unreachable!("test source only uses RGB24/BGRA"),
@@ -5076,10 +5076,10 @@ mod tests {
 
     fn solid_rgb_frame(width: usize, height: usize, colour: (u8, u8, u8)) -> Frame {
         let mut data = vec![0u8; width * height * 3];
-        for pixel in data.chunks_exact_mut(3) {
-            pixel[0] = colour.0;
-            pixel[1] = colour.1;
-            pixel[2] = colour.2;
+        for idx in 0..(data.len() / 3) {
+            data[idx * 3] = colour.0;
+            data[idx * 3 + 1] = colour.1;
+            data[idx * 3 + 2] = colour.2;
         }
         Frame::with_data(
             FrameFormat::rgb24(width as u32, height as u32),

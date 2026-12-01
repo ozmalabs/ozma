@@ -62,9 +62,7 @@ impl ReplayWindow {
     /// Shift the bitmap left by `shift` positions (older entries fall off).
     fn shift_bitmap(&mut self, shift: usize) {
         if shift >= self.window_size {
-            for w in &mut self.bitmap {
-                *w = 0;
-            }
+            self.bitmap.fill(0);
             return;
         }
 

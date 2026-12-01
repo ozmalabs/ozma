@@ -1573,8 +1573,8 @@ impl EglState {
             return Err(format!("glReadPixels failed (GL error 0x{error:x})"));
         }
         // GL returns R,G,B,A; the rest of the capture pipeline is BGRA.
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
+        for idx in 0..(pixels.len() / 4) {
+            pixels[idx * 4..(idx + 1) * 4].swap(0, 2);
         }
         Ok(pixels)
     }

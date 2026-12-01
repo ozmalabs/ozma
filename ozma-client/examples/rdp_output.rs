@@ -230,7 +230,8 @@ fn write_bmp(path: &PathBuf, layout: RdpFrameLayout, rgba: &[u8]) -> Result<()> 
     out.write_all(&[0; 16])?;
     for y in (0..layout.height as usize).rev() {
         let row = &rgba[y * layout.stride as usize..y * layout.stride as usize + row_bytes];
-        for pixel in row.chunks_exact(4) {
+        for idx in 0..(row.len() / 4) {
+            let pixel = &row[idx * 4..(idx + 1) * 4];
             out.write_all(&[pixel[2], pixel[1], pixel[0], pixel[3]])?;
         }
     }

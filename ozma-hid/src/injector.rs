@@ -92,7 +92,7 @@ impl HidInjector {
 
         // If no keys active, release everything
         if active.is_empty() && mods.is_empty() {
-            let all: Vec<Key> = self.held_keys.drain(..).collect();
+            let all: Vec<Key> = std::mem::take(&mut self.held_keys);
             for key in all {
                 let _ = self.enigo.key(key, Direction::Release);
             }

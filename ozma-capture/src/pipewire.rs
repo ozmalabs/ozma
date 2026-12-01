@@ -569,8 +569,8 @@ fn into_media_frame(id: &str, raw: VideoFrame, format: FrameFormat) -> Result<Fr
     let data = match raw.format {
         VideoPixelFormat::Bgra => raw_data,
         VideoPixelFormat::Bgrx => {
-            for pixel in raw_data.chunks_exact_mut(4) {
-                pixel[3] = 0xFF;
+            for idx in 0..(raw_data.len() / 4) {
+                raw_data[idx * 4 + 3] = 0xFF;
             }
             raw_data
         }
