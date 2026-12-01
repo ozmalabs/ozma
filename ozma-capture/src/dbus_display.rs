@@ -1256,12 +1256,24 @@ impl Framebuffer {
         }
 
         let data = &body[HEADER..HEADER + array_len];
-        let destination_stride = self.width as usize * 4;
+        let destination_stride = (self.width as usize)
+            .checked_mul(4)
+            .ok_or_else(|| DBusError::oversized("Framebuffer destination stride overflows"))?;
         for row in 0..height as usize {
-            let source = row * stride;
-            let destination = (y as usize + row) * destination_stride + x as usize * 4;
-            self.pixels[destination..destination + row_bytes]
-                .copy_from_slice(&data[source..source + row_bytes]);
+            let source = row
+                .checked_mul(stride)
+                .ok_or_else(|| DBusError::oversized("Update source offset overflows"))?;
+            let destination = (y as usize + row)
+                .checked_mul(destination_stride)
+                .and_then(|offset| offset.checked_add((x as usize).checked_mul(4)?))
+                .ok_or_else(|| DBusError::oversized("Update destination offset overflows"))?;
+            let source_end = source
+                .checked_add(row_bytes)
+                .ok_or_else(|| DBusError::oversized("Update source range overflows"))?;
+            let destination_end = destination
+                .checked_add(row_bytes)
+                .ok_or_else(|| DBusError::oversized("Update destination range overflows"))?;
+            self.pixels[destination..destination_end].copy_from_slice(&data[source..source_end]);
         }
         Ok(())
     }
