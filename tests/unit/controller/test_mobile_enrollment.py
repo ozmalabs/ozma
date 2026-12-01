@@ -1487,3 +1487,38 @@ class TestAndroidEndToEndLifecycle:
         assert post_revoke_renew.status_code == 401
         assert post_revoke_renew.json()["detail"]["code"] == "cert_revoked"
 
+
+class TestE2ETestControllerHarness:
+    def test_create_e2e_app_serves_required_endpoints(self) -> None:
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parents[3] / "tests" / "e2e-mobile" / "start_test_controller.py"
+        spec = importlib.util.spec_from_file_location("start_test_controller", script_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        app = module.create_e2e_app()
+        assert app.state.initial_enrollment_token["qr_uri"].startswith("ozma-enroll://v1/")
+
+        client = TestClient(app)
+
+        health_resp = client.get("/healthz")
+        assert health_resp.status_code == 200
+        assert health_resp.json()["ok"] is True
+
+        nodes_resp = client.get("/api/v1/nodes")
+        assert nodes_resp.status_code == 200
+        nodes_payload = nodes_resp.json()
+        machine_classes = {node["machine_class"] for node in nodes_payload["nodes"]}
+        assert "milkv-duo-s" in machine_classes
+        assert "raspberry-pi" in machine_classes
+
+        ir_resp = client.get("/api/v1/display/ir")
+        assert ir_resp.status_code == 200
+
+        approvals_resp = client.get("/api/v1/agent/approvals/pending")
+        assert approvals_resp.status_code == 200
+        assert "approvals" in approvals_resp.json()
+
+
