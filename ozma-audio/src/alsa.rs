@@ -555,29 +555,37 @@ mod tests {
 
     #[test]
     fn invalid_configs_are_rejected_before_opening_a_device() {
-        let mut config = AlsaCaptureConfig::default();
-        config.channels = 0;
+        let config = AlsaCaptureConfig {
+            channels: 0,
+            ..Default::default()
+        };
         assert!(matches!(
             AlsaCapture::open(config).unwrap_err(),
             AudioError::Unavailable { .. }
         ));
 
-        let mut config = AlsaCaptureConfig::default();
-        config.sample_rate = 0;
+        let config = AlsaCaptureConfig {
+            sample_rate: 0,
+            ..Default::default()
+        };
         assert!(matches!(
             AlsaCapture::open(config).unwrap_err(),
             AudioError::Unavailable { .. }
         ));
 
-        let mut config = AlsaCaptureConfig::default();
-        config.sample_rate = 44_100;
+        let config = AlsaCaptureConfig {
+            sample_rate: 44_100,
+            ..Default::default()
+        };
         assert!(matches!(
             AlsaCapture::open(config).unwrap_err(),
             AudioError::Unavailable { .. }
         ));
 
-        let mut config = AlsaCaptureConfig::default();
-        config.channels = 1;
+        let config = AlsaCaptureConfig {
+            channels: 1,
+            ..Default::default()
+        };
         assert!(matches!(
             AlsaCapture::open(config).unwrap_err(),
             AudioError::Unavailable { .. }

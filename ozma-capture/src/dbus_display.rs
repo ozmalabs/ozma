@@ -538,7 +538,7 @@ fn parse_properties_cursor(
 /// `Console_N`; a pathless signal is accepted because older QEMU versions did
 /// not always set one.
 fn console_signal_applies(path: Option<&str>, selected: &str) -> bool {
-    path.map_or(true, |path| path == selected)
+    path.is_none_or(|path| path == selected)
 }
 
 /// Read the console size from a `PropertiesChanged` signal body.
@@ -2773,7 +2773,7 @@ impl DBusDisplaySource {
                         let still_black = self
                             .dmabuf_frame
                             .as_ref()
-                            .map_or(true, |frame| dbus_dmabuf::bgra_is_all_black(frame));
+                            .is_none_or(|frame| dbus_dmabuf::bgra_is_all_black(frame));
                         if still_black && since.elapsed() < DMABUF_INITIAL_BLACK_GRACE {
                             continue;
                         }
@@ -3324,7 +3324,7 @@ mod tests {
         ] {
             body.extend_from_slice(&value.to_le_bytes());
         }
-        while body.len() % 8 != 0 {
+        while !body.len().is_multiple_of(8) {
             body.push(0);
         }
         body.extend_from_slice(&modifier.to_le_bytes());
@@ -3698,7 +3698,7 @@ mod tests {
         let body = scanout_body(4, 4, 16, PIXMAN_X8R8G8B8, &initial);
         let mut framebuffer = Framebuffer::from_scanout(&body, 64, 64).unwrap();
         let error = framebuffer
-            .apply_update(&update_body(3, 3, 2, 2, 8, PIXMAN_X8R8G8B8, &vec![0u8; 16]))
+            .apply_update(&update_body(3, 3, 2, 2, 8, PIXMAN_X8R8G8B8, &[0u8; 16]))
             .unwrap_err();
         assert!(matches!(error, DBusError::Geometry(_)));
     }
@@ -4315,7 +4315,7 @@ mod tests {
     #[test]
     fn console_properties_changed_signal_carries_width_and_height() {
         let mut body = encode_string_body(DBUS_CONSOLE_INTERFACE);
-        while body.len() % 8 != 0 {
+        while !body.len().is_multiple_of(8) {
             body.push(0);
         }
         body.extend(
@@ -4328,7 +4328,7 @@ mod tests {
         assert_eq!(parse_console_size_signal(&body), Some((720, 400)));
 
         let mut other = encode_string_body("org.example.NotAConsole");
-        while other.len() % 8 != 0 {
+        while !other.len().is_multiple_of(8) {
             other.push(0);
         }
         other.extend(
@@ -4459,7 +4459,7 @@ mod tests {
             2,
             "Scanout",
             "uuuuaay",
-            &scanout_body(2, 2, 8, PIXMAN_X8R8G8B8, &vec![7u8; 16]),
+            &scanout_body(2, 2, 8, PIXMAN_X8R8G8B8, &[7u8; 16]),
         ));
 
         let mut source = source_with(config, display_script(2, 2), listener);
@@ -4483,7 +4483,7 @@ mod tests {
             2,
             "Scanout",
             "uuuuaay",
-            &scanout_body(2, 2, 8, PIXMAN_X8R8G8B8, &vec![7u8; 16]),
+            &scanout_body(2, 2, 8, PIXMAN_X8R8G8B8, &[7u8; 16]),
         ));
 
         let mut source = source_with(config, display_script(2, 2), listener);

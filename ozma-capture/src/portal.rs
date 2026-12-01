@@ -368,7 +368,11 @@ impl RestoreTokenStore {
     /// `$HOME/.local/state/ozma/portal-restore-token`).
     pub fn default_path() -> Option<PathBuf> {
         if let Some(state_home) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
-            return Some(PathBuf::from(state_home).join("ozma").join("portal-restore-token"));
+            return Some(
+                PathBuf::from(state_home)
+                    .join("ozma")
+                    .join("portal-restore-token"),
+            );
         }
         std::env::var_os("HOME")
             .filter(|v| !v.is_empty())
@@ -434,11 +438,13 @@ impl RestoreTokenStore {
             builder.recursive(true);
             #[cfg(unix)]
             builder.mode(0o700);
-            builder.create(parent).map_err(|error| PortalError::Storage {
-                operation: "mkdir".to_owned(),
-                path: parent.display().to_string(),
-                message: error.to_string(),
-            })?;
+            builder
+                .create(parent)
+                .map_err(|error| PortalError::Storage {
+                    operation: "mkdir".to_owned(),
+                    path: parent.display().to_string(),
+                    message: error.to_string(),
+                })?;
         }
 
         let counter = TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -632,14 +638,15 @@ impl PortalFdHandoff {
                 "the portal returned no streams for the selected source".to_owned(),
             )
         })?;
-        let fd = stream.pipewire_fd.take().ok_or_else(|| {
-            PortalError::PipeWireFdUnavailable {
+        let fd = stream
+            .pipewire_fd
+            .take()
+            .ok_or_else(|| PortalError::PipeWireFdUnavailable {
                 message: stream
                     .pipewire_fd_error
                     .take()
                     .unwrap_or_else(|| "the portal returned no OpenPipeWireRemote fd".to_owned()),
-            }
-        })?;
+            })?;
         let restore_token = match stream.restore_token.take() {
             Some(token) => {
                 validate_restore_token(&token)?;
@@ -1311,10 +1318,7 @@ impl PortalTransport for ZbusPortalTransport {
 /// The portal derives the path from the caller's unique bus name and the token;
 /// subscribing there before the method call avoids racing the Response signal.
 pub fn portal_request_path(unique_name: &str, handle_token: &str) -> String {
-    let sender = unique_name
-        .trim_start_matches(':')
-        .replace('.', "_")
-        .replace('-', "_");
+    let sender = unique_name.trim_start_matches(':').replace(['.', '-'], "_");
     format!("/org/freedesktop/portal/desktop/request/{sender}/{handle_token}")
 }
 
@@ -2473,7 +2477,11 @@ mod tests {
                 .permissions()
                 .mode()
                 & 0o777;
-            assert_eq!(dir_mode & 0o077, 0, "parent directory must not be group/world accessible");
+            assert_eq!(
+                dir_mode & 0o077,
+                0,
+                "parent directory must not be group/world accessible"
+            );
         }
 
         // Atomic overwrite replaces the previous token and leaves no temp files.
@@ -2496,10 +2504,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = RestoreTokenStore::new(dir.path().join("token"));
 
-        assert!(matches!(
-            store.save(""),
-            Err(PortalError::InvalidConfig(_))
-        ));
+        assert!(matches!(store.save(""), Err(PortalError::InvalidConfig(_))));
         assert!(matches!(
             store.save("bad\ntoken"),
             Err(PortalError::InvalidConfig(_))

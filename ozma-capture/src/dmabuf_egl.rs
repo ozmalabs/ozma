@@ -1881,6 +1881,9 @@ impl TiledEglBuffer {
 }
 
 #[cfg(test)]
+pub(crate) type FixturePlanes = (Vec<(OwnedFd, u32, u32)>, u32);
+
+#[cfg(test)]
 impl TiledEglBuffer {
     /// Create a tiled GBM buffer, paint four quadrants through GL, and return
     /// its single descriptor plus the EGL-reported plane 0 stride.
@@ -1916,7 +1919,7 @@ impl TiledEglBuffer {
         width: u32,
         height: u32,
         colors: [[f32; 4]; 4],
-    ) -> Result<(Vec<(OwnedFd, u32, u32)>, u32), String> {
+    ) -> Result<FixturePlanes, String> {
         if width < 2 || height < 2 {
             return Err("fixture dimensions must be at least 2x2".to_owned());
         }

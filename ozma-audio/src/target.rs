@@ -41,9 +41,10 @@ pub const MONITOR_PREFIX: &str = "monitor:";
 /// The target is a *selection*, not a provisioning operation.  In particular
 /// [`AudioTarget::SinkMonitor`] requires the sink and its monitor node to
 /// already exist in the PipeWire graph.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AudioTarget {
     /// Let the backend choose its default source.
+    #[default]
     Default,
     /// A named graph object, for example `alsa_input.usb-mic`.
     Object(String),
@@ -131,12 +132,6 @@ impl AudioTarget {
             Self::NodeId(id) => StreamTarget::NodeId(*id),
             Self::SinkMonitor(sink) => StreamTarget::monitor_for_sink(sink),
         }
-    }
-}
-
-impl Default for AudioTarget {
-    fn default() -> Self {
-        Self::Default
     }
 }
 

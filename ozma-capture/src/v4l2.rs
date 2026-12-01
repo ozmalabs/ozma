@@ -122,7 +122,7 @@ pub fn choose_resolution(sizes: &[(u32, u32)]) -> Option<(u32, u32)> {
 /// Returns `None` for negative or out-of-range components so the caller can
 /// fall back to the local monotonic clock.
 pub fn timestamp_micros(seconds: i64, micros: i64) -> Option<u64> {
-    if seconds < 0 || micros < 0 || micros >= 1_000_000 {
+    if seconds < 0 || !(0..1_000_000).contains(&micros) {
         return None;
     }
     let seconds = u64::try_from(seconds).ok()?;
@@ -880,7 +880,7 @@ fn expand_frames(sizes: Vec<v4l::FrameSize>) -> Vec<(u32, u32)> {
 
 fn stepwise_contains(stepwise: &Stepwise, width: u32, height: u32) -> bool {
     fn aligned(value: u32, min: u32, max: u32, step: u32) -> bool {
-        value >= min && value <= max && (step == 0 || (value - min) % step == 0)
+        value >= min && value <= max && (step == 0 || (value - min).is_multiple_of(step))
     }
     aligned(
         width,
@@ -923,7 +923,7 @@ fn capture_one(
     }
     let payload = &buffer[..used];
 
-    let pts = monotonic_pts(pts_from_metadata(&metadata, origin), last_pts);
+    let pts = monotonic_pts(pts_from_metadata(metadata, origin), last_pts);
     let driver_keyframe = metadata.flags.contains(BufferFlags::KEYFRAME);
     let keyframe = keyframe_for(pixel_format, driver_keyframe)
         || (pixel_format == PixelFormat::H264 && h264_access_unit_contains_idr(payload));
@@ -933,10 +933,7 @@ fn capture_one(
 
 fn pts_from_metadata(metadata: &Metadata, origin: Instant) -> u64 {
     if metadata.flags.contains(BufferFlags::TIMESTAMP_MONOTONIC) {
-        if let Some(pts) = timestamp_micros(
-            metadata.timestamp.sec as i64,
-            metadata.timestamp.usec as i64,
-        ) {
+        if let Some(pts) = timestamp_micros(metadata.timestamp.sec, metadata.timestamp.usec) {
             return pts;
         }
     }

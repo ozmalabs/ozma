@@ -538,7 +538,7 @@ fn media_pixel_format(
         VideoPixelFormat::Yuyv => PixelFormat::Yuyv,
     };
     if matches!(format, VideoPixelFormat::I420 | VideoPixelFormat::Nv12)
-        && (width % 2 != 0 || height % 2 != 0)
+        && (!width.is_multiple_of(2) || !height.is_multiple_of(2))
     {
         return Err(MediaError::InvalidFormat(format!(
             "planar YUV needs even dimensions, got {width}x{height}"

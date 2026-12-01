@@ -93,7 +93,7 @@ impl AudioFrame {
                 "sample buffer must not be empty".to_owned(),
             ));
         }
-        if samples.len() % usize::from(channels) != 0 {
+        if !samples.len().is_multiple_of(usize::from(channels)) {
             return Err(AudioError::InvalidFrame(format!(
                 "{} samples is not a whole number of {channels}-channel frames",
                 samples.len()

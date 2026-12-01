@@ -1069,7 +1069,7 @@ fn analyse_bands(samples: &[f32], request: &SweepRequest, noise_floor_dbfs: f32)
         let target_db = (target_levels[position] - target_median)
             .clamp(-MAX_RELATIVE_DB, MAX_RELATIVE_DB) as f32;
         let deviation_db =
-            (measured_db - target_db).clamp(-MAX_RELATIVE_DB as f32, MAX_RELATIVE_DB as f32) as f32;
+            (measured_db - target_db).clamp(-MAX_RELATIVE_DB as f32, MAX_RELATIVE_DB as f32);
         let suggested_gain_db =
             (-f64::from(deviation_db)).clamp(-MAX_SUGGESTED_GAIN_DB, MAX_SUGGESTED_GAIN_DB);
         let suggested = *confidence >= MIN_SUGGESTED_CONFIDENCE && suggested_gain_db.abs() >= 0.5;
@@ -1106,7 +1106,7 @@ fn median(values: &[f64]) -> f64 {
         return 0.0;
     }
     let middle = values.len() / 2;
-    if values.len() % 2 == 0 {
+    if values.len().is_multiple_of(2) {
         (values[middle - 1] + values[middle]) / 2.0
     } else {
         values[middle]
@@ -1445,7 +1445,7 @@ mod tests {
             let value = (sweep_sample(request, index) * gain_at(instantaneous) * 32_000.0).round();
             samples.push(value.clamp(-32_768.0, 32_767.0) as i16);
         }
-        samples.extend(std::iter::repeat(0i16).take(tail));
+        samples.extend(std::iter::repeat_n(0i16, tail));
         samples
             .iter()
             .flat_map(|sample| sample.to_le_bytes())
@@ -1458,7 +1458,7 @@ mod tests {
         1.0 + boost * (-(octaves * octaves)).exp()
     }
 
-    fn band<'a>(analysis: &'a BandAnalysis, freq: f64) -> &'a RoomBand {
+    fn band(analysis: &BandAnalysis, freq: f64) -> &RoomBand {
         analysis
             .bands
             .iter()

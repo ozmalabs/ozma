@@ -153,7 +153,6 @@ pub use sweep::{
 };
 pub use target::{AudioTarget, MONITOR_PREFIX, NODE_PREFIX, OBJECT_PREFIX};
 pub use traits::{AudioEncoder, AudioSource, EncodedAudio, EncoderConfig};
-pub use uac2::{Uac2SinkHandle, Uac2SinkStats, Uac2SourceHandle, Uac2SourceStats};
 #[cfg(target_os = "linux")]
 pub use uac2::{
     AlsaPcmFactory, AlsaUac2Config, AlsaUac2Sink, AlsaUac2Source, Uac2PcmReader,
@@ -162,6 +161,7 @@ pub use uac2::{
 };
 #[cfg(target_os = "linux")]
 pub use uac2::{PipeWireUac2Sink, PipeWireUac2Source};
+pub use uac2::{Uac2SinkHandle, Uac2SinkStats, Uac2SourceHandle, Uac2SourceStats};
 
 #[cfg(test)]
 mod tests {

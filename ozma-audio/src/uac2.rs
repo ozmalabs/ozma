@@ -301,7 +301,7 @@ impl Uac2AudioSink for AlsaUac2Sink {
             return Ok(0);
         }
         let frame_bytes = self.format.frame_bytes();
-        if pcm.len() % frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(frame_bytes) {
             let error = UsbError::Uac2Format {
                 reason: format!(
                     "playback buffer of {} bytes is not frame-aligned ({frame_bytes} bytes/frame)",
@@ -430,7 +430,7 @@ impl Uac2AudioSource for AlsaUac2Source {
             return Ok(0);
         }
         let frame_bytes = self.format.frame_bytes();
-        if pcm.len() % frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(frame_bytes) {
             let error = UsbError::Uac2Format {
                 reason: format!(
                     "capture request of {} bytes is not frame-aligned ({frame_bytes} bytes/frame)",
@@ -567,7 +567,7 @@ impl Uac2AudioSink for PipeWireUac2Sink {
             return Ok(0);
         }
         let frame_bytes = self.format.frame_bytes();
-        if pcm.len() % frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(frame_bytes) {
             lock(&self.stats).device_errors += 1;
             return Err(UsbError::Uac2Format {
                 reason: format!(
@@ -714,7 +714,7 @@ impl Uac2AudioSource for PipeWireUac2Source {
             return Ok(0);
         }
         let frame_bytes = self.format.frame_bytes();
-        if pcm.len() % frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(frame_bytes) {
             lock(&self.stats).device_errors += 1;
             return Err(UsbError::Uac2Format {
                 reason: format!(
@@ -810,7 +810,7 @@ impl Uac2PcmWriter for AlsaPcmWriter {
         if pcm.is_empty() {
             return Ok(0);
         }
-        if pcm.len() % self.frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(self.frame_bytes) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "playback buffer of {} bytes is not frame-aligned ({} bytes/frame)",
@@ -877,7 +877,7 @@ impl Uac2PcmReader for AlsaPcmReader {
         if pcm.is_empty() {
             return Ok(0);
         }
-        if pcm.len() % self.frame_bytes != 0 {
+        if !pcm.len().is_multiple_of(self.frame_bytes) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "capture request of {} bytes is not frame-aligned ({} bytes/frame)",

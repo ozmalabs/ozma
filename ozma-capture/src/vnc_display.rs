@@ -345,11 +345,11 @@ impl VncSpawner for ProcessVncSpawner {
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "ffmpeg did not expose stdout"))?;
+            .ok_or_else(|| io::Error::other("ffmpeg did not expose stdout"))?;
         let stderr = child
             .stderr
             .take()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "ffmpeg did not expose stderr"))?;
+            .ok_or_else(|| io::Error::other("ffmpeg did not expose stderr"))?;
         let stderr_buffer = Arc::new(Mutex::new(Vec::new()));
         let stderr_task = tokio::spawn(drain_stderr(stderr, Arc::clone(&stderr_buffer)));
 
@@ -916,8 +916,10 @@ mod tests {
 
     #[test]
     fn validation_rejects_empty_and_zero_fields() {
-        let mut config = VncDisplayConfig::default();
-        config.host = "  ".into();
+        let config = VncDisplayConfig {
+            host: "  ".into(),
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
         let mut config = VncDisplayConfig::default();
@@ -928,28 +930,40 @@ mod tests {
         config.name.clear();
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.port = 0;
+        let config = VncDisplayConfig {
+            port: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.width = 0;
+        let config = VncDisplayConfig {
+            width: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.height = MAX_VNC_DIMENSION + 1;
+        let config = VncDisplayConfig {
+            height: MAX_VNC_DIMENSION + 1,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.fps = 0;
+        let config = VncDisplayConfig {
+            fps: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.ffmpeg_bin = PathBuf::new();
+        let config = VncDisplayConfig {
+            ffmpeg_bin: PathBuf::new(),
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
 
-        let mut config = VncDisplayConfig::default();
-        config.connect_timeout = Duration::ZERO;
+        let config = VncDisplayConfig {
+            connect_timeout: Duration::ZERO,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
     }
 
@@ -979,8 +993,10 @@ mod tests {
 
     #[test]
     fn enumerate_rejects_an_invalid_config() {
-        let mut config = VncDisplayConfig::default();
-        config.port = 0;
+        let config = VncDisplayConfig {
+            port: 0,
+            ..Default::default()
+        };
         let provider = VncDisplayProvider::new(config);
         let error = provider.enumerate().unwrap_err();
         assert_eq!(error.code, codes::INVALID_REQUEST);

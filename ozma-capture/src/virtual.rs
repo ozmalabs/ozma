@@ -425,9 +425,8 @@ impl VirtualCapture {
                 return self
                     .create_loopback_with_ctl(device_number, primary)
                     .await
-                    .map(|path| {
+                    .inspect(|_| {
                         self.loopback_created = true;
-                        path
                     });
             }
             Ok(output) => {
@@ -435,18 +434,16 @@ impl VirtualCapture {
                 return self
                     .create_loopback_with_ctl(device_number, primary)
                     .await
-                    .map(|path| {
+                    .inspect(|_| {
                         self.loopback_created = true;
-                        path
                     });
             }
             Err(error) => {
                 return self
                     .create_loopback_with_ctl(device_number, format!("modprobe failed: {error}"))
                     .await
-                    .map(|path| {
+                    .inspect(|_| {
                         self.loopback_created = true;
-                        path
                     });
             }
         }

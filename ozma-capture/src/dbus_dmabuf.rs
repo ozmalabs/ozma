@@ -338,7 +338,7 @@ impl<'a> BodyReader<'a> {
     /// padding to the element alignment.
     fn handles(&mut self) -> Result<Vec<u32>, DmaBufError> {
         let byte_len = self.u32()? as usize;
-        if byte_len > MAX_PLANES * 4 || byte_len % 4 != 0 {
+        if byte_len > MAX_PLANES * 4 || !byte_len.is_multiple_of(4) {
             return Err(DmaBufError::Protocol(format!(
                 "handle array is {byte_len} bytes; expected a multiple of 4 for at most {MAX_PLANES} planes"
             )));
@@ -354,7 +354,7 @@ impl<'a> BodyReader<'a> {
     /// Read an `au` array.
     fn u32_array(&mut self) -> Result<Vec<u32>, DmaBufError> {
         let byte_len = self.u32()? as usize;
-        if byte_len > MAX_PLANES * 4 || byte_len % 4 != 0 {
+        if byte_len > MAX_PLANES * 4 || !byte_len.is_multiple_of(4) {
             return Err(DmaBufError::Protocol(format!(
                 "uint32 array is {byte_len} bytes; expected a multiple of 4 for at most {MAX_PLANES} planes"
             )));
@@ -571,7 +571,7 @@ fn yuv_to_bgra(y: i32, u: i32, v: i32) -> [u8; 4] {
 }
 
 fn ceil2(value: usize) -> usize {
-    (value + 1) / 2
+    value.div_ceil(2)
 }
 
 fn round_up2(value: usize) -> usize {
@@ -937,7 +937,7 @@ impl MappedDmaBuf {
                 "scanout rectangle {x},{y} {width}x{height} exceeds the {backing_width_px}x{backing_height_px} backing buffer"
             )));
         }
-        if format.is_yuv() && x % 2 != 0 {
+        if format.is_yuv() && !x.is_multiple_of(2) {
             return Err(DmaBufError::Geometry(format!(
                 "YUV scanout x origin {x} is odd; chroma subsampling requires an even origin"
             )));

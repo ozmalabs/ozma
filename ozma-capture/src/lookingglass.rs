@@ -880,7 +880,7 @@ fn normalize_payload(data: &mut [u8], header: &KvmfrFrameHeader) -> Result<(), A
                     "Configure the Looking Glass host to publish NV12, or use an unpadded I420 layout.",
                 ));
             }
-            if header.width % 2 != 0 || header.height % 2 != 0 {
+            if !header.width.is_multiple_of(2) || !header.height.is_multiple_of(2) {
                 return Err(ApiError::new(
                     codes::UNSUPPORTED,
                     format!(
