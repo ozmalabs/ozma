@@ -20,6 +20,27 @@ MAX_WIDGET_IR_BYTES = 1_048_576
 MAX_REFERENCED_ASSET_BYTES = 64 * 1_048_576
 MAX_WIDGETS_PER_PACK = 64
 PACK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$", re.IGNORECASE)
+_FUNCTION_COLOR_RE = re.compile(r"^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.,%/\s+-]+\)$", re.IGNORECASE)
+_SAFE_NAMED_COLORS = frozenset(
+    {
+        "aqua", "black", "blue", "cyan", "fuchsia", "gray", "green",
+        "grey", "lime", "magenta", "maroon", "navy", "olive", "orange",
+        "purple", "red", "silver", "teal", "transparent", "white", "yellow",
+    }
+)
+_STYLE_COLOR_FIELDS = {
+    "accent": "color",
+    "color.accent": "color",
+    "bar.fill": "color",
+    "gauge.fill": "color",
+    "warn": "warn_color",
+    "color.warn": "warn_color",
+    "gauge.warn": "warn_color",
+    "crit": "crit_color",
+    "color.crit": "crit_color",
+    "gauge.crit": "crit_color",
+}
 
 # These kinds have a built-in path through the ScreenLayout/browser renderer.
 # `custom` is intentionally excluded until a pack renderer can be sandboxed.
@@ -301,7 +322,44 @@ def _to_editable_definition(
     widget["h"] = max(1, round(height * target_height))
     widget["community_pack_id"] = pack_id
     widget["community_widget_id"] = ir["id"]
+    _apply_style_color_tokens(widget, ir.get("style"))
     return definition
+
+
+def _apply_style_color_tokens(widget: dict[str, Any], style_value: Any) -> None:
+    """Project a few literal semantic colors onto existing ScreenLayout fields.
+
+    Theme references and arbitrary style properties are intentionally ignored;
+    the complete IR remains in the installed pack for future renderers.
+    """
+    if not isinstance(style_value, dict):
+        return
+    tokens = style_value.get("tokens")
+    if not isinstance(tokens, dict):
+        return
+    for token_name, field_name in _STYLE_COLOR_FIELDS.items():
+        if token_name not in tokens:
+            continue
+        color = _safe_color_literal(tokens[token_name])
+        if color is not None:
+            widget[field_name] = color
+
+
+def _safe_color_literal(value: Any) -> str | None:
+    if isinstance(value, dict):
+        if value.get("$type") != "color":
+            return None
+        value = value.get("$value")
+    if not isinstance(value, str):
+        return None
+    color = value.strip()
+    if len(color) > 64:
+        return None
+    if _HEX_COLOR_RE.fullmatch(color) or _FUNCTION_COLOR_RE.fullmatch(color):
+        return color
+    if color.lower() in _SAFE_NAMED_COLORS:
+        return color.lower()
+    return None
 
 
 def _fraction(value: Any, field: str) -> float:

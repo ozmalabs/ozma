@@ -42,8 +42,14 @@ marketplace is involved. The installer validates the pack's manifest, file
 paths, declared hashes, and configured signature/licence policy before storing
 it in the local cache and widget-pack directory. The display editor converts
 supported semantic Widget IR kinds into editable ScreenLayout widgets for the
-current canvas. Custom kinds, executable pack code, full IR style-token support,
-and registration in other renderer/editor surfaces remain unsupported.
+current canvas. It maps literal `accent`/`color.accent`, `bar.fill`, and
+`gauge.fill` colors to the widget accent; `warn`/`color.warn`/`gauge.warn` and
+`crit`/`color.crit`/`gauge.crit` map to existing threshold colors. Values must
+pass the runtime's literal-color allowlist;
+theme references, other palette/surface/text tokens, arbitrary style tokens,
+custom kinds, executable pack code, full IR styling, and registration in other
+renderer/editor surfaces remain unsupported. Unsupported styling stays in the
+installed IR and uses the built-in renderer defaults.
 
 The profile does not weaken trust policy. Unsigned first-party packs still need
 `OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS=1`, or a configured verifier/trusted key and

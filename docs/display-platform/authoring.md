@@ -55,8 +55,16 @@ editable and uses the existing screen renderer. `custom` kinds and executable
 pack assets are not run by this path. Unsupported packs may install for local
 storage, but the editor reports that they cannot yet be composed by the alpha
 semantic renderer. Runtime appearance is limited to the existing built-in
-widget fields; arbitrary token styling and renderer-specific code are not
-interpreted.
+widget fields. A small style-token subset maps literal `accent`/`color.accent`,
+`bar.fill`, and `gauge.fill` colors to the widget accent, and `warn`/`color.warn`/
+`gauge.warn` and `crit`/`color.crit`/`gauge.crit` to the existing threshold
+colors. Values must be a safe literal hex, RGB/HSL color, or a small named-color
+allowlist; typed color values using `$type: "color"` and `$value` are accepted
+too. Theme references such as `{color.accent}`, theme-level styles, surface or
+text colors, typography tokens, classes, and arbitrary token names are not
+resolved yet. They remain in the installed Widget IR and render with the
+built-in defaults. Renderer-specific code and executable assets are never
+interpreted by this path.
 
 ## Theme tokens
 
