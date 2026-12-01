@@ -13,6 +13,7 @@ controller keeps the previous unauthenticated request.
 
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import threading
@@ -250,6 +251,138 @@ async def test_mesh_status_poll_sends_token(fake_node, token, expected):
     record = fake_node.requests[-1]
     assert record["path"].startswith("/node/status")
     assert record["headers"].get("authorization") == expected
+
+
+async def test_mesh_status_poll_maps_only_measured_rust_self_fields(fake_node):
+    def responder(_method, record):
+        if record["path"] == "/node/status":
+            return 200, {"ok": True, "host_surfaces": {"self": {"supported": True}}}, "application/json"
+        if record["path"] == "/self":
+            return 200, {
+                "ok": True,
+                "available": True,
+                "node_id": NODE_ID,
+                "uptime_seconds": 123.5,
+                "memory": {"virtual_bytes": 12000, "rss_bytes": 8000},
+                "unavailable": [],
+            }, "application/json"
+        raise AssertionError(f"unexpected node path {record['path']}")
+
+    fake_node.responder = responder
+    state, _ = _state(fake_node.server_address[1], global_token=TOKEN)
+    manager = MeshIntelligence(state)
+
+    await manager._collect_mesh_state()
+
+    mesh = manager._mesh[NODE_ID]
+    report = mesh.to_dict()
+    assert [record["path"] for record in fake_node.requests] == ["/node/status", "/self"]
+    assert all(
+        record["headers"].get("authorization") == f"Bearer {TOKEN}"
+        for record in fake_node.requests
+    )
+    assert mesh.process_rss_bytes == 8000
+    assert mesh.process_virtual_bytes == 12000
+    assert mesh.process_uptime_seconds == 123.5
+    assert mesh.cpu_pct is None
+    assert mesh.mem_pct is None
+    assert mesh.link_speed_mbps is None
+    assert mesh.net_errors is None
+    assert mesh.net_drops is None
+    assert mesh.is_wifi is None
+    assert mesh.wifi_signal_dbm is None
+    assert mesh.storage_pct is None
+    assert mesh.usb_voltage is None
+    assert report["cpu_pct"] is None
+    assert report["is_wifi"] is None
+    assert report["bandwidth_mbps"] is None
+    assert report["storage_pct"] is None
+
+
+async def test_mesh_status_poll_brackets_ipv6_node_authority(monkeypatch):
+    state, node = _state(12345, global_token=TOKEN)
+    node.host = "2001:db8::42"
+    calls = []
+
+    def urlopen(request, timeout):
+        calls.append((request.full_url, dict(request.header_items()), timeout))
+        if request.full_url.endswith("/node/status"):
+            payload = {"host_surfaces": {"self": {"supported": True}}}
+        else:
+            payload = {
+                "available": True,
+                "uptime_seconds": 3.0,
+                "memory": {"rss_bytes": 512, "virtual_bytes": 1024},
+            }
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    manager = MeshIntelligence(state)
+    await manager._collect_mesh_state()
+
+    assert [call[0] for call in calls] == [
+        "http://[2001:db8::42]:12345/node/status",
+        "http://[2001:db8::42]:12345/self",
+    ]
+    assert all(call[1]["Authorization"] == f"Bearer {TOKEN}" for call in calls)
+    assert all(call[2] == 5 for call in calls)
+
+
+async def test_mesh_status_poll_preserves_legacy_python_metrics(fake_node):
+    legacy = {
+        "network": {"speed_mbps": 1000, "tx_errors": 2, "rx_errors": 3,
+                    "tx_drops": 4, "rx_drops": 5},
+        "wifi": {"signal_dbm": -61},
+        "cpu": {"usage_pct": 17.5},
+        "memory": {"pct": 44.0},
+        "storage": [{"pct": 61.0}, {"pct": 72.0}],
+    }
+    fake_node.responder = lambda _method, _record: (200, legacy, "application/json")
+    state, _ = _state(fake_node.server_address[1])
+    manager = MeshIntelligence(state)
+
+    await manager._collect_mesh_state()
+
+    mesh = manager._mesh[NODE_ID]
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["path"] == "/node/status"
+    assert mesh.link_speed_mbps == 1000
+    assert mesh.bandwidth_mbps == 800
+    assert mesh.net_errors == 5
+    assert mesh.net_drops == 9
+    assert mesh.is_wifi is True
+    assert mesh.wifi_signal_dbm == -61
+    assert mesh.cpu_pct == 17.5
+    assert mesh.mem_pct == 44.0
+    assert mesh.storage_pct == 72.0
+
+
+async def test_mesh_status_poll_leaves_absent_rust_self_metrics_unavailable(fake_node):
+    def responder(_method, record):
+        if record["path"] == "/node/status":
+            return 200, {"host_surfaces": {"self": {"supported": True}}}, "application/json"
+        return 200, {"ok": True, "available": False, "memory": None,
+                     "uptime_seconds": None, "unavailable": ["procfs"]}, "application/json"
+
+    fake_node.responder = responder
+    state, _ = _state(fake_node.server_address[1])
+    manager = MeshIntelligence(state)
+
+    await manager._collect_mesh_state()
+
+    mesh = manager._mesh[NODE_ID]
+    assert [record["path"] for record in fake_node.requests] == ["/node/status", "/self"]
+    assert mesh.rtt_ms >= 0
+    assert mesh.last_report > 0
+    assert mesh.process_rss_bytes is None
+    assert mesh.process_virtual_bytes is None
+    assert mesh.process_uptime_seconds is None
+    assert mesh.cpu_pct is None
+    assert mesh.mem_pct is None
+    assert mesh.link_speed_mbps is None
+    assert mesh.storage_pct is None
+    assert mesh.is_wifi is None
+    manager._run_assessments()
 
 
 @pytest.mark.parametrize("token,expected", [(TOKEN, f"Bearer {TOKEN}"), ("", None)])

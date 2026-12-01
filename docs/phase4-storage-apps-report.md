@@ -302,13 +302,14 @@ No Python agent route used these paths: `agent/storage_manager.py` and
 `agent/app_monitor.py` were libraries, and `node/self_management.py` served its
 report at `GET /node/status`. The Rust node keeps `/node/status` as the
 connection summary (plus the `host_surfaces` advertisement) and adds `/self`
-for the bounded process report. `controller/mesh_intelligence.py` still reads
-the Python self-report shape (`cpu`, `memory`, `storage`, `network`, `wifi`)
-from `/node/status`; those fields are absent on a Rust node, so the mesh
-dashboard's derived CPU/memory/storage/network values remain zero until that
-consumer is taught to use `/self` or a nested self document. This is recorded
-as a remaining gap rather than faking Python-shaped fields in the connection
-document.
+for the bounded process report. `controller/mesh_intelligence.py` keeps parsing
+the legacy Python self-report shape (`cpu`, `memory`, `storage`, `network`,
+`wifi`) from `/node/status`; when it sees Rust's `host_surfaces`, it also reads
+`/self` and reports measured process RSS, virtual bytes, and process uptime.
+Rust values absent from `/self` remain unavailable (`null`), including host CPU
+and memory pressure, storage usage, network counters/link speed, Wi-Fi details,
+and USB voltage; these are not inferred from process memory or connection
+status.
 
 The app-control proxies currently have no controller UI or parental-control
 consumer. The Python agent enforced pushed whitelist/blacklist/kiosk/timer
@@ -415,11 +416,12 @@ processes and a reused start time.
   gadget speed, and controller RTT from `node/self_management.py` are not in
   `/self`. The existing `/agent/metrics`, `/hardware`, and `/usb` routes cover
   parts of that vocabulary.
-- **`/node/status` consumer mismatch.** The Python node returned the
-  self-management report at `/node/status`; the Rust node returns the
-  connection document plus `host_surfaces`. `mesh_intelligence` therefore sees
-  defaults for the Python-only keys. Aligning that consumer (read `/self` or a
-  nested `self_management`) is a controller follow-up.
+- **Host metrics remain a subset.** The mesh collector now reads Rust `/self`
+  for measured process RSS, virtual bytes, and process uptime while preserving
+  the Python `/node/status` parser. CPU/memory pressure, storage, network,
+  Wi-Fi, and USB-voltage metrics remain unavailable because Rust `/self` does
+  not report those host-level values; the collector leaves them null rather
+  than reporting fabricated zeroes.
 - **No privileged mount/devices.** The route cannot see a block device that the
   node process is not allowed to `statvfs`, and it deliberately does not use
   elevated privileges to inspect one. `/storage/smart` inherits the same

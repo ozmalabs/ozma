@@ -34,16 +34,42 @@ Recommendations engine:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
+import re
 import time
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from node_auth import node_api_headers_for_state
 
 log = logging.getLogger("ozma.mesh")
+
+
+def _node_api_url(node: Any, path: str) -> str:
+    """Build a validated registered-node URL, including IPv6 authorities."""
+    host = str(getattr(node, "host", "")).strip()
+    port = getattr(node, "api_port", None)
+    if not host or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("invalid registered node authority")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if ":" in host or not re.fullmatch(r"[A-Za-z0-9._-]+", host):
+            raise ValueError("invalid registered node host")
+        authority = host
+    else:
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.scope_id is not None:
+                raise ValueError("scoped IPv6 node hosts are not supported")
+            authority = f"[{address.compressed}]"
+        else:
+            authority = str(address)
+    if not path.startswith("/") or any(char in path for char in "\r\n"):
+        raise ValueError("invalid node API path")
+    return f"http://{authority}:{port}{path}"
 
 
 @dataclass
@@ -74,18 +100,21 @@ class NodeMeshState:
     """Mesh state for a single node."""
     node_id: str
     rtt_ms: float = 0.0
-    bandwidth_mbps: float = 0.0   # Estimated available bandwidth
-    link_speed_mbps: int = 0      # Physical link speed (1000 = GbE)
+    bandwidth_mbps: float | None = None   # Estimated available bandwidth
+    link_speed_mbps: int | None = None   # Physical link speed (1000 = GbE)
     packet_loss_pct: float = 0.0
     jitter_ms: float = 0.0
-    is_wifi: bool = False
-    wifi_signal_dbm: int = 0
-    storage_pct: float = 0.0      # Disk usage %
-    cpu_pct: float = 0.0
-    mem_pct: float = 0.0
-    usb_voltage: float = 5.0
-    net_errors: int = 0
-    net_drops: int = 0
+    is_wifi: bool | None = None
+    wifi_signal_dbm: int | None = None
+    storage_pct: float | None = None      # Disk usage %
+    cpu_pct: float | None = None
+    mem_pct: float | None = None
+    process_rss_bytes: int | None = None
+    process_virtual_bytes: int | None = None
+    process_uptime_seconds: float | None = None
+    usb_voltage: float | None = 5.0
+    net_errors: int | None = None
+    net_drops: int | None = None
     last_report: float = 0.0
 
     # Adaptive quality state
@@ -96,13 +125,18 @@ class NodeMeshState:
         return {
             "node_id": self.node_id,
             "rtt_ms": round(self.rtt_ms, 1),
-            "bandwidth_mbps": round(self.bandwidth_mbps, 0),
+            "bandwidth_mbps": round(self.bandwidth_mbps, 0) if self.bandwidth_mbps is not None else None,
             "link_speed_mbps": self.link_speed_mbps,
             "packet_loss_pct": round(self.packet_loss_pct, 1),
             "is_wifi": self.is_wifi,
             "wifi_signal_dbm": self.wifi_signal_dbm,
-            "storage_pct": round(self.storage_pct, 1),
-            "usb_voltage": round(self.usb_voltage, 2),
+            "storage_pct": round(self.storage_pct, 1) if self.storage_pct is not None else None,
+            "cpu_pct": self.cpu_pct,
+            "mem_pct": self.mem_pct,
+            "process_rss_bytes": self.process_rss_bytes,
+            "process_virtual_bytes": self.process_virtual_bytes,
+            "process_uptime_seconds": self.process_uptime_seconds,
+            "usb_voltage": round(self.usb_voltage, 2) if self.usb_voltage is not None else None,
             "net_errors": self.net_errors,
             "quality_reduced": self.quality_reduced,
         }
@@ -167,7 +201,7 @@ class MeshIntelligence:
             status = "healthy"
 
         avg_rtt = sum(n.rtt_ms for n in nodes) / len(nodes) if nodes else 0
-        wifi_count = sum(1 for n in nodes if n.is_wifi)
+        wifi_count = sum(1 for n in nodes if n.is_wifi is True)
 
         return {
             "status": status,
@@ -189,7 +223,7 @@ class MeshIntelligence:
                 return
 
     async def _collect_mesh_state(self) -> None:
-        """Poll each node's /node/status for self-management data."""
+        """Poll node status, then read Rust's measured process report when present."""
         for node in list(self._state.nodes.values()):
             if not node.api_port:
                 continue
@@ -201,7 +235,7 @@ class MeshIntelligence:
 
             try:
                 loop = asyncio.get_running_loop()
-                url = f"http://{node.host}:{node.api_port}/node/status"
+                url = _node_api_url(node, "/node/status")
                 t_start = time.monotonic()
                 headers = node_api_headers_for_state(node, self._state)
                 def _fetch(u=url, h=headers):
@@ -211,35 +245,67 @@ class MeshIntelligence:
                 data = await loop.run_in_executor(None, _fetch)
                 ms.rtt_ms = (time.monotonic() - t_start) * 1000
 
-                # Parse self-report
-                net = data.get("network", {})
-                ms.link_speed_mbps = net.get("speed_mbps", 0)
-                ms.net_errors = net.get("tx_errors", 0) + net.get("rx_errors", 0)
-                ms.net_drops = net.get("tx_drops", 0) + net.get("rx_drops", 0)
-
-                wifi = data.get("wifi")
-                if wifi and wifi.get("signal_dbm"):
-                    ms.is_wifi = True
-                    ms.wifi_signal_dbm = wifi["signal_dbm"]
+                if "host_surfaces" in data:
+                    # Rust /node/status is a connection document. Fetch its
+                    # explicit /self report and expose only fields that report
+                    # actually measures; the other mesh metrics stay unknown.
+                    self_url = _node_api_url(node, "/self")
+                    try:
+                        self_data = await loop.run_in_executor(
+                            None, lambda u=self_url, h=headers: _fetch(u, h)
+                        )
+                    except Exception:
+                        self_data = {}
+                    memory = self_data.get("memory")
+                    if not isinstance(memory, dict):
+                        memory = {}
+                    ms.link_speed_mbps = None
+                    ms.bandwidth_mbps = None
+                    ms.net_errors = None
+                    ms.net_drops = None
+                    ms.is_wifi = None
+                    ms.wifi_signal_dbm = None
+                    ms.storage_pct = None
+                    ms.cpu_pct = None
+                    ms.mem_pct = None
+                    ms.process_rss_bytes = memory.get("rss_bytes")
+                    ms.process_virtual_bytes = memory.get("virtual_bytes")
+                    ms.process_uptime_seconds = self_data.get("uptime_seconds")
+                    ms.usb_voltage = None
                 else:
-                    ms.is_wifi = False
+                    # Keep the legacy Python /node/status contract unchanged.
+                    net = data.get("network", {})
+                    ms.link_speed_mbps = net.get("speed_mbps", 0)
+                    ms.net_errors = net.get("tx_errors", 0) + net.get("rx_errors", 0)
+                    ms.net_drops = net.get("tx_drops", 0) + net.get("rx_drops", 0)
 
-                cpu = data.get("cpu", {})
-                ms.cpu_pct = cpu.get("usage_pct", 0)
+                    wifi = data.get("wifi")
+                    if wifi and wifi.get("signal_dbm"):
+                        ms.is_wifi = True
+                        ms.wifi_signal_dbm = wifi["signal_dbm"]
+                    else:
+                        ms.is_wifi = False
+                        ms.wifi_signal_dbm = 0
 
-                mem = data.get("memory", {})
-                ms.mem_pct = mem.get("pct", 0)
+                    cpu = data.get("cpu", {})
+                    ms.cpu_pct = cpu.get("usage_pct", 0)
 
-                storage = data.get("storage", [])
-                if storage:
-                    ms.storage_pct = max(s.get("pct", 0) for s in storage)
+                    mem = data.get("memory", {})
+                    ms.mem_pct = mem.get("pct", 0)
 
-                usb = data.get("usb", {})
+                    storage = data.get("storage", [])
+                    ms.storage_pct = max((s.get("pct", 0) for s in storage), default=0)
+                    ms.process_rss_bytes = None
+                    ms.process_virtual_bytes = None
+                    ms.process_uptime_seconds = None
+
                 ms.last_report = time.time()
 
                 # Estimate bandwidth from link speed and RTT
-                if ms.link_speed_mbps > 0:
+                if ms.link_speed_mbps is not None and ms.link_speed_mbps > 0:
                     ms.bandwidth_mbps = ms.link_speed_mbps * 0.8  # Rough estimate
+                elif ms.link_speed_mbps == 0:
+                    ms.bandwidth_mbps = 0.0
 
             except Exception:
                 ms.rtt_ms = -1  # Unreachable
@@ -268,32 +334,32 @@ class MeshIntelligence:
         """Generate recommendations for a single node."""
 
         # WiFi with video
-        if ms.is_wifi and ms.wifi_signal_dbm < -70:
+        if ms.is_wifi is True and ms.wifi_signal_dbm is not None and ms.wifi_signal_dbm < -70:
             self._recommend("warning", "network", ms.node_id,
                 "Weak WiFi signal",
                 f"Node {ms.node_id.split('.')[0]} has {ms.wifi_signal_dbm}dBm WiFi signal. Video quality will be degraded.",
                 "Connect via Ethernet cable for reliable video streaming.")
 
-        if ms.is_wifi and ms.link_speed_mbps < 100:
+        if ms.is_wifi is True and ms.link_speed_mbps is not None and ms.link_speed_mbps < 100:
             self._recommend("warning", "network", ms.node_id,
                 "WiFi too slow for video",
                 f"Node {ms.node_id.split('.')[0]} WiFi link is {ms.link_speed_mbps}Mbps. 4K/60 video requires ~30Mbps sustained.",
                 "Switch to Ethernet or upgrade to WiFi 6 for video capture nodes.")
 
         # Storage
-        if ms.storage_pct > 95:
+        if ms.storage_pct is not None and ms.storage_pct > 95:
             self._recommend("critical", "storage", ms.node_id,
                 "Storage critically full",
                 f"Node {ms.node_id.split('.')[0]} has {ms.storage_pct:.0f}% disk usage. Recording and replay buffer will fail.",
                 "Free up storage immediately. Consider adding external storage or reducing replay buffer duration.")
-        elif ms.storage_pct > 85:
+        elif ms.storage_pct is not None and ms.storage_pct > 85:
             self._recommend("warning", "storage", ms.node_id,
                 "Storage getting full",
                 f"Node {ms.node_id.split('.')[0]} is at {ms.storage_pct:.0f}% disk usage.",
                 "Clean up old recordings or increase storage capacity.")
 
         # Network errors
-        if ms.net_errors > 100:
+        if ms.net_errors is not None and ms.net_errors > 100:
             self._recommend("warning", "network", ms.node_id,
                 "Network errors detected",
                 f"Node {ms.node_id.split('.')[0]} has {ms.net_errors} network errors. Check cable, switch port, or NIC.",
@@ -307,28 +373,28 @@ class MeshIntelligence:
                 "Check network infrastructure. Consider dedicated switch or VLAN for ozma traffic.")
 
         # High latency
-        if ms.rtt_ms > 10 and ms.link_speed_mbps >= 1000:
+        if ms.rtt_ms > 10 and ms.link_speed_mbps is not None and ms.link_speed_mbps >= 1000:
             self._recommend("info", "network", ms.node_id,
                 "Higher than expected latency",
                 f"Node {ms.node_id.split('.')[0]} has {ms.rtt_ms:.1f}ms RTT on a GbE link. Expected <2ms.",
                 "Check for network congestion, switch overload, or routing issues.")
 
         # USB voltage
-        if ms.usb_voltage > 0 and ms.usb_voltage < 4.75:
+        if ms.usb_voltage is not None and ms.usb_voltage > 0 and ms.usb_voltage < 4.75:
             self._recommend("error", "hardware", ms.node_id,
                 "USB voltage below spec",
                 f"Node {ms.node_id.split('.')[0]} USB voltage is {ms.usb_voltage:.2f}V (spec: 5.0V ±5%).",
                 "Replace USB cable (shorter/thicker) or check target machine's PSU. Voltage drop indicates cable quality or PSU degradation.")
 
         # High RTT for video
-        if ms.rtt_ms > 5 and not ms.is_wifi:
+        if ms.rtt_ms > 5 and ms.is_wifi is False:
             self._recommend("info", "performance", ms.node_id,
                 "Consider 10GbE for low-latency video",
                 f"Node {ms.node_id.split('.')[0]} RTT is {ms.rtt_ms:.1f}ms. For sub-5ms glass-to-glass video, consider 10GbE.",
                 "Upgrade to 10GbE network for this node. Requires compatible switch and NICs.")
 
         # Memory pressure
-        if ms.mem_pct > 90:
+        if ms.mem_pct is not None and ms.mem_pct > 90:
             self._recommend("warning", "hardware", ms.node_id,
                 "High memory usage",
                 f"Node {ms.node_id.split('.')[0]} is using {ms.mem_pct:.0f}% RAM.",
