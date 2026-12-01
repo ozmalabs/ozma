@@ -834,7 +834,11 @@ impl MassStorageDevice {
         if !command.direction_in {
             return Ok(ScsiReply::phase_error());
         }
-        if count as usize * SCSI_SECTOR_BYTES > SCSI_MAX_TRANSFER_BYTES {
+        let requested = match checked_transfer_len(count) {
+            Ok(length) => length,
+            Err(_) => return Ok(self.check(ScsiSense::invalid_field())),
+        };
+        if requested > SCSI_MAX_TRANSFER_BYTES {
             return Ok(self.check(ScsiSense::invalid_field()));
         }
         if command.transfer_length as usize > SCSI_MAX_TRANSFER_BYTES {
@@ -853,7 +857,10 @@ impl MassStorageDevice {
         data_out: &[u8],
     ) -> Result<ScsiReply, UsbError> {
         let (lba, count) = command.lba_and_count();
-        let requested = count as usize * SCSI_SECTOR_BYTES;
+        let requested = match checked_transfer_len(count) {
+            Ok(length) => length,
+            Err(_) => return Ok(self.check(ScsiSense::invalid_field())),
+        };
         if command.direction_in {
             return Ok(ScsiReply::phase_error());
         }
@@ -923,7 +930,9 @@ fn validate_image_len(
 }
 
 fn checked_transfer_len(count: u16) -> Result<usize, UsbError> {
-    let length = count as usize * SCSI_SECTOR_BYTES;
+    let length = (count as usize)
+        .checked_mul(SCSI_SECTOR_BYTES)
+        .ok_or_else(|| bounds("SCSI transfer length overflows usize"))?;
     if length > SCSI_MAX_TRANSFER_BYTES {
         return Err(bounds(format!(
             "transfer of {length} bytes exceeds the {SCSI_MAX_TRANSFER_BYTES}-byte limit"
@@ -947,5 +956,21 @@ fn check_range(offset: u64, length: usize, base_len: u64) -> Result<(), UsbError
 fn bounds(reason: impl Into<String>) -> UsbError {
     UsbError::OverlayBounds {
         reason: reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{checked_transfer_len, SCSI_MAX_TRANSFER_BYTES, SCSI_SECTOR_BYTES};
+
+    #[test]
+    fn transfer_length_is_checked_before_limit_comparison() {
+        assert_eq!(
+            checked_transfer_len((SCSI_MAX_TRANSFER_BYTES / SCSI_SECTOR_BYTES) as u16).unwrap(),
+            SCSI_MAX_TRANSFER_BYTES
+        );
+        assert!(
+            checked_transfer_len((SCSI_MAX_TRANSFER_BYTES / SCSI_SECTOR_BYTES + 1) as u16).is_err()
+        );
     }
 }
