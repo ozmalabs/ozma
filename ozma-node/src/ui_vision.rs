@@ -192,7 +192,7 @@ fn decode_to_rgb(bytes: &[u8], width: u32, height: u32) -> Option<RgbImage> {
         return RgbImage::from_raw(width, height, bytes.to_vec());
     }
     if bytes.len() == pixel_count.checked_mul(4)? {
-        let mut rgb = Vec::with_capacity(pixel_count * 3);
+        let mut rgb = Vec::with_capacity(pixel_count.checked_mul(3)?);
         for idx in 0..(bytes.len() / 4) {
             let rgba = &bytes[idx * 4..(idx + 1) * 4];
             rgb.extend_from_slice(&rgba[..3]);
@@ -510,6 +510,13 @@ pub(crate) mod tests {
         assert_matches_rect(&nodes, dialog, NodeRole::Dialog);
         assert_matches_rect(&nodes, ok_btn, NodeRole::Button);
         assert_matches_rect(&nodes, cancel_btn, NodeRole::Button);
+    }
+
+    #[test]
+    fn rgba_input_is_converted_to_rgb() {
+        let rgba = [10, 20, 30, 255, 40, 50, 60, 128];
+        let image = decode_to_rgb(&rgba, 2, 1).expect("valid RGBA input");
+        assert_eq!(image.as_raw(), &[10, 20, 30, 40, 50, 60]);
     }
 
     #[test]
