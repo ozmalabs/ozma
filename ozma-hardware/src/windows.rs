@@ -849,10 +849,12 @@ fn parse_smart_json(data: &Value) -> Option<SmartData> {
         }
     }
 
-    let penalty = (smart.reallocated_sectors * 2
-        + smart.pending_sectors * 2
-        + smart.uncorrectable_errors * 5) as u32;
-    smart.health_percent = 100u32.saturating_sub(penalty.min(100));
+    let penalty = smart
+        .reallocated_sectors
+        .saturating_mul(2)
+        .saturating_add(smart.pending_sectors.saturating_mul(2))
+        .saturating_add(smart.uncorrectable_errors.saturating_mul(5));
+    smart.health_percent = 100u32.saturating_sub(penalty.min(100) as u32);
 
     if let Some(nvme) = data.get("nvme_smart_health_information_log") {
         recognized = true;
@@ -1582,5 +1584,20 @@ mod tests {
         assert_eq!(nvme.percentage_used, 3);
         assert_eq!(nvme.power_on_hours, 500);
         assert_eq!(nvme.critical_warning, 0);
+    }
+
+    #[test]
+    fn smart_json_saturates_extreme_health_penalties() {
+        let ata: Value = serde_json::json!({
+            "smart_status": {"passed": true},
+            "ata_smart_attributes": {"table": [
+                {"id": 5, "raw": {"value": u64::MAX}},
+                {"id": 197, "raw": {"value": u64::MAX}},
+                {"id": 198, "raw": {"value": u64::MAX}}
+            ]}
+        });
+
+        let smart = parse_smart_json(&ata).expect("ATA health");
+        assert_eq!(smart.health_percent, 0);
     }
 }
