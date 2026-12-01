@@ -646,7 +646,8 @@ fn marked_processes(marker: &str) -> Vec<(i32, u32)> {
             if pid == own_pid {
                 continue;
             }
-            let Ok(environ) = std::fs::read(entry.path().join("environ")) else {
+            let Ok(environ) = read_proc_bytes(entry.path().join("environ"), MAX_PROC_ENVIRON_BYTES)
+            else {
                 continue;
             };
             let matched = environ
@@ -669,8 +670,31 @@ fn marked_processes(marker: &str) -> Vec<(i32, u32)> {
 }
 
 #[cfg(target_os = "linux")]
+const MAX_PROC_ENVIRON_BYTES: u64 = 64 * 1024;
+#[cfg(target_os = "linux")]
+const MAX_PROC_STAT_BYTES: u64 = 4 * 1024;
+
+#[cfg(target_os = "linux")]
+fn read_proc_bytes(path: impl AsRef<Path>, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "proc file exceeds configured limit",
+        ));
+    }
+    Ok(bytes)
+}
+
+#[cfg(target_os = "linux")]
 fn process_group_of(pid: i32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let stat =
+        String::from_utf8(read_proc_bytes(format!("/proc/{pid}/stat"), MAX_PROC_STAT_BYTES).ok()?)
+            .ok()?;
     // The comm field may contain spaces or parentheses, so parse after its
     // final `)`. Remaining fields start at state (3), ppid (4), pgrp (5).
     let rest = stat.rsplit_once(')')?.1;
@@ -6727,6 +6751,15 @@ mod tests {
     use axum::http::{header, Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn proc_reads_reject_files_that_exceed_the_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("proc");
+        std::fs::write(&path, vec![b'x'; (MAX_PROC_STAT_BYTES + 1) as usize]).unwrap();
+        assert!(read_proc_bytes(&path, MAX_PROC_STAT_BYTES).is_err());
+    }
 
     #[test]
     fn parses_outputs_modes_rotation_and_primary() {
