@@ -14,6 +14,8 @@ use crate::error::MediaError;
 use crate::frame::{EncodedFrame, Frame, FrameFormat};
 use crate::traits::{CaptureSource, Encoder};
 
+const MAX_FAKE_COMPRESSED_PAYLOAD_BYTES: usize = 1024 * 1024;
+
 /// A deterministic capture source.
 ///
 /// By default it produces unlimited 320x240 RGB24 frames at 30 fps. Limit the
@@ -46,7 +48,9 @@ impl FakeCapture {
             .nominal_len(format.width, format.height)
             .unwrap_or_else(|| {
                 // Compressed fakes still need a plausible, non-empty payload.
-                ((u64::from(format.width) * u64::from(format.height)) / 64).max(64) as usize
+                ((u64::from(format.width) * u64::from(format.height)) / 64)
+                    .max(64)
+                    .min(MAX_FAKE_COMPRESSED_PAYLOAD_BYTES as u64) as usize
             });
         Self {
             id: "fake-capture".to_owned(),
@@ -278,6 +282,14 @@ mod tests {
             source.next_frame().await.unwrap_err(),
             MediaError::EndOfStream
         );
+    }
+
+    #[tokio::test]
+    async fn compressed_fake_payload_is_bounded_for_large_dimensions() {
+        let format = FrameFormat::new(PixelFormat::H264, u32::MAX, u32::MAX);
+        let mut source = FakeCapture::new(format).with_frame_limit(1);
+        let frame = source.next_frame().await.unwrap();
+        assert_eq!(frame.data().len(), MAX_FAKE_COMPRESSED_PAYLOAD_BYTES);
     }
 
     #[tokio::test]
