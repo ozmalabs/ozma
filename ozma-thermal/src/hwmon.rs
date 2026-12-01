@@ -331,13 +331,26 @@ fn read_duty_percent(path: &Path) -> Option<f64> {
 }
 
 fn read_u8(path: &Path) -> Result<u8, HwmonError> {
-    let text = std::fs::read_to_string(path).map_err(|source| HwmonError::Io {
+    let text = read_text_bounded(path).map_err(|source| HwmonError::Io {
         path: path.to_path_buf(),
         source,
     })?;
     text.trim()
         .parse::<u8>()
         .map_err(|_| HwmonError::NoRestoreState(path.to_string_lossy().into_owned()))
+}
+
+fn read_text_bounded(path: &Path) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_TEXT_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "hwmon text exceeds the configured limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
 }
 
 fn write_value(path: &Path, value: &str) -> Result<(), HwmonError> {
@@ -980,5 +993,28 @@ mod tests {
         let inv = inventory(&root.path);
         assert_eq!(inv.sensors.len(), 1);
         assert!(inv.read_sensors().expect("read sensors").is_empty());
+    }
+
+    #[test]
+    fn oversized_pwm_enable_is_rejected_before_write() {
+        let root = TempRoot::new("oversized-pwm-enable");
+        let chip = root.chip("hwmon0", Some("fan"));
+        TempRoot::write(&chip.join("fan1_input"), 1200);
+        TempRoot::write(&chip.join("pwm1"), 100);
+        let enable = chip.join("pwm1_enable");
+        std::fs::write(&enable, vec![b'1'; MAX_TEXT_BYTES as usize + 1])
+            .expect("write oversized enable");
+
+        let inv = inventory(&root.path);
+        let mut controller = HwmonController::new(inv);
+        assert!(matches!(
+            controller.enable_manual(),
+            Err(HwmonError::Io { source, .. })
+                if source.kind() == ErrorKind::InvalidData
+        ));
+        assert_eq!(
+            std::fs::metadata(enable).expect("enable metadata").len(),
+            MAX_TEXT_BYTES + 1
+        );
     }
 }
