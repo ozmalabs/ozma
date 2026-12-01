@@ -260,6 +260,19 @@ PROXY_CASES = [
         "/bluetooth/forget",
     ),
     ("get", f"/api/v1/nodes/{NODE_ID}/serial/status", None, "/serial/status"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/serial/state", None, "/serial/state"),
+    (
+        "get",
+        f"/api/v1/nodes/{NODE_ID}/serial/buffer?lines=12&ignored=x",
+        None,
+        "/serial/buffer",
+    ),
+    (
+        "get",
+        f"/api/v1/nodes/{NODE_ID}/serial/text?lines=12&ignored=x",
+        None,
+        "/serial/text",
+    ),
     (
         "get",
         f"/api/v1/nodes/{NODE_ID}/serial/read?max=64&since=0",
@@ -271,6 +284,12 @@ PROXY_CASES = [
         f"/api/v1/nodes/{NODE_ID}/serial/write",
         {"hex": "0a0d"},
         "/serial/write",
+    ),
+    (
+        "post",
+        f"/api/v1/nodes/{NODE_ID}/serial/send",
+        {"text": "boot\n"},
+        "/serial/send",
     ),
     ("get", f"/api/v1/audio/nodes?node_id={NODE_ID}", None, "/audio/nodes"),
     (
@@ -1298,6 +1317,16 @@ def test_serial_proxies_forward_bounds_body_and_token_without_leak(fake_node, tm
         "bytes_out": 7,
         "buffer": {"start": 0, "end": 0, "bytes": 0, "capacity": 262144},
     }
+    state_document = {
+        "ok": True,
+        "connected": True,
+        "port": "/dev/ttyUSB0",
+        "baud": 115200,
+        "buffer_lines": ["boot"],
+    }
+    buffer_document = {"ok": True, "lines": [{"ts": 123.5, "text": "boot"}]}
+    text_document = b"boot\n"
+    send_document = {"ok": True}
 
     def responder(method, record):
         if record["path"].startswith("/serial/status"):
@@ -1306,6 +1335,14 @@ def test_serial_proxies_forward_bounds_body_and_token_without_leak(fake_node, tm
             return 200, read_document, "application/json"
         if record["path"].startswith("/serial/write"):
             return 200, write_document, "application/json"
+        if record["path"].startswith("/serial/state"):
+            return 200, state_document, "application/json"
+        if record["path"].startswith("/serial/buffer"):
+            return 200, buffer_document, "application/json"
+        if record["path"].startswith("/serial/text"):
+            return 200, text_document, "text/plain; charset=utf-8"
+        if record["path"].startswith("/serial/send"):
+            return 200, send_document, "application/json"
         return 200, {"ok": True}, "application/json"
 
     fake_node.responder = responder
@@ -1330,7 +1367,115 @@ def test_serial_proxies_forward_bounds_body_and_token_without_leak(fake_node, tm
     assert write.json() == write_document
     assert fake_node.requests[-1]["body"] == {"hex": "0a0d"}
     assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
-    assert TOKEN not in status.text + read.text + write.text
+
+    state = client.get(f"/api/v1/nodes/{NODE_ID}/serial/state")
+    assert state.status_code == 200, state.text
+    assert state.json() == state_document
+
+    buffer_response = client.get(
+        f"/api/v1/nodes/{NODE_ID}/serial/buffer",
+        params={"lines": 12, "ignored": "must-not-forward"},
+    )
+    assert buffer_response.status_code == 200, buffer_response.text
+    assert buffer_response.json() == buffer_document
+    assert fake_node.requests[-1]["path"] == "/serial/buffer?lines=12"
+
+    text_response = client.get(
+        f"/api/v1/nodes/{NODE_ID}/serial/text",
+        params={"lines": 12, "ignored": "must-not-forward"},
+    )
+    assert text_response.status_code == 200, text_response.text
+    assert text_response.content == text_document
+    assert fake_node.requests[-1]["path"] == "/serial/text?lines=12"
+
+    send = client.post(
+        f"/api/v1/nodes/{NODE_ID}/serial/send", json={"text": "boot\n"}
+    )
+    assert send.status_code == 200, send.text
+    assert send.json() == send_document
+    assert fake_node.requests[-1]["path"] == "/serial/send"
+    assert fake_node.requests[-1]["body"] == {"text": "boot\n"}
+    assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert TOKEN not in (
+        status.text
+        + read.text
+        + write.text
+        + state.text
+        + buffer_response.text
+        + text_response.text
+        + send.text
+    )
+
+
+def test_serial_send_rejects_malformed_or_non_object_json(
+    fake_node, tmp_path
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+    url = f"/api/v1/nodes/{NODE_ID}/serial/send"
+
+    malformed = client.post(
+        url, content=b"{", headers={"content-type": "application/json"}
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["detail"] == "Serial send body must be valid JSON"
+
+    non_object = client.post(url, json=["boot"])
+    assert non_object.status_code == 400
+    assert non_object.json()["detail"] == "Serial send body must be a JSON object"
+    assert fake_node.requests == []
+
+
+def test_serial_proxy_routes_enforce_read_and_write_scopes(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+
+    read_response = client.get(
+        f"/api/v1/nodes/{NODE_ID}/serial/state",
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert read_response.status_code == 200, read_response.text
+
+    denied_write = client.post(
+        f"/api/v1/nodes/{NODE_ID}/serial/send",
+        json={"text": "boot"},
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert denied_write.status_code == 403, denied_write.text
+    assert len(fake_node.requests) == 1
+
+    write_response = client.post(
+        f"/api/v1/nodes/{NODE_ID}/serial/send",
+        json={"text": "boot"},
+        headers={"Authorization": "Bearer write-token"},
+    )
+    assert write_response.status_code == 200, write_response.text
+    assert fake_node.requests[-1]["method"] == "POST"
+    assert fake_node.requests[-1]["path"] == "/serial/send"
 
 
 @pytest.mark.parametrize(
@@ -1361,7 +1506,7 @@ def test_serial_proxy_preserves_typed_errors(fake_node, tmp_path, node_status, c
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
 
     response = _client(app).post(
-        f"/api/v1/nodes/{NODE_ID}/serial/write", json={"hex": "zz"}
+        f"/api/v1/nodes/{NODE_ID}/serial/send", json={"text": "hello"}
     )
 
     assert response.status_code == node_status, response.text

@@ -4201,6 +4201,50 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_READ)
         return await _proxy_serial_surface(node_id, "/serial/status")
 
+    @app.get("/api/v1/nodes/{node_id}/serial/state")
+    async def node_serial_state(request: Request, node_id: str) -> Any:
+        """Read the node's bounded legacy serial state projection."""
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_serial_surface(node_id, "/serial/state")
+
+    @app.get("/api/v1/nodes/{node_id}/serial/buffer")
+    async def node_serial_buffer(request: Request, node_id: str) -> Any:
+        """Read recent timestamped serial lines, forwarding only `lines`."""
+        _require_scope(request, SCOPE_READ)
+        from urllib.parse import urlencode
+
+        params = (
+            {"lines": request.query_params["lines"]}
+            if "lines" in request.query_params
+            else {}
+        )
+        path = "/serial/buffer"
+        if params:
+            path = f"{path}?{urlencode(params)}"
+        return await _proxy_serial_surface(node_id, path)
+
+    @app.get("/api/v1/nodes/{node_id}/serial/text")
+    async def node_serial_text(request: Request, node_id: str) -> Any:
+        """Read recent decoded serial text, forwarding only `lines`."""
+        _require_scope(request, SCOPE_READ)
+        from urllib.parse import urlencode
+        from fastapi.responses import PlainTextResponse
+
+        params = (
+            {"lines": request.query_params["lines"]}
+            if "lines" in request.query_params
+            else {}
+        )
+        path = "/serial/text"
+        if params:
+            path = f"{path}?{urlencode(params)}"
+        payload = await _proxy_serial_surface(node_id, path)
+        if isinstance(payload, str):
+            return PlainTextResponse(
+                payload, media_type="text/plain; charset=utf-8"
+            )
+        return payload
+
     @app.get("/api/v1/nodes/{node_id}/serial/read")
     async def node_serial_read(request: Request, node_id: str) -> Any:
         """Read a bounded base64 slice of the node's serial receive buffer."""
@@ -4229,6 +4273,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(400, "Serial write body must be a JSON object")
         return await _proxy_serial_surface(
             node_id, "/serial/write", method="POST", body=body
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/serial/send")
+    async def node_serial_send(request: Request, node_id: str) -> Any:
+        """Send exact legacy serial text without appending a newline."""
+        _require_scope(request, SCOPE_WRITE)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(400, "Serial send body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Serial send body must be a JSON object")
+        return await _proxy_serial_surface(
+            node_id, "/serial/send", method="POST", body=body
         )
 
     @app.post("/api/v1/nodes/{node_id}/serial/control")
