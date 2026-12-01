@@ -5,27 +5,57 @@
 //! channel, GPU passthrough, and OS hints.
 
 use std::path::Path;
+use std::process::Stdio;
 
 use anyhow::{Context, Result};
+use tokio::io::AsyncReadExt;
 use tracing::{debug, info, warn};
 
 use crate::vm_info::VMInfo;
 
 /// Run `virsh <args>` and return stdout as a String.
 async fn virsh(args: &[&str]) -> Result<String> {
-    let out = tokio::process::Command::new("virsh")
+    const MAX_VIRSH_STDOUT: usize = 4 * 1024 * 1024;
+    const MAX_VIRSH_STDERR: usize = 64 * 1024;
+    let mut child = tokio::process::Command::new("virsh")
         .args(args)
-        .output()
-        .await
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("virsh not found")?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let stdout = child.stdout.take().context("virsh stdout unavailable")?;
+    let stderr = child.stderr.take().context("virsh stderr unavailable")?;
+    let (stdout_result, stderr_result, status) = tokio::join!(
+        async {
+            let mut bytes = Vec::new();
+            stdout
+                .take((MAX_VIRSH_STDOUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await?;
+            Ok::<_, std::io::Error>(bytes)
+        },
+        async {
+            let mut bytes = Vec::new();
+            stderr
+                .take((MAX_VIRSH_STDERR + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await?;
+            Ok::<_, std::io::Error>(bytes)
+        },
+        child.wait()
+    );
+    let stdout = stdout_result?;
+    let stderr = stderr_result?;
+    let status = status?;
+    if status.success() && stdout.len() <= MAX_VIRSH_STDOUT {
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
     } else {
-        anyhow::bail!(
-            "virsh {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        )
+        let detail = if stdout.len() > MAX_VIRSH_STDOUT {
+            format!("stdout exceeded {MAX_VIRSH_STDOUT} bytes")
+        } else {
+            String::from_utf8_lossy(&stderr).trim().to_owned()
+        };
+        anyhow::bail!("virsh {} failed: {}", args.join(" "), detail)
     }
 }
 
