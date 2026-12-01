@@ -837,6 +837,240 @@ class TestNodeOnboardingAndPhoneRegistration:
         )
         assert unauth_client.get("/api/v1/nodes/pixel-9-pro/phone-status").status_code == 401
 
+    def test_phone_video_uplink_latest_and_status(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        reg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={
+                "device_id": "pixel-9-pro",
+                "mesh_ip": "10.202.0.12",
+                "capabilities": {"camera": True},
+                "ports": [{"id": "video_in", "direction": "source", "media_type": "video"}],
+            },
+        )
+        assert reg.status_code == 200
+
+        s0 = client.get("/api/v1/nodes/pixel-9-pro/phone-status").json()
+        assert s0["video_frames_received"] == 0
+        assert s0["video_bytes_received"] == 0
+        assert s0["last_video_seq"] is None
+        assert s0["last_video_at"] is None
+        assert s0["last_video_width"] is None
+        assert s0["last_video_height"] is None
+        assert s0["last_video_codec"] is None
+
+        # No frame yet -> 404
+        empty_latest = client.get("/api/v1/nodes/pixel-9-pro/phone-video/latest")
+        assert empty_latest.status_code == 404
+        assert empty_latest.json()["detail"]["code"] == "video_frame_not_found"
+
+        # Upload JPEG frame
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x11\x22" * 128
+        b64_jpeg = base64.b64encode(jpeg_bytes).decode("ascii")
+        clock.advance(2)
+        up1 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={
+                "width": 1280,
+                "height": 720,
+                "codec": "jpeg",
+                "frame_base64": b64_jpeg,
+                "seq": 1,
+            },
+        )
+        assert up1.status_code == 200
+        assert up1.json() == {
+            "ok": True,
+            "node_id": "pixel-9-pro",
+            "video_frames_received": 1,
+            "video_bytes_received": len(jpeg_bytes),
+            "last_video_seq": 1,
+        }
+
+        latest_jpeg = client.get("/api/v1/nodes/pixel-9-pro/phone-video/latest")
+        assert latest_jpeg.status_code == 200
+        assert latest_jpeg.headers["content-type"].startswith("image/jpeg")
+        assert latest_jpeg.content == jpeg_bytes
+
+        # Upload H264 frame
+        h264_bytes = b"\x00\x00\x00\x01\x67" + b"\xab\xcd" * 64
+        b64_h264 = base64.b64encode(h264_bytes).decode("ascii")
+        clock.advance(3)
+        up2 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={
+                "width": 1920,
+                "height": 1080,
+                "codec": "h264",
+                "frame_base64": b64_h264,
+                "seq": 2,
+            },
+        )
+        assert up2.status_code == 200
+        assert up2.json() == {
+            "ok": True,
+            "node_id": "pixel-9-pro",
+            "video_frames_received": 2,
+            "video_bytes_received": len(jpeg_bytes) + len(h264_bytes),
+            "last_video_seq": 2,
+        }
+
+        latest_h264 = client.get("/api/v1/nodes/pixel-9-pro/phone-video/latest")
+        assert latest_h264.status_code == 200
+        assert latest_h264.headers["content-type"].startswith("application/octet-stream")
+        assert latest_h264.content == h264_bytes
+
+        # Upload H265 frame
+        h265_bytes = b"\x00\x00\x00\x01\x40" + b"\xef" * 32
+        b64_h265 = base64.b64encode(h265_bytes).decode("ascii")
+        clock.advance(1)
+        up3 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={
+                "width": 3840,
+                "height": 2160,
+                "codec": "h265",
+                "frame_base64": b64_h265,
+                "seq": 3,
+            },
+        )
+        assert up3.status_code == 200
+        total_bytes = len(jpeg_bytes) + len(h264_bytes) + len(h265_bytes)
+        assert up3.json() == {
+            "ok": True,
+            "node_id": "pixel-9-pro",
+            "video_frames_received": 3,
+            "video_bytes_received": total_bytes,
+            "last_video_seq": 3,
+        }
+
+        s1 = client.get("/api/v1/nodes/pixel-9-pro/phone-status").json()
+        assert s1["video_frames_received"] == 3
+        assert s1["video_bytes_received"] == total_bytes
+        assert s1["last_video_seq"] == 3
+        assert s1["last_video_at"] == clock()
+        assert s1["last_video_width"] == 3840
+        assert s1["last_video_height"] == 2160
+        assert s1["last_video_codec"] == "h265"
+
+        # Re-registering preserves video stats and latest frame
+        rereg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={"device_id": "pixel-9-pro", "mesh_ip": "10.202.0.15"},
+        )
+        assert rereg.status_code == 200
+        s2 = client.get("/api/v1/nodes/pixel-9-pro/phone-status").json()
+        assert s2["video_frames_received"] == 3
+        assert s2["video_bytes_received"] == total_bytes
+        assert s2["last_video_seq"] == 3
+        latest_after_rereg = client.get("/api/v1/nodes/pixel-9-pro/phone-video/latest")
+        assert latest_after_rereg.status_code == 200
+        assert latest_after_rereg.content == h265_bytes
+
+    def test_phone_video_uplink_validation_and_404(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        valid_b64 = base64.b64encode(b"\xff\xd8\xff\xd9").decode("ascii")
+
+        # Unknown node returns 404 on both endpoints
+        missing_post = client.post(
+            "/api/v1/nodes/unknown-phone/phone-video",
+            json={"width": 640, "height": 480, "codec": "jpeg", "frame_base64": valid_b64, "seq": 0},
+        )
+        assert missing_post.status_code == 404
+        assert missing_post.json()["detail"]["code"] == "phone_node_not_found"
+
+        missing_latest = client.get("/api/v1/nodes/unknown-phone/phone-video/latest")
+        assert missing_latest.status_code == 404
+        assert missing_latest.json()["detail"]["code"] == "phone_node_not_found"
+
+        # Register node for payload validation tests
+        assert (
+            client.post(
+                "/api/v1/nodes/register-phone",
+                json={"device_id": "pixel-9-pro", "mesh_ip": "10.202.0.12"},
+            ).status_code
+            == 200
+        )
+
+        # Invalid codec rejected
+        bad_codec = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={"width": 640, "height": 480, "codec": "vp9", "frame_base64": valid_b64, "seq": 1},
+        )
+        assert bad_codec.status_code == 400
+        assert bad_codec.json()["detail"]["code"] == "invalid_video_codec"
+
+        # Invalid dimensions rejected (0, > 4096, bool)
+        for bad_w, bad_h in [(0, 480), (640, 4097), (True, 480), (640, "480")]:
+            bad_dim = client.post(
+                "/api/v1/nodes/pixel-9-pro/phone-video",
+                json={
+                    "width": bad_w,
+                    "height": bad_h,
+                    "codec": "jpeg",
+                    "frame_base64": valid_b64,
+                    "seq": 1,
+                },
+            )
+            assert bad_dim.status_code == 400
+            assert bad_dim.json()["detail"]["code"] == "invalid_video_dimensions"
+
+        # Invalid seq rejected
+        bad_seq = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={"width": 640, "height": 480, "codec": "jpeg", "frame_base64": valid_b64, "seq": -1},
+        )
+        assert bad_seq.status_code == 400
+        assert bad_seq.json()["detail"]["code"] == "invalid_seq"
+
+        # Empty base64 rejected
+        empty_b64 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={"width": 640, "height": 480, "codec": "jpeg", "frame_base64": "", "seq": 1},
+        )
+        assert empty_b64.status_code == 400
+        assert empty_b64.json()["detail"]["code"] == "invalid_video_payload"
+
+        # Invalid base64 rejected
+        bad_b64 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={
+                "width": 640,
+                "height": 480,
+                "codec": "jpeg",
+                "frame_base64": "not!valid!b64",
+                "seq": 1,
+            },
+        )
+        assert bad_b64.status_code == 400
+        assert bad_b64.json()["detail"]["code"] == "invalid_video_payload"
+
+        # Oversized payload (> 524288 bytes) rejected
+        oversized_b64 = base64.b64encode(b"\x01" * 524289).decode("ascii")
+        too_big = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-video",
+            json={"width": 640, "height": 480, "codec": "jpeg", "frame_base64": oversized_b64, "seq": 1},
+        )
+        assert too_big.status_code == 400
+        assert too_big.json()["detail"]["code"] == "video_payload_too_large"
+
+        # Unauthenticated requests rejected
+        unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        assert (
+            unauth_client.post(
+                "/api/v1/nodes/pixel-9-pro/phone-video",
+                json={"width": 640, "height": 480, "codec": "jpeg", "frame_base64": valid_b64, "seq": 1},
+            ).status_code
+            == 401
+        )
+        assert unauth_client.get("/api/v1/nodes/pixel-9-pro/phone-video/latest").status_code == 401
+
 
 class TestAgentApprovalsAndPauseResume:
     def test_agent_status_pause_and_resume(self) -> None:
