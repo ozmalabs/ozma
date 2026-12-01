@@ -7,6 +7,7 @@
 //! machine-specific.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -25,6 +26,7 @@ use tracing::{error, warn};
 
 /// Shared status snapshot used by the HTTP routes and the control loop.
 pub type ThermalStatusHandle = Arc<RwLock<ThermalStatus>>;
+const MAX_POLICY_BYTES: usize = 1024 * 1024;
 
 /// Runtime options derived from the node CLI.
 #[derive(Clone, Debug)]
@@ -52,8 +54,25 @@ impl Default for ThermalOptions {
 
 /// Load and validate a thermal policy from JSON.
 pub fn load_policy(path: &Path) -> anyhow::Result<ThermalPolicy> {
-    let text = std::fs::read_to_string(path)
+    let mut file = std::fs::File::open(path)
         .map_err(|error| anyhow::anyhow!("cannot read {}: {error}", path.display()))?;
+    let mut bytes = Vec::with_capacity(MAX_POLICY_BYTES + 1);
+    file.by_ref()
+        .take((MAX_POLICY_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| anyhow::anyhow!("cannot read {}: {error}", path.display()))?;
+    if bytes.len() > MAX_POLICY_BYTES {
+        return Err(anyhow::anyhow!(
+            "thermal policy {} exceeds the {MAX_POLICY_BYTES}-byte limit",
+            path.display()
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|error| {
+        anyhow::anyhow!(
+            "thermal policy {} is not valid UTF-8: {error}",
+            path.display()
+        )
+    })?;
     let policy: ThermalPolicy = serde_json::from_str(&text)
         .map_err(|error| anyhow::anyhow!("invalid thermal policy {}: {error}", path.display()))?;
     policy
@@ -485,6 +504,15 @@ mod tests {
     #[test]
     fn load_policy_rejects_missing_file() {
         assert!(load_policy(Path::new("/nonexistent/ozma-thermal.json")).is_err());
+    }
+
+    #[test]
+    fn load_policy_rejects_oversized_file_before_parsing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thermal.json");
+        std::fs::write(&path, vec![b'{'; MAX_POLICY_BYTES + 1]).unwrap();
+        let error = load_policy(&path).unwrap_err().to_string();
+        assert!(error.contains("exceeds"));
     }
 
     #[test]
