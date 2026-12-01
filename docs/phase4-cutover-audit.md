@@ -54,17 +54,18 @@ What blocks Phase 4:
 
 1. The current checkout is moving and was dirty; no commit is frozen for a
    cutover decision.
-2. The packaged supervisor path (`ozma-virtual-node`) does not pass `--hls`,
-   `--display-output`, `--vm-guest-ip`, WebRTC, VNC, or USB flags to its
-   per-VM children, so it does not match the demo path.
+2. The packaged supervisor path now forwards supported HLS, display, guest-IP,
+   WebRTC, VNC, USB, and multiseat options to the selected child. Remaining
+   supervisor gaps are live packaged-host validation and provider-specific
+   capture behavior.
 3. WebRTC still requires the Python helper
    `softnode/gst_webrtc_worker.py`, and the demo does not pass
    `--webrtc-helper`.
-4. The top-level `install.sh` installs the deprecated Rust `ozma-agent`
-   skeleton and tells users to `uv pip install ozma-softnode`; there is no
-   `ozma-node --profile desktop` install path there.
-5. The Rust node registers configured `seat_id` and VNC authority fields;
-   `audio_vban_port`/`mic_vban_port`, `camera_streams`, and `frigate_*` remain
+4. The top-level `install.sh` defaults to the Rust controller plus
+   `ozma-node --profile desktop`; the deprecated `ozma-agent`/Python path is an
+   explicit one-release rollback.
+5. The Rust node registers configured `seat_id`, VNC authority, camera stream,
+   Frigate, and Sunshine metadata; `audio_vban_port`/`mic_vban_port` remain
    intentionally unsupported.
 6. The controller still proxies Python-only node/agent surfaces, but the Rust
    implementation now covers bounded RPA, backup, UI-window, serial, audio
@@ -72,9 +73,10 @@ What blocks Phase 4:
    capabilities that remain outside the cutover.
 7. The Python trees are still referenced by the default demo, `demo/record.py`,
    CI/build/release, the Dockerfile, dev scripts, and 24 Python test files.
-8. `ozma-multiseat` and `ozma-meeting-detect` are not installed by
-   `scripts/install-rust.sh`, and `ozma-multiseat` is not wired into
-   `ozma-node` registration.
+8. `ozma-multiseat` and `ozma-meeting-detect` are packaged by
+   `scripts/install-rust.sh` when built. Multiseat is wired to the node's
+   explicit `seat_id` and read-only persisted seat report; node-owned seat
+   start/stop and physical compositor handoff remain out of scope.
 
 **No Gate 4 completion is claimed.**
 
@@ -176,8 +178,8 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `tray.py` | none | **Gap** | No tray UI. |
 | `ui_hints.py` | `ozma-node` `/ui/hints` and `/ui/windows` | **Partial** | Scene-backed hints and measured Window/Dialog projection are available. Opt-in native accessibility capture has Linux AT-SPI2, Windows UI Automation, and macOS AX implementations; Windows/macOS live hosts and privacy-permission behavior remain unvalidated, and full OS-wide enumeration/process metadata are not provided. See §18. |
 | `connect_client.py` | none | **Gap** | Connect/mesh still Python-only. |
-| `service.py`, `cli.py`, installers, `agent/install.sh`, `agent/installer/*` | `scripts/install-rust.sh`, `scripts/install-system.sh`, units | **Partial** | Rust install assets exist, but tray/Windows/macOS/packaging parity and update hooks are absent. The top-level `install.sh` still installs `ozma-agent`, not `ozma-node --profile desktop`. |
-| `multiseat/*` | `ozma-multiseat` | **Partial** | Planner, xrandr/xinput/evdev routing, ownership, per-seat `ozma-node` argv, and a real supervisor with restart/backoff are implemented and tested. Not wired into `ozma-node` registration; no `seat_id`; no Windows backends; real display/audio ownership is opt-in (`--apply-ownership`, `--apply-routing`). |
+| `service.py`, `cli.py`, installers, `agent/install.sh`, `agent/installer/*` | `scripts/install-rust.sh`, `scripts/install-system.sh`, units | **Partial** | Rust install assets exist, but tray/Windows/macOS/packaging parity and update hooks are absent. The top-level `install.sh` defaults to `ozma-node --profile desktop`; the deprecated `ozma-agent` path remains an explicit rollback. |
+| `multiseat/*` | `ozma-multiseat` + `ozma-node` | **Partial** | Planner, xrandr/xinput/evdev routing, ownership, per-seat `ozma-node` argv, explicit `seat_id` registration, persisted read-only node report, and a real supervisor with restart/backoff are implemented and tested. Node-owned seat lifecycle, Windows backends, and physical display/audio handoff remain open. |
 | `agent/*.rs` prototypes (`hardware_info.rs`, `hid_injector.rs`, `pipewire_audio.rs`, `display_geometry.rs`) | — | **Decision** | Not workspace members; delete or replace with maintained crate code. |
 
 ### 3.4 Controller-only and shared features
@@ -278,7 +280,7 @@ Systemd units and the Rust installers are **clean**:
 | `/audio/nodes`, `/audio/sweep` | `controller/api.py` | Router-backed graph and sweep routes; typed 503 when unconfigured | Feature is available with an audio router; no-router hosts remain explicit partials. |
 | `/serial/*`, `/rgb/*`, `/current` | controller legacy panels | Typed 501 (`controller_compat.rs:2565-2573`) | Honest absence. |
 | `/display/mjpeg` | controller soft-node stream path | Rust display MJPEG route and scoped node proxy | Rust nodes can serve bounded MJPEG; live cross-host validation remains open. |
-| Multiseat / meeting binaries | controller/operator expectations | `ozma-multiseat`/`ozma-meeting-detect` not installed by `install-rust.sh` | Packaged Rust host has no seat/meeting entry point. |
+| Multiseat / meeting binaries | controller/operator expectations | `install-rust.sh` packages both binaries and the multiseat unit when built | Privileged host installation and node-owned seat lifecycle remain operator/integration work. |
 
 ## 7. Safe cutover mechanics validation
 
