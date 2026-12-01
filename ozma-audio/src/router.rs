@@ -92,7 +92,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use crate::eq::{
@@ -110,6 +110,7 @@ pub const PACTL: &str = "pactl";
 pub const PW_PLAY: &str = "pw-play";
 /// The PulseAudio reference-track player.
 pub const PAPLAY: &str = "paplay";
+const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
 /// PulseAudio module loaded for a named null sink.
 pub const NULL_SINK_MODULE: &str = "module-null-sink";
 /// PulseAudio module loaded for a named source remapped from a master.
@@ -706,17 +707,34 @@ impl CommandRunner for TokioCommandRunner {
             }
         }
 
-        let output = child
-            .wait_with_output()
-            .await
+        let stdout_pipe = child.stdout.take().ok_or_else(|| AudioError::Process {
+            command: render_command(argv),
+            message: "command stdout was not piped".to_owned(),
+        })?;
+        let stderr_pipe = child.stderr.take().ok_or_else(|| AudioError::Process {
+            command: render_command(argv),
+            message: "command stderr was not piped".to_owned(),
+        })?;
+        let (stdout, stderr, status) = tokio::join!(
+            read_command_output(stdout_pipe),
+            read_command_output(stderr_pipe),
+            child.wait(),
+        );
+        let stdout = stdout.map_err(|error| AudioError::Process {
+            command: render_command(argv),
+            message: error.to_string(),
+        })?;
+        let stderr = stderr.map_err(|error| AudioError::Process {
+            command: render_command(argv),
+            message: error.to_string(),
+        })?;
+        let status = status
             .map_err(|error| AudioError::Process {
                 command: render_command(argv),
                 message: error.to_string(),
-            })?;
-
-        let status = output.status.code().unwrap_or(-1);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            })?
+            .code()
+            .unwrap_or(-1);
         let captured = CommandOutput {
             status,
             stdout,
@@ -758,6 +776,21 @@ impl CommandRunner for TokioCommandRunner {
             None => Ok(()),
         }
     }
+}
+
+async fn read_command_output<R: AsyncRead + Unpin>(reader: R) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_COMMAND_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    let truncated = bytes.len() > MAX_COMMAND_OUTPUT_BYTES;
+    bytes.truncate(MAX_COMMAND_OUTPUT_BYTES);
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if truncated {
+        text.push_str(" [output truncated]");
+    }
+    Ok(text)
 }
 
 /// A routing backend that controls an existing PipeWire/PulseAudio graph.
@@ -1824,6 +1857,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn command_output_is_bounded_with_truncation_marker() {
+        let (mut writer, reader) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            let _ = writer
+                .write_all(&vec![b'x'; MAX_COMMAND_OUTPUT_BYTES + 1])
+                .await;
+        });
+        let output = read_command_output(reader).await.unwrap();
+        assert!(output.ends_with(" [output truncated]"));
+        assert!(output.len() <= MAX_COMMAND_OUTPUT_BYTES + " [output truncated]".len());
+    }
     use std::collections::VecDeque;
     use std::sync::atomic::AtomicU64;
 
