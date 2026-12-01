@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ozma_media::{EncodedFrame, Encoder, FakeEncoder, Frame, FrameFormat, MediaError};
 use ozma_protocol::{codes, ApiError, Codec, EncodeCapability, EncoderBackend, MediaFormat};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command as ProcessCommand;
 
 use crate::probe::{EncoderProbe, ProbeResult};
@@ -33,6 +34,7 @@ const DETECTED_HARDWARE_MAX_FPS: u32 = 60;
 const ENCODER_LIST_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long a single one-frame QSV/V4L2M2M availability probe may take.
 const ENCODER_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_ENCODER_LIST_BYTES: usize = 1024 * 1024;
 
 /// Hardware encoders that are only advertised after a real encode check.
 ///
@@ -428,23 +430,39 @@ fn nvidia_device_present() -> bool {
 /// Run `ffmpeg -encoders` once with a bounded wait.
 async fn ffmpeg_encoder_names() -> BTreeSet<String> {
     let binary = ffmpeg_binary();
-    let output = tokio::time::timeout(
-        ENCODER_LIST_TIMEOUT,
-        ProcessCommand::new(&binary)
+    let result = tokio::time::timeout(ENCODER_LIST_TIMEOUT, async {
+        let mut child = ProcessCommand::new(&binary)
             .args(["-hide_banner", "-loglevel", "error", "-encoders"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .output(),
-    )
+            .spawn()
+            .ok()?;
+        let stdout = child.stdout.take()?;
+        let mut bytes = Vec::with_capacity(MAX_ENCODER_LIST_BYTES.min(4096));
+        stdout
+            .take((MAX_ENCODER_LIST_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .ok()?;
+        let status = child.wait().await.ok()?;
+        Some((status.success(), bytes))
+    })
     .await;
 
-    match output {
-        Ok(Ok(output)) if output.status.success() => {
-            parse_ffmpeg_encoder_names(&String::from_utf8_lossy(&output.stdout))
+    match result {
+        Ok(Some((true, bytes))) if bytes.len() <= MAX_ENCODER_LIST_BYTES => {
+            parse_bounded_encoder_names(&bytes)
         }
         _ => BTreeSet::new(),
     }
+}
+
+fn parse_bounded_encoder_names(bytes: &[u8]) -> BTreeSet<String> {
+    if bytes.len() > MAX_ENCODER_LIST_BYTES {
+        return BTreeSet::new();
+    }
+    parse_ffmpeg_encoder_names(&String::from_utf8_lossy(bytes))
 }
 
 /// Parse the encoder table printed by `ffmpeg -encoders`.
@@ -960,6 +978,11 @@ mod tests {
     use ozma_media::CaptureSource;
     use ozma_media::Encoder;
     use ozma_media::FakeCapture;
+
+    #[test]
+    fn oversized_encoder_listing_is_rejected_before_parsing() {
+        assert!(parse_bounded_encoder_names(&vec![b'x'; MAX_ENCODER_LIST_BYTES + 1]).is_empty());
+    }
 
     fn capability(
         codec: Codec,
