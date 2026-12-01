@@ -19,6 +19,7 @@ use reqwest::{Certificate, Client, Identity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
@@ -39,6 +40,41 @@ fn mesh_response_capacity_hint(content_length: Option<u64>) -> usize {
 }
 const MAX_CONNECT_RESPONSE_BYTES: usize = 1024 * 1024;
 const MAX_CONNECT_CERT_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_WG_COMMAND_STDOUT: usize = 64 * 1024;
+const MAX_WG_COMMAND_STDERR: usize = 64 * 1024;
+
+async fn run_wg_command(
+    args: &[&str],
+) -> std::io::Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    let mut child = Command::new("wg-quick")
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stdout_read = async { read_bounded(&mut stdout, MAX_WG_COMMAND_STDOUT).await };
+    let stderr_read = async { read_bounded(&mut stderr, MAX_WG_COMMAND_STDERR).await };
+    let (stdout, stderr) = tokio::join!(stdout_read, stderr_read);
+    let status = child.wait().await?;
+    Ok((status, stdout?, stderr?))
+}
+
+async fn read_bounded<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    limit: usize,
+) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > limit {
+        bytes.truncate(limit);
+        bytes.extend_from_slice(b" [output truncated]");
+    }
+    Ok(bytes)
+}
 
 fn read_connect_pem(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut file = fs::File::open(path)?;
@@ -361,19 +397,14 @@ pub async fn setup_relay(
         .await
         .map_err(|e| ConnectRelayError::RelaySetup(format!("write {path:?}: {e}")))?;
 
-    let _ = Command::new("wg-quick")
-        .args(["down", "ozma-relay"])
-        .output()
-        .await;
+    let _ = run_wg_command(&["down", "ozma-relay"]).await;
 
-    let out = Command::new("wg-quick")
-        .args(["up", "ozma-relay"])
-        .output()
+    let (status, _stdout, stderr) = run_wg_command(&["up", "ozma-relay"])
         .await
         .map_err(|e| ConnectRelayError::RelaySetup(format!("wg-quick up: {e}")))?;
 
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
         return Err(ConnectRelayError::RelaySetup(format!(
             "wg-quick up failed: {stderr}"
         )));
@@ -386,15 +417,11 @@ pub async fn setup_relay(
 /// Tear down the `ozma-relay` tunnel interface and remove its config file.
 pub async fn teardown_relay(config_path: Option<&Path>) {
     let path = config_path.unwrap_or_else(|| Path::new(DEFAULT_WG_CONFIG_PATH));
-    match Command::new("wg-quick")
-        .args(["down", "ozma-relay"])
-        .output()
-        .await
-    {
-        Ok(o) if !o.status.success() => {
+    match run_wg_command(&["down", "ozma-relay"]).await {
+        Ok((status, _stdout, stderr)) if !status.success() => {
             warn!(
                 "wg-quick down ozma-relay: {}",
-                String::from_utf8_lossy(&o.stderr)
+                String::from_utf8_lossy(&stderr)
             );
         }
         Err(e) => warn!("Failed to run wg-quick: {e}"),
@@ -849,6 +876,19 @@ mod tests {
         std::fs::write(&path, vec![b'x'; MAX_CONNECT_CERT_BYTES as usize + 1]).unwrap();
         let error = read_connect_pem(&path).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn wg_command_output_is_capped_with_marker() {
+        let mut input = std::io::Cursor::new(vec![b'x'; MAX_WG_COMMAND_STDOUT + 1]);
+        let output = read_bounded(&mut input, MAX_WG_COMMAND_STDOUT)
+            .await
+            .unwrap();
+        assert_eq!(
+            output.len(),
+            MAX_WG_COMMAND_STDOUT + b" [output truncated]".len()
+        );
+        assert!(output.ends_with(b" [output truncated]"));
     }
 
     /// Minimal HTTP/1.1 mock Connect server over `tokio::net::TcpListener`.
