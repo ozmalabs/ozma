@@ -79,34 +79,66 @@ impl FrameDecoder {
 
     /// Append bytes and drain complete frames.
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<(ChannelId, Bytes)>> {
-        self.buffer.extend_from_slice(bytes);
         let mut frames = Vec::new();
-        let mut offset = 0;
-        while self.buffer.len() - offset >= FRAME_HEADER_LEN {
-            let channel = ChannelId::new(self.buffer[offset]);
-            let length = u32::from_be_bytes([
-                self.buffer[offset + 1],
-                self.buffer[offset + 2],
-                self.buffer[offset + 3],
-                self.buffer[offset + 4],
-            ]) as usize;
-            if length > self.max_payload {
-                return Err(ozma_transport::payload_too_large(
+        let mut pending = bytes;
+        while !pending.is_empty() || self.buffer.len() >= FRAME_HEADER_LEN {
+            // Drain complete frames before appending more input. This keeps a
+            // malicious stream from making the partial-frame buffer grow with
+            // an arbitrarily large chunk.
+            loop {
+                if self.buffer.len() < FRAME_HEADER_LEN {
+                    break;
+                }
+                let channel = ChannelId::new(self.buffer[0]);
+                let length = u32::from_be_bytes([
+                    self.buffer[1],
+                    self.buffer[2],
+                    self.buffer[3],
+                    self.buffer[4],
+                ]) as usize;
+                if length > self.max_payload {
+                    return Err(ozma_transport::payload_too_large(
+                        channel,
+                        length,
+                        self.max_payload,
+                    ));
+                }
+                let end = FRAME_HEADER_LEN + length;
+                if self.buffer.len() < end {
+                    break;
+                }
+                frames.push((
                     channel,
-                    length,
-                    self.max_payload,
+                    Bytes::copy_from_slice(&self.buffer[FRAME_HEADER_LEN..end]),
                 ));
+                self.buffer.drain(..end);
             }
-            if self.buffer.len() - offset - FRAME_HEADER_LEN < length {
+
+            if pending.is_empty() {
                 break;
             }
-            let start = offset + FRAME_HEADER_LEN;
-            let end = start + length;
-            frames.push((channel, Bytes::copy_from_slice(&self.buffer[start..end])));
-            offset = end;
-        }
-        if offset > 0 {
-            self.buffer.drain(..offset);
+
+            let target = if self.buffer.len() < FRAME_HEADER_LEN {
+                FRAME_HEADER_LEN
+            } else {
+                let length = u32::from_be_bytes([
+                    self.buffer[1],
+                    self.buffer[2],
+                    self.buffer[3],
+                    self.buffer[4],
+                ]) as usize;
+                if length > self.max_payload {
+                    return Err(ozma_transport::payload_too_large(
+                        ChannelId::new(self.buffer[0]),
+                        length,
+                        self.max_payload,
+                    ));
+                }
+                FRAME_HEADER_LEN + length
+            };
+            let take = (target - self.buffer.len()).min(pending.len());
+            self.buffer.extend_from_slice(&pending[..take]);
+            pending = &pending[take..];
         }
         Ok(frames)
     }
