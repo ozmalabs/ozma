@@ -200,5 +200,7 @@ jobs:
             renderer/display_ir.test.mjs \
             renderer/golden.test.mjs \
             renderer/render_png.test.mjs
+      - name: Install system fonts for canvas raster tests
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
       - name: Real canvas raster tests
         run: node --test renderer/raster.test.mjs

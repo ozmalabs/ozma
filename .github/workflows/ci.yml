@@ -75,7 +75,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
       - name: Install dependencies
         run: |
-          uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy
+          uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy fonttools cryptography jsonschema
           uv pip install --system -r controller/requirements.txt 2>/dev/null || true
       - name: Run controller tests
         run: |
@@ -101,7 +101,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
       - name: Install dependencies
         run: |
-          uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy
+          uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy fonttools cryptography jsonschema
           uv pip install --system -r controller/requirements.txt 2>/dev/null || true
       - name: Run legacy Python tests
         run: |

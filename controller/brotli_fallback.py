@@ -308,6 +308,20 @@ def decompress(data: Any) -> bytes:
     return _ctypes_decompress(_as_bytes(data))
 
 
+class Decompressor:
+    """Minimal ``brotli.Decompressor`` wrapper backed by :func:`decompress`."""
+
+    def __init__(self) -> None:
+        self._finished = False
+
+    def process(self, data: bytes | bytearray | memoryview) -> bytes:
+        self._finished = True
+        return decompress(data)
+
+    def is_finished(self) -> bool:
+        return self._finished
+
+
 def _make_shim() -> types.ModuleType:
     module = types.ModuleType("brotli")
     module.MODE_GENERIC = MODE_GENERIC
@@ -315,6 +329,7 @@ def _make_shim() -> types.ModuleType:
     module.MODE_FONT = MODE_FONT
     module.compress = compress
     module.decompress = decompress
+    module.Decompressor = Decompressor
     module.error = BrotliError
     module.BrotliError = BrotliError
     module.__version__ = "system-libbrotli"
