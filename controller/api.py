@@ -1693,6 +1693,80 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=404, detail="Node not found")
         return {"ok": True, "active_node_id": node_id}
 
+    def _node_api_url(host: Any, port: Any, path: str) -> str:
+        """Build an HTTP URL from a node authority and fixed API path.
+
+        Host data is never parsed as a URL. IPv6 literals are bracketed, while
+        scoped IPv6 and malformed authorities fail closed. Ports must be a
+        decimal integer in the TCP range.
+        """
+        import ipaddress
+        import re
+
+        if isinstance(port, bool):
+            raise HTTPException(
+                status_code=503, detail="Node has no valid HTTP API port"
+            )
+        if isinstance(port, str):
+            if not port.isascii() or not port.isdigit():
+                raise HTTPException(
+                    status_code=503, detail="Node has no valid HTTP API port"
+                )
+            port = int(port)
+        if not isinstance(port, int) or not 1 <= port <= 65535:
+            raise HTTPException(
+                status_code=503, detail="Node has no valid HTTP API port"
+            )
+        if (
+            not isinstance(host, str)
+            or not host
+            or host != host.strip()
+            or any(char in host for char in "/\\?#@%\r\n\t ")
+        ):
+            raise HTTPException(
+                status_code=503, detail="Node has an invalid HTTP API host"
+            )
+        try:
+            address = ipaddress.ip_address(host)
+            authority_host = f"[{host}]" if address.version == 6 else host
+        except ValueError:
+            # Do not let malformed numeric addresses fall through as DNS names.
+            if all(char in "0123456789." for char in host):
+                raise HTTPException(
+                    status_code=503, detail="Node has an invalid HTTP API host"
+                )
+            labels = host.rstrip(".").split(".")
+            if len(host) > 253 or any(
+                not label
+                or len(label) > 63
+                or not re.fullmatch(
+                    r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label
+                )
+                for label in labels
+            ):
+                raise HTTPException(
+                    status_code=503, detail="Node has an invalid HTTP API host"
+                )
+            authority_host = host
+        if (
+            not isinstance(path, str)
+            or not path.startswith("/")
+            or any(char in path for char in "\r\n")
+        ):
+            raise HTTPException(status_code=500, detail="Invalid internal node API path")
+        return f"http://{authority_host}:{port}{path}"
+
+    def _registered_node_api_url(
+        node: Any, path: str, port_override: int | str | None = None
+    ) -> str:
+        """Build an API URL using the node's registered host and API port."""
+        port = (
+            port_override
+            if port_override is not None
+            else getattr(node, "api_port", None)
+        )
+        return _node_api_url(getattr(node, "host", None), port, path)
+
     @app.get("/api/v1/nodes/{node_id}/usb")
     async def node_usb(node_id: str) -> dict[str, Any]:
         """Proxy /usb from the node's HTTP API."""
@@ -1700,10 +1774,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
-        port = node.api_port
-        if not port:
-            raise HTTPException(status_code=503, detail="Node has no HTTP API")
-        url = f"http://{node.host}:{port}/usb"
+        url = _registered_node_api_url(node, "/usb")
         try:
             loop = asyncio.get_running_loop()
             def _fetch() -> dict:
@@ -1733,10 +1804,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
-        port = node.api_port
-        if not port:
-            raise HTTPException(status_code=503, detail="Node has no HTTP API")
-        url = f"http://{node.host}:{port}{path}"
+        url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, Any]:
             if method == "POST":
@@ -2253,10 +2321,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
-        port = node.api_port
-        if not port:
-            raise HTTPException(status_code=503, detail="Node has no HTTP API")
-        url = f"http://{node.host}:{port}{path}"
+        url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, str, bytes]:
             req = urllib.request.Request(
@@ -3463,7 +3528,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         port = getattr(node, "api_port", 0) or getattr(node, "stream_port", 0)
         if not port:
             raise HTTPException(status_code=503, detail="Node has no API port")
-        url = f"http://{node.host}:{port}{path}"
+        url = _registered_node_api_url(node, path, port)
         headers = {"Content-Type": "application/json", **_node_headers(node)}
         try:
             loop = asyncio.get_running_loop()
@@ -4103,9 +4168,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 "device_name": key.device_name,
                 "info_contents": key.info_contents,
             }).encode()
-            url = f"http://{node.host}:{node.api_port}/bluetooth/pair-keys/import"
+            url = _registered_node_api_url(
+                node, "/bluetooth/pair-keys/import"
+            )
             req = urllib.request.Request(url, data=payload,
-                                        headers={"Content-Type": "application/json"},
+                                        headers={"Content-Type": "application/json",
+                                                 **_node_headers(node)},
                                         method="POST")
             await loop.run_in_executor(None, lambda: urllib.request.urlopen(req, timeout=10))
             return {"ok": True, "address": addr, "node_id": node_id}
@@ -4326,7 +4394,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/serial/stream"
         if params:
             path = f"{path}?{urlencode(params)}"
-        url = f"http://{node.host}:{node.api_port}{path}"
+        url = _registered_node_api_url(node, path)
         client = httpx.AsyncClient(
             timeout=None, trust_env=False, follow_redirects=False
         )
@@ -4932,7 +5000,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         try:
             async with _aiohttp.ClientSession() as session:
                 async with session.post(
-                    f"http://127.0.0.1:{api_port}{path}",
+                    _registered_node_api_url(node, path),
                     json=body,
                     headers=_node_headers(node),
                     timeout=_aiohttp.ClientTimeout(total=10),
@@ -4958,7 +5026,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=404, detail="Node has no API port")
-        snapshot_url = f"http://127.0.0.1:{api_port}/display/snapshot"
+        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
         if console not in (None, ""):
             from urllib.parse import quote
 
@@ -5974,7 +6042,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         import httpx
 
         host, port = endpoint
-        url = f"http://{host}:{port}/codec"
+        url = _node_api_url(host, port, "/codec")
         headers = _node_headers(node)
         try:
             async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
@@ -7368,7 +7436,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=404, detail="Node not found")
         # Try snapshot endpoint on the node
         import httpx
-        snapshot_url = f"http://127.0.0.1:{node.api_port}/display/snapshot"
+        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 resp = await client.get(snapshot_url, headers=_node_headers(node))

@@ -1418,6 +1418,94 @@ def test_node_display_includes_per_console_hls_status(fake_node, tmp_path):
     assert body["multi_console_hls"]["consoles"][1]["console"] == 1
 
 
+def test_node_api_proxy_brackets_registered_ipv6_authority(
+    fake_node, tmp_path, monkeypatch
+):
+    import urllib.request
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN
+    )
+    state.nodes[NODE_ID].host = "2001:db8::7"
+    seen = {}
+
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return json.dumps(
+                {"display_outputs": [], "display_capture": {}}
+            ).encode()
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        seen["authorization"] = request.get_header("Authorization")
+        seen["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/display")
+
+    assert response.status_code == 200, response.text
+    assert seen["url"] == (
+        f"http://[2001:db8::7]:{fake_node.server_address[1]}"
+        "/api/v1/connection"
+    )
+    assert seen["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "fe80::1%eth0",
+        "https://node.example",
+        "[2001:db8::7]:7380",
+        "999.1.2.3",
+    ],
+)
+def test_node_api_proxy_rejects_invalid_registered_authority(
+    fake_node, tmp_path, monkeypatch, host
+):
+    import urllib.request
+
+    app, state = _build_app(fake_node.server_address[1], tmp_path)
+    state.nodes[NODE_ID].host = host
+
+    def unexpected_urlopen(*_args, **_kwargs):
+        pytest.fail("invalid registered authority must not trigger a request")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unexpected_urlopen)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/display")
+
+    assert response.status_code == 503
+    assert "invalid HTTP API host" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("api_port", [0, 65536, -1, "nonnumeric", True])
+def test_node_api_proxy_rejects_invalid_registered_api_port(
+    fake_node, tmp_path, monkeypatch, api_port
+):
+    import urllib.request
+
+    app, state = _build_app(fake_node.server_address[1], tmp_path)
+    state.nodes[NODE_ID].api_port = api_port
+
+    def unexpected_urlopen(*_args, **_kwargs):
+        pytest.fail("invalid registered API port must not trigger a request")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unexpected_urlopen)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/display")
+
+    assert response.status_code == 503
+    assert "valid HTTP API port" in response.json()["detail"]
+
+
 def test_hls_proxy_forwards_a_per_console_playlist_path(fake_node, tmp_path):
     playlist = b"#EXTM3U\nseg_00000.ts\n"
 
