@@ -142,10 +142,15 @@ route changes.
   big-endian length, then the challenge bytes. This proves possession for the
   one-time grant challenge; it does not bind the signature to a particular
   DataChannel or DTLS transport, and the helper is not wired into channel
-  admission yet. The adapter must verify the signature and ask Connect to
-  atomically consume the grant after expiry, revoke, ownership, and service
-  checks. TURN relays opaque DTLS packets; it cannot inspect or authorize their
-  contents and is not an application gateway.
+  admission yet. The Connect server now has internal admission primitives that
+  verify this proof, recheck current ownership/lifecycle state, atomically
+  consume the grant, and issue/renew a short status lease when given an adapter
+  record from the verified private mTLS boundary. These helpers are not routed:
+  there is no adapter mTLS dependency or HTTP consume/status endpoint, so no
+  controller adapter can call them. The channel challenge, signer, and server
+  admission core are separate pieces and do not yet establish or admit a
+  DataChannel. TURN relays opaque DTLS packets; it cannot inspect or authorize
+  their contents and is not an application gateway.
 - Keep controller-user authentication separate from Connect account auth. The
   proposed selected-tester flow below provisions a local controller user and
   uses a fixed `auth.login` operation after channel admission; the adapter
@@ -159,9 +164,13 @@ route changes.
   unreachable, fail closed within 15 seconds. Polling current grant state is
   the initial alpha mechanism; a durable push/outbox can follow if measured
   needs justify it.
-- The current typed offer client only receives authorization offers. It does
-  not prove device-key possession, consume a ticket, or establish a channel;
-  UI must not report the service connected until the controller-side service adapter accepts the session.
+- The typed offer client receives authorization offers, and the protected-key
+  API can sign the specified challenge transcript. No DataChannel challenge
+  exchange invokes that signer; no adapter verifies the proof or calls the
+  currently unrouted Connect admission helpers. The ticket therefore remains
+  unconsumed and no service channel is established. UI must not report the
+  service connected until the controller-side adapter accepts the session
+  through the routed admission flow.
 
 #### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
 
