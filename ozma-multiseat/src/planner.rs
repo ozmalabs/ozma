@@ -293,6 +293,7 @@ impl MultiseatPlanner {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_plan_with_store(
         &self,
         displays: Vec<DisplayOutput>,
@@ -734,7 +735,7 @@ fn persisted_for_displays(
         // hub-level diagnostic. Repeating every device path would be noise; the
         // device-level check is for a hub that is still present with a device
         // missing from its group.
-        let hub_present = persisted.input_hub.as_deref().map_or(true, |hub| {
+        let hub_present = persisted.input_hub.as_deref().is_none_or(|hub| {
             inputs.iter().any(|input| {
                 input
                     .usb_hub

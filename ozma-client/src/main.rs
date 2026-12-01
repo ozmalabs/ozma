@@ -1326,9 +1326,10 @@ async fn wait_for_probe(
                 }
                 _ => {}
             }
-            if video.is_some() && (target_revision.is_none() || scene.is_some()) {
-                let (packet, frame, video_ms) = video.expect("complete video frame was checked");
-                return Ok(ProbeMeasurement { packet, frame, video_ms, scene });
+            if target_revision.is_none() || scene.is_some() {
+                if let Some((packet, frame, video_ms)) = video {
+                    return Ok(ProbeMeasurement { packet, frame, video_ms, scene });
+                }
             }
         }
     })

@@ -369,9 +369,7 @@ pub fn classify_capabilities(ev_bits: &str, key_bits: &str) -> Option<InputDevic
         Some(InputDeviceKind::Gamepad)
     } else if has_key && key_count >= 30 {
         Some(InputDeviceKind::Keyboard)
-    } else if has_rel && has_key {
-        Some(InputDeviceKind::Mouse)
-    } else if has_abs && has_key {
+    } else if (has_rel || has_abs) && has_key {
         Some(InputDeviceKind::Mouse)
     } else {
         None

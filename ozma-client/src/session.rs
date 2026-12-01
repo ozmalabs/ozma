@@ -161,6 +161,7 @@ pub struct InputLatencyReport {
 /// The `Eq` bound is not derived because Display events embed generated
 /// protobuf message types, which only implement `PartialEq`.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum ClientEvent {
     /// Video, audio, mic, telemetry, or bulk bytes from the node.
     Media(MediaPacket),

@@ -92,7 +92,7 @@ pub fn validate_audio_block(audio: &DecodedAudio) -> Result<(), PlaybackError> {
         ));
     }
     let channels = usize::from(audio.channels);
-    if audio.samples.len() % channels != 0 {
+    if !audio.samples.len().is_multiple_of(channels) {
         return Err(PlaybackError::invalid_audio(format!(
             "{} samples is not a whole number of {channels}-channel frames",
             audio.samples.len()

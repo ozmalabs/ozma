@@ -1023,9 +1023,10 @@ fn map_io(path: &Path, error: io::Error) -> DrmLeaseError {
 /// In-process object registry used to turn a same-process duplicate lease into
 /// a deterministic typed error before the kernel ioctl. The kernel remains the
 /// authority for leases created by other processes.
-fn lease_registry() -> &'static Mutex<BTreeMap<(PathBuf, DrmObjectKind, u32), u32>> {
-    static REGISTRY: OnceLock<Mutex<BTreeMap<(PathBuf, DrmObjectKind, u32), u32>>> =
-        OnceLock::new();
+type LeaseRegistry = Mutex<BTreeMap<(PathBuf, DrmObjectKind, u32), u32>>;
+
+fn lease_registry() -> &'static LeaseRegistry {
+    static REGISTRY: OnceLock<LeaseRegistry> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 

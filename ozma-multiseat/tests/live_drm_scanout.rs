@@ -38,7 +38,9 @@ impl ControlDevice for ReadCard {}
 /// `modetest -M vkms` always opens the default vkms instance when more than one
 /// is present (its `-D` is a libdrm busid, and configfs faux instances are not
 /// listed by busid), so the test uses the same `GET_CRTC` ioctl directly.
-fn read_crtc(card: &Path, crtc_id: u32) -> Option<(Option<u32>, Option<String>, (u32, u32))> {
+type CrtcReadout = (Option<u32>, Option<String>, (u32, u32));
+
+fn read_crtc(card: &Path, crtc_id: u32) -> Option<CrtcReadout> {
     let file = OpenOptions::new().read(true).write(true).open(card).ok()?;
     let card = ReadCard(file);
     let raw = NonZeroU32::new(crtc_id)?;

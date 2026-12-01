@@ -1025,10 +1025,7 @@ impl SeatDisplayLauncher for ProcessSeatDisplayLauncher {
             .allocate()?;
         let display = display_name(number);
 
-        let mut auth = match create_xauthority(&self.programs.xauth, &display) {
-            Ok(auth) => auth,
-            Err(_) => None,
-        };
+        let mut auth = create_xauthority(&self.programs.xauth, &display).unwrap_or_default();
         let auth_disabled = auth.is_none();
 
         let args = display_server_args(

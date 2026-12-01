@@ -8,6 +8,7 @@
 //! All messages and enums live in [`v1`] and use the `ozma.v1` protobuf
 //! package.
 
+#[allow(clippy::large_enum_variant)]
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/ozma.v1.rs"));
     include!(concat!(env!("OUT_DIR"), "/ozma.v1.serde.rs"));

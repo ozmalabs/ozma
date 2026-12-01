@@ -2203,10 +2203,10 @@ impl ProcessSeatSupervisor {
                         .collect()
                 })
                 .unwrap_or_default();
-            let helper_status = match self.input_helper.as_mut() {
-                Some(helper) => Some(helper.seat_status(&seat_id)),
-                None => None,
-            };
+            let helper_status = self
+                .input_helper
+                .as_mut()
+                .map(|helper| helper.seat_status(&seat_id));
             let intact = match helper_status {
                 Some(Ok(Some(status))) => status.grabbed == expected,
                 Some(Ok(None)) => false,
@@ -2628,7 +2628,7 @@ impl ProcessSeatSupervisor {
                 .seats
                 .get(&seat_id)
                 .map(|seat| seat.status(now))
-                .ok_or_else(|| MultiseatError::UnknownSeat(seat_id)),
+                .ok_or(MultiseatError::UnknownSeat(seat_id)),
             Err(error) => {
                 // A child that never became ready must not keep ownership or
                 // pointer mappings reserved. If cleanup failed, the handle is

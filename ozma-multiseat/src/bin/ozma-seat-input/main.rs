@@ -140,8 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut hello_seen = false;
-    let mut lines = stdin.lock().lines();
-    while let Some(line) = lines.next() {
+    for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;

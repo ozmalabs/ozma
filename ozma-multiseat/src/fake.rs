@@ -2048,6 +2048,7 @@ impl FakeDrmLeaseBackend {
     }
 
     /// Add or replace a card and its object ids.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_card(
         &mut self,
         name: &str,

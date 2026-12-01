@@ -273,7 +273,7 @@ impl ClientCapture {
             true => Some(
                 sender
                     .channel_for_kind(ChannelKind::Mic)
-                    .ok_or_else(|| mic_channel_missing())?,
+                    .ok_or_else(mic_channel_missing)?,
             ),
             false => None,
         };
@@ -716,9 +716,8 @@ mod tests {
                 Err(_) => return,
             };
             loop {
-                match transport.recv().await {
-                    ozma_transport::TransportEvent::Closed { .. } => break,
-                    _ => {}
+                if let ozma_transport::TransportEvent::Closed { .. } = transport.recv().await {
+                    break;
                 }
             }
         });

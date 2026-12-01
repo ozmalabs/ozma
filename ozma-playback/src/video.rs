@@ -329,7 +329,7 @@ mod tests {
         sink.present(&frame(1, 6, 4)).unwrap();
         assert_eq!(sink.frames_presented(), 2);
         assert_eq!(sink.dimensions(), Some((6, 4)));
-        assert_eq!(sink.records()[0].yuv_bytes, 4 * 2 + 2 * 1 * 2);
+        assert_eq!(sink.records()[0].yuv_bytes, 4 * 2 + 2 * 2);
         assert!(sink.records()[0].keyframe);
         assert_eq!(
             sink.bytes_presented(),

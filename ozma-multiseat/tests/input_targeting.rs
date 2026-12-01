@@ -128,7 +128,7 @@ fn missing_own_uinput_device_is_typed_and_changes_nothing() {
         "the error should point at the Xorg identifier/name mismatch: {error}"
     );
     assert_eq!(runner.commands().len(), 1, "only the list may run");
-    assert!(!targeter.status_for("host-seat-0").is_some());
+    assert!(targeter.status_for("host-seat-0").is_none());
 }
 
 #[test]

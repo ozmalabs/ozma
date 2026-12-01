@@ -137,7 +137,7 @@ async fn write_response(socket: &mut TcpStream, response: Response) {
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         response.status,
         reason,
-        body.as_bytes().len()
+        body.len()
     );
     socket.write_all(head.as_bytes()).await.unwrap();
     socket.write_all(body.as_bytes()).await.unwrap();
