@@ -14,9 +14,13 @@ fi
 violations=()
 while IFS=$'\t' read -r status path _; do
   [[ "$status" == A* || "$status" == C* || "$status" == R* ]] || continue
-  case "$path" in
-    node/*.py|softnode/*.py|agent/*.py) violations+=("$status $path") ;;
-  esac
+  # Use a path-aware regular expression instead of a single-level glob:
+  # legacy trees contain nested modules (for example agent/multiseat/*.py),
+  # and a feature-freeze check that misses those files can be bypassed by
+  # placing a new implementation below a subdirectory.
+  if [[ "$path" =~ ^(node|softnode|agent)/.*\.py$ ]]; then
+    violations+=("$status $path")
+  fi
 done < <(git diff --name-status "${base_sha}...HEAD" -- node softnode agent)
 
 if ((${#violations[@]})); then
