@@ -470,6 +470,11 @@ async fn read_record(stream: &mut TcpStream, limit: usize) -> Result<JsonValue, 
 }
 
 async fn write_packet(stream: &mut TcpStream, values: &[V<'_>]) -> Result<(), XpraPeerError> {
+    if !valid_shape(V::List(values)) {
+        return Err(XpraPeerError::Record(
+            "record contains a collection too large for rencodeplus tags".into(),
+        ));
+    }
     let mut record = vec![MAGIC, RENCODEPLUS, 0, 0, 0, 0, 0, 0];
     encode(V::List(values), &mut record);
     let len = record.len() - 8;
@@ -479,6 +484,19 @@ async fn write_packet(stream: &mut TcpStream, values: &[V<'_>]) -> Result<(), Xp
     record[4..8].copy_from_slice(&(len as u32).to_be_bytes());
     stream.write_all(&record).await?;
     Ok(())
+}
+
+/// Rencodeplus embeds small collection lengths in the tag byte. Reject larger
+/// collections before narrowing their lengths to `u8`, which would otherwise
+/// wrap and make the peer decode a different value shape.
+fn valid_shape(value: V<'_>) -> bool {
+    match value {
+        V::Map(entries) => {
+            entries.len() <= 24 && entries.iter().all(|(_, value)| valid_shape(*value))
+        }
+        V::List(items) => items.len() <= 63 && items.iter().copied().all(valid_shape),
+        V::Int(_) | V::Bool(_) | V::Text(_) => true,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -527,6 +545,14 @@ mod tests {
 
     fn png() -> Vec<u8> {
         b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01".to_vec()
+    }
+
+    #[test]
+    fn rejects_collection_lengths_that_do_not_fit_rencode_tags() {
+        assert!(valid_shape(V::List(&[V::Int(1); 63])));
+        assert!(!valid_shape(V::List(&[V::Int(1); 64])));
+        assert!(valid_shape(V::Map(&[("ok", V::Int(1)); 24])));
+        assert!(!valid_shape(V::Map(&[("too-many", V::Int(1)); 25])));
     }
 
     fn scene_frame(revision: u64, x: i32) -> XpraSceneFrame {
