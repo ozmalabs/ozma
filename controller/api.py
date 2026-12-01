@@ -1266,7 +1266,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "Version 1 supports only controller.summary, nodes.list, and "
             "nodes.get_status. It accepts no HTTP path, URL, host, or "
             "destination. A controller JWT with read scope and per-node use "
-            "permission is required; this route fails closed when auth is disabled."
+            "permission is required. A node must be owned by the JWT user or "
+            "their parent machine, or explicitly shared at use level. This "
+            "route fails closed when auth is disabled."
         ),
         tags=["Remote control"],
     )
@@ -1297,11 +1299,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     "message": "Remote control requires a controller JWT.",
                 },
             )
+        if not isinstance(ctx.user_id, str) or not ctx.user_id.strip():
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "remote_control_user_identity_required",
+                    "message": "Remote control requires a controller JWT with a user identity.",
+                },
+            )
 
         visible_nodes = [
             node
             for node in state.nodes.values()
-            if check_node_permission(node, ctx.user_id, "use", state)
+            if check_node_permission(
+                node, ctx.user_id, "use", state, allow_unowned=False
+            )
         ]
         visible_node_ids = {node.id for node in visible_nodes}
         active_node_id = (
@@ -1346,7 +1358,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         # Pydantic's request validator guarantees this field for get_status.
         node = state.nodes.get(payload.node_id or "")
-        if node is None or not check_node_permission(node, ctx.user_id, "use", state):
+        if node is None or not check_node_permission(
+            node, ctx.user_id, "use", state, allow_unowned=False
+        ):
             raise HTTPException(status_code=404, detail="Node not found")
         return RemoteControlNodeStatusResponse(
             operation="nodes.get_status",

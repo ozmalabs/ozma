@@ -40,7 +40,10 @@ authentication is disabled, because that mode grants all scopes. The response
 omits node host/IPs, ports, and bearer tokens. Arbitrary HTTP paths, GraphQL,
 terminal/input WebSockets, and media are not part of this RPC surface. The
 Connect service grant will authorize transport only; it does not replace this
-controller JWT.
+controller JWT. Nodes with no assigned owner are not visible through this
+route unless the JWT user owns their parent machine or has an explicit
+`use`-level share. Parent-machine ownership also grants access to its child
+nodes. Legacy JWTs without a user identity are rejected by this route.
 
 ### Supervisor multi-VM view (read-only)
 

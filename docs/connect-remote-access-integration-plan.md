@@ -122,8 +122,20 @@ route changes.
   or reused as the WireGuard X25519 key. Enrollment does not create a tunnel or
   change host routes. Unsupported platforms and custom stores without protected
   proof-key support omit the field and remain ineligible for service-session
-  offers. Windows and macOS still need platform CI and native-store acceptance
-  before claiming alpha support; no service channel is implemented yet.
+  offers. Windows/macOS native-target compile CI is defined, but native-store
+  acceptance remains pending before claiming alpha support; no service channel
+  is implemented yet.
+- A Windows/macOS `ozma-client` native-target compile workflow is now defined;
+  it checks the library and binaries on native Windows and macOS runners.
+  This is a compile gate only and does not exercise the OS credential stores.
+  Future native-store acceptance should use random disposable account,
+  registration, and device identifiers and verify: proof-key write and reload
+  across a fresh store instance; binding the registration to a device while
+  preserving the same public key; removal of the pending entry after binding;
+  retry-safe repeated binding; rejection of conflicting account/device
+  bindings; removal of a bound proof key during device cleanup; and removal of
+  a pending proof key during registration cleanup. Each acceptance run must
+  clean up all generated native-store entries, including after failed steps.
 - Add bounded Connect rendezvous for SDP offers/answers and trickled ICE only;
   Connect must not forward DataChannel bytes. Bind signaling to the live grant,
   selected controller, device, and service, with strict size and expiry limits.
@@ -203,8 +215,11 @@ route changes.
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,
   JWT `read` scope, and per-node `use` permission, and omits node host/IP,
-  ports, and tokens. This prepares the controller RPC surface; it does not
-  create a Connect channel.
+  ports, and tokens. For this route, unowned/unassigned legacy nodes fail
+  closed unless the user is the explicit node owner, parent-machine owner, or
+  has an explicit `use`-level share; JWTs missing a user identity are rejected.
+  Ordinary controller routes retain their existing unowned-node behavior. This
+  prepares the controller RPC surface; it does not create a Connect channel.
 - Continue with fixed typed controller RPC for v1, optionally presented
   through a deliberately small remote-control UI. The existing full React
   controller UI depends on a broad REST surface, GraphQL, WebSockets, and media

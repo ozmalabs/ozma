@@ -68,7 +68,8 @@ replace a pending-registration locator. Resume the pending enrollment first.
 A device enrolled without a supported proof-key store remains enrolled but
 cannot request a service-session offer. The Linux, Windows, and macOS CLI use
 Secret Service, Windows Credential Manager, and macOS Keychain respectively;
-Windows and macOS still need platform CI and native-store acceptance.
+Windows/macOS native-target compile CI is defined, but native credential-store
+acceptance remains pending before claiming those platforms alpha-supported.
 
 The API client accepts a caller-provided WireGuard public key. The non-tunnel
 `connect-account enroll` command stores a distinct Ed25519 service-proof key
@@ -85,8 +86,8 @@ admission challenge after validating the offer tuple and matching public key.
 The transcript binds the session, device, controller, fixed service, and fresh
 32-byte challenge; it does not bind to a particular DataChannel or DTLS
 transport. This helper is not yet wired into a channel or adapter admission
-flow. The Windows and macOS native stores still need platform CI and
-credential-store acceptance before those platforms are claimed alpha-supported.
+flow. Windows/macOS compile CI is defined, while native credential-store
+acceptance remains pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
 `10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
 and a resolved relay endpoint. It reports connected only after a recent kernel
