@@ -1,0 +1,1 @@
+Encrypted WireGuard mesh KVM, fleet power control, and agent approvals.

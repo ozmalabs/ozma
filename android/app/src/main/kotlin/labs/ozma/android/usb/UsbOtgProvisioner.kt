@@ -2,9 +2,11 @@ package labs.ozma.android.usb
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
+import android.os.Build
 
 /**
  * Hardware target categories recognized by [UsbOtgProvisioner] for USB OTG
@@ -51,8 +53,12 @@ data class EnumeratedUsbDevice(
  */
 class UsbOtgProvisioner(context: Context) {
 
+    private val appContext: Context = context.applicationContext
+
     private val usbManager: UsbManager? =
-        context.applicationContext.getSystemService(Context.USB_SERVICE) as? UsbManager
+        appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
+
+    fun isUsbHostSupported(): Boolean = usbManager != null
 
     /**
      * Lists all currently attached USB devices with their Ozma target match and
@@ -90,10 +96,34 @@ class UsbOtgProvisioner(context: Context) {
         usbManager?.requestPermission(device, permissionIntent)
     }
 
+    /**
+     * Requests Android USB host permission for [device] using a package-scoped
+     * broadcast [PendingIntent] targeting [ACTION_USB_PERMISSION].
+     *
+     * Returns `true` if the system [UsbManager] is available and the request was
+     * dispatched (or permission was already granted).
+     */
+    fun requestPermission(device: UsbDevice): Boolean {
+        val manager = usbManager ?: return false
+        if (manager.hasPermission(device)) return true
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val intent = Intent(ACTION_USB_PERMISSION).setPackage(appContext.packageName)
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            device.deviceId,
+            intent,
+            flags,
+        )
+        manager.requestPermission(device, pendingIntent)
+        return true
+    }
+
     fun openDevice(device: UsbDevice): UsbDeviceConnection? =
         usbManager?.openDevice(device)
 
     companion object {
+        const val ACTION_USB_PERMISSION = "labs.ozma.android.USB_PERMISSION"
         const val VID_SOPHGO_CVITEK = 0x3346
         const val VID_GOOGLE_ADB = 0x18d1
         const val VID_BROADCOM_RPI_BOOT = 0x0a5c

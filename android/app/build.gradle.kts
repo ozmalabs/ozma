@@ -34,8 +34,26 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("OZMA_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("OZMA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OZMA_KEY_ALIAS")
+                keyPassword = System.getenv("OZMA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            val hasReleaseKeystore = !System.getenv("OZMA_KEYSTORE_PATH").isNullOrBlank()
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

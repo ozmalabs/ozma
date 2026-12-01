@@ -111,3 +111,17 @@ jobs:
       - name: Run Gradle unit tests, lint, and builds
         working-directory: android
         run: gradle testFossDebugUnitTest testPlayDebugUnitTest lintFossDebug assembleFossDebug bundlePlayDebug
+
+      - name: Upload FOSS debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-foss-debug-apk
+          path: android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Play debug AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-play-debug-aab
+          path: android/app/build/outputs/bundle/playDebug/app-play-debug.aab
+          if-no-files-found: error

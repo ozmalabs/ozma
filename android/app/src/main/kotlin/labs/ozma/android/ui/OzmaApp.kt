@@ -1,7 +1,12 @@
 package labs.ozma.android.ui
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.media.MediaCodec
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -122,6 +128,8 @@ import labs.ozma.android.network.PowerAction
 import labs.ozma.android.onboarding.NodeOnboardingFormat
 import labs.ozma.android.onboarding.OnboardingPayload
 import labs.ozma.android.onboarding.QrAndNfcOnboarding
+import labs.ozma.android.usb.EnumeratedUsbDevice
+import labs.ozma.android.usb.UsbOtgProvisioner
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -1630,12 +1638,33 @@ private fun CameraQrPreview(
 
 @Composable
 private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val usbProvisioner = remember(context) { UsbOtgProvisioner(context) }
+    var usbDevices by remember { mutableStateOf<List<EnumeratedUsbDevice>>(emptyList()) }
+    var usbStatusMessage by remember { mutableStateOf<String?>(null) }
+
     var devices by remember { mutableStateOf<List<MobileDeviceInfo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var isRevoking by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var deviceToRevoke by remember { mutableStateOf<MobileDeviceInfo?>(null) }
+
+    fun scanUsbHardware() {
+        if (!usbProvisioner.isUsbHostSupported()) {
+            usbDevices = emptyList()
+            usbStatusMessage = "USB OTG host service unavailable on this device"
+            return
+        }
+        val found = usbProvisioner.enumerateDevices()
+        usbDevices = found
+        val matchedCount = found.count { it.match != null }
+        usbStatusMessage = when {
+            found.isEmpty() -> "No USB OTG devices attached"
+            matchedCount > 0 -> "Found ${found.size} USB device(s) ($matchedCount Ozma-compatible)"
+            else -> "Found ${found.size} USB device(s) (no recognized SBC/KVM/UART targets)"
+        }
+    }
 
     fun refreshDevices() {
         if (mobileClient == null) {
@@ -1659,76 +1688,122 @@ private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
         }
     }
 
-    LaunchedEffect(mobileClient) {
-        refreshDevices()
+    DisposableEffect(context, usbProvisioner) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    UsbOtgProvisioner.ACTION_USB_PERMISSION -> {
+                        val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                        usbStatusMessage = if (granted) {
+                            "USB OTG permission granted"
+                        } else {
+                            "USB OTG permission denied"
+                        }
+                        usbDevices = usbProvisioner.enumerateDevices()
+                    }
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                    UsbManager.ACTION_USB_DEVICE_DETACHED,
+                    -> scanUsbHardware()
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(UsbOtgProvisioner.ACTION_USB_PERMISSION)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
     }
 
-    Column(
+    LaunchedEffect(mobileClient) {
+        refreshDevices()
+        scanUsbHardware()
+    }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Enrolled Devices (${devices.size})", style = MaterialTheme.typography.titleMedium)
-                if (statusMessage != null) {
-                    Text(
-                        statusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        item(key = "usb-otg-hardware") {
+            UsbOtgHardwareCard(
+                devices = usbDevices,
+                statusMessage = usbStatusMessage,
+                onScan = { scanUsbHardware() },
+                onRequestPermission = { dev ->
+                    val requested = usbProvisioner.requestPermission(dev.device)
+                    if (!requested) {
+                        usbStatusMessage = "USB OTG host service unavailable"
+                    }
+                },
+            )
+        }
+
+        item(key = "enrolled-devices-header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Enrolled Devices (${devices.size})", style = MaterialTheme.typography.titleMedium)
+                    if (statusMessage != null) {
+                        Text(
+                            statusMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
-            OutlinedButton(onClick = { refreshDevices() }, enabled = !isLoading) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh devices", modifier = Modifier.size(18.dp))
+                OutlinedButton(onClick = { refreshDevices() }, enabled = !isLoading) {
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh devices", modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("Refresh")
                 }
-                Spacer(Modifier.width(6.dp))
-                Text("Refresh")
             }
         }
 
         if (mobileClient == null) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("No Active Enrollment", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Enroll this phone in the Enroll QR tab to inspect enrolled mobile devices and hardware attestation status.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            item(key = "no-active-enrollment") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No Active Enrollment", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Enroll this phone in the Enroll QR tab to inspect enrolled mobile devices and hardware attestation status.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         } else if (devices.isEmpty() && !isLoading) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("No Enrolled Devices", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "No mobile devices are currently registered on this controller.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            item(key = "no-enrolled-devices") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No Enrolled Devices", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "No mobile devices are currently registered on this controller.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(devices, key = { it.id }) { dev ->
-                    DeviceCard(
-                        device = dev,
-                        isRevoking = isRevoking,
-                        onRequestRevoke = { deviceToRevoke = dev },
-                    )
-                }
+            items(devices, key = { it.id }) { dev ->
+                DeviceCard(
+                    device = dev,
+                    isRevoking = isRevoking,
+                    onRequestRevoke = { deviceToRevoke = dev },
+                )
             }
         }
     }
@@ -1879,6 +1954,112 @@ private fun DeviceCard(
                 enabled = !device.revoked && !isRevoking,
             ) {
                 Text(if (device.revoked) "Revoked" else "Revoke")
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsbOtgHardwareCard(
+    devices: List<EnumeratedUsbDevice>,
+    statusMessage: String?,
+    onScan: () -> Unit,
+    onRequestPermission: (EnumeratedUsbDevice) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null)
+                    Column {
+                        Text("Connected USB OTG Hardware", style = MaterialTheme.typography.titleMedium)
+                        if (statusMessage != null) {
+                            Text(
+                                statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(onClick = onScan) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Scan USB OTG", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Scan USB")
+                }
+            }
+
+            if (devices.isEmpty()) {
+                Text(
+                    "Connect a Milk-V Duo S, Raspberry Pi, PiKVM/NanoKVM gadget, or USB-UART adapter via OTG to inspect and grant access.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                devices.forEach { dev ->
+                    val match = dev.match
+                    val vidPid = match?.vidPidHex ?: "0x%04x:0x%04x".format(
+                        dev.device.vendorId and 0xFFFF,
+                        dev.device.productId and 0xFFFF,
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    match?.label ?: (dev.device.productName?.takeIf { it.isNotBlank() } ?: dev.deviceName),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    buildString {
+                                        append(vidPid)
+                                        if (match != null) {
+                                            append(" • ${match.hardwareHint} (${match.kind.name})")
+                                        } else {
+                                            append(" • Unrecognized USB device")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (dev.hasPermission) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        "Permitted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(onClick = { onRequestPermission(dev) }) {
+                                    Text("Grant")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
