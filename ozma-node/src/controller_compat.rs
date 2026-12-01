@@ -4660,11 +4660,11 @@ pub struct ConnectionResponse {
 ///
 /// This router deliberately excludes the controller's read-only probes
 /// (`/display/snapshot`, `/display/info`, `/video`, `/display/mjpeg`,
-/// `/node/status`, `/ui/hints`, `/agent/metrics`, `/audio/nodes`) and the
-/// generated-sweep `POST /audio/sweep`. Those live in [`public_router`] and must
-/// be merged **after** the guard layer so the unmodified controller can poll
-/// them without a bearer token. Control surfaces (`/input/*`, `/power/*`,
-/// `/audio/*`, `/codec`, `/webrtc/*`, and the legacy mutating aliases) stay
+/// `/node/status`, `/ui/hints`, `/agent/metrics`, `/audio/nodes`). Those live
+/// in [`public_router`] and must be merged **after** the guard layer so the
+/// unmodified controller can poll them without a bearer token. Control
+/// surfaces (`/input/*`, `/power/*`, `/audio/*`, `/codec`, `/webrtc/*`, and the
+/// legacy mutating aliases) stay
 /// here and stay guarded. `GET /ui/scene` is also guarded because its OCR-backed
 /// projection reads guest screen content and can invoke Tesseract.
 pub fn compat_router(state: ConnectionState) -> Router {
@@ -4706,10 +4706,11 @@ pub fn compat_router(state: ConnectionState) -> Router {
 /// * `GET /node/status` (`controller/mesh_intelligence.py`)
 /// * `GET /agent/metrics` (`controller/device_metrics.py`)
 ///
-/// `GET /display/info`, `GET /audio/nodes`, and `POST /audio/sweep` are mounted
-/// here as well. All are read-only metadata except the sweep, which plays a
-/// generated signal and captures it; none changes the graph. Merge this router
-/// **after** the bearer layer; see [`crate::api::serve_with_scene_replay_and_sink`].
+/// `GET /display/info` and `GET /audio/nodes` are mounted here as well. The
+/// generated-sweep `POST /audio/sweep` is state-changing (it plays and captures
+/// an audible signal), so it remains in [`compat_router`] behind the bearer
+/// layer. Merge this router **after** the bearer layer; see
+/// [`crate::api::serve_with_scene_replay_and_sink`].
 pub fn public_router(state: ConnectionState) -> Router {
     Router::new()
         .route("/display/snapshot", get(display_snapshot))
@@ -4723,7 +4724,6 @@ pub fn public_router(state: ConnectionState) -> Router {
         .route("/ui/hints", get(ui_hints))
         .route("/ui/windows", get(ui_windows))
         .route("/audio/nodes", get(audio_nodes))
-        .route("/audio/sweep", post(audio_sweep))
         .with_state(state)
 }
 
@@ -4804,6 +4804,7 @@ pub fn codec_router(state: ConnectionState) -> Router {
 /// typed 501 rather than a success-shaped no-op.
 pub fn audio_router(state: ConnectionState) -> Router {
     Router::new()
+        .route("/audio/sweep", post(audio_sweep))
         .route("/audio/apply", post(audio_apply))
         .route("/audio/remove", post(audio_remove))
         .route("/audio/play", post(audio_play))
@@ -19217,7 +19218,7 @@ mod tests {
     #[tokio::test]
     async fn public_audio_sweep_returns_a_measured_profile() {
         let router = Arc::new(FakeAudioRouter::new());
-        let app = public_router(audio_state(Some(router.clone()), Some("ozma-vm1")));
+        let app = audio_router(audio_state(Some(router.clone()), Some("ozma-vm1")));
 
         let (status, body) = post_json(
             &app,
@@ -19250,7 +19251,7 @@ mod tests {
     #[tokio::test]
     async fn public_audio_sweep_rejects_missing_or_invalid_requests() {
         let router = Arc::new(FakeAudioRouter::new());
-        let app = public_router(audio_state(Some(router.clone()), Some("ozma-vm1")));
+        let app = audio_router(audio_state(Some(router.clone()), Some("ozma-vm1")));
 
         for (body, code) in [
             (
@@ -19282,7 +19283,7 @@ mod tests {
 
     #[tokio::test]
     async fn public_audio_sweep_without_a_router_is_a_typed_503() {
-        let app = public_router(audio_state(None, None));
+        let app = audio_router(audio_state(None, None));
         let (status, body) = post_json(
             &app,
             "/audio/sweep",
@@ -19431,6 +19432,7 @@ mod tests {
                 Some(serde_json::json!({"keycode": 30, "down": true})),
             ),
             ("POST", "/audio/apply", Some(serde_json::json!({}))),
+            ("POST", "/audio/sweep", Some(serde_json::json!({}))),
             (
                 "POST",
                 "/webrtc/offer",
@@ -19595,6 +19597,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+
+        let response = app
+            .clone()
+            .oneshot(authorized("POST", "/audio/sweep"))
+            .await
+            .unwrap();
+        assert_ne!(response.status(), StatusCode::UNAUTHORIZED);
 
         let response = app
             .clone()

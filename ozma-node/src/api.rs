@@ -110,8 +110,8 @@ pub async fn serve_with_scene_replay(
 /// merged **after** the guard: it carries only the controller's read-only
 /// probes (`/display/snapshot`, `/display/info`, `/video`,
 /// `/display/mjpeg`, `/ui/hints`, `/node/status`, `/agent/metrics`,
-/// `/audio/nodes` and generated-sweep `POST /audio/sweep`, none of which change
-/// state or expose credentials. `/video` serves real MJPEG frames
+/// `/audio/nodes`; the state-changing generated-sweep `POST /audio/sweep` is
+/// mounted in the guarded compatibility router. `/video` serves real MJPEG frames
 /// from the capture registry (it never fabricates a frame) and is bounded by a
 /// concurrent-stream cap.
 /// `capture_registry` replaces the default V4L2/PipeWire registry; the VM
@@ -1075,12 +1075,9 @@ mod tests {
             );
         }
 
-        // Audio discovery/sweep are public typed 503s without a configured
-        // router, never 401 and never a success-shaped no-op.
-        for (method, uri, code) in [
-            ("GET", "/audio/nodes", "audio-graph-unavailable"),
-            ("POST", "/audio/sweep", "audio.unavailable"),
-        ] {
+        // Audio discovery is public metadata and returns a typed 503 without
+        // a configured router; the side-effecting sweep is bearer-guarded.
+        for (method, uri, code) in [("GET", "/audio/nodes", "audio-graph-unavailable")] {
             let response = app
                 .clone()
                 .oneshot(
