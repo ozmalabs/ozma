@@ -155,6 +155,55 @@ def _client(app):
     return TestClient(app)
 
 
+def test_node_connect_read_proxies_require_read_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    fake_node.responder = lambda _method, record: (
+        200,
+        {"ok": True, "surface": record["path"]},
+        "application/json",
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    urls = [
+        f"/api/v1/nodes/{NODE_ID}/connect/status",
+        f"/api/v1/nodes/{NODE_ID}/connect/peers",
+        f"/api/v1/nodes/{NODE_ID}/connect/events",
+    ]
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    for url in urls:
+        denied = client.get(url, headers=write_headers)
+        allowed = client.get(url, headers=read_headers)
+        assert denied.status_code == 403, denied.text
+        assert allowed.status_code == 200, allowed.text
+    assert [record["path"] for record in fake_node.requests] == [
+        "/api/v1/connect/status",
+        "/api/v1/connect/peers",
+        "/api/v1/connect/events",
+    ]
+
+
 # (method, controller URL, request JSON, expected node path prefix)
 PROXY_CASES = [
     ("post", f"/api/v1/nodes/{NODE_ID}/proxy/input/key", {"key": "a"}, "/input/key"),

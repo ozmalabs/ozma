@@ -2647,18 +2647,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.get("/api/v1/nodes/{node_id}/connect/status")
-    async def node_connect_status(node_id: str) -> Any:
+    async def node_connect_status(request: Request, node_id: str) -> Any:
         """Read the node's own mesh identity, state, and capabilities."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_connect(node_id, "status")
 
     @app.get("/api/v1/nodes/{node_id}/connect/peers")
-    async def node_connect_peers(node_id: str) -> Any:
+    async def node_connect_peers(request: Request, node_id: str) -> Any:
         """Read the node's known mesh peers without inventing a count."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_connect(node_id, "peers")
 
     @app.get("/api/v1/nodes/{node_id}/connect/events")
-    async def node_connect_events(node_id: str) -> Any:
+    async def node_connect_events(request: Request, node_id: str) -> Any:
         """Read the node's bounded mesh event log."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_connect(node_id, "events")
 
     @app.post("/api/v1/nodes/{node_id}/connect/rotate")
