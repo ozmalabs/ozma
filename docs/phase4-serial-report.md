@@ -168,7 +168,8 @@ token-free controller 502 explanation. The stream route uses
 `httpx.AsyncClient.stream` plus FastAPI `StreamingResponse`, so it does not
 buffer the whole serial stream. The node bearer token is only sent in the
 upstream request header; it never appears in a response or error detail.
-Status/read/stream require `SCOPE_READ`; write/control require `SCOPE_WRITE`.
+Status/state/buffer/text/read/stream require `SCOPE_READ`; write/send/control/
+break/dial require `SCOPE_WRITE`.
 
 ## Tests
 
@@ -245,4 +246,4 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   turns complete UTF-8 lines into its existing console records, reports
   overwritten bytes as a warning, and falls back to `/serial/buffer` for
   older Python nodes that do not implement the cursor API.
-- `/serial/buffer` is available to the controller poller’s direct legacy fallback; `/serial/text` and `/serial/send` are node routes without separate controller proxies. `/serial/setup` remains a typed stub.
+- `/serial/buffer` is available to the controller poller’s direct legacy fallback; the implemented state/buffer/text/send/break/dial routes also have node-scoped controller proxies. `/serial/setup` remains the sole typed stub.
