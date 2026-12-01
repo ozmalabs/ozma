@@ -1284,23 +1284,22 @@ The following pushed commits advance specific rows above:
   header; 7 focused tests passed. Live multi-host deployment validation remains
   pending.
 
-Current worktree follow-up (not yet committed): controller
-`GET /api/v1/remote/{id}/clipboard` now tries the legacy agent first, then the
-registered Rust node's bearer-authenticated `GET /clipboard`, then the existing
-OCR/none fallback. It accepts only a 200 JSON object with `ok:true` and a string
-`text` within the node's 64 KiB bound. The three focused proxy tests passed,
-covering node response/token forwarding, malformed response to OCR fallback,
-and unavailable-node/no-frame fallback. This provides remote clipboard reads;
-it does not provide bidirectional clipboard sync or wire in `ozma-clipboard`.
+- `32ec725` adds the controller's remote clipboard read fallback: it tries the
+  legacy agent first, then the registered Rust node's bearer-authenticated
+  `GET /clipboard`, then the existing OCR/none fallback. It accepts only a 200
+  JSON object with `ok:true` and a string `text` within the node's 64 KiB bound.
+  Three focused proxy tests cover node response/token forwarding, malformed
+  response to OCR fallback, and unavailable-node/no-frame fallback. This
+  provides remote clipboard reads; it does not provide bidirectional clipboard
+  sync or wire in `ozma-clipboard`.
 
 The default Rust demo startup initially stopped before controller startup
 because system Python lacked declared controller dependencies (`nacl`, then
 `toml`). After installing `controller/requirements.txt` into a temporary
-system-site-packages virtualenv, `PYTHON=/tmp/ozma-cutover-gate-venv/bin/python
-bash demo/run_demo.sh` started the controller, both Rust nodes, and both demo
-VMs successfully; `bash demo/run_demo.sh stop` then cleaned them up. This is a
-current-head startup smoke, not the `demo/run_demo.sh test` regression suite or
-the frozen Gate 4 run.
+system-site-packages virtualenv, the default `demo/run_demo.sh` started the
+controller, both Rust nodes, and both demo VMs successfully; `demo/run_demo.sh
+stop` then cleaned them up. This is a current-head startup smoke, not the
+`demo/run_demo.sh test` regression suite or the frozen Gate 4 run.
 
 These results do not replace the full controller suite or frozen-tree Gate 4
 checks. The current worktree contains unrelated changes and is not a frozen
