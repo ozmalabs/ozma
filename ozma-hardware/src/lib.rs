@@ -2043,11 +2043,12 @@ impl LinuxHardwareCollector {
         }
 
         // Chipset from lspci
-        let output = Command::new("lspci").args(["-mm", "-d", "::0600"]).output();
+        let output =
+            bounded_command_stdout("lspci", &["-mm", "-d", "::0600"], MAX_COMMAND_STDOUT_BYTES);
 
-        if let Ok(output) = output {
-            if output.status.success() && !output.stdout.is_empty() {
-                let lspci_output = String::from_utf8_lossy(&output.stdout);
+        if let Ok(Some(stdout)) = output {
+            if !stdout.is_empty() {
+                let lspci_output = String::from_utf8_lossy(&stdout);
                 if let Some(first_line) = lspci_output.lines().next() {
                     // Parse format: "00:00.0 "Host bridge" "Intel Corporation" "..."
                     let parts: Vec<&str> = first_line.split('"').collect();
