@@ -6102,8 +6102,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- OCR triggers ---
 
     @app.get("/api/v1/ocr/triggers")
-    async def list_ocr_triggers() -> dict[str, Any]:
+    async def list_ocr_triggers(request: Request) -> dict[str, Any]:
         """List all OCR trigger patterns (built-in + custom)."""
+        _require_scope(request, SCOPE_READ)
         if not ocr_triggers:
             raise HTTPException(status_code=503, detail="OCR triggers not available")
         return {"patterns": ocr_triggers.list_patterns()}
@@ -6763,13 +6764,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.post("/api/v1/vision/detect")
-    async def vision_detect(body: dict) -> dict[str, Any]:
+    async def vision_detect(request: Request, body: dict) -> dict[str, Any]:
         """
         Run AI vision detection on a node's screen.
 
         Body: { node_id: "...", provider: "" (auto) }
         Returns detected UI elements with bounding boxes.
         """
+        _require_scope(request, SCOPE_READ)
         if not agent_engine:
             raise HTTPException(status_code=503, detail="Agent engine not available")
         node_id = body.get("node_id", "")

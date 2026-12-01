@@ -1777,6 +1777,50 @@ def test_usb_media_attach_detach_proxy_rejects_invalid_body(
     assert fake_node.requests == []
 
 
+def test_ocr_trigger_and_vision_reads_require_read_scope(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    # The providers are absent in this fake app, so an authorized request
+    # reaches the typed 503 while a write-only token is rejected first.
+    for url, kwargs in (
+        ("/api/v1/ocr/triggers", {}),
+        ("/api/v1/vision/detect", {"json": {"node_id": "missing"}}),
+    ):
+        if kwargs:
+            allowed = client.post(url, headers=read_headers, **kwargs)
+            denied = client.post(url, headers=write_headers, **kwargs)
+        else:
+            allowed = client.get(url, headers=read_headers)
+            denied = client.get(url, headers=write_headers)
+        assert allowed.status_code in (404, 500, 503), allowed.text
+        assert denied.status_code == 403, denied.text
+
+
 def test_control_surface_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

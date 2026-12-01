@@ -51,6 +51,10 @@ Controller device-metrics reads and queries (`GET /api/v1/metrics*` and
 Controller screen-reader capture and programmable-keyboard/layout reads require
 `SCOPE_READ`; `/api/v1/paste/key` is a `SCOPE_WRITE` input mutation.
 
+OCR trigger inventory and vision detection are read operations and require
+`SCOPE_READ`, including the POST vision request because it only analyzes a
+captured frame and does not change controller state.
+
 Camera inventory, snapshots, access logs, and advice reads require `SCOPE_READ`;
 camera creation, privacy/capture controls, advice application, and WHIP ingest
 mutations require `SCOPE_WRITE`.
