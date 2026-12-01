@@ -1043,7 +1043,9 @@ impl Uac2AudioRing {
             ));
         }
 
-        let mut pcm = Vec::with_capacity(frame.samples.len() * self.format.sample_size.bytes());
+        let pcm_capacity =
+            checked_pcm_capacity(frame.samples.len(), self.format.sample_size.bytes())?;
+        let mut pcm = Vec::with_capacity(pcm_capacity);
         for &sample in &frame.samples {
             match self.format.sample_size {
                 Uac2SampleSize::S16 => pcm.extend_from_slice(&sample.to_le_bytes()),
@@ -1143,6 +1145,12 @@ impl Uac2AudioRing {
     ) -> Result<Uac2RingAudioSource, AudioError> {
         Uac2RingAudioSource::new(self, id, frames_per_channel)
     }
+}
+
+fn checked_pcm_capacity(samples: usize, sample_bytes: usize) -> Result<usize, AudioError> {
+    samples
+        .checked_mul(sample_bytes)
+        .ok_or_else(|| AudioError::InvalidFrame("audio frame byte size overflows usize".to_owned()))
 }
 
 /// [`Uac2AudioSink`] adapter writing host→device playback PCM into a [`Uac2AudioRing`].
@@ -1690,6 +1698,16 @@ mod tests {
             channels: 2,
             sample_size: Uac2SampleSize::S16,
         }
+    }
+
+    #[test]
+    fn pcm_capacity_rejects_sample_byte_overflow() {
+        assert_eq!(checked_pcm_capacity(128, 2).unwrap(), 256);
+        assert!(matches!(
+            checked_pcm_capacity(usize::MAX, 2),
+            Err(AudioError::InvalidFrame(message))
+                if message == "audio frame byte size overflows usize"
+        ));
     }
 
     #[test]
