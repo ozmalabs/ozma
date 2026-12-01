@@ -604,6 +604,24 @@ pub struct LinuxHardwareCollector {
 
 const MAX_HARDWARE_TEXT_BYTES: usize = 64 * 1024;
 
+fn read_bounded_hardware_text(path: &str) -> Result<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .with_context(|| format!("Failed to read file: {}", path))?
+        .take((MAX_HARDWARE_TEXT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("Failed to read file: {}", path))?;
+    if bytes.len() > MAX_HARDWARE_TEXT_BYTES {
+        return Err(anyhow!(
+            "File exceeds {} byte limit: {}",
+            MAX_HARDWARE_TEXT_BYTES,
+            path
+        ));
+    }
+    String::from_utf8(bytes)
+        .with_context(|| format!("File is not valid UTF-8: {}", path))
+}
+
 impl LinuxHardwareCollector {
     pub fn new() -> Self {
         Self {
@@ -620,21 +638,7 @@ impl LinuxHardwareCollector {
     }
     
     fn read_file_to_string(&self, path: &str) -> Result<String> {
-        let mut bytes = Vec::new();
-        fs::File::open(path)
-            .with_context(|| format!("Failed to read file: {}", path))?
-            .take((MAX_HARDWARE_TEXT_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .with_context(|| format!("Failed to read file: {}", path))?;
-        if bytes.len() > MAX_HARDWARE_TEXT_BYTES {
-            return Err(anyhow!(
-                "File exceeds {} byte limit: {}",
-                MAX_HARDWARE_TEXT_BYTES,
-                path
-            ));
-        }
-        String::from_utf8(bytes)
-            .with_context(|| format!("File is not valid UTF-8: {}", path))
+        read_bounded_hardware_text(path)
     }
     
     fn read_file_to_int(&self, path: &str) -> Result<i64> {
@@ -2237,7 +2241,7 @@ fn get_hostname() -> String {
 }
 
 fn get_os_version() -> String {
-    if let Ok(release) = fs::read_to_string("/proc/version") {
+    if let Ok(release) = read_bounded_hardware_text("/proc/version") {
         release.trim().to_string()
     } else {
         "unknown".to_string()
@@ -2282,6 +2286,15 @@ mod tests {
         fs::write(&path, vec![b'x'; MAX_HARDWARE_TEXT_BYTES + 1]).unwrap();
         let collector = LinuxHardwareCollector::new();
         let error = collector.read_file_to_string(path.to_str().unwrap()).unwrap_err();
+        assert!(error.to_string().contains("byte limit"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn os_version_reader_rejects_oversized_text() {
+        let path = temp_path("os-version-oversized");
+        fs::write(&path, vec![b'x'; MAX_HARDWARE_TEXT_BYTES + 1]).unwrap();
+        let error = read_bounded_hardware_text(path.to_str().unwrap()).unwrap_err();
         assert!(error.to_string().contains("byte limit"));
         let _ = fs::remove_file(path);
     }
