@@ -36,11 +36,12 @@
 //! [`UsbError`] values.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread;
 
 use serde::{Deserialize, Serialize};
 
@@ -658,10 +659,13 @@ impl FunctionFsMounter for CommandFunctionFsMounter {
 }
 
 fn run_mount_command(program: &Path, args: &[String]) -> Result<(), UsbError> {
+    const MAX_STDERR_BYTES: usize = 64 * 1024;
     let rendered = format!("{} {}", program.display(), args.join(" "));
-    let output = Command::new(program)
+    let mut child = Command::new(program)
         .args(args)
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|source| {
             if source.kind() == io::ErrorKind::NotFound {
                 UsbError::MissingCommand {
@@ -677,14 +681,39 @@ fn run_mount_command(program: &Path, args: &[String]) -> Result<(), UsbError> {
                 }
             }
         })?;
-    if output.status.success() {
+    let stderr = child.stderr.take().expect("piped stderr");
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::with_capacity(MAX_STDERR_BYTES.min(4096));
+        stderr
+            .take((MAX_STDERR_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok();
+        let truncated = bytes.len() > MAX_STDERR_BYTES;
+        bytes.truncate(MAX_STDERR_BYTES);
+        (bytes, truncated)
+    });
+    let status = child.wait().map_err(|source| UsbError::Spawn {
+        command: rendered.clone(),
+        source,
+    })?;
+    let (stderr, truncated) = reader.join().unwrap_or_default();
+    if status.success() {
         Ok(())
     } else {
         Err(UsbError::CommandFailed {
             command: rendered,
-            status: output.status.code().unwrap_or(-1),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            status: status.code().unwrap_or(-1),
+            stderr: format_stderr(&stderr, truncated),
         })
+    }
+}
+
+fn format_stderr(bytes: &[u8], truncated: bool) -> String {
+    let text = String::from_utf8_lossy(bytes).trim().to_owned();
+    if truncated {
+        format!("{text} [stderr truncated]")
+    } else {
+        text
     }
 }
 
@@ -1294,5 +1323,18 @@ impl FunctionFsLifecycle {
 fn invalid_state(reason: impl Into<String>) -> UsbError {
     UsbError::InvalidFunctionFsState {
         reason: reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_stderr;
+
+    #[test]
+    fn stderr_formatter_marks_capped_output() {
+        let bytes = vec![b'x'; 64 * 1024];
+        let rendered = format_stderr(&bytes, true);
+        assert!(rendered.ends_with("[stderr truncated]"));
+        assert!(rendered.len() < 64 * 1024 + 32);
     }
 }
