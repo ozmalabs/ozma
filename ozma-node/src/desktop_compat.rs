@@ -305,7 +305,9 @@ where
     R: AsyncRead + Unpin,
 {
     let mut buffer = Vec::new();
-    let mut limited = reader.take(limit as u64 + 1);
+    // Keep the sentinel byte even for callers that pass the largest possible
+    // `usize`; a plain `limit + 1` would overflow before `take` sees it.
+    let mut limited = reader.take(limit.saturating_add(1) as u64);
     limited.read_to_end(&mut buffer).await?;
     let truncated = buffer.len() > limit;
     if truncated {
@@ -6751,6 +6753,13 @@ mod tests {
     use axum::http::{header, Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn read_limited_accepts_maximum_limit_without_overflow() {
+        let (bytes, truncated) = read_limited(tokio::io::empty(), usize::MAX).await.unwrap();
+        assert!(bytes.is_empty());
+        assert!(!truncated);
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
