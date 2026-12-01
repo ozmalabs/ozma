@@ -1116,7 +1116,11 @@ impl SerialBuffer {
     fn status(&self) -> SerialBufferStatus {
         SerialBufferStatus {
             start: self.start,
-            end: self.start + self.data.len() as u64,
+            // A long-lived stream can exhaust the absolute cursor space.
+            // Keep the status monotonic instead of panicking in debug builds
+            // (or wrapping and making retained bytes appear newer than they
+            // are in release builds).
+            end: self.start.saturating_add(self.data.len() as u64),
             bytes: self.data.len(),
             capacity: self.capacity,
         }
@@ -1129,7 +1133,9 @@ impl SerialBuffer {
         }
         if bytes.len() >= self.capacity {
             let tail = &bytes[bytes.len() - self.capacity..];
-            self.start += (self.data.len() + bytes.len() - self.capacity) as u64;
+            self.start = self
+                .start
+                .saturating_add((self.data.len() + bytes.len() - self.capacity) as u64);
             self.data.clear();
             self.data.extend(tail.iter().copied());
             return;
@@ -1138,7 +1144,7 @@ impl SerialBuffer {
         if overflow > 0 {
             let drop = overflow.min(self.data.len());
             self.data.drain(..drop);
-            self.start += drop as u64;
+            self.start = self.start.saturating_add(drop as u64);
         }
         self.data.extend(bytes.iter().copied());
     }
@@ -1203,7 +1209,7 @@ impl SerialBuffer {
 
     /// Discard retained data after a reconnect while keeping offsets monotonic.
     fn reset(&mut self) {
-        self.start += self.data.len() as u64;
+        self.start = self.start.saturating_add(self.data.len() as u64);
         self.data.clear();
         // A partial line cannot be joined to bytes from a new device session.
         self.pending_line.clear();
@@ -1231,7 +1237,7 @@ impl SerialBuffer {
             .take(take)
             .copied()
             .collect::<Vec<_>>();
-        let next = offset + take as u64;
+        let next = offset.saturating_add(take as u64);
         Ok(BufferRead {
             bytes,
             offset,
@@ -3504,6 +3510,23 @@ mod tests {
             buffer.read(Some(status.end + 1), 8).unwrap_err().code(),
             "serial.invalid-cursor"
         );
+    }
+
+    #[test]
+    fn ring_cursor_offsets_saturate_at_u64_max() {
+        let mut buffer = SerialBuffer::new(4);
+        buffer.push(b"xy");
+        buffer.start = u64::MAX - 1;
+        buffer.push(b"abcd");
+        let status = buffer.status();
+        assert_eq!(status.start, u64::MAX);
+        assert_eq!(status.end, u64::MAX);
+        let read = buffer.read(Some(u64::MAX), 4).unwrap();
+        assert_eq!(read.next, u64::MAX);
+        assert_eq!(read.bytes, b"abcd");
+
+        buffer.reset();
+        assert_eq!(buffer.status().start, u64::MAX);
     }
 
     #[test]
