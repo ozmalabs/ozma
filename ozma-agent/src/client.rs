@@ -4,6 +4,7 @@
 //! Reconnect uses truncated exponential backoff (max 5 min).
 
 use std::{
+    io::Read,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -28,6 +29,7 @@ use crate::{
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const METRICS_INTERVAL: Duration = Duration::from_secs(60);
+const MAX_TLS_CREDENTIAL_BYTES: u64 = 4 * 1024 * 1024;
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
@@ -320,8 +322,6 @@ async fn metrics_loop(cfg: Arc<AgentConfig>, http: Client, running: Arc<AtomicBo
 /// Falls back to a plain TLS client if the cert files are absent so the
 /// binary starts cleanly in dev/CI environments without provisioned certs.
 fn build_http_client(cfg: &AgentConfig) -> Result<Client> {
-    use std::fs;
-
     let mut builder = Client::builder()
         .use_rustls_tls()
         .timeout(Duration::from_secs(15))
@@ -329,9 +329,9 @@ fn build_http_client(cfg: &AgentConfig) -> Result<Client> {
 
     // mTLS identity — skip gracefully if files are absent
     if cfg.client_cert_pem.exists() && cfg.client_key_pem.exists() {
-        let cert_pem = fs::read(&cfg.client_cert_pem)
+        let cert_pem = read_tls_credential(&cfg.client_cert_pem)
             .with_context(|| format!("Read client cert {:?}", cfg.client_cert_pem))?;
-        let key_pem = fs::read(&cfg.client_key_pem)
+        let key_pem = read_tls_credential(&cfg.client_key_pem)
             .with_context(|| format!("Read client key {:?}", cfg.client_key_pem))?;
         let mut pem = cert_pem;
         pem.extend_from_slice(&key_pem);
@@ -346,10 +346,38 @@ fn build_http_client(cfg: &AgentConfig) -> Result<Client> {
 
     // Optional custom CA
     if let Some(ca_path) = &cfg.ca_cert_pem {
-        let ca_pem = fs::read(ca_path).with_context(|| format!("Read CA cert {ca_path:?}"))?;
+        let ca_pem =
+            read_tls_credential(ca_path).with_context(|| format!("Read CA cert {ca_path:?}"))?;
         let ca_cert = Certificate::from_pem(&ca_pem).context("Parse CA cert")?;
         builder = builder.add_root_certificate(ca_cert);
     }
 
     builder.build().context("Build reqwest client")
+}
+
+fn read_tls_credential(path: &std::path::Path) -> Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    let mut limited = file.take(MAX_TLS_CREDENTIAL_BYTES + 1);
+    limited.read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_TLS_CREDENTIAL_BYTES {
+        anyhow::bail!("TLS credential exceeds {MAX_TLS_CREDENTIAL_BYTES}-byte limit");
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_tls_credential, MAX_TLS_CREDENTIAL_BYTES};
+
+    #[test]
+    fn credential_file_reader_rejects_oversized_input() {
+        let path =
+            std::env::temp_dir().join(format!("ozma-agent-credential-{}", std::process::id()));
+        std::fs::write(&path, vec![0u8; MAX_TLS_CREDENTIAL_BYTES as usize + 1])
+            .expect("write fixture");
+        let error = read_tls_credential(&path).expect_err("oversized input must fail");
+        assert!(error.to_string().contains("exceeds"));
+        let _ = std::fs::remove_file(path);
+    }
 }
