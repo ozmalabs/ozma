@@ -29,6 +29,7 @@ const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_WG_CONFIG_PATH: &str = "/etc/wireguard/ozma-relay.conf";
 const MAX_MESH_PEERS: usize = 4096;
 const MAX_MESH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_CONNECT_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// The controller's mesh peer view contains runtime state in addition to the
 /// identity fields needed to configure a local tunnel. Keep this wire type
@@ -235,6 +236,44 @@ struct MetricsPushRequest<'a> {
     metrics: &'a Value,
 }
 
+async fn bounded_response_bytes(
+    response: reqwest::Response,
+    endpoint: &str,
+) -> Result<Vec<u8>, ConnectRelayError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_CONNECT_RESPONSE_BYTES as u64)
+    {
+        return Err(ConnectRelayError::InvalidResponse {
+            endpoint: endpoint.to_owned(),
+            reason: format!("response exceeds the {MAX_CONNECT_RESPONSE_BYTES}-byte limit"),
+        });
+    }
+
+    let mut bytes = Vec::with_capacity(
+        response
+            .content_length()
+            .and_then(|length| usize::try_from(length).ok())
+            .unwrap_or(0)
+            .min(MAX_CONNECT_RESPONSE_BYTES),
+    );
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| ConnectRelayError::InvalidResponse {
+            endpoint: endpoint.to_owned(),
+            reason: format!("could not read response body: {error}"),
+        })?;
+        if bytes.len().saturating_add(chunk.len()) > MAX_CONNECT_RESPONSE_BYTES {
+            return Err(ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: format!("response exceeds the {MAX_CONNECT_RESPONSE_BYTES}-byte limit"),
+            });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 // ── Relay config rendering & setup ───────────────────────────────────────────
 
 /// Render a `wg-quick` INI configuration for the given [`RelayParams`].
@@ -400,13 +439,12 @@ impl ConnectRelayClient {
             });
         }
 
+        let body = bounded_response_bytes(resp, endpoint).await?;
         let reg: RegisterResponse =
-            resp.json()
-                .await
-                .map_err(|e| ConnectRelayError::InvalidResponse {
-                    endpoint: endpoint.to_owned(),
-                    reason: e.to_string(),
-                })?;
+            serde_json::from_slice(&body).map_err(|e| ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: e.to_string(),
+            })?;
 
         if !reg.ok {
             return Err(ConnectRelayError::InvalidResponse {
@@ -862,6 +900,29 @@ mod tests {
             "expected unreachable, got {hb_err:?}"
         );
         assert_eq!(hb_err.code(), "connect.unreachable");
+    }
+
+    #[tokio::test]
+    async fn register_rejects_oversized_response_body() {
+        let body = Box::leak(
+            format!(
+                "{{\"ok\":true,\"relay\":null,\"padding\":\"{}\"}}",
+                "x".repeat(MAX_CONNECT_RESPONSE_BYTES)
+            )
+            .into_boxed_str(),
+        );
+        let (base_url, _requests) = spawn_mock_connect_server(vec![("200 OK", body)]).await;
+        let cfg = ConnectRelayConfig {
+            api_base: base_url,
+            token: "test-connect-token".to_owned(),
+            machine_id: "node-test-large-response".to_owned(),
+            ..Default::default()
+        };
+        let client = ConnectRelayClient::new(cfg).unwrap();
+
+        let error = client.register_once().await.unwrap_err();
+        assert!(matches!(error, ConnectRelayError::InvalidResponse { .. }));
+        assert!(error.to_string().contains("limit"));
     }
 
     #[tokio::test]
