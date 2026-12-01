@@ -6,8 +6,48 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import org.json.JSONObject
 import java.io.Closeable
 import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+private const val MAX_PROVISION_FIELD_CHARS = 512
+
+private fun validateProvisioningField(value: String, fieldName: String): String {
+    for (ch in value) {
+        if (ch == '\r' || ch == '\n' || ch == '\t' || ch.code < 0x20 || ch.code == 0x7F || ch.code in 0x80..0x9F) {
+            throw IllegalArgumentException("$fieldName contains forbidden control or newline characters")
+        }
+    }
+    val trimmed = value.trim()
+    require(trimmed.isNotEmpty()) { "$fieldName must not be blank" }
+    require(trimmed.length <= MAX_PROVISION_FIELD_CHARS) {
+        "$fieldName exceeds $MAX_PROVISION_FIELD_CHARS characters"
+    }
+    return trimmed
+}
+
+/**
+ * Builds a bounded, single-line JSON bootstrap command for USB OTG serial
+ * node provisioning (`{"ozma_bootstrap":{"controller":...,"token":...,"target":...}}`).
+ *
+ * Rejects blank inputs, oversized values, and any newline or control characters.
+ */
+fun buildUsbProvisioningCommand(
+    controllerUrl: String,
+    nodeToken: String,
+    targetKind: UsbTargetKind,
+): String {
+    val cleanController = validateProvisioningField(controllerUrl, "controllerUrl")
+    val cleanToken = validateProvisioningField(nodeToken, "nodeToken")
+    val inner = JSONObject()
+        .put("controller", cleanController)
+        .put("token", cleanToken)
+        .put("target", targetKind.name.lowercase(Locale.ROOT))
+    return JSONObject()
+        .put("ozma_bootstrap", inner)
+        .toString()
+}
 
 /**
  * Builds the 7-byte USB CDC-ACM `SET_LINE_CODING` control transfer payload

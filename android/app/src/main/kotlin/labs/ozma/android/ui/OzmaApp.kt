@@ -109,6 +109,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -153,6 +154,8 @@ import labs.ozma.android.usb.EnumeratedUsbDevice
 import labs.ozma.android.usb.UsbOtgProvisioner
 import labs.ozma.android.usb.UsbSerialLineBuffer
 import labs.ozma.android.usb.UsbSerialSession
+import labs.ozma.android.usb.UsbTargetKind
+import labs.ozma.android.usb.buildUsbProvisioningCommand
 import labs.ozma.android.workers.CertLifecycleState
 import labs.ozma.android.workers.RenewalSchedule
 import org.json.JSONArray
@@ -198,6 +201,8 @@ fun OzmaApp(
     isRenewingCert: Boolean = false,
     onRenewCertificate: () -> Unit = {},
     onResetIdentity: () -> Unit = {},
+    requireDeviceAuth: Boolean = false,
+    onToggleRequireDeviceAuth: (Boolean) -> Unit = {},
 ) {
     var selectedTab by remember {
         mutableStateOf(
@@ -263,6 +268,7 @@ fun OzmaApp(
                     OzmaDestination.DEVICES -> DevicesScreen(
                         mobileClient = mobileClient,
                         fleetClient = fleetClient,
+                        controllerUrl = controllerUrl,
                     )
                     OzmaDestination.SETTINGS -> SettingsScreen(
                         tunnelStateLabel = tunnelStateLabel,
@@ -276,6 +282,8 @@ fun OzmaApp(
                         isRenewingCert = isRenewingCert,
                         onRenewCertificate = onRenewCertificate,
                         onResetIdentity = onResetIdentity,
+                        requireDeviceAuth = requireDeviceAuth,
+                        onToggleRequireDeviceAuth = onToggleRequireDeviceAuth,
                     )
                 }
             }
@@ -663,6 +671,8 @@ private fun KvmConsoleScreen(
     var keyboardInputText by remember { mutableStateOf("") }
     var showClipboardDialog by remember { mutableStateOf(false) }
     var clipboardInputText by remember { mutableStateOf("") }
+    var isSyncingClipboard by remember { mutableStateOf(false) }
+    var clipboardSyncStatus by remember { mutableStateOf<String?>(null) }
     var liveDisplayIr by remember(node?.id) { mutableStateOf<String?>(null) }
 
     fun refreshNodeDisplayIr() {
@@ -947,10 +957,11 @@ private fun KvmConsoleScreen(
             IconButton(
                 onClick = {
                     clipboardInputText = clipboardManager.getText()?.text.orEmpty()
+                    clipboardSyncStatus = null
                     showClipboardDialog = true
                 },
             ) {
-                Icon(Icons.Default.ContentPaste, contentDescription = "Send clipboard")
+                Icon(Icons.Default.ContentPaste, contentDescription = "Clipboard sync")
             }
 
             if (zoom > 1.01f) {
@@ -1288,23 +1299,112 @@ private fun KvmConsoleScreen(
     if (showClipboardDialog) {
         AlertDialog(
             onDismissRequest = { showClipboardDialog = false },
-            title = { Text("Send Clipboard to Host") },
+            title = { Text("Host Clipboard Sync") },
             text = {
-                OutlinedTextField(
-                    value = clipboardInputText,
-                    onValueChange = { clipboardInputText = it },
-                    label = { Text("Clipboard text") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = clipboardInputText,
+                        onValueChange = { clipboardInputText = it },
+                        label = { Text("Clipboard text") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!clipboardSyncStatus.isNullOrBlank()) {
+                        Text(
+                            text = clipboardSyncStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val pasted = clipboardManager.getText()?.text.orEmpty()
+                                clipboardInputText = pasted
+                                clipboardSyncStatus = "Pasted ${pasted.length} chars from Android clipboard"
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Paste Local")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(clipboardInputText))
+                                clipboardSyncStatus = "Copied ${clipboardInputText.length} chars to Android clipboard"
+                            },
+                            enabled = clipboardInputText.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Copy Local")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val targetNode = node
+                            if (fleetClient == null || targetNode == null) {
+                                clipboardSyncStatus = "Controller not enrolled or no node selected"
+                                return@OutlinedButton
+                            }
+                            isSyncingClipboard = true
+                            clipboardSyncStatus = "Fetching clipboard from ${targetNode.name}..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    fleetClient.fetchRemoteClipboard(targetNode.id)
+                                }
+                                isSyncingClipboard = false
+                                result.fold(
+                                    onSuccess = { remoteText ->
+                                        clipboardInputText = remoteText
+                                        clipboardManager.setText(AnnotatedString(remoteText))
+                                        clipboardSyncStatus = "Fetched ${remoteText.length} chars from ${targetNode.name}"
+                                        lastMacroStatus = "Clipboard fetched from ${targetNode.name}"
+                                    },
+                                    onFailure = { err ->
+                                        clipboardSyncStatus = "Fetch failed: ${err.message}"
+                                    },
+                                )
+                            }
+                        },
+                        enabled = !isSyncingClipboard,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Fetch from Host")
+                    }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = !isSyncingClipboard,
                     onClick = {
                         sendTextPayload("clipboard", clipboardInputText)
-                        showClipboardDialog = false
+                        val client = fleetClient
+                        if (client == null) {
+                            lastMacroStatus = "Clipboard sent via KVM session"
+                            showClipboardDialog = false
+                            return@Button
+                        }
+                        isSyncingClipboard = true
+                        clipboardSyncStatus = "Sending clipboard to host..."
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                client.pushClipboardText(clipboardInputText)
+                            }
+                            isSyncingClipboard = false
+                            result.fold(
+                                onSuccess = {
+                                    lastMacroStatus = "Clipboard sent to host"
+                                    showClipboardDialog = false
+                                },
+                                onFailure = { err ->
+                                    clipboardSyncStatus = "Send failed: ${err.message}"
+                                },
+                            )
+                        }
                     },
                 ) {
-                    Text("Send Clipboard")
+                    Text("Send to Host")
                 }
             },
             dismissButton = {
@@ -1868,6 +1968,7 @@ private fun CameraQrPreview(
 private fun DevicesScreen(
     mobileClient: MobileEnrollmentClient?,
     fleetClient: ControllerFleetClient?,
+    controllerUrl: String,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -2596,6 +2697,7 @@ private fun DevicesScreen(
     activeSerialDevice?.let { serialDev ->
         UsbSerialConsoleDialog(
             device = serialDev,
+            controllerUrl = controllerUrl,
             onDismiss = { activeSerialDevice = null },
         )
     }
@@ -2819,6 +2921,7 @@ private fun UsbOtgHardwareCard(
 @Composable
 private fun UsbSerialConsoleDialog(
     device: EnumeratedUsbDevice,
+    controllerUrl: String,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2829,6 +2932,8 @@ private fun UsbSerialConsoleDialog(
     var serialStatus by remember { mutableStateOf("Opening USB serial session...") }
     var consoleOutput by remember { mutableStateOf("") }
     var commandInput by remember { mutableStateOf("") }
+    var provisionControllerInput by remember(controllerUrl) { mutableStateOf(controllerUrl) }
+    var provisionTokenInput by remember { mutableStateOf("") }
 
     LaunchedEffect(device.deviceName, baudRate) {
         val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -2940,6 +3045,57 @@ private fun UsbSerialConsoleDialog(
                         Text("Send")
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = provisionControllerInput,
+                        onValueChange = { provisionControllerInput = it },
+                        label = { Text("Controller URL") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = provisionTokenInput,
+                        onValueChange = { provisionTokenInput = it },
+                        label = { Text("Node Token") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedButton(
+                    enabled = activeSession != null,
+                    onClick = {
+                        val session = activeSession ?: return@OutlinedButton
+                        val cmd = try {
+                            buildUsbProvisioningCommand(
+                                controllerUrl = provisionControllerInput,
+                                nodeToken = provisionTokenInput,
+                                targetKind = device.match?.kind ?: UsbTargetKind.KVM_APPLIANCE_GADGET,
+                            )
+                        } catch (e: IllegalArgumentException) {
+                            serialStatus = e.message ?: "Invalid provisioning parameters"
+                            return@OutlinedButton
+                        }
+                        scope.launch {
+                            val written = withContext(Dispatchers.IO) {
+                                session.writeLine(cmd)
+                            }
+                            if (written >= 0) {
+                                lineBuffer.append("> $cmd\n")
+                                consoleOutput = lineBuffer.allText()
+                                serialStatus = "Sent USB bootstrap provisioning command"
+                            } else {
+                                serialStatus = "Serial provisioning write failed ($written)"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Provision")
+                }
             }
         },
         confirmButton = {
@@ -2974,6 +3130,8 @@ private fun SettingsScreen(
     isRenewingCert: Boolean,
     onRenewCertificate: () -> Unit,
     onResetIdentity: () -> Unit,
+    requireDeviceAuth: Boolean,
+    onToggleRequireDeviceAuth: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val identity = remember(context) { KeystoreIdentityManager(context.applicationContext) }
@@ -3054,6 +3212,27 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Require Device Auth for Tunnel",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                "Prompt for biometric or device credential before starting ozma0.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = requireDeviceAuth,
+                            onCheckedChange = onToggleRequireDeviceAuth,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onStartTunnel) {
                             Text("Start Tunnel")
