@@ -217,7 +217,10 @@ fn ogg_page(
     }
     let crc = ogg_crc(&page);
     page[22..26].copy_from_slice(&crc.to_le_bytes());
-    *sequence += 1;
+    // Ogg serial sequence numbers are 32-bit and wrap on the wire.  Keep a
+    // long-running stream alive when the counter reaches its maximum instead
+    // of panicking in debug builds (release builds would silently wrap).
+    *sequence = sequence.wrapping_add(1);
     page
 }
 
@@ -234,6 +237,20 @@ fn ogg_crc(bytes: &[u8]) -> u32 {
         }
     }
     crc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ogg_sequence_wraps_at_wire_width() {
+        let mut sequence = u32::MAX;
+        let page = ogg_page(&mut sequence, 1, 0, false, false, b"audio");
+
+        assert_eq!(sequence, 0);
+        assert_eq!(&page[18..22], &u32::MAX.to_le_bytes());
+    }
 }
 
 async fn encode_hls(
