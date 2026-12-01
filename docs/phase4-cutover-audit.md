@@ -898,8 +898,15 @@ step; **Gap** = no Rust path.
   and a SCSI command subset, with no class-control requests or Bulk-Only Mass
   Storage Reset. Writes remain in the bounded overlay and persist only through
   its checksummed overlay file.
-- **VNC surface hardening.** Security None, Raw only, no auth/TLS, no
-  Tight/ZRLE/resize; acceptable only as a loopback/trusted-LAN opt-in.
+- **VNC remains plaintext and has limited session controls.** Without a
+  password file the server offers Security None; an optional password enables
+  RFB type-2 VNC authentication. Supported encodings are Raw, Hextile, ZLib,
+  Tight, and ZRLE, and ExtendedDesktopSize reports resize events from the
+  capture source. See [`phase4-vnc-server-report.md`](phase4-vnc-server-report.md).
+  Authentication uses weak shared-password DES and does not encrypt traffic;
+  there is no TLS/VeNCrypt or rate limiting. Client-initiated resize is denied,
+  continuous-updates and fence are unsupported, and the server has one source
+  and one shared input sink.
 - **Node/desktop breadth.** GPIO power, sensors, USB PD/emulation, phone
   endpoint, self-management, hardware inventory, clipboard sync, geometry,
   wallpaper, room correction, app monitor, tray, Windows/macOS.
