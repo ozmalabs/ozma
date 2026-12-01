@@ -907,9 +907,19 @@ step; **Gap** = no Rust path.
   there is no TLS/VeNCrypt or rate limiting. Client-initiated resize is denied,
   continuous-updates and fence are unsupported, and the server has one source
   and one shared input sink.
-- **Node/desktop breadth.** GPIO power, sensors, USB PD/emulation, phone
-  endpoint, self-management, hardware inventory, clipboard sync, geometry,
-  wallpaper, room correction, app monitor, tray, Windows/macOS.
+- **Node/desktop parity remains partial.** Desktop geometry/layout and
+  wallpaper have implemented subsets; remote clipboard currently supports
+  one-way controller reads, not bidirectional sync. Active room EQ uses a
+  disposable private filter chain, but it targets one existing sink, does not
+  move streams or change the default device, and has no live microphone
+  validation. Read-only `/storage`, `/apps`, and `/self` plus opt-in exact-PID
+  process controls provide bounded host observability/control, not the missing
+  hardware/chassis inventory or policy-based app monitoring. See
+  [`phase4-display-layout-report.md`](phase4-display-layout-report.md),
+  [`phase4-room-eq-report.md`](phase4-room-eq-report.md), and
+  [`phase4-storage-apps-report.md`](phase4-storage-apps-report.md). Remaining
+  gaps include GPIO power, sensors, USB PD/emulation, phone endpoint, broader
+  self-management metrics, app policy monitoring, tray, and Windows/macOS.
 
 ### 16.4 Deletion criteria status
 
