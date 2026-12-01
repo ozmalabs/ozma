@@ -268,9 +268,12 @@ fn read_u64(path: &Path) -> Result<Option<u64>, BusError> {
         }
     };
     let mut bytes = Vec::new();
-    file.take(MAX_VALUE_BYTES as u64)
+    file.take((MAX_VALUE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| io_failed(format!("could not read {}: {error}", path.display())))?;
+    if bytes.len() > MAX_VALUE_BYTES {
+        return Ok(None);
+    }
     let text = String::from_utf8_lossy(&bytes);
     Ok(text.trim().parse::<u64>().ok())
 }
@@ -329,9 +332,12 @@ fn read_polarity(path: &Path) -> Result<Option<PwmPolarity>, BusError> {
         }
     };
     let mut bytes = Vec::new();
-    file.take(MAX_VALUE_BYTES as u64)
+    file.take((MAX_VALUE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| io_failed(format!("could not read {}: {error}", path.display())))?;
+    if bytes.len() > MAX_VALUE_BYTES {
+        return Ok(None);
+    }
     let text = String::from_utf8_lossy(&bytes);
     match text.trim() {
         "normal" => Ok(Some(PwmPolarity::Normal)),
@@ -1023,6 +1029,18 @@ mod tests {
             fs::read_to_string(dir.join("period")).unwrap().trim(),
             "300000"
         );
+    }
+
+    #[tokio::test]
+    async fn oversized_sysfs_value_is_unavailable_without_truncation() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = exported_channel(temp.path(), "pwmchip0", 0);
+        fs::write(dir.join("period"), "9".repeat(MAX_VALUE_BYTES + 1)).unwrap();
+        let app = router(state_at(temp.path(), &["pwmchip0:0"]));
+
+        let (status, body) = get(&app, "/buses/pwm/pwmchip0/0").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "bus.unavailable");
     }
 
     #[tokio::test]
