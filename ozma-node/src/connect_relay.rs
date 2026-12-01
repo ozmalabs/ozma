@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use ozma_mesh::{MeshNode, WgPublicKey};
 use reqwest::{Certificate, Client, Identity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,6 +29,47 @@ const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_WG_CONFIG_PATH: &str = "/etc/wireguard/ozma-relay.conf";
 const MAX_MESH_PEERS: usize = 4096;
 const MAX_MESH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+/// The controller's mesh peer view contains runtime state in addition to the
+/// identity fields needed to configure a local tunnel. Keep this wire type
+/// deliberately narrow so malformed or incomplete peers cannot reach the
+/// mesh manager.
+#[derive(Debug, Deserialize)]
+struct ControllerMeshPeer {
+    id: String,
+    mesh_ip: String,
+    wg_port: u16,
+    wg_pubkey: String,
+}
+
+fn parse_mesh_peer(value: &Value) -> Result<MeshNode, String> {
+    let peer: ControllerMeshPeer = serde_json::from_value(value.clone())
+        .map_err(|error| format!("peer record is missing required fields: {error}"))?;
+    let id = peer.id.trim();
+    if id.is_empty() {
+        return Err("peer id must not be empty".to_owned());
+    }
+    let mesh_ip = peer.mesh_ip.trim();
+    let address = mesh_ip
+        .parse::<std::net::Ipv4Addr>()
+        .map_err(|_| format!("peer {id:?} has invalid mesh_ip {mesh_ip:?}"))?;
+    if address.is_unspecified() || address.is_multicast() {
+        return Err(format!("peer {id:?} has unusable mesh_ip {mesh_ip:?}"));
+    }
+    if peer.wg_port == 0 {
+        return Err(format!("peer {id:?} has an invalid WireGuard port"));
+    }
+    let public_key = WgPublicKey(peer.wg_pubkey.trim().to_owned());
+    public_key
+        .to_bytes()
+        .map_err(|error| format!("peer {id:?} has invalid WireGuard key: {error}"))?;
+    Ok(MeshNode {
+        id: id.to_owned(),
+        mesh_ip: address.to_string(),
+        wg_port: peer.wg_port,
+        wg_pubkey: public_key,
+    })
+}
 
 // ── Errors ───────────────────────────────────────────────────────────────────
 
@@ -540,6 +582,21 @@ impl ConnectRelayClient {
             });
         }
 
+        let mut seen_ids = std::collections::HashSet::with_capacity(peers.len());
+        for (index, peer) in peers.iter().enumerate() {
+            let node =
+                parse_mesh_peer(peer).map_err(|reason| ConnectRelayError::InvalidResponse {
+                    endpoint: endpoint.to_owned(),
+                    reason: format!("peer {index}: {reason}"),
+                })?;
+            if !seen_ids.insert(node.id.clone()) {
+                return Err(ConnectRelayError::InvalidResponse {
+                    endpoint: endpoint.to_owned(),
+                    reason: format!("peer {index}: duplicate id {:?}", node.id),
+                });
+            }
+        }
+
         Ok(peers.clone())
     }
 
@@ -820,7 +877,10 @@ mod tests {
             .into_boxed_str(),
         );
         let (base_url, _requests) = spawn_mock_connect_server(vec![
-            ("200 OK", r#"{"peers":[{"id":"node-a"}]}"#),
+            (
+                "200 OK",
+                r#"{"peers":[{"id":"node-a","mesh_ip":"10.200.1.2","wg_port":51820,"wg_pubkey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]}"#,
+            ),
             ("200 OK", r#"{"ok":true}"#),
             ("200 OK", oversized),
             ("200 OK", byte_oversized),
@@ -846,6 +906,65 @@ mod tests {
             byte_oversized,
             ConnectRelayError::InvalidResponse { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn mesh_peer_response_requires_valid_unique_identities() {
+        let (base_url, _requests) = spawn_mock_connect_server(vec![
+            (
+                "200 OK",
+                r#"{"peers":[{"id":"node-a","mesh_ip":"10.200.1.2","wg_port":0,"wg_pubkey":"bad"}]}"#,
+            ),
+            (
+                "200 OK",
+                r#"{"peers":[{"id":"node-a","mesh_ip":"10.200.1.2","wg_port":51820,"wg_pubkey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},{"id":"node-a","mesh_ip":"10.200.1.3","wg_port":51821,"wg_pubkey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]}"#,
+            ),
+        ])
+        .await;
+        let client = ConnectRelayClient::new(ConnectRelayConfig {
+            api_base: base_url.clone(),
+            token: "mesh-token".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let malformed = client.fetch_mesh_peers(&base_url).await.unwrap_err();
+        assert!(matches!(
+            malformed,
+            ConnectRelayError::InvalidResponse { .. }
+        ));
+        let duplicate = client.fetch_mesh_peers(&base_url).await.unwrap_err();
+        assert!(matches!(
+            duplicate,
+            ConnectRelayError::InvalidResponse { .. }
+        ));
+    }
+
+    #[test]
+    fn mesh_peer_identity_validation_rejects_incomplete_and_duplicate_records() {
+        let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let valid = serde_json::json!({
+            "id": "node-a",
+            "mesh_ip": "10.200.1.2",
+            "wg_port": 51820,
+            "wg_pubkey": key,
+            "tunnel": "idle"
+        });
+        let node = parse_mesh_peer(&valid).expect("valid identity fields");
+        assert_eq!(node.id, "node-a");
+        assert_eq!(node.mesh_ip, "10.200.1.2");
+        assert_eq!(node.wg_port, 51820);
+
+        for invalid in [
+            serde_json::json!({"id":"node-a","mesh_ip":"10.200.1.2","wg_port":0,"wg_pubkey":key}),
+            serde_json::json!({"id":"node-a","mesh_ip":"224.0.0.1","wg_port":51820,"wg_pubkey":key}),
+            serde_json::json!({"id":"node-a","mesh_ip":"10.200.1.2","wg_port":51820,"wg_pubkey":"bad"}),
+        ] {
+            assert!(
+                parse_mesh_peer(&invalid).is_err(),
+                "accepted invalid peer {invalid}"
+            );
+        }
     }
 
     #[test]
