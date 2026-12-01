@@ -435,6 +435,8 @@ pub struct SshKeyAuthenticator {
     permissions: PermissionSet,
 }
 
+const MAX_AUTHORIZED_KEYS_BYTES: usize = 1024 * 1024;
+
 impl SshKeyAuthenticator {
     pub fn new(authorized_keys: impl Into<PathBuf>) -> Self {
         Self {
@@ -455,12 +457,27 @@ impl SshKeyAuthenticator {
 
     /// Parse the configured file. Unreadable files are `auth.ssh_unavailable`.
     pub fn load_authorized_keys(&self) -> Result<AuthorizedKeys> {
-        let text = fs::read_to_string(&self.authorized_keys).map_err(|error| {
+        let bytes = fs::read(&self.authorized_keys).map_err(|error| {
             ApiError::new(
                 codes::SSH_UNAVAILABLE,
                 format!("cannot read the SSH authorized_keys file: {error}"),
             )
             .with_remediation("create the file or configure an existing authorized_keys path")
+        })?;
+        if bytes.len() > MAX_AUTHORIZED_KEYS_BYTES {
+            return Err(ApiError::new(
+                codes::SSH_UNAVAILABLE,
+                format!(
+                    "the SSH authorized_keys file exceeds the {MAX_AUTHORIZED_KEYS_BYTES}-byte limit"
+                ),
+            )
+            .with_remediation("remove stale keys or split the authorized_keys configuration"));
+        }
+        let text = String::from_utf8(bytes).map_err(|error| {
+            ApiError::new(
+                codes::SSH_UNAVAILABLE,
+                format!("the SSH authorized_keys file is not UTF-8: {error}"),
+            )
         })?;
         Ok(parse_authorized_keys(&text))
     }
@@ -823,6 +840,18 @@ mod tests {
             auth.load_authorized_keys().unwrap_err().code,
             codes::SSH_UNAVAILABLE
         );
+    }
+
+    #[test]
+    fn oversized_authorized_keys_is_unavailable() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("authorized_keys");
+        fs::write(&path, vec![b'x'; MAX_AUTHORIZED_KEYS_BYTES + 1]).unwrap();
+
+        let auth = SshKeyAuthenticator::new(&path);
+        let error = auth.load_authorized_keys().unwrap_err();
+        assert_eq!(error.code, codes::SSH_UNAVAILABLE);
+        assert!(error.message.contains("exceeds"));
     }
 
     #[test]
