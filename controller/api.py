@@ -4473,8 +4473,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"outputs": audio.outputs.list_outputs()}
 
     @app.post("/api/v1/audio/outputs/enable")
-    async def enable_audio_output(req: SelectOutputRequest) -> dict[str, Any]:
+    async def enable_audio_output(request: Request, req: SelectOutputRequest) -> dict[str, Any]:
         """Enable an audio output target (multiple can be active)."""
+        _require_scope(request, SCOPE_WRITE)
         if not audio:
             raise HTTPException(status_code=503, detail="Audio routing disabled")
         ok = await audio.outputs.enable_output(req.output_id)
@@ -4483,8 +4484,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "output_id": req.output_id}
 
     @app.post("/api/v1/audio/outputs/disable")
-    async def disable_audio_output(req: SelectOutputRequest) -> dict[str, Any]:
+    async def disable_audio_output(request: Request, req: SelectOutputRequest) -> dict[str, Any]:
         """Disable an audio output target."""
+        _require_scope(request, SCOPE_WRITE)
         if not audio:
             raise HTTPException(status_code=503, detail="Audio routing disabled")
         ok = await audio.outputs.disable_output(req.output_id)
