@@ -10,6 +10,15 @@ Black-box UI and end-to-end tests for the Ozma Android app (`labs.ozma.android`)
 
 ## Setup & Run
 
+Start the lightweight E2E test controller in a separate terminal (listens on `127.0.0.1:7380`, reachable from the Android emulator at `10.0.2.2:7380`, and prints an initial `ozma-enroll://v1/...` URI):
+
+```bash
+cd tests/e2e-mobile
+python3 start_test_controller.py
+```
+
+Then run the E2E suite against an Android emulator or device:
+
 ```bash
 cd tests/e2e-mobile
 npm install

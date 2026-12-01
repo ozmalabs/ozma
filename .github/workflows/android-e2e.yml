@@ -1,0 +1,138 @@
+name: Android E2E
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "tests/e2e-mobile/**"
+  pull_request:
+    paths:
+      - "tests/e2e-mobile/**"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  android-e2e:
+    name: Android Emulator E2E & Smoke
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Controller Python dependencies
+        run: python3 -m pip install --upgrade pip && pip install -r controller/requirements.txt
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install e2e-mobile Node dependencies
+        working-directory: tests/e2e-mobile
+        run: npm install
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Android JNI libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME || env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          if [ -z "${ANDROID_NDK_HOME}" ] || [ ! -d "${ANDROID_NDK_HOME}" ]; then
+            yes | sdkmanager "ndk;27.2.12479018"
+            export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          fi
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -o android/app/src/main/jniLibs \
+            build --release -p ozma-android-ffi --features jni
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build FOSS debug APK
+        working-directory: android
+        run: gradle assembleFossDebug
+
+      - name: Start E2E Test Controller
+        run: |
+          python3 tests/e2e-mobile/start_test_controller.py > /tmp/e2e-controller.log 2>&1 &
+          echo "CONTROLLER_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:7380/healthz; then
+              echo ""
+              cat /tmp/e2e-controller.log
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/e2e-controller.log
+          exit 1
+
+      - name: Run Android Emulator Smoke & E2E
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: arm64-v8a
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb wait-for-device
+            adb install -r android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+            adb shell am start -W -n labs.ozma.android/.MainActivity
+            sleep 3
+            adb shell pidof labs.ozma.android
+
+            if [ -n "${E2E_LLM_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+              cd tests/e2e-mobile
+              export E2E_ANDROID_DEVICE=emulator-5554
+              export OZMA_ANDROID_APK=../../android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+              npm run test:android
+            else
+              echo "Skipping live LLM e2e run: E2E_LLM_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY is unset."
+            fi
+        env:
+          E2E_LLM_API_KEY: ${{ secrets.E2E_LLM_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Stop E2E Test Controller
+        if: always()
+        run: |
+          if [ -n "${CONTROLLER_PID:-}" ]; then
+            kill "${CONTROLLER_PID}" || true
+          fi
+          if [ -f /tmp/e2e-controller.log ]; then
+            cat /tmp/e2e-controller.log
+          fi
