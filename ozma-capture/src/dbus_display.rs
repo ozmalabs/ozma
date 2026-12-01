@@ -1272,15 +1272,27 @@ impl Framebuffer {
     /// QEMU can change the display mode (and thus the console geometry) between
     /// the last `Scanout` and the following `Update` bands. Resizing lets the
     /// capture source apply the new geometry instead of failing the pipeline.
-    fn resize(&mut self, width: u32, height: u32) {
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), DBusError> {
         if width == self.width && height == self.height {
-            return;
+            return Ok(());
         }
-        let row_bytes = width as usize * 4;
-        let mut pixels = vec![0u8; row_bytes * height as usize];
-        let copy_width = width.min(self.width) as usize * 4;
+        let row_bytes = usize::try_from(width)
+            .ok()
+            .and_then(|width| width.checked_mul(4))
+            .ok_or_else(|| DBusError::oversized("Framebuffer row length overflows"))?;
+        let packed_len = row_bytes
+            .checked_mul(height as usize)
+            .ok_or_else(|| DBusError::oversized("Framebuffer allocation length overflows"))?;
+        let mut pixels = vec![0u8; packed_len];
+        let copy_width = usize::try_from(width.min(self.width))
+            .ok()
+            .and_then(|width| width.checked_mul(4))
+            .ok_or_else(|| DBusError::oversized("Framebuffer overlap row length overflows"))?;
         let copy_height = height.min(self.height) as usize;
-        let old_stride = self.width as usize * 4;
+        let old_stride = usize::try_from(self.width)
+            .ok()
+            .and_then(|width| width.checked_mul(4))
+            .ok_or_else(|| DBusError::oversized("Existing framebuffer stride overflows"))?;
         for row in 0..copy_height {
             let source = row * old_stride;
             let destination = row * row_bytes;
@@ -1290,6 +1302,7 @@ impl Framebuffer {
         self.width = width;
         self.height = height;
         self.pixels = pixels;
+        Ok(())
     }
 
     /// Framebuffer width in pixels.
@@ -2818,7 +2831,9 @@ impl DBusDisplaySource {
                                 height,
                                 "D-Bus console geometry changed; resizing Scanout"
                             );
-                            framebuffer.resize(width, height);
+                            framebuffer
+                                .resize(width, height)
+                                .map_err(|error| error.to_media_error(&self.config.id))?;
                         }
                     }
                     self.framebuffer = Some(framebuffer);
@@ -2847,7 +2862,9 @@ impl DBusDisplaySource {
                                         height,
                                         "D-Bus console geometry changed; resizing framebuffer"
                                     );
-                                    framebuffer.resize(width, height);
+                                    framebuffer
+                                        .resize(width, height)
+                                        .map_err(|error| error.to_media_error(&self.config.id))?;
                                 }
                             }
                         }
@@ -2898,7 +2915,16 @@ impl DBusDisplaySource {
                                 height,
                                 "D-Bus Update does not fit the current framebuffer; resizing for a display mode change"
                             );
-                            framebuffer.resize(width, height);
+                            if let Err(error) = framebuffer.resize(width, height) {
+                                tracing::debug!(
+                                    id = %self.config.id,
+                                    %error,
+                                    "D-Bus Update resize is oversized; waiting for a new Scanout"
+                                );
+                                self.framebuffer = None;
+                                self.format = FrameFormat::new(PixelFormat::Bgra, 0, 0);
+                                continue;
+                            }
                             if let Err(error) = framebuffer.apply_update(&message.body) {
                                 tracing::debug!(
                                     id = %self.config.id,
@@ -4364,7 +4390,7 @@ mod tests {
             height: 2,
             pixels: vec![1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2],
         };
-        framebuffer.resize(3, 3);
+        framebuffer.resize(3, 3).unwrap();
         assert_eq!(framebuffer.width(), 3);
         assert_eq!(framebuffer.height(), 3);
         assert_eq!(framebuffer.stride(), 12);
@@ -4374,6 +4400,21 @@ mod tests {
         assert_eq!(&framebuffer.pixels()[12..20], &[2u8; 8]);
         assert_eq!(&framebuffer.pixels()[20..24], &[0u8; 4]);
         assert_eq!(&framebuffer.pixels()[24..36], &[0u8; 12]);
+    }
+
+    #[test]
+    fn framebuffer_resize_rejects_overflowing_allocation() {
+        let mut framebuffer = Framebuffer {
+            width: 1,
+            height: 1,
+            pixels: vec![0; 4],
+        };
+        assert!(matches!(
+            framebuffer.resize(u32::MAX, u32::MAX),
+            Err(DBusError::Oversized(_))
+        ));
+        assert_eq!(framebuffer.width(), 1);
+        assert_eq!(framebuffer.height(), 1);
     }
 
     #[tokio::test]
