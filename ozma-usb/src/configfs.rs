@@ -24,7 +24,7 @@
 //! ```
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use crate::config::{
@@ -44,6 +44,7 @@ pub const DEFAULT_CONFIGFS_ROOT: &str = "/sys/kernel/config/usb_gadget";
 
 const CONFIG_NAME: &str = "c.1";
 const LANGUAGE_ID: &str = "0x409";
+const MAX_CONFIGFS_ATTR_BYTES: u64 = 4096;
 
 /// A safe Linux ConfigFS gadget controller.
 #[derive(Debug, Clone)]
@@ -137,16 +138,32 @@ impl ConfigFsUsbController {
     }
 
     fn read_attr(&self, path: &Path) -> Result<String, UsbError> {
-        fs::read_to_string(path)
+        let file = fs::File::open(path)
+            .map_err(|source| configfs_error("read attribute", path.to_path_buf(), source))?;
+        let mut bytes = Vec::new();
+        file.take(MAX_CONFIGFS_ATTR_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|source| configfs_error("read attribute", path.to_path_buf(), source))?;
+        if bytes.len() as u64 > MAX_CONFIGFS_ATTR_BYTES {
+            return Err(configfs_error(
+                "read attribute",
+                path.to_path_buf(),
+                std::io::Error::new(ErrorKind::InvalidData, "ConfigFS attribute exceeds 4 KiB"),
+            ));
+        }
+        String::from_utf8(bytes)
             .map(|value| value.trim().to_owned())
-            .map_err(|source| configfs_error("read attribute", path.to_path_buf(), source))
+            .map_err(|error| {
+                configfs_error(
+                    "read attribute",
+                    path.to_path_buf(),
+                    std::io::Error::new(ErrorKind::InvalidData, error),
+                )
+            })
     }
 
     fn read_attr_opt(&self, path: &Path) -> Option<String> {
-        fs::read_to_string(path)
-            .ok()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
+        self.read_attr(path).ok().filter(|value| !value.is_empty())
     }
 
     fn create_config_link(&self, gadget: &str, function_name: &str) -> Result<(), UsbError> {
@@ -761,4 +778,22 @@ fn create_symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
         ErrorKind::Unsupported,
         "configuration symlinks require a Unix host",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn configfs_attribute_read_rejects_oversized_values() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("attr");
+        fs::write(&path, vec![b'x'; MAX_CONFIGFS_ATTR_BYTES as usize + 1]).expect("write");
+        let controller = ConfigFsUsbController::new(temp.path());
+        let error = controller
+            .read_attr(&path)
+            .expect_err("oversized attribute");
+        assert_eq!(error.kind(), "configfs-io");
+    }
 }
