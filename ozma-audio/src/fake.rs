@@ -13,6 +13,14 @@ pub const DEFAULT_TONE_HZ: f64 = 440.0;
 /// Number of frames a default fake source produces before ending the stream.
 pub const DEFAULT_FRAME_LIMIT: u64 = 10;
 
+fn interleaved_sample_count(samples_per_channel: usize, channels: u8) -> Result<usize, AudioError> {
+    samples_per_channel
+        .checked_mul(usize::from(channels))
+        .ok_or_else(|| {
+            AudioError::InvalidFrame("interleaved sample count overflows usize".to_owned())
+        })
+}
+
 /// A deterministic audio source: a sine tone or silence, sampled at a fixed
 /// rate, with strictly increasing PTS and sequence numbers.
 ///
@@ -165,10 +173,11 @@ impl AudioSource for FakeAudioSource {
         let sample_offset = self
             .frames_emitted()
             .saturating_mul(samples_per_channel as u64);
+        let sample_count = interleaved_sample_count(samples_per_channel, self.format.channels)?;
 
-        let mut samples = Vec::with_capacity(samples_per_channel * channels);
+        let mut samples = Vec::with_capacity(sample_count);
         match self.tone_hz {
-            None => samples.resize(samples_per_channel * channels, 0),
+            None => samples.resize(sample_count, 0),
             Some(hz) => {
                 let rate = f64::from(self.format.sample_rate);
                 for index in 0..samples_per_channel {
@@ -297,5 +306,11 @@ mod tests {
             source.next_frame().await.unwrap_err(),
             AudioError::InvalidFrame(_)
         ));
+    }
+
+    #[test]
+    fn interleaved_sample_count_rejects_overflow() {
+        assert!(interleaved_sample_count(usize::MAX, 2).is_err());
+        assert_eq!(interleaved_sample_count(960, 2).unwrap(), 1_920);
     }
 }
