@@ -182,7 +182,8 @@ fn capture_rgb24(width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
             SRCCOPY,
         );
 
-        let mut bgra = vec![0u8; (width as usize) * (height as usize) * 4];
+        let bgra_len = checked_frame_bytes(width, height, 4)?;
+        let mut bgra = vec![0u8; bgra_len];
         if blt_ok.is_ok() {
             let mut bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -217,7 +218,8 @@ fn capture_rgb24(width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
         }
 
         // Convert BGRA -> RGB24
-        let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
+        let rgb_len = checked_frame_bytes(width, height, 3)?;
+        let mut rgb = Vec::with_capacity(rgb_len);
         for idx in 0..(bgra.len() / 4) {
             let px = &bgra[idx * 4..(idx + 1) * 4];
             rgb.push(px[2]);
@@ -225,5 +227,32 @@ fn capture_rgb24(width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
             rgb.push(px[0]);
         }
         Ok(rgb)
+    }
+}
+
+fn checked_frame_bytes(
+    width: u32,
+    height: u32,
+    bytes_per_pixel: usize,
+) -> Result<usize, MediaError> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
+        .ok_or_else(|| {
+            MediaError::capture(
+                WINDOWS_DEFAULT_ID,
+                format!("frame dimensions {width}x{height} overflow the pixel buffer size"),
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_frame_bytes;
+
+    #[test]
+    fn frame_buffer_sizing_rejects_overflow() {
+        assert_eq!(checked_frame_bytes(1920, 1080, 4).unwrap(), 8_294_400);
+        assert!(checked_frame_bytes(u32::MAX, u32::MAX, 4).is_err());
     }
 }
