@@ -596,10 +596,14 @@ test('sources contain no code execution, HTML injection, remote assets, or grids
     assert.doesNotMatch(source, /gridstack/i);
     assert.doesNotMatch(source, /https?:\/\//i);
     assert.doesNotMatch(source, /@import/i);
-    assert.doesNotMatch(source, /fetch\s*\(/);
     assert.doesNotMatch(source, /XMLHttpRequest/);
     assert.doesNotMatch(source, /WebSocket/);
   }
+  // The editor can browse/install packs through its own controller only.
+  // External or absolute URLs are rejected above, and requests must remain
+  // same-origin so the static UI cannot send credentials to another host.
+  assert.equal((JS_SOURCE.match(/\bfetch\s*\(/g) || []).length, 2);
+  assert.equal((JS_SOURCE.match(/credentials:\s*'same-origin'/g) || []).length, 2);
   assert.doesNotMatch(CSS_SOURCE, /url\s*\(/i);
   assert.doesNotMatch(JS_SOURCE, /\.innerText\s*=\s*[^;]*\+/);
 });
