@@ -5429,6 +5429,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def node_rpa_click_text(node_id: str, body: dict) -> Any:
         return await _node_rpa_proxy(node_id, "click_text", "POST", body)
 
+    @app.post("/api/v1/nodes/{node_id}/rpa/click_element")
+    async def node_rpa_click_element(request: Request, node_id: str) -> Any:
+        """Click one scene/OCR element through the node's guarded RPA route."""
+        _require_scope(request, SCOPE_WRITE)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(
+                400, "RPA click_element body must be valid JSON"
+            ) from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "RPA click_element body must be a JSON object")
+        return await _node_rpa_proxy(node_id, "click_element", "POST", body)
+
     @app.post("/api/v1/nodes/{node_id}/rpa/type")
     async def node_rpa_type(node_id: str, body: dict) -> dict[str, Any]:
         return await _node_rpa_proxy(node_id, "type", "POST", body)

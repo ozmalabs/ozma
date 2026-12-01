@@ -231,9 +231,10 @@ Focused tests added:
 
 The controller proxy exposes both text wait endpoints and allows 65 seconds
 for either bounded 60-second operation. It also proxies `click_text`,
-`enter_bios`, `set_boot_usb`, and the bounded script route. The node's
-`click_element` route has no dedicated node-scoped controller API route yet;
-that action is available through the bounded script proxy or the node API.
+`click_element`, `enter_bios`, `set_boot_usb`, and the bounded script route.
+`POST /api/v1/nodes/{id}/rpa/click_element` requires controller write scope,
+validates that the request is a JSON object, then forwards it to the node; typed
+node errors pass through.
 
 Focused controller compatibility tests in `ozma-node/src/controller_compat.rs`
 include `rpa_click_element_matches_by_id_and_label_and_handles_missing`,
@@ -244,7 +245,12 @@ include `rpa_click_element_matches_by_id_and_label_and_handles_missing`,
 `rpa_set_boot_usb_returns_503_when_backends_unconfigured`, and
 `rpa_enter_bios_uses_bitmap_fallback_when_ocr_unavailable`. These tests use
 fake capture/input/OCR backends; they do not establish live firmware
-compatibility.
+compatibility. Controller forwarding, write-scope enforcement, malformed-body
+rejection, and typed error passthrough are covered by
+`test_rpa_click_element_proxy_forwards_body_and_preserves_typed_errors`,
+`test_rpa_click_element_rejects_malformed_or_non_object_json`,
+`test_rpa_click_element_requires_write_scope`, and the click_element entry in
+`PROXY_CASES`.
 
 ## Remaining gaps
 

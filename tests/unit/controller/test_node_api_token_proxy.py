@@ -291,6 +291,12 @@ PROXY_CASES = [
         {"text": "boot\n"},
         "/serial/send",
     ),
+    (
+        "post",
+        f"/api/v1/nodes/{NODE_ID}/rpa/click_element",
+        {"id": "submit-btn"},
+        "/api/v1/rpa/click_element",
+    ),
     ("get", f"/api/v1/audio/nodes?node_id={NODE_ID}", None, "/audio/nodes"),
     (
         "post",
@@ -642,6 +648,108 @@ def test_controller_only_surface_proxies_preserve_typed_unsupported(
     record = fake_node.requests[-1]
     assert record["path"].startswith(node_path)
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_rpa_click_element_proxy_forwards_body_and_preserves_typed_errors(
+    fake_node, tmp_path
+):
+    request_body = {
+        "id": "submit-btn",
+        "label": "Submit Order",
+        "role": "button",
+        "button": "right",
+    }
+    typed_error = {
+        "ok": False,
+        "code": "element-not-found",
+        "error": "no visible element matched the selector",
+        "remediation": "refresh the scene and use a visible element selector",
+    }
+    fake_node.responder = lambda _method, _record: (
+        404,
+        typed_error,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/rpa/click_element", json=request_body
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json() == typed_error
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/api/v1/rpa/click_element"
+    assert record["body"] == request_body
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert TOKEN not in response.text
+
+
+def test_rpa_click_element_rejects_malformed_or_non_object_json(
+    fake_node, tmp_path
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+    url = f"/api/v1/nodes/{NODE_ID}/rpa/click_element"
+
+    malformed = client.post(
+        url, content=b"{", headers={"content-type": "application/json"}
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["detail"] == (
+        "RPA click_element body must be valid JSON"
+    )
+
+    non_object = client.post(url, json=["submit-btn"])
+    assert non_object.status_code == 400
+    assert non_object.json()["detail"] == (
+        "RPA click_element body must be a JSON object"
+    )
+    assert fake_node.requests == []
+
+
+def test_rpa_click_element_requires_write_scope(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    url = f"/api/v1/nodes/{NODE_ID}/rpa/click_element"
+    body = {"label": "Submit"}
+
+    denied = client.post(
+        url, json=body, headers={"Authorization": "Bearer read-token"}
+    )
+    assert denied.status_code == 403, denied.text
+    assert fake_node.requests == []
+
+    allowed = client.post(
+        url, json=body, headers={"Authorization": "Bearer write-token"}
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert fake_node.requests[-1]["body"] == body
 
 
 @pytest.mark.parametrize(
