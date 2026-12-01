@@ -526,3 +526,136 @@ class TestDeviceManagementPermissions:
         # Alice can read and delete her own device
         assert client.get(f"/api/v1/mobile/devices/{dev_a['device_id']}").status_code == 200
         assert client.delete(f"/api/v1/mobile/devices/{dev_a['device_id']}").status_code == 200
+
+
+class TestNodeOnboardingAndPhoneRegistration:
+    def test_onboard_node_json_and_token_reuse_rejected(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="admin-1")
+        resp = client.post(
+            "/api/v1/nodes/onboard",
+            json={
+                "token": tok["token"],
+                "node_id": "display-stick-01",
+                "machine_class": "display-stick-v1",
+                "endpoint": "10.200.0.55:7381",
+                "payload": "ozma-node-enroll://v1/ignored/display-stick-v1",
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["node_id"] == "display-stick-01"
+        assert data["machine_class"] == "display-stick-v1"
+        assert ipaddress.IPv4Address(data["assigned_ip"]) in MOBILE_WG_SUBNET
+        assert "display-stick-01" in mgr.onboarded_nodes
+
+        # Token is single-use
+        reuse = client.post(
+            "/api/v1/nodes/onboard",
+            json={"token": tok["token"], "node_id": "display-stick-02"},
+        )
+        assert reuse.status_code == 401
+        assert reuse.json()["detail"]["code"] == "token_already_used"
+
+    def test_onboard_node_raw_uri_and_validation_errors(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="admin-1")
+        raw_uri = (
+            f"ozma-node-enroll://v1/{tok['token']}/display-stick-v1/"
+            "ctrl.ozma.local:8443?name=stick-lab-01"
+        )
+        resp = client.post(
+            "/api/v1/nodes/onboard",
+            content=raw_uri,
+            headers={"Content-Type": "text/plain"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["node_id"] == "stick-lab-01"
+        assert data["machine_class"] == "display-stick-v1"
+        assert data["endpoint"] == "ctrl.ozma.local:8443"
+        assert ipaddress.IPv4Address(data["assigned_ip"]) in MOBILE_WG_SUBNET
+
+        # Unsupported URI version
+        bad_ver = client.post(
+            "/api/v1/nodes/onboard",
+            content="ozma-node-enroll://v2/tok_12345678",
+            headers={"Content-Type": "text/plain"},
+        )
+        assert bad_ver.status_code == 400
+        assert bad_ver.json()["detail"]["code"] == "invalid_payload"
+
+        # Expired token
+        exp_tok = mgr.create_enrollment_token(user_id="admin-1", ttl_seconds=10)
+        clock.advance(11)
+        expired = client.post(
+            "/api/v1/nodes/onboard",
+            json={"token": exp_tok["token"], "node_id": "stick-late"},
+        )
+        assert expired.status_code == 401
+        assert expired.json()["detail"]["code"] == "token_expired"
+
+    def test_register_phone_node_create_update_and_validation(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        payload = {
+            "device_id": "pixel-9-pro",
+            "mesh_ip": "10.202.0.12",
+            "capabilities": {"camera": True, "microphone": True, "uac2_audio": True},
+            "ports": [
+                {"id": "camera", "direction": "source", "media_type": "video"},
+                {"id": "audio_in", "direction": "source", "media_type": "audio"},
+                {"id": "audio_out", "direction": "sink", "media_type": "audio"},
+                {"id": "battery", "direction": "source", "media_type": "data"},
+            ],
+        }
+        resp = client.post("/api/v1/nodes/register-phone", json=payload)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["node_id"] == "pixel-9-pro"
+        assert data["mesh_ip"] == "10.202.0.12"
+        assert "pixel-9-pro" in mgr.phone_nodes
+        first_reg = mgr.phone_nodes["pixel-9-pro"].registered_at
+
+        # Update existing phone node (also using Android `id` alias)
+        clock.advance(5)
+        upd = client.post(
+            "/api/v1/nodes/register-phone",
+            json={
+                "id": "pixel-9-pro",
+                "mesh_ip": "10.202.0.13",
+                "capabilities": {"camera": False, "microphone": True},
+                "ports": [{"id": "audio_in", "direction": "source", "media_type": "audio"}],
+            },
+        )
+        assert upd.status_code == 200
+        assert upd.json()["ok"] is True
+        assert upd.json()["node_id"] == "pixel-9-pro"
+        assert mgr.phone_nodes["pixel-9-pro"].mesh_ip == "10.202.0.13"
+        assert mgr.phone_nodes["pixel-9-pro"].registered_at == first_reg
+        assert mgr.phone_nodes["pixel-9-pro"].updated_at == first_reg + 5
+
+        # Validation errors
+        bad_id = client.post("/api/v1/nodes/register-phone", json={"device_id": "  ", "mesh_ip": "10.202.0.12"})
+        assert bad_id.status_code == 400
+        assert bad_id.json()["detail"]["code"] == "invalid_device_id"
+
+        bad_ip = client.post("/api/v1/nodes/register-phone", json={"device_id": "p1", "mesh_ip": "not-an-ip"})
+        assert bad_ip.status_code == 400
+        assert bad_ip.json()["detail"]["code"] == "invalid_mesh_ip"
+
+        # Unauthenticated request rejected
+        unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        unauth = unauth_client.post("/api/v1/nodes/register-phone", json=payload)
+        assert unauth.status_code == 401

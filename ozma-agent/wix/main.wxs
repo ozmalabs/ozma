@@ -258,6 +258,7 @@
       <DialogRef Id="BrowseDlg" />
       <DialogRef Id="DiskCostDlg" />
       <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="ExitDialog" />
       <DialogRef Id="FatalError" />
       <DialogRef Id="FilesInUse" />
       <DialogRef Id="MsiRMFilesInUse" />
@@ -337,11 +338,18 @@
         <Show Dialog="WelcomeDlg"              Before="ProgressDlg">NOT Installed</Show>
         <Show Dialog="ResumeDlg"               Before="ProgressDlg">Installed AND RESUME</Show>
         <Show Dialog="MaintenanceWelcomeDlg"   Before="ProgressDlg">Installed AND NOT RESUME AND NOT PATCH</Show>
+        <Show Dialog="ExitDialog"              OnExit="success" />
       </InstallUISequence>
 
+      <AdminUISequence>
+        <Show Dialog="ExitDialog"              OnExit="success" />
+      </AdminUISequence>
+
       <!-- Welcome → InstallDir → OzmaConfig → VerifyReady (→ Progress → Finish via WixUI_Common) -->
-      <Publish Dialog="WelcomeDlg"      Control="Next"   Event="NewDialog" Value="InstallDirDlg"  Order="2">1</Publish>
-      <Publish Dialog="InstallDirDlg"   Control="Next"   Event="NewDialog" Value="OzmaConfigDlg"  Order="2">1</Publish>
+      <Publish Dialog="WelcomeDlg"      Control="Next"         Event="NewDialog"  Value="InstallDirDlg"      Order="2">1</Publish>
+      <Publish Dialog="InstallDirDlg"   Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg"   Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg"         Order="2">1</Publish>
+      <Publish Dialog="InstallDirDlg"   Control="Next"         Event="NewDialog"  Value="OzmaConfigDlg"      Order="2">1</Publish>
       <Publish Dialog="InstallDirDlg"   Control="Back"   Event="NewDialog" Value="WelcomeDlg"     Order="2">1</Publish>
       <Publish Dialog="VerifyReadyDlg"  Control="Back"   Event="NewDialog" Value="OzmaConfigDlg"  Order="2">NOT Installed</Publish>
       <Publish Dialog="VerifyReadyDlg"  Control="Back"   Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed</Publish>

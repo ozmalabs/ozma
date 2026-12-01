@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
+import json
 import logging
 import secrets
 import threading
@@ -20,7 +21,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -179,6 +180,61 @@ def _evaluate_attestation(
     return ("verified" if has_attestation else "unverified"), reasons
 
 
+def _parse_node_enroll_uri(uri: str) -> dict[str, str | None]:
+    """Parse an ``ozma-node-enroll://v1/<token>[/<target>[/<endpoint>]][?...]`` URI."""
+    cleaned = (uri or "").strip()
+    prefix = "ozma-node-enroll://"
+    if not cleaned.lower().startswith(prefix):
+        raise MobileEnrollmentError(
+            "invalid_payload",
+            "node onboarding URI must start with ozma-node-enroll://",
+            400,
+        )
+    rest = cleaned[len(prefix):]
+    path_part, _, query_part = rest.partition("?")
+    segments = [unquote(seg) for seg in path_part.split("/") if seg]
+    if len(segments) < 2:
+        raise MobileEnrollmentError(
+            "invalid_payload",
+            "ozma-node-enroll URI must include version and token",
+            400,
+        )
+    version, token = segments[0], segments[1]
+    if version != "v1":
+        raise MobileEnrollmentError(
+            "invalid_payload",
+            f"unsupported node onboarding version: {version}",
+            400,
+        )
+    if not token:
+        raise MobileEnrollmentError("invalid_token", "onboarding token is required", 400)
+
+    qs = parse_qs(query_part, keep_blank_values=False)
+
+    def _q(key: str) -> str | None:
+        vals = qs.get(key)
+        if not vals:
+            return None
+        val = vals[0].strip()
+        return val or None
+
+    machine_class = (
+        _q("machine_class")
+        or _q("target")
+        or _q("hardware_target")
+        or (segments[2].strip() if len(segments) > 2 and segments[2].strip() else None)
+    )
+    endpoint = _q("endpoint") or (segments[3].strip() if len(segments) > 3 and segments[3].strip() else None)
+    node_id = _q("node_id") or _q("name")
+
+    return {
+        "token": token,
+        "machine_class": machine_class,
+        "endpoint": endpoint,
+        "node_id": node_id,
+    }
+
+
 @dataclass
 class EnrollmentToken:
     token: str
@@ -227,6 +283,52 @@ class MobileDevice:
             "key_backing_tier": self.key_backing_tier,
             "revoked": self.revoked,
             "revoked_at": self.revoked_at,
+        }
+
+
+@dataclass
+class OnboardedNode:
+    node_id: str
+    user_id: str
+    machine_class: str
+    endpoint: str | None
+    assigned_ip: str
+    onboarded_at: float
+    payload: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "node_id": self.node_id,
+            "user_id": self.user_id,
+            "machine_class": self.machine_class,
+            "endpoint": self.endpoint,
+            "assigned_ip": self.assigned_ip,
+            "onboarded_at": self.onboarded_at,
+        }
+
+
+@dataclass
+class PhoneNode:
+    device_id: str
+    mesh_ip: str
+    capabilities: dict[str, Any]
+    ports: list[dict[str, Any]]
+    connection: str
+    vendor: str
+    registered_at: float
+    updated_at: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "node_id": self.device_id,
+            "device_id": self.device_id,
+            "mesh_ip": self.mesh_ip,
+            "capabilities": dict(self.capabilities),
+            "ports": list(self.ports),
+            "connection": self.connection,
+            "vendor": self.vendor,
+            "registered_at": self.registered_at,
+            "updated_at": self.updated_at,
         }
 
 
@@ -387,6 +489,8 @@ class MobileEnrollmentManager:
 
         self._tokens: dict[str, EnrollmentToken] = {}
         self._devices: dict[str, MobileDevice] = {}
+        self._onboarded_nodes: dict[str, OnboardedNode] = {}
+        self._phone_nodes: dict[str, PhoneNode] = {}
         self._wg_peers: dict[str, dict[str, str]] = {}
         self._active_sessions: dict[str, set[str]] = {}
         self._revoked_serials: set[str] = set()
@@ -405,6 +509,16 @@ class MobileEnrollmentManager:
     def wg_peers(self) -> dict[str, dict[str, str]]:
         with self._lock:
             return dict(self._wg_peers)
+
+    @property
+    def onboarded_nodes(self) -> dict[str, OnboardedNode]:
+        with self._lock:
+            return dict(self._onboarded_nodes)
+
+    @property
+    def phone_nodes(self) -> dict[str, PhoneNode]:
+        with self._lock:
+            return dict(self._phone_nodes)
 
     def register_session(self, device_id: str, session_id: str) -> None:
         """Track an active relay session for a device (dropped on revocation)."""
@@ -470,6 +584,7 @@ class MobileEnrollmentManager:
     def _allocate_ip_locked(self) -> str:
         """Allocate next free host IP in 10.202.0.0/16 (excluding network/gateway/broadcast)."""
         used = {d.assigned_ip for d in self._devices.values() if not d.revoked}
+        used.update(n.assigned_ip for n in self._onboarded_nodes.values())
         base = int(MOBILE_WG_SUBNET.network_address)
         max_host = MOBILE_WG_SUBNET.num_addresses - 1  # exclude broadcast (.255.255)
         for _ in range(max_host - 2):
@@ -718,6 +833,141 @@ class MobileEnrollmentManager:
             "dropped_sessions": dropped_sessions,
         }
 
+    def onboard_node(
+        self,
+        *,
+        payload: Any = None,
+        token: str | None = None,
+        node_id: str | None = None,
+        machine_class: str | None = None,
+        endpoint: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate a node onboarding token/URI and record the onboarded node/display."""
+        parsed_uri: dict[str, str | None] = {}
+        raw_payload_str: str | None = None
+
+        if isinstance(payload, str) and payload.strip():
+            raw_payload_str = payload.strip()
+            if raw_payload_str.lower().startswith("ozma-node-enroll://"):
+                parsed_uri = _parse_node_enroll_uri(raw_payload_str)
+            elif raw_payload_str.startswith("{"):
+                try:
+                    payload = json.loads(raw_payload_str)
+                except ValueError as exc:
+                    raise MobileEnrollmentError("invalid_payload", f"invalid JSON payload: {exc}", 400) from exc
+            elif not token:
+                raise MobileEnrollmentError(
+                    "invalid_payload",
+                    "payload must be an ozma-node-enroll://v1/... URI or JSON object",
+                    400,
+                )
+
+        if isinstance(payload, dict):
+            nested = payload.get("payload")
+            if isinstance(nested, str) and nested.strip().lower().startswith("ozma-node-enroll://"):
+                raw_payload_str = nested.strip()
+                parsed_uri = _parse_node_enroll_uri(raw_payload_str)
+            token = token or payload.get("token")
+            node_id = node_id or payload.get("node_id") or payload.get("name")
+            machine_class = (
+                machine_class
+                or payload.get("machine_class")
+                or payload.get("hardware_target")
+                or payload.get("target")
+            )
+            endpoint = endpoint or payload.get("endpoint")
+
+        resolved_token = (token or parsed_uri.get("token") or "").strip()
+        if not resolved_token:
+            raise MobileEnrollmentError("invalid_token", "onboarding token is required", 400)
+
+        resolved_node_id = (node_id or parsed_uri.get("node_id") or "").strip() or f"node-{uuid.uuid4().hex[:12]}"
+        resolved_machine_class = (machine_class or parsed_uri.get("machine_class") or "").strip() or "display-stick"
+        resolved_endpoint = (endpoint or parsed_uri.get("endpoint") or "").strip() or None
+
+        now = self._now_fn()
+        with self._lock:
+            tok_rec = self._consume_token_locked(resolved_token, now)
+            existing = self._onboarded_nodes.get(resolved_node_id)
+            assigned_ip = existing.assigned_ip if existing is not None else self._allocate_ip_locked()
+            node = OnboardedNode(
+                node_id=resolved_node_id,
+                user_id=tok_rec.user_id,
+                machine_class=resolved_machine_class,
+                endpoint=resolved_endpoint,
+                assigned_ip=assigned_ip,
+                onboarded_at=now,
+                payload=raw_payload_str,
+            )
+            self._onboarded_nodes[resolved_node_id] = node
+            tok_rec.device_id = resolved_node_id
+
+        return {
+            "ok": True,
+            "node_id": node.node_id,
+            "name": node.node_id,
+            "status": "onboarded",
+            "machine_class": node.machine_class,
+            "endpoint": node.endpoint,
+            "assigned_ip": node.assigned_ip,
+            "onboarded_at": node.onboarded_at,
+        }
+
+    def register_phone_node(
+        self,
+        *,
+        device_id: str,
+        mesh_ip: str,
+        capabilities: dict[str, Any] | None = None,
+        ports: list[dict[str, Any]] | None = None,
+        connection: str = "wireguard",
+        vendor: str = "Android",
+    ) -> dict[str, Any]:
+        """Register or update a Phone-as-Node record."""
+        cleaned_id = (device_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_device_id", "device_id is required", 400)
+
+        cleaned_ip = (mesh_ip or "").strip()
+        if not cleaned_ip:
+            raise MobileEnrollmentError("invalid_mesh_ip", "mesh_ip is required", 400)
+        try:
+            ipaddress.ip_address(cleaned_ip)
+        except ValueError as exc:
+            raise MobileEnrollmentError("invalid_mesh_ip", f"invalid mesh_ip: {exc}", 400) from exc
+
+        if capabilities is not None and not isinstance(capabilities, dict):
+            raise MobileEnrollmentError("invalid_capabilities", "capabilities must be an object", 400)
+        if ports is not None and not isinstance(ports, list):
+            raise MobileEnrollmentError("invalid_ports", "ports must be a list", 400)
+
+        now = self._now_fn()
+        with self._lock:
+            existing = self._phone_nodes.get(cleaned_id)
+            registered_at = existing.registered_at if existing is not None else now
+            record = PhoneNode(
+                device_id=cleaned_id,
+                mesh_ip=cleaned_ip,
+                capabilities=dict(capabilities or {}),
+                ports=list(ports or []),
+                connection=(connection or "wireguard").strip() or "wireguard",
+                vendor=(vendor or "Android").strip() or "Android",
+                registered_at=registered_at,
+                updated_at=now,
+            )
+            self._phone_nodes[cleaned_id] = record
+
+        return {
+            "ok": True,
+            "node_id": record.device_id,
+            "device_id": record.device_id,
+            "mesh_ip": record.mesh_ip,
+            "capabilities": dict(record.capabilities),
+            "ports": list(record.ports),
+            "registered_at": record.registered_at,
+            "updated_at": record.updated_at,
+        }
+
 
 def _extract_client_cert_pem(request: Request) -> str:
     """Extract mTLS client certificate PEM from ASGI TLS extension or proxy header."""
@@ -752,8 +1002,10 @@ def _is_admin(ctx: AuthContext) -> bool:
 
 
 def build_router(manager: MobileEnrollmentManager) -> APIRouter:
-    """Build the `/api/v1/mobile/*` FastAPI router."""
+    """Build the `/api/v1/mobile/*` and `/api/v1/nodes/*` FastAPI router."""
+    root = APIRouter()
     router = APIRouter(prefix="/api/v1/mobile", tags=["mobile"])
+    nodes_router = APIRouter(prefix="/api/v1/nodes", tags=["nodes"])
 
     @router.post("/enrollment-tokens", status_code=201)
     def create_enrollment_token(request: Request, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
@@ -834,4 +1086,63 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
 
-    return router
+    @nodes_router.post("/onboard")
+    async def onboard_node(request: Request) -> dict[str, Any]:
+        raw_bytes = await request.body()
+        raw_text = raw_bytes.decode("utf-8", errors="replace").strip() if raw_bytes else ""
+        if not raw_text:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_payload", "message": "request body is required"},
+            )
+
+        body: dict[str, Any] = {}
+        if raw_text.lower().startswith("ozma-node-enroll://"):
+            body = {"payload": raw_text}
+        else:
+            try:
+                parsed = json.loads(raw_text)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "invalid_payload", "message": f"invalid JSON or node URI: {exc}"},
+                ) from exc
+            if isinstance(parsed, str):
+                body = {"payload": parsed}
+            elif isinstance(parsed, dict):
+                body = parsed
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "invalid_payload", "message": "request body must be a JSON object or URI"},
+                )
+
+        try:
+            return manager.onboard_node(
+                payload=body.get("payload"),
+                token=body.get("token"),
+                node_id=body.get("node_id") or body.get("name"),
+                machine_class=body.get("machine_class") or body.get("hardware_target") or body.get("target"),
+                endpoint=body.get("endpoint"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.post("/register-phone")
+    def register_phone_node(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.register_phone_node(
+                device_id=str(body.get("device_id") or body.get("id") or body.get("node_id") or ""),
+                mesh_ip=str(body.get("mesh_ip") or ""),
+                capabilities=body.get("capabilities"),
+                ports=body.get("ports"),
+                connection=str(body.get("connection") or "wireguard"),
+                vendor=str(body.get("vendor") or "Android"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    root.include_router(router)
+    root.include_router(nodes_router)
+    return root
