@@ -7,6 +7,7 @@
 //! Fingerprints are SHA-256 hex and are compared after normalising common
 //! separators and the `sha256:` prefix.
 
+use std::io::Read;
 use std::path::Path;
 
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
@@ -25,7 +26,14 @@ const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;
 /// `CERTIFICATE` blocks. The first certificate is returned.
 pub fn load_certificate(path: impl AsRef<Path>) -> Result<Vec<u8>, ApiError> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path).map_err(|error| {
+    let file = std::fs::File::open(path).map_err(|error| {
+        error::certificate(format!(
+            "Could not read certificate '{}': {error}",
+            path.display()
+        ))
+        .with_remediation("Pass --cert with a readable DER or PEM certificate file.")
+    })?;
+    let bytes = read_certificate_bytes(file).map_err(|error| {
         error::certificate(format!(
             "Could not read certificate '{}': {error}",
             path.display()
@@ -34,6 +42,21 @@ pub fn load_certificate(path: impl AsRef<Path>) -> Result<Vec<u8>, ApiError> {
     })?;
     parse_certificate(&bytes)
         .map_err(|error| error.with_details(json!({ "path": path.display().to_string() })))
+}
+
+fn read_certificate_bytes(mut reader: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(MAX_CERTIFICATE_BYTES.min(4096));
+    reader
+        .by_ref()
+        .take((MAX_CERTIFICATE_BYTES as u64) + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_CERTIFICATE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("certificate exceeds the {MAX_CERTIFICATE_BYTES}-byte limit"),
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Parse DER or PEM certificate bytes. DER is returned unchanged; PEM blocks
@@ -169,6 +192,7 @@ mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
     use ozma_transport::SelfSignedCertificate;
+    use std::io::Cursor;
 
     fn der() -> Vec<u8> {
         SelfSignedCertificate::generate(&["localhost".to_string()])
@@ -239,5 +263,12 @@ mod tests {
         let bytes = vec![0x30; MAX_CERTIFICATE_BYTES + 1];
         let error = parse_certificate(&bytes).expect_err("oversized certificate");
         assert!(error.to_string().contains("exceeds"));
+    }
+
+    #[test]
+    fn certificate_file_reader_rejects_oversized_input() {
+        let bytes = vec![0x30; MAX_CERTIFICATE_BYTES + 1];
+        let error = read_certificate_bytes(Cursor::new(bytes)).expect_err("oversized input");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 }
