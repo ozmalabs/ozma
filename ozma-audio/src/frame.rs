@@ -164,6 +164,12 @@ mod tests {
         assert!(samples_per_frame(u32::MAX, u32::MAX).is_some());
     }
 
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn reframer_rejects_interleaved_sample_count_overflow() {
+        assert!(AudioReframer::new(u32::MAX, u8::MAX, u32::MAX).is_err());
+    }
+
     #[test]
     fn empty_and_ragged_frames_are_rejected() {
         assert!(matches!(
@@ -236,6 +242,11 @@ impl AudioReframer {
         if channels == 0 {
             return Err(AudioError::InvalidFrame(
                 "channel count must be non-zero".to_owned(),
+            ));
+        }
+        if frame_samples.checked_mul(usize::from(channels)).is_none() {
+            return Err(AudioError::InvalidFrame(
+                "sample count overflow for configured frame".to_owned(),
             ));
         }
         Ok(Self {
