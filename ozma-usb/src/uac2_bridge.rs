@@ -440,7 +440,7 @@ pub fn convert_pcm(
     let source_frame_bytes = from.frame_bytes();
     let target_sample_bytes = to.bytes_per_sample();
     let frames = input.len() / source_frame_bytes;
-    let mut output = Vec::with_capacity(frames * to.frame_bytes());
+    let mut output = Vec::with_capacity(to.frames_to_bytes(frames)?);
     let mut full = vec![0i32; source_channels];
 
     for frame in 0..frames {
@@ -2408,6 +2408,13 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.kind(), "uac2-format");
+    }
+
+    #[test]
+    fn frame_byte_conversion_rejects_capacity_overflow() {
+        let stereo = format(48_000, 8, Uac2SampleSize::S32);
+        let error = stereo.frames_to_bytes(usize::MAX).unwrap_err();
+        assert_eq!(error.kind(), "uac2-overflow");
     }
 
     #[test]
