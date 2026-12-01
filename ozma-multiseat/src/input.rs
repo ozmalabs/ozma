@@ -11,6 +11,8 @@
 //! test-only backends.
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,9 @@ pub const DEFAULT_INPUT_DEV_ROOT: &str = "/dev/input";
 
 /// Default sysfs input class directory.
 pub const DEFAULT_SYSFS_INPUT_ROOT: &str = "/sys/class/input";
+
+/// Maximum size accepted for a sysfs capability or device-name attribute.
+const MAX_SYSFS_TEXT_BYTES: u64 = 64 * 1024;
 
 /// Group key for devices with no USB parent (PS/2, laptop touchpad, ...).
 pub const INTERNAL_HUB: &str = "internal";
@@ -298,12 +303,12 @@ impl SysfsInputBackend {
         let capabilities_dir = device_dir.join("capabilities");
         let ev_path = capabilities_dir.join("ev");
         let key_path = capabilities_dir.join("key");
-        let ev_bits = match std::fs::read_to_string(&ev_path) {
+        let ev_bits = match read_sysfs_text(&ev_path) {
             Ok(value) => value,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(MultiseatError::io(&ev_path, error)),
         };
-        let key_bits = match std::fs::read_to_string(&key_path) {
+        let key_bits = match read_sysfs_text(&key_path) {
             Ok(value) => value,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(MultiseatError::io(&key_path, error)),
@@ -314,7 +319,7 @@ impl SysfsInputBackend {
         };
 
         let name_path = device_dir.join("name");
-        let name = std::fs::read_to_string(&name_path)
+        let name = read_sysfs_text(&name_path)
             .ok()
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty())
@@ -332,6 +337,25 @@ impl SysfsInputBackend {
             sysfs_path,
         }))
     }
+}
+
+fn read_sysfs_text(path: &Path) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_SYSFS_TEXT_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SYSFS_TEXT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "sysfs input attribute exceeds size limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "sysfs input attribute is not UTF-8",
+        )
+    })
 }
 
 impl InputBackend for SysfsInputBackend {

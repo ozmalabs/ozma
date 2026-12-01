@@ -99,3 +99,24 @@ fn detection_requires_event_nodes() {
     let missing = temp.path().join("missing");
     assert!(!SysfsInputBackend::detect_at(&missing).available);
 }
+
+#[test]
+fn oversized_capability_attribute_is_rejected() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let sysfs_input = temp.path().join("sys/class/input");
+    let dev_input = temp.path().join("dev/input");
+    fs::create_dir_all(&dev_input).expect("dev input");
+    write(&dev_input.join("event0"), "");
+    write_device(&sysfs_input, "event0", "Keyboard", "3", "ffffffff");
+    fs::write(
+        sysfs_input.join("event0/device/capabilities/ev"),
+        vec![b'3'; 64 * 1024 + 1],
+    )
+    .expect("oversized ev capability");
+
+    let backend = SysfsInputBackend::with_roots(&sysfs_input, &dev_input);
+    let error = backend
+        .enumerate()
+        .expect_err("oversized attribute must fail");
+    assert!(error.to_string().contains("exceeds size limit"));
+}
