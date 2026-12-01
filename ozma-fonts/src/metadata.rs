@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use ttf_parser::{Face, Tag};
 
 /// Length of a lower-case hexadecimal SHA-256 digest.
 pub const SHA256_HEX_LEN: usize = 64;
+const MAX_FONT_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Errors produced while reading or parsing a font asset.
 #[derive(Debug, Error)]
@@ -514,10 +516,26 @@ impl FontMetadata {
         options: &FontParseOptions,
     ) -> Result<Self, FontError> {
         let path = path.as_ref();
-        let bytes = fs::read(path).map_err(|source| FontError::Io {
+        let file = fs::File::open(path).map_err(|source| FontError::Io {
             path: path.display().to_string(),
             source,
         })?;
+        let mut bytes = Vec::new();
+        file.take(MAX_FONT_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|source| FontError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+        if bytes.len() as u64 > MAX_FONT_FILE_BYTES {
+            return Err(FontError::Io {
+                path: path.display().to_string(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::FileTooLarge,
+                    format!("font file exceeds {MAX_FONT_FILE_BYTES} bytes"),
+                ),
+            });
+        }
         Self::from_bytes_with(&bytes, options)
     }
 
@@ -1329,6 +1347,17 @@ mod tests {
         let error = FontMetadata::from_bytes(b"wOFF\0\0\0\0").expect_err("woff is rejected");
         assert!(matches!(error, FontError::Unsupported(_)));
         assert!(error.to_string().contains("WOFF"));
+    }
+
+    #[test]
+    fn from_path_rejects_oversized_font_before_parsing() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("oversized.ttf");
+        fs::write(&path, vec![0u8; MAX_FONT_FILE_BYTES as usize + 1]).expect("write fixture");
+
+        let error = FontMetadata::from_path(&path).expect_err("oversized font must be rejected");
+        assert!(matches!(error, FontError::Io { .. }));
+        assert!(error.to_string().contains("exceeds"));
     }
 
     #[test]
