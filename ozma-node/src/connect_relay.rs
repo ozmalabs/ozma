@@ -7,6 +7,7 @@
 //! and no socket or HTTP client activity is performed.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,6 +38,22 @@ fn mesh_response_capacity_hint(content_length: Option<u64>) -> usize {
         .min(MAX_MESH_RESPONSE_BYTES)
 }
 const MAX_CONNECT_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_CONNECT_CERT_BYTES: u64 = 4 * 1024 * 1024;
+
+fn read_connect_pem(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_CONNECT_CERT_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_CONNECT_CERT_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file exceeds {MAX_CONNECT_CERT_BYTES} bytes"),
+        ));
+    }
+    Ok(bytes)
+}
 
 /// The controller's mesh peer view contains runtime state in addition to the
 /// identity fields needed to configure a local tunnel. Keep this wire type
@@ -771,10 +788,10 @@ fn build_http_client(cfg: &ConnectRelayConfig) -> Result<Client, ConnectRelayErr
 
     if let (Some(cert_path), Some(key_path)) = (&cfg.client_cert_pem, &cfg.client_key_pem) {
         if cert_path.exists() && key_path.exists() {
-            let mut pem = fs::read(cert_path).map_err(|e| {
+            let mut pem = read_connect_pem(cert_path).map_err(|e| {
                 ConnectRelayError::ClientBuild(format!("read client cert {cert_path:?}: {e}"))
             })?;
-            let key_pem = fs::read(key_path).map_err(|e| {
+            let key_pem = read_connect_pem(key_path).map_err(|e| {
                 ConnectRelayError::ClientBuild(format!("read client key {key_path:?}: {e}"))
             })?;
             pem.extend_from_slice(&key_pem);
@@ -790,7 +807,7 @@ fn build_http_client(cfg: &ConnectRelayConfig) -> Result<Client, ConnectRelayErr
     }
 
     if let Some(ca_path) = &cfg.ca_cert_pem {
-        let ca_pem = fs::read(ca_path).map_err(|e| {
+        let ca_pem = read_connect_pem(ca_path).map_err(|e| {
             ConnectRelayError::ClientBuild(format!("read CA cert {ca_path:?}: {e}"))
         })?;
         let ca_cert = Certificate::from_pem(&ca_pem)
@@ -823,6 +840,15 @@ mod tests {
             mesh_response_capacity_hint(Some(u64::MAX)),
             MAX_MESH_RESPONSE_BYTES
         );
+    }
+
+    #[test]
+    fn connect_pem_reader_rejects_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oversized.pem");
+        std::fs::write(&path, vec![b'x'; MAX_CONNECT_CERT_BYTES as usize + 1]).unwrap();
+        let error = read_connect_pem(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     /// Minimal HTTP/1.1 mock Connect server over `tokio::net::TcpListener`.
