@@ -52,6 +52,7 @@ use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError, PixelFormat};
 use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
 use ozma_qmp::{QmpClient, QmpConfig, QmpError, SharedQmpClient};
+use tokio::io::AsyncReadExt;
 use tracing::warn;
 
 use crate::provider::{monotonic_pts, next_sequence, CaptureProvider};
@@ -76,6 +77,9 @@ pub const QMP_DEFAULT_MAX_FPS: u32 = 30;
 /// This is a sanity bound against corrupt or hostile headers, not a product
 /// limit. It matches the Looking Glass KVMFR parser's bound.
 pub const MAX_PPM_DIMENSION: u32 = 16_384;
+
+/// Maximum screendump file size accepted before parsing.
+pub const MAX_PPM_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Process-wide counter for unique screendump filenames.
 static SCREENDUMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -428,7 +432,7 @@ impl CaptureSource for QmpDisplaySource {
             return Err(qmp_error(&self.config.id, "screendump", error));
         }
 
-        let bytes = match tokio::fs::read(&path).await {
+        let bytes = match read_screendump(&path).await {
             Ok(bytes) => {
                 remove_screendump(&path).await;
                 bytes
@@ -495,6 +499,21 @@ impl CaptureSource for QmpDisplaySource {
         }
         Ok(())
     }
+}
+
+async fn read_screendump(path: &Path) -> std::io::Result<Vec<u8>> {
+    let file = tokio::fs::File::open(path).await?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PPM_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() as u64 > MAX_PPM_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("PPM screendump exceeds the {MAX_PPM_FILE_BYTES}-byte limit"),
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Parse a binary PPM (`P6`) image into packed RGB24.
@@ -767,6 +786,19 @@ mod tests {
         let header = format!("P6\n{} 1\n255\n", MAX_PPM_DIMENSION + 1);
         let error = parse_ppm_p6(header.as_bytes()).unwrap_err();
         assert!(error.message.contains("limit"), "{}", error.message);
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_screendump_files_before_parsing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("oversized.ppm");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_PPM_FILE_BYTES + 1)
+            .unwrap();
+
+        let error = read_screendump(&path).await.unwrap_err();
+        assert!(error.to_string().contains("limit"));
     }
 
     #[test]
