@@ -35,6 +35,8 @@ pub struct BrowserSceneLimits {
     pub max_resource_bytes: usize,
     /// Number of most recent commits retained for new or reconnecting clients.
     pub max_commits: usize,
+    /// Maximum number of image placements retained in one scene revision.
+    pub max_images_per_commit: usize,
     /// Number of most recent video metadata records retained.
     pub max_video_frames: usize,
     /// Number of connected session delivery states tracked by revision.
@@ -47,6 +49,7 @@ impl Default for BrowserSceneLimits {
             cache_budget_bytes: 4 * 1024 * 1024,
             max_resource_bytes: u16::MAX as usize,
             max_commits: 128,
+            max_images_per_commit: 4096,
             max_video_frames: 32,
             max_tracked_sessions: 256,
         }
@@ -170,6 +173,7 @@ impl BrowserSceneHub {
     pub fn with_limits(limits: BrowserSceneLimits) -> Self {
         let limits = BrowserSceneLimits {
             max_commits: limits.max_commits.max(1),
+            max_images_per_commit: limits.max_images_per_commit.max(1),
             max_video_frames: limits.max_video_frames.max(1),
             max_tracked_sessions: limits.max_tracked_sessions.max(1),
             ..limits
@@ -305,6 +309,13 @@ impl BrowserSceneHub {
     /// may reference resources that have not arrived yet; they are delivered
     /// before the waiting revision when they show up.
     pub fn ingest_commit(&self, commit: SceneCommit) -> Result<CommitReport, SceneIngestError> {
+        let max_images = self.limits().max_images_per_commit;
+        if commit.images.len() > max_images {
+            return Err(SceneIngestError::InvalidPlacement(format!(
+                "scene revision contains {} image placements; maximum is {max_images}",
+                commit.images.len()
+            )));
+        }
         let mut state = self.lock();
         if commit.revision <= state.last_revision {
             return Err(SceneIngestError::StaleRevision {
@@ -669,6 +680,21 @@ mod tests {
             Err(SceneIngestError::InvalidPlacement(_))
         ));
         assert_eq!(hub.last_revision(), 2);
+    }
+
+    #[test]
+    fn scene_commits_reject_excessive_placement_lists() {
+        let hub = BrowserSceneHub::with_limits(BrowserSceneLimits {
+            max_images_per_commit: 1,
+            ..BrowserSceneLimits::default()
+        });
+        let error = hub
+            .ingest_commit(commit(1, vec![placement(1, 7), placement(2, 8)]))
+            .unwrap_err();
+        assert!(
+            matches!(error, SceneIngestError::InvalidPlacement(message) if message.contains("maximum is 1"))
+        );
+        assert_eq!(hub.last_revision(), 0);
     }
 
     #[test]
