@@ -29,7 +29,7 @@
     Id="*"
     Name="Ozma Agent"
     Language="1033"
-    Version="!(bind.FileVersion.OzmaAgentEXE)"
+    Version="$(var.Version)"
     Manufacturer="Ozma Labs Pty Ltd"
     UpgradeCode="4F8A2C1D-3B7E-4F9A-8C2D-1E5F6A7B8C9D">
 
@@ -164,7 +164,7 @@
     <Component Id="RegistryEntries" Directory="INSTALLFOLDER" Guid="*">
       <!-- Canonical -->
       <RegistryValue Root="HKLM" Key="SOFTWARE\Ozma\Agent" Name="Version"
-                     Type="string" Value="!(bind.FileVersion.OzmaAgentEXE)" />
+                     Type="string" Value="$(var.Version)" />
       <RegistryValue Root="HKLM" Key="SOFTWARE\Ozma\Agent" Name="InstallDir"
                      Type="string" Value="[INSTALLFOLDER]" />
       <RegistryValue Root="HKLM" Key="SOFTWARE\Ozma\Agent" Name="ControllerURL"

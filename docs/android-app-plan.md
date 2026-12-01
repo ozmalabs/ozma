@@ -108,3 +108,21 @@ ozma/
 | **Rust (`ozma-android-ffi`)** | `cargo test -p ozma-android-ffi`, `cargo clippy -- -D warnings`, `cargo ndk` ABI compile checks |
 | **Controller (`/api/v1/mobile/*`)** | `pytest` unit tests covering single-use 10-min QR tokens, `10.202.0.0/16` IP allocation, key attestation verification, day-15 mTLS renewal, and immediate `DELETE` revocation |
 | **Android (`android/`)** | `./gradlew testFossDebugUnitTest testPlayDebugUnitTest lintDebug` + `./gradlew assembleFossDebug bundlePlayDebug` |
+
+---
+
+## 6. Implementation Status
+
+All planned phases (Phases 0–4) have initial implementations in place:
+
+- **Phase 0 — Controller Mobile API & Rust FFI Foundation:**
+  - `controller/mobile_enrollment.py` (wired in `controller/api.py`) implements `/api/v1/mobile/enroll`, `/api/v1/mobile/renew`, `/api/v1/mobile/devices`, `/api/v1/mobile/devices/{id}`, QR enrollment token generation (`ozma-enroll://v1/...`), Key Attestation / Play Integrity handling, and `10.202.0.0/16` WireGuard peer allocation.
+  - `ozma-android-ffi` (`src/lib.rs`, `session.rs`, `input.rs`, `enrollment.rs`, `display_ir.rs`, `jni_bridge.rs`) provides the C-ABI / JNI bridge over `ozma-client-core`, `ozma-transport`, `ozma-protocol`, `ozma-auth`, and `ozma-display-ir`.
+- **Phase 1 — Android Scaffold, Enrollment, WireGuard & Cert Lifecycle:**
+  - `android/` Gradle project with `foss` and `play` flavors (`android/app/build.gradle.kts`), `KeystoreIdentityManager.kt`, `MobileEnrollmentClient.kt`, `OzmaVpnManager.kt`, `CertRenewalWorker.kt`, and `OzmaNative.kt`.
+- **Phase 2 — Fleet Console, Power/RPA Controls & Mobile KVM:**
+  - `ControllerFleetClient.kt`, `KvmMediaPipeline.kt`, `KvmInputController.kt`, `KvmViewportTransform.kt`, and `OzmaApp.kt` / `MainActivity.kt`.
+- **Phase 3 — Agent Approvals, Display IR & Device Onboarding:**
+  - `ApprovalPollWorker.kt`, `DisplayIrRenderer.kt`, and `QrAndNfcOnboarding.kt`.
+- **Phase 4 — Release Pipeline, Play Integrity & Optional Phone-as-Node:**
+  - Flavor-specific `IntegrityProvider.kt` (`play` and `foss` source sets) + `IntegrityVerdict.kt`, `UsbOtgProvisioner.kt`, unit tests under `android/app/src/test/kotlin/labs/ozma/android/`, and `.github/workflows/android.yml` (`rust-ffi` via `cargo-ndk` + `android-gradle`).
