@@ -520,7 +520,7 @@ fn store_conflict() -> ApiError {
 /// persists the new key with [`Self::store_registration_key`]. After Connect
 /// returns its server-generated device ID, the caller binds the registration
 /// ID to that ID. Implementations must make `bind_registration` retry-safe and
-/// idempotent for the same pair; conflicting bindings must fail closed. A
+/// idempotent for the same pair; conflicting bindings must fail closed.
 /// Native credential stores have no cross-entry transaction, so a crash can
 /// leave both the pending and bound credential until cleanup retries.
 /// Implementations that report successful proof-key storage must move that
