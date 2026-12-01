@@ -186,7 +186,7 @@ HELPER_DIR="${HELPER_DIR:-$PREFIX/share/ozma/webrtc}"
 for path in "$PREFIX" "$BIN_DIR" "$UNITS_DIR" "$ENV_DIR" "$STATE_DIR" \
             "$RUNTIME_DIR" "$SUP_STATE_DIR" "$SUP_RUNTIME_DIR" "$HELPER_DIR"; do
     case "$path" in
-        *[[:space:]\&\|]*) die "paths containing whitespace, '&', or '|' are not supported: $path" ;;
+        *[[:space:]\&\|\\]*) die "paths containing whitespace, '&', '|', or '\\' are not supported: $path" ;;
     esac
 done
 

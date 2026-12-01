@@ -179,6 +179,19 @@ else
     fail "install-rust.sh --dry-run opt-out"
 fi
 
+# The installer renders paths into systemd units with sed. A backslash in a
+# destination path would be interpreted by sed, so it must be rejected before
+# any dry-run or install work is planned.
+BACKSLASH_PREFIX="$TARGET_DIR/prefix\\unsafe"
+if scripts/install-rust.sh --dry-run --prefix "$BACKSLASH_PREFIX" \
+        --from-target "$TARGET_DIR/debug" >"$TARGET_DIR/install-backslash.log" 2>&1; then
+    fail "install-rust.sh accepted a backslash in a rendered path"
+elif ! grep -q "paths containing.*\\\\" "$TARGET_DIR/install-backslash.log"; then
+    fail "install-rust.sh rejected a backslash without the expected diagnostic"
+else
+    pass "install-rust.sh rejects sed-significant backslashes in paths"
+fi
+
 # Rootless temp-prefix check for the system user/udev/AppArmor/libvirt surface.
 if system_verify_output=$(scripts/verify-system-install.sh 2>&1); then
     pass "system install surface (rootless temp-prefix)"
