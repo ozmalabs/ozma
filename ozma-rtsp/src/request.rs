@@ -273,7 +273,13 @@ pub(crate) fn parse_head(head: &str) -> Result<(Method, String, String, Headers)
                 "invalid header name".to_owned(),
             ));
         }
-        headers.append(name, value.trim());
+        let value = value.trim();
+        if value.chars().any(char::is_control) {
+            return Err(RtspError::MalformedRequest(
+                "header value contains a control character".to_owned(),
+            ));
+        }
+        headers.append(name, value);
     }
 
     Ok((
@@ -413,6 +419,7 @@ abcd";
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nBadHeader\r\n\r\n").is_err());
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nCSeq: nope\r\n\r\n").is_ok());
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nContent-Length: x\r\n\r\n").is_err());
+        assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nX-Test: ok\0bad\r\n\r\n").is_err());
     }
 
     #[test]
