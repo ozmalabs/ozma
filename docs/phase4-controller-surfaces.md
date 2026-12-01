@@ -11,6 +11,10 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+The controller's local broadcast/OBS routes are also scope-guarded: status,
+scene/source inventory use `SCOPE_READ`; scene changes, transitions, recording,
+streaming, and audio controls use `SCOPE_WRITE`.
+
 Controller agent tooling follows the same scope contract: `GET /api/v1/agent/tool-schema`
 and `GET /api/v1/vision/providers` require `SCOPE_READ`, while
 `POST /api/v1/agent/control` requires `SCOPE_WRITE`; pending-action approval and

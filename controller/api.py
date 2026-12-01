@@ -7756,19 +7756,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- OBS / Broadcast studio endpoints ---
 
     @app.get("/api/v1/broadcast/status")
-    async def broadcast_status() -> dict[str, Any]:
+    async def broadcast_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         return obs_studio.status()
 
     @app.get("/api/v1/broadcast/scenes")
-    async def broadcast_scenes() -> dict[str, Any]:
+    async def broadcast_scenes(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not obs_studio:
             return {"scenes": []}
         return {"scenes": obs_studio.list_scenes()}
 
     @app.post("/api/v1/broadcast/scenes")
-    async def create_broadcast_scene(body: dict = {}) -> dict[str, Any]:
+    async def create_broadcast_scene(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         scene = await obs_studio.create_scene(body.get("id", ""), body.get("name", ""))
@@ -7777,7 +7780,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return scene.to_dict()
 
     @app.delete("/api/v1/broadcast/scenes/{scene_id}")
-    async def delete_broadcast_scene(scene_id: str) -> dict[str, Any]:
+    async def delete_broadcast_scene(request: Request, scene_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.remove_scene(scene_id)
@@ -7786,7 +7790,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/broadcast/scenes/{scene_id}/switch")
-    async def switch_broadcast_scene(scene_id: str, body: dict = {}) -> dict[str, Any]:
+    async def switch_broadcast_scene(request: Request, scene_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         preview = body.get("preview", False)
@@ -7794,20 +7799,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.post("/api/v1/broadcast/transition")
-    async def broadcast_transition() -> dict[str, Any]:
+    async def broadcast_transition(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.trigger_transition()
         return {"ok": ok}
 
     @app.get("/api/v1/broadcast/sources")
-    async def broadcast_sources() -> dict[str, Any]:
+    async def broadcast_sources(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not obs_studio:
             return {"sources": []}
         return {"sources": obs_studio.list_sources()}
 
     @app.post("/api/v1/broadcast/scenes/{scene_id}/sources")
-    async def add_source_to_scene(scene_id: str, body: dict = {}) -> dict[str, Any]:
+    async def add_source_to_scene(request: Request, scene_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.add_source_to_scene(
@@ -7826,7 +7834,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.post("/api/v1/broadcast/record/stop")
-    async def broadcast_record_stop() -> dict[str, Any]:
+    async def broadcast_record_stop(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         path = await obs_studio.stop_recording()
@@ -7841,21 +7850,24 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.post("/api/v1/broadcast/stream/stop")
-    async def broadcast_stream_stop() -> dict[str, Any]:
+    async def broadcast_stream_stop(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.stop_streaming()
         return {"ok": ok}
 
     @app.post("/api/v1/broadcast/audio/volume")
-    async def broadcast_audio_volume(body: dict = {}) -> dict[str, Any]:
+    async def broadcast_audio_volume(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.set_source_volume(body.get("source_id", ""), body.get("volume_db", 0.0))
         return {"ok": ok}
 
     @app.post("/api/v1/broadcast/audio/mute")
-    async def broadcast_audio_mute(body: dict = {}) -> dict[str, Any]:
+    async def broadcast_audio_mute(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not obs_studio:
             raise HTTPException(status_code=503, detail="Broadcast not available")
         ok = await obs_studio.set_source_mute(body.get("source_id", ""), body.get("muted", False))

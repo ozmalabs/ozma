@@ -223,6 +223,41 @@ def test_visual_test_and_testbench_scopes(tmp_path, monkeypatch):
     ):
         response = getattr(client, method)(path, headers=write_headers, **kwargs)
         assert response.status_code != 403
+
+
+def test_broadcast_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    for path in ("/api/v1/broadcast/status", "/api/v1/broadcast/scenes", "/api/v1/broadcast/sources"):
+        assert client.get(path, headers=read_headers).status_code != 403
+        assert client.get(path, headers=write_headers).status_code == 403
+    for method, path, kwargs in (
+        ("post", "/api/v1/broadcast/scenes", {"json": {"id": "s", "name": "Scene"}}),
+        ("post", "/api/v1/broadcast/transition", {}),
+        ("post", "/api/v1/broadcast/audio/mute", {"json": {"source_id": "x", "muted": True}}),
+    ):
+        response = getattr(client, method)(path, headers=write_headers, **kwargs)
+        assert response.status_code != 403
+        response = getattr(client, method)(path, headers=read_headers, **kwargs)
+        assert response.status_code == 403
         assert getattr(client, method)(path, headers=read_headers, **kwargs).status_code == 403
 
 
