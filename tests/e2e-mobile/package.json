@@ -1,0 +1,17 @@
+{
+  "name": "ozma-e2e-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agentic end-to-end tests for the Ozma Android app using e2e-inc/e2e (@e2e-dev/mobile).",
+  "type": "module",
+  "scripts": {
+    "doctor": "agent-device doctor",
+    "test:android": "e2e run --target android",
+    "test:android:record": "E2E_CACHE_MODE=record e2e run --target android"
+  },
+  "devDependencies": {
+    "@e2e-dev/mobile": "latest",
+    "e2e": "latest",
+    "typescript": "^5.7.0"
+  }
+}
