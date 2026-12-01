@@ -170,6 +170,42 @@ class ControllerFleetClient(
         return executeRaw(req) { Unit }
     }
 
+    /** `POST /api/v1/nodes/{id}/phone-audio-downlink` */
+    fun pushPhoneAudioDownlink(nodeId: String, payloadJson: String): Result<Unit> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${phoneAudioDownlinkPath(nodeId)}")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { Unit }
+    }
+
+    /** `GET /api/v1/nodes/{id}/phone-audio-downlink/latest` */
+    fun fetchPhoneAudioDownlinkLatest(nodeId: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${phoneAudioDownlinkLatestPath(nodeId)}")
+            .get()
+            .build()
+        return executeRaw(req) { body -> body }
+    }
+
+    /** `POST /api/v1/nodes/{id}/phone-video-downlink` */
+    fun pushPhoneVideoDownlink(nodeId: String, payloadJson: String): Result<Unit> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${phoneVideoDownlinkPath(nodeId)}")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { Unit }
+    }
+
+    /** `GET /api/v1/nodes/{id}/phone-video-downlink/latest` */
+    fun fetchPhoneVideoDownlinkLatest(nodeId: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${phoneVideoDownlinkLatestPath(nodeId)}")
+            .get()
+            .build()
+        return executeRaw(req) { body -> body }
+    }
+
     /** `GET /api/v1/nodes/{id}/display-ir` or `GET /api/v1/display/ir` */
     fun fetchDisplayIr(nodeId: String? = null): Result<String> {
         val req = Request.Builder()
@@ -309,6 +345,18 @@ class ControllerFleetClient(
         internal fun phoneAudioPath(nodeId: String): String = "/api/v1/nodes/$nodeId/phone-audio"
 
         internal fun phoneVideoPath(nodeId: String): String = "/api/v1/nodes/$nodeId/phone-video"
+
+        internal fun phoneAudioDownlinkPath(nodeId: String): String =
+            "/api/v1/nodes/$nodeId/phone-audio-downlink"
+
+        internal fun phoneAudioDownlinkLatestPath(nodeId: String): String =
+            "/api/v1/nodes/$nodeId/phone-audio-downlink/latest"
+
+        internal fun phoneVideoDownlinkPath(nodeId: String): String =
+            "/api/v1/nodes/$nodeId/phone-video-downlink"
+
+        internal fun phoneVideoDownlinkLatestPath(nodeId: String): String =
+            "/api/v1/nodes/$nodeId/phone-video-downlink/latest"
 
         internal fun displayIrPath(nodeId: String? = null): String =
             if (!nodeId.isNullOrBlank()) {
