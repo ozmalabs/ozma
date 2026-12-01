@@ -218,3 +218,137 @@ def test_independent_from_ozagia() -> None:
         elif isinstance(node, ast.ImportFrom):
             mod = node.module or ""
             assert not mod.startswith("ozagia"), f"Forbidden import-from: {mod}"
+
+
+def _build_test_app(tmp_path: Path, workflow_host: OzmaWorkflowHost | None = None) -> Any:
+    from api import build_app
+    from auth import AuthConfig
+    from scenarios import ScenarioManager
+    from state import AppState
+    from stream import StreamManager
+
+    state = AppState()
+    streams = StreamManager(state, static_dir=tmp_path / "streams")
+    scenarios = ScenarioManager(tmp_path / "scenarios.json", state)
+    return build_app(
+        state,
+        scenarios,
+        streams=streams,
+        auth_config=AuthConfig(enabled=False),
+        workflow_host=workflow_host,
+    )
+
+
+def test_build_app_mounts_workflow_routes_and_degrades_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    real_import = importlib.import_module
+
+    def _no_ozflow(name: str, package: str | None = None) -> Any:
+        if name in ("ozmalib.workflow", "ozmalib._ozflow"):
+            raise ImportError(f"simulated missing {name}")
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", _no_ozflow)
+
+    app = _build_test_app(tmp_path)
+    client = TestClient(app)
+
+    # Capability advertised on /api/v1/status
+    status_resp = client.get("/api/v1/status")
+    assert status_resp.status_code == 200
+    assert CAP_WORKFLOW in status_resp.json()["capabilities"]
+
+    # Listing works without _ozflow
+    list_resp = client.get("/api/v1/workflows")
+    assert list_resp.status_code == 200
+    assert list_resp.json() == {"workflows": [], "ozflow_available": False}
+
+    # Storing, fetching, toggling, and deleting workflows works without _ozflow
+    create_resp = client.post(
+        "/api/v1/workflows",
+        json={"id": "wf-test", "name": "Power Cycle", "nodes": [], "edges": []},
+    )
+    assert create_resp.status_code == 201
+    assert create_resp.json()["id"] == "wf-test"
+
+    assert len(client.get("/api/v1/workflows").json()["workflows"]) == 1
+    assert client.get("/api/v1/workflows/wf-test").status_code == 200
+    assert client.post("/api/v1/workflows/wf-test/disable").json()["enabled"] is False
+    assert client.post("/api/v1/workflows/wf-test/enable").json()["enabled"] is True
+
+    # Execution returns typed 503 when _ozflow is unavailable
+    run_resp = client.post("/api/v1/workflows/wf-test/run")
+    assert run_resp.status_code == 503
+    assert run_resp.json()["detail"]["code"] == "ozflow_unavailable"
+
+    # Missing workflow returns 404
+    assert client.post("/api/v1/workflows/does-not-exist/run").status_code == 404
+
+    del_resp = client.delete("/api/v1/workflows/wf-test")
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"deleted": True, "id": "wf-test"}
+
+
+def test_build_app_runs_workflow_when_ozflow_backend_present(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    class FakeWorkflowBackend:
+        @staticmethod
+        def validate_workflow(workflow: dict[str, Any], host: Any = None) -> dict[str, Any]:
+            return {"valid": True, "id": workflow["id"]}
+
+        @staticmethod
+        def execute_workflow(
+            workflow: dict[str, Any],
+            trigger_type: str = "manual",
+            event: dict[str, Any] | None = None,
+            host: Any = None,
+            initial_items: list[dict[str, Any]] | None = None,
+        ) -> dict[str, Any]:
+            return {
+                "id": "exec-123",
+                "workflow_id": workflow["id"],
+                "trigger_type": trigger_type,
+                "status": "success",
+                "items": initial_items or [{"ok": True}],
+            }
+
+    real_import = importlib.import_module
+
+    def _fake_ozflow(name: str, package: str | None = None) -> Any:
+        if name in ("ozmalib.workflow", "ozmalib._ozflow"):
+            return FakeWorkflowBackend
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", _fake_ozflow)
+
+    app = _build_test_app(tmp_path)
+    client = TestClient(app)
+
+    create_resp = client.post(
+        "/api/v1/workflows",
+        json={"id": "wf-run", "name": "Run Test", "nodes": [], "edges": []},
+    )
+    assert create_resp.status_code == 201
+
+    run_resp = client.post(
+        "/api/v1/workflows/wf-run/run",
+        json={"trigger_type": "manual", "initial_items": [{"host": "kvm-1"}]},
+    )
+    assert run_resp.status_code == 200
+    body = run_resp.json()
+    assert body["id"] == "exec-123"
+    assert body["status"] == "success"
+    assert body["items"] == [{"host": "kvm-1"}]
+
+    execs_resp = client.get("/api/v1/workflows/wf-run/executions")
+    assert execs_resp.status_code == 200
+    assert len(execs_resp.json()["executions"]) == 1
+    assert client.get("/api/v1/executions/exec-123").status_code == 200
