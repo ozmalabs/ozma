@@ -859,8 +859,21 @@ step; **Gap** = no Rust path.
 - **USB/IP kernel adapter.** Control codec and URB relay are library-green, but
   the relay is not wired into `UsbIpServer` after IMPORT and there is no
   `usbip-host`/`vhci_hcd` endpoint; default remains `usbip-kernel-required`.
-- **Mesh dataplane.** No TUN, routes, forwarding, mDNS peer discovery, or
-  Connect cloud/CA registration; peers must be supplied manually.
+- **Mesh parity remains partial.** Opt-in `--mesh-dataplane` programs the TUN,
+  address, IPv4 forwarding, routes, and bounded TUN↔tunnel packet pump. Signed
+  mDNS discovery admits trusted peers and reconciles their `/32` routes; node
+  status/peers/events/key-rotation routes and node-scoped controller proxies
+  are implemented. The live two-netns run passed encrypted ping/UDP traffic
+  through the TUN and teardown; see
+  [`phase4-mesh-live-report.md`](phase4-mesh-live-report.md) and
+  [`phase4-mesh-discovery-auth-report.md`](phase4-mesh-discovery-auth-report.md).
+  Remaining gaps include no controller-issued CA/full Connect cloud parity,
+  shared out-of-band cluster-key distribution and trust constraints, IPv6,
+  multi-hop and richer route/firewall policy, and no live controller↔node mesh
+  integration run. Kernel WireGuard mode does not apply the userspace
+  dataplane's forwarding/NAT setup; static peers may need an explicit underlay
+  endpoint. See [`phase4-mesh-node-report.md`](phase4-mesh-node-report.md) and
+  [`phase4-mesh-dataplane-report.md`](phase4-mesh-dataplane-report.md).
 - **DRM/compositor and seat input.** Xvfb/Xephyr private roots exist, but no DRM
   leasing/KMS ownership/compositor, and the per-seat uinput devices are not
   consumed by a seat session. One shared X focus remains.
