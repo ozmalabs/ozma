@@ -10,8 +10,11 @@
 //!
 //! `OZMA_FFMPEG` overrides the binary, matching the VAAPI backend.
 
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+const MAX_FFMPEG_VERSION_BYTES: usize = 64 * 1024;
 
 /// Result of looking for `ffmpeg` on `PATH`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,30 +41,56 @@ impl FfmpegStatus {
 pub fn detect_ffmpeg() -> FfmpegStatus {
     let binary = std::env::var_os(crate::vaapi::FFMPEG_ENV)
         .unwrap_or_else(|| std::ffi::OsString::from("ffmpeg"));
-    let output = match Command::new(&binary).arg("-version").output() {
-        Ok(output) => output,
+    let mut child = match Command::new(&binary)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
         Err(_) => return FfmpegStatus::unavailable(),
     };
-    if !output.status.success() {
+    let Some(stdout) = child.stdout.take() else {
+        return FfmpegStatus::unavailable();
+    };
+    let mut bytes = Vec::with_capacity(MAX_FFMPEG_VERSION_BYTES.min(4096));
+    if stdout
+        .take((MAX_FFMPEG_VERSION_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return FfmpegStatus::unavailable();
+    }
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(_) => return FfmpegStatus::unavailable(),
+    };
+    if !status.success() || bytes.len() > MAX_FFMPEG_VERSION_BYTES {
         return FfmpegStatus::unavailable();
     }
 
-    let first_line = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    let version = first_line
-        .split_whitespace()
-        .nth(2)
-        .filter(|version| !version.is_empty())
-        .map(str::to_owned);
+    let version = parse_ffmpeg_version(&bytes);
 
     FfmpegStatus {
         available: true,
         path: Some(PathBuf::from(binary)),
         version,
     }
+}
+
+fn parse_ffmpeg_version(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_FFMPEG_VERSION_BYTES {
+        return None;
+    }
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .nth(2)
+        .filter(|version| !version.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -77,5 +106,12 @@ mod tests {
             assert!(status.path.is_none());
             assert!(status.version.is_none());
         }
+    }
+
+    #[test]
+    fn oversized_version_output_is_rejected_before_parsing() {
+        let mut bytes = vec![b'x'; MAX_FFMPEG_VERSION_BYTES + 1];
+        bytes[..15].copy_from_slice(b"ffmpeg version ");
+        assert!(parse_ffmpeg_version(&bytes).is_none());
     }
 }
