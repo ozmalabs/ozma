@@ -17,6 +17,10 @@ use ozma_transport::ChannelId;
 /// The fixed header size of a reliable stream frame.
 pub const FRAME_HEADER_LEN: usize = 5;
 
+fn reliable_frame_len(payload_len: usize) -> Option<usize> {
+    FRAME_HEADER_LEN.checked_add(payload_len)
+}
+
 /// Encode one reliable-channel frame.
 pub fn encode_reliable(channel: ChannelId, payload: &[u8]) -> Result<Vec<u8>> {
     if payload.len() > u32::MAX as usize {
@@ -26,7 +30,14 @@ pub fn encode_reliable(channel: ChannelId, payload: &[u8]) -> Result<Vec<u8>> {
             u32::MAX as usize,
         ));
     }
-    let mut frame = Vec::with_capacity(FRAME_HEADER_LEN + payload.len());
+    let frame_len = reliable_frame_len(payload.len()).ok_or_else(|| {
+        ozma_transport::payload_too_large(
+            channel,
+            payload.len(),
+            usize::MAX.saturating_sub(FRAME_HEADER_LEN),
+        )
+    })?;
+    let mut frame = Vec::with_capacity(frame_len);
     frame.push(channel.raw());
     frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     frame.extend_from_slice(payload);
@@ -180,6 +191,15 @@ impl FrameDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reliable_frame_length_rejects_host_size_overflow() {
+        assert_eq!(
+            reliable_frame_len(usize::MAX - FRAME_HEADER_LEN),
+            Some(usize::MAX)
+        );
+        assert_eq!(reliable_frame_len(usize::MAX - FRAME_HEADER_LEN + 1), None);
+    }
 
     #[test]
     fn reliable_frames_roundtrip_across_chunk_boundaries() {
