@@ -12,6 +12,7 @@
 //! in `docs/remote-display-evdi-spike.md`.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -27,6 +28,7 @@ use crate::error;
 use crate::provider::{DisplayEventStream, DisplayPrivacy, VirtualDisplay, VirtualDisplayProvider};
 
 const EVENT_CAPACITY: usize = 32;
+const MAX_PROC_TEXT_BYTES: u64 = 256 * 1024;
 
 /// What was found on this machine. All fields are observations, not promises.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -232,7 +234,7 @@ fn evdi_module_loaded() -> bool {
     if Path::new("/sys/module/evdi").exists() {
         return true;
     }
-    fs::read_to_string("/proc/modules")
+    read_proc_text("/proc/modules")
         .map(|modules| {
             modules
                 .lines()
@@ -242,7 +244,7 @@ fn evdi_module_loaded() -> bool {
 }
 
 fn kernel_release() -> Option<String> {
-    if let Ok(release) = fs::read_to_string("/proc/sys/kernel/osrelease") {
+    if let Ok(release) = read_proc_text("/proc/sys/kernel/osrelease") {
         let release = release.trim();
         if !release.is_empty() {
             return Some(release.to_string());
@@ -264,6 +266,20 @@ fn kernel_release() -> Option<String> {
                 None
             }
         })
+}
+
+fn read_proc_text(path: &str) -> std::io::Result<String> {
+    let file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PROC_TEXT_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PROC_TEXT_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "proc text exceeds size limit",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 fn libevdi_paths() -> Vec<PathBuf> {
@@ -434,5 +450,14 @@ mod tests {
         probe.libevdi_paths.clear();
         assert_eq!(probe.missing(), vec!["libevdi"]);
         assert!(!probe.ready());
+    }
+
+    #[test]
+    fn proc_text_reader_rejects_oversized_input() {
+        let path = std::env::temp_dir().join(format!("ozma-evdi-proc-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; (MAX_PROC_TEXT_BYTES + 1) as usize]).unwrap();
+        let result = read_proc_text(path.to_str().unwrap());
+        let _ = fs::remove_file(&path);
+        assert!(result.is_err());
     }
 }
