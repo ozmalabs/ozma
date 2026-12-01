@@ -204,17 +204,46 @@ wait "$player"
 }
 
 fn write_rgba(out: &mut impl Write, layout: RdpFrameLayout, rgba: &[u8]) -> io::Result<()> {
-    let row_bytes = layout.width as usize * 4;
-    for row in rgba.chunks_exact(layout.stride as usize) {
+    let row_bytes = (layout.width as usize)
+        .checked_mul(4)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "RGBA row length overflows"))?;
+    let stride = layout.stride as usize;
+    let frame_bytes = stride.checked_mul(layout.height as usize).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "RGBA frame length overflows")
+    })?;
+    if stride < row_bytes || rgba.len() < frame_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "RGBA frame is shorter than its declared layout",
+        ));
+    }
+    for row in rgba[..frame_bytes].chunks_exact(stride) {
         out.write_all(&row[..row_bytes])?;
     }
     Ok(())
 }
 
 fn write_bmp(path: &PathBuf, layout: RdpFrameLayout, rgba: &[u8]) -> Result<()> {
-    let row_bytes = layout.width as usize * 4;
-    let image_bytes = row_bytes * layout.height as usize;
-    let file_size = 54 + image_bytes;
+    let row_bytes = (layout.width as usize)
+        .checked_mul(4)
+        .context("BMP row length overflows")?;
+    let image_bytes = row_bytes
+        .checked_mul(layout.height as usize)
+        .context("BMP image length overflows")?;
+    let frame_bytes = (layout.stride as usize)
+        .checked_mul(layout.height as usize)
+        .context("RGBA frame length overflows")?;
+    anyhow::ensure!(
+        layout.stride as usize >= row_bytes && rgba.len() >= frame_bytes,
+        "RGBA frame is shorter than its declared layout"
+    );
+    let file_size = 54usize
+        .checked_add(image_bytes)
+        .context("BMP file size overflows")?;
+    anyhow::ensure!(
+        file_size <= u32::MAX as usize,
+        "BMP file exceeds the 32-bit size limit"
+    );
     let mut out = BufWriter::new(File::create(path)?);
     out.write_all(b"BM")?;
     out.write_all(&(file_size as u32).to_le_bytes())?;
@@ -237,4 +266,33 @@ fn write_bmp(path: &PathBuf, layout: RdpFrameLayout, rgba: &[u8]) -> Result<()> 
     }
     out.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_output_rejects_short_frame_without_panicking() {
+        let layout = RdpFrameLayout {
+            width: 2,
+            height: 2,
+            stride: 8,
+        };
+        let error = write_rgba(&mut Vec::new(), layout, &[0; 8]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn bmp_output_rejects_short_frame_without_creating_output() {
+        let layout = RdpFrameLayout {
+            width: 2,
+            height: 2,
+            stride: 8,
+        };
+        let path = std::env::temp_dir().join(format!("ozma-rdp-test-{}.bmp", std::process::id()));
+        let error = write_bmp(&path, layout, &[0; 8]).unwrap_err();
+        assert!(error.to_string().contains("shorter"));
+        assert!(!path.exists());
+    }
 }
