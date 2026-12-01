@@ -164,6 +164,9 @@ impl StreamDeckSurface {
         self.scenarios = scenarios;
         self.active_scenario_id = active_id;
         if self.is_visual {
+            assign_scenario_bindings(&mut self.controls, &self.scenarios, self.key_count);
+        }
+        if self.is_visual {
             self.render_all_keys().await?;
         }
         Ok(())
@@ -197,6 +200,28 @@ impl StreamDeckSurface {
     }
 }
 
+/// Bind each visual key to the scenario occupying the same key slot.
+///
+/// The control is created before scenarios are known, so its activation value
+/// must be refreshed whenever the scenario list changes. Empty key slots are
+/// deliberately left unbound rather than accidentally activating the previous
+/// scenario after a list shrinks.
+fn assign_scenario_bindings(
+    controls: &mut HashMap<String, StreamDeckControl>,
+    scenarios: &[ScenarioInfo],
+    key_count: usize,
+) {
+    for index in 0..key_count {
+        let Some(control) = controls.get_mut(&format!("key_{index}")) else {
+            continue;
+        };
+        control.binding.value = scenarios
+            .get(index)
+            .map(|scenario| serde_json::json!(scenario.id));
+        control.binding.target = None;
+    }
+}
+
 /// Enumerate and connect to all attached Stream Deck devices.
 pub fn discover_streamdecks() -> Result<Vec<StreamDeck>> {
     let hidapi = new_hidapi().map_err(|e| anyhow::anyhow!("hidapi init: {e}"))?;
@@ -215,4 +240,72 @@ pub fn discover_streamdecks() -> Result<Vec<StreamDeck>> {
     }
 
     Ok(decks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key_control(index: usize) -> StreamDeckControl {
+        StreamDeckControl {
+            name: format!("key_{index}"),
+            surface_id: "streamdeck-test".into(),
+            binding: ControlBinding {
+                action: "scenario.activate".into(),
+                value: Some(serde_json::json!("stale")),
+                target: Some("stale-target".into()),
+            },
+        }
+    }
+
+    #[test]
+    fn scenario_bindings_follow_key_slots() {
+        let mut controls = HashMap::from([
+            ("key_0".into(), key_control(0)),
+            ("key_1".into(), key_control(1)),
+            ("key_2".into(), key_control(2)),
+        ]);
+        let scenarios = vec![
+            ScenarioInfo {
+                id: "desk".into(),
+                name: "Desk".into(),
+                color: "#123456".into(),
+            },
+            ScenarioInfo {
+                id: "studio".into(),
+                name: "Studio".into(),
+                color: "#654321".into(),
+            },
+        ];
+
+        assign_scenario_bindings(&mut controls, &scenarios, 3);
+
+        assert_eq!(
+            controls["key_0"].binding.value,
+            Some(serde_json::json!("desk"))
+        );
+        assert_eq!(
+            controls["key_1"].binding.value,
+            Some(serde_json::json!("studio"))
+        );
+        assert_eq!(controls["key_2"].binding.value, None);
+        assert_eq!(controls["key_0"].binding.target, None);
+    }
+
+    #[test]
+    fn scenario_bindings_ignore_missing_key_controls() {
+        let mut controls = HashMap::from([(String::from("key_0"), key_control(0))]);
+        let scenarios = vec![ScenarioInfo {
+            id: "desk".into(),
+            name: "Desk".into(),
+            color: "#123456".into(),
+        }];
+
+        assign_scenario_bindings(&mut controls, &scenarios, 3);
+
+        assert_eq!(
+            controls["key_0"].binding.value,
+            Some(serde_json::json!("desk"))
+        );
+    }
 }
