@@ -19,6 +19,7 @@ use super::model::{SoftwareRecord, SoftwareScope, UpdateState};
 const SOURCE_NAME: &str = "microsoft_store";
 /// Stable owner name for externally managed Store packages.
 const MANAGED_BY: &str = "microsoft_store";
+const MAX_POWERSHELL_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// Errors produced while collecting or parsing Microsoft Store packages.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -224,9 +225,13 @@ fn run_powershell(script: &str) -> Result<String, StoreError> {
         .output()
         .map_err(|error| StoreError::Command(format!("failed to start powershell: {error}")))?;
 
+    let stdout = bounded_powershell_output(&output.stdout).ok_or_else(|| {
+        StoreError::Command(format!(
+            "powershell output exceeds the {MAX_POWERSHELL_OUTPUT_BYTES}-byte limit"
+        ))
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let detail = if stderr.trim().is_empty() {
             stdout.trim()
         } else {
@@ -238,7 +243,12 @@ fn run_powershell(script: &str) -> Result<String, StoreError> {
         )));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(stdout)
+}
+
+fn bounded_powershell_output(bytes: &[u8]) -> Option<String> {
+    (bytes.len() <= MAX_POWERSHELL_OUTPUT_BYTES)
+        .then(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// Walk a decoded JSON value, appending records for package-shaped objects.
@@ -723,6 +733,13 @@ mod tests {
         assert!(parse_appx_packages("   ", SoftwareScope::User)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn powershell_output_is_bounded_before_json_parsing() {
+        let oversized = vec![b'x'; MAX_POWERSHELL_OUTPUT_BYTES + 1];
+        assert!(bounded_powershell_output(&oversized).is_none());
+        assert_eq!(bounded_powershell_output(b"{}"), Some("{}".to_owned()));
     }
 
     #[test]
