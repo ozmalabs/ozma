@@ -870,12 +870,12 @@ impl HelperSpawner for SystemHelperSpawner {
         if config.turn_server.is_some() {
             if let Err(error) = verify_helper_peer_pid(&stream, pid, &config.socket_path) {
                 let _ = child.start_kill();
-                let _ = child.wait();
+                let _ = child.try_wait();
                 return Err(error);
             }
             if let Err(error) = configure_ice_v1(&stream, config) {
                 let _ = child.start_kill();
-                let _ = child.wait();
+                let _ = child.try_wait();
                 return Err(error);
             }
         }
