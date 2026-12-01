@@ -575,7 +575,11 @@ fn into_media_frame(id: &str, raw: VideoFrame, format: FrameFormat) -> Result<Fr
             raw_data
         }
         VideoPixelFormat::Rgbx => repack_rgbx(&raw_data, raw.width, raw.height),
-        VideoPixelFormat::I420 => i420_to_nv12(&raw_data, raw.width, raw.height),
+        VideoPixelFormat::I420 => {
+            i420_to_nv12(&raw_data, raw.width, raw.height).ok_or_else(|| {
+                MediaError::capture(id, "PipeWire reported an invalid I420 frame geometry")
+            })?
+        }
         VideoPixelFormat::Nv12 => raw_data,
         VideoPixelFormat::Yuyv => raw_data,
     };
@@ -593,17 +597,21 @@ fn repack_rgbx(data: &[u8], width: u32, height: u32) -> Vec<u8> {
     out
 }
 
-fn i420_to_nv12(data: &[u8], width: u32, height: u32) -> Vec<u8> {
+fn i420_to_nv12(data: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let width = width as usize;
     let height = height as usize;
     let chroma_width = width / 2;
     let chroma_height = height / 2;
-    let y_len = width * height;
-    let chroma_len = chroma_width * chroma_height;
+    let y_len = width.checked_mul(height)?;
+    let chroma_len = chroma_width.checked_mul(chroma_height)?;
     let u_start = y_len;
-    let v_start = y_len + chroma_len;
+    let v_start = y_len.checked_add(chroma_len)?;
+    let output_len = y_len.checked_add(chroma_len.checked_mul(2)?)?;
+    if data.len() < v_start.checked_add(chroma_len)? {
+        return None;
+    }
 
-    let mut out = Vec::with_capacity(y_len + chroma_len * 2);
+    let mut out = Vec::with_capacity(output_len);
     out.extend_from_slice(&data[..y_len]);
     for row in 0..chroma_height {
         let u_row = u_start + row * chroma_width;
@@ -613,7 +621,7 @@ fn i420_to_nv12(data: &[u8], width: u32, height: u32) -> Vec<u8> {
             out.push(data[v_row + column]);
         }
     }
-    out
+    Some(out)
 }
 
 #[cfg(test)]
@@ -788,6 +796,12 @@ mod tests {
             frame.data().len(),
             PixelFormat::Nv12.nominal_len(2, 2).unwrap()
         );
+    }
+
+    #[test]
+    fn i420_conversion_rejects_overflowing_or_truncated_planes() {
+        assert!(i420_to_nv12(&[], u32::MAX, u32::MAX).is_none());
+        assert!(i420_to_nv12(&[0; 5], 2, 2).is_none());
     }
 
     #[test]
