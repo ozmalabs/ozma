@@ -5,7 +5,9 @@
 //! (falling back to `rpm`) and `snap` on Linux, Homebrew on macOS, and winget on
 //! Windows. They only query the package manager; they never install or update.
 
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::thread;
 
 use super::model::{SoftwareRecord, SoftwareScope, UpdateState};
 
@@ -26,7 +28,10 @@ pub fn collect() -> Vec<SoftwareRecord> {
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
-    command.args(args);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -34,15 +39,39 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = command.output().ok()?;
-    if !output.status.success() && output.stdout.is_empty() {
+    let mut child = command.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let stdout_reader = thread::spawn(move || read_bounded(stdout, MAX_NATIVE_OUTPUT_BYTES));
+    let stderr_reader = thread::spawn(move || read_bounded(stderr, 64 * 1024));
+    let status = child.wait().ok()?;
+    let (stdout, stdout_oversized) = stdout_reader.join().ok()?;
+    let _ = stderr_reader.join().ok()?;
+    if stdout_oversized || (!status.success() && stdout.is_empty()) {
         return None;
     }
-    bounded_stdout(output.stdout)
+    Some(String::from_utf8_lossy(&stdout).into_owned())
 }
 
-fn bounded_stdout(bytes: Vec<u8>) -> Option<String> {
-    (bytes.len() <= MAX_NATIVE_OUTPUT_BYTES).then(|| String::from_utf8_lossy(&bytes).into_owned())
+fn read_bounded<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0u8; 8192];
+    let mut oversized = false;
+    loop {
+        let count = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(_) => break,
+        };
+        let remaining = limit.saturating_sub(output.len());
+        if count > remaining {
+            output.extend_from_slice(&chunk[..remaining]);
+            oversized = true;
+        } else {
+            output.extend_from_slice(&chunk[..count]);
+        }
+    }
+    (output, oversized)
 }
 
 fn collect_linux() -> Vec<SoftwareRecord> {
@@ -272,8 +301,17 @@ mod tests {
 
     #[test]
     fn native_command_output_is_bounded() {
-        assert!(bounded_stdout(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES]).is_some());
-        assert!(bounded_stdout(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES + 1]).is_none());
+        let (output, oversized) = read_bounded(
+            std::io::Cursor::new(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES]),
+            MAX_NATIVE_OUTPUT_BYTES,
+        );
+        assert_eq!(output.len(), MAX_NATIVE_OUTPUT_BYTES);
+        assert!(!oversized);
+        let (_, oversized) = read_bounded(
+            std::io::Cursor::new(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES + 1]),
+            MAX_NATIVE_OUTPUT_BYTES,
+        );
+        assert!(oversized);
     }
 
     #[test]

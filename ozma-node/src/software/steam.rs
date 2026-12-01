@@ -34,6 +34,8 @@ pub enum VdfValue {
 pub type VdfMap = BTreeMap<String, VdfValue>;
 
 const MAX_STEAM_METADATA_BYTES: u64 = 4 * 1024 * 1024;
+#[cfg(windows)]
+const MAX_STEAM_REGISTRY_OUTPUT_BYTES: usize = 64 * 1024;
 
 /// The subset of an `appmanifest_<appid>.acf` file Ozma reports.
 ///
@@ -504,11 +506,23 @@ fn home_from_env(env: &BTreeMap<String, String>) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn windows_registry_steam_path() -> Option<PathBuf> {
-    let output = std::process::Command::new("reg")
+    let mut child = std::process::Command::new("reg")
         .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let stdout_thread = std::thread::spawn(|| read_registry_output(stdout));
+    let stderr_thread = std::thread::spawn(|| read_registry_output(stderr));
+    let status = child.wait().ok()?;
+    let stdout = stdout_thread.join().ok()??;
+    let stderr = stderr_thread.join().ok()??;
+    if !status.success()
+        || stdout.len() > MAX_STEAM_REGISTRY_OUTPUT_BYTES
+        || stderr.len() > MAX_STEAM_REGISTRY_OUTPUT_BYTES
+    {
         return None;
     }
 
@@ -521,6 +535,17 @@ fn windows_registry_steam_path() -> Option<PathBuf> {
     } else {
         Some(PathBuf::from(value))
     }
+}
+
+#[cfg(windows)]
+fn read_registry_output(mut reader: impl Read) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take((MAX_STEAM_REGISTRY_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 /// Parse `steamapps/libraryfolders.vdf` in either the modern object form:

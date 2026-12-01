@@ -126,6 +126,28 @@ fn read_bounded<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn run_status_bounded(program: &str, args: &[&str]) -> Result<bool> {
+    const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("failed to execute {program}"))?;
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let stdout_thread = thread::spawn(move || read_bounded(stdout, MAX_COMMAND_OUTPUT_BYTES));
+    let stderr_thread = thread::spawn(move || read_bounded(stderr, MAX_COMMAND_OUTPUT_BYTES));
+    let status = child.wait().context("wait for status command")?;
+    stdout_thread
+        .join()
+        .map_err(|_| anyhow::anyhow!("status stdout reader panicked"))??;
+    stderr_thread
+        .join()
+        .map_err(|_| anyhow::anyhow!("status stderr reader panicked"))??;
+    Ok(status.success())
+}
+
 /// Escape a string for inclusion inside an AppleScript double-quoted literal.
 fn escape_applescript(input: &str) -> String {
     input
@@ -460,10 +482,7 @@ impl NotificationBackend for SystemNotificationBackend {
                 .map(|p| p.exists())
                 .unwrap_or(false)),
             TargetOs::Windows => {
-                let output = Command::new("reg.exe")
-                    .args(["query", WINDOWS_RUN_KEY, "/v", app_name])
-                    .output()?;
-                Ok(output.status.success())
+                run_status_bounded("reg.exe", &["query", WINDOWS_RUN_KEY, "/v", app_name])
             }
         }
     }
@@ -488,6 +507,17 @@ mod tests {
         let bytes = read_bounded(Cursor::new(vec![b'x'; 65 * 1024]), 64 * 1024).unwrap();
         assert!(bytes.ends_with(b" [output truncated]"));
         assert_eq!(&bytes[..64 * 1024], vec![b'x'; 64 * 1024].as_slice());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn status_command_drains_large_output_without_deadlock() {
+        let ok = run_status_bounded(
+            "sh",
+            &["-c", "dd if=/dev/zero bs=131072 count=1 2>/dev/null; :; dd if=/dev/zero bs=131072 count=1 >&2 2>/dev/null; :"],
+        )
+        .unwrap();
+        assert!(ok);
     }
 
     #[test]

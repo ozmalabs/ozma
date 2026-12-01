@@ -3,6 +3,8 @@
 
 use anyhow::Result;
 use serde_json::json;
+use std::process::Stdio;
+use tokio::io::AsyncReadExt;
 use tracing::{debug, info};
 
 use crate::vm_info::VMInfo;
@@ -140,17 +142,61 @@ impl AgentProvisioner {
 // ── Low-level helpers ──────────────────────────────────────────────────────
 
 async fn virsh_agent_command(vm_name: &str, cmd: &str) -> Result<String> {
-    let out = tokio::process::Command::new("virsh")
+    const MAX_STDOUT: usize = 4 * 1024 * 1024;
+    const MAX_STDERR: usize = 64 * 1024;
+    let mut child = tokio::process::Command::new("virsh")
         .args(["qemu-agent-command", vm_name, cmd])
-        .output()
-        .await?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("virsh stdout unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("virsh stderr unavailable"))?;
+    let (stdout_result, stderr_result, status) = tokio::join!(
+        async {
+            let mut bytes = Vec::new();
+            stdout
+                .take((MAX_STDOUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await
+                .map(|_| bytes)
+        },
+        async {
+            let mut bytes = Vec::new();
+            stderr
+                .take((MAX_STDERR + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await
+                .map(|_| bytes)
+        },
+        child.wait()
+    );
+    let stdout = stdout_result?;
+    let stderr = stderr_result?;
+    let status = status?;
+    if status.success() && stdout.len() <= MAX_STDOUT {
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
     } else {
-        anyhow::bail!(
-            "virsh qemu-agent-command failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )
+        let detail = if stdout.len() > MAX_STDOUT {
+            format!("stdout exceeded {MAX_STDOUT} bytes")
+        } else {
+            bounded_error_text(&stderr, MAX_STDERR)
+        };
+        anyhow::bail!("virsh qemu-agent-command failed: {detail}")
+    }
+}
+
+fn bounded_error_text(bytes: &[u8], limit: usize) -> String {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(limit)]);
+    if bytes.len() > limit {
+        format!("{text} [output truncated]")
+    } else {
+        text.trim().to_owned()
     }
 }
 
@@ -182,5 +228,17 @@ async fn guest_exec(vm_name: &str, path: &str, args: &[&str]) -> bool {
             debug!("guest-exec timed out for {}", vm_name);
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bounded_error_text;
+
+    #[test]
+    fn agent_command_error_output_is_bounded_and_marked() {
+        let rendered = bounded_error_text(&vec![b'x'; 65 * 1024], 64 * 1024);
+        assert!(rendered.ends_with("[output truncated]"));
+        assert!(rendered.len() < 65 * 1024 + 64);
     }
 }
