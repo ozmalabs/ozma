@@ -754,9 +754,15 @@ fn read_bounded(path: &Path) -> Result<String, io::Error> {
     use std::io::Read;
 
     let file = fs::File::open(path)?;
-    let mut reader = file.take(MAX_PROC_FILE_BYTES);
+    let mut reader = file.take(MAX_PROC_FILE_BYTES + 1);
     let mut buffer = Vec::new();
     reader.read_to_end(&mut buffer)?;
+    if buffer.len() as u64 > MAX_PROC_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "proc file exceeds the configured size limit",
+        ));
+    }
     String::from_utf8(buffer).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
@@ -892,6 +898,17 @@ mod tests {
     use axum::http::Request;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    #[test]
+    fn proc_reads_reject_files_that_grow_past_limit() {
+        let path =
+            std::env::temp_dir().join(format!("ozma-app-control-bounded-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; MAX_PROC_FILE_BYTES as usize + 1])
+            .expect("write oversized proc fixture");
+        let error = read_bounded(&path).expect_err("oversized proc fixture must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        fs::remove_file(path).expect("remove proc fixture");
+    }
 
     #[derive(Default)]
     struct FakeBackend {
