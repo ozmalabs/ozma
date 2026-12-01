@@ -188,6 +188,10 @@ PROXY_CASES = [
     ("get", f"/api/v1/nodes/{NODE_ID}/hardware", None, "/hardware"),
     ("get", f"/api/v1/nodes/{NODE_ID}/hardware/summary", None, "/hardware/summary"),
     ("get", f"/api/v1/nodes/{NODE_ID}/hardware/sensors", None, "/hardware/sensors"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/thermal/status", None, "/api/v1/thermal/status"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/thermal/zones", None, "/api/v1/thermal/zones"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/thermal/fans", None, "/api/v1/thermal/fans"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/thermal/profiles", None, "/api/v1/thermal/profiles"),
     ("get", f"/api/v1/nodes/{NODE_ID}/storage", None, "/storage"),
     ("get", f"/api/v1/nodes/{NODE_ID}/storage/health", None, "/storage/health"),
     (
@@ -2163,6 +2167,66 @@ def test_serial_proxy_routes_enforce_read_and_write_scopes(
         )
         assert allowed.status_code == 200, allowed.text
         assert fake_node.requests[-1]["path"] == f"/serial/{action}"
+
+
+def test_thermal_proxy_routes_enforce_read_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+
+    allowed = client.get(
+        f"/api/v1/nodes/{NODE_ID}/thermal/status",
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert fake_node.requests[-1]["path"] == "/api/v1/thermal/status"
+
+    denied = client.get(
+        f"/api/v1/nodes/{NODE_ID}/thermal/fans",
+        headers={"Authorization": "Bearer write-token"},
+    )
+    assert denied.status_code == 403, denied.text
+    assert fake_node.requests[-1]["path"] == "/api/v1/thermal/status"
+
+
+def test_thermal_proxy_preserves_typed_node_errors(fake_node, tmp_path):
+    expected = {
+        "ok": False,
+        "code": "thermal.hwmon-unavailable",
+        "error": "hwmon could not be read",
+    }
+    fake_node.responder = lambda _method, _record: (
+        503,
+        expected,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/thermal/status")
+
+    assert response.status_code == 503
+    assert response.json() == expected
 
 
 @pytest.mark.parametrize(

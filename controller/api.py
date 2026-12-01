@@ -2083,17 +2083,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     def _is_typed_host_surface_error(payload: Any) -> bool:
-        """Whether a node body is a typed storage/apps/self failure.
+        """Whether a node body is a typed host-surface failure.
 
-        The Rust node answers an unreadable procfs/source with
-        ``storage.proc-unavailable``, ``apps.proc-unavailable``, or
-        ``self.proc-unavailable``. Preserve that document and status instead of
-        flattening it into a generic controller 502.
+        The Rust node uses stable storage/apps/self/thermal codes. Preserve
+        those documents and statuses instead of flattening them into a generic
+        controller 502.
         """
         return (
             isinstance(payload, dict)
             and isinstance(payload.get("code"), str)
-            and payload["code"].startswith(("storage.", "apps.", "self."))
+            and payload["code"].startswith(("storage.", "apps.", "self.", "thermal."))
             and isinstance(payload.get("error"), str)
         )
 
@@ -5556,6 +5555,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def node_hardware_sensors(node_id: str, refresh: bool = False) -> Any:
         suffix = "?refresh=true" if refresh else ""
         return await _proxy_node_surface(node_id, f"/hardware/sensors{suffix}")
+
+    @app.get("/api/v1/nodes/{node_id}/thermal/status")
+    async def node_thermal_status(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/api/v1/thermal/status")
+
+    @app.get("/api/v1/nodes/{node_id}/thermal/zones")
+    async def node_thermal_zones(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/api/v1/thermal/zones")
+
+    @app.get("/api/v1/nodes/{node_id}/thermal/fans")
+    async def node_thermal_fans(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/api/v1/thermal/fans")
+
+    @app.get("/api/v1/nodes/{node_id}/thermal/profiles")
+    async def node_thermal_profiles(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/api/v1/thermal/profiles")
 
     @app.get("/api/v1/nodes/{node_id}/storage")
     async def node_storage(node_id: str) -> Any:
