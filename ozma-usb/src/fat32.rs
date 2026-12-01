@@ -377,7 +377,9 @@ impl Fat32ImageBuilder {
             volume_id: options.volume_id,
         };
 
-        let mut image = vec![0u8; total_bytes as usize];
+        let image_len = usize::try_from(total_bytes)
+            .map_err(|_| invalid_fat32("image size does not fit in usize"))?;
+        let mut image = vec![0u8; image_len];
         write_boot_sector(&mut image, &layout);
         write_fsinfo(&mut image, total_clusters.saturating_sub(needed_clusters));
         write_fat(&mut image, &layout, &root)?;

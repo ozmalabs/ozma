@@ -24,6 +24,21 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     ])
 }
 
+#[test]
+fn builder_rejects_image_sizes_that_do_not_fit_usize() {
+    if usize::BITS >= 64 {
+        return;
+    }
+    let mut options = Fat32Options::default();
+    options.max_image_bytes = u64::MAX;
+    options.total_size_bytes = Some((usize::MAX as u64).saturating_add(1));
+    let error = Fat32ImageBuilder::new("OZMA")
+        .with_options(options)
+        .build()
+        .expect_err("an image larger than usize must be rejected");
+    assert!(error.to_string().contains("does not fit in usize"));
+}
+
 fn fat_entry(bytes: &[u8], cluster: u32) -> u32 {
     let reserved = read_u16(bytes, 14) as usize;
     let fat_offset = reserved * read_u16(bytes, 11) as usize;
