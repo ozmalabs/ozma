@@ -600,7 +600,11 @@ fn count_missing(unit: &PendingUnit, marker: u16) -> usize {
     };
     let range_len = marker.wrapping_sub(first) as usize;
     if range_len > DEFAULT_MAX_SEQUENCE_SPAN * 4 {
-        return range_len.saturating_sub(unit.packets.len());
+        // `range_len` is the distance between the endpoints, while the
+        // packet span is inclusive of both the first and marker packets.
+        return range_len
+            .saturating_add(1)
+            .saturating_sub(unit.packets.len());
     }
     let mut missing = 0usize;
     let mut offset = 0u16;
@@ -659,5 +663,17 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn large_sequence_gap_counts_both_endpoints() {
+        let mut unit = PendingUnit::new(0);
+        unit.first_seq = Some(0);
+        unit.packets.insert(0, Piece::Nals(Vec::new()));
+        unit.packets.insert(16_385, Piece::Nals(Vec::new()));
+
+        // The inclusive sequence range contains 16,386 packets. The first
+        // and marker packets are present, leaving 16,384 missing packets.
+        assert_eq!(count_missing(&unit, 16_385), 16_384);
     }
 }
