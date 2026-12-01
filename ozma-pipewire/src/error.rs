@@ -32,6 +32,8 @@ pub enum PipeWireError {
         requested: usize,
         available: usize,
     },
+    /// A raw audio buffer exceeded the conversion memory bound.
+    FrameTooLarge { bytes: usize, max: usize },
     /// A PipeWire operation failed.
     Stream { detail: String },
     /// The PipeWire OS thread could not be created.
@@ -53,6 +55,7 @@ impl PipeWireError {
             Self::ProbeTimeout { .. } => "pipewire.probe_timeout",
             Self::Disconnected { .. } => "pipewire.disconnected",
             Self::QueueFull { .. } => "pipewire.queue_full",
+            Self::FrameTooLarge { .. } => "pipewire.frame_too_large",
             Self::Stream { .. } => "pipewire.stream_error",
             Self::Thread { .. } => "pipewire.thread_error",
             Self::Poisoned => "pipewire.internal",
@@ -99,6 +102,10 @@ impl PipeWireError {
             Self::QueueFull { .. } => {
                 "Drain playback (or call flush), write smaller blocks, or open the \
                  sink with a larger queue capacity."
+            }
+            Self::FrameTooLarge { .. } => {
+                "Reduce the PipeWire period/buffer size so each audio frame stays within \
+                 the conversion limit."
             }
             Self::Stream { .. } => {
                 "Check `pw-cli info`/`pw-dump` for the target node and the server log."
@@ -202,6 +209,9 @@ impl fmt::Display for PipeWireError {
                 f,
                 "playback queue full: requested {requested} samples, {available} free of {capacity}"
             ),
+            Self::FrameTooLarge { bytes, max } => {
+                write!(f, "audio frame is too large: {bytes} bytes (maximum {max})")
+            }
             Self::Stream { detail } => write!(f, "PipeWire stream error: {detail}"),
             Self::Thread { detail } => write!(f, "could not start PipeWire thread: {detail}"),
             Self::Poisoned => f.write_str("shared audio queue lock poisoned"),

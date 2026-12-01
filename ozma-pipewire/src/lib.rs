@@ -80,7 +80,7 @@ use tokio::sync::broadcast;
 pub use error::PipeWireError;
 pub use pcm::{
     convert_to_s16, f32_to_i16, s16_to_f32_le_bytes, s16_to_le_bytes, NegotiatedFormat, PcmFrame,
-    PcmQueue, SampleFormat,
+    PcmQueue, SampleFormat, MAX_CONVERT_BYTES,
 };
 pub use types::{AudioEvent, AudioLink, AudioNode, GraphSnapshot, LinkRequest};
 

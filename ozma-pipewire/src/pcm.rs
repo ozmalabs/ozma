@@ -23,6 +23,9 @@ pub enum SampleFormat {
     F32Le,
 }
 
+/// Maximum raw audio payload converted in one callback.
+pub const MAX_CONVERT_BYTES: usize = 1 << 20;
+
 impl SampleFormat {
     pub const fn bytes_per_sample(self) -> usize {
         match self {
@@ -138,6 +141,12 @@ impl PcmFrame {
 /// Trailing bytes that do not form a complete sample are ignored.  `F32LE`
 /// values are clamped to `[-1.0, 1.0]`; NaN becomes silence.
 pub fn convert_to_s16(bytes: &[u8], format: SampleFormat) -> Result<Vec<i16>, PipeWireError> {
+    if bytes.len() > MAX_CONVERT_BYTES {
+        return Err(PipeWireError::FrameTooLarge {
+            bytes: bytes.len(),
+            max: MAX_CONVERT_BYTES,
+        });
+    }
     match format {
         SampleFormat::S16Le => {
             let count = bytes.len() / 2;
@@ -288,6 +297,14 @@ mod tests {
         let bytes = [0u8; 7];
         let samples = convert_to_s16(&bytes, SampleFormat::F32Le).unwrap();
         assert_eq!(samples, vec![0]);
+    }
+
+    #[test]
+    fn conversion_rejects_oversized_payload_before_allocating() {
+        let bytes = vec![0u8; MAX_CONVERT_BYTES + 1];
+        let error = convert_to_s16(&bytes, SampleFormat::S16Le).unwrap_err();
+        assert_eq!(error.code(), "pipewire.frame_too_large");
+        assert!(matches!(error, PipeWireError::FrameTooLarge { .. }));
     }
 
     #[test]
