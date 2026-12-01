@@ -296,7 +296,12 @@ pub fn validate_device_id(raw: &str) -> Result<String, BusError> {
 }
 
 fn read_name(dir: &Path) -> Option<String> {
-    let (text, _) = read_text_bounded(&dir.join("name"), MAX_NAME_BYTES).ok()?;
+    let (text, truncated) = read_text_bounded(&dir.join("name"), MAX_NAME_BYTES).ok()?;
+    // A truncated kernel name is not an identity we can report faithfully.
+    // Omit it rather than exposing a misleading prefix as the device name.
+    if truncated {
+        return None;
+    }
     let name: String = text
         .trim()
         .chars()
@@ -537,6 +542,16 @@ mod tests {
         let (lines, truncated) = bounded_raw_lines(control);
         assert!(!truncated);
         assert_eq!(lines, vec!["ok?line".to_owned()]);
+    }
+
+    #[test]
+    fn oversized_sysfs_name_is_not_reported_as_a_truncated_prefix() {
+        let temp = TempDir::new().unwrap();
+        let device = temp.path().join("28-000000000001");
+        fs::create_dir_all(&device).unwrap();
+        fs::write(device.join("name"), "x".repeat(MAX_NAME_BYTES + 1)).unwrap();
+
+        assert_eq!(read_name(&device), None);
     }
 
     #[tokio::test]
