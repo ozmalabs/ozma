@@ -1,23 +1,15 @@
 # Replacing the Python node stack with Rust
 
-Status: **Phase 0 implemented; Phase 1 core and the Phase 2 VM-provider, HLS,
-controller-input, softnode-supervisor, and helper-first WebRTC work implemented.
-The Phase 3 desktop profile (PipeWire capture/audio, uinput/QMP/HID input,
-snapshots/status/audio routes) is implemented except the XDG ScreenCast portal
-and X11 capture paths. Live D-Bus/VNC/audio validation, native/live WebRTC
-validation, the remaining device/audio provisioning, multi-VM breadth, and
-Phases 4–5 remain plans.** The 2026-11-25 read-only cutover audit is in
-[`phase4-cutover-audit.md`](phase4-cutover-audit.md); it finds Phase 4
-incomplete and lists the exact blockers, per-tree deletion criteria, rollback
-tags, and staged plan. Refresh 2 at `28ffd69` (§17 of that document) records the
-privileged-install, container, systemd/udev, `dummy_hcd` USB, live mesh, Xorg
-seat, DRM lease, and VNC/OCR evidence: the lockfile P0 is closed, but deletion
-remains **NO-GO** because `demo test` is still red, no rollback tag/overlap
-release exists, Python-only providers and tree references remain, and the live
-gates were not rerun at the freeze HEAD. The one-release overlap is **GO
-conditional** on those pre-tag checks. See
-[`plan-execution-status.md`](plan-execution-status.md) and
-[`parity-matrix.md`](parity-matrix.md) for the evidence and remaining gaps.
+Status (2026-12-01): **The Rust node core, VM/controller compatibility path,
+desktop and multi-display foundations, and Rust-first Phase 4 overlap assets are
+implemented. Gate 2 has recorded live end-to-end evidence. Stage 1 Python
+feature freeze is in place, and the one-release overlap has a rollback tag and
+recorded demo waiver. Python-tree deletion remains NO-GO:** unsupported
+Python-only providers and runtime/test references remain, and deletion requires
+the frozen-commit gates in the cutover audit. The current evidence index is
+[`plan-execution-status.md`](plan-execution-status.md); current cutover blockers
+and deletion criteria are in [`phase4-cutover-audit.md`](phase4-cutover-audit.md)
+and the provider-level detail is in [`parity-matrix.md`](parity-matrix.md).
 Scope: the Python `softnode/`, `node/`, and `agent/` processes are replaced by the
 Rust `ozma-node` runtime plus its crates. The Python **controller** is a separate,
 much larger program and is handled as a later workstream with a compatibility
@@ -30,7 +22,7 @@ Three different Rust artifacts currently coexist:
 | Artifact | State | Decision |
 |---|---|---|
 | `ozma-node` (+ `ozma-protocol`, `ozma-transport`, `ozma-capture`, `ozma-encode`, `ozma-decode`, `ozma-audio`, `ozma-input`, `ozma-api`, `ozma-auth`, clients) | The new stack. Real capture/encode/audio/transport/session/client/web work | **Target runtime** |
-| `ozma-softnode` | Discovery, manager loops, agent provisioning, meeting detection are real; the per-VM node is a stub; it spawns an `ozma-softnode` binary that does not exist | **Keep as hypervisor supervisor**, rewrite the runtime half |
+| `ozma-softnode` / `ozma-virtual-node` | Discovery, VM provisioning, child argument construction, restart/backoff, and real `ozma-node --profile vm` supervision are implemented; some lifecycle/provider breadth remains | **Keep as hypervisor supervisor** |
 | `ozma-agent` | Legacy desktop-agent skeleton; `capture.rs` is a TODO; uses `ozma-proto` | **Retire**, fold into `ozma-node --profile desktop` |
 | `src/` (`src/softnode`, `src/agent`) | Dead prototypes, not in the workspace | **Deleted in Phase 0** (absent at `4b3b875`) |
 
@@ -49,18 +41,17 @@ PipeWire/ALSA audio + Opus, diagnostics/metrics, auth (PAM/SSH/pairing),
 native client, Rust→wasm browser client, camera/mic uplink, remote-output
 prototypes, and a substantial test suite.
 
-What it does **not** cover, and therefore blocks replacement:
-
-1. Host/VM input injection (only the HID gadget sink exists).
-2. VM display capture (QMP screendump, QEMU D-Bus framebuffer, VNC, Looking Glass).
-3. VM lifecycle provisioning and power (QMP sockets, D-Bus p2p, evdev
-   `input-linux`, PulseAudio, VM restart, libvirt power).
-4. Per-VM audio routing (PipeWire sink/monitor selection, VBAN, UAC2).
-5. Controller compatibility: UDP HID on 7331 is advertised but not served;
-   `/stream/*` HLS and `/webrtc/offer` are proxied by the controller but the
-   Rust node does not implement them.
-6. Multi-VM supervision wired to the real runtime, multi-display, USB/media,
-   Connect/mesh, Hyper-V, desktop-node parity.
+Remaining replacement blockers are narrower and tracked per surface in the
+status/matrix documents. They include the XDG ScreenCast portal and X11 capture
+paths, Python-only controller/agent providers (for example backup app
+inventory, hardware sensors, legacy serial/RGB/current operations, Hyper-V,
+VBAN, and platform-specific desktop support), remaining mesh/USB hardware
+integration, and runtime/build/test references to the Python trees. Several
+Rust routes deliberately return a typed unsupported response; this is not
+parity and does not satisfy deletion criteria. Live UDC/ALSA UAC2 operation,
+some provider combinations, and host-specific validation also remain gated by
+hardware or environment. Do not infer deletion readiness from the completed
+Gate 2 demo or the one-release overlap tag.
 
 ## 2. Target architecture
 
@@ -299,28 +290,29 @@ mark real-QEMU tests `#[ignore]`/opt-in.
 | Risk | Mitigation |
 |---|---|
 | Controller is 82k lines and changes often | Compat adapter + parity harness; no controller work in Phases 0–4 |
-| WebRTC has no Rust implementation yet | Keep the GStreamer worker as a supervised helper; replace behind the same endpoint later |
+| WebRTC parity is incomplete | Native Rust WebRTC and helper-first compatibility paths exist; retain the helper while TURN/browser, audio receive, and cross-provider gates remain open |
 | QMP/D-Bus behavior differs by QEMU/libvirt version | Version matrix tests; keep VNC/screendump fallbacks |
 | Input permissions (udev/AppArmor/cgroup) differ | Port the install script early; test on a clean host |
-| Dual maintenance drifts | Python feature freeze after Phase 0; cutover date and deletion criteria |
+| Dual maintenance drifts | Stage 1 Python feature freeze is recorded; enforce the cutover deletion criteria and allow only security/critical compatibility changes |
 | Compat endpoints weaken security | Loopback by default, token option, no bypass of session auth |
-| Naming confusion (`ozma-softnode` crate vs binary vs supervisor) | Rename the binary to `ozma-hypervisor` (or make `ozma-virtual-node` the only supervisor entry) in Phase 0 |
+| Naming confusion (`ozma-softnode` crate vs supervisor binary) | Use `ozma-virtual-node` as the supervisor entry point; keep the crate name internal |
 | Hardware not available in CI | Fake providers + recorded fixtures; real-hardware opt-in jobs |
 
-## 7. Immediate next actions
+## 7. Current execution order
 
-1. Delete `src/` and deprecate `ozma-agent`; document the three-artifact mess in
-   the README.
-2. Fix `ozma-softnode` to stop spawning a nonexistent binary; run in-process or
-   fail fast.
-3. Add `ozma-node --profile` and `controller_compat` with `/health`,
-   `/metrics`, `/api/v1/connection`, registration payload parity, and a real
-   UDP HID listener (replace the TODO in `ozma-node/src/tasks/udp.rs`).
-4. Add `ozma-input::UinputSink` with unit tests and a recording sink for CI.
-5. Create `ozma-qmp` with QMP connect, HID→qcode, and the ported Python tests.
-6. Add the QMP screendump capture provider.
-7. Build the parity harness and make Gate 2 (Python controller + Rust VM node,
-   no Python soft node) the first demo milestone.
+1. Work through the remaining parity rows in
+   [`plan-execution-status.md`](plan-execution-status.md) and
+   [`parity-matrix.md`](parity-matrix.md), closing a row with implementation and
+   evidence or an explicit product decision. Keep commit-sized sections
+   separate.
+2. Keep Python trees available for the rollback release while any required
+   provider or runtime/test reference remains. Update the per-tree deletion
+   checklist only from a frozen commit and observed evidence.
+3. Before deletion, rerun the clean-host/container/install/demo gates at that
+   frozen commit, then verify that every controller/demo consumer has a Rust
+   provider or an approved removal decision.
+4. Treat the Python controller as the separate Phase 5 workstream described in
+   §3; do not mix its replacement into the node-tree deletion gate.
 
 ## 8. Definition of done
 
