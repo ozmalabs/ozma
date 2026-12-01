@@ -4626,6 +4626,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-component"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.8.9",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "tracing",
+]
+
+[[package]]
 name = "ozma-crypto"
 version = "0.1.0"
 dependencies = [
@@ -6293,6 +6306,10 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
 
 [[package]]
 name = "serde"
