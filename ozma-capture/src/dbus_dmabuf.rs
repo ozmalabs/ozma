@@ -1078,7 +1078,8 @@ impl MappedDmaBuf {
     pub(crate) fn snapshot_bgra(&self) -> Result<Vec<u8>, DmaBufError> {
         let width = self.width as usize;
         let height = self.height as usize;
-        let mut output = vec![0u8; width * height * 4];
+        let output_len = bgra_buffer_len(width, height)?;
+        let mut output = vec![0u8; output_len];
         self.copy_bgra_rect(0, 0, self.width, self.height, &mut output, width * 4)?;
         Ok(output)
     }
@@ -1427,6 +1428,13 @@ impl MappedDmaBuf {
     }
 }
 
+fn bgra_buffer_len(width: usize, height: usize) -> Result<usize, DmaBufError> {
+    width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| DmaBufError::Geometry("BGRA snapshot size overflows".to_owned()))
+}
+
 /// Adopt descriptors received through `SCM_RIGHTS`.
 ///
 /// SAFETY: each `RawFd` was just returned by the kernel in a control message
@@ -1445,6 +1453,12 @@ mod tests {
     use std::os::fd::{AsRawFd, IntoRawFd};
 
     use super::*;
+
+    #[test]
+    fn bgra_snapshot_size_rejects_overflow() {
+        let err = bgra_buffer_len(usize::MAX, 2).expect_err("size must overflow");
+        assert!(err.to_string().contains("BGRA snapshot size overflows"));
+    }
 
     fn scanout_body(
         fd_index: u32,
