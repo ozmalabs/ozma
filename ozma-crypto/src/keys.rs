@@ -118,8 +118,7 @@ impl IdentityKeyPair {
         // hex-encode all 32 bytes, then take first 32 hex chars (16 bytes),
         // group into 4-char chunks and uppercase — matches Python output.
         let hex: String = hash.iter().map(|b| alloc::format!("{b:02x}")).collect();
-        hex[..32]
-            .as_bytes()
+        hex.as_bytes()[..32]
             .chunks(4)
             .map(|c| {
                 let s = core::str::from_utf8(c).unwrap();

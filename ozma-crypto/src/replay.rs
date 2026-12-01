@@ -27,7 +27,7 @@ impl ReplayWindow {
     /// Create a new replay window with the given size (in packets).
     pub fn new(window_size: usize) -> Self {
         assert!(window_size > 0, "window_size must be > 0");
-        let words = (window_size + 63) / 64;
+        let words = window_size.div_ceil(64);
         Self {
             window_size,
             highest: 0,

@@ -33,9 +33,11 @@ sys.path[:] = [
 ]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
-for _name in list(sys.modules):
-    if _name == "connect" or _name.startswith("connect."):
-        sys.modules.pop(_name, None)
+_SAVED_CONNECT_MODULES = {
+    _name: sys.modules.pop(_name)
+    for _name in list(sys.modules)
+    if _name == "connect" or _name.startswith("connect.")
+}
 
 from connect.assets.index import (  # noqa: E402
     AssetService,
@@ -77,6 +79,10 @@ from asset_trust import (  # noqa: E402
 )
 
 sys.path[:] = _ORIGINAL_SYS_PATH
+for _name in list(sys.modules):
+    if _name == "connect" or _name.startswith("connect."):
+        sys.modules.pop(_name, None)
+sys.modules.update(_SAVED_CONNECT_MODULES)
 
 pytestmark = pytest.mark.unit
 requires_ed25519 = pytest.mark.skipif(
