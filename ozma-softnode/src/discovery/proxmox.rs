@@ -1,11 +1,14 @@
 //! Discover VMs on a Proxmox VE host via QMP sockets and config files.
 
+use std::io::{self, Read};
 use std::path::Path;
 
 use anyhow::Result;
 use tracing::{debug, info};
 
 use crate::vm_info::VMInfo;
+
+const MAX_PROXMOX_CONFIG_BYTES: usize = 256 * 1024;
 
 /// Returns `true` when running on a Proxmox VE host.
 pub fn is_proxmox() -> bool {
@@ -41,7 +44,7 @@ pub fn discover() -> Result<Vec<VMInfo>> {
         let mut has_gpu_passthrough = false;
         let mut pci_devices = Vec::new();
 
-        if let Ok(conf) = std::fs::read_to_string(&conf_path) {
+        if let Ok(conf) = read_config(&conf_path) {
             for line in conf.lines() {
                 if let Some(rest) = line.strip_prefix("name:") {
                     name = rest.trim().to_owned();
@@ -88,6 +91,26 @@ pub fn discover() -> Result<Vec<VMInfo>> {
     Ok(vms)
 }
 
+fn read_config(path: &str) -> io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    read_bounded_text(file)
+}
+
+fn read_bounded_text(mut reader: impl Read) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take((MAX_PROXMOX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PROXMOX_CONFIG_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Proxmox configuration exceeds the 256 KiB limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
 fn normalize_pci_bdf(value: &str) -> Option<String> {
     let value = if value.matches(':').count() == 1 {
         format!("0000:{value}")
@@ -103,4 +126,23 @@ fn normalize_pci_bdf(value: &str) -> Option<String> {
     let function = u8::from_str_radix(function, 16).ok()?;
     (slot <= 0x1f && function <= 7)
         .then(|| format!("{domain:04x}:{bus:02x}:{slot:02x}.{function:x}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn proxmox_config_reader_rejects_oversized_input() {
+        let input = vec![b'x'; MAX_PROXMOX_CONFIG_BYTES + 1];
+        let error = read_bounded_text(Cursor::new(input)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn proxmox_config_reader_accepts_valid_config() {
+        let config = read_bounded_text(Cursor::new(b"name: test\nostype: l26\n".to_vec())).unwrap();
+        assert!(config.contains("name: test"));
+    }
 }
