@@ -1145,6 +1145,87 @@ def test_remote_clipboard_uses_rust_node_and_forwards_node_token(fake_node, tmp_
     assert TOKEN not in response.text
 
 
+def test_remote_clipboard_default_prefers_legacy_agent(fake_node, tmp_path):
+    app, state = _build_app(fake_node.server_address[1], tmp_path)
+
+    class AgentSocket:
+        _clipboard_future = None
+
+        async def send_text(self, message):
+            assert json.loads(message) == {"type": "clipboard_get"}
+            self._clipboard_future.set_result("from legacy agent")
+
+    state.agent_connections = {NODE_ID: AgentSocket()}
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "from legacy agent", "source": "agent"}
+    assert fake_node.requests == []
+
+
+def test_remote_clipboard_source_ocr_bypasses_agent_and_node(
+    fake_node, tmp_path, monkeypatch
+):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from screen_reader import ScreenReader
+
+    image_bytes = BytesIO()
+    Image.new("RGB", (24, 16), color=(20, 40, 60)).save(image_bytes, format="JPEG")
+
+    async def fake_snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return image_bytes.getvalue()
+
+    async def fake_read_screen(_self, image, *, use_ai, level):
+        assert image.size == (24, 16)
+        assert use_ai is False
+        assert level == "auto"
+        return SimpleNamespace(raw_text="forced OCR text")
+
+    class AgentSocket:
+        async def send_text(self, _message):
+            pytest.fail("source=ocr must bypass the legacy agent")
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", fake_snapshot)
+    monkeypatch.setattr(ScreenReader, "read_screen", fake_read_screen)
+    app, state = _build_app(fake_node.server_address[1], tmp_path)
+    state.agent_connections = {NODE_ID: AgentSocket()}
+
+    response = _client(app).get(
+        f"/api/v1/remote/{NODE_ID}/clipboard?source=ocr"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "forced OCR text", "source": "ocr"}
+    assert fake_node.requests == []
+
+
+def test_remote_clipboard_rejects_unknown_source_without_fetching(
+    fake_node, tmp_path, monkeypatch
+):
+    async def unexpected_snapshot(*_args, **_kwargs):
+        pytest.fail("unknown source must be rejected before OCR")
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", unexpected_snapshot)
+    app, state = _build_app(fake_node.server_address[1], tmp_path)
+
+    class AgentSocket:
+        async def send_text(self, _message):
+            pytest.fail("unknown source must be rejected before agent access")
+
+    state.agent_connections = {NODE_ID: AgentSocket()}
+    response = _client(app).get(
+        f"/api/v1/remote/{NODE_ID}/clipboard?source=unknown"
+    )
+
+    assert response.status_code == 400
+    assert fake_node.requests == []
+
+
 def test_remote_clipboard_malformed_node_response_falls_back_to_ocr(
     fake_node, tmp_path, monkeypatch
 ):

@@ -1292,8 +1292,9 @@ The following pushed commits advance specific rows above:
   maximum) and returning `ScreenState.raw_text`. Six focused clipboard tests
   cover node response/token forwarding, malformed-response OCR fallback,
   invalid/oversized frames, and no-frame behavior. This provides remote
-  clipboard reads; it does not provide bidirectional clipboard sync or wire in
-  `ozma-clipboard`.
+  clipboard reads; `?source=ocr` explicitly bypasses agent/node clipboard data,
+  and unknown source values return 400. It does not provide bidirectional
+  clipboard sync or wire in `ozma-clipboard`.
 - `ee72a06` routes HLS through the registered node host/API port and node bearer
   header; 7 focused tests passed. Live multi-host deployment validation remains
   pending.

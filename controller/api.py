@@ -7454,41 +7454,48 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         raise HTTPException(status_code=503, detail="No stream available")
 
     @app.get("/api/v1/remote/{node_id}/clipboard")
-    async def get_remote_clipboard(request: Request, node_id: str) -> dict[str, Any]:
+    async def get_remote_clipboard(
+        request: Request, node_id: str, source: str | None = None
+    ) -> dict[str, Any]:
         """Read guest clipboard from agent, node, or OCR fallback."""
         _require_scope(request, SCOPE_READ)
+        if source not in (None, "ocr"):
+            raise HTTPException(
+                status_code=400,
+                detail="source must be omitted or set to 'ocr'",
+            )
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
-        # Check if desktop agent is connected and can provide clipboard
-        agent_ws = getattr(state, "agent_connections", {}).get(node_id)
-        if agent_ws:
+        if source != "ocr":
+            # Check if desktop agent is connected and can provide clipboard.
+            agent_ws = getattr(state, "agent_connections", {}).get(node_id)
+            if agent_ws:
+                try:
+                    result = await asyncio.wait_for(
+                        _request_agent_clipboard(agent_ws), timeout=3.0
+                    )
+                    if result:
+                        return {"text": result, "source": "agent"}
+                except (asyncio.TimeoutError, Exception):
+                    pass
+            # Rust desktop-profile nodes expose a bounded, read-only clipboard
+            # endpoint. Treat it as a source only when the complete success
+            # shape is present; errors fall through to OCR/none.
             try:
-                result = await asyncio.wait_for(
-                    _request_agent_clipboard(agent_ws), timeout=3.0
+                status, payload = await _proxy_node_response(
+                    node_id, "/clipboard", timeout=3.0
                 )
-                if result:
-                    return {"text": result, "source": "agent"}
-            except (asyncio.TimeoutError, Exception):
+                if (
+                    status == 200
+                    and isinstance(payload, dict)
+                    and payload.get("ok") is True
+                    and isinstance(payload.get("text"), str)
+                    and len(payload["text"].encode("utf-8")) <= 64 * 1024
+                ):
+                    return {"text": payload["text"], "source": "node"}
+            except Exception:
                 pass
-        # Rust desktop-profile nodes expose a bounded, read-only clipboard
-        # endpoint. Treat it as a source only when the complete success shape
-        # is present; transport failures, typed errors, and malformed responses
-        # continue through the established OCR/none fallback.
-        try:
-            status, payload = await _proxy_node_response(
-                node_id, "/clipboard", timeout=3.0
-            )
-            if (
-                status == 200
-                and isinstance(payload, dict)
-                and payload.get("ok") is True
-                and isinstance(payload.get("text"), str)
-                and len(payload["text"].encode("utf-8")) <= 64 * 1024
-            ):
-                return {"text": payload["text"], "source": "node"}
-        except Exception:
-            pass
         # Fallback: OCR the screen
         if streams:
             frame = await streams.get_snapshot(node_id)
