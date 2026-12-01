@@ -3389,12 +3389,17 @@ fn source_rgb(frame: &FrameSnapshot, x: usize, y: usize) -> io::Result<(u8, u8, 
             ))
         }
     };
-    let stride = frame.format.width as usize * bytes_per_pixel;
+    let stride = (frame.format.width as usize)
+        .checked_mul(bytes_per_pixel)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "pixel stride overflow"))?;
     let index = y
         .checked_mul(stride)
         .and_then(|row| row.checked_add(x.checked_mul(bytes_per_pixel)?))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "pixel offset overflow"))?;
-    if index + bytes_per_pixel > frame.data.len() {
+    if index
+        .checked_add(bytes_per_pixel)
+        .is_none_or(|end| end > frame.data.len())
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "pixel is outside the captured frame",
@@ -4741,6 +4746,19 @@ mod tests {
     use ozma_media::Frame;
     use serde_json::Value;
     use tokio::io::AsyncReadExt;
+
+    #[test]
+    fn source_rgb_rejects_pixel_end_offset_overflow() {
+        let frame = FrameSnapshot {
+            generation: 1,
+            format: FrameFormat::rgb24(u32::MAX, 1),
+            data: Bytes::new(),
+        };
+        let x = (usize::MAX - 1) / 3;
+        let error = source_rgb(&frame, x, 0).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "pixel is outside the captured frame");
+    }
 
     struct TestSource {
         format: FrameFormat,
