@@ -162,6 +162,11 @@ impl VideoAssembler {
             Err(VideoAssemblyError::InvalidFragment)
                 if datagram.first().copied() != Some(VIDEO_FRAGMENT_VERSION) =>
             {
+                if datagram.len() > self.max_frame_bytes {
+                    return Err(VideoAssemblyError::FrameTooLarge {
+                        bytes: datagram.len(),
+                    });
+                }
                 Ok(Some(VideoFrame {
                     track_id: 0,
                     sequence: 0,
@@ -253,5 +258,14 @@ mod tests {
             assembler.push_or_complete(&malformed).unwrap_err(),
             VideoAssemblyError::InvalidFragment
         );
+    }
+
+    #[test]
+    fn bounds_legacy_raw_frame_fallback() {
+        let mut assembler = VideoAssembler::new(4, 1);
+        let error = assembler.push_or_complete(b"12345").unwrap_err();
+        assert_eq!(error, VideoAssemblyError::FrameTooLarge { bytes: 5 });
+        let frame = assembler.push_or_complete(b"1234").unwrap().unwrap();
+        assert_eq!(frame.data, b"1234");
     }
 }
