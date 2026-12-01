@@ -1,9 +1,11 @@
 //! Cross-platform OS notifications and login autostart helpers.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use anyhow::{Context, Result};
 use tracing::{debug, warn};
@@ -84,21 +86,44 @@ pub struct CommandSpec {
 impl CommandSpec {
     /// Execute this command directly without shell interpolation.
     pub fn spawn_and_wait(&self) -> Result<()> {
-        let output = Command::new(&self.program)
+        const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
+        let mut child = Command::new(&self.program)
             .args(&self.args)
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .with_context(|| format!("failed to execute {}", self.program))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        let stdout_thread = thread::spawn(move || read_bounded(stdout, MAX_COMMAND_OUTPUT_BYTES));
+        let stderr_thread = thread::spawn(move || read_bounded(stderr, MAX_COMMAND_OUTPUT_BYTES));
+        let output = child.wait().context("wait for notification command")?;
+        let _stdout = stdout_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("notification stdout reader panicked"))??;
+        let stderr = stderr_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("notification stderr reader panicked"))??;
+        if !output.success() {
             anyhow::bail!(
                 "{} exited with {}: {}",
                 self.program,
-                output.status,
-                stderr.trim()
+                output,
+                String::from_utf8_lossy(&stderr).trim()
             );
         }
         Ok(())
     }
+}
+
+fn read_bounded<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take((limit + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        bytes.truncate(limit);
+        bytes.extend_from_slice(b" [output truncated]");
+    }
+    Ok(bytes)
 }
 
 /// Escape a string for inclusion inside an AppleScript double-quoted literal.
@@ -456,6 +481,14 @@ pub fn default_notification_backend(headless: bool) -> Arc<dyn NotificationBacke
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn command_output_is_bounded_with_truncation_marker() {
+        let bytes = read_bounded(Cursor::new(vec![b'x'; 65 * 1024]), 64 * 1024).unwrap();
+        assert!(bytes.ends_with(b" [output truncated]"));
+        assert_eq!(&bytes[..64 * 1024], vec![b'x'; 64 * 1024].as_slice());
+    }
 
     #[test]
     fn linux_notify_command_uses_argv_without_shell() {
