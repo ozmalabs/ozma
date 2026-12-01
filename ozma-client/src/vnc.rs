@@ -11,7 +11,16 @@ use tokio::{
 };
 
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
+const MAX_ENCODINGS: usize = 64;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn encoding_bytes(count: u16) -> Result<usize, VncError> {
+    let count = usize::from(count);
+    if count > MAX_ENCODINGS {
+        return Err(VncError::Protocol("too many RFB encodings"));
+    }
+    Ok(count * 4)
+}
 
 pub struct RfbFrame {
     width: u16,
@@ -181,7 +190,7 @@ async fn serve(
             2 => {
                 let mut head = [0; 3];
                 stream.read_exact(&mut head).await?;
-                let mut encodings = vec![0; usize::from(word(&head, 1)) * 4];
+                let mut encodings = vec![0; encoding_bytes(word(&head, 1))?];
                 stream.read_exact(&mut encodings).await?;
             }
             3 => {
@@ -358,6 +367,15 @@ async fn send_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encoding_count_is_bounded_before_allocation() {
+        assert_eq!(
+            encoding_bytes(MAX_ENCODINGS as u16).unwrap(),
+            MAX_ENCODINGS * 4
+        );
+        assert!(encoding_bytes((MAX_ENCODINGS + 1) as u16).is_err());
+    }
 
     #[test]
     fn damage_is_bounded_by_the_requested_area_and_ignores_alpha() {
