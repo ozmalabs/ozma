@@ -782,7 +782,7 @@ async fn legacy_routes_report_typed_501s_and_minimal_hints() {
         ("/usb", "usb.unsupported"),
         ("/current", "power.current_unsupported"),
         ("/rgb/state", "rgb.unsupported"),
-        ("/serial/buffer?lines=50", "serial.unsupported"),
+        ("/serial/setup", "serial.unsupported"),
     ] {
         let (status, body) = get_json(&app, uri).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{uri}");
@@ -1060,9 +1060,10 @@ async fn public_audio_discovery_and_sweep_are_typed_503s_without_a_router() {
         ),
         CompatStats::default(),
     );
-    let app = public_router(state);
+    let public_app = public_router(state.clone());
+    let audio_app = audio_router(state);
 
-    let (status, nodes) = get_json(&app, "/audio/nodes").await;
+    let (status, nodes) = get_json(&public_app, "/audio/nodes").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_shape(
         &nodes,
@@ -1078,7 +1079,7 @@ async fn public_audio_discovery_and_sweep_are_typed_503s_without_a_router() {
     assert_eq!(nodes["default_source"], Value::Null);
 
     let (status, sweep) = post_json(
-        &app,
+        &audio_app,
         "/audio/sweep",
         json!({"source": "mic", "sink": "speaker"}),
     )
