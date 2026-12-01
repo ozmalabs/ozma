@@ -1,0 +1,17 @@
+[package]
+name = "ozma-target"
+version = "0.1.0"
+edition = "2021"
+description = "Hardware-aware Rust build target and ozma-node profile selector"
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "ozma-target"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

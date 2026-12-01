@@ -1,0 +1,168 @@
+use std::fs;
+use std::path::Path;
+
+use crate::catalog::{default_rust_target, find_profile, HardwareSpec};
+
+/// Probes the local host root (`/`) using `std::env::consts::{ARCH, OS}`.
+pub fn detect_hardware() -> HardwareSpec {
+    detect_hardware_with_root(Path::new("/"))
+}
+
+/// Probes hardware capabilities under an injectable sysfs/procfs `root` using the
+/// compiled host `ARCH` and `OS`.
+pub fn detect_hardware_with_root(root: &Path) -> HardwareSpec {
+    detect_hardware_with_env(root, std::env::consts::ARCH, std::env::consts::OS)
+}
+
+/// Probes hardware capabilities under `root` with explicit `host_arch` and `host_os`
+/// overrides (primarily for deterministic cross-platform tests).
+pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> HardwareSpec {
+    let dt_model = read_device_tree_model(root);
+    let mem_mb = read_meminfo_mb(root);
+    let usb_otg_udc = dir_has_entries(&root.join("sys/class/udc"));
+    let bluetooth = dir_has_entries(&root.join("sys/class/bluetooth"));
+    let wifi = probe_wifi(&root.join("sys/class/net"));
+    let video_capture = probe_video_capture(&root.join("dev"));
+
+    if let Some(model) = dt_model.as_deref() {
+        let lower = model.to_ascii_lowercase();
+        if lower.contains("milkv") || lower.contains("duo s") || lower.contains("sg2000") {
+            let mut spec = find_profile("milkv-duo-s-512m").expect("builtin milkv profile");
+            if let Some(mb) = mem_mb {
+                spec.ram_mb = mb;
+            }
+            spec.wifi |= wifi;
+            spec.bluetooth |= bluetooth;
+            spec.usb_otg_udc |= usb_otg_udc;
+            spec.video_capture |= video_capture;
+            return spec;
+        }
+        if lower.contains("raspberry pi 5") {
+            let mut spec = find_profile("rpi5-arm64").expect("builtin rpi5 profile");
+            if let Some(mb) = mem_mb {
+                spec.ram_mb = mb;
+            }
+            spec.wifi |= wifi;
+            spec.bluetooth |= bluetooth;
+            spec.usb_otg_udc |= usb_otg_udc;
+            spec.video_capture |= video_capture;
+            return spec;
+        }
+    }
+
+    let arch = normalize_arch(host_arch);
+    let os = normalize_os(host_os);
+    let ram_mb = mem_mb.unwrap_or_else(|| default_ram_mb(&arch, &os));
+    let has_drm = dir_has_entries(&root.join("sys/class/drm"));
+    let desktop_gpu =
+        os == "macos" || os == "windows" || (os == "linux" && arch == "x86_64") || has_drm;
+
+    let default_profile = if os == "linux" && (ram_mb <= 1024 || usb_otg_udc || !desktop_gpu) {
+        "hardware".to_owned()
+    } else {
+        "desktop".to_owned()
+    };
+
+    let name = dt_model.unwrap_or_else(|| format!("Detected {arch} {os} host"));
+    let rust_target = default_rust_target(&arch, &os).to_owned();
+
+    HardwareSpec {
+        id: format!("detected-{arch}-{os}"),
+        name,
+        arch,
+        os,
+        ram_mb,
+        wifi,
+        bluetooth,
+        usb_otg_udc,
+        video_capture,
+        desktop_gpu,
+        default_profile,
+        rust_target,
+    }
+}
+
+fn read_device_tree_model(root: &Path) -> Option<String> {
+    let bytes = fs::read(root.join("proc/device-tree/model")).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let trimmed = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+fn read_meminfo_mb(root: &Path) -> Option<u64> {
+    let content = fs::read_to_string(root.join("proc/meminfo")).ok()?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kb: u64 = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse().ok())?;
+            if kb > 0 {
+                return Some((kb / 1024).max(1));
+            }
+        }
+    }
+    None
+}
+
+fn dir_has_entries(path: &Path) -> bool {
+    fs::read_dir(path)
+        .map(|mut entries| entries.next().is_some())
+        .unwrap_or(false)
+}
+
+fn probe_wifi(net_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(net_dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with("wlan") || name_str.starts_with("wl") {
+            return true;
+        }
+        if entry.path().join("wireless").is_dir() {
+            return true;
+        }
+    }
+    false
+}
+
+fn probe_video_capture(dev_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dev_dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("video"))
+}
+
+fn normalize_arch(arch: &str) -> String {
+    match arch.trim().to_ascii_lowercase().as_str() {
+        "x86_64" | "amd64" => "x86_64".to_owned(),
+        "aarch64" | "arm64" => "aarch64".to_owned(),
+        "riscv64" | "riscv64gc" => "riscv64".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn normalize_os(os: &str) -> String {
+    match os.trim().to_ascii_lowercase().as_str() {
+        "linux" => "linux".to_owned(),
+        "macos" | "darwin" => "macos".to_owned(),
+        "windows" => "windows".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn default_ram_mb(arch: &str, os: &str) -> u64 {
+    match (arch, os) {
+        ("riscv64", _) => 1024,
+        ("aarch64", "linux") => 4096,
+        _ => 8192,
+    }
+}

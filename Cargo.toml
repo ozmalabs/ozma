@@ -43,6 +43,7 @@ members = [
     "ozma-hardware",
     "ozma-display-ir",
     "ozma-fonts",
+    "ozma-target",
 ]
 
 [workspace.dependencies]
