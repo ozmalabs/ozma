@@ -1195,15 +1195,27 @@ pixels through known frame geometry and uses the input sink's press/release
 path. Text wait polls Tesseract for at most 60 seconds; the controller proxy
 allows 65 seconds. Screen read returns actual Tesseract text and frame metadata
 without claiming bitmap BIOS OCR or text-region coordinates. These additions
-have not yet been test-run, so they do not change the cutover go/no-go.
+were rechecked with `cargo test -p ozma-node --lib rpa:: --offline` (11 passed)
+and `cargo test -p ozma-node --lib controller_compat::tests::rpa_ --offline`
+(14 passed). The OCR subprocess now caps retained stdout/stderr while draining
+both pipes; its fake-child cap test is included in the RPA unit run. No live OCR
+or cutover go/no-go claim follows from these tests.
 The supervisor also preserves libvirt domain identity and forwards
 `--power-provider libvirt --libvirt-domain <domain>` when the child advertises
 both flags. Under Warn policy, an older child missing either flag retains QMP
-power; Reject policy reports the unsupported flag. This change has not been
-test-run and does not change the cutover go/no-go.
-Libvirt PCI hostdev and Proxmox `hostpci` discovery now retain validated host
-BDFs and pass non-empty metadata through `--pci-devices-json`; this continuation
-also has not been test-run.
+power; Reject policy reports the unsupported flag. This is covered by the
+supervisor child-argv tests below.
+Follow-up validation confirms the supervisor's child argv builder also forwards
+configured HLS/codec, explicit display mappings, guest IP, WebRTC, VNC capture,
+USB, Looking Glass, audio routing, and shared registration metadata, subject to
+the child's probed flag support. `cargo test -p ozma-softnode
+supervisor::tests --offline` passed 24 tests. This closes the earlier argv
+parity gap; RTSP/WebTransport host service and firewall allocation remain
+deferred. The broader package test count is recorded in
+[`phase4-supervisor-parity.md`](phase4-supervisor-parity.md).
+Libvirt PCI hostdev and Proxmox `hostpci` discovery retain validated host BDFs
+and pass non-empty metadata through `--pci-devices-json`; the supervisor argv
+tests cover forwarding, but no live PCI passthrough run is claimed.
 Automatic display discovery remains deferred: current Proxmox/libvirt/QMP
 discovery does not establish guest console count and geometry. The supervisor
 continues to accept explicit `--display-output` mappings rather than inventing
@@ -1211,25 +1223,27 @@ dimensions from a socket or VNC port.
 Shared host registration metadata (`register-host`, role, machine class,
 hardware/firmware labels, heartbeat interval, and capabilities) is now an
 opt-in supervisor option forwarded to each child. Defaults remain owned by
-`ozma-node`; this continuation has not been test-run.
+`ozma-node`; configured argument forwarding is covered by the supervisor tests.
 Per-VM USB remains deferred: the node uses a fixed ConfigFS gadget name and
 UAC2 path, and the supervisor has no distinct-UDC lifecycle coordinator.
 RTSP and WebTransport listeners also remain deferred; forwarding one non-zero
 port to every child would collide in the shared host network namespace. They
 need per-VM allocation and host firewall/service integration.
-The RPA subset now includes `POST /api/v1/rpa/wait_for_any_text`, which scans
-captured frames with Tesseract and returns the first caller-ordered match. Its
-node handler and controller proxy have not been test-run.
+The RPA subset includes `POST /api/v1/rpa/wait_for_any_text`, which scans
+captured frames with Tesseract and returns the first caller-ordered match.
 `POST /api/v1/rpa/click_text` now matches measured Tesseract line boxes and
 uses the validated input sink to click the matched center; its TSV OCR path and
-controller proxy have not been test-run.
+controller proxy are covered by the focused node and proxy test runs above.
 Screen and OCR reads also accept `regions=true` to return measured TSV line
-boxes while preserving the existing plain-text default. This is untested.
+boxes while preserving the existing plain-text default; fake OCR and route
+tests cover the contract.
 `POST /api/v1/rpa/script` now executes a bounded local subset (key/type/click/
 click_text/wait/wait_for_text), with command, byte, typed-character, and
-cumulative-wait caps. The controller proxy allows 85 seconds; this is untested.
+cumulative-wait caps. The controller proxy allows 85 seconds; the focused route
+tests above passed.
 `POST /api/v1/rpa/enter_bios` also repeats the validated key and requires
 Tesseract to detect a common setup marker before returning success; BIOS boot
-order navigation remains unsupported. This is untested.
+order navigation remains unsupported. Tests cover the bounded request and route
+contract; live firmware/OCR validation remains outstanding.
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.
