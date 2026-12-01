@@ -189,6 +189,25 @@ class ControllerFleetClient(
         return executeRaw(req) { Unit }
     }
 
+    /** `GET /api/v1/remote/{id}/clipboard` */
+    fun fetchRemoteClipboard(nodeId: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${remoteClipboardPath(nodeId)}")
+            .get()
+            .build()
+        return executeRaw(req) { body -> parseClipboardResponse(body) }
+    }
+
+    /** `POST /api/v1/clipboard` */
+    fun pushClipboardText(text: String): Result<Unit> {
+        val payload = buildClipboardPayload(text)
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${clipboardPath()}")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { Unit }
+    }
+
     private fun <T> executeRaw(request: Request, mapper: (String) -> T): Result<T> {
         return try {
             buildMtlsClient().newCall(request).execute().use { response ->
@@ -299,6 +318,27 @@ class ControllerFleetClient(
             }
 
         internal fun displayActionPath(): String = "/api/v1/display/ir/action"
+
+        internal fun remoteClipboardPath(nodeId: String): String =
+            "/api/v1/remote/$nodeId/clipboard"
+
+        internal fun clipboardPath(): String = "/api/v1/clipboard"
+
+        fun buildClipboardPayload(text: String): String =
+            JSONObject().put("text", text).toString()
+
+        fun parseClipboardResponse(rawJson: String): String {
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) return ""
+            return if (trimmed.startsWith("{")) {
+                val obj = JSONObject(trimmed)
+                obj.optString("text", "")
+                    .ifEmpty { obj.optString("clipboard", "") }
+                    .ifEmpty { obj.optString("content", "") }
+            } else {
+                rawJson
+            }
+        }
 
         fun buildDisplayActionPayload(nodeId: String?, actionId: String): String =
             JSONObject()

@@ -106,6 +106,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.4")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // CameraX for QR onboarding
     implementation("androidx.camera:camera-core:1.4.0")

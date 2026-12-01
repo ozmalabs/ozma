@@ -5,17 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Base64
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import labs.ozma.android.crypto.DeviceAuthGate
 import labs.ozma.android.crypto.KeystoreIdentityManager
 import labs.ozma.android.ffi.OzmaNative
 import labs.ozma.android.integrity.IntegrityProvider
@@ -31,7 +32,7 @@ import labs.ozma.android.workers.ApprovalPollWorker
 import labs.ozma.android.workers.RenewalSchedule
 import java.security.KeyStore
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     companion object {
         private const val CONTROLLER_PREFS_NAME = "ozma_controller_prefs"
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
         private const val KEY_WG_CTRL_PUBKEY = "wg_ctrl_pubkey"
         private const val KEY_WG_CTRL_ENDPOINT = "wg_ctrl_endpoint"
         private const val KEY_WG_ALLOWED_IPS = "wg_allowed_ips"
+        private const val KEY_REQUIRE_DEVICE_AUTH = "require_device_auth"
     }
 
     private var deepLinkEnrollUri by mutableStateOf<String?>(null)
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var certVersion by mutableIntStateOf(0)
     private var settingsStatus by mutableStateOf<String?>(null)
     private var isRenewingCert by mutableStateOf(false)
+    private var requireDeviceAuthState by mutableStateOf(false)
 
     private lateinit var vpnManager: OzmaVpnManager
     private var pendingTunnelConfig: WireGuardTunnelConfig? = null
@@ -98,6 +101,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
         controllerUrlState = prefs.getString(KEY_CONTROLLER_URL, "") ?: ""
         controllerPinState = prefs.getString(KEY_CONTROLLER_PIN, "") ?: ""
+        requireDeviceAuthState = prefs.getBoolean(KEY_REQUIRE_DEVICE_AUTH, false)
         ApprovalPollWorker.schedulePeriodic(
             context = this,
             controllerUrl = controllerUrlState.takeIf { it.isNotBlank() },
@@ -124,6 +128,8 @@ class MainActivity : ComponentActivity() {
                 isRenewingCert = isRenewingCert,
                 onRenewCertificate = { renewCertificateNow() },
                 onResetIdentity = { resetLocalIdentity() },
+                requireDeviceAuth = requireDeviceAuthState,
+                onToggleRequireDeviceAuth = { enabled -> setRequireDeviceAuth(enabled) },
             )
         }
     }
@@ -313,6 +319,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startManualTunnel() {
+        DeviceAuthGate.authenticateIfConfigured(
+            activity = this,
+            title = "Unlock Ozma Tunnel",
+            subtitle = "Authenticate to start the WireGuard mesh tunnel",
+            requireDeviceAuth = requireDeviceAuthState,
+            onSuccess = { launchManualTunnelStart() },
+            onError = { err -> settingsStatus = "Tunnel authentication failed: $err" },
+        )
+    }
+
+    private fun launchManualTunnelStart() {
         lifecycleScope.launch(Dispatchers.IO) {
             val cfg = loadSavedTunnelConfig()
             if (cfg == null) {
@@ -427,9 +444,23 @@ class MainActivity : ComponentActivity() {
                 tunnelStateLabel = "DOWN"
                 controllerUrlState = ""
                 controllerPinState = ""
+                requireDeviceAuthState = false
                 certVersion++
                 settingsStatus = "Local identity and WireGuard configuration cleared."
             }
+        }
+    }
+
+    private fun setRequireDeviceAuth(enabled: Boolean) {
+        getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_REQUIRE_DEVICE_AUTH, enabled)
+            .apply()
+        requireDeviceAuthState = enabled
+        settingsStatus = if (enabled) {
+            "Device authentication required before starting WireGuard tunnel."
+        } else {
+            "Device authentication requirement disabled for tunnel start."
         }
     }
 
