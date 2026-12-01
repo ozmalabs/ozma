@@ -87,10 +87,10 @@ rendering, and the config surface. Ozma should not copy those weaknesses.
 | mDNS `_ozma._udp` | Implemented (`src/mdns.rs`) |
 | Controller registration/heartbeat | Implemented (`src/registration.rs`) |
 | UAC2 audio gadget bridge | Implemented (`src/usb_audio.rs`) |
-| V4L2 enumeration | Implemented (`src/v4l_enum.rs`) but not linked into the binary |
-| Capture → ffmpeg → HLS | `src/capture.rs` exists but is not in `main.rs`/`lib.rs`; the task wrapper is a TODO; integration tests skip |
-| HLS/HTTP server | `src/serve.rs` exists but is not used; `src/tasks/hls.rs` is a TODO |
-| HID UDP receiver | `src/tasks/udp.rs` logs packets and has a TODO for `/dev/hidg0`/`hidg1` |
+| V4L2 enumeration | Implemented in the active capture registry (`ozma-capture`) and wired into `ozma-node` providers |
+| Capture → ffmpeg → HLS | Implemented in `ozma-node/src/hls.rs`; D-Bus multi-console pipelines are in `ozma-node/src/multi_hls.rs` |
+| HLS/HTTP server | `/stream/*` is served by the active controller compatibility router in `ozma-node/src/controller_compat.rs` |
+| HID UDP receiver | Implemented by the controller-compat UDP listener in `ozma-node/src/controller_compat.rs` |
 | HID gadget output | Not implemented in Rust |
 | Encoder probing/negotiation | Static `EncoderConfig`; no probe result, no fallback state |
 | Audio capture/encode/transport | Not implemented (only the gadget bridge) |
@@ -107,10 +107,12 @@ rendering, and the config surface. Ozma should not copy those weaknesses.
 
 Two concrete findings:
 
-1. **Most of the “implemented” capture/server code is orphaned.** `capture.rs`,
-   `serve.rs`, `hotplug.rs`, and `tasks/*` are not reachable from the binary,
-   and their tests explicitly skip. Wiring and testing them is the first
-   cleanup, not a later nicety.
+1. **The old capture/server/task sketches were unreferenced and have been
+   removed.** The audited files had no module declaration, `#[path]`/`include!`
+   use, build-script hook, or source/test caller. The active capture/HLS path is
+   provided by `ozma-capture`, `ozma-node/src/hls.rs`, and
+   `ozma-node/src/multi_hls.rs`; HTTP and UDP compatibility routes are in
+   `ozma-node/src/controller_compat.rs`.
 2. **The current dependency set is not portable.** `reqwest` is pulled with its
    default native-TLS stack; `cargo check -p ozma-node` fails in this
    environment on `openssl-sys` because the system OpenSSL is newer than the

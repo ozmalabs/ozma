@@ -206,7 +206,7 @@ bash -n demo/run_demo.sh scripts/install-rust.sh scripts/clean-host/*.sh
 | Fake session reaches `Ready`/`Streaming` | Done | `cargo test -p ozma-node --test m0_acceptance` |
 | Fake capture/encoder/transport | Done | `ozma-media`, `ozma-capture`, `ozma-encode`, `ozma-transport` |
 | OpenAPI/JSON schema | Done | `docs/openapi.yaml` covers the node API, sessions, displays, transport, diagnostics, and errors |
-| Orphaned legacy modules wired or deleted | Partly done | `src/` prototypes deleted; `ozma-node/src/tasks/udp.rs` replaced by `controller_compat`. `ozma-node/src/{capture,serve,hotplug}.rs` and the remaining `src/tasks/*` are still unreferenced and stay with the Phase 2 HLS/task wiring |
+| Orphaned legacy modules wired or deleted | Done | Removed the unreferenced legacy node capture/server/task sketches after auditing module declarations, `#[path]`/`include!`, build scripts, and repository references. The live HLS path is `ozma-node/src/hls.rs` plus `multi_hls.rs`; controller-compat UDP HID is in `controller_compat.rs`. |
 
 ## M1 — One real media path
 
@@ -376,7 +376,7 @@ OZMA_TEST_CAPTURE_DEVICE=/dev/video0 \
 - `ozma-softnode` is discovery/status/agent-provisioning only. It no longer
   spawns a nonexistent child binary; auto-management fails fast and points at
   `ozma-node --profile vm`.
-- `ozma-node` still carries unreferenced legacy capture/HLS/task modules from
-  the earlier sketch (`capture.rs`, `serve.rs`, `hotplug.rs`, and most of
-  `src/tasks/*`); they are not part of the build and remain Phase 2 wiring.
+- The unreferenced capture/HLS/task sketches in `ozma-node` have been removed;
+  the active HLS and controller-compat listeners are in `hls.rs`, `multi_hls.rs`,
+  and `controller_compat.rs`.
 - `v4l` pulls `v4l2-sys-mit`, which needs libclang at build time.

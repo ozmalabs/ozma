@@ -346,9 +346,10 @@ The flag is real but advert-only:
 
 - `ozma-node/src/main.rs:445-447` documents it as "Capture device path advertised
   to the controller".
-- It is stored in `NodeConfig::capture_device`
-  (`main.rs:1450`, `config.rs:1086`) and copied into registration/heartbeat TXT
-  (`main.rs:4308-4309`, `tasks/heartbeat.rs:94`).
+- It is stored in `NodeConfig::capture_device` (`main.rs`, `config.rs`) and
+  included in the mDNS/direct-registration TXT built by `main.rs::build_txt`.
+  The active `registration.rs::heartbeat_loop` sends only `node_id`; it does
+  not carry registration TXT fields.
 - The only source-related use is desktop auto-fill from the discovered source id
   (`main.rs:1868-1872`). The hardware profile never reads it for capture.
 - `platform.rs:45-49` returns `CaptureRegistry::system_with_pipewire()` for

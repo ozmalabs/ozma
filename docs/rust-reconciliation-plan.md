@@ -151,8 +151,8 @@ regression in the hardware profile.
   - per-VM config from `ozma-softnode` (QMP paths, display type, audio sink,
     capture source, node name/port/api port, guest OS/GPU flags),
   - QMP/D-Bus capture as a `CaptureSource`, uinput/QMP as `InputSink`,
-  - HLS pipeline (wire the existing orphaned `ozma-node/src/capture.rs` or the
-    new pipeline) writing `/stream/*`,
+  - HLS pipeline writing `/stream/*` (the old capture sketch was retired; the
+    active implementation is in `ozma-node/src/hls.rs` and `multi_hls.rs`),
   - WebRTC via the existing GStreamer worker as an external helper first;
     native `webrtc-rs`/`str0m` evaluation is a follow-up, not a gate.
 - `ozma-node/src/controller_compat.rs`:
