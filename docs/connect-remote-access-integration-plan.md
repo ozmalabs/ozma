@@ -108,12 +108,21 @@ expiry, Connect outage, and truthful path status without OS route changes.
 
 #### Next planned gateway admission work (not implemented)
 
-- Extend client-device enrollment with a separate Ed25519 public key for
-  service-session proof. It must be distinct from the existing WireGuard
-  X25519 key. Generate and keep the Ed25519 private key in platform-protected
-  client storage; never derive it from or reuse the WireGuard private key.
-  Connect snapshots the signing key into each future service grant. Grants
-  issued without this key are not eligible for gateway admission.
+- Implemented in the private server: enrollment accepts and validates an
+  optional standard-base64 raw 32-byte Ed25519 `service_proof_public_key`,
+  allows a one-time null-to-key upgrade for an otherwise identical
+  registration, snapshots the key into new grants, and rejects service offers
+  for devices without it.
+- Implemented in the public Linux client only through
+  `LinuxConnectTunnel` (the optional kernel WireGuard/TUN flow): it creates a
+  separate Ed25519 proof key, stores it in its own Secret Service entry across
+  enrollment retries, and sends only the public key. It never derives or
+  reuses the WireGuard X25519 key. A custom store without proof-key support
+  omits the field and stays WireGuard-only.
+- Still required: platform-protected proof-key stores for non-Linux clients and
+  integration of this key with the standard non-admin service-access account
+  flow. `LinuxConnectTunnel` still requires admin privileges and does not
+  complete the userspace alpha path.
 - Authenticate gateway-to-Connect calls with a dedicated inbound mTLS gateway
   principal on a private API path. Give it only session-consume and
   session-status permissions. Do not reuse Connect's outbound relay client

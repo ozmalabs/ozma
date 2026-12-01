@@ -56,10 +56,20 @@ saved session expires or is revoked, sign in again; cross-process refresh
 serialization is needed before automatic rotation is safe.
 
 The API client accepts a caller-provided WireGuard public key. `LinuxConnectTunnel`
-persists the private key and stable UUID v4 registration ID before enrollment,
+persists that private key and stable UUID v4 registration ID before enrollment,
 reuses them while provisioning is pending, and binds the ready device in
-Secret Service. It accepts only the configured controller `10.200.0.254/32`
-route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
+Secret Service. New Linux registrations through this optional kernel-tunnel
+flow also create a distinct Ed25519
+service-proof key, persist it in a separate Secret Service entry, and send only
+its standard-base64 raw 32-byte public key as optional
+`service_proof_public_key`. Retries reuse the stored proof key. A custom key
+store that does not support proof keys omits that field; the device remains
+usable for WireGuard but Connect will not issue it a service-session offer.
+The key exposes signing only for a future domain-separated gateway challenge;
+this client does not yet establish a DataChannel. Non-Linux protected key-store
+implementations are still needed before those platforms can enroll a
+service-access-capable device. It accepts only the configured controller
+`10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
 and a resolved relay endpoint. It reports connected only after a recent kernel
 WireGuard handshake and HTTP 200 from the supplied controller `/health` URL.
 Disconnect preserves its kernel handle on stop failure. Revoke revokes the

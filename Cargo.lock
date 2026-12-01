@@ -3692,6 +3692,7 @@ dependencies = [
  "ozma-transport",
  "png",
  "reqwest",
+ "ring 0.17.14",
  "rpassword",
  "serde",
  "serde_json",

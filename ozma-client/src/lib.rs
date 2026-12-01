@@ -59,9 +59,9 @@ pub use connect::{
     ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
     ConnectServiceSessionTicket, ConnectSession, ConnectUser,
 };
-pub use connect_key_store::ConnectDeviceKeyStore;
 #[cfg(target_os = "linux")]
 pub use connect_key_store::SecretServiceConnectDeviceKeyStore;
+pub use connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 #[cfg(target_os = "linux")]
 pub use connect_session_store::SecretServiceConnectSessionStore;
 #[cfg(target_os = "linux")]

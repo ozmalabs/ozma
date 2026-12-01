@@ -28,7 +28,7 @@ use crate::connect::{
     new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
     ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
 };
-use crate::connect_key_store::ConnectDeviceKeyStore;
+use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 
 const CONTROLLER_MESH_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 254);
 const CLIENT_MESH_NETWORK: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 0);
@@ -112,12 +112,31 @@ impl LinuxConnectTunnel {
                 key
             }
         };
+        let service_proof_public_key =
+            match key_store.load_registration_service_proof_key(&account_id, &registration_id)? {
+                Some(key) => Some(key.public_key_base64()?),
+                None => match ConnectServiceProofKey::generate() {
+                    Ok(key) => {
+                        if key_store.store_registration_service_proof_key(
+                            &account_id,
+                            &registration_id,
+                            &key,
+                        )? {
+                            Some(key.public_key_base64()?)
+                        } else {
+                            None
+                        }
+                    }
+                    Err(_) => None,
+                },
+            };
 
         let request = ConnectDeviceEnrollmentRequest {
             controller_id: info.controller_id,
             registration_id: registration_id.clone(),
             name: info.name,
             public_key: private_key.public_key().0,
+            service_proof_public_key,
             platform: info.platform,
             client_version: info.client_version,
         };

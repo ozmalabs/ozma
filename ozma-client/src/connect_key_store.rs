@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Protected storage boundary for Connect client WireGuard identities.
+//! Protected storage boundary for Connect client device identities.
 //!
 //! Implementations must use an OS credential store. They must never fall back
 //! to config files, environment variables, shell arguments, or logs. The alpha
@@ -7,17 +7,73 @@
 //! unlocked collection is unavailable. It does not use kernel keyutils or the
 //! keyring crate's mock store.
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ozma_mesh::WgPrivateKey;
 use ozma_protocol::ApiError;
+use ring::signature::{Ed25519KeyPair, KeyPair};
 #[cfg(target_os = "linux")]
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "linux")]
 use zeroize::{Zeroize, Zeroizing};
 
-#[cfg(target_os = "linux")]
 use crate::error::codes;
 
 const SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.wireguard";
+#[cfg(target_os = "linux")]
+const SERVICE_PROOF_SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.service-proof";
+
+/// Per-device Ed25519 private key for a separate Connect service proof.
+/// Private bytes are never serializable or printable.
+pub struct ConnectServiceProofKey {
+    pkcs8: Zeroizing<Vec<u8>>,
+}
+
+impl ConnectServiceProofKey {
+    /// Generate a fresh Ed25519 key using ring's OS-backed secure RNG.
+    pub fn generate() -> Result<Self, ApiError> {
+        let document = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+            .map_err(|_| proof_key_error("generate service proof key"))?;
+        Ok(Self {
+            pkcs8: Zeroizing::new(document.as_ref().to_vec()),
+        })
+    }
+
+    fn from_pkcs8(pkcs8: Vec<u8>) -> Result<Self, ApiError> {
+        let pkcs8 = Zeroizing::new(pkcs8);
+        Ed25519KeyPair::from_pkcs8(pkcs8.as_slice())
+            .map_err(|_| proof_key_error("decode stored service proof key"))?;
+        Ok(Self { pkcs8 })
+    }
+
+    /// Standard base64 encoding of the raw 32-byte Ed25519 public key.
+    pub fn public_key_base64(&self) -> Result<String, ApiError> {
+        let key = Ed25519KeyPair::from_pkcs8(self.pkcs8.as_slice())
+            .map_err(|_| proof_key_error("read service proof key"))?;
+        Ok(BASE64.encode(key.public_key().as_ref()))
+    }
+
+    /// Sign a caller-defined, domain-separated proof transcript.
+    pub fn sign(&self, transcript: &[u8]) -> Result<[u8; 64], ApiError> {
+        let key = Ed25519KeyPair::from_pkcs8(self.pkcs8.as_slice())
+            .map_err(|_| proof_key_error("read service proof key"))?;
+        key.sign(transcript)
+            .as_ref()
+            .try_into()
+            .map_err(|_| proof_key_error("sign service proof transcript"))
+    }
+}
+
+impl std::fmt::Debug for ConnectServiceProofKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ConnectServiceProofKey([REDACTED])")
+    }
+}
+
+fn proof_key_error(operation: &'static str) -> ApiError {
+    ApiError::new(
+        codes::CLIENT_CONNECT_KEY_STORE,
+        format!("Could not {operation} securely."),
+    )
+}
 
 /// Linux client key storage backed only by the desktop Secret Service.
 ///
@@ -47,6 +103,29 @@ impl SecretServiceConnectDeviceKeyStore {
         let user = format!("account:{account_id}:device:{device_id}");
         keyring::Entry::new(SECRET_SERVICE_NAME, &user)
             .map_err(|_| store_unavailable("open device key"))
+    }
+
+    fn proof_registration_entry(
+        account_id: &str,
+        registration_id: &str,
+    ) -> Result<keyring::Entry, ApiError> {
+        validate_identifier("account_id", account_id)?;
+        validate_identifier("registration_id", registration_id)?;
+        keyring::Entry::new(
+            SERVICE_PROOF_SECRET_SERVICE_NAME,
+            &format!("account:{account_id}:registration:{registration_id}"),
+        )
+        .map_err(|_| store_unavailable("open pending service proof key"))
+    }
+
+    fn proof_device_entry(account_id: &str, device_id: &str) -> Result<keyring::Entry, ApiError> {
+        validate_identifier("account_id", account_id)?;
+        validate_identifier("device_id", device_id)?;
+        keyring::Entry::new(
+            SERVICE_PROOF_SECRET_SERVICE_NAME,
+            &format!("account:{account_id}:device:{device_id}"),
+        )
+        .map_err(|_| store_unavailable("open service proof key"))
     }
 
     fn pending_registration_entry(account_id: &str) -> Result<keyring::Entry, ApiError> {
@@ -87,6 +166,51 @@ impl SecretServiceConnectDeviceKeyStore {
             Err(_) => Err(store_unavailable(operation)),
         }
     }
+
+    fn read_proof(
+        entry: &keyring::Entry,
+        operation: &'static str,
+    ) -> Result<Option<ProofKeyRecord>, ApiError> {
+        match entry.get_secret() {
+            Ok(bytes) => serde_json::from_slice(&Zeroizing::new(bytes))
+                .map(Some)
+                .map_err(|_| store_unavailable("decode stored service proof key")),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err(store_unavailable(operation)),
+        }
+    }
+
+    fn write_proof(entry: &keyring::Entry, record: &ProofKeyRecord) -> Result<(), ApiError> {
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(record)
+                .map_err(|_| store_unavailable("encode service proof key for storage"))?,
+        );
+        entry
+            .set_secret(bytes.as_slice())
+            .map_err(|_| store_unavailable("write service proof key"))
+    }
+
+    fn bind_service_proof_registration(
+        account_id: &str,
+        registration_id: &str,
+        device_id: &str,
+    ) -> Result<(), ApiError> {
+        let pending = Self::proof_registration_entry(account_id, registration_id)?;
+        let bound = Self::proof_device_entry(account_id, device_id)?;
+        let Some(record) = Self::read_proof(&pending, "read pending service proof key")? else {
+            // Legacy WireGuard-only registrations do not have this key.
+            return Ok(());
+        };
+        if record.version != 1 || record.registration_id != registration_id {
+            return Err(store_conflict());
+        }
+        match Self::read_proof(&bound, "read bound service proof key")? {
+            Some(existing) if existing != record => return Err(store_conflict()),
+            Some(_) => {}
+            None => Self::write_proof(&bound, &record)?,
+        }
+        Self::delete(&pending, "remove pending service proof key after binding")
+    }
 }
 
 /// Versioned secret payload held inside the operating system credential store.
@@ -97,6 +221,46 @@ struct KeyRecord {
     version: u8,
     registration_id: String,
     private_key: String,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+struct ProofKeyRecord {
+    version: u8,
+    registration_id: String,
+    private_key_pkcs8: String,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for ProofKeyRecord {
+    fn drop(&mut self) {
+        self.private_key_pkcs8.zeroize();
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl ProofKeyRecord {
+    fn new(registration_id: &str, key: &ConnectServiceProofKey) -> Self {
+        Self {
+            version: 1,
+            registration_id: registration_id.to_owned(),
+            private_key_pkcs8: BASE64.encode(key.pkcs8.as_slice()),
+        }
+    }
+
+    fn decode(&self) -> Result<ConnectServiceProofKey, ApiError> {
+        if self.version != 1 {
+            return Err(store_unavailable(
+                "read unsupported service proof key record",
+            ));
+        }
+        let bytes = Zeroizing::new(
+            BASE64
+                .decode(&self.private_key_pkcs8)
+                .map_err(|_| store_unavailable("read invalid service proof key record"))?,
+        );
+        ConnectServiceProofKey::from_pkcs8(bytes.to_vec())
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -177,6 +341,7 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
         let Some(record) = Self::read(&pending, "read pending device key")? else {
             return match Self::read(&bound, "read bound device key")? {
                 Some(existing) if existing.registration_id == registration_id => {
+                    Self::bind_service_proof_registration(account_id, registration_id, device_id)?;
                     self.clear_pending_registration(account_id, registration_id)
                 }
                 _ => Err(store_conflict()),
@@ -190,6 +355,7 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
             Some(_) => {}
             None => Self::write(&bound, &record)?,
         }
+        Self::bind_service_proof_registration(account_id, registration_id, device_id)?;
         // If deletion fails, both records remain and a retry can finish binding.
         Self::delete(&pending, "remove pending device key after binding")?;
         self.clear_pending_registration(account_id, registration_id)
@@ -220,13 +386,62 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
 
     fn remove(&self, account_id: &str, device_id: &str) -> Result<(), ApiError> {
         let entry = Self::device_entry(account_id, device_id)?;
-        Self::delete(&entry, "remove device key")
+        Self::delete(&entry, "remove device key")?;
+        let proof = Self::proof_device_entry(account_id, device_id)?;
+        Self::delete(&proof, "remove service proof key")
     }
 
     fn remove_registration(&self, account_id: &str, registration_id: &str) -> Result<(), ApiError> {
         let entry = Self::registration_entry(account_id, registration_id)?;
         Self::delete(&entry, "remove pending device key")?;
+        let proof = Self::proof_registration_entry(account_id, registration_id)?;
+        Self::delete(&proof, "remove pending service proof key")?;
         self.clear_pending_registration(account_id, registration_id)
+    }
+
+    fn store_registration_service_proof_key(
+        &self,
+        account_id: &str,
+        registration_id: &str,
+        key: &ConnectServiceProofKey,
+    ) -> Result<bool, ApiError> {
+        let entry = Self::proof_registration_entry(account_id, registration_id)?;
+        let record = ProofKeyRecord::new(registration_id, key);
+        match Self::read_proof(&entry, "read pending service proof key")? {
+            Some(existing) if existing == record => Ok(true),
+            Some(_) => Err(store_conflict()),
+            None => {
+                Self::write_proof(&entry, &record)?;
+                Ok(true)
+            }
+        }
+    }
+
+    fn load_registration_service_proof_key(
+        &self,
+        account_id: &str,
+        registration_id: &str,
+    ) -> Result<Option<ConnectServiceProofKey>, ApiError> {
+        let entry = Self::proof_registration_entry(account_id, registration_id)?;
+        Self::read_proof(&entry, "read pending service proof key")?
+            .map(|record| {
+                if record.registration_id != registration_id {
+                    return Err(store_conflict());
+                }
+                record.decode()
+            })
+            .transpose()
+    }
+
+    fn load_service_proof_key(
+        &self,
+        account_id: &str,
+        device_id: &str,
+    ) -> Result<Option<ConnectServiceProofKey>, ApiError> {
+        let entry = Self::proof_device_entry(account_id, device_id)?;
+        Self::read_proof(&entry, "read service proof key")?
+            .map(|record| record.decode())
+            .transpose()
     }
 }
 
@@ -285,7 +500,8 @@ fn store_conflict() -> ApiError {
     )
 }
 
-/// Stores one Connect WireGuard private key before and after device enrollment.
+/// Stores Connect's distinct WireGuard and service-proof private keys before
+/// and after device enrollment.
 ///
 /// The caller creates a stable registration ID before calling Connect, then
 /// persists the new key with [`Self::store_registration_key`]. After Connect
@@ -294,11 +510,16 @@ fn store_conflict() -> ApiError {
 /// idempotent for the same pair; conflicting bindings must fail closed. A
 /// Secret Service store has no cross-entry transaction, so a crash can leave
 /// both the pending and bound credential until cleanup retries.
+/// Implementations that report successful proof-key storage must move that
+/// key with `bind_registration`, remove it from `remove` and
+/// `remove_registration`, and preserve it on ambiguous enrollment failures.
 ///
 /// Account IDs are included so one account cannot select another account's
 /// identity. Implementations must validate identifiers before using them as
 /// credential-store attributes. Enrollment must not begin unless
-/// `store_registration_key` has succeeded.
+/// `store_registration_key` has succeeded. Service-proof storage may be
+/// unsupported; in that case callers omit the proof public key and the device
+/// remains WireGuard-only.
 pub trait ConnectDeviceKeyStore: Send + Sync {
     /// Persist a generated key using a caller-generated stable registration ID.
     fn store_registration_key(
@@ -307,6 +528,38 @@ pub trait ConnectDeviceKeyStore: Send + Sync {
         registration_id: &str,
         key: &WgPrivateKey,
     ) -> Result<(), ApiError>;
+
+    /// Persist a distinct Ed25519 service-proof key under the same stable
+    /// registration identity. It is never reused as a WireGuard key.
+    fn store_registration_service_proof_key(
+        &self,
+        account_id: &str,
+        registration_id: &str,
+        key: &ConnectServiceProofKey,
+    ) -> Result<bool, ApiError> {
+        let _ = (account_id, registration_id, key);
+        Ok(false)
+    }
+
+    /// Reload the Ed25519 service-proof key after restart for an enrollment retry.
+    fn load_registration_service_proof_key(
+        &self,
+        account_id: &str,
+        registration_id: &str,
+    ) -> Result<Option<ConnectServiceProofKey>, ApiError> {
+        let _ = (account_id, registration_id);
+        Ok(None)
+    }
+
+    /// Load the bound Ed25519 key for future gateway challenge signing.
+    fn load_service_proof_key(
+        &self,
+        account_id: &str,
+        device_id: &str,
+    ) -> Result<Option<ConnectServiceProofKey>, ApiError> {
+        let _ = (account_id, device_id);
+        Ok(None)
+    }
 
     /// Reload an unbound key after a process restart so the same
     /// `registration_id` can be retried without generating a new identity.

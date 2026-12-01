@@ -170,6 +170,11 @@ pub struct ConnectDeviceEnrollmentRequest {
     pub registration_id: String,
     pub name: String,
     pub public_key: String,
+    /// Optional standard-base64 raw 32-byte Ed25519 service-proof public key.
+    /// This is separate from the WireGuard X25519 `public_key`; omitting it
+    /// leaves the device usable for WireGuard but ineligible for service grants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_proof_public_key: Option<String>,
     pub platform: String,
     pub client_version: String,
 }
@@ -292,6 +297,9 @@ pub struct ConnectServiceSessionRequest {
     controller_id: String,
     service_id: ConnectServiceId,
     client_nonce: String,
+    /// Local expectation only; the v1 request body does not include this key.
+    #[serde(skip)]
+    expected_service_proof_public_key: String,
 }
 
 impl fmt::Debug for ConnectServiceSessionRequest {
@@ -303,13 +311,22 @@ impl fmt::Debug for ConnectServiceSessionRequest {
             .field("controller_id", &self.controller_id)
             .field("service_id", &self.service_id)
             .field("client_nonce", &"[REDACTED]")
+            .field(
+                "expected_service_proof_public_key",
+                &self.expected_service_proof_public_key,
+            )
             .finish()
     }
 }
 
 impl ConnectServiceSessionRequest {
     /// Construct a v1 request from a fresh 32-byte nonce.
-    pub fn new(device_id: Uuid, controller_id: Uuid, client_nonce: [u8; 32]) -> Self {
+    pub fn new(
+        device_id: Uuid,
+        controller_id: Uuid,
+        expected_service_proof_public_key: impl Into<String>,
+        client_nonce: [u8; 32],
+    ) -> Self {
         let client_nonce = client_nonce
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -320,6 +337,7 @@ impl ConnectServiceSessionRequest {
             controller_id: controller_id.to_string(),
             service_id: ConnectServiceId::ControllerUiApi,
             client_nonce,
+            expected_service_proof_public_key: expected_service_proof_public_key.into(),
         }
     }
 }
@@ -370,7 +388,7 @@ pub struct ConnectServiceSessionOffer {
     pub device_id: String,
     pub controller_id: String,
     pub service_id: ConnectServiceId,
-    pub client_public_key: String,
+    pub service_proof_public_key: String,
     pub audience: ConnectServiceSessionAudience,
     pub ticket: ConnectServiceSessionTicket,
     /// RFC 3339 timestamp returned by Connect.
@@ -624,7 +642,7 @@ impl ConnectClient {
             || offer.device_id != request.device_id
             || offer.controller_id != request.controller_id
             || offer.service_id != ConnectServiceId::ControllerUiApi
-            || offer.client_public_key.is_empty()
+            || offer.service_proof_public_key != request.expected_service_proof_public_key
         {
             return Err(error::connect(
                 "Connect returned a service-session offer that does not match the request",
