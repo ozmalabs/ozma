@@ -71,6 +71,35 @@ enrollment or network setup. Do not run the whole process as root to bridge
 this gap: that can switch to a different Secret Service identity. A dedicated
 native privilege helper and explicit OS authorization must be designed first.
 
+#### Linux helper security design
+
+Keep the user-session coordinator responsible for Connect API calls, account
+tokens, Secret Service access, device-key lifecycle, and config validation. The
+root helper receives no Connect token, API URL, account/registration ID, DNS or
+health URL, and offers no generic process execution or caller-supplied program
+arguments. Expose only bounded `start`, `stop`, and `status` operations through
+a protected Unix socket or system D-Bus; verify the caller with peer credentials
+and enforce the OS authorization policy. The helper tracks only its own
+UUID-derived interfaces.
+
+The helper must independently validate all network inputs: one derived
+interface name, an address inside the assigned `10.200.0.0/24` range, exactly
+the authorized controller `10.200.0.254/32` route, a single peer, bounded MTU
+and keepalive, and a validated key and relay endpoint. Do not grant the CLI
+setuid or broad `CAP_NET_ADMIN`. The current kernel WireGuard path needs the
+private key when configuring the interface, so a future IPC contract must
+explicitly address key handoff: preferred design is a one-shot anonymous file
+descriptor transferred with `SCM_RIGHTS`, consumed and zeroized by the helper,
+never JSON, argv, environment, logs, or disk. Harden the current predictable
+temporary-key-file path before introducing privileged IPC; it is not a safe
+helper boundary.
+
+**Helper acceptance:** reject caller spoofing, cross-user interface operations,
+invalid or out-of-range routes/configuration, stale-interface confusion,
+symlink/TOCTOU attacks, duplicate route conflicts, and stale requests. Prove
+crash/restart cleanup and truthful stop/revoke failure reporting before the
+helper is used by the alpha UI.
+
 - Show the Connect service origin and signed-in account. Let the user choose an
   owned controller from the inventory; display its name/identity and the
   supported remote surface before proceeding.
@@ -124,6 +153,16 @@ alternative a prerequisite for the first WireGuard alpha release.
   use, unauthenticated-handshake exposure, and MTU behavior. QUIC DATAGRAM frames
   cannot be fragmented; do not use 0-RTT for auth or tunnel payloads until a
   replay-safe design is reviewed.
+- Keep FastAPI in the control plane and prototype QUIC/MASQUE data plane as a
+  separate Rust gateway on the relay host. Connect owns account/device
+  authorization and revocation, then supplies the gateway an authenticated,
+  short-lived authorized roster. Do not forward packets in FastAPI handlers or
+  model QUIC sessions as WireGuard peers. Start with one Linux client, one zone,
+  and the existing controller `/32` scope. Bind each QUIC ticket to account,
+  device, controller, client public key, allowed routes, and expiry; TLS
+  transport authentication alone does not prove Connect ownership. Disable
+  0-RTT, bound handshake resources, and fail closed when the authorization
+  roster is stale.
 - For UDP-blocked paths, evaluate MASQUE `CONNECT-IP` over HTTP/2 on
   HTTPS/TCP 443. Use `CONNECT-UDP` only when proxying a restricted UDP service
   is enough. Ordinary HTTP/2 `CONNECT` carries TCP and is not an IP tunnel.
@@ -141,7 +180,11 @@ alternative a prerequisite for the first WireGuard alpha release.
 second transport. Enable QUIC or HTTPS/2 only after external acceptance proves
 service identity, account/device authorization, restricted routing, immediate
 revocation, reconnect, MTU handling, failure isolation, and acceptable measured
-performance. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
+performance. Prototype gates: define the control/data-plane contract; run a
+loopback prototype without privileged routing; stage TUN, MTU, loss, and
+reconnect behavior; reject wrong-owner, wrong-key, expired, and replayed tickets;
+prove bounded revoke and restart recovery; then test QUIC on UDP/443 and
+HTTP/2/TCP 443 through representative proxies. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
 
 ## Explicitly not part of this integration
 
