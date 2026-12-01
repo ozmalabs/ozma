@@ -1289,9 +1289,14 @@ The following pushed commits advance specific rows above:
   `GET /clipboard`, then the existing OCR/none fallback. It accepts only a 200
   JSON object with `ok:true` and a string `text` within the node's 64 KiB bound.
   Three focused proxy tests cover node response/token forwarding, malformed
-  response to OCR fallback, and unavailable-node/no-frame fallback. This
-  provides remote clipboard reads; it does not provide bidirectional clipboard
-  sync or wire in `ozma-clipboard`.
+  response to the OCR fallback, and unavailable-node/no-frame fallback. Commit
+  `4d979bb` restores the OCR fallback through the supported
+  `ScreenReader.read_screen` API, decoding only bounded JPEGs (8 MiB/16 MP
+  maximum) and returning `ScreenState.raw_text`. Six focused clipboard tests
+  cover node response/token forwarding, malformed-response OCR fallback,
+  invalid/oversized frames, and no-frame behavior. This provides remote
+  clipboard reads; it does not provide bidirectional clipboard sync or wire in
+  `ozma-clipboard`.
 
 The default Rust demo startup initially stopped before controller startup
 because system Python lacked declared controller dependencies (`nacl`, then
