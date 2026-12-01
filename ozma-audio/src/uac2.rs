@@ -111,6 +111,15 @@ impl AlsaUac2Config {
                 reason: "ALSA period and buffer periods must be non-zero".to_owned(),
             });
         }
+        if self
+            .period_frames
+            .checked_mul(self.buffer_periods)
+            .is_none()
+        {
+            return Err(UsbError::Uac2Format {
+                reason: "ALSA period and buffer sizes overflow".to_owned(),
+            });
+        }
         Ok(())
     }
 }
@@ -1795,6 +1804,15 @@ mod tests {
         )
         .validate()
         .is_err());
+
+        let mut oversized = AlsaUac2Config::for_device("default");
+        oversized.period_frames = u32::MAX;
+        oversized.buffer_periods = 2;
+        assert!(matches!(
+            oversized.validate(),
+            Err(UsbError::Uac2Format { reason })
+                if reason.contains("period and buffer sizes overflow")
+        ));
     }
 
     #[cfg(target_os = "linux")]
