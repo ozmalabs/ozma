@@ -595,6 +595,17 @@ mod tests {
         stream: TcpStream,
     }
 
+    const MAX_WEBSOCKET_MESSAGE_BYTES: u64 = 4 * 1024 * 1024;
+
+    fn websocket_payload_len(length: u64) -> Result<usize, String> {
+        if length > MAX_WEBSOCKET_MESSAGE_BYTES {
+            return Err(format!(
+                "WebSocket message exceeds {MAX_WEBSOCKET_MESSAGE_BYTES}-byte limit"
+            ));
+        }
+        usize::try_from(length).map_err(|_| "WebSocket message length is unsupported".to_owned())
+    }
+
     impl RawWebSocket {
         async fn connect(
             address: std::net::SocketAddr,
@@ -700,7 +711,8 @@ mod tests {
                         .await
                         .map_err(|error| error.to_string())?;
                 }
-                let mut payload = vec![0u8; length as usize];
+                let payload_len = websocket_payload_len(length)?;
+                let mut payload = vec![0u8; payload_len];
                 self.stream
                     .read_exact(&mut payload)
                     .await
@@ -717,6 +729,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn websocket_payload_length_is_bounded() {
+        assert_eq!(
+            websocket_payload_len(4 * 1024 * 1024).unwrap(),
+            4 * 1024 * 1024
+        );
+        assert!(websocket_payload_len(4 * 1024 * 1024 + 1).is_err());
     }
 
     async fn scene_router(
