@@ -446,3 +446,13 @@ fn synthesize_directory_entries_encodes_multiple_files_and_directories() {
         "invalid-media"
     );
 }
+
+#[test]
+fn rejects_file_size_bounds_that_do_not_fit_fat32_directory_entries() {
+    let mut options = Fat32Options::default();
+    options.max_file_bytes = u64::from(u32::MAX) + 1;
+    let error = options
+        .validate()
+        .expect_err("oversized file bound must be rejected");
+    assert!(error.to_string().contains("32-bit file-size field"));
+}

@@ -128,6 +128,15 @@ impl Fat32Options {
         if self.max_file_bytes == 0 || self.max_image_bytes < FAT32_SECTOR_SIZE as u64 {
             return Err(invalid_fat32("size bounds must be greater than zero"));
         }
+        // FAT32 directory entries store file sizes as unsigned 32-bit
+        // values.  Reject a larger configured bound instead of allowing a
+        // valid input file to be silently truncated while serializing its
+        // directory entry.
+        if self.max_file_bytes > u64::from(u32::MAX) {
+            return Err(invalid_fat32(
+                "max_file_bytes exceeds FAT32's 32-bit file-size field",
+            ));
+        }
         if let Some(total) = self.total_size_bytes {
             if total == 0 {
                 return Err(invalid_fat32("total_size_bytes must be greater than zero"));
