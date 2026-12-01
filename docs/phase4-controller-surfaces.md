@@ -32,8 +32,8 @@ and the controller behaviour that preserves typed results.
 | `/buses/*` documented GET/POST operations | `controller/api.py::node_bus_surface` | **Implemented (allowlisted proxy)** | Forwards only explicit 1-Wire/I²C/SPI/GPIO/CAN/PMBus/IIO/PWM/DDC routes; GET requires `SCOPE_READ`, POST requires `SCOPE_WRITE`. Preserves typed `bus.*` errors, forwards query values, and bounds JSON bodies. Unknown bus paths/methods are rejected. See [`phase4-bus-protocols-report.md`](phase4-bus-protocols-report.md). |
 | `/ui/scene` | `controller/api.py::node_ui_scene` → guarded `controller_compat::ui_scene` | **Partial (browser scene/OCR, pushed DOM snapshot, optional provider)** | Returns a physical scene as JSON, region hints, or a bounded wireframe (240×100 maximum); scenes retain at most 2,048 nodes. The bearer-guarded route forwards through the controller. Live `BrowserSceneHub` placements use captured viewport dimensions and fuse with Tesseract regions; guarded node `POST /api/v1/rpa/scene` and controller `POST /api/v1/nodes/{id}/rpa/scene` accept a `PhysicalScene` or CDP DOM snapshot and feed `/ui/hints` and `/ui/scene`; the controller proxy requires `SCOPE_WRITE` and limits the body to 2 MiB. Oversized serialized `PhysicalScene` trees receive typed 413 errors; CDP target lists are capped at 256 KiB, snapshot messages at 8 MiB, and converted scenes at 2,048 nodes. Linux AT-SPI2, heuristic vision, and CDP are opt-in desktop modes (`--ui-accessibility`, `--ui-vision`, or `--ui-cdp-endpoint`); they are mutually exclusive. CDP requires an explicit debugging endpoint and viewport; no endpoint is discovered automatically. The vision detector rejects frames above 16,777,216 pixels, bounds candidate boxes at 8,192, and caps output at 2,048 nodes. There are no Windows/macOS accessibility adapters. |
 | `/ui/windows` | Python desktop agent (`agent/ozma_desktop_agent.py:996`); the controller consumes `/ui/hints` | **Implemented (active-scene subset, public read-only)** | Projects measured `Window`/`Dialog` scene nodes to the Python-compatible `windows` and `focused` fields. Adds `scope: active_scene`; it does not enumerate all OS windows or invent PID/process/class/minimized state. With no configured or pushed scene, returns `available:false`, empty windows, and null focus. Linux AT-SPI2/vision/CDP providers and pushed scenes can feed this projection; Windows/macOS window providers remain unimplemented. |
-| `/serial/{status,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` consumes cursor reads with a legacy line-buffer fallback | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed ring buffer, returns exact text/hex writes, and streams bounded SSE. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
-| remaining `/serial/*` (`buffer`, `send`, `state`, `text`, `setup`) | `controller/serial_console.py::_poll_node_serial` and legacy panels | **Typed stub** (501) | The Python node's legacy buffer/send/state/text/setup names are not aliased. Use `/serial/read` and `/serial/write`; a controller that still polls `/serial/buffer` sees the stable `serial.unsupported` body. |
+| `/serial/{status,state,write,read,stream,control}` | `controller/api.py` node-scoped serial proxies; `controller/serial_console.py::_poll_node_serial` consumes cursor reads with a legacy line-buffer fallback | **Implemented (opt-in, bounded)** | Opt-in `--serial-device PATH` plus `--serial-baud`, `--serial-data-bits`, `--serial-parity`, `--serial-stop-bits`, `--serial-timeout-ms`. Opens only that explicit device, keeps a fixed raw ring plus a 1,000-line decoded ring, returns exact text/hex writes, and streams bounded SSE. `GET /serial/state` projects `connected`, `port`, `baud`, and `buffer_lines`; Python retains up to 5,000 lines, while Rust deliberately caps this compatibility projection at 1,000 lines. Rust drops records over 16 KiB through the next newline and counts them as `line_overflows`. DTR/RTS control requires node `--serial-control` and controller `SCOPE_WRITE`. Remaining `/serial/*` sub-surfaces stay typed 501. See [`phase4-serial-report.md`](phase4-serial-report.md). |
+| remaining `/serial/*` (`buffer`, `send`, `text`, `setup`) | `controller/serial_console.py::_poll_node_serial` and legacy panels | **Typed stub** (501) | The Python node's legacy buffer/send/text/setup names are not aliased. Use `/serial/read` and `/serial/write`; a controller that still polls `/serial/buffer` sees the stable `serial.unsupported` body. |
 | `/rgb/*` | `controller/api.py` RGB proxy, `controller/rgb_outputs.py::_push_node` | **Typed stub** (501) | Python `node/rgb_leds.py` drives WS2812B/SK6812 over SPI and runs effects. `ozma-usb`/`ozma-hid` are gadget/HID injectors, not SPI LED drivers; no WS2812 or SPI crate is used by the node. |
 | `/current` (and `/current/history`) | `controller/api.py::node_current` | **Typed stub** (501) | Python `node/current_sensor.py` reads an INA219-class power sensor. No Rust sensor driver or ADC source is present. |
 | `GET /storage` | `controller/api.py::node_storage` (`/api/v1/nodes/{id}/storage`) | **Implemented (read-only)** | `/proc/mounts` + `statvfs`, real `/dev` block filesystems only, at most 64 entries. No ZFS/md/multipath/SMART/admin surface. |
@@ -58,7 +58,7 @@ a real implementation backed by a node primitive or a discoverable typed result.
   injection primitives. They do not contain an SPI/WS2812 LED output path.
 - Serial is now an opt-in `serialport` provider over one explicit device path.
   It deliberately does not auto-detect ports, alias the Python node's legacy
-  `/serial/{buffer,send,state,text,setup}` names, or expose a second device. Those
+  `/serial/{buffer,send,text,setup}` names, or expose a second device. Those
   residual names stay typed 501s so no buffer/send result is fabricated.
 - Backup **status/init/run/snapshots/restore/delete** are implemented in
   `ozma-node/src/backup.rs` as a bounded, opt-in wrapper around the local
@@ -245,13 +245,15 @@ auto-detection and no other device is probed. Line settings are fixed at startup
 | `--serial-timeout-ms` | 100 | 1–10,000 |
 | `--serial-buffer-bytes` | 262144 | 1024–4,194,304 |
 
-The four core routes and the opt-in DTR/RTS control route stay in
+The four core serial routes, the legacy `/serial/state` projection, and the
+opt-in DTR/RTS control route stay in
 `controller_compat::compat_router`, behind the same node bearer guard as the
 other control surfaces:
 
 | Node route | Behaviour |
 |---|---|
 | `GET /serial/status` | `configured`, `connected`, `state`, device path, line settings, read timeout, `bytes_in`/`bytes_out`, bounded-buffer facts, advertised limits, and a typed `last_error` when the device could not be opened or later failed. |
+| `GET /serial/state` | Legacy projection: `connected`, `port`, `baud`, and `buffer_lines`. The tracker decodes newline-delimited bytes lossily, strips trailing whitespace, skips blank lines, and retains at most 1,000 lines of at most 16 KiB each. Overlong lines are discarded through newline and reported in `line_overflows`. |
 | `POST /serial/write` | Exactly one of `{"text":"..."}` or `{"hex":"0a 0d"}`. Writes those exact bytes (no newline added) up to 64 KiB. Returns the byte count, encoding, and `bytes_out`. |
 | `GET /serial/read?max=N&since=C` | Returns a bounded base64 slice of the fixed ring buffer. `max` is 1–65536 (default 4096). `since` is an absolute cursor; the response carries `offset`, `next`, `dropped`, `has_more`, and buffer start/end. A cursor beyond the buffer is `serial.invalid-cursor`. |
 | `GET /serial/stream?since=C&idle_ms=N` | SSE `data` events of at most 8 KiB, base64-encoded with offset/next. `idle_ms` is 100–120000. A cursor before the retained buffer emits one `gap` event. Ends with `idle` or `disconnected`; dropping the client only unsubscribes that stream. |
@@ -271,8 +273,8 @@ as `serial.device-missing` (503), `serial.permission-denied` (403), and
 (502). The status document keeps a typed `last_error` after a failure instead of
 pretending the console is healthy.
 
-Without `--serial-device`, the four core routes return 503
-`serial.not-configured`; `buffer`, `send`, `state`, `text`, and `setup` keep the
+Without `--serial-device`, the core serial routes including `/serial/state`
+return 503 `serial.not-configured`; `buffer`, `send`, `text`, and `setup` keep the
 stable 501 `serial.unsupported` body. `POST /serial/control` additionally
 requires `--serial-control`. With the serial provider configured,
 `GET /api/v1/connection.controller_surfaces` adds the implemented `serial.*`
@@ -282,7 +284,8 @@ successfully.
 
 Controller proxies:
 
-- `GET /api/v1/nodes/{node_id}/serial/status` and `.../serial/read` forward with
+- `GET /api/v1/nodes/{node_id}/serial/status`, `.../serial/state`, and
+  `.../serial/read` forward with
   the node bearer token and preserve success JSON.
 - `POST /api/v1/nodes/{node_id}/serial/write` forwards the exact text/hex body.
 - `POST /api/v1/nodes/{node_id}/serial/control` forwards DTR/RTS requests;
@@ -389,7 +392,7 @@ Routes:
   (`config`, `apps`, `apps/restore`, `onboarding`, cloud) keep the stable
   `backup.unsupported` body.
 - guarded implemented serial router (`serial::router`):
-  `/serial/status`, `/serial/write`, `/serial/read`, `/serial/stream`, and
+  `/serial/status`, `/serial/state`, `/serial/write`, `/serial/read`, `/serial/stream`, and
   opt-in `/serial/control`; control also requires `--serial-control`
 - guarded bus router (`buses::router`) is reachable through the controller's
   allowlisted `/api/v1/nodes/{id}/buses/{subpath}` proxy; GET/POST scopes and
@@ -455,7 +458,7 @@ array is additive; existing connection fields are unchanged.
 - `_proxy_node_raw` fetches `/api/v1/rpa/screenshot` as bytes and checks the
   status first. A typed error JSON body is returned as JSON, never labelled
   `image/jpeg`; a real 200 JPEG streams through unchanged.
-- `_proxy_serial_surface` forwards `serial/status|read|write` success JSON and
+- `_proxy_serial_surface` forwards `serial/status|state|read|write` success JSON and
   preserves `serial.*` typed errors, including a typed 403
   (`serial.permission-denied`). `/api/v1/nodes/{id}/serial/stream` relays the
   node's SSE bytes with `StreamingResponse` and closes the upstream client when

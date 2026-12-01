@@ -3834,8 +3834,8 @@ pub const BLUETOOTH_UNCONFIGURED_SURFACE: ControllerSurface = ControllerSurface 
 /// These are advertised only when the node was started with `--serial-device`.
 /// The routes are always mounted behind the bearer guard, but without the
 /// service they answer a typed 503 `serial.not-configured`. The residual
-/// `/serial/*` entry in [`CONTROLLER_ONLY_SURFACES`] continues to describe the
-/// historical buffer/send/state/text/setup sub-surfaces that remain typed 501s.
+/// `/serial/*` entry in [`CONTROLLER_ONLY_SURFACES`] describes historical
+/// buffer/send/text/setup sub-surfaces that remain typed 501s.
 pub const SERIAL_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
     ControllerSurface {
         surface: "/serial/status",
@@ -3846,6 +3846,16 @@ pub const SERIAL_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         path_prefix: "/serial/status",
         code: "serial.status",
         remediation: "",
+    },
+    ControllerSurface {
+        surface: "/serial/state",
+        capability: "serial.state",
+        supported: true,
+        reason: "Legacy state projection reports connected, port, baud, retained decoded line count, and an overflow count for lines dropped by the bounded tracker.",
+        python_reference: "node/serial_capture.py::NodeSerialCapture.state_dict",
+        path_prefix: "/serial/state",
+        code: "serial.state",
+        remediation: "Start the node with --serial-device PATH; overlong lines are dropped and counted.",
     },
     ControllerSurface {
         surface: "/serial/write",
@@ -3934,11 +3944,11 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         surface: "/serial/*",
         capability: "serial",
         supported: false,
-        reason: "Serial status/write/read/stream/control are implemented opt-in with --serial-device; the historical buffer/send/state/text/setup sub-surfaces remain unsupported.",
+        reason: "Serial status/state/write/read/stream/control are implemented opt-in with --serial-device; the historical buffer/send/text/setup sub-surfaces remain unsupported.",
         python_reference: "node/serial_capture.py",
         path_prefix: "/serial",
         code: "serial.unsupported",
-        remediation: "Start the node with --serial-device PATH and use /serial/status, /serial/write, \
+        remediation: "Start the node with --serial-device PATH and use /serial/status|state, /serial/write, \
                       /serial/read, /serial/stream, or /serial/control (with --serial-control). Other \
                       /serial/* sub-surfaces are typed 501s; no buffer or send result is fabricated.",
     },
@@ -4071,8 +4081,8 @@ pub struct ConnectionState {
     pub bluetooth: Option<crate::bluetooth::BluetoothService>,
     /// Opt-in bounded serial/UART provider. `None` means no `--serial-device`
     /// was configured; the implemented routes answer a typed 503
-    /// `serial.not-configured` and every other `/serial/*` path stays a typed
-    /// 501. No device is opened unless the service is configured.
+    /// `serial.not-configured` and residual `/serial/*` paths stay a typed 501.
+    /// No device is opened unless the service is configured.
     pub serial: Option<crate::serial::SerialService>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
     /// nothing and every `/buses/*` route answers a typed 503
@@ -4408,8 +4418,8 @@ impl ConnectionState {
 
     /// Attach the opt-in bounded serial/UART provider (`--serial-device`).
     ///
-    /// Without it, `/serial/status|write|read|stream` answer a typed 503
-    /// `serial.not-configured` and the other `/serial/*` sub-surfaces keep their
+    /// Without it, `/serial/status|state|write|read|stream` answer a typed 503
+    /// `serial.not-configured` and residual `/serial/*` sub-surfaces keep their
     /// typed 501. No serial device is opened unless this service is configured.
     pub fn with_serial(mut self, serial: Option<crate::serial::SerialService>) -> Self {
         self.serial = serial;
@@ -14248,6 +14258,7 @@ mod tests {
             .expect("controller_surfaces must be an array");
         for capability in [
             "serial.status",
+            "serial.state",
             "serial.write",
             "serial.read",
             "serial.stream",
@@ -14470,7 +14481,6 @@ mod tests {
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),
             ("/backup/apps/restore", "POST", "backup"),
-            ("/serial/state", "GET", "serial"),
             ("/rgb/state", "GET", "rgb"),
             ("/current", "GET", "current"),
         ] {
@@ -19479,7 +19489,6 @@ mod tests {
             ("POST", "/backup/run", Some(serde_json::json!({}))),
             ("GET", "/rgb/state", None),
             ("GET", "/current", None),
-            ("GET", "/serial/state", None),
             ("GET", "/display/geometry", None),
             (
                 "POST",

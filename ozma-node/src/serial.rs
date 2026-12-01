@@ -14,17 +14,18 @@
 //! * Line settings (baud/data bits/parity/stop bits/flow control/read timeout)
 //!   and optional initial DTR/RTS levels are applied on every open. A driver
 //!   that cannot honour flow control or line control returns a typed error.
-//! * Received bytes go into a fixed-size ring buffer. Both the retained buffer
-//!   and every read response are bounded, so a noisy UART cannot grow memory
-//!   without limit.
+//! * Received bytes go into a fixed-size raw ring and a separate bounded line
+//!   tracker. Both retained buffers and every read response are bounded, so a
+//!   noisy UART cannot grow memory without limit.
 //! * `POST /serial/write` accepts exactly one bounded `text` or `hex` payload
 //!   and writes those exact bytes. It never appends a newline or invents data.
 //! * `GET /serial/stream` is an SSE stream over the same bounded buffer. It
 //!   ends on an idle timeout or a disconnected reader, and dropping the client
 //!   response only unsubscribes that client.
 //! * A removal/read error closes the port and retries the same path with a
-//!   bounded exponential backoff. Retained bytes are cleared on reconnect and
-//!   the retry counter only resets after a stable connection.
+//!   bounded exponential backoff. Raw bytes and an unfinished line are cleared
+//!   on reconnect; completed lines remain available. The retry counter only
+//!   resets after a stable connection.
 //! * `POST /serial/control` is opt-in and can change DTR/RTS only.
 
 use std::collections::VecDeque;
@@ -74,6 +75,10 @@ pub const STREAM_CHUNK_BYTES: usize = 8 * 1024;
 const STREAM_SIGNAL_CAPACITY: usize = 32;
 /// Reader scratch buffer size. This is independent of the retained buffer.
 const READ_CHUNK_BYTES: usize = 4096;
+/// Legacy state parity retains no more than this many decoded serial lines.
+pub const MAX_RETAINED_LINES: usize = 1_000;
+/// An unterminated or maliciously long line cannot grow beyond this bound.
+pub const MAX_SERIAL_LINE_BYTES: usize = 16 * 1024;
 /// Longest error detail copied into a response.
 const MAX_ERROR_DETAIL: usize = 400;
 /// Default reconnect attempts after a removal/read error.
@@ -1068,6 +1073,10 @@ struct SerialBuffer {
     data: VecDeque<u8>,
     start: u64,
     capacity: usize,
+    lines: VecDeque<String>,
+    pending_line: Vec<u8>,
+    discarding_long_line: bool,
+    line_overflows: u64,
 }
 
 #[derive(Debug)]
@@ -1086,6 +1095,10 @@ impl SerialBuffer {
             data: VecDeque::with_capacity(capacity.min(64 * 1024)),
             start: 0,
             capacity,
+            lines: VecDeque::with_capacity(MAX_RETAINED_LINES),
+            pending_line: Vec::with_capacity(1024),
+            discarding_long_line: false,
+            line_overflows: 0,
         }
     }
 
@@ -1099,6 +1112,7 @@ impl SerialBuffer {
     }
 
     fn push(&mut self, bytes: &[u8]) {
+        self.push_lines(bytes);
         if self.capacity == 0 {
             return;
         }
@@ -1118,10 +1132,56 @@ impl SerialBuffer {
         self.data.extend(bytes.iter().copied());
     }
 
+    /// Track newline-delimited output independently of the raw byte ring.
+    /// Invalid UTF-8 is replaced, trailing whitespace is stripped, and blank
+    /// lines are skipped to match the Python node's `_emit_line` behavior.
+    fn push_lines(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if byte == b'\n' {
+                if self.discarding_long_line {
+                    self.discarding_long_line = false;
+                    self.pending_line.clear();
+                    continue;
+                }
+                let decoded = String::from_utf8_lossy(&self.pending_line);
+                let line = decoded.trim_end();
+                if !line.trim().is_empty() {
+                    if self.lines.len() == MAX_RETAINED_LINES {
+                        self.lines.pop_front();
+                    }
+                    self.lines.push_back(line.to_owned());
+                }
+                self.pending_line.clear();
+                continue;
+            }
+            if self.discarding_long_line {
+                continue;
+            }
+            if self.pending_line.len() == MAX_SERIAL_LINE_BYTES {
+                self.line_overflows = self.line_overflows.saturating_add(1);
+                self.pending_line.clear();
+                self.discarding_long_line = true;
+                continue;
+            }
+            self.pending_line.push(byte);
+        }
+    }
+
+    fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn line_overflows(&self) -> u64 {
+        self.line_overflows
+    }
+
     /// Discard retained data after a reconnect while keeping offsets monotonic.
     fn reset(&mut self) {
         self.start += self.data.len() as u64;
         self.data.clear();
+        // A partial line cannot be joined to bytes from a new device session.
+        self.pending_line.clear();
+        self.discarding_long_line = false;
     }
 
     fn read(&self, since: Option<u64>, max: usize) -> Result<BufferRead, SerialError> {
@@ -1320,6 +1380,16 @@ impl SerialService {
     /// Configured device path.
     pub fn device(&self) -> &Path {
         &self.inner.config.device
+    }
+
+    /// Number of complete, non-blank decoded lines retained for legacy state.
+    pub fn buffered_line_count(&self) -> usize {
+        lock(&self.inner.buffer).line_count()
+    }
+
+    /// Number of overlong line records dropped by the bounded line tracker.
+    pub fn buffered_line_overflows(&self) -> u64 {
+        lock(&self.inner.buffer).line_overflows()
     }
 
     /// True when `POST /serial/control` was opted into.
@@ -2162,6 +2232,7 @@ struct StreamState {
 pub fn router(service: Option<SerialService>) -> Router {
     Router::new()
         .route("/serial/status", get(status_handler))
+        .route("/serial/state", get(legacy_state_handler))
         .route("/serial/write", post(write_handler))
         .route("/serial/read", get(read_handler))
         .route("/serial/stream", get(stream_handler))
@@ -2209,6 +2280,25 @@ async fn status_handler(State(state): State<SerialRouteState>) -> Response {
         }
         .into_response(),
     }
+}
+
+async fn legacy_state_handler(State(state): State<SerialRouteState>) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let status = service.status();
+    json_no_store(
+        StatusCode::OK,
+        json!({
+            "connected": status.connected,
+            "port": status.device,
+            "baud": status.line.baud_rate,
+            "buffer_lines": service.buffered_line_count(),
+            // Rust discards an overlong unterminated record instead of
+            // retaining unbounded memory; expose that fact for operators.
+            "line_overflows": service.buffered_line_overflows(),
+        }),
+    )
 }
 
 async fn write_handler(
@@ -3261,6 +3351,48 @@ mod tests {
     }
 
     #[test]
+    fn line_tracker_matches_python_emit_semantics_and_caps_retention() {
+        let mut buffer = SerialBuffer::new(0);
+        buffer.push(b"first  \r\n \t\ninvalid \xff\npar");
+        buffer.push(b"tial\n");
+        assert_eq!(buffer.line_count(), 3);
+        assert_eq!(buffer.lines[0], "first");
+        assert_eq!(buffer.lines[1], "invalid �");
+        assert_eq!(buffer.lines[2], "partial");
+        assert_eq!(
+            buffer.status().bytes,
+            0,
+            "line tracking survives a zero-byte raw ring"
+        );
+
+        for index in 0..=MAX_RETAINED_LINES {
+            buffer.push(format!("line-{index}\n").as_bytes());
+        }
+        assert_eq!(buffer.line_count(), MAX_RETAINED_LINES);
+        assert_eq!(buffer.lines.front().map(String::as_str), Some("line-1"));
+        assert_eq!(buffer.lines.back().map(String::as_str), Some("line-1000"));
+    }
+
+    #[test]
+    fn line_tracker_discards_and_counts_overlong_records_until_newline() {
+        let mut buffer = SerialBuffer::new(32);
+        buffer.push(&vec![b'x'; MAX_SERIAL_LINE_BYTES + 20]);
+        assert_eq!(buffer.pending_line.len(), 0);
+        assert!(buffer.discarding_long_line);
+        assert_eq!(buffer.line_overflows(), 1);
+        buffer.push(b"discarded\nkept\n");
+        assert!(!buffer.discarding_long_line);
+        assert_eq!(buffer.line_overflows(), 1);
+        assert_eq!(buffer.line_count(), 1);
+        assert_eq!(buffer.lines.front().map(String::as_str), Some("kept"));
+
+        buffer.push(b"partial");
+        buffer.reset();
+        assert_eq!(buffer.pending_line.len(), 0);
+        assert_eq!(buffer.line_count(), 1, "completed lines survive reconnect");
+    }
+
+    #[test]
     fn open_error_mapping_distinguishes_missing_permission_and_busy() {
         let missing_path = "/tmp/ozma-serial-does-not-exist";
         let missing = map_open_error(
@@ -3294,6 +3426,10 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body_json(&body)["code"], "serial.not-configured");
 
+        let (status, body) = get(&app, "/serial/state").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body_json(&body)["code"], "serial.not-configured");
+
         for (method, uri) in [
             ("POST", "/serial/write"),
             ("GET", "/serial/read"),
@@ -3314,6 +3450,22 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn legacy_state_projects_configured_serial_fields_and_overflow_count() {
+        let service = SerialService::new(test_config("/dev/ttyS0"));
+        lock(&service.inner.buffer).push(b"boot ok  \r\n\xff\n\n");
+        let app = router(Some(service));
+        let (status, body) = get(&app, "/serial/state").await;
+        assert_eq!(status, StatusCode::OK);
+        let body = body_json(&body);
+        assert_eq!(body["connected"], false);
+        assert_eq!(body["port"], "/dev/ttyS0");
+        assert_eq!(body["baud"], 115_200);
+        assert_eq!(body["buffer_lines"], 2);
+        assert_eq!(body["line_overflows"], 0);
+        assert_eq!(body.as_object().unwrap().len(), 5);
     }
 
     #[tokio::test]

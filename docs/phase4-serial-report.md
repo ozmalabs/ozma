@@ -79,6 +79,7 @@ All five routes are behind the node bearer guard.
 | Endpoint | Behaviour |
 |---|---|
 | `GET /serial/status` | `ok`, `supported`, `configured`, `connected`, `state` (`connected`/`reconnecting`/`failed`/`stopped`/`disconnected`), `device`, `line`, `flow_control`, `control_enabled`, `lines`, `reconnect`, `read_timeout_ms`, `bytes_in`, `bytes_out`, `buffer`, `limits`, and optional typed `last_error`. |
+| `GET /serial/state` | Legacy subset: `connected`, `port`, `baud`, retained `buffer_lines`, plus `line_overflows` so bounded line drops are observable. The tracker decodes newline-delimited bytes lossily, strips trailing whitespace, skips blank lines, and retains at most 1,000 lines of at most 16 KiB each. Python retains up to 5,000 lines; Rust uses the smaller limit to bound memory. |
 | `POST /serial/write` | Exactly one of `{"text":"..."}` or `{"hex":"0a 0d"}`. Whitespace, `:` and `-` are ignored in hex; the resulting bytes are written exactly, with no newline added. Maximum 64 KiB. Returns `bytes`, `encoding`, `bytes_out`, and buffer facts. |
 | `GET /serial/read?max=N&since=C` | Base64 of exact buffered bytes. `max` is 1–65,536 (default 4,096). `since` is an absolute cursor. Returns `offset`, `next`, `dropped`, `has_more`, and buffer start/end. |
 | `GET /serial/stream?since=C&idle_ms=N` | SSE (`text/event-stream`) with `data` events of at most 8 KiB. `idle_ms` is 100–120,000 (default 15,000). Emits `gap` when the cursor predates retained data, then `idle` or `disconnected` and ends. Dropping the client closes only that subscription. |
@@ -89,8 +90,8 @@ are the last commanded output levels (`null` until set); CTS/DSR/DCD/RI are
 read-only input pins and are `null` when the device or driver cannot report
 them. There is no fabricated pin state.
 
-Other sub-surfaces (`/serial/buffer`, `/serial/send`, `/serial/state`,
-`/serial/text`, `/serial/setup`) remain typed 501 `serial.unsupported` with the
+Other sub-surfaces (`/serial/buffer`, `/serial/send`, `/serial/text`,
+`/serial/setup`) remain typed 501 `serial.unsupported` with the
 stable documented body.
 
 ### Bounds and memory behaviour
@@ -230,5 +231,5 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   turns complete UTF-8 lines into its existing console records, reports
   overwritten bytes as a warning, and falls back to `/serial/buffer` for
   older Python nodes that do not implement the cursor API.
-- `/serial/buffer`, `/serial/send`, `/serial/state`, `/serial/text`, and
+- `/serial/buffer`, `/serial/send`, `/serial/text`, and
   `/serial/setup` are intentionally not aliased.
