@@ -320,10 +320,12 @@ pub struct DisplayPlacement {
 
 impl DisplayPlacement {
     pub fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.x
-            && y >= self.y
-            && x < self.x + self.width as i32
-            && y < self.y + self.height as i32
+        let right = i64::from(self.x) + i64::from(self.width);
+        let bottom = i64::from(self.y) + i64::from(self.height);
+        i64::from(x) >= i64::from(self.x)
+            && i64::from(y) >= i64::from(self.y)
+            && i64::from(x) < right
+            && i64::from(y) < bottom
     }
 }
 
@@ -355,16 +357,20 @@ impl DisplayTopology {
         let first = self.displays.first()?;
         let mut min_x = first.x;
         let mut min_y = first.y;
-        let mut max_x = first.x + first.width as i32;
-        let mut max_y = first.y + first.height as i32;
+        let mut max_x = bounded_endpoint(first.x, first.width);
+        let mut max_y = bounded_endpoint(first.y, first.height);
         for display in self.displays.iter().skip(1) {
             min_x = min_x.min(display.x);
             min_y = min_y.min(display.y);
-            max_x = max_x.max(display.x + display.width as i32);
-            max_y = max_y.max(display.y + display.height as i32);
+            max_x = max_x.max(bounded_endpoint(display.x, display.width));
+            max_y = max_y.max(bounded_endpoint(display.y, display.height));
         }
         Some((min_x, min_y, max_x, max_y))
     }
+}
+
+fn bounded_endpoint(origin: i32, extent: u32) -> i32 {
+    (i64::from(origin) + i64::from(extent)).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// Power state of a display.
@@ -455,5 +461,25 @@ mod tests {
         ]);
         assert!(topology.find(&DisplayId::new("b")).is_some());
         assert_eq!(topology.bounds(), Some((0, 0, 3200, 1080)));
+    }
+
+    #[test]
+    fn placement_arithmetic_handles_large_unsigned_dimensions() {
+        let placement = DisplayPlacement {
+            display_id: DisplayId::new("wide"),
+            x: i32::MAX - 2,
+            y: i32::MAX - 2,
+            width: u32::MAX,
+            height: u32::MAX,
+            scale_percent: 100,
+            rotation: Rotation::Deg0,
+            primary: false,
+        };
+
+        assert!(placement.contains(i32::MAX, i32::MAX));
+        assert_eq!(
+            DisplayTopology::new(vec![placement]).bounds(),
+            Some((i32::MAX - 2, i32::MAX - 2, i32::MAX, i32::MAX,))
+        );
     }
 }
