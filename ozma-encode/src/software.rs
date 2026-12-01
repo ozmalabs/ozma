@@ -825,7 +825,10 @@ fn nv12_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, S
         ));
     }
     let pixels = checked_len(&[width, height])?;
-    require_len(data, pixels + pixels / 2, "NV12")?;
+    let expected = pixels
+        .checked_add(pixels / 2)
+        .ok_or_else(|| "NV12 frame size overflows usize".to_owned())?;
+    require_len(data, expected, "NV12")?;
     let mut frame = I420Frame::new(width, height)?;
 
     frame.data[..pixels].copy_from_slice(&data[..pixels]);
@@ -981,6 +984,13 @@ mod tests {
     #[test]
     fn i420_frame_rejects_size_overflow() {
         let error = I420Frame::new(usize::MAX - 1, 2).unwrap_err();
+        assert!(error.contains("frame size overflows"));
+    }
+
+    #[test]
+    fn nv12_frame_rejects_total_size_overflow() {
+        let width = usize::try_from(u32::MAX - 1).unwrap();
+        let error = nv12_to_i420(&[], width, width).unwrap_err();
         assert!(error.contains("frame size overflows"));
     }
 
