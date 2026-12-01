@@ -33,6 +33,7 @@ use ozma_usb::{
     UsbFunction, UsbGadgetConfig, UsbGadgetController, UsbIpDaemon, UsbIpDaemonConfig,
     UsbIpKernelDataEndpoint, UsbIpKernelSysfs, UsbIpServer, UsbIpServerConfig,
 };
+use tokio::io::AsyncReadExt;
 use tracing::{error, info, warn};
 
 #[cfg(target_os = "linux")]
@@ -5358,19 +5359,66 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
 /// only run when `--audio-router` is configured.
 async fn probe_audio_server() -> Result<(), String> {
     const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
-    let output = tokio::time::timeout(
-        PROBE_TIMEOUT,
-        tokio::process::Command::new("pactl").arg("info").output(),
-    )
+    const MAX_PROBE_STDOUT: usize = 64 * 1024;
+    const MAX_PROBE_STDERR: usize = 64 * 1024;
+    let output = tokio::time::timeout(PROBE_TIMEOUT, async {
+        let mut child = tokio::process::Command::new("pactl")
+            .arg("info")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("`pactl info` could not run: {error}"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "`pactl info` stdout was unavailable".to_owned())?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| "`pactl info` stderr was unavailable".to_owned())?;
+        let (stdout, stderr) = tokio::join!(
+            async {
+                let mut bytes = Vec::new();
+                stdout
+                    .take((MAX_PROBE_STDOUT + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .await
+                    .map(|_| bytes)
+            },
+            async {
+                let mut bytes = Vec::new();
+                stderr
+                    .take((MAX_PROBE_STDERR + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .await
+                    .map(|_| bytes)
+            }
+        );
+        let status = child
+            .wait()
+            .await
+            .map_err(|error| format!("`pactl info` could not finish: {error}"))?;
+        Ok::<_, String>((
+            status,
+            stdout.map_err(|error| error.to_string())?,
+            stderr.map_err(|error| error.to_string())?,
+        ))
+    })
     .await
-    .map_err(|_| "`pactl info` timed out".to_owned())?
-    .map_err(|error| format!("`pactl info` could not run: {error}"))?;
-    if output.status.success() {
+    .map_err(|_| "`pactl info` timed out".to_owned())??;
+    if output.0.success() && probe_output_within_limits(output.1.len(), output.2.len()) {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let detail = probe_failure_detail(&output.status, &stderr);
+    if !probe_output_within_limits(output.1.len(), output.2.len()) {
+        return Err("`pactl info` output exceeded the probe limit".to_owned());
+    }
+    let stderr = String::from_utf8_lossy(&output.2);
+    let detail = probe_failure_detail(&output.0, &stderr);
     Err(format!("`pactl info` failed with {detail}"))
+}
+
+fn probe_output_within_limits(stdout_len: usize, stderr_len: usize) -> bool {
+    stdout_len <= 64 * 1024 && stderr_len <= 64 * 1024
 }
 
 /// Render a failed `pactl info` probe without repeating its status prefix.
@@ -5879,6 +5927,13 @@ mod tests {
             probe_failure_detail(&"exit status: 1", ""),
             "exit status: 1"
         );
+    }
+
+    #[test]
+    fn probe_output_limits_reject_oversized_streams() {
+        assert!(probe_output_within_limits(64 * 1024, 64 * 1024));
+        assert!(!probe_output_within_limits(64 * 1024 + 1, 0));
+        assert!(!probe_output_within_limits(0, 64 * 1024 + 1));
     }
 
     #[test]
