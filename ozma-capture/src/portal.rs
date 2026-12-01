@@ -117,6 +117,13 @@ pub const MAX_PORTAL_DIMENSION: u32 = 16_384;
 /// Maximum byte length accepted for a portal restore token.
 pub const MAX_RESTORE_TOKEN_BYTES: usize = 4096;
 
+/// Maximum number of streams accepted from one portal Start response.
+///
+/// A screen-cast request normally selects one monitor or window. Keeping a
+/// small explicit bound prevents a malformed portal response from forcing an
+/// unbounded allocation while still allowing multi-monitor selections.
+pub const MAX_PORTAL_STREAMS: usize = 64;
+
 /// Validate a portal restore token before using or persisting it.
 fn validate_restore_token(token: &str) -> Result<&str, PortalError> {
     if token.is_empty() || token.chars().any(|character| character.is_control()) {
@@ -865,6 +872,15 @@ fn parse_streams(value: &OwnedValue) -> Result<Vec<PortalStreamInfo>, PortalErro
         field: "streams".to_owned(),
         message: format!("expected a(ua{{sv}}): {error}"),
     })?;
+    if array.len() > MAX_PORTAL_STREAMS {
+        return Err(PortalError::MalformedResult {
+            field: "streams".to_owned(),
+            message: format!(
+                "portal returned {} streams; maximum is {MAX_PORTAL_STREAMS}",
+                array.len()
+            ),
+        });
+    }
     let mut streams = Vec::with_capacity(array.len());
     for element in array.inner() {
         let structure = value_structure(element).ok_or_else(|| PortalError::MalformedResult {
@@ -2168,6 +2184,24 @@ mod tests {
             )))])),
         )]);
         assert_eq!(empty_node.streams().unwrap()[0].node_id, 0);
+    }
+
+    #[test]
+    fn response_rejects_excessive_stream_count() {
+        let stream = || {
+            Value::Structure(Structure::from((
+                1u32,
+                Value::Dict(Dict::from(HashMap::<String, Value<'static>>::new())),
+            )))
+        };
+        let streams = (0..=MAX_PORTAL_STREAMS)
+            .map(|_| stream())
+            .collect::<Vec<_>>();
+        let response = results(vec![("streams", Value::Array(Array::from(streams)))]);
+        assert!(matches!(
+            response.streams(),
+            Err(PortalError::MalformedResult { ref field, .. }) if field == "streams"
+        ));
     }
 
     #[test]
