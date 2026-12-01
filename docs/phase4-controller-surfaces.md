@@ -93,6 +93,7 @@ listing/testing remains read/write scoped separately.
 | Surface | Controller consumer | Decision | Exact provider gap |
 |---|---|---|---|
 | `GET /api/v1/nodes`, `/api/v1/nodes/{id}`, and `/api/v1/seats` | Controller fleet inventory and seat grouping | **Implemented (read-scoped)** | Fleet/node discovery and persisted seat grouping require controller `SCOPE_READ`; registration and heartbeat remain exempt telemetry paths. Responses never include node bearer tokens. |
+| `GET /api/v1/users/me` | Controller identity document | **Implemented (authenticated, read-scoped)** | Authenticated callers need `SCOPE_READ`; auth-disabled mode still returns the anonymous dashboard identity. |
 | `/api/v1/security/{status,pending}` and `/security/{approve,revoke}` | Controller mesh pairing administration | **Implemented (scope-guarded)** | Security status and pending-pairing reads require `SCOPE_READ`; certificate approval and revocation require `SCOPE_WRITE`. |
 | `/api/v1/rpa/type` | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/type`) | **Implemented** | Uses the same `SharedSink` and keyboard-layout mapping as `/input/type`. Replies 503 `input-unavailable` when no sink is configured. |
 | `/api/v1/rpa/key` | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/key`) | **Implemented** | Named keys, printable characters, the Python node's integer `modifier` bitmask, `modifiers` names, and the `keys` hotkey form all dispatch HID events through the sink. |

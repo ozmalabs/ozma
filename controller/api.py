@@ -527,6 +527,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     "role": "owner", "auth_enabled": False}
         if not ctx or not ctx.authenticated:
             raise HTTPException(401, detail={"error": "Authentication required", "auth_enabled": True})
+        _require_scope(request, SCOPE_READ)
         if not user_manager or not ctx.user_id:
             # Auth on but no user model (legacy JWT with sub="admin")
             return {"id": "", "username": "admin", "display_name": "Admin",
