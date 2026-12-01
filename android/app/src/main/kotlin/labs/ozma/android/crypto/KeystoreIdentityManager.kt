@@ -220,7 +220,7 @@ class KeystoreIdentityManager(private val context: Context) {
                 WG_NATIVE_ALIAS,
                 KeyProperties.PURPOSE_AGREE_KEY,
             ).build()
-            generator.initialize(spec)
+            generator.init(spec)
             generator.generateKeyPair()
         } catch (_: Exception) {
             null
@@ -241,7 +241,7 @@ class KeystoreIdentityManager(private val context: Context) {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .build()
-        generator.initialize(spec)
+        generator.init(spec)
         return generator.generateKey()
     }
 

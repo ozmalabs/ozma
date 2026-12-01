@@ -61,7 +61,7 @@ data class MobileDeviceInfo(
 )
 
 /**
- * Controller `/api/v1/mobile/*` REST client.
+ * Controller mobile enrollment and device management REST client.
  *
  * Per `docs/security.md`, mTLS clients disable TLS session resumption
  * (`sessionCacheSize = 0`, `ConnectionPool(0, ...)`) so certificate revocations
