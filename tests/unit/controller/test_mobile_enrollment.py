@@ -660,6 +660,183 @@ class TestNodeOnboardingAndPhoneRegistration:
         unauth = unauth_client.post("/api/v1/nodes/register-phone", json=payload)
         assert unauth.status_code == 401
 
+    def test_phone_audio_uplink_and_status(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        reg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={
+                "device_id": "pixel-9-pro",
+                "mesh_ip": "10.202.0.12",
+                "capabilities": {"microphone": True},
+                "ports": [{"id": "audio_in", "direction": "source", "media_type": "audio"}],
+            },
+        )
+        assert reg.status_code == 200
+
+        initial_status = client.get("/api/v1/nodes/pixel-9-pro/phone-status")
+        assert initial_status.status_code == 200
+        s0 = initial_status.json()
+        assert s0["ok"] is True
+        assert s0["node_id"] == "pixel-9-pro"
+        assert s0["mesh_ip"] == "10.202.0.12"
+        assert s0["frames_received"] == 0
+        assert s0["bytes_received"] == 0
+        assert s0["last_seq"] is None
+        assert s0["last_audio_at"] is None
+
+        frame1 = b"\x01\x02" * 320
+        b64_1 = base64.b64encode(frame1).decode("ascii")
+        clock.advance(2)
+        up1 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={
+                "sample_rate_hz": 16000,
+                "channels": 1,
+                "pcm_base64": b64_1,
+                "seq": 1,
+            },
+        )
+        assert up1.status_code == 200
+        assert up1.json() == {
+            "ok": True,
+            "node_id": "pixel-9-pro",
+            "frames_received": 1,
+            "bytes_received": len(frame1),
+            "last_seq": 1,
+        }
+
+        frame2 = b"\x03\x04" * 480
+        b64_2 = base64.b64encode(frame2).decode("ascii")
+        clock.advance(3)
+        up2 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={
+                "sample_rate_hz": 48000,
+                "channels": 2,
+                "pcm_base64": b64_2,
+                "seq": 2,
+            },
+        )
+        assert up2.status_code == 200
+        assert up2.json() == {
+            "ok": True,
+            "node_id": "pixel-9-pro",
+            "frames_received": 2,
+            "bytes_received": len(frame1) + len(frame2),
+            "last_seq": 2,
+        }
+
+        status_after = client.get("/api/v1/nodes/pixel-9-pro/phone-status")
+        assert status_after.status_code == 200
+        s1 = status_after.json()
+        assert s1["frames_received"] == 2
+        assert s1["bytes_received"] == len(frame1) + len(frame2)
+        assert s1["last_seq"] == 2
+        assert s1["last_audio_at"] == clock()
+
+        # Re-registering preserves uplink stats
+        rereg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={"device_id": "pixel-9-pro", "mesh_ip": "10.202.0.15"},
+        )
+        assert rereg.status_code == 200
+        s2 = client.get("/api/v1/nodes/pixel-9-pro/phone-status").json()
+        assert s2["mesh_ip"] == "10.202.0.15"
+        assert s2["frames_received"] == 2
+        assert s2["bytes_received"] == len(frame1) + len(frame2)
+        assert s2["last_seq"] == 2
+
+    def test_phone_audio_uplink_validation_and_404(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        valid_b64 = base64.b64encode(b"\x00\x01" * 160).decode("ascii")
+
+        # Unknown node returns 404 on both endpoints
+        missing_audio = client.post(
+            "/api/v1/nodes/unknown-phone/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": valid_b64, "seq": 0},
+        )
+        assert missing_audio.status_code == 404
+        assert missing_audio.json()["detail"]["code"] == "phone_node_not_found"
+
+        missing_status = client.get("/api/v1/nodes/unknown-phone/phone-status")
+        assert missing_status.status_code == 404
+        assert missing_status.json()["detail"]["code"] == "phone_node_not_found"
+
+        # Register node for payload validation tests
+        assert (
+            client.post(
+                "/api/v1/nodes/register-phone",
+                json={"device_id": "pixel-9-pro", "mesh_ip": "10.202.0.12"},
+            ).status_code
+            == 200
+        )
+
+        # Oversized payload (> 65536 bytes) rejected
+        oversized_b64 = base64.b64encode(b"\x01" * 65537).decode("ascii")
+        too_big = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": oversized_b64, "seq": 1},
+        )
+        assert too_big.status_code == 400
+        assert too_big.json()["detail"]["code"] == "audio_payload_too_large"
+
+        # Invalid base64 rejected
+        bad_b64 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": "not!valid!b64", "seq": 1},
+        )
+        assert bad_b64.status_code == 400
+        assert bad_b64.json()["detail"]["code"] == "invalid_audio_payload"
+
+        # Empty base64 rejected
+        empty_b64 = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": "", "seq": 1},
+        )
+        assert empty_b64.status_code == 400
+        assert empty_b64.json()["detail"]["code"] == "invalid_audio_payload"
+
+        # Invalid sample rate rejected
+        bad_rate = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 4000, "channels": 1, "pcm_base64": valid_b64, "seq": 1},
+        )
+        assert bad_rate.status_code == 400
+        assert bad_rate.json()["detail"]["code"] == "invalid_sample_rate"
+
+        # Invalid channel count rejected
+        bad_ch = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 3, "pcm_base64": valid_b64, "seq": 1},
+        )
+        assert bad_ch.status_code == 400
+        assert bad_ch.json()["detail"]["code"] == "invalid_channels"
+
+        # Invalid seq rejected
+        bad_seq = client.post(
+            "/api/v1/nodes/pixel-9-pro/phone-audio",
+            json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": valid_b64, "seq": -1},
+        )
+        assert bad_seq.status_code == 400
+        assert bad_seq.json()["detail"]["code"] == "invalid_seq"
+
+        # Unauthenticated requests rejected
+        unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        assert (
+            unauth_client.post(
+                "/api/v1/nodes/pixel-9-pro/phone-audio",
+                json={"sample_rate_hz": 16000, "channels": 1, "pcm_base64": valid_b64, "seq": 1},
+            ).status_code
+            == 401
+        )
+        assert unauth_client.get("/api/v1/nodes/pixel-9-pro/phone-status").status_code == 401
+
 
 class TestAgentApprovalsAndPauseResume:
     def test_agent_status_pause_and_resume(self) -> None:
