@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use reqwest::{Certificate, Client, Identity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +26,8 @@ const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_WG_CONFIG_PATH: &str = "/etc/wireguard/ozma-relay.conf";
+const MAX_MESH_PEERS: usize = 4096;
+const MAX_MESH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 // ── Errors ───────────────────────────────────────────────────────────────────
 
@@ -483,21 +486,61 @@ impl ConnectRelayClient {
             });
         }
 
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| ConnectRelayError::InvalidResponse {
+        if resp
+            .content_length()
+            .is_some_and(|length| length > MAX_MESH_RESPONSE_BYTES as u64)
+        {
+            return Err(ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: format!("response exceeds {MAX_MESH_RESPONSE_BYTES}-byte limit"),
+            });
+        }
+
+        let mut body = Vec::with_capacity(
+            resp.content_length()
+                .map(|length| length as usize)
+                .unwrap_or(0)
+                .min(MAX_MESH_RESPONSE_BYTES),
+        );
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: e.to_string(),
+            })?;
+            if body.len().saturating_add(chunk.len()) > MAX_MESH_RESPONSE_BYTES {
+                return Err(ConnectRelayError::InvalidResponse {
+                    endpoint: endpoint.to_owned(),
+                    reason: format!("response exceeds {MAX_MESH_RESPONSE_BYTES}-byte limit"),
+                });
+            }
+            body.extend_from_slice(&chunk);
+        }
+
+        let body: Value =
+            serde_json::from_slice(&body).map_err(|e| ConnectRelayError::InvalidResponse {
                 endpoint: endpoint.to_owned(),
                 reason: e.to_string(),
             })?;
 
-        let peers = body
-            .get("peers")
-            .and_then(|p| p.as_array())
-            .cloned()
-            .unwrap_or_default();
+        let peers = body.get("peers").and_then(Value::as_array).ok_or_else(|| {
+            ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: "response must contain a `peers` array".to_owned(),
+            }
+        })?;
 
-        Ok(peers)
+        if peers.len() > MAX_MESH_PEERS {
+            return Err(ConnectRelayError::InvalidResponse {
+                endpoint: endpoint.to_owned(),
+                reason: format!(
+                    "`peers` contains {} entries; maximum is {MAX_MESH_PEERS}",
+                    peers.len()
+                ),
+            });
+        }
+
+        Ok(peers.clone())
     }
 
     /// Spawn the background heartbeat loop if configured.
@@ -763,6 +806,46 @@ mod tests {
         let err2 = client.register_once().await.unwrap_err();
         assert!(matches!(err2, ConnectRelayError::InvalidResponse { .. }));
         assert_eq!(err2.code(), "connect.invalid-response");
+    }
+
+    #[tokio::test]
+    async fn mesh_peer_response_requires_bounded_array() {
+        let oversized = format!("{{\"peers\":[{}null]}}", "null,".repeat(MAX_MESH_PEERS - 1));
+        let oversized: &'static str = Box::leak(oversized.into_boxed_str());
+        let byte_oversized: &'static str = Box::leak(
+            format!(
+                "{{\"padding\":\"{}\"}}",
+                "x".repeat(MAX_MESH_RESPONSE_BYTES)
+            )
+            .into_boxed_str(),
+        );
+        let (base_url, _requests) = spawn_mock_connect_server(vec![
+            ("200 OK", r#"{"peers":[{"id":"node-a"}]}"#),
+            ("200 OK", r#"{"ok":true}"#),
+            ("200 OK", oversized),
+            ("200 OK", byte_oversized),
+        ])
+        .await;
+        let client = ConnectRelayClient::new(ConnectRelayConfig {
+            api_base: base_url.clone(),
+            token: "mesh-token".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        assert_eq!(client.fetch_mesh_peers(&base_url).await.unwrap().len(), 1);
+        let missing = client.fetch_mesh_peers(&base_url).await.unwrap_err();
+        assert!(matches!(missing, ConnectRelayError::InvalidResponse { .. }));
+        let oversized = client.fetch_mesh_peers(&base_url).await.unwrap_err();
+        assert!(matches!(
+            oversized,
+            ConnectRelayError::InvalidResponse { .. }
+        ));
+        let byte_oversized = client.fetch_mesh_peers(&base_url).await.unwrap_err();
+        assert!(matches!(
+            byte_oversized,
+            ConnectRelayError::InvalidResponse { .. }
+        ));
     }
 
     #[test]
