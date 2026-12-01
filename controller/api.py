@@ -3005,13 +3005,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         }
 
     @app.get("/api/v1/webrtc/ice")
-    async def get_webrtc_ice() -> dict[str, Any]:
+    async def get_webrtc_ice(request: Request) -> dict[str, Any]:
         """Browser ICE servers configured with OZMA_WEBRTC_ICE_SERVERS.
 
         TURN credentials are intentionally returned to the browser: a WebRTC
         peer cannot use a TURN relay without them. The value is still guarded by
         the normal auth middleware when auth is enabled.
         """
+        _require_scope(request, SCOPE_READ)
         return {"iceServers": list(webrtc_ice_servers or [])}
 
     # --- Routing graph endpoints (Phase 1: observational) ---

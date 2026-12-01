@@ -70,7 +70,7 @@ def test_config_defaults_to_none_configured(monkeypatch):
     assert Config.from_env().webrtc_ice_servers == ""
 
 
-def _ice_app(tmp_path, servers):
+def _ice_app(tmp_path, servers, *, auth_enabled=False, mesh_ca=None):
     from api import build_app
     from auth import AuthConfig
     from scenarios import ScenarioManager
@@ -84,7 +84,8 @@ def _ice_app(tmp_path, servers):
         state,
         scenarios,
         streams=streams,
-        auth_config=AuthConfig(enabled=False),
+        auth_config=AuthConfig(enabled=auth_enabled),
+        mesh_ca=mesh_ca,
         webrtc_ice_servers=servers,
     )
 
@@ -113,3 +114,38 @@ def test_browser_ice_endpoint_defaults_to_empty(tmp_path):
     response = client.get("/api/v1/webrtc/ice")
     assert response.status_code == 200
     assert response.json() == {"iceServers": []}
+
+
+def test_browser_ice_endpoint_requires_read_scope(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import api as controller_api
+    from fastapi.testclient import TestClient
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    client = TestClient(
+        _ice_app(
+            tmp_path,
+            [],
+            auth_enabled=True,
+            mesh_ca=mesh_ca,
+        )
+    )
+    assert client.get(
+        "/api/v1/webrtc/ice", headers={"Authorization": "Bearer read-token"}
+    ).status_code == 200
+    assert client.get(
+        "/api/v1/webrtc/ice", headers={"Authorization": "Bearer write-token"}
+    ).status_code == 403
