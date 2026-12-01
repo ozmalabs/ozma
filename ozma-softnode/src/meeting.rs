@@ -393,9 +393,8 @@ impl MeetingDetectSupervisor {
 
         command
             .spawn()
-            .map(|child| {
+            .inspect(|_child| {
                 info!("Meeting detector child started");
-                child
             })
             .map_err(|error| {
                 use std::io::ErrorKind;
@@ -477,9 +476,7 @@ impl MeetingDetectSupervisor {
     }
 
     fn child_exit(&self, child: &mut Option<Child>) -> Option<String> {
-        let Some(child) = child.as_mut() else {
-            return None;
-        };
+        let child = child.as_mut()?;
         match child.try_wait() {
             Ok(Some(status)) => Some(exit_description(status)),
             Ok(None) => None,
@@ -499,7 +496,7 @@ impl MeetingDetectSupervisor {
             .filter(|meeting| meeting.active)
             .map(MeetingReport::from_ipc)
             .collect();
-        active.sort_by(|left, right| right.started_at_unix_ms.cmp(&left.started_at_unix_ms));
+        active.sort_by_key(|right| std::cmp::Reverse(right.started_at_unix_ms));
         active.truncate(MAX_REPORTED_MEETINGS);
 
         let inconsistent = status == IpcMeetingStatus::Active && active.is_empty();
@@ -700,8 +697,7 @@ async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
 
 fn bounded_text(value: &str, limit: usize) -> String {
     let mut output = String::new();
-    let mut count = 0;
-    for character in value.chars() {
+    for (count, character) in value.chars().enumerate() {
         if count >= limit {
             break;
         }
@@ -710,7 +706,6 @@ fn bounded_text(value: &str, limit: usize) -> String {
         } else {
             output.push(character);
         }
-        count += 1;
     }
     output.trim().to_owned()
 }
@@ -798,7 +793,7 @@ mod tests {
         assert!(status.meetings.is_empty());
         assert_eq!(status.meeting_state, MeetingState::Unknown);
 
-        let _ = handle.abort();
+        handle.abort();
     }
 
     #[tokio::test]

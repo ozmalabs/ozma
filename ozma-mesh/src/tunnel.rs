@@ -67,7 +67,8 @@ impl WgTunnel {
     /// Encapsulate a plaintext IP packet and send it to the peer.
     pub async fn send_plaintext(&mut self, plaintext: &[u8]) -> Result<(), MeshError> {
         let mut dst = vec![0u8; WG_BUF_SIZE];
-        match self.inner.lock().unwrap().encapsulate(plaintext, &mut dst) {
+        let result = { self.inner.lock().unwrap().encapsulate(plaintext, &mut dst) };
+        match result {
             TunnResult::WriteToNetwork(packet) => {
                 self.socket.send_to(packet, self.peer_addr).await?;
                 trace!(peer = %self.peer.id, bytes = packet.len(), "WG encapsulated → sent");
@@ -93,23 +94,25 @@ impl WgTunnel {
         let mut dst = vec![0u8; WG_BUF_SIZE];
         let mut out_buf = vec![0u8; WG_BUF_SIZE];
 
-        match self
-            .inner
-            .lock()
-            .unwrap()
-            .decapsulate(None, udp_packet, &mut dst)
-        {
+        let result = {
+            self.inner
+                .lock()
+                .unwrap()
+                .decapsulate(None, udp_packet, &mut dst)
+        };
+        match result {
             TunnResult::WriteToNetwork(reply) => {
                 // Handshake response — send it back, no plaintext yet.
                 self.socket.send_to(reply, self.peer_addr).await?;
                 // Drain any queued packets now that the handshake completed.
                 loop {
-                    match self
-                        .inner
-                        .lock()
-                        .unwrap()
-                        .decapsulate(None, &[], &mut out_buf)
-                    {
+                    let queued = {
+                        self.inner
+                            .lock()
+                            .unwrap()
+                            .decapsulate(None, &[], &mut out_buf)
+                    };
+                    match queued {
                         TunnResult::WriteToTunnelV4(pkt, _)
                         | TunnResult::WriteToTunnelV6(pkt, _) => {
                             return Ok(Some(pkt.to_vec()));
@@ -143,7 +146,8 @@ impl WgTunnel {
     /// Sends keepalive / handshake-initiation packets as needed.
     pub async fn tick(&mut self) -> Result<(), MeshError> {
         let mut dst = vec![0u8; WG_BUF_SIZE];
-        match self.inner.lock().unwrap().update_timers(&mut dst) {
+        let result = { self.inner.lock().unwrap().update_timers(&mut dst) };
+        match result {
             TunnResult::WriteToNetwork(pkt) => {
                 self.socket.send_to(pkt, self.peer_addr).await?;
             }

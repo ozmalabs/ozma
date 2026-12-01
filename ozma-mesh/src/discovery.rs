@@ -1108,7 +1108,7 @@ impl MdnsBrowser {
         source: SocketAddr,
         now: Instant,
     ) -> Result<Vec<RawAdvertisement>> {
-        let parsed = parse_dns_packet(packet).map_err(|reason| MeshError::Mdns(reason))?;
+        let parsed = parse_dns_packet(packet).map_err(MeshError::Mdns)?;
         if !parsed.response {
             return Ok(Vec::new());
         }
@@ -1906,7 +1906,7 @@ mod tests {
             &signer,
             &peer,
             "10.200.1.2",
-            &[old_public.clone()],
+            std::slice::from_ref(&old_public),
             &["video".to_owned()],
             wall,
             "55556666777788889999000011112222",

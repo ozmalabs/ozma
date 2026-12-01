@@ -416,22 +416,15 @@ pub fn advertisement_properties(
         properties.push(format!("prev_pubkey={}", previous.join(",")));
     }
 
-    if signer.is_some() {
+    if let Some(signer) = signer {
         // The signed form canonicalises capabilities identically on both sides
         // (validated, sorted, bounded).
         let capabilities = normalize_capabilities(capabilities)?;
         if !capabilities.is_empty() {
             properties.push(format!("cap={}", capabilities.join(",")));
         }
-        let auth = signer.expect("signer was checked").sign_advertisement(
-            id,
-            &mesh_ip,
-            wg_pubkey,
-            port,
-            &previous,
-            &capabilities,
-            now,
-        );
+        let auth =
+            signer.sign_advertisement(id, &mesh_ip, wg_pubkey, port, &previous, &capabilities, now);
         properties.push(format!("key_id={}", auth.key_id));
         properties.push(format!("ts={}", auth.timestamp));
         properties.push(format!("nonce={}", auth.nonce));

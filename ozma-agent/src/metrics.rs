@@ -8,6 +8,7 @@ use axum::{routing::get, Router};
 use serde::Serialize;
 
 /// Point-in-time system metrics snapshot pushed to Connect.
+#[allow(dead_code)]
 #[derive(Debug, Serialize)]
 pub struct SystemMetrics {
     pub cpu_percent: f32,
@@ -17,6 +18,7 @@ pub struct SystemMetrics {
 }
 
 /// Collect a current system metrics snapshot.
+#[allow(dead_code)]
 pub fn collect() -> SystemMetrics {
     // Best-effort: read from /proc; return zeros if unavailable.
     let uptime_secs = std::fs::read_to_string("/proc/uptime")

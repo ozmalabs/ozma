@@ -788,10 +788,7 @@ impl KernelWireguard {
                 }
                 Err(error) => {
                     last_error = Some(error);
-                    peers = records
-                        .iter()
-                        .map(|record| idle_dump_peer(record))
-                        .collect();
+                    peers = records.iter().map(idle_dump_peer).collect();
                 }
             }
         } else if !records.is_empty() {
@@ -1349,7 +1346,7 @@ fn redact_key_run(output: &mut String, run: &str) {
         }
         let start = index - 43;
         let body = &characters[start..index];
-        if body.iter().any(|character| *character == '=') {
+        if body.contains(&'=') {
             continue;
         }
         output.extend(characters[copied..start].iter());

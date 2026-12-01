@@ -41,7 +41,13 @@ use profile::{detect_profile, ControllerProfile};
 #[derive(Debug, Error)]
 pub enum GamepadError {
     #[error("gilrs initialisation failed: {0}")]
-    Init(#[from] gilrs::Error),
+    Init(Box<gilrs::Error>),
+}
+
+impl From<gilrs::Error> for GamepadError {
+    fn from(err: gilrs::Error) -> Self {
+        Self::Init(Box::new(err))
+    }
 }
 
 // ── GamepadSurface ────────────────────────────────────────────────────────────

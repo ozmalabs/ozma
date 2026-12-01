@@ -633,23 +633,12 @@ impl PacketPump {
         // Mark running before spawning so an immediately failing worker cannot
         // be overwritten by the successful start path.
         self.inner.set_state(PumpState::Running);
-        let mut tasks = Vec::with_capacity(4);
-        tasks.push(tokio::spawn(tun_reader(
-            Arc::clone(&self.inner),
-            tun_to_tunnel_tx,
-        )));
-        tasks.push(tokio::spawn(tunnel_sender(
-            Arc::clone(&self.inner),
-            tun_to_tunnel_rx,
-        )));
-        tasks.push(tokio::spawn(tunnel_reader(
-            Arc::clone(&self.inner),
-            tunnel_to_tun_tx,
-        )));
-        tasks.push(tokio::spawn(tun_writer(
-            Arc::clone(&self.inner),
-            tunnel_to_tun_rx,
-        )));
+        let tasks = vec![
+            tokio::spawn(tun_reader(Arc::clone(&self.inner), tun_to_tunnel_tx)),
+            tokio::spawn(tunnel_sender(Arc::clone(&self.inner), tun_to_tunnel_rx)),
+            tokio::spawn(tunnel_reader(Arc::clone(&self.inner), tunnel_to_tun_tx)),
+            tokio::spawn(tun_writer(Arc::clone(&self.inner), tunnel_to_tun_rx)),
+        ];
 
         *self
             .inner

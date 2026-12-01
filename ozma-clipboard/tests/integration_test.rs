@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use ozma_clipboard::{ipc, ClipboardContent, ClipboardManager};
+use ozma_clipboard::{ClipboardContent, ClipboardManager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[cfg(unix)]
@@ -16,7 +16,7 @@ const SOCK: &str = "/tmp/ozma-clipboard-test.sock";
 #[cfg(unix)]
 #[tokio::test]
 async fn set_and_get_via_ipc() {
-    use tokio::net::{UnixListener, UnixStream};
+    use tokio::net::UnixListener;
 
     // Remove stale socket
     let _ = std::fs::remove_file(SOCK);
@@ -65,7 +65,7 @@ async fn set_and_get_via_ipc() {
 #[cfg(unix)]
 #[tokio::test]
 async fn ipc_json_roundtrip() {
-    use tokio::net::{UnixListener, UnixStream};
+    use tokio::net::UnixListener;
 
     const SOCK2: &str = "/tmp/ozma-clipboard-test2.sock";
     let _ = std::fs::remove_file(SOCK2);
@@ -74,6 +74,7 @@ async fn ipc_json_roundtrip() {
     let mgr_srv = Arc::clone(&mgr);
 
     // Start a real IPC server on SOCK2
+    use tokio::net::UnixStream;
     let listener = UnixListener::bind(SOCK2).expect("bind test socket 2");
     tokio::spawn(async move {
         loop {

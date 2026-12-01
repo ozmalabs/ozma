@@ -74,7 +74,7 @@ fn collect_ics_files(dir: &Path) -> Vec<PathBuf> {
         return vec![];
     };
     rd.flatten()
-        .filter(|e| e.path().extension().map_or(false, |x| x == "ics"))
+        .filter(|e| e.path().extension().is_some_and(|x| x == "ics"))
         .map(|e| e.path())
         .collect()
 }
@@ -93,7 +93,7 @@ fn find_ics_files(extra_paths: &[PathBuf]) -> Vec<PathBuf> {
                     let p = entry.path();
                     if p.is_dir() {
                         files.extend(collect_ics_files(&p));
-                    } else if p.extension().map_or(false, |x| x == "ics") {
+                    } else if p.extension().is_some_and(|x| x == "ics") {
                         files.push(p);
                     }
                 }

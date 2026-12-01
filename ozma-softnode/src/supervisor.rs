@@ -308,6 +308,7 @@ pub struct UsbGadgetAssignment {
 
 impl UsbGadgetAssignment {
     /// Full ConfigFS gadget directory path when `configfs_root` is set.
+    #[allow(dead_code)]
     pub fn gadget_path(&self) -> Option<PathBuf> {
         self.configfs_root
             .as_ref()
@@ -638,7 +639,7 @@ impl ChildOptions {
                 .multiseat
                 .seats_file
                 .as_deref()
-                .map_or(true, |path| path.as_os_str().is_empty())
+                .is_none_or(|path| path.as_os_str().is_empty())
             {
                 return Err(ChildArgvError::InvalidOption {
                     option: "seats-file",
@@ -802,6 +803,7 @@ pub struct NodePorts {
 
 impl NodePorts {
     /// Construct a `NodePorts` with only the required HID UDP and HTTP ports.
+    #[allow(dead_code)]
     pub fn new(hid_udp: u16, http: u16) -> Self {
         Self {
             hid_udp,
@@ -1081,11 +1083,7 @@ pub fn build_child_argv(
                 detail: format!("could not serialize discovered PCI metadata: {error}"),
             }
         })?;
-        builder.push(
-            "pci-devices-json",
-            "--pci-devices-json",
-            Some(pci_json),
-        );
+        builder.push("pci-devices-json", "--pci-devices-json", Some(pci_json));
     }
 
     let register_url = register_url.trim();
@@ -1094,7 +1092,11 @@ pub fn build_child_argv(
         "--register-url",
         (!register_url.is_empty()).then(|| register_url.to_owned()),
     );
-    builder.push("register-host", "--register-host", options.register_host.clone());
+    builder.push(
+        "register-host",
+        "--register-host",
+        options.register_host.clone(),
+    );
     builder.push("role", "--role", options.role.clone());
     builder.push(
         "machine-class",
@@ -1106,7 +1108,9 @@ pub fn build_child_argv(
     builder.push(
         "heartbeat-interval",
         "--heartbeat-interval",
-        options.heartbeat_interval.map(|seconds| seconds.to_string()),
+        options
+            .heartbeat_interval
+            .map(|seconds| seconds.to_string()),
     );
     builder.push("cap", "--cap", options.capabilities.clone());
 
@@ -1252,7 +1256,7 @@ pub fn build_child_argv(
             .vnc
             .vm
             .as_deref()
-            .map_or(true, |name| name == vm.name.as_str())
+            .is_none_or(|name| name == vm.name.as_str())
     {
         builder.push_flag("vnc-server", "--vnc-server", true);
         builder.push("vnc-bind", "--vnc-bind", options.vnc.bind.clone());
@@ -1690,6 +1694,7 @@ pub struct VmDisplayTopology {
 }
 
 impl VmDisplayTopology {
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.heads.is_empty()
     }
@@ -1794,6 +1799,7 @@ pub struct UdcAllocator {
 
 impl UdcAllocator {
     /// Construct a UDC allocator from a pool of available host UDC names.
+    #[allow(dead_code)]
     pub fn new<I, S>(pool: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -1828,14 +1834,17 @@ impl UdcAllocator {
         self.pool.is_empty()
     }
 
+    #[allow(dead_code)]
     pub fn pool(&self) -> &[String] {
         &self.pool
     }
 
+    #[allow(dead_code)]
     pub fn active_count(&self) -> usize {
         self.assigned.len()
     }
 
+    #[allow(dead_code)]
     pub fn assignment(&self, vm_name: &str) -> Option<&UsbGadgetAssignment> {
         self.assigned.get(vm_name)
     }
@@ -1911,6 +1920,7 @@ pub struct PortAllocator {
 }
 
 impl PortAllocator {
+    #[allow(dead_code)]
     pub fn new(hid_base: u16, http_base: u16) -> Self {
         Self::with_optional_bases(hid_base, http_base, None, None)
     }
@@ -2364,14 +2374,8 @@ mod tests {
         let b = allocator.allocate("vm-b").unwrap();
         let a_again = allocator.allocate("vm-a").unwrap();
 
-        assert_eq!(
-            a,
-            NodePorts::new(7400, 7500)
-        );
-        assert_eq!(
-            b,
-            NodePorts::new(7401, 7501)
-        );
+        assert_eq!(a, NodePorts::new(7400, 7500));
+        assert_eq!(b, NodePorts::new(7401, 7501));
         assert_eq!(a, a_again);
         assert_ne!(a.hid_udp, b.hid_udp);
         assert_ne!(a.http, b.http);
@@ -2384,14 +2388,8 @@ mod tests {
         let b = allocator.allocate("vm-b").unwrap();
 
         // Offset 0 would give a HTTP=7401 and b HID=7401, so b advances.
-        assert_eq!(
-            a,
-            NodePorts::new(7400, 7401)
-        );
-        assert_eq!(
-            b,
-            NodePorts::new(7402, 7403)
-        );
+        assert_eq!(a, NodePorts::new(7400, 7401));
+        assert_eq!(b, NodePorts::new(7402, 7403));
     }
 
     #[test]
@@ -3403,8 +3401,7 @@ mod tests {
 
     #[test]
     fn port_allocator_allocates_distinct_rtsp_and_webtransport_ports() {
-        let mut allocator =
-            PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
+        let mut allocator = PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
         let a = allocator.allocate("vm-a").unwrap();
         let b = allocator.allocate("vm-b").unwrap();
 
@@ -3429,7 +3426,10 @@ mod tests {
 
         // Zero bases disable optional port families.
         let mut disabled = PortAllocator::with_optional_bases(7400, 7500, Some(0), Some(0));
-        assert_eq!(disabled.allocate("vm-a").unwrap(), NodePorts::new(7400, 7500));
+        assert_eq!(
+            disabled.allocate("vm-a").unwrap(),
+            NodePorts::new(7400, 7500)
+        );
 
         // Overlapping bases across all 4 families never collide.
         let mut overlapping =
@@ -3454,8 +3454,7 @@ mod tests {
     #[test]
     fn build_child_argv_forwards_rtsp_and_webtransport_without_collisions_and_omits_when_disabled()
     {
-        let mut allocator =
-            PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
+        let mut allocator = PortAllocator::with_optional_bases(7400, 7500, Some(8554), Some(7443));
         let ports_a = allocator.allocate("vm-a").unwrap();
         let ports_b = allocator.allocate("vm-b").unwrap();
 
@@ -3717,14 +3716,8 @@ mod tests {
 
         assert_eq!(spec_a.usb_gadget, Some(assign_a));
         assert_eq!(spec_b.usb_gadget, Some(assign_b));
-        assert_eq!(
-            value_after(&spec_a.args, "--usb-udc"),
-            Some("dummy_udc.0")
-        );
-        assert_eq!(
-            value_after(&spec_b.args, "--usb-udc"),
-            Some("dummy_udc.1")
-        );
+        assert_eq!(value_after(&spec_a.args, "--usb-udc"), Some("dummy_udc.0"));
+        assert_eq!(value_after(&spec_b.args, "--usb-udc"), Some("dummy_udc.1"));
         assert_eq!(flag_count(&spec_a.args, "--usb-gadget"), 1);
         assert_eq!(flag_count(&spec_b.args, "--usb-gadget"), 1);
 

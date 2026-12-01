@@ -45,9 +45,8 @@ use crate::status::{ChildInputStatus, ChildPowerStatus, ChildStatus, SupervisorS
 use crate::supervisor::{
     build_node_spec_with_options, restart_delay, ChildOptions, NodeExitStatus, NodeFlagSupport,
     NodeHandle, NodeLauncher, NodeSpec, PortAllocator, ProcessNodeLauncher, UdcAllocator,
-    UnsupportedPolicy,
-    DEFAULT_BASE_PORT, DEFAULT_NODE_BIN, DEFAULT_NODE_HTTP_BASE, DEFAULT_RESTART_BACKOFF_MAX_MS,
-    DEFAULT_RESTART_BACKOFF_MS, HEALTHY_UPTIME,
+    UnsupportedPolicy, DEFAULT_BASE_PORT, DEFAULT_NODE_BIN, DEFAULT_NODE_HTTP_BASE,
+    DEFAULT_RESTART_BACKOFF_MAX_MS, DEFAULT_RESTART_BACKOFF_MS, HEALTHY_UPTIME,
 };
 use crate::vm_info::VMInfo;
 

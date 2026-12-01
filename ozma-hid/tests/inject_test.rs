@@ -97,9 +97,9 @@ fn type_key_known_and_unknown() {
         Err(_) => return,
     };
 
-    assert_eq!(typer.type_key("enter").unwrap(), true);
-    assert_eq!(typer.type_key("f12").unwrap(), true);
-    assert_eq!(typer.type_key("notakey").unwrap(), false);
+    assert!(typer.type_key("enter").unwrap());
+    assert!(typer.type_key("f12").unwrap());
+    assert!(!typer.type_key("notakey").unwrap());
 }
 
 // ── Linux evdev readback ─────────────────────────────────────────────────────
@@ -115,8 +115,6 @@ async fn linux_evdev_readback() {
         eprintln!("Skipping evdev readback test (set OZMA_HID_INTEGRATION=1)");
         return;
     }
-
-    use std::path::Path;
 
     // Find the enigo virtual keyboard device (created by enigo on Linux via uinput)
     // It appears as /dev/input/eventN with name containing "enigo"

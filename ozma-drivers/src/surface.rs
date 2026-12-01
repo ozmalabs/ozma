@@ -30,6 +30,7 @@ pub struct ControlEvent {
     pub seq: u64,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum ControlValue {

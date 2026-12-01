@@ -50,7 +50,7 @@ impl HidInjector {
     pub fn inject_keyboard_report(&mut self, report: &KeyboardReport) -> Result<(), InjectorError> {
         let active: Vec<Key> = report
             .active_keys()
-            .filter_map(|hid| hid_usage_to_enigo_key(hid))
+            .filter_map(hid_usage_to_enigo_key)
             .collect();
 
         // Modifier keys from the modifier byte

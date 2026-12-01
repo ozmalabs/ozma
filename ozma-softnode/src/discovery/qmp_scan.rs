@@ -13,10 +13,11 @@ pub fn discover(dir: &str) -> Result<Vec<VMInfo>> {
 
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     for pat in &patterns {
-        for entry in glob::glob(pat).unwrap_or_else(|_| glob::glob("").unwrap()) {
-            if let Ok(p) = entry {
-                paths.push(p);
-            }
+        for p in glob::glob(pat)
+            .unwrap_or_else(|_| glob::glob("").unwrap())
+            .flatten()
+        {
+            paths.push(p);
         }
     }
     paths.sort();

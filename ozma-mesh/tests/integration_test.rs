@@ -5,7 +5,7 @@
 //! loopback UDP sockets using boringtun's userspace WireGuard implementation.
 
 use ozma_mesh::error::{MeshError, Result};
-use ozma_mesh::{MeshManager, MeshNode, WgPublicKey};
+use ozma_mesh::{MeshManager, MeshNode};
 
 /// Two ephemeral loopback ports.  If these happen to be in use the test will
 /// fail with a bind error; pick different values if that occurs.

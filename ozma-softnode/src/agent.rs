@@ -24,10 +24,8 @@ impl AgentProvisioner {
             info!("Agent already running in {}", vm.name);
             return true;
         }
-        if vm.has_guest_agent {
-            if self.provision_via_guest_agent(vm).await {
-                return true;
-            }
+        if vm.has_guest_agent && self.provision_via_guest_agent(vm).await {
+            return true;
         }
         debug!(
             "Agent provisioning not available for {} (no guest agent channel)",
