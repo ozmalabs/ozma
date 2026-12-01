@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -26,6 +27,9 @@ pub enum ClientError {
     #[error("failed to decode response JSON: {0}")]
     Decode(#[from] serde_json::Error),
 }
+
+const MAX_RESPONSE_BODY_BYTES: usize = 1024 * 1024;
+const RESPONSE_TRUNCATION_MARKER: &str = " [response body truncated]";
 
 /// Status response from `GET /api/v1/status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +166,7 @@ impl OzmaClient {
     ) -> Result<T, ClientError> {
         let resp = self.with_auth(req).send().await?;
         let status = resp.status();
-        let text = resp.text().await?;
+        let text = bounded_response_text(resp).await?;
         if !status.is_success() {
             return Err(ClientError::HttpStatus { status, body: text });
         }
@@ -180,7 +184,7 @@ impl OzmaClient {
             .await?;
         let status = resp.status();
         if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
+            let body = bounded_response_text(resp).await.unwrap_or_default();
             return Err(ClientError::HttpStatus { status, body });
         }
         Ok(())
@@ -245,6 +249,48 @@ impl OzmaClient {
     pub async fn resume(&self) -> Result<ActionAck, ClientError> {
         let req = self.http.post(self.endpoint("/api/v1/resume"));
         self.send_json(req).await
+    }
+}
+
+async fn bounded_response_text(response: reqwest::Response) -> Result<String, ClientError> {
+    let mut bytes = Vec::with_capacity(MAX_RESPONSE_BODY_BYTES.min(4096));
+    let mut truncated = response
+        .content_length()
+        .is_some_and(|length| length > MAX_RESPONSE_BODY_BYTES as u64);
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        let remaining = MAX_RESPONSE_BODY_BYTES.saturating_sub(bytes.len());
+        if chunk.len() > remaining {
+            bytes.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(render_bounded_response(&bytes, truncated))
+}
+
+fn render_bounded_response(bytes: &[u8], truncated: bool) -> String {
+    let mut text = String::from_utf8_lossy(bytes).into_owned();
+    if truncated {
+        text.push_str(RESPONSE_TRUNCATION_MARKER);
+    }
+    text
+}
+
+#[cfg(test)]
+mod bounded_response_tests {
+    use super::{render_bounded_response, MAX_RESPONSE_BODY_BYTES, RESPONSE_TRUNCATION_MARKER};
+
+    #[test]
+    fn bounded_response_marker_is_added_without_exceeding_cap() {
+        let rendered = render_bounded_response(&vec![b'x'; MAX_RESPONSE_BODY_BYTES], true);
+        assert!(rendered.ends_with(RESPONSE_TRUNCATION_MARKER));
+        assert_eq!(
+            rendered.len(),
+            MAX_RESPONSE_BODY_BYTES + RESPONSE_TRUNCATION_MARKER.len()
+        );
     }
 }
 
