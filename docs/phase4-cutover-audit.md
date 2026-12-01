@@ -466,9 +466,11 @@ Do not delete any tree until **all** are true on a frozen, tagged commit:
 - [ ] `/audio/nodes`, `/audio/sweep`, `/ui/windows`, `/backup/*`, clipboard,
       geometry/resolution, wallpaper, room correction, and Windows/macOS are
       ported, typed-stubbed, or dropped; controller proxies/tests updated.
-- [ ] `ozma-multiseat` is wired to `ozma-node` (or at least registration
-      `seat_id` and packaging), and the systemd/install surface includes it;
-      Python `agent/multiseat` tests are ported or removed.
+- [x] `ozma-multiseat` registration and packaging are wired: the node emits
+      explicit `seat_id`/read-only SeatStore status, and the systemd/install
+      surface includes the multiseat binary and unit when built. Remaining
+      work is node-owned seat lifecycle/physical handoff and porting or
+      removing the Python `agent/multiseat` tests.
 - [ ] `ozma-agent` Rust crate, `release.yml`, `install.sh`, `build.yml`
       PyInstaller jobs, and `agent/install.sh` are retired/replaced.
 - [ ] `agent/*.rs` prototypes are deleted or moved into maintained crates.
