@@ -23,10 +23,10 @@
 //!   behavior, and the node's browser route only trickles when a session id is
 //!   returned.
 //!
-//! STUN/TURN are opt-in. When [`WebRtcConfig::stun_server`] or
-//! [`WebRtcConfig::turn_server`] is set, the helper also receives
-//! `--stun-server` and/or `--turn-server`/`--turn-user`/`--turn-password`;
-//! without them the helper argv and host-candidate-only pipeline are unchanged.
+//! STUN/TURN are opt-in. STUN and the non-secret TURN server marker are passed
+//! as helper arguments. TURN username/password are sent only after the local
+//! signaling socket is authenticated, using the versioned `configure-ice` v1
+//! handshake. Without TURN, helper argv and signaling are unchanged.
 //!
 //! WebRTC is **disabled unless a helper program is configured**. There is no
 //! implicit Python default: a node without `--webrtc-helper` reports
@@ -856,6 +856,13 @@ impl HelperSpawner for SystemHelperSpawner {
         let pid = child.id();
 
         let stream = connect_with_timeout(&mut child, config)?;
+        if config.turn_server.is_some() {
+            if let Err(error) = configure_ice_v1(&stream, config) {
+                let _ = child.start_kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
         stream
             .set_nonblocking(true)
             .map_err(|error| WebRtcError::Connect {
@@ -884,6 +891,94 @@ impl HelperSpawner for SystemHelperSpawner {
             message: "WebRTC Unix socket helper signaling is only supported on Unix".to_owned(),
         })
     }
+}
+
+#[cfg(unix)]
+fn configure_ice_v1(
+    mut stream: &std::os::unix::net::UnixStream,
+    config: &WebRtcConfig,
+) -> Result<(), WebRtcError> {
+    use std::io::{Read, Write};
+
+    #[derive(serde::Serialize)]
+    struct ConfigureIce<'a> {
+        #[serde(rename = "type")]
+        message_type: &'static str,
+        version: u8,
+        turn_server: &'a str,
+        username: &'a str,
+        password: &'a str,
+    }
+
+    let turn_server = config.turn_server.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN server is missing from ICE configuration".to_owned())
+    })?;
+    let username = config.turn_user.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN username is missing from ICE configuration".to_owned())
+    })?;
+    let password = config.turn_password.as_deref().ok_or_else(|| {
+        WebRtcError::InvalidConfig("TURN password is missing from ICE configuration".to_owned())
+    })?;
+
+    let request = ConfigureIce {
+        message_type: "configure-ice",
+        version: 1,
+        turn_server,
+        username,
+        password,
+    };
+    let mut message = serde_json::to_vec(&request).map_err(|_| {
+        WebRtcError::HelperError("could not encode protected ICE configuration".to_owned())
+    })?;
+    stream
+        .set_read_timeout(Some(config.startup_timeout))
+        .and_then(|()| stream.set_write_timeout(Some(config.startup_timeout)))
+        .map_err(|error| WebRtcError::Io(format!("could not bound ICE handoff: {error}")))?;
+    let sent = stream
+        .write_all(&message)
+        .and_then(|()| stream.write_all(b"\n"));
+    message.fill(0);
+    sent.map_err(|_| {
+        WebRtcError::HelperError("helper did not accept protected ICE configuration v1".to_owned())
+    })?;
+
+    let mut response = Vec::with_capacity(128);
+    let mut byte = [0_u8; 1];
+    loop {
+        stream.read_exact(&mut byte).map_err(|_| {
+            WebRtcError::HelperError(
+                "helper did not acknowledge protected ICE configuration v1".to_owned(),
+            )
+        })?;
+        if byte[0] == b'\n' {
+            break;
+        }
+        if response.len() >= 4096 {
+            return Err(WebRtcError::HelperError(
+                "helper returned an invalid protected ICE acknowledgement".to_owned(),
+            ));
+        }
+        response.push(byte[0]);
+    }
+
+    let parsed_ack = serde_json::from_slice::<serde_json::Value>(&response);
+    response.fill(0);
+    let ack = parsed_ack.map_err(|_| {
+        WebRtcError::HelperError(
+            "helper returned an invalid protected ICE acknowledgement".to_owned(),
+        )
+    })?;
+    let supported = ack.get("type").and_then(serde_json::Value::as_str)
+        == Some("configure-ice-ack")
+        && ack.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+        && ack.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
+    if !supported {
+        return Err(WebRtcError::HelperError(
+            "TURN is configured but the helper does not support protected ICE configuration v1"
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -948,8 +1043,9 @@ fn connect_with_timeout(
 /// is omitted for [`WebRtcBackend::Native`] even if it is set.
 /// Bitrate is intentionally not an argument: `gst_webrtc_worker.py` rejects
 /// unknown flags, so bitrate changes go through the signaling socket instead.
-/// Audio flags are appended only when [`WebRtcConfig::audio_source`] is set, so
-/// a video-only node produces exactly the historical argv.
+/// Audio flags are appended only when [`WebRtcConfig::audio_source`] is set.
+/// TURN credentials are never included in argv; the non-secret server marker
+/// remains so the helper can require protected configuration before offers.
 pub fn helper_argv(config: &WebRtcConfig) -> Vec<String> {
     let mut argv = Vec::with_capacity(15);
     argv.push(config.helper_program.display().to_string());
@@ -981,10 +1077,6 @@ pub fn helper_argv(config: &WebRtcConfig) -> Vec<String> {
     if let Some(turn) = &config.turn_server {
         argv.push("--turn-server".to_owned());
         argv.push(turn.clone());
-        argv.push("--turn-user".to_owned());
-        argv.push(config.turn_user.clone().unwrap_or_default());
-        argv.push("--turn-password".to_owned());
-        argv.push(config.turn_password.clone().unwrap_or_default());
     }
     argv
 }
@@ -2767,18 +2859,15 @@ for line in reader:
         config.turn_password = Some("s3cret".to_owned());
         let argv = helper_argv(&config);
         assert_eq!(
-            &argv[argv.len() - 8..],
+            &argv[argv.len() - 4..],
             [
                 "--stun-server",
                 "stun:stun.example.org:3478",
                 "--turn-server",
                 "turn:turn.example.org:3478",
-                "--turn-user",
-                "alice",
-                "--turn-password",
-                "s3cret",
             ]
         );
+        assert!(!argv.iter().any(|arg| arg == "alice" || arg == "s3cret"));
     }
 
     #[test]
