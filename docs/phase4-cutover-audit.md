@@ -142,7 +142,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Status | Evidence / remaining gap |
 |---|---|---|---|
-| `node.py` — hardware node: registration, UDP HID, HID gadget, V4L2, HLS, USB, power, RPA, health/usb API | `ozma-node --profile hardware` | **Partial** | Core HID/capture/HLS/USB/health/connection routes are in `ozma-node`; `/usb` is implemented. Gaps: no `/api/v1/rpa/*`, no `/video`, no serial buffer, no sensor/RGB/PD endpoints. |
+| `node.py` — hardware node: registration, UDP HID, HID gadget, V4L2, HLS, USB, power, RPA, health/usb API | `ozma-node --profile hardware` | **Partial** | Core HID/capture/HLS/USB/health/connection routes are in `ozma-node`; `/usb` is implemented. Node-scoped controller proxies now cover the implemented RPA subset (including element click and `set_boot_usb`) and serial state/buffer/text/send aliases. Remaining gaps include Python-only RPA operations, `/video` parity details, serial setup, and sensor/RGB/PD endpoints. See §18 and [`phase4-controller-surfaces.md`](phase4-controller-surfaces.md). |
 | `capture.py`, `video_stream.py` | `ozma-capture`, `ozma-node/src/hls.rs` | **Done/Partial** | V4L2 + HLS pipeline with hardware/software encoder probing and `/stream/*`; live hardware capture not rerun in this audit. |
 | `usb_hid.py` | `ozma-usb` HID function + `ozma-hid` | **Done (model/opt-in)** | HID gadget creation/bind is opt-in (`--usb-gadget --usb-udc`); no real UDC in CI. |
 | `usb_audio.py` | `ozma-usb` UAC2 + `ozma-audio` | **Partial** | UAC2 descriptors/ConfigFS attributes are modeled; no ALSA/isochronous audio bridge. |
@@ -150,10 +150,10 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `usb_emulation.py` | none | **Gap** | Descriptor cloning/passthrough/emulation modes are not ported. |
 | `usb_pd.py` | none | **Gap** | USB Power Delivery/I²C controller support is not ported. |
 | `power.py` | `ozma-power` | **Partial** | QMP/libvirt power exists. The Python hardware node also drives GPIO power/reset pins; that GPIO path is not in `ozma-power`. |
-| `rpa.py` | none | **Gap** | Controller `/api/v1/nodes/{id}/rpa/*` proxies still target the Python node (`controller/api.py:4069-4123`); Rust returns 404. |
+| `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
 | `current_sensor.py`, `expansion_sensors.py` | none | **Gap** | No INA219/expansion sensor endpoints. |
 | `rgb_leds.py` | none | **Gap** | Rust `/rgb/*` is a typed 501 stub (`controller_compat.rs:2565-2573`). |
-| `serial_capture.py` | none | **Gap** | Rust `/serial/*` is a typed 501 stub. |
+| `serial_capture.py` | `ozma-node` serial provider + controller aliases | **Partial** | Explicit-device serial status/state, bounded reads/writes/SSE, buffer/text/send aliases, break/dial/control, and sanitized rotated logs are implemented. Runtime setup/reconfiguration and remaining Python-only behavior are not claimed. See §18 and [`phase4-serial-report.md`](phase4-serial-report.md). |
 | `phone_endpoint.py` | none | **Gap** | No phone/USB-C dock endpoint. |
 | `self_management.py` | none | **Gap** | No OTA/self-management parity. |
 | `hw_detect.py` | partial platform detection | **Partial** | Rust detects profile capabilities and host info, but not the full hardware-board matrix. |
@@ -173,7 +173,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `app_monitor.py` | none | **Gap** | No app monitoring. |
 | `chassis_db.py`, `chassis_models/` | none | **Gap** | No chassis database. |
 | `tray.py` | none | **Gap** | No tray UI. |
-| `ui_hints.py` | `ozma-node` `/ui/hints` | **Partial** | Returns an honest empty hint document; no window/control discovery. |
+| `ui_hints.py` | `ozma-node` `/ui/hints` and `/ui/windows` | **Partial** | Scene-backed hints and measured Window/Dialog projection are available. Opt-in native accessibility capture has Linux AT-SPI2, Windows UI Automation, and macOS AX implementations; Windows/macOS live hosts and privacy-permission behavior remain unvalidated, and full OS-wide enumeration/process metadata are not provided. See §18. |
 | `connect_client.py` | none | **Gap** | Connect/mesh still Python-only. |
 | `service.py`, `cli.py`, installers, `agent/install.sh`, `agent/installer/*` | `scripts/install-rust.sh`, `scripts/install-system.sh`, units | **Partial** | Rust install assets exist, but tray/Windows/macOS/packaging parity and update hooks are absent. The top-level `install.sh` still installs `ozma-agent`, not `ozma-node --profile desktop`. |
 | `multiseat/*` | `ozma-multiseat` | **Partial** | Planner, xrandr/xinput/evdev routing, ownership, per-seat `ozma-node` argv, and a real supervisor with restart/backoff are implemented and tested. Not wired into `ozma-node` registration; no `seat_id`; no Windows backends; real display/audio ownership is opt-in (`--apply-ownership`, `--apply-routing`). |
@@ -186,7 +186,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | RDP | `controller/stream_router.py` (`xfreerdp`/`x11grab`) | N/A (controller-side) | Not removed by the node cutover. It is not provided by the Python softnode either. A future Rust controller port must port it. |
 | SPICE | `controller/stream_router.py` (`spicy`/`remote-viewer`) | N/A (controller-side) | Same as RDP. |
 | VNC | QEMU VNC is the Python softnode capture source and is registered as `vnc_host`/`vnc_port`; controller reads it directly for `read_screen`, OCR, `agent_engine`, `testbench`, and `StreamCapture` fallback (`controller/stream.py:535-584`, `controller/api.py:3097-3158`, `controller/agent_engine.py:382-408`) | Rust can capture VNC with `--capture-provider vnc`, but does **not** register `vnc_host`/`vnc_port` or serve VNC | HLS/snapshot work; controller VNC-only features degrade for Rust nodes. Decide: register VNC endpoints, or make controller use snapshots/OCR proxies, or drop those features. |
-| HLS | Rust `ozma-node/src/hls.rs`, `multi_hls.rs`; controller `stream_hls_proxy` | Done | Controller proxy is **loopback-only** (`controller/api.py:3704-3735` uses `127.0.0.1:<api_port>`), so remote-node HLS proxying is not validated; direct `stream_url` works. |
+| HLS | Rust `ozma-node/src/hls.rs`, `multi_hls.rs`; controller `stream_hls_proxy` | Done | The controller proxy uses the registered node host/API port and forwards the node bearer header (`ee72a06`); path traversal is rejected. Focused tests pass; live multi-host deployment validation remains pending. |
 | WebRTC | Rust `controller_compat` + external helper | Partial | Helper is Python; demo not wired; audio path partial. |
 | Audio | `ozma-audio`, `AudioRouter`, `/audio/*` | Partial | Basic routing works; `/audio/nodes`, `/audio/sweep`, VBAN, UAC2 bridge, room correction, desktop sink provisioning remain. |
 | USB | `ozma-usb`, node `/usb`/NBD | Partial | Model/ConfigFS/NBD good; virtual USB/PD/emulation/FunctionFS media daemon gaps. |
@@ -356,9 +356,12 @@ On clean `4b3b875`:
 5. **Registration parity decisions.** Add `seat_id` and decide whether to
    register `vnc_host`/`vnc_port`; align `vm_ip`/`vm_guest_ip`; either emit
    `camera_streams`/`frigate_*` or remove those controller consumers.
-6. **Controller-only proxies.** Add typed 501/404 stubs for `/rpa/*`,
-   `/backup/*`, `/ui/windows`, and any other Python-only node surface, or
-   port them, before deleting the Python providers.
+6. **Controller-only proxies.** The implemented RPA subset and serial aliases
+   now have node-scoped controller routes, and scene-backed `/ui/windows` is
+   available. For every remaining Python-only consumer in §4, record a Rust
+   implementation, a typed outcome the controller handles, or an explicit
+   removal decision before deleting that Python tree. These completed subsets
+   do not satisfy the common deletion gate in §9.
 7. **Runtime references.** Remove/redirect the demo, CI, build, Dockerfile,
    dev-script, Gate 2, and test references in section 5.
 8. **Install multiseat/meeting binaries** if multiseat and meeting detection
@@ -1187,9 +1190,12 @@ created the rollback tag **`rust-cutover-0.1.0-python-rollback`** on
 `6b881a1` for the one-release overlap. **Python-tree deletion remains NO-GO**:
 the §9 criteria and the Python-only parity providers are unchanged.
 
-## 18. Current worktree continuation (2026-11-30)
+## 18. Current worktree continuation (updated 2026-12-01)
 
-This is a working-tree update on top of `d454c61`, not a frozen cutover audit.
+This is an incremental evidence update through `ee72a06`, not a frozen cutover
+audit. The 2026-11-30 continuation below records the earlier state based on
+`d454c61`; commits since that snapshot are summarized at the end of this
+section. Neither snapshot is a cutover go/no-go run.
 The Stage 1 Python feature-freeze policy is now recorded in the three legacy
 tree READMEs and `CONTRIBUTING.md`. The Rust demo ledger was corrected to match
 the current script: Rust default, Python rollback, and opt-in `--webrtc` helper.
@@ -1256,5 +1262,43 @@ explicit `available:false`; PID/process/class/minimized fields and full OS-wide
 enumeration remain unsupported. The active-scene and unavailable cases passed
 the focused `ui_hints` tests, and the controller-surface advertisement test
 passed.
+
+### 18.1 Follow-up commits (2026-12-01)
+
+The following pushed commits advance specific rows above:
+
+- `18b4bc1` enables `--ui-accessibility` with AT-SPI2 (Linux), UI Automation
+  (Windows), and AX (macOS). Linux accessibility tests and a Windows GNU
+  `cargo check` passed. No live Windows/macOS host or privacy-permission test
+  is claimed; the macOS cross-check could not run here because Apple assembler
+  and SDK tooling are unavailable. `e706711` clarifies that `/ui/windows`
+  projects measured active-scene windows and does not enumerate the desktop.
+- `3dd5051` adds controller aliases for serial state/buffer/text/send; 10
+  focused proxy tests passed. `7e34a61` adds the controller `click_element`
+  proxy; 45 focused proxy tests passed. `c726d82` reconciles the RPA report.
+  Bitmap BIOS OCR, boot-order automation, unrestricted script behavior, and
+  runtime serial setup remain unsupported.
+- `bc55621` removes unreferenced legacy capture/server/task sketches after a
+  module/include/build-script/reference audit; the workspace check passed.
+- `ee72a06` routes HLS through the registered node host/API port and node bearer
+  header; 7 focused tests passed. Live multi-host deployment validation remains
+  pending.
+
+The default Rust demo startup initially stopped before controller startup
+because system Python lacked declared controller dependencies (`nacl`, then
+`toml`). After installing `controller/requirements.txt` into a temporary
+system-site-packages virtualenv, `PYTHON=/tmp/ozma-cutover-gate-venv/bin/python
+bash demo/run_demo.sh` started the controller, both Rust nodes, and both demo
+VMs successfully; `bash demo/run_demo.sh stop` then cleaned them up. This is a
+current-head startup smoke, not the `demo/run_demo.sh test` regression suite or
+the frozen Gate 4 run.
+
+These results do not replace the full controller suite or frozen-tree Gate 4
+checks. The current worktree contains unrelated changes and is not a frozen
+baseline. Python-tree deletion remains **NO-GO**: §9 still requires every
+common and per-tree checkbox to pass on a frozen commit, and the Python-only
+provider/runtime/test references and product decisions documented in §§4–8
+remain unresolved.
+
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.
