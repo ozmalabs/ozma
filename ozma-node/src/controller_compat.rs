@@ -3992,6 +3992,9 @@ pub struct ConnectionState {
     /// One-shot display snapshot control. `None` leaves `/display/snapshot`
     /// at a typed 503 rather than fabricating an image.
     pub snapshot: Option<SnapshotControl>,
+    /// Optional external KVM/uStreamer bridge client for `/display/snapshot`
+    /// fallback when no local capture source is configured.
+    pub kvm_bridge: Option<Arc<crate::kvm_bridge::ExternalKvmClient>>,
     /// Optional tesseract OCR control for `POST /api/v1/rpa/ocr`.
     ///
     /// The default resolves `tesseract` on `PATH`; without it the route keeps
@@ -4139,6 +4142,7 @@ impl ConnectionState {
             usb: None,
             webrtc: None,
             snapshot: None,
+            kvm_bridge: None,
             ocr: OcrControl::detect(),
             video_streams: VideoStreams::default(),
             video_encoding: None,
@@ -4440,6 +4444,15 @@ impl ConnectionState {
     /// `GET /display/info` describe the node.
     pub fn with_snapshot(mut self, snapshot: Option<SnapshotControl>) -> Self {
         self.snapshot = snapshot;
+        self
+    }
+
+    /// Attach an external KVM/uStreamer bridge client for `/display/snapshot` fallback.
+    pub fn with_kvm_bridge(
+        mut self,
+        kvm_bridge: Option<Arc<crate::kvm_bridge::ExternalKvmClient>>,
+    ) -> Self {
+        self.kvm_bridge = kvm_bridge;
         self
     }
 
@@ -5283,6 +5296,42 @@ async fn display_snapshot(
 ) -> Response {
     match capture_display_frame(&state, query.console.as_deref()).await {
         Ok(snapshot) => jpeg_response(snapshot),
+        Err(error @ (SnapshotError::NoSource { .. } | SnapshotError::NotConfigured))
+            if query.console.is_none() =>
+        {
+            if let Some(kvm) = state.kvm_bridge.as_ref() {
+                match kvm.fetch_jpeg_snapshot().await {
+                    Ok(jpeg) => {
+                        return (
+                            [
+                                (header::CONTENT_TYPE, "image/jpeg"),
+                                (header::CACHE_CONTROL, "no-store"),
+                            ],
+                            jpeg,
+                        )
+                            .into_response();
+                    }
+                    Err(kvm_err) => {
+                        let status = if kvm_err.is_unreachable() {
+                            StatusCode::SERVICE_UNAVAILABLE
+                        } else {
+                            StatusCode::BAD_GATEWAY
+                        };
+                        return (
+                            status,
+                            Json(serde_json::json!({
+                                "ok": false,
+                                "code": kvm_err.code(),
+                                "error": kvm_err.to_string(),
+                                "retryable": kvm_err.is_unreachable(),
+                            })),
+                        )
+                            .into_response();
+                    }
+                }
+            }
+            snapshot_error_response(error)
+        }
         Err(error) => snapshot_error_response(error),
     }
 }

@@ -2,12 +2,23 @@
 //! Bridge client for integrating external network KVM/USB appliances
 //! (`PiKVM`, `NanoKVM`, `TinyPilot`, and `uStreamer`).
 
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
+use async_trait::async_trait;
+use ozma_input::{
+    codes as input_codes, pointer_button_bit, AbsolutePoint, HeldInput, InputSink, SubmitReport,
+};
+use ozma_power::{PowerBackend, PowerError, PowerState};
+use ozma_protocol::input::{InputEvent, KeyModifiers, PointerButton};
+use ozma_protocol::{ApiError, InputCapability};
 use reqwest::{header, Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use thiserror::Error;
+use tokio::sync::mpsc;
+use tracing::warn;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -74,17 +85,33 @@ impl KvmBridgeError {
 // ── Types ────────────────────────────────────────────────────────────────────
 
 /// Supported external network KVM / video-capture appliances.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum ExternalKvmKind {
     /// PiKVM (`kvmd`) HTTP API.
+    #[value(name = "pikvm")]
     PiKvm,
     /// Sipeed NanoKVM HTTP API.
+    #[value(name = "nanokvm")]
     NanoKvm,
     /// TinyPilot HTTP API.
+    #[value(name = "tinypilot")]
     TinyPilot,
     /// Standalone uStreamer MJPEG/snapshot HTTP server (video-only).
+    #[value(name = "ustreamer")]
     UStreamer,
+}
+
+impl ExternalKvmKind {
+    /// Whether this appliance kind supports HID keyboard/mouse injection.
+    pub const fn supports_hid(self) -> bool {
+        !matches!(self, Self::UStreamer)
+    }
+
+    /// Whether this appliance kind supports ATX power/reset control.
+    pub const fn supports_atx(self) -> bool {
+        matches!(self, Self::PiKvm | Self::NanoKvm)
+    }
 }
 
 /// ATX power button action for appliances with power control.
@@ -218,6 +245,37 @@ impl ExternalKvmClient {
         &self.cfg
     }
 
+    /// Whether the configured appliance supports HID input injection.
+    pub fn supports_hid(&self) -> bool {
+        self.cfg.kind.supports_hid()
+    }
+
+    /// Whether the configured appliance supports ATX power control.
+    pub fn supports_atx(&self) -> bool {
+        self.cfg.kind.supports_atx()
+    }
+
+    /// Fetch a JPEG snapshot from the KVM appliance for `/display/snapshot`.
+    pub async fn fetch_jpeg_snapshot(&self) -> Result<Vec<u8>, KvmBridgeError> {
+        let snap = self.fetch_snapshot().await?;
+        let is_jpeg_ct = snap
+            .content_type
+            .to_ascii_lowercase()
+            .starts_with("image/jpeg");
+        let is_jpeg_magic = snap.bytes.starts_with(&[0xFF, 0xD8]);
+        if is_jpeg_ct || is_jpeg_magic {
+            Ok(snap.bytes)
+        } else {
+            Err(KvmBridgeError::InvalidResponse {
+                endpoint: "fetch_jpeg_snapshot".to_owned(),
+                reason: format!(
+                    "expected image/jpeg snapshot, got content-type '{}'",
+                    snap.content_type
+                ),
+            })
+        }
+    }
+
     /// Fetch a single video snapshot frame from the KVM appliance.
     pub async fn fetch_snapshot(&self) -> Result<KvmSnapshot, KvmBridgeError> {
         let path = match self.cfg.kind {
@@ -309,6 +367,35 @@ impl ExternalKvmClient {
         }
     }
 
+    /// Send a mouse button press (`state = true`) or release (`state = false`) event.
+    pub async fn send_mouse_button(&self, button: &str, state: bool) -> Result<(), KvmBridgeError> {
+        match self.cfg.kind {
+            ExternalKvmKind::PiKvm => {
+                let path = "/api/hid/events/send_mouse_button";
+                let url = format!("{}{path}", self.base_url);
+                let state_str = if state { "true" } else { "false" };
+                let req = self
+                    .apply_auth(self.http.post(&url))
+                    .query(&[("button", button), ("state", state_str)]);
+                self.send_checked(req, path, &url).await?;
+                Ok(())
+            }
+            ExternalKvmKind::NanoKvm | ExternalKvmKind::TinyPilot => {
+                let path = "/api/hid/mouse_button";
+                let url = format!("{}{path}", self.base_url);
+                let req = self
+                    .apply_auth(self.http.post(&url))
+                    .json(&json!({ "button": button, "state": state }));
+                self.send_checked(req, path, &url).await?;
+                Ok(())
+            }
+            ExternalKvmKind::UStreamer => Err(KvmBridgeError::Unsupported {
+                kind: ExternalKvmKind::UStreamer,
+                operation: "send_mouse_button",
+            }),
+        }
+    }
+
     /// Trigger an ATX power or reset button click on the target host.
     pub async fn atx_click(&self, action: AtxAction) -> Result<(), KvmBridgeError> {
         match self.cfg.kind {
@@ -372,6 +459,508 @@ impl ExternalKvmClient {
 
         Ok(resp)
     }
+}
+
+// ── Input Sink ───────────────────────────────────────────────────────────────
+
+const MODIFIER_USAGE_START: u8 = 0xE0;
+const MODIFIER_USAGE_END: u8 = 0xE7;
+
+#[derive(Debug)]
+enum KvmInputOp {
+    Key { name: &'static str, state: bool },
+    MouseMove { x: i32, y: i32 },
+    MouseButton { name: &'static str, state: bool },
+}
+
+#[derive(Clone, Debug, Default)]
+struct ExternalKvmInputState {
+    keys: BTreeSet<u8>,
+    explicit_modifiers: u8,
+    client_modifiers: u8,
+    buttons: u8,
+    pointer: Option<AbsolutePoint>,
+}
+
+impl ExternalKvmInputState {
+    fn modifiers(&self) -> u8 {
+        self.explicit_modifiers | self.client_modifiers
+    }
+
+    fn snapshot(&self) -> HeldInput {
+        HeldInput {
+            keys: self.keys.clone(),
+            modifiers: self.modifiers(),
+            buttons: self.buttons,
+            contacts: BTreeSet::new(),
+            pen_down: false,
+            pointer: self.pointer,
+        }
+    }
+
+    fn plan_key(
+        &mut self,
+        code: u32,
+        down: bool,
+        modifiers: KeyModifiers,
+    ) -> Result<Vec<KvmInputOp>, ApiError> {
+        let usage = u8::try_from(code).ok().filter(|&u| u != 0).ok_or_else(|| {
+            ApiError::new(
+                input_codes::INVALID_REQUEST,
+                format!("Key code {code} is not a HID usage id; expected 1..=255"),
+            )
+        })?;
+        let key_name = hid_usage_to_web_key(usage).ok_or_else(|| {
+            ApiError::new(
+                input_codes::UNSUPPORTED,
+                format!("HID usage 0x{usage:02X} has no external KVM key mapping"),
+            )
+        })?;
+
+        let mut ops = Vec::new();
+        if (MODIFIER_USAGE_START..=MODIFIER_USAGE_END).contains(&usage) {
+            let bit = 1u8 << (usage - MODIFIER_USAGE_START);
+            let was_down = self.modifiers() & bit != 0;
+            if down {
+                self.explicit_modifiers |= bit;
+            } else {
+                self.explicit_modifiers &= !bit;
+                self.client_modifiers &= !bit;
+            }
+            let is_down = self.modifiers() & bit != 0;
+            if was_down != is_down {
+                ops.push(KvmInputOp::Key {
+                    name: key_name,
+                    state: is_down,
+                });
+            }
+            return Ok(ops);
+        }
+
+        let prev_mods = self.modifiers();
+        self.client_modifiers = modifiers.0;
+        let next_mods = self.modifiers();
+        let mod_diff = prev_mods ^ next_mods;
+        for bit in 0..8u8 {
+            if mod_diff & (1 << bit) != 0 {
+                if let Some(mod_name) = hid_usage_to_web_key(MODIFIER_USAGE_START + bit) {
+                    ops.push(KvmInputOp::Key {
+                        name: mod_name,
+                        state: next_mods & (1 << bit) != 0,
+                    });
+                }
+            }
+        }
+
+        let changed = if down {
+            self.keys.insert(usage)
+        } else {
+            self.keys.remove(&usage)
+        };
+        if changed {
+            ops.push(KvmInputOp::Key {
+                name: key_name,
+                state: down,
+            });
+        }
+
+        Ok(ops)
+    }
+
+    fn plan_button(&mut self, button: PointerButton, down: bool) -> Vec<KvmInputOp> {
+        let bit = pointer_button_bit(button);
+        let was_down = self.buttons & bit != 0;
+        if down {
+            self.buttons |= bit;
+        } else {
+            self.buttons &= !bit;
+        }
+        if was_down == down {
+            return Vec::new();
+        }
+        vec![KvmInputOp::MouseButton {
+            name: pointer_button_name(button),
+            state: down,
+        }]
+    }
+
+    fn plan_release_all(&mut self) -> Vec<KvmInputOp> {
+        let mut ops = Vec::new();
+        for usage in std::mem::take(&mut self.keys) {
+            if let Some(name) = hid_usage_to_web_key(usage) {
+                ops.push(KvmInputOp::Key { name, state: false });
+            }
+        }
+        let mods = self.modifiers();
+        self.explicit_modifiers = 0;
+        self.client_modifiers = 0;
+        for bit in 0..8u8 {
+            if mods & (1 << bit) != 0 {
+                if let Some(name) = hid_usage_to_web_key(MODIFIER_USAGE_START + bit) {
+                    ops.push(KvmInputOp::Key { name, state: false });
+                }
+            }
+        }
+        let buttons = std::mem::take(&mut self.buttons);
+        for (button, name) in [
+            (PointerButton::Left, "left"),
+            (PointerButton::Middle, "middle"),
+            (PointerButton::Right, "right"),
+            (PointerButton::Back, "back"),
+            (PointerButton::Forward, "forward"),
+        ] {
+            if buttons & pointer_button_bit(button) != 0 {
+                ops.push(KvmInputOp::MouseButton { name, state: false });
+            }
+        }
+        ops
+    }
+}
+
+/// [`InputSink`] adapter forwarding HID events to an [`ExternalKvmClient`].
+pub struct ExternalKvmInputSink {
+    client: ExternalKvmClient,
+    tx: mpsc::UnboundedSender<KvmInputOp>,
+    state: Mutex<ExternalKvmInputState>,
+}
+
+impl ExternalKvmInputSink {
+    /// Create a new [`ExternalKvmInputSink`] backed by `client`.
+    ///
+    /// When constructed inside a Tokio runtime, spawns a background worker
+    /// task that preserves FIFO ordering of HTTP HID requests.
+    pub fn new(client: ExternalKvmClient) -> Self {
+        let (tx, mut rx) = mpsc::unbounded_channel::<KvmInputOp>();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let worker_client = client.clone();
+            handle.spawn(async move {
+                while let Some(op) = rx.recv().await {
+                    let res = match op {
+                        KvmInputOp::Key { name, state } => {
+                            worker_client.send_key(name, state).await
+                        }
+                        KvmInputOp::MouseMove { x, y } => worker_client.send_mouse_move(x, y).await,
+                        KvmInputOp::MouseButton { name, state } => {
+                            worker_client.send_mouse_button(name, state).await
+                        }
+                    };
+                    if let Err(err) = res {
+                        warn!(error = %err, "External KVM HID request failed");
+                    }
+                }
+            });
+        }
+
+        Self {
+            client,
+            tx,
+            state: Mutex::new(ExternalKvmInputState::default()),
+        }
+    }
+
+    /// Advertised [`InputCapability`] for this appliance kind.
+    ///
+    /// Video-only appliances such as `uStreamer` return all-false capabilities.
+    pub fn input_capability(&self) -> InputCapability {
+        if !self.client.supports_hid() {
+            return InputCapability::default();
+        }
+        InputCapability {
+            keyboard: true,
+            mouse_absolute: true,
+            mouse_relative: false,
+            release_all: true,
+            ..InputCapability::default()
+        }
+    }
+
+    fn send_ops(&self, ops: Vec<KvmInputOp>) -> Result<(), ApiError> {
+        for op in ops {
+            self.tx.send(op).map_err(|_| {
+                ApiError::new(
+                    input_codes::INPUT_UNAVAILABLE,
+                    "External KVM input worker is closed",
+                )
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl InputSink for ExternalKvmInputSink {
+    fn submit_report(&self, event: &InputEvent) -> Result<SubmitReport, ApiError> {
+        if !self.client.supports_hid() {
+            if matches!(event, InputEvent::ReleaseAll) {
+                let mut state = self
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let _ = state.plan_release_all();
+                return Ok(SubmitReport::noop());
+            }
+            return Err(ApiError::new(
+                input_codes::UNSUPPORTED,
+                format!("{:?} does not support HID input", self.client.config().kind),
+            ));
+        }
+
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut next = guard.clone();
+
+        let ops = match event {
+            InputEvent::Key {
+                code,
+                down,
+                modifiers,
+            } => next.plan_key(*code, *down, *modifiers)?,
+            InputEvent::PointerAbsolute { x, y, .. } => {
+                next.pointer = Some(AbsolutePoint {
+                    x: (*x).clamp(0, u16::MAX as i32) as u16,
+                    y: (*y).clamp(0, u16::MAX as i32) as u16,
+                });
+                vec![KvmInputOp::MouseMove { x: *x, y: *y }]
+            }
+            InputEvent::Button { button, down } => next.plan_button(*button, *down),
+            InputEvent::ReleaseAll => {
+                let ops = next.plan_release_all();
+                *guard = next;
+                let count = ops.len();
+                let _ = self.send_ops(ops);
+                return Ok(SubmitReport {
+                    reports_written: count,
+                    state_changed: count > 0,
+                });
+            }
+            other => {
+                return Err(ApiError::new(
+                    input_codes::UNSUPPORTED,
+                    format!("External KVM sink does not support event: {other:?}"),
+                ));
+            }
+        };
+
+        let count = ops.len();
+        self.send_ops(ops)?;
+        *guard = next;
+        Ok(SubmitReport {
+            reports_written: count,
+            state_changed: count > 0,
+        })
+    }
+
+    fn release_all(&self) -> Result<(), ApiError> {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let ops = guard.plan_release_all();
+        if !self.client.supports_hid() || ops.is_empty() {
+            return Ok(());
+        }
+        self.send_ops(ops)
+    }
+
+    fn held(&self) -> HeldInput {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .snapshot()
+    }
+}
+
+// ── Power Backend ────────────────────────────────────────────────────────────
+
+/// [`PowerBackend`] adapter mapping Ozma power actions to external KVM ATX
+/// button clicks (`Power` / `PowerLong` / `Reset`).
+#[derive(Debug, Clone)]
+pub struct ExternalKvmPower {
+    client: ExternalKvmClient,
+}
+
+impl ExternalKvmPower {
+    /// Create a new [`ExternalKvmPower`] backed by `client`.
+    pub fn new(client: ExternalKvmClient) -> Self {
+        Self { client }
+    }
+
+    async fn click(&self, action: AtxAction) -> Result<(), PowerError> {
+        self.client.atx_click(action).await.map_err(map_power_error)
+    }
+}
+
+#[async_trait]
+impl PowerBackend for ExternalKvmPower {
+    async fn query_status(&mut self) -> Result<PowerState, PowerError> {
+        if !self.client.supports_atx() {
+            return Err(PowerError::Unsupported(format!(
+                "{:?} does not support ATX power control",
+                self.client.config().kind
+            )));
+        }
+        Ok(PowerState::unknown())
+    }
+
+    async fn cont(&mut self) -> Result<(), PowerError> {
+        self.click(AtxAction::Power).await
+    }
+
+    async fn system_powerdown(&mut self) -> Result<(), PowerError> {
+        self.click(AtxAction::Power).await
+    }
+
+    async fn system_reset(&mut self) -> Result<(), PowerError> {
+        self.click(AtxAction::Reset).await
+    }
+
+    async fn stop(&mut self) -> Result<(), PowerError> {
+        self.click(AtxAction::PowerLong).await
+    }
+}
+
+fn map_power_error(err: KvmBridgeError) -> PowerError {
+    match err {
+        KvmBridgeError::Unsupported { operation, .. } => PowerError::Unsupported(operation.into()),
+        KvmBridgeError::HttpStatus {
+            endpoint,
+            status,
+            body,
+        } => PowerError::CommandFailed {
+            command: endpoint,
+            status: i32::from(status),
+            stderr: body,
+        },
+        other => PowerError::CommandFailed {
+            command: "atx_click".to_owned(),
+            status: -1,
+            stderr: other.to_string(),
+        },
+    }
+}
+
+fn pointer_button_name(button: PointerButton) -> &'static str {
+    match button {
+        PointerButton::Left => "left",
+        PointerButton::Middle => "middle",
+        PointerButton::Right => "right",
+        PointerButton::Back => "back",
+        PointerButton::Forward => "forward",
+    }
+}
+
+/// Map a USB HID Keyboard/Keypad (page 0x07) usage ID to a Web KeyboardEvent
+/// `code` string understood by PiKVM, NanoKVM, and TinyPilot.
+fn hid_usage_to_web_key(usage: u8) -> Option<&'static str> {
+    let key = match usage {
+        0x04 => "KeyA",
+        0x05 => "KeyB",
+        0x06 => "KeyC",
+        0x07 => "KeyD",
+        0x08 => "KeyE",
+        0x09 => "KeyF",
+        0x0A => "KeyG",
+        0x0B => "KeyH",
+        0x0C => "KeyI",
+        0x0D => "KeyJ",
+        0x0E => "KeyK",
+        0x0F => "KeyL",
+        0x10 => "KeyM",
+        0x11 => "KeyN",
+        0x12 => "KeyO",
+        0x13 => "KeyP",
+        0x14 => "KeyQ",
+        0x15 => "KeyR",
+        0x16 => "KeyS",
+        0x17 => "KeyT",
+        0x18 => "KeyU",
+        0x19 => "KeyV",
+        0x1A => "KeyW",
+        0x1B => "KeyX",
+        0x1C => "KeyY",
+        0x1D => "KeyZ",
+        0x1E => "Digit1",
+        0x1F => "Digit2",
+        0x20 => "Digit3",
+        0x21 => "Digit4",
+        0x22 => "Digit5",
+        0x23 => "Digit6",
+        0x24 => "Digit7",
+        0x25 => "Digit8",
+        0x26 => "Digit9",
+        0x27 => "Digit0",
+        0x28 => "Enter",
+        0x29 => "Escape",
+        0x2A => "Backspace",
+        0x2B => "Tab",
+        0x2C => "Space",
+        0x2D => "Minus",
+        0x2E => "Equal",
+        0x2F => "BracketLeft",
+        0x30 => "BracketRight",
+        0x31 | 0x32 => "Backslash",
+        0x33 => "Semicolon",
+        0x34 => "Quote",
+        0x35 => "Backquote",
+        0x36 => "Comma",
+        0x37 => "Period",
+        0x38 => "Slash",
+        0x39 => "CapsLock",
+        0x3A => "F1",
+        0x3B => "F2",
+        0x3C => "F3",
+        0x3D => "F4",
+        0x3E => "F5",
+        0x3F => "F6",
+        0x40 => "F7",
+        0x41 => "F8",
+        0x42 => "F9",
+        0x43 => "F10",
+        0x44 => "F11",
+        0x45 => "F12",
+        0x46 => "PrintScreen",
+        0x47 => "ScrollLock",
+        0x48 => "Pause",
+        0x49 => "Insert",
+        0x4A => "Home",
+        0x4B => "PageUp",
+        0x4C => "Delete",
+        0x4D => "End",
+        0x4E => "PageDown",
+        0x4F => "ArrowRight",
+        0x50 => "ArrowLeft",
+        0x51 => "ArrowDown",
+        0x52 => "ArrowUp",
+        0x53 => "NumLock",
+        0x54 => "NumpadDivide",
+        0x55 => "NumpadMultiply",
+        0x56 => "NumpadSubtract",
+        0x57 => "NumpadAdd",
+        0x58 => "NumpadEnter",
+        0x59 => "Numpad1",
+        0x5A => "Numpad2",
+        0x5B => "Numpad3",
+        0x5C => "Numpad4",
+        0x5D => "Numpad5",
+        0x5E => "Numpad6",
+        0x5F => "Numpad7",
+        0x60 => "Numpad8",
+        0x61 => "Numpad9",
+        0x62 => "Numpad0",
+        0x63 => "NumpadDecimal",
+        0x65 => "ContextMenu",
+        0xE0 => "ControlLeft",
+        0xE1 => "ShiftLeft",
+        0xE2 => "AltLeft",
+        0xE3 => "MetaLeft",
+        0xE4 => "ControlRight",
+        0xE5 => "ShiftRight",
+        0xE6 => "AltRight",
+        0xE7 => "MetaRight",
+        _ => return None,
+    };
+    Some(key)
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -629,5 +1218,207 @@ mod tests {
         let err = unreachable_client.fetch_snapshot().await.unwrap_err();
         assert!(err.is_unreachable(), "expected unreachable, got {err:?}");
         assert_eq!(err.code(), "kvm-bridge.unreachable");
+    }
+
+    #[tokio::test]
+    async fn external_kvm_input_sink_forwards_key_pointer_button_and_release_all() {
+        let (base_url, mut requests) = spawn_mock_kvm_server(vec![
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+        ])
+        .await;
+
+        let client = ExternalKvmClient::new(KvmBridgeConfig {
+            kind: ExternalKvmKind::PiKvm,
+            base_url,
+            ..Default::default()
+        })
+        .unwrap();
+        let sink = ExternalKvmInputSink::new(client);
+
+        let cap = sink.input_capability();
+        assert!(cap.keyboard);
+        assert!(cap.mouse_absolute);
+        assert!(!cap.mouse_relative);
+        assert!(cap.release_all);
+
+        sink.submit(&InputEvent::Key {
+            code: 0x04,
+            down: true,
+            modifiers: KeyModifiers::default(),
+        })
+        .unwrap();
+        assert!(sink.held().has_key(0x04));
+
+        sink.submit(&InputEvent::PointerAbsolute {
+            display_id: None,
+            x: 100,
+            y: 200,
+        })
+        .unwrap();
+        assert_eq!(sink.held().pointer, Some(AbsolutePoint { x: 100, y: 200 }));
+
+        sink.submit(&InputEvent::Button {
+            button: PointerButton::Left,
+            down: true,
+        })
+        .unwrap();
+        assert!(sink.held().has_button(PointerButton::Left));
+
+        sink.release_all().unwrap();
+        assert!(sink.held().is_empty());
+
+        let r1 = tokio::time::timeout(Duration::from_secs(2), requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(r1.starts_with("POST /api/hid/events/send_key?key=KeyA&state=true HTTP/1.1"));
+
+        let r2 = tokio::time::timeout(Duration::from_secs(2), requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(r2.starts_with("POST /api/hid/events/send_mouse_move?to_x=100&to_y=200 HTTP/1.1"));
+
+        let r3 = tokio::time::timeout(Duration::from_secs(2), requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(r3
+            .starts_with("POST /api/hid/events/send_mouse_button?button=left&state=true HTTP/1.1"));
+
+        // release_all emits key-up for KeyA and button-up for left
+        let mut release_reqs = [
+            tokio::time::timeout(Duration::from_secs(2), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            tokio::time::timeout(Duration::from_secs(2), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+        ];
+        release_reqs.sort();
+        assert!(release_reqs
+            .iter()
+            .any(|r| r.starts_with("POST /api/hid/events/send_key?key=KeyA&state=false HTTP/1.1")));
+        assert!(release_reqs.iter().any(|r| r.starts_with(
+            "POST /api/hid/events/send_mouse_button?button=left&state=false HTTP/1.1"
+        )));
+    }
+
+    #[tokio::test]
+    async fn ustreamer_input_sink_reports_no_hid_and_rejects_events() {
+        let client = ExternalKvmClient::new(KvmBridgeConfig {
+            kind: ExternalKvmKind::UStreamer,
+            base_url: "http://127.0.0.1:9001".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+        let sink = ExternalKvmInputSink::new(client);
+
+        assert_eq!(sink.input_capability(), InputCapability::default());
+        let err = sink
+            .submit(&InputEvent::Key {
+                code: 0x04,
+                down: true,
+                modifiers: KeyModifiers::default(),
+            })
+            .unwrap_err();
+        assert_eq!(err.code, input_codes::UNSUPPORTED);
+        // release_all remains safe and idempotent.
+        sink.release_all().unwrap();
+    }
+
+    #[tokio::test]
+    async fn external_kvm_power_maps_actions_to_atx_clicks() {
+        let (base_url, mut requests) = spawn_mock_kvm_server(vec![
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+            ok_json(br#"{"ok":true}"#),
+        ])
+        .await;
+
+        let client = ExternalKvmClient::new(KvmBridgeConfig {
+            kind: ExternalKvmKind::PiKvm,
+            base_url,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut power = ExternalKvmPower::new(client);
+
+        assert_eq!(power.query_status().await.unwrap(), PowerState::unknown());
+
+        power.cont().await.unwrap();
+        assert!(requests
+            .recv()
+            .await
+            .unwrap()
+            .starts_with("POST /api/atx/click?button=power HTTP/1.1"));
+
+        power.system_powerdown().await.unwrap();
+        assert!(requests
+            .recv()
+            .await
+            .unwrap()
+            .starts_with("POST /api/atx/click?button=power HTTP/1.1"));
+
+        power.stop().await.unwrap();
+        assert!(requests
+            .recv()
+            .await
+            .unwrap()
+            .starts_with("POST /api/atx/click?button=power_long HTTP/1.1"));
+
+        power.system_reset().await.unwrap();
+        assert!(requests
+            .recv()
+            .await
+            .unwrap()
+            .starts_with("POST /api/atx/click?button=reset HTTP/1.1"));
+
+        let ustreamer_client = ExternalKvmClient::new(KvmBridgeConfig {
+            kind: ExternalKvmKind::UStreamer,
+            base_url: "http://127.0.0.1:9002".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut ustreamer_power = ExternalKvmPower::new(ustreamer_client);
+        let err = ustreamer_power.query_status().await.unwrap_err();
+        assert!(matches!(err, PowerError::Unsupported(_)));
+    }
+
+    #[tokio::test]
+    async fn fetch_jpeg_snapshot_validates_jpeg_and_rejects_png() {
+        let fake_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        let fake_png = vec![0x89, 0x50, 0x4E, 0x47];
+        let (base_url, _requests) = spawn_mock_kvm_server(vec![
+            MockResponse {
+                status_line: "200 OK",
+                content_type: "image/jpeg",
+                body: fake_jpeg.clone(),
+            },
+            MockResponse {
+                status_line: "200 OK",
+                content_type: "image/png",
+                body: fake_png,
+            },
+        ])
+        .await;
+
+        let client = ExternalKvmClient::new(KvmBridgeConfig {
+            kind: ExternalKvmKind::PiKvm,
+            base_url,
+            ..Default::default()
+        })
+        .unwrap();
+
+        assert_eq!(client.fetch_jpeg_snapshot().await.unwrap(), fake_jpeg);
+        let err = client.fetch_jpeg_snapshot().await.unwrap_err();
+        assert_eq!(err.code(), "kvm-bridge.invalid-response");
     }
 }

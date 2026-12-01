@@ -59,6 +59,9 @@ use ozma_node::{
     },
     input_select,
     keyboard_layout::KeyboardLayout,
+    kvm_bridge::{
+        ExternalKvmClient, ExternalKvmInputSink, ExternalKvmKind, ExternalKvmPower, KvmBridgeConfig,
+    },
     mdns, mesh_service,
     multi_hls::{MultiConsoleHls, MultiConsoleHlsConfig},
     multi_webrtc::{MultiConsoleWebrtc, MultiConsoleWebrtcConfig},
@@ -1791,6 +1794,38 @@ pub struct Args {
     #[arg(long, env = "OZMA_DESKTOP_AUDIO_PROVISION")]
     pub desktop_audio_provision: bool,
 
+    /// External network KVM / video-capture appliance kind (`pikvm`, `nanokvm`,
+    /// `tinypilot`, `ustreamer`) used when `--kvm-url` is configured.
+    #[arg(long, env = "OZMA_KVM_KIND", value_enum, default_value_t = ExternalKvmKind::PiKvm)]
+    pub kvm_kind: ExternalKvmKind,
+
+    /// Base HTTP(S) URL of an external PiKVM / NanoKVM / TinyPilot / uStreamer
+    /// appliance to bridge for input, ATX power, and `/display/snapshot`.
+    #[arg(long, env = "OZMA_KVM_URL", value_name = "URL")]
+    pub kvm_url: Option<String>,
+
+    /// Optional username for HTTP Basic authentication with `--kvm-url`.
+    #[arg(long, env = "OZMA_KVM_USER", value_name = "USER")]
+    pub kvm_user: Option<String>,
+
+    /// Optional password for HTTP Basic authentication with `--kvm-url`.
+    #[arg(
+        long,
+        env = "OZMA_KVM_PASSWORD",
+        value_name = "PASSWORD",
+        hide_env_values = true
+    )]
+    pub kvm_password: Option<String>,
+
+    /// Optional bearer token for authenticating with `--kvm-url`.
+    #[arg(
+        long,
+        env = "OZMA_KVM_TOKEN",
+        value_name = "TOKEN",
+        hide_env_values = true
+    )]
+    pub kvm_token: Option<String>,
+
     /// Enable verbose debug logging.
     #[arg(long)]
     pub debug: bool,
@@ -2228,13 +2263,43 @@ async fn run() -> std::process::ExitCode {
         usb_uac2_source_device: args.usb_uac2_source_device.clone(),
     };
 
+    // Validate opt-in external KVM bridge configuration (`--kvm-url`).
+    let kvm_client: Option<Arc<ExternalKvmClient>> = match args.kvm_url.as_deref() {
+        Some(url) => {
+            let cfg = KvmBridgeConfig {
+                kind: args.kvm_kind,
+                base_url: url.to_owned(),
+                username: args.kvm_user.clone(),
+                password: args.kvm_password.clone(),
+                token: args.kvm_token.clone(),
+                ..Default::default()
+            };
+            match ExternalKvmClient::new(cfg) {
+                Ok(client) => {
+                    info!(
+                        kind = ?client.config().kind,
+                        url = %client.config().base_url,
+                        "External KVM bridge configured"
+                    );
+                    Some(Arc::new(client))
+                }
+                Err(error) => {
+                    error!("Invalid KVM bridge configuration: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        None => None,
+    };
+
     // A configured power backend must be visible to the controller dashboard.
     // The controller renders power controls from the registration `cap` string,
     // not from the protocol capability object, so keep both in sync.
     let has_power_backend = config
         .vm_providers()
         .map(|providers| providers.power.is_some())
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || kvm_client.as_ref().is_some_and(|c| c.supports_atx());
     if has_power_backend && !config.has_capability("power") {
         config.capabilities.push("power".to_owned());
         let advertised = args.cap.split(',').map(str::trim).collect::<Vec<_>>();
@@ -2626,37 +2691,54 @@ async fn run() -> std::process::ExitCode {
     //
     // Precedence for QMP input: a dedicated `--qmp-input-socket` (input only),
     // else the shared control client, else the legacy owned-client config.
-    let mut input_factory = input_select::SystemInputFactory::new(vm_providers.qmp_input_config());
-    if let Some(shared) = shared_qmp.clone() {
-        input_factory = input_factory.with_shared_client(shared);
-    }
-    if let Some(dedicated) = vm_providers.qmp_dedicated_input_config() {
-        input_factory = input_factory.with_dedicated_input(dedicated);
-    }
-    let selected_input =
-        input_select::select_input(&input_factory, &vm_providers.input_chain).await;
-    let input_sink = selected_input.sink;
-    let sink_kind = sink_kind_name(selected_input.kind);
-    // Report only the input modes the selected sink can actually inject. A
-    // recording-only fallback (uinput/QMP/HID unavailable) advertises none.
-    capabilities.input = platform::input_capability_for(Some(selected_input.kind));
-    if config.profile == NodeProfile::Desktop && selected_input.kind == SinkKind::Recording {
-        warn!(
-            "desktop input: no injection sink opened; input is recorded but NOT injected. \
-             /dev/uinput access (udev rule or input group) is required for host input. \
-             The node stays up and advertises no keyboard/pointer injection."
+    let kvm_hid_client = if args.input_provider.trim().is_empty() {
+        kvm_client.as_ref().filter(|c| c.supports_hid())
+    } else {
+        None
+    };
+    let (input_sink, sink_kind) = if let Some(client) = kvm_hid_client {
+        let kvm_sink = ExternalKvmInputSink::new((**client).clone());
+        capabilities.input = kvm_sink.input_capability();
+        let sink: ozma_input::SharedSink = Arc::new(ozma_input::RecordingSink::new(kvm_sink));
+        info!(
+            kind = ?client.config().kind,
+            "External KVM input sink ready"
         );
-    }
-    if config.profile == NodeProfile::Desktop && !capabilities.input.keyboard {
-        warn!(
-            selected = %selected_input.kind,
-            "desktop input: selected sink does not advertise keyboard/pointer injection"
-        );
-    }
-    if let Some(handle) = selected_input.handle {
-        background.push(("qmp-input", handle));
-    }
-    info!(sink = sink_kind, "Input sink ready");
+        (sink, "external-kvm")
+    } else {
+        let mut input_factory =
+            input_select::SystemInputFactory::new(vm_providers.qmp_input_config());
+        if let Some(shared) = shared_qmp.clone() {
+            input_factory = input_factory.with_shared_client(shared);
+        }
+        if let Some(dedicated) = vm_providers.qmp_dedicated_input_config() {
+            input_factory = input_factory.with_dedicated_input(dedicated);
+        }
+        let selected_input =
+            input_select::select_input(&input_factory, &vm_providers.input_chain).await;
+        let sink_kind = sink_kind_name(selected_input.kind);
+        // Report only the input modes the selected sink can actually inject. A
+        // recording-only fallback (uinput/QMP/HID unavailable) advertises none.
+        capabilities.input = platform::input_capability_for(Some(selected_input.kind));
+        if config.profile == NodeProfile::Desktop && selected_input.kind == SinkKind::Recording {
+            warn!(
+                "desktop input: no injection sink opened; input is recorded but NOT injected. \
+                 /dev/uinput access (udev rule or input group) is required for host input. \
+                 The node stays up and advertises no keyboard/pointer injection."
+            );
+        }
+        if config.profile == NodeProfile::Desktop && !capabilities.input.keyboard {
+            warn!(
+                selected = %selected_input.kind,
+                "desktop input: selected sink does not advertise keyboard/pointer injection"
+            );
+        }
+        if let Some(handle) = selected_input.handle {
+            background.push(("qmp-input", handle));
+        }
+        info!(sink = sink_kind, "Input sink ready");
+        (selected_input.sink, sink_kind)
+    };
 
     // Resolve the advertised address before the opt-in RFB listener so a
     // wildcard bind can report a connectable host instead of 0.0.0.0.
@@ -2828,7 +2910,16 @@ async fn run() -> std::process::ExitCode {
         );
     }
 
-    let power = build_power(&vm_providers, shared_qmp.clone()).await;
+    let mut power = build_power(&vm_providers, shared_qmp.clone()).await;
+    if power.is_none() {
+        if let Some(client) = kvm_client.as_ref().filter(|c| c.supports_atx()) {
+            power = Some(shared_power(ExternalKvmPower::new((**client).clone())));
+            info!(
+                kind = ?client.config().kind,
+                "External KVM ATX power backend ready"
+            );
+        }
+    }
 
     // Audio routing controls an existing PipeWire/PulseAudio graph. `none`
     // leaves /audio/* at typed 501. A missing `pactl` marks the backend failed
@@ -3961,6 +4052,7 @@ async fn run() -> std::process::ExitCode {
                     None => control,
                 }
             }))
+            .with_kvm_bridge(kvm_client.clone())
             .with_display_outputs(display_outputs_value, display_capture)
             .with_display_control(display_control)
             .with_console_broker(console_broker.clone())
@@ -6633,5 +6725,46 @@ mod tests {
             parsed.portal_restore_token_file.as_deref(),
             Some(std::path::Path::new("/tmp/ozma-portal-restore-token"))
         );
+    }
+
+    #[test]
+    fn kvm_bridge_cli_flags_are_opt_in_and_validate_kind() {
+        let defaults = parse_args(["ozma-node"]);
+        assert_eq!(defaults.kvm_kind, ExternalKvmKind::PiKvm);
+        assert!(defaults.kvm_url.is_none());
+        assert!(defaults.kvm_user.is_none());
+        assert!(defaults.kvm_password.is_none());
+        assert!(defaults.kvm_token.is_none());
+
+        for (flag, expected) in [
+            ("pikvm", ExternalKvmKind::PiKvm),
+            ("nanokvm", ExternalKvmKind::NanoKvm),
+            ("tinypilot", ExternalKvmKind::TinyPilot),
+            ("ustreamer", ExternalKvmKind::UStreamer),
+        ] {
+            let parsed = parse_args([
+                "ozma-node",
+                "--kvm-kind",
+                flag,
+                "--kvm-url",
+                "https://kvm.example.invalid",
+                "--kvm-user",
+                "admin",
+                "--kvm-password",
+                "secret-pass",
+                "--kvm-token",
+                "secret-tok",
+            ]);
+            assert_eq!(parsed.kvm_kind, expected);
+            assert_eq!(
+                parsed.kvm_url.as_deref(),
+                Some("https://kvm.example.invalid")
+            );
+            assert_eq!(parsed.kvm_user.as_deref(), Some("admin"));
+            assert_eq!(parsed.kvm_password.as_deref(), Some("secret-pass"));
+            assert_eq!(parsed.kvm_token.as_deref(), Some("secret-tok"));
+        }
+
+        assert!(try_parse_args(["ozma-node", "--kvm-kind", "unknown"]).is_err());
     }
 }
