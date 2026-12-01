@@ -1705,9 +1705,15 @@ async fn run_system(invocation: BluetoothInvocation) -> Result<BluetoothOutput, 
     let stdout_limit = invocation.max_stdout.min(MAX_STDOUT_BYTES);
     let wait = async { child.wait().await };
     let read = async {
-        let (stdout, stdout_truncated) = read_limited(stdout, stdout_limit).await?;
-        let (stderr, _) = read_limited(stderr, MAX_STDERR_BYTES).await?;
-        let status = wait.await?;
+        // Drain both pipes concurrently. Reading stdout to EOF first lets a
+        // noisy bluetoothctl stderr pipe fill and deadlock the child before
+        // it can exit, defeating the output bounds and timeout.
+        let stdout_read = read_limited(stdout, stdout_limit);
+        let stderr_read = read_limited(stderr, MAX_STDERR_BYTES);
+        let (stdout, stderr, status) = tokio::join!(stdout_read, stderr_read, wait);
+        let (stdout, stdout_truncated) = stdout?;
+        let (stderr, _) = stderr?;
+        let status = status?;
         Ok::<_, std::io::Error>((stdout, stdout_truncated, stderr, status))
     };
 
@@ -1762,6 +1768,26 @@ mod tests {
 
     const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
     const ADAPTER: &str = "80:84:89:F6:E2:E8";
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn system_runner_drains_both_streams_without_deadlock() {
+        let result = run_system(BluetoothInvocation {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".to_owned(),
+                "printf '%300000s' x; printf '%40000s' e >&2".to_owned(),
+            ],
+            timeout: Duration::from_secs(2),
+            max_stdout: 1024,
+        })
+        .await
+        .expect("bounded shell invocation");
+        assert_eq!(result.code, Some(0));
+        assert_eq!(result.stdout.len(), 1024);
+        assert!(result.stdout_truncated);
+        assert_eq!(result.stderr.len(), 32 * 1024);
+    }
 
     #[derive(Debug, Clone)]
     struct FakeResponse {

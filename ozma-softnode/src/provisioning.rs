@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use thiserror::Error;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tracing::{debug, info};
 
@@ -43,6 +43,9 @@ pub const DEFAULT_QMP_DIR: &str = "/run/ozma/qmp";
 pub const DEFAULT_RESTART_WAIT: Duration = Duration::from_secs(10);
 /// Proxmox marker directory. Provisioning never edits Proxmox configuration.
 pub const PROXMOX_MARKER: &str = "/var/run/qemu-server";
+
+const MAX_COMMAND_STDOUT: usize = 4 * 1024 * 1024;
+const MAX_COMMAND_STDERR: usize = 64 * 1024;
 
 const QEMU_NS: &str = "xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'";
 
@@ -207,6 +210,19 @@ pub trait CommandRunner: Send + Sync {
 #[derive(Debug, Default)]
 pub struct TokioCommandRunner;
 
+async fn read_bounded<R: AsyncRead + Unpin>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > limit {
+        bytes.truncate(limit);
+        bytes.extend_from_slice(b" [output truncated]");
+    }
+    Ok(bytes)
+}
+
 #[async_trait]
 impl CommandRunner for TokioCommandRunner {
     async fn run(
@@ -233,40 +249,45 @@ impl CommandRunner for TokioCommandRunner {
 
         if let Some(input) = stdin {
             if let Some(mut pipe) = child.stdin.take() {
-                pipe.write_all(input)
-                    .await
-                    .map_err(|error| ProvisionError::Command {
-                        program: program.to_owned(),
-                        detail: format!(
-                            "cannot write stdin: {}",
-                            sanitize_detail(error.to_string().as_bytes())
-                        ),
-                    })?;
-                pipe.shutdown()
-                    .await
-                    .map_err(|error| ProvisionError::Command {
-                        program: program.to_owned(),
-                        detail: format!(
-                            "cannot close stdin: {}",
-                            sanitize_detail(error.to_string().as_bytes())
-                        ),
-                    })?;
+                let input = input.to_vec();
+                tokio::spawn(async move {
+                    let _ = pipe.write_all(&input).await;
+                    let _ = pipe.shutdown().await;
+                });
             }
         }
 
-        let output = child
-            .wait_with_output()
-            .await
-            .map_err(|error| ProvisionError::Command {
-                program: program.to_owned(),
-                detail: sanitize_detail(error.to_string().as_bytes()),
-            })?;
+        let stdout = child.stdout.take().ok_or_else(|| ProvisionError::Command {
+            program: program.to_owned(),
+            detail: "command stdout was not piped".to_owned(),
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| ProvisionError::Command {
+            program: program.to_owned(),
+            detail: "command stderr was not piped".to_owned(),
+        })?;
+        let (stdout, stderr, status) = tokio::join!(
+            read_bounded(stdout, MAX_COMMAND_STDOUT),
+            read_bounded(stderr, MAX_COMMAND_STDERR),
+            child.wait(),
+        );
+        let stdout = stdout.map_err(|error| ProvisionError::Command {
+            program: program.to_owned(),
+            detail: sanitize_detail(error.to_string().as_bytes()),
+        })?;
+        let stderr = stderr.map_err(|error| ProvisionError::Command {
+            program: program.to_owned(),
+            detail: sanitize_detail(error.to_string().as_bytes()),
+        })?;
+        let status = status.map_err(|error| ProvisionError::Command {
+            program: program.to_owned(),
+            detail: sanitize_detail(error.to_string().as_bytes()),
+        })?;
 
         Ok(CommandOutput {
-            stdout: output.stdout,
-            stderr: output.stderr,
-            success: output.status.success(),
-            code: output.status.code(),
+            stdout,
+            stderr,
+            success: status.success(),
+            code: status.code(),
         })
     }
 }
@@ -891,6 +912,12 @@ mod tests {
     use super::*;
     use std::collections::VecDeque;
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn command_output_is_bounded_with_truncation_marker() {
+        let bytes = read_bounded(tokio::io::repeat(b'x'), 8).await.unwrap();
+        assert_eq!(bytes, b"xxxxxxxx [output truncated]");
+    }
 
     const DOMAIN_KVM: &str = r#"<domain type='kvm'>
   <name>vm-a</name>

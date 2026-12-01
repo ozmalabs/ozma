@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const XAUTH_ERROR_LIMIT: u64 = 64 * 1024;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::MultiseatError;
@@ -1503,7 +1505,7 @@ fn create_xauthority(xauth: &Path, display: &str) -> Result<Option<Xauthority>, 
     })?;
     restrict_directory(&dir);
     let file = dir.join("Xauthority");
-    let output = Command::new(&xauth_program)
+    let mut child = match Command::new(&xauth_program)
         .arg("-f")
         .arg(&file)
         .arg("add")
@@ -1511,15 +1513,41 @@ fn create_xauthority(xauth: &Path, display: &str) -> Result<Option<Xauthority>, 
         .arg("MIT-MAGIC-COOKIE-1")
         .arg(&hex)
         .stdin(Stdio::null())
-        .output();
-    match output {
-        Ok(output) if output.status.success() => Ok(Some(Xauthority { dir, file, cookie })),
-        Ok(output) => {
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(MultiseatError::SeatDisplay(format!(
+                "running xauth for display {display}: {error}"
+            )));
+        }
+    };
+    let stderr = child.stderr.take();
+    let reader = stderr.map(|mut stream| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stream
+                .by_ref()
+                .take(XAUTH_ERROR_LIMIT + 1)
+                .read_to_end(&mut bytes);
+            bytes
+        })
+    });
+    let status = child.wait();
+    let stderr = reader
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or_default();
+    match status {
+        Ok(status) if status.success() => Ok(Some(Xauthority { dir, file, cookie })),
+        Ok(status) => {
             let _ = fs::remove_dir_all(&dir);
             Err(MultiseatError::SeatDisplay(format!(
                 "xauth add failed for display {display} (status {}): {}",
-                output.status.code().unwrap_or(-1),
-                String::from_utf8_lossy(&output.stderr).trim()
+                status.code().unwrap_or(-1),
+                bounded_stderr_message(&stderr)
             )))
         }
         Err(error) => {
@@ -1529,6 +1557,16 @@ fn create_xauthority(xauth: &Path, display: &str) -> Result<Option<Xauthority>, 
             )))
         }
     }
+}
+
+fn bounded_stderr_message(bytes: &[u8]) -> String {
+    let truncated = bytes.len() > XAUTH_ERROR_LIMIT as usize;
+    let shown = &bytes[..bytes.len().min(XAUTH_ERROR_LIMIT as usize)];
+    let mut message = String::from_utf8_lossy(shown).trim().to_owned();
+    if truncated {
+        message.push_str(" [stderr truncated]");
+    }
+    message
 }
 
 #[cfg(unix)]
@@ -2163,5 +2201,13 @@ mod tests {
         assert!(matches!(error, MultiseatError::SeatDisplayTool { .. }));
         assert_eq!(display_error_kind(&error), "missing_binary");
         assert!(launcher.in_use().is_empty());
+    }
+
+    #[test]
+    fn xauth_stderr_is_bounded_and_marked_when_truncated() {
+        let bytes = vec![b'x'; XAUTH_ERROR_LIMIT as usize + 1];
+        let message = bounded_stderr_message(&bytes);
+        assert!(message.ends_with("[stderr truncated]"));
+        assert!(message.len() < XAUTH_ERROR_LIMIT as usize + 64);
     }
 }
