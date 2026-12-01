@@ -8054,7 +8054,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Security / mesh endpoints ---
 
     @app.get("/api/v1/security/status")
-    async def security_status() -> dict[str, Any]:
+    async def security_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         result: dict[str, Any] = {}
         if mesh_ca:
             result["mesh"] = mesh_ca.status()
@@ -8064,8 +8065,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result
 
     @app.get("/api/v1/security/pending")
-    async def security_pending() -> dict[str, Any]:
+    async def security_pending(request: Request) -> dict[str, Any]:
         """List nodes awaiting pairing approval."""
+        _require_scope(request, SCOPE_READ)
         # Pending nodes are unpaired nodes visible via mDNS
         paired_ids = set()
         if mesh_ca:
@@ -8078,8 +8080,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"pending": unpaired}
 
     @app.post("/api/v1/security/approve")
-    async def security_approve(body: dict = {}) -> dict[str, Any]:
+    async def security_approve(request: Request, body: dict = {}) -> dict[str, Any]:
         """Approve a pending node for pairing."""
+        _require_scope(request, SCOPE_WRITE)
         if not mesh_ca:
             raise HTTPException(status_code=503, detail="Mesh CA not available")
         node_id = body.get("node_id", "")
@@ -8100,7 +8103,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         raise HTTPException(status_code=500, detail="Failed to issue certificate")
 
     @app.post("/api/v1/security/revoke")
-    async def security_revoke(body: dict = {}) -> dict[str, Any]:
+    async def security_revoke(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not mesh_ca:
             raise HTTPException(status_code=503, detail="Mesh CA not available")
         ok = mesh_ca.revoke_node(body.get("node_id", ""), body.get("reason", ""))
