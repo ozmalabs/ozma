@@ -1,28 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Opt-in local Restic backup provider.
+//! Opt-in Restic backup provider (local and bounded cloud/app targets).
 //!
-//! The provider is deliberately small and local-only:
-//!
-//! * `--backup-repo PATH` must be an absolute *local* repository path. Remote
-//!   backends (`s3:`, `sftp:`, `rest:`, …) are rejected; this node never loads
-//!   cloud credentials.
+//! * Local repositories (`--backup-repo PATH`) must be absolute local paths.
+//! * Cloud repositories (`s3:`, `b2:`, `rclone:`, `rest:`) are strictly
+//!   validated against malformed URIs, shell metacharacters, unsafe schemes,
+//!   and SSRF/private-network hosts.
 //! * `--backup-password-file PATH` must be an absolute regular file owned by the
 //!   operator and mode `0600`. The password is handed to restic through
 //!   `RESTIC_PASSWORD_FILE`; it is never placed in argv, logs, or status JSON.
-//! * `--backup-source PATH` is repeatable and is the complete allow-list for
-//!   backup paths. There are **no default sources** and whole-system roots are
-//!   rejected.
+//! * Cloud credentials are injected only via structured environment variables
+//!   and are redacted from `Debug`, logs, and API responses.
+//! * `--backup-source PATH` and configured app profiles / `app_data_root`
+//!   presets are the complete allow-list for backup paths; whole-system roots
+//!   and path traversals are rejected.
 //! * `--backup-restore-dir PATH` is repeatable and is the complete allow-list for
 //!   restore targets. Restores cannot escape these roots (including through
 //!   symlinks or `..`).
 //!
 //! The restic process is started directly (no shell), with a cleared
-//! environment and only the repository/password-file variables this module
-//! sets. Operations are serialised, output is bounded, and every failure is a
-//! typed [`BackupError`].
+//! environment and only the repository/password-file/cloud-credential variables
+//! this module sets. Operations are serialised, output is bounded, and every
+//! failure is a typed [`BackupError`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+use std::fmt;
+use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -62,6 +65,10 @@ const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 8 * 1024;
 /// Maximum length of an error detail copied into a response.
 const MAX_ERROR_DETAIL: usize = 500;
+/// Maximum length of a cloud credential value.
+const MAX_CREDENTIAL_LEN: usize = 4096;
+/// Maximum number of configured app backup profiles.
+pub const MAX_APP_PROFILES: usize = 32;
 /// Maximum accepted password file size.
 const MAX_PASSWORD_FILE_BYTES: u64 = 4096;
 
@@ -100,19 +107,222 @@ impl Default for BackupTimeouts {
     }
 }
 
-/// Validated local backup configuration.
+/// Validated cloud Restic repository target (`s3:`, `b2:`, `rclone:`, `rest:`).
+/// Never stores embedded credentials.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloudRepoTarget {
+    S3 {
+        endpoint: String,
+        bucket: String,
+        prefix: Option<String>,
+        uri: String,
+    },
+    B2 {
+        bucket: String,
+        prefix: Option<String>,
+        uri: String,
+    },
+    Rclone {
+        remote: String,
+        path: String,
+        uri: String,
+    },
+    Rest {
+        host: String,
+        port: Option<u16>,
+        path: String,
+        /// Sanitized `rest:https://host[:port][/path]` without userinfo.
+        uri: String,
+    },
+}
+
+impl CloudRepoTarget {
+    /// Returns the sanitized, secret-free repository URI.
+    pub fn uri(&self) -> &str {
+        match self {
+            Self::S3 { uri, .. }
+            | Self::B2 { uri, .. }
+            | Self::Rclone { uri, .. }
+            | Self::Rest { uri, .. } => uri,
+        }
+    }
+
+    /// Returns the backend scheme name (`"s3"`, `"b2"`, `"rclone"`, `"rest"`).
+    pub fn scheme(&self) -> &'static str {
+        match self {
+            Self::S3 { .. } => "s3",
+            Self::B2 { .. } => "b2",
+            Self::Rclone { .. } => "rclone",
+            Self::Rest { .. } => "rest",
+        }
+    }
+}
+
+/// Structured cloud credentials injected into restic's cleared environment.
+/// Secrets are redacted in [`fmt::Debug`] and never serialized in API responses.
+#[derive(Clone, PartialEq, Eq)]
+pub enum CloudCredentials {
+    S3 {
+        access_key_id: String,
+        secret_access_key: String,
+        session_token: Option<String>,
+        region: Option<String>,
+    },
+    B2 {
+        account_id: String,
+        account_key: String,
+    },
+    Rclone {
+        remote_name: String,
+        remote_type: String,
+        options: BTreeMap<String, String>,
+    },
+    Rest {
+        username: String,
+        password: String,
+    },
+}
+
+impl fmt::Debug for CloudCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::S3 { region, .. } => f
+                .debug_struct("S3")
+                .field("access_key_id", &"[REDACTED]")
+                .field("secret_access_key", &"[REDACTED]")
+                .field("session_token", &"[REDACTED]")
+                .field("region", region)
+                .finish(),
+            Self::B2 { .. } => f
+                .debug_struct("B2")
+                .field("account_id", &"[REDACTED]")
+                .field("account_key", &"[REDACTED]")
+                .finish(),
+            Self::Rclone {
+                remote_name,
+                remote_type,
+                options,
+            } => f
+                .debug_struct("Rclone")
+                .field("remote_name", remote_name)
+                .field("remote_type", remote_type)
+                .field("option_keys", &options.keys().collect::<Vec<_>>())
+                .finish(),
+            Self::Rest { .. } => f
+                .debug_struct("Rest")
+                .field("username", &"[REDACTED]")
+                .field("password", &"[REDACTED]")
+                .finish(),
+        }
+    }
+}
+
+impl CloudCredentials {
+    fn secret_values(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        match self {
+            Self::S3 {
+                access_key_id,
+                secret_access_key,
+                session_token,
+                ..
+            } => {
+                out.push(access_key_id.as_str());
+                out.push(secret_access_key.as_str());
+                if let Some(token) = session_token {
+                    out.push(token.as_str());
+                }
+            }
+            Self::B2 {
+                account_id,
+                account_key,
+            } => {
+                out.push(account_id.as_str());
+                out.push(account_key.as_str());
+            }
+            Self::Rclone { options, .. } => {
+                for value in options.values() {
+                    out.push(value.as_str());
+                }
+            }
+            Self::Rest { username, password } => {
+                out.push(username.as_str());
+                out.push(password.as_str());
+            }
+        }
+        out
+    }
+
+    fn to_env(&self) -> Vec<(String, String)> {
+        let mut env = Vec::new();
+        match self {
+            Self::S3 {
+                access_key_id,
+                secret_access_key,
+                session_token,
+                region,
+            } => {
+                env.push(("AWS_ACCESS_KEY_ID".to_owned(), access_key_id.clone()));
+                env.push((
+                    "AWS_SECRET_ACCESS_KEY".to_owned(),
+                    secret_access_key.clone(),
+                ));
+                if let Some(token) = session_token {
+                    env.push(("AWS_SESSION_TOKEN".to_owned(), token.clone()));
+                }
+                if let Some(region) = region {
+                    env.push(("AWS_DEFAULT_REGION".to_owned(), region.clone()));
+                }
+            }
+            Self::B2 {
+                account_id,
+                account_key,
+            } => {
+                env.push(("B2_ACCOUNT_ID".to_owned(), account_id.clone()));
+                env.push(("B2_ACCOUNT_KEY".to_owned(), account_key.clone()));
+            }
+            Self::Rclone {
+                remote_name,
+                remote_type,
+                options,
+            } => {
+                let prefix = format!(
+                    "RCLONE_CONFIG_{}_",
+                    remote_name.to_ascii_uppercase().replace('-', "_")
+                );
+                env.push((format!("{prefix}TYPE"), remote_type.clone()));
+                for (key, value) in options {
+                    let normalized_key = key.to_ascii_uppercase().replace('-', "_");
+                    env.push((format!("{prefix}{normalized_key}"), value.clone()));
+                }
+            }
+            Self::Rest { username, password } => {
+                env.push(("RESTIC_REST_USERNAME".to_owned(), username.clone()));
+                env.push(("RESTIC_REST_PASSWORD".to_owned(), password.clone()));
+            }
+        }
+        env
+    }
+}
+
+/// Validated backup configuration (local or cloud repository, plus optional
+/// app-specific backup target profiles).
 #[derive(Debug, Clone)]
 pub struct BackupConfig {
     pub repo: PathBuf,
+    pub cloud_repo: Option<String>,
+    pub cloud_credentials: Option<CloudCredentials>,
     pub password_file: PathBuf,
     pub sources: Vec<PathBuf>,
     pub restore_roots: Vec<PathBuf>,
+    pub app_profiles: BTreeMap<String, PathBuf>,
+    pub app_data_root: Option<PathBuf>,
     pub restic_bin: PathBuf,
     pub timeouts: BackupTimeouts,
 }
 
 impl BackupConfig {
-    /// Build a config with the default `restic` binary and timeouts.
+    /// Build a local repository config with the default `restic` binary and timeouts.
     pub fn local(
         repo: PathBuf,
         password_file: PathBuf,
@@ -121,12 +331,51 @@ impl BackupConfig {
     ) -> Self {
         Self {
             repo,
+            cloud_repo: None,
+            cloud_credentials: None,
             password_file,
             sources,
             restore_roots,
+            app_profiles: BTreeMap::new(),
+            app_data_root: None,
             restic_bin: PathBuf::from("restic"),
             timeouts: BackupTimeouts::default(),
         }
+    }
+
+    /// Build a cloud repository config (`s3:`, `b2:`, `rclone:`, `rest:`) with
+    /// structured credentials and the default `restic` binary and timeouts.
+    pub fn cloud(
+        cloud_repo: impl Into<String>,
+        cloud_credentials: Option<CloudCredentials>,
+        password_file: PathBuf,
+        sources: Vec<PathBuf>,
+        restore_roots: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            repo: PathBuf::new(),
+            cloud_repo: Some(cloud_repo.into()),
+            cloud_credentials,
+            password_file,
+            sources,
+            restore_roots,
+            app_profiles: BTreeMap::new(),
+            app_data_root: None,
+            restic_bin: PathBuf::from("restic"),
+            timeouts: BackupTimeouts::default(),
+        }
+    }
+
+    /// Attach explicit app-specific backup profile directories.
+    pub fn with_app_profiles(mut self, app_profiles: BTreeMap<String, PathBuf>) -> Self {
+        self.app_profiles = app_profiles;
+        self
+    }
+
+    /// Attach a bounded root directory for built-in app preset resolution.
+    pub fn with_app_data_root(mut self, app_data_root: PathBuf) -> Self {
+        self.app_data_root = Some(app_data_root);
+        self
     }
 }
 
@@ -138,8 +387,10 @@ pub enum BackupError {
     MissingBinary { program: String },
     #[error("backup is not configured on this node")]
     NotConfigured,
-    #[error("the backup repository must be an absolute local path")]
+    #[error("the backup repository must be an absolute local path or valid cloud target (s3:, b2:, rclone:, rest:)")]
     InvalidRepo,
+    #[error("the cloud backup credentials are invalid or do not match the repository scheme")]
+    InvalidCredentials,
     #[error("the backup password file is missing, empty, or not a regular file")]
     InvalidPasswordFile,
     #[error("the backup password file must be mode 0600 and not a symlink")]
@@ -154,6 +405,8 @@ pub enum BackupError {
     NoSources,
     #[error("the path is outside the configured backup allow-list")]
     PathNotAllowed,
+    #[error("the requested app backup profile is unknown or invalid")]
+    UnknownAppProfile,
     #[error("no restore roots are configured")]
     RestoreNotConfigured,
     #[error("the restore target escapes the configured restore roots")]
@@ -192,6 +445,7 @@ impl BackupError {
             Self::MissingBinary { .. } => "backup.restic-missing",
             Self::NotConfigured => "backup.not-configured",
             Self::InvalidRepo => "backup.repo-invalid",
+            Self::InvalidCredentials => "backup.credentials-invalid",
             Self::InvalidPasswordFile => "backup.password-file",
             Self::PasswordPermissions => "backup.password-permissions",
             Self::Uninitialized => "backup.repo-uninitialized",
@@ -199,6 +453,7 @@ impl BackupError {
             Self::PermissionDenied => "backup.permission",
             Self::NoSources => "backup.no-sources",
             Self::PathNotAllowed => "backup.path-not-allowed",
+            Self::UnknownAppProfile => "backup.app-profile-unknown",
             Self::RestoreNotConfigured => "backup.restore-not-configured",
             Self::RestoreEscape => "backup.restore-path-denied",
             Self::RestoreTargetRequired => "backup.restore-target-required",
@@ -245,7 +500,10 @@ impl BackupError {
                 "Start the node with --backup-repo and --backup-password-file to enable local backups."
             }
             Self::InvalidRepo => {
-                "Use an absolute local repository path; remote s3/sftp/rest repositories are not supported."
+                "Use an absolute local repository path or a valid s3:/b2:/rclone:/rest: URI."
+            }
+            Self::InvalidCredentials => {
+                "Provide valid, non-empty cloud credentials matching the repository scheme."
             }
             Self::InvalidPasswordFile => {
                 "Create an absolute regular password file readable by the node user."
@@ -265,6 +523,9 @@ impl BackupError {
             }
             Self::PathNotAllowed => {
                 "Only paths equal to or below a configured --backup-source root can be backed up."
+            }
+            Self::UnknownAppProfile => {
+                "Use a configured app profile name or a known preset under app_data_root."
             }
             Self::RestoreNotConfigured => {
                 "Restart with --backup-restore-dir before requesting a restore."
@@ -377,6 +638,7 @@ pub struct BackupService {
 
 struct BackupInner {
     config: BackupConfig,
+    cloud_target: Option<CloudRepoTarget>,
     runner: Arc<dyn ResticRunner>,
     operation: tokio::sync::Mutex<()>,
     status: std::sync::Mutex<RuntimeStatus>,
@@ -402,10 +664,11 @@ impl BackupService {
         config: BackupConfig,
         runner: Arc<dyn ResticRunner>,
     ) -> Result<Self, BackupError> {
-        let config = validate_config(config)?;
+        let (config, cloud_target) = validate_config(config)?;
         Ok(Self {
             inner: Arc::new(BackupInner {
                 config,
+                cloud_target,
                 runner,
                 operation: tokio::sync::Mutex::new(()),
                 status: std::sync::Mutex::new(RuntimeStatus::default()),
@@ -417,6 +680,29 @@ impl BackupService {
         &self.inner.config
     }
 
+    /// Returns the validated cloud repository target, if configured.
+    pub fn cloud_target(&self) -> Option<&CloudRepoTarget> {
+        self.inner.cloud_target.as_ref()
+    }
+
+    fn is_cloud(&self) -> bool {
+        self.inner.cloud_target.is_some()
+    }
+
+    fn repo_display(&self) -> String {
+        match &self.inner.cloud_target {
+            Some(target) => target.uri().to_owned(),
+            None => self.inner.config.repo.display().to_string(),
+        }
+    }
+
+    fn ensure_local_repo_ready(&self) -> Result<(), BackupError> {
+        if self.inner.cloud_target.is_none() && !repo_initialized(&self.inner.config.repo) {
+            return Err(BackupError::Uninitialized);
+        }
+        Ok(())
+    }
+
     fn resolve_program(&self) -> Result<PathBuf, BackupError> {
         self.inner.runner.resolve(&self.inner.config.restic_bin)
     }
@@ -425,12 +711,11 @@ impl BackupService {
     pub async fn status(&self) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         let program = self.resolve_program()?;
-        let repo_ready = repo_initialized(&self.inner.config.repo);
         let runtime = self.runtime_status();
 
         let mut last_snapshot = Value::Null;
         let mut snapshot_error = Value::Null;
-        if repo_ready {
+        let repo_ready = if self.is_cloud() {
             match self
                 .snapshots_raw(self.inner.config.timeouts.snapshots)
                 .await
@@ -439,13 +724,35 @@ impl BackupService {
                     if let Some(snapshot) = newest_snapshot(&snapshots) {
                         last_snapshot = sanitize_snapshot(snapshot);
                     }
+                    true
                 }
+                Err(BackupError::Uninitialized) => false,
                 Err(error) => {
                     snapshot_error = json!(error.code());
+                    false
                 }
             }
-        }
+        } else {
+            let ready = repo_initialized(&self.inner.config.repo);
+            if ready {
+                match self
+                    .snapshots_raw(self.inner.config.timeouts.snapshots)
+                    .await
+                {
+                    Ok(snapshots) => {
+                        if let Some(snapshot) = newest_snapshot(&snapshots) {
+                            last_snapshot = sanitize_snapshot(snapshot);
+                        }
+                    }
+                    Err(error) => {
+                        snapshot_error = json!(error.code());
+                    }
+                }
+            }
+            ready
+        };
 
+        let app_profiles: Vec<String> = self.inner.config.app_profiles.keys().cloned().collect();
         Ok(json!({
             "ok": true,
             "supported": true,
@@ -455,12 +762,15 @@ impl BackupService {
                 "program": program.display().to_string(),
             },
             "repo": {
-                "path": self.inner.config.repo.display().to_string(),
+                "path": self.repo_display(),
+                "kind": if self.is_cloud() { "cloud" } else { "local" },
+                "scheme": self.inner.cloud_target.as_ref().map(CloudRepoTarget::scheme),
                 "state": if repo_ready { "ready" } else { "uninitialized" },
             },
             "password": {"configured": true},
             "sources": path_strings(&self.inner.config.sources),
             "restore_roots": path_strings(&self.inner.config.restore_roots),
+            "app_profiles": app_profiles,
             "last_snapshot": last_snapshot,
             "snapshot_error": snapshot_error,
             "last_run": runtime_json(&runtime),
@@ -471,7 +781,7 @@ impl BackupService {
     pub async fn init(&self) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if repo_initialized(&self.inner.config.repo) {
+        if !self.is_cloud() && repo_initialized(&self.inner.config.repo) {
             return Ok(json!({
                 "ok": true,
                 "initialized": true,
@@ -481,7 +791,7 @@ impl BackupService {
         }
 
         let _guard = self.try_lock()?;
-        if repo_initialized(&self.inner.config.repo) {
+        if !self.is_cloud() && repo_initialized(&self.inner.config.repo) {
             return Ok(json!({
                 "ok": true,
                 "initialized": true,
@@ -511,9 +821,9 @@ impl BackupService {
                     "repo": {"state": "ready"},
                 }));
             }
-            return Err(classify_failure("init", &output));
+            return Err(self.classify_error("init", &output));
         }
-        if !repo_initialized(&self.inner.config.repo) {
+        if !self.is_cloud() && !repo_initialized(&self.inner.config.repo) {
             return Err(BackupError::ResticFailed {
                 operation: "init",
                 detail: "restic init exited successfully but the repository config is absent"
@@ -532,15 +842,18 @@ impl BackupService {
     pub async fn run(&self, request: RunRequest) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
         let mode = validate_mode(request.mode.as_deref())?;
-        if self.inner.config.sources.is_empty() {
-            return Err(BackupError::NoSources);
-        }
-        let paths = self.resolve_run_paths(&request.paths)?;
+        let apps = request.combined_apps();
+        let (paths, resolved_apps) = self.resolve_run_targets(&request.paths, &apps)?;
         let tags = validate_tags(&request.tags)?;
+        let selection = if resolved_apps.is_empty() {
+            "configured-sources"
+        } else if request.paths.is_empty() {
+            "app-profiles"
+        } else {
+            "mixed"
+        };
 
         let _guard = self.try_lock()?;
         let mut args = vec![
@@ -580,8 +893,9 @@ impl BackupService {
                 Ok(json!({
                     "ok": true,
                     "mode": mode,
-                    "selection": "configured-sources",
+                    "selection": selection,
                     "paths": path_strings(&paths),
+                    "apps": resolved_apps,
                     "tags": tags,
                     "snapshot_id": snapshot_id,
                     "summary": summary.unwrap_or(Value::Null),
@@ -589,13 +903,13 @@ impl BackupService {
                     "limitations": {
                         "app_inventory": false,
                         "db_hooks": false,
-                        "cloud_destination": false,
+                        "cloud_destination": self.is_cloud(),
                         "disk_image": false,
                     }
                 }))
             }
             Ok(output) => {
-                let error = classify_failure("backup", &output);
+                let error = self.classify_error("backup", &output);
                 self.record_failure(&error);
                 Err(error)
             }
@@ -610,9 +924,7 @@ impl BackupService {
     pub async fn snapshots(&self, limit: Option<usize>) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
         let limit = limit
             .unwrap_or(DEFAULT_SNAPSHOT_LIMIT)
             .clamp(1, MAX_SNAPSHOT_LIMIT);
@@ -642,9 +954,7 @@ impl BackupService {
     pub async fn stats(&self) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
 
         let restore = self
             .stats_raw("restore-size", self.inner.config.timeouts.stats)
@@ -660,7 +970,9 @@ impl BackupService {
             "ok": true,
             "supported": true,
             "repo": {
-                "path": self.inner.config.repo.display().to_string(),
+                "path": self.repo_display(),
+                "kind": if self.is_cloud() { "cloud" } else { "local" },
+                "scheme": self.inner.cloud_target.as_ref().map(CloudRepoTarget::scheme),
                 "state": "ready",
             },
             "snapshots": {
@@ -720,9 +1032,7 @@ impl BackupService {
     pub async fn verify(&self, request: VerifyRequest) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
         let percent = resolve_read_data_percent(
             request.read_data_percent,
             request.read_data_subset.as_deref(),
@@ -791,13 +1101,9 @@ impl BackupService {
     pub async fn estimate(&self, request: EstimateRequest) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
-        if self.inner.config.sources.is_empty() {
-            return Err(BackupError::NoSources);
-        }
-        let paths = self.resolve_run_paths(&request.paths)?;
+        self.ensure_local_repo_ready()?;
+        let apps = request.combined_apps();
+        let (paths, resolved_apps) = self.resolve_run_targets(&request.paths, &apps)?;
 
         let _guard = self.try_lock()?;
         let mut args = vec![
@@ -837,6 +1143,7 @@ impl BackupService {
                     "estimated": true,
                     "method": "restic-backup-dry-run",
                     "paths": path_strings(&paths),
+                    "apps": resolved_apps,
                     "estimated_bytes": estimated_bytes,
                     "file_count": file_count,
                     "summary": summary,
@@ -852,7 +1159,7 @@ impl BackupService {
                 {
                     BackupError::EstimateUnsupported
                 } else {
-                    classify_failure("estimate", &output)
+                    self.classify_error("estimate", &output)
                 };
                 self.record_failure(&error);
                 Err(error)
@@ -868,9 +1175,7 @@ impl BackupService {
     pub async fn restore(&self, request: RestoreRequest) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
         let snapshot = request
             .snapshot_id
             .clone()
@@ -917,7 +1222,7 @@ impl BackupService {
                 "restored": true,
             })),
             Ok(output) => {
-                let error = classify_failure("restore", &output);
+                let error = self.classify_error("restore", &output);
                 self.record_failure(&error);
                 Err(error)
             }
@@ -934,9 +1239,7 @@ impl BackupService {
     pub async fn delete_snapshot(&self, id: &str) -> Result<Value, BackupError> {
         validate_password_file(&self.inner.config.password_file)?;
         self.resolve_program()?;
-        if !repo_initialized(&self.inner.config.repo) {
-            return Err(BackupError::Uninitialized);
-        }
+        self.ensure_local_repo_ready()?;
         validate_snapshot_id(id, false)?;
         let id = id.to_ascii_lowercase();
 
@@ -996,7 +1299,7 @@ impl BackupService {
                 }))
             }
             Ok(output) => {
-                let error = classify_failure("forget", &output);
+                let error = self.classify_error("forget", &output);
                 self.record_failure(&error);
                 Err(error)
             }
@@ -1014,6 +1317,30 @@ impl BackupService {
             .map_err(|_| BackupError::Busy)
     }
 
+    fn classify_error(&self, operation: &'static str, output: &ResticOutput) -> BackupError {
+        let error = classify_failure(operation, output);
+        match error {
+            BackupError::ResticFailed { operation, detail } => BackupError::ResticFailed {
+                operation,
+                detail: self.redact_secrets(&detail),
+            },
+            other => other,
+        }
+    }
+
+    fn redact_secrets(&self, text: &str) -> String {
+        let Some(creds) = &self.inner.config.cloud_credentials else {
+            return text.to_owned();
+        };
+        let mut out = text.to_owned();
+        for secret in creds.secret_values() {
+            if !secret.is_empty() {
+                out = out.replace(secret, "[REDACTED]");
+            }
+        }
+        out
+    }
+
     async fn invoke(
         &self,
         args: Vec<String>,
@@ -1021,20 +1348,21 @@ impl BackupService {
         max_stdout: usize,
     ) -> Result<ResticOutput, BackupError> {
         let program = self.resolve_program()?;
+        let mut env = vec![
+            ("RESTIC_REPOSITORY".to_owned(), self.repo_display()),
+            (
+                "RESTIC_PASSWORD_FILE".to_owned(),
+                self.inner.config.password_file.display().to_string(),
+            ),
+            ("RESTIC_PROGRESS_FPS".to_owned(), "0".to_owned()),
+        ];
+        if let Some(creds) = &self.inner.config.cloud_credentials {
+            env.extend(creds.to_env());
+        }
         let invocation = ResticInvocation {
             program,
             args,
-            env: vec![
-                (
-                    "RESTIC_REPOSITORY".to_owned(),
-                    self.inner.config.repo.display().to_string(),
-                ),
-                (
-                    "RESTIC_PASSWORD_FILE".to_owned(),
-                    self.inner.config.password_file.display().to_string(),
-                ),
-                ("RESTIC_PROGRESS_FPS".to_owned(), "0".to_owned()),
-            ],
+            env,
             timeout,
             max_stdout,
         };
@@ -1054,7 +1382,7 @@ impl BackupService {
             )
             .await?;
         if output.code != Some(0) {
-            return Err(classify_failure("snapshots", &output));
+            return Err(self.classify_error("snapshots", &output));
         }
         let value: Value =
             serde_json::from_str(&output.stdout).map_err(|_| BackupError::ResticFailed {
@@ -1085,7 +1413,7 @@ impl BackupService {
             )
             .await?;
         if output.code != Some(0) {
-            return Err(classify_failure("stats", &output));
+            return Err(self.classify_error("stats", &output));
         }
         let value: Value =
             serde_json::from_str(&output.stdout).map_err(|_| BackupError::ResticFailed {
@@ -1101,25 +1429,37 @@ impl BackupService {
         Ok(value)
     }
 
-    fn resolve_run_paths(&self, requested: &[String]) -> Result<Vec<PathBuf>, BackupError> {
-        if requested.len() > MAX_RUN_PATHS {
+    fn resolve_run_targets(
+        &self,
+        requested_paths: &[String],
+        requested_apps: &[String],
+    ) -> Result<(Vec<PathBuf>, Vec<String>), BackupError> {
+        if requested_paths.len().saturating_add(requested_apps.len()) > MAX_RUN_PATHS {
             return Err(BackupError::PathNotAllowed);
         }
-        let requested: Vec<String> = if requested.is_empty() {
-            self.inner
-                .config
-                .sources
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect()
-        } else {
-            requested.to_vec()
-        };
-        let mut paths = Vec::with_capacity(requested.len());
+
+        let mut paths = Vec::new();
         let mut seen = BTreeSet::new();
-        for raw in requested {
-            validate_path_text(&raw)?;
-            let path = PathBuf::from(&raw);
+
+        if requested_paths.is_empty() && requested_apps.is_empty() {
+            for source in &self.inner.config.sources {
+                if seen.insert(source.clone()) {
+                    paths.push(source.clone());
+                }
+            }
+            if paths.is_empty() {
+                return Err(BackupError::NoSources);
+            }
+            return Ok((paths, Vec::new()));
+        }
+
+        if !requested_paths.is_empty() && self.inner.config.sources.is_empty() {
+            return Err(BackupError::NoSources);
+        }
+
+        for raw in requested_paths {
+            validate_path_text(raw)?;
+            let path = PathBuf::from(raw);
             if !path.is_absolute() {
                 return Err(BackupError::PathNotAllowed);
             }
@@ -1141,10 +1481,49 @@ impl BackupService {
                 paths.push(canonical);
             }
         }
+
+        let mut resolved_apps = Vec::new();
+        for app_name in requested_apps {
+            let canonical = self.resolve_app_target(app_name)?;
+            if !resolved_apps.contains(app_name) {
+                resolved_apps.push(app_name.clone());
+            }
+            if seen.insert(canonical.clone()) {
+                paths.push(canonical);
+            }
+        }
+
         if paths.is_empty() {
             return Err(BackupError::NoSources);
         }
-        Ok(paths)
+        Ok((paths, resolved_apps))
+    }
+
+    fn resolve_app_target(&self, name: &str) -> Result<PathBuf, BackupError> {
+        validate_app_name(name)?;
+        if let Some(configured) = self.inner.config.app_profiles.get(name) {
+            return Ok(configured.clone());
+        }
+        let Some(root) = &self.inner.config.app_data_root else {
+            return Err(BackupError::UnknownAppProfile);
+        };
+        let subpath = app_preset_subpath(name).ok_or(BackupError::UnknownAppProfile)?;
+        let candidate = root.join(subpath);
+        let canonical = std::fs::canonicalize(&candidate).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => BackupError::PathNotAllowed,
+            std::io::ErrorKind::PermissionDenied => BackupError::PermissionDenied,
+            _ => BackupError::Io,
+        })?;
+        if !canonical.starts_with(root) || !canonical.is_dir() || denied_root(&canonical) {
+            return Err(BackupError::PathNotAllowed);
+        }
+        if !self.is_cloud()
+            && (canonical.starts_with(&self.inner.config.repo)
+                || self.inner.config.repo.starts_with(&canonical))
+        {
+            return Err(BackupError::PathNotAllowed);
+        }
+        Ok(canonical)
     }
 
     fn resolve_restore_target(&self, raw: &str) -> Result<PathBuf, BackupError> {
@@ -1199,7 +1578,7 @@ impl BackupService {
         if !canonical.starts_with(&root) || canonical == root {
             return Err(BackupError::RestoreEscape);
         }
-        if canonical.starts_with(&self.inner.config.repo) {
+        if !self.is_cloud() && canonical.starts_with(&self.inner.config.repo) {
             return Err(BackupError::RestoreEscape);
         }
         Ok(canonical)
@@ -1226,7 +1605,8 @@ impl BackupService {
 }
 
 /// Body for `POST /backup/run`. Unknown fields are ignored for controller
-/// compatibility; only the bounded `paths`/`tags` fields affect the allow-list.
+/// compatibility; only the bounded `paths`/`apps`/`presets`/`tags` fields affect
+/// the allow-list.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RunRequest {
     #[serde(default)]
@@ -1234,7 +1614,23 @@ pub struct RunRequest {
     #[serde(default)]
     pub paths: Vec<String>,
     #[serde(default)]
+    pub apps: Vec<String>,
+    #[serde(default)]
+    pub presets: Vec<String>,
+    #[serde(default)]
     pub tags: Vec<String>,
+}
+
+impl RunRequest {
+    fn combined_apps(&self) -> Vec<String> {
+        let mut combined = self.apps.clone();
+        for preset in &self.presets {
+            if !combined.contains(preset) {
+                combined.push(preset.clone());
+            }
+        }
+        combined
+    }
 }
 
 /// Body for `POST /backup/restore`.
@@ -1261,12 +1657,28 @@ pub struct VerifyRequest {
     pub read_data_subset: Option<String>,
 }
 
-/// Body for `POST /backup/estimate`. Unknown fields are ignored; `paths` uses
-/// the same allow-list and bounds as `POST /backup/run`.
+/// Body for `POST /backup/estimate`. Unknown fields are ignored; `paths` and
+/// `apps`/`presets` use the same allow-list and bounds as `POST /backup/run`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct EstimateRequest {
     #[serde(default)]
     pub paths: Vec<String>,
+    #[serde(default)]
+    pub apps: Vec<String>,
+    #[serde(default)]
+    pub presets: Vec<String>,
+}
+
+impl EstimateRequest {
+    fn combined_apps(&self) -> Vec<String> {
+        let mut combined = self.apps.clone();
+        for preset in &self.presets {
+            if !combined.contains(preset) {
+                combined.push(preset.clone());
+            }
+        }
+        combined
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1487,34 +1899,64 @@ fn json_no_store(status: StatusCode, body: Value) -> Response {
 // Validation helpers
 // ---------------------------------------------------------------------------
 
-fn validate_config(mut config: BackupConfig) -> Result<BackupConfig, BackupError> {
-    if !config.repo.is_absolute() {
-        return Err(BackupError::InvalidRepo);
-    }
-    validate_path_text(&config.repo.display().to_string()).map_err(|_| BackupError::InvalidRepo)?;
-    let repo_text = config.repo.display().to_string();
-    let lower = repo_text.to_ascii_lowercase();
-    if [
-        "s3:", "sftp:", "rest:", "http:", "https:", "azure:", "gs:", "b2:", "rclone:", "swift:",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
-    {
-        return Err(BackupError::InvalidRepo);
-    }
-    let repo = normalize_lexical(&config.repo)?;
-    if denied_root(&repo) {
-        return Err(BackupError::InvalidRepo);
-    }
-    config.repo = repo;
+fn validate_config(
+    mut config: BackupConfig,
+) -> Result<(BackupConfig, Option<CloudRepoTarget>), BackupError> {
+    let cloud_target = if let Some(raw_cloud) = config.cloud_repo.clone() {
+        let (target, extracted_rest_auth) = parse_cloud_repo_uri(&raw_cloud)?;
+        if let Some((username, password)) = extracted_rest_auth {
+            if config.cloud_credentials.is_some() {
+                return Err(BackupError::InvalidRepo);
+            }
+            config.cloud_credentials = Some(CloudCredentials::Rest { username, password });
+        }
+        config.cloud_repo = Some(target.uri().to_owned());
+        if let Some(creds) = &config.cloud_credentials {
+            validate_cloud_credentials(&target, creds)?;
+        }
+        Some(target)
+    } else {
+        if config.cloud_credentials.is_some() {
+            return Err(BackupError::InvalidCredentials);
+        }
+        if !config.repo.is_absolute() {
+            return Err(BackupError::InvalidRepo);
+        }
+        validate_path_text(&config.repo.display().to_string())
+            .map_err(|_| BackupError::InvalidRepo)?;
+        let repo_text = config.repo.display().to_string();
+        let lower = repo_text.to_ascii_lowercase();
+        if [
+            "s3:", "sftp:", "rest:", "http:", "https:", "azure:", "gs:", "b2:", "rclone:", "swift:",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+        {
+            return Err(BackupError::InvalidRepo);
+        }
+        let repo = normalize_lexical(&config.repo)?;
+        if denied_root(&repo) {
+            return Err(BackupError::InvalidRepo);
+        }
+        config.repo = repo;
+        None
+    };
+
+    let local_repo = if cloud_target.is_none() {
+        Some(config.repo.as_path())
+    } else {
+        None
+    };
 
     validate_password_file(&config.password_file)?;
     validate_path_text(&config.password_file.display().to_string())
         .map_err(|_| BackupError::InvalidPasswordFile)?;
     let password =
         normalize_lexical(&config.password_file).map_err(|_| BackupError::InvalidPasswordFile)?;
-    if password.starts_with(&config.repo) {
-        return Err(BackupError::InvalidPasswordFile);
+    if let Some(repo) = local_repo {
+        if password.starts_with(repo) {
+            return Err(BackupError::InvalidPasswordFile);
+        }
     }
     config.password_file = password;
 
@@ -1523,25 +1965,27 @@ fn validate_config(mut config: BackupConfig) -> Result<BackupConfig, BackupError
     }
     let mut sources = Vec::with_capacity(config.sources.len());
     for source in config.sources {
-        validate_path_text(&source.display().to_string())?;
-        if !source.is_absolute() {
-            return Err(BackupError::PathNotAllowed);
-        }
-        let canonical = std::fs::canonicalize(&source).map_err(|error| match error.kind() {
-            std::io::ErrorKind::PermissionDenied => BackupError::PermissionDenied,
-            _ => BackupError::PathNotAllowed,
-        })?;
-        if !canonical.is_dir() || denied_root(&canonical) {
-            return Err(BackupError::PathNotAllowed);
-        }
-        if config.repo.starts_with(&canonical) || canonical.starts_with(&config.repo) {
-            return Err(BackupError::PathNotAllowed);
-        }
+        let canonical = validate_source_dir(&source, local_repo)?;
         if !sources.contains(&canonical) {
             sources.push(canonical);
         }
     }
     config.sources = sources;
+
+    if config.app_profiles.len() > MAX_APP_PROFILES {
+        return Err(BackupError::PathNotAllowed);
+    }
+    let mut validated_profiles = BTreeMap::new();
+    for (name, path) in config.app_profiles {
+        validate_app_name(&name)?;
+        let canonical = validate_source_dir(&path, local_repo)?;
+        validated_profiles.insert(name, canonical);
+    }
+    config.app_profiles = validated_profiles;
+
+    if let Some(root) = config.app_data_root {
+        config.app_data_root = Some(validate_source_dir(&root, local_repo)?);
+    }
 
     if config.restore_roots.len() > MAX_RESTORE_ROOTS {
         return Err(BackupError::RestoreEscape);
@@ -1555,19 +1999,469 @@ fn validate_config(mut config: BackupConfig) -> Result<BackupConfig, BackupError
             std::io::ErrorKind::PermissionDenied => BackupError::PermissionDenied,
             _ => BackupError::RestoreEscape,
         })?;
-        if !canonical.is_dir()
-            || denied_root(&canonical)
-            || canonical.starts_with(&config.repo)
-            || config.repo.starts_with(&canonical)
-        {
+        if !canonical.is_dir() || denied_root(&canonical) {
             return Err(BackupError::RestoreEscape);
+        }
+        if let Some(repo) = local_repo {
+            if canonical.starts_with(repo) || repo.starts_with(&canonical) {
+                return Err(BackupError::RestoreEscape);
+            }
         }
         if !roots.contains(&canonical) {
             roots.push(canonical);
         }
     }
     config.restore_roots = roots;
-    Ok(config)
+    Ok((config, cloud_target))
+}
+
+fn validate_source_dir(path: &Path, local_repo: Option<&Path>) -> Result<PathBuf, BackupError> {
+    validate_path_text(&path.display().to_string())?;
+    if !path.is_absolute() {
+        return Err(BackupError::PathNotAllowed);
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::PermissionDenied => BackupError::PermissionDenied,
+        _ => BackupError::PathNotAllowed,
+    })?;
+    if !canonical.is_dir() || denied_root(&canonical) {
+        return Err(BackupError::PathNotAllowed);
+    }
+    if let Some(repo) = local_repo {
+        if repo.starts_with(&canonical) || canonical.starts_with(repo) {
+            return Err(BackupError::PathNotAllowed);
+        }
+    }
+    Ok(canonical)
+}
+
+fn validate_app_name(name: &str) -> Result<(), BackupError> {
+    if name.is_empty()
+        || name.len() > MAX_TAG_LEN
+        || name == "."
+        || name == ".."
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(BackupError::UnknownAppProfile);
+    }
+    Ok(())
+}
+
+fn app_preset_subpath(name: &str) -> Option<&'static str> {
+    match name {
+        "postgres" => Some("postgres"),
+        "redis" => Some("redis"),
+        "sqlite" => Some("sqlite"),
+        "firefox" => Some("firefox"),
+        "vscode" => Some("vscode"),
+        "obsidian" => Some("obsidian"),
+        "documents" => Some("documents"),
+        "config" => Some("config"),
+        _ => None,
+    }
+}
+
+fn has_shell_or_control_chars(raw: &str) -> bool {
+    raw.chars().any(|ch| {
+        ch.is_control()
+            || ch.is_whitespace()
+            || matches!(
+                ch,
+                '`' | '$'
+                    | ';'
+                    | '&'
+                    | '|'
+                    | '>'
+                    | '<'
+                    | '('
+                    | ')'
+                    | '{'
+                    | '}'
+                    | '['
+                    | ']'
+                    | '*'
+                    | '?'
+                    | '~'
+                    | '!'
+                    | '\''
+                    | '"'
+                    | '\\'
+                    | '#'
+            )
+    })
+}
+
+fn has_traversal_segment(path: &str) -> bool {
+    path.split('/').any(|seg| seg == ".." || seg == ".")
+}
+
+/// Parse and strictly validate a cloud Restic repository URI (`s3:`, `b2:`,
+/// `rclone:`, `rest:`). Rejects control chars, shell metacharacters, empty
+/// buckets/remotes, unsafe schemes, and SSRF/private-network hosts.
+fn parse_cloud_repo_uri(
+    raw: &str,
+) -> Result<(CloudRepoTarget, Option<(String, String)>), BackupError> {
+    if raw.is_empty() || raw.len() > MAX_PATH_LEN || has_shell_or_control_chars(raw) {
+        return Err(BackupError::InvalidRepo);
+    }
+    if let Some(rest) = raw.strip_prefix("s3:") {
+        return Ok((parse_s3_uri(raw, rest)?, None));
+    }
+    if let Some(rest) = raw.strip_prefix("b2:") {
+        return Ok((parse_b2_uri(raw, rest)?, None));
+    }
+    if let Some(rest) = raw.strip_prefix("rclone:") {
+        return Ok((parse_rclone_uri(raw, rest)?, None));
+    }
+    if let Some(rest) = raw.strip_prefix("rest:") {
+        return parse_rest_uri(rest);
+    }
+    Err(BackupError::InvalidRepo)
+}
+
+fn parse_s3_uri(raw: &str, rest: &str) -> Result<CloudRepoTarget, BackupError> {
+    if rest.is_empty() || rest.starts_with("//") || rest.starts_with("http://") {
+        return Err(BackupError::InvalidRepo);
+    }
+    let after_scheme = rest.strip_prefix("https://").unwrap_or(rest);
+    let (authority, path_part) = after_scheme
+        .split_once('/')
+        .ok_or(BackupError::InvalidRepo)?;
+    if authority.contains('@') {
+        return Err(BackupError::InvalidRepo);
+    }
+    let (host, _port) = parse_and_validate_authority(authority)?;
+    if path_part.is_empty() {
+        return Err(BackupError::InvalidRepo);
+    }
+    let (bucket, prefix) = match path_part.split_once('/') {
+        Some((b, p)) => (b, Some(p)),
+        None => (path_part, None),
+    };
+    validate_bucket_name(bucket)?;
+    let prefix = match prefix {
+        Some("") => None,
+        Some(p) => {
+            if has_traversal_segment(p) {
+                return Err(BackupError::InvalidRepo);
+            }
+            Some(p.to_owned())
+        }
+        None => None,
+    };
+    Ok(CloudRepoTarget::S3 {
+        endpoint: host,
+        bucket: bucket.to_owned(),
+        prefix,
+        uri: raw.to_owned(),
+    })
+}
+
+fn parse_b2_uri(raw: &str, rest: &str) -> Result<CloudRepoTarget, BackupError> {
+    if rest.is_empty() || rest.contains('@') {
+        return Err(BackupError::InvalidRepo);
+    }
+    let (bucket, prefix) = match rest.split_once(':') {
+        Some((b, p)) => {
+            if p.contains(':') {
+                return Err(BackupError::InvalidRepo);
+            }
+            (b, Some(p))
+        }
+        None => (rest, None),
+    };
+    validate_bucket_name(bucket)?;
+    let prefix = match prefix {
+        Some("") => None,
+        Some(p) => {
+            if has_traversal_segment(p) {
+                return Err(BackupError::InvalidRepo);
+            }
+            Some(p.to_owned())
+        }
+        None => None,
+    };
+    Ok(CloudRepoTarget::B2 {
+        bucket: bucket.to_owned(),
+        prefix,
+        uri: raw.to_owned(),
+    })
+}
+
+fn parse_rclone_uri(raw: &str, rest: &str) -> Result<CloudRepoTarget, BackupError> {
+    if rest.is_empty() {
+        return Err(BackupError::InvalidRepo);
+    }
+    let (remote, path) = rest.split_once(':').ok_or(BackupError::InvalidRepo)?;
+    if remote.is_empty()
+        || remote.len() > MAX_TAG_LEN
+        || remote.starts_with('-')
+        || remote == "."
+        || remote == ".."
+        || !remote
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(BackupError::InvalidRepo);
+    }
+    if path.contains(':') || (!path.is_empty() && has_traversal_segment(path)) {
+        return Err(BackupError::InvalidRepo);
+    }
+    Ok(CloudRepoTarget::Rclone {
+        remote: remote.to_owned(),
+        path: path.to_owned(),
+        uri: raw.to_owned(),
+    })
+}
+
+fn parse_rest_uri(rest: &str) -> Result<(CloudRepoTarget, Option<(String, String)>), BackupError> {
+    let after_scheme = rest
+        .strip_prefix("https://")
+        .ok_or(BackupError::InvalidRepo)?;
+    let (authority, path_part) = match after_scheme.split_once('/') {
+        Some((auth, p)) => (auth, p),
+        None => (after_scheme, ""),
+    };
+    let (extracted_auth, host_port) = match authority.split_once('@') {
+        Some((userinfo, hp)) => {
+            if hp.contains('@') || userinfo.is_empty() {
+                return Err(BackupError::InvalidRepo);
+            }
+            let (user, pass) = userinfo.split_once(':').ok_or(BackupError::InvalidRepo)?;
+            if user.is_empty() || pass.is_empty() {
+                return Err(BackupError::InvalidRepo);
+            }
+            (Some((user.to_owned(), pass.to_owned())), hp)
+        }
+        None => (None, authority),
+    };
+    let (host, port) = parse_and_validate_authority(host_port)?;
+    if !path_part.is_empty() && has_traversal_segment(path_part) {
+        return Err(BackupError::InvalidRepo);
+    }
+    let path = if path_part.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("/{path_part}")
+    };
+    let sanitized_uri = match port {
+        Some(p) => format!("rest:https://{host}:{p}{path}"),
+        None => format!("rest:https://{host}{path}"),
+    };
+    Ok((
+        CloudRepoTarget::Rest {
+            host,
+            port,
+            path,
+            uri: sanitized_uri,
+        },
+        extracted_auth,
+    ))
+}
+
+fn validate_bucket_name(bucket: &str) -> Result<(), BackupError> {
+    if bucket.is_empty()
+        || bucket.len() > 63
+        || bucket == "."
+        || bucket == ".."
+        || bucket.starts_with('-')
+        || !bucket
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(BackupError::InvalidRepo);
+    }
+    Ok(())
+}
+
+fn parse_and_validate_authority(authority: &str) -> Result<(String, Option<u16>), BackupError> {
+    if authority.is_empty() {
+        return Err(BackupError::InvalidRepo);
+    }
+    let (host, port) = if let Some(after_open) = authority.strip_prefix('[') {
+        let (ipv6, rest) = after_open.split_once(']').ok_or(BackupError::InvalidRepo)?;
+        let port = if rest.is_empty() {
+            None
+        } else if let Some(p) = rest.strip_prefix(':') {
+            let port: u16 = p.parse().map_err(|_| BackupError::InvalidRepo)?;
+            if port == 0 {
+                return Err(BackupError::InvalidRepo);
+            }
+            Some(port)
+        } else {
+            return Err(BackupError::InvalidRepo);
+        };
+        (ipv6, port)
+    } else if let Some((h, p)) = authority.rsplit_once(':') {
+        let port: u16 = p.parse().map_err(|_| BackupError::InvalidRepo)?;
+        if port == 0 {
+            return Err(BackupError::InvalidRepo);
+        }
+        (h, Some(port))
+    } else {
+        (authority, None)
+    };
+    validate_cloud_host(host)?;
+    let formatted_host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    Ok((formatted_host, port))
+}
+
+fn validate_cloud_host(host: &str) -> Result<(), BackupError> {
+    if host.is_empty() || host.len() > 253 {
+        return Err(BackupError::InvalidRepo);
+    }
+    let lower = host.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower == "localhost.localdomain"
+        || lower == "ip6-localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower.ends_with(".arpa")
+    {
+        return Err(BackupError::InvalidRepo);
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if is_disallowed_ip(ip) {
+            return Err(BackupError::InvalidRepo);
+        }
+        return Ok(());
+    }
+    // Require a multi-label FQDN so bare internal names (e.g. `metadata`,
+    // `redis`) cannot be used for SSRF.
+    if !host.contains('.') {
+        return Err(BackupError::InvalidRepo);
+    }
+    for label in host.split('.') {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err(BackupError::InvalidRepo);
+        }
+    }
+    Ok(())
+}
+
+fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || is_cgnat
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(IpAddr::V4(mapped));
+            }
+            let segs = v6.segments();
+            let is_unique_local = (segs[0] & 0xfe00) == 0xfc00;
+            let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || is_unique_local
+                || is_link_local
+        }
+    }
+}
+
+fn validate_credential_value(value: &str) -> Result<(), BackupError> {
+    if value.is_empty() || value.len() > MAX_CREDENTIAL_LEN || value.chars().any(char::is_control) {
+        return Err(BackupError::InvalidCredentials);
+    }
+    Ok(())
+}
+
+fn validate_cloud_credentials(
+    target: &CloudRepoTarget,
+    creds: &CloudCredentials,
+) -> Result<(), BackupError> {
+    match (target, creds) {
+        (
+            CloudRepoTarget::S3 { .. },
+            CloudCredentials::S3 {
+                access_key_id,
+                secret_access_key,
+                session_token,
+                region,
+            },
+        ) => {
+            validate_credential_value(access_key_id)?;
+            validate_credential_value(secret_access_key)?;
+            if let Some(token) = session_token {
+                validate_credential_value(token)?;
+            }
+            if let Some(region) = region {
+                validate_credential_value(region)?;
+            }
+            Ok(())
+        }
+        (
+            CloudRepoTarget::B2 { .. },
+            CloudCredentials::B2 {
+                account_id,
+                account_key,
+            },
+        ) => {
+            validate_credential_value(account_id)?;
+            validate_credential_value(account_key)?;
+            Ok(())
+        }
+        (
+            CloudRepoTarget::Rclone { remote, .. },
+            CloudCredentials::Rclone {
+                remote_name,
+                remote_type,
+                options,
+            },
+        ) => {
+            if remote_name != remote {
+                return Err(BackupError::InvalidCredentials);
+            }
+            if remote_type.is_empty()
+                || !remote_type
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                return Err(BackupError::InvalidCredentials);
+            }
+            for (k, v) in options {
+                if k.is_empty()
+                    || !k
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    return Err(BackupError::InvalidCredentials);
+                }
+                validate_credential_value(v)?;
+            }
+            Ok(())
+        }
+        (CloudRepoTarget::Rest { .. }, CloudCredentials::Rest { username, password }) => {
+            validate_credential_value(username)?;
+            validate_credential_value(password)?;
+            Ok(())
+        }
+        _ => Err(BackupError::InvalidCredentials),
+    }
 }
 
 fn validate_password_file(path: &Path) -> Result<(), BackupError> {
@@ -2254,6 +3148,7 @@ mod tests {
                 mode: Some("smart".to_owned()),
                 paths: vec![fixture.source.display().to_string()],
                 tags: vec!["manual".to_owned()],
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -2327,6 +3222,7 @@ mod tests {
                 mode: None,
                 paths: vec![outside.display().to_string()],
                 tags: vec![],
+                ..Default::default()
             })
             .await
             .unwrap_err();
@@ -2337,6 +3233,7 @@ mod tests {
                 mode: None,
                 paths: vec![],
                 tags: vec!["bad tag".to_owned()],
+                ..Default::default()
             })
             .await
             .unwrap_err();
@@ -2349,6 +3246,7 @@ mod tests {
                 mode: None,
                 paths: vec![traversal.display().to_string()],
                 tags: vec![],
+                ..Default::default()
             })
             .await
             .unwrap_err();
@@ -2599,6 +3497,7 @@ mod tests {
         let body = service
             .estimate(EstimateRequest {
                 paths: vec![fixture.source.display().to_string()],
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -2624,6 +3523,7 @@ mod tests {
         let error = service
             .estimate(EstimateRequest {
                 paths: vec![outside.display().to_string()],
+                ..Default::default()
             })
             .await
             .unwrap_err();
@@ -2858,6 +3758,7 @@ mod tests {
                 mode: None,
                 paths: vec![],
                 tags: vec![],
+                ..Default::default()
             })
             .await
             .unwrap_err();
@@ -3044,6 +3945,7 @@ mod tests {
                 mode: Some("smart".to_owned()),
                 paths: vec![fixture.source.display().to_string()],
                 tags: vec!["live-test".to_owned()],
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -3119,6 +4021,7 @@ mod tests {
                 mode: Some("smart".to_owned()),
                 paths: vec![],
                 tags: vec!["live-stats".to_owned()],
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -3180,5 +4083,473 @@ mod tests {
         assert_eq!(error.code(), "backup.restic-failed");
         assert!(error.to_string().contains("error"), "{error}");
         assert!(!error.to_string().to_ascii_lowercase().contains("verified"));
+    }
+
+    #[test]
+    fn cloud_repo_uri_validation_accepts_valid_targets_and_rejects_unsafe_inputs() {
+        // Valid targets
+        let (s3, auth) = parse_cloud_repo_uri("s3:s3.amazonaws.com/ozma-backups/node-1").unwrap();
+        assert!(auth.is_none());
+        assert_eq!(s3.scheme(), "s3");
+        assert_eq!(s3.uri(), "s3:s3.amazonaws.com/ozma-backups/node-1");
+
+        let (s3_https, _) =
+            parse_cloud_repo_uri("s3:https://s3.us-east-1.example.com:9000/my-bucket").unwrap();
+        assert_eq!(
+            s3_https.uri(),
+            "s3:https://s3.us-east-1.example.com:9000/my-bucket"
+        );
+
+        let (b2, _) = parse_cloud_repo_uri("b2:ozma-b2-bucket:prod/host1").unwrap();
+        assert_eq!(b2.scheme(), "b2");
+        assert_eq!(b2.uri(), "b2:ozma-b2-bucket:prod/host1");
+
+        let (rclone, _) = parse_cloud_repo_uri("rclone:my-gdrive:ozma/backups").unwrap();
+        assert_eq!(rclone.scheme(), "rclone");
+        assert_eq!(rclone.uri(), "rclone:my-gdrive:ozma/backups");
+
+        let (rest, rest_auth) =
+            parse_cloud_repo_uri("rest:https://backup.example.com:8443/repos/node1").unwrap();
+        assert!(rest_auth.is_none());
+        assert_eq!(rest.scheme(), "rest");
+        assert_eq!(
+            rest.uri(),
+            "rest:https://backup.example.com:8443/repos/node1"
+        );
+
+        // Reject malformed URIs, control chars, shell metacharacters, empty buckets/remotes,
+        // unsafe schemes, and SSRF targets.
+        let invalid = [
+            "",
+            "sftp:user@backup.example.com:/repo",
+            "azure:container:/path",
+            "gs:bucket:/path",
+            "s3://my-bucket/prefix",
+            "s3:http://s3.example.com/my-bucket",
+            "s3:s3.example.com/",
+            "s3:s3.example.com/../etc",
+            "s3:s3.example.com/bucket/../../etc",
+            "s3:s3.example.com/bucket;rm -rf /",
+            "s3:s3.example.com/bucket\n",
+            "s3:s3.example.com/bucket\0",
+            "s3:s3.example.com/bucket`id`",
+            "s3:s3.example.com/bucket$(id)",
+            "b2:",
+            "b2:bucket:a:b",
+            "b2:-bad-bucket",
+            "b2:bucket:../escape",
+            "rclone:",
+            "rclone:only-remote-no-colon",
+            "rclone::path",
+            "rclone:-bad:path",
+            "rclone:remote:../escape",
+            "rest:http://backup.example.com/repo",
+            "rest:backup.example.com/repo",
+            "rest:https://localhost/repo",
+            "rest:https://localhost.localdomain/repo",
+            "rest:https://metadata.google.internal/repo",
+            "rest:https://nas.local/repo",
+            "rest:https://redis/repo",
+            "rest:https://127.0.0.1:8000/repo",
+            "rest:https://10.0.0.5:8000/repo",
+            "rest:https://172.16.0.10:8000/repo",
+            "rest:https://192.168.1.10:8000/repo",
+            "rest:https://169.254.169.254/latest/meta-data",
+            "rest:https://100.64.0.1/repo",
+            "rest:https://0.0.0.0/repo",
+            "rest:https://[::1]:8000/repo",
+            "rest:https://[fe80::1]:8000/repo",
+            "rest:https://[fc00::1]:8000/repo",
+            "rest:https://[::ffff:127.0.0.1]:8000/repo",
+            "s3:127.0.0.1:9000/bucket",
+            "s3:169.254.169.254/bucket",
+            "rest:https://backup.example.com/repo?foo=bar",
+            "rest:https://backup.example.com/repo#frag",
+            "rest:https://backup.example.com/repo/../secret",
+        ];
+        for uri in invalid {
+            let err = parse_cloud_repo_uri(uri).unwrap_err();
+            assert_eq!(err.code(), "backup.repo-invalid", "uri={uri:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn cloud_credentials_inject_structured_env_and_redact_secrets() {
+        let fixture = Fixture::new();
+
+        // 1. S3 credentials: env mapping + Debug redaction + error detail redaction
+        let s3_creds = CloudCredentials::S3 {
+            access_key_id: "AKIA_TEST_KEY".to_owned(),
+            secret_access_key: "super-secret-s3-key".to_owned(),
+            session_token: Some("session-tok-123".to_owned()),
+            region: Some("us-west-2".to_owned()),
+        };
+        let debug_str = format!("{s3_creds:?}");
+        assert!(!debug_str.contains("AKIA_TEST_KEY"));
+        assert!(!debug_str.contains("super-secret-s3-key"));
+        assert!(!debug_str.contains("session-tok-123"));
+        assert!(debug_str.contains("[REDACTED]"));
+
+        let runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        runner.push(FakeResponse::ok("[]")); // status -> snapshots_raw
+        runner.push(FakeResponse::fail(
+            "Fatal: failed with key super-secret-s3-key and AKIA_TEST_KEY",
+        )); // init failure
+
+        let config = BackupConfig::cloud(
+            "s3:s3.amazonaws.com/ozma-bucket/prefix",
+            Some(s3_creds),
+            fixture.password.clone(),
+            vec![fixture.source.clone()],
+            vec![fixture.restore.clone()],
+        );
+        let service = BackupService::with_runner(config, runner.clone()).unwrap();
+        let status = service.status().await.unwrap();
+        assert_eq!(status["repo"]["kind"], "cloud");
+        assert_eq!(status["repo"]["scheme"], "s3");
+        assert_eq!(
+            status["repo"]["path"],
+            "s3:s3.amazonaws.com/ozma-bucket/prefix"
+        );
+        let status_text = status.to_string();
+        assert!(!status_text.contains("AKIA_TEST_KEY"));
+        assert!(!status_text.contains("super-secret-s3-key"));
+
+        let init_err = service.init().await.unwrap_err();
+        assert_eq!(init_err.code(), "backup.restic-failed");
+        let err_text = init_err.to_string();
+        assert!(!err_text.contains("super-secret-s3-key"), "{err_text}");
+        assert!(!err_text.contains("AKIA_TEST_KEY"), "{err_text}");
+        assert!(err_text.contains("[REDACTED]"), "{err_text}");
+
+        let calls = runner.calls();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0]
+            .env
+            .contains(&("AWS_ACCESS_KEY_ID".to_owned(), "AKIA_TEST_KEY".to_owned())));
+        assert!(calls[0].env.contains(&(
+            "AWS_SECRET_ACCESS_KEY".to_owned(),
+            "super-secret-s3-key".to_owned()
+        )));
+        assert!(calls[0]
+            .env
+            .contains(&("AWS_SESSION_TOKEN".to_owned(), "session-tok-123".to_owned())));
+        assert!(calls[0]
+            .env
+            .contains(&("AWS_DEFAULT_REGION".to_owned(), "us-west-2".to_owned())));
+
+        // 2. B2 credentials
+        let b2_runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        b2_runner.push(FakeResponse::ok("[]"));
+        let b2_service = BackupService::with_runner(
+            BackupConfig::cloud(
+                "b2:ozma-b2:sub",
+                Some(CloudCredentials::B2 {
+                    account_id: "b2-acct".to_owned(),
+                    account_key: "b2-secret-key".to_owned(),
+                }),
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![],
+            ),
+            b2_runner.clone(),
+        )
+        .unwrap();
+        b2_service.snapshots(None).await.unwrap();
+        let b2_env = &b2_runner.calls()[0].env;
+        assert!(b2_env.contains(&("B2_ACCOUNT_ID".to_owned(), "b2-acct".to_owned())));
+        assert!(b2_env.contains(&("B2_ACCOUNT_KEY".to_owned(), "b2-secret-key".to_owned())));
+
+        // 3. Rclone credentials
+        let rclone_runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        rclone_runner.push(FakeResponse::ok("[]"));
+        let mut opts = BTreeMap::new();
+        opts.insert("client-secret".to_owned(), "rclone-sec".to_owned());
+        let rclone_service = BackupService::with_runner(
+            BackupConfig::cloud(
+                "rclone:my-drive:backups",
+                Some(CloudCredentials::Rclone {
+                    remote_name: "my-drive".to_owned(),
+                    remote_type: "drive".to_owned(),
+                    options: opts,
+                }),
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![],
+            ),
+            rclone_runner.clone(),
+        )
+        .unwrap();
+        rclone_service.snapshots(None).await.unwrap();
+        let rclone_env = &rclone_runner.calls()[0].env;
+        assert!(
+            rclone_env.contains(&("RCLONE_CONFIG_MY_DRIVE_TYPE".to_owned(), "drive".to_owned()))
+        );
+        assert!(rclone_env.contains(&(
+            "RCLONE_CONFIG_MY_DRIVE_CLIENT_SECRET".to_owned(),
+            "rclone-sec".to_owned()
+        )));
+
+        // 4. REST URL embedded userinfo is stripped from RESTIC_REPOSITORY and status,
+        //    and injected as RESTIC_REST_USERNAME / RESTIC_REST_PASSWORD.
+        let rest_runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        rest_runner.push(FakeResponse::ok("[]"));
+        let rest_service = BackupService::with_runner(
+            BackupConfig::cloud(
+                "rest:https://alice:s3cr3t-pass@backup.example.com:8443/repo1",
+                None,
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![],
+            ),
+            rest_runner.clone(),
+        )
+        .unwrap();
+        let rest_status = rest_service.status().await.unwrap();
+        assert_eq!(
+            rest_status["repo"]["path"],
+            "rest:https://backup.example.com:8443/repo1"
+        );
+        assert!(!rest_status.to_string().contains("alice"));
+        assert!(!rest_status.to_string().contains("s3cr3t-pass"));
+        let rest_env = &rest_runner.calls()[0].env;
+        assert!(rest_env.contains(&(
+            "RESTIC_REPOSITORY".to_owned(),
+            "rest:https://backup.example.com:8443/repo1".to_owned()
+        )));
+        assert!(rest_env.contains(&("RESTIC_REST_USERNAME".to_owned(), "alice".to_owned())));
+        assert!(rest_env.contains(&("RESTIC_REST_PASSWORD".to_owned(), "s3cr3t-pass".to_owned())));
+
+        // 5. Mismatched credentials & control chars are rejected
+        let mismatch = BackupService::with_runner(
+            BackupConfig::cloud(
+                "s3:s3.amazonaws.com/ozma-bucket",
+                Some(CloudCredentials::B2 {
+                    account_id: "id".to_owned(),
+                    account_key: "key".to_owned(),
+                }),
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![],
+            ),
+            Arc::new(FakeRunner::new(fixture.repo.clone())),
+        );
+        assert_eq!(mismatch.err().unwrap().code(), "backup.credentials-invalid");
+
+        let control_cred = BackupService::with_runner(
+            BackupConfig::cloud(
+                "b2:ozma-bucket",
+                Some(CloudCredentials::B2 {
+                    account_id: "id\nnewline".to_owned(),
+                    account_key: "key".to_owned(),
+                }),
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![],
+            ),
+            Arc::new(FakeRunner::new(fixture.repo.clone())),
+        );
+        assert_eq!(
+            control_cred.err().unwrap().code(),
+            "backup.credentials-invalid"
+        );
+    }
+
+    #[tokio::test]
+    async fn cloud_backup_lifecycle_works_with_fake_runner() {
+        let fixture = Fixture::new();
+        let runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        runner.push(FakeResponse::ok("")); // init
+        runner.push(FakeResponse::ok(
+            &json!({
+                "message_type": "summary",
+                "snapshot_id": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+                "total_files_processed": 3,
+                "total_bytes_processed": 1024,
+            })
+            .to_string(),
+        )); // run
+        runner.push(FakeResponse::ok(&snapshot_json(
+            "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            "2026-12-01T10:00:00Z",
+        ))); // snapshots
+        runner.push(FakeResponse::ok(
+            &json!({"total_size": 1024, "total_file_count": 3, "snapshots_count": 1}).to_string(),
+        )); // stats restore-size
+        runner.push(FakeResponse::ok(
+            &json!({"total_size": 1024, "total_file_count": 3}).to_string(),
+        )); // stats files-by-contents
+        runner.push(FakeResponse::ok(
+            &json!({"total_size": 512, "total_uncompressed_size": 1024, "total_blob_count": 4})
+                .to_string(),
+        )); // stats raw-data
+
+        let service = BackupService::with_runner(
+            BackupConfig::cloud(
+                "s3:s3.amazonaws.com/ozma-cloud-test",
+                Some(CloudCredentials::S3 {
+                    access_key_id: "AKIA_CLOUD".to_owned(),
+                    secret_access_key: "SECRET_CLOUD".to_owned(),
+                    session_token: None,
+                    region: None,
+                }),
+                fixture.password.clone(),
+                vec![fixture.source.clone()],
+                vec![fixture.restore.clone()],
+            ),
+            runner.clone(),
+        )
+        .unwrap();
+
+        let init = service.init().await.unwrap();
+        assert_eq!(init["initialized"], true);
+        assert_eq!(init["already"], false);
+
+        let run = service
+            .run(RunRequest {
+                mode: Some("smart".to_owned()),
+                paths: vec![],
+                tags: vec!["cloud".to_owned()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(run["ok"], true);
+        assert_eq!(run["limitations"]["cloud_destination"], true);
+
+        let snapshots = service.snapshots(None).await.unwrap();
+        assert_eq!(snapshots["count"], 1);
+
+        let stats = service.stats().await.unwrap();
+        assert_eq!(stats["repo"]["kind"], "cloud");
+        assert_eq!(stats["repo"]["scheme"], "s3");
+        assert_eq!(stats["repo"]["path"], "s3:s3.amazonaws.com/ozma-cloud-test");
+        assert_eq!(stats["repository"]["size_bytes"], 512);
+    }
+
+    #[tokio::test]
+    async fn app_specific_backup_profiles_and_presets_resolve_bounded_paths() {
+        let fixture = Fixture::new();
+        fixture.initialize_repo();
+
+        let app_root = fixture._temp.path().join("apps");
+        let pg_dir = app_root.join("postgres");
+        let firefox_dir = app_root.join("firefox");
+        let custom_dir = fixture._temp.path().join("custom-app");
+        let outside_dir = fixture._temp.path().join("outside-secret");
+        std::fs::create_dir_all(&pg_dir).unwrap();
+        std::fs::create_dir_all(&firefox_dir).unwrap();
+        std::fs::create_dir_all(&custom_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        // Create a symlink preset ("redis" -> outside_dir) that tries to escape app_data_root.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside_dir, app_root.join("redis")).unwrap();
+
+        let mut profiles = BTreeMap::new();
+        profiles.insert("myapp".to_owned(), custom_dir.clone());
+
+        let runner = Arc::new(FakeRunner::new(fixture.repo.clone()));
+        runner.push(FakeResponse::ok(
+            &json!({
+                "message_type": "summary",
+                "snapshot_id": "1111111111111111111111111111111111111111111111111111111111111111",
+                "total_files_processed": 4,
+                "total_bytes_processed": 2048,
+            })
+            .to_string(),
+        )); // run
+        runner.push(FakeResponse::ok(
+            &json!({
+                "message_type": "summary",
+                "total_files_processed": 2,
+                "total_bytes_processed": 512,
+            })
+            .to_string(),
+        )); // estimate
+
+        let config = fixture
+            .config()
+            .with_app_profiles(profiles)
+            .with_app_data_root(app_root.clone());
+        let service = BackupService::with_runner(config, runner.clone()).unwrap();
+
+        // Run with explicit profile ("myapp") + built-in preset ("postgres")
+        let run = service
+            .run(RunRequest {
+                mode: Some("smart".to_owned()),
+                paths: vec![],
+                apps: vec!["myapp".to_owned()],
+                presets: vec!["postgres".to_owned()],
+                tags: vec!["app".to_owned()],
+            })
+            .await
+            .unwrap();
+        assert_eq!(run["selection"], "app-profiles");
+        assert_eq!(run["apps"], json!(["myapp", "postgres"]));
+        let calls = runner.calls();
+        assert_eq!(
+            calls[0].args,
+            vec![
+                "--no-cache".to_owned(),
+                "backup".to_owned(),
+                "--json".to_owned(),
+                "--tag".to_owned(),
+                "app".to_owned(),
+                std::fs::canonicalize(&custom_dir)
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                std::fs::canonicalize(&pg_dir)
+                    .unwrap()
+                    .display()
+                    .to_string(),
+            ]
+        );
+
+        // Estimate with preset ("firefox")
+        let estimate = service
+            .estimate(EstimateRequest {
+                paths: vec![],
+                apps: vec!["firefox".to_owned()],
+                presets: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(estimate["apps"], json!(["firefox"]));
+        assert_eq!(estimate["estimated_bytes"], 512);
+
+        // Reject unknown app profile, path traversal in app name, and symlink escape
+        for bad_name in ["unknown-app", "../etc", "foo/bar", "..", ""] {
+            let err = service
+                .run(RunRequest {
+                    apps: vec![bad_name.to_owned()],
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "backup.app-profile-unknown", "{bad_name}");
+        }
+
+        #[cfg(unix)]
+        {
+            let err = service
+                .run(RunRequest {
+                    presets: vec!["redis".to_owned()],
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "backup.path-not-allowed");
+        }
+
+        // Reject sensitive system root in app_profiles at config validation time
+        let mut bad_profiles = BTreeMap::new();
+        bad_profiles.insert("sys".to_owned(), PathBuf::from("/etc"));
+        let bad_config = fixture.config().with_app_profiles(bad_profiles);
+        let err = BackupService::with_runner(bad_config, runner)
+            .err()
+            .unwrap();
+        assert_eq!(err.code(), "backup.path-not-allowed");
     }
 }

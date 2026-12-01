@@ -3758,9 +3758,13 @@ async fn run() -> std::process::ExitCode {
         Some(repo) => {
             let config = ozma_node::backup::BackupConfig {
                 repo,
+                cloud_repo: None,
+                cloud_credentials: None,
                 password_file: args.backup_password_file.clone().unwrap_or_default(),
                 sources: args.backup_source.clone(),
                 restore_roots: args.backup_restore_dir.clone(),
+                app_profiles: std::collections::BTreeMap::new(),
+                app_data_root: None,
                 restic_bin: args
                     .backup_restic
                     .clone()
