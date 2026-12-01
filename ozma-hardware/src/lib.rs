@@ -24,7 +24,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{System, SystemExt};
 
@@ -630,6 +631,7 @@ pub struct LinuxHardwareCollector {
 
 const MAX_SYSFS_TEXT_BYTES: usize = 64 * 1024;
 const MAX_PROC_TEXT_BYTES: usize = 256 * 1024;
+const MAX_COMMAND_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 
 impl Default for LinuxHardwareCollector {
     fn default() -> Self {
@@ -672,6 +674,40 @@ impl LinuxHardwareCollector {
             .parse::<i64>()
             .with_context(|| format!("Failed to parse integer from file: {}", path))
     }
+}
+
+fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("failed to start {program}"))?;
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let out = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take((limit + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    });
+    let err = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr
+            .take(64 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    });
+    let status = child.wait().context("failed waiting for command")?;
+    let bytes = out
+        .join()
+        .map_err(|_| anyhow!("stdout reader panicked"))??;
+    let _ = err.join();
+    if !status.success() || bytes.len() > limit {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
 }
 
 impl HardwareCollector for LinuxHardwareCollector {
@@ -2450,64 +2486,62 @@ impl LinuxHardwareCollector {
     fn collect_pcie(&self) -> Result<Vec<PcieDevice>> {
         let mut devices = Vec::new();
 
-        let output = Command::new("lspci").args(["-vmm"]).output();
+        let output = bounded_command_stdout("lspci", &["-vmm"], MAX_COMMAND_STDOUT_BYTES);
 
-        if let Ok(output) = output {
-            if output.status.success() {
-                let lspci_output = String::from_utf8_lossy(&output.stdout);
-                let mut current = std::collections::HashMap::new();
+        if let Ok(Some(stdout)) = output {
+            let lspci_output = String::from_utf8_lossy(&stdout);
+            let mut current = std::collections::HashMap::new();
 
-                for line in lspci_output.lines() {
-                    if line.trim().is_empty() {
-                        if !current.is_empty() {
-                            let mut d = PcieDevice {
-                                slot: current.get("Slot").cloned().unwrap_or_default(),
-                                class_name: current.get("Class").cloned().unwrap_or_default(),
-                                vendor: current.get("Vendor").cloned().unwrap_or_default(),
-                                device: current.get("Device").cloned().unwrap_or_default(),
-                                subsystem: current.get("SDevice").cloned().unwrap_or_default(),
-                                driver: current.get("Driver").cloned().unwrap_or_default(),
-                                ..Default::default()
-                            };
+            for line in lspci_output.lines() {
+                if line.trim().is_empty() {
+                    if !current.is_empty() {
+                        let mut d = PcieDevice {
+                            slot: current.get("Slot").cloned().unwrap_or_default(),
+                            class_name: current.get("Class").cloned().unwrap_or_default(),
+                            vendor: current.get("Vendor").cloned().unwrap_or_default(),
+                            device: current.get("Device").cloned().unwrap_or_default(),
+                            subsystem: current.get("SDevice").cloned().unwrap_or_default(),
+                            driver: current.get("Driver").cloned().unwrap_or_default(),
+                            ..Default::default()
+                        };
 
-                            // Check PCIe link width for this device
-                            let _slot_id = d.slot.replace(":", "/").replace(".", "/");
-                            let link_path = format!("/sys/bus/pci/devices/0000:{}", d.slot);
-                            let link_path = Path::new(&link_path);
+                        // Check PCIe link width for this device
+                        let _slot_id = d.slot.replace(":", "/").replace(".", "/");
+                        let link_path = format!("/sys/bus/pci/devices/0000:{}", d.slot);
+                        let link_path = Path::new(&link_path);
 
-                            if link_path.exists() {
-                                let width_path = link_path.join("current_link_width");
-                                let gen_path = link_path.join("current_link_speed");
+                        if link_path.exists() {
+                            let width_path = link_path.join("current_link_width");
+                            let gen_path = link_path.join("current_link_speed");
 
-                                if width_path.exists() {
-                                    if let Ok(width_str) =
-                                        self.read_file_to_string(width_path.to_str().unwrap_or(""))
-                                    {
-                                        if let Ok(width) = width_str.trim().parse::<u32>() {
-                                            d.width = width;
-                                        }
-                                    }
-                                }
-
-                                if gen_path.exists() {
-                                    if let Ok(gen_str) =
-                                        self.read_file_to_string(gen_path.to_str().unwrap_or(""))
-                                    {
-                                        if let Some(gen_num) = gen_str.trim().split('.').next() {
-                                            if let Ok(gen) = gen_num.parse::<u32>() {
-                                                d.gen = gen;
-                                            }
-                                        }
+                            if width_path.exists() {
+                                if let Ok(width_str) =
+                                    self.read_file_to_string(width_path.to_str().unwrap_or(""))
+                                {
+                                    if let Ok(width) = width_str.trim().parse::<u32>() {
+                                        d.width = width;
                                     }
                                 }
                             }
 
-                            devices.push(d);
-                            current.clear();
+                            if gen_path.exists() {
+                                if let Ok(gen_str) =
+                                    self.read_file_to_string(gen_path.to_str().unwrap_or(""))
+                                {
+                                    if let Some(gen_num) = gen_str.trim().split('.').next() {
+                                        if let Ok(gen) = gen_num.parse::<u32>() {
+                                            d.gen = gen;
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } else if let Some((k, v)) = line.split_once(':') {
-                        current.insert(k.trim().to_string(), v.trim().to_string());
+
+                        devices.push(d);
+                        current.clear();
                     }
+                } else if let Some((k, v)) = line.split_once(':') {
+                    current.insert(k.trim().to_string(), v.trim().to_string());
                 }
             }
         }
