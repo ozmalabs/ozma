@@ -2673,7 +2673,7 @@ fn parse_cache_kb(value: &str) -> u32 {
     if let Some(number) = value.strip_suffix('K') {
         number.parse::<u32>().unwrap_or(0)
     } else if let Some(number) = value.strip_suffix('M') {
-        number.parse::<u32>().unwrap_or(0) * 1024
+        number.parse::<u32>().unwrap_or(0).saturating_mul(1024)
     } else {
         value.parse::<u32>().unwrap_or(0)
     }
@@ -2753,8 +2753,8 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::{
-        counter_rate_mbs, read_bounded_system_text, smartctl_status_allows_json, BatteryInfo,
-        LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
+        counter_rate_mbs, parse_cache_kb, read_bounded_system_text, smartctl_status_allows_json,
+        BatteryInfo, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
 
@@ -2792,6 +2792,12 @@ mod tests {
     fn charge_conversion_clamps_extreme_sysfs_values() {
         assert_eq!(super::charge_to_mwh(i64::MAX, i64::MAX), u32::MAX);
         assert_eq!(super::charge_to_mwh(-1, 3_700_000), 0);
+    }
+
+    #[test]
+    fn cache_size_conversion_clamps_extreme_megabyte_values() {
+        assert_eq!(parse_cache_kb("4M"), 4096);
+        assert_eq!(parse_cache_kb("4294967295M"), u32::MAX);
     }
 
     #[test]
