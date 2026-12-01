@@ -887,9 +887,17 @@ step; **Gap** = no Rust path.
   and no physical-output handoff or host-desktop isolation is established.
   Seat lifecycle and input attachment remain opt-in/provider-specific rather
   than integrated with node capture and display ownership.
-- **FunctionFS/SCSI durability.** No real UDC/kernel mount, no persistent
-  daemon or auto-attach, blocking endpoint reads do not enforce the loop
-  deadline, one LUN, no class-control/BOT reset, overlay-only writes.
+- **FunctionFS/SCSI remains hardware- and protocol-limited.** The durable
+  `FunctionFsMediaDaemon` owns the FunctionFS function; `FunctionFsHandoff`
+  sequences mount → daemon start → `ep0` readiness → UDC bind and rolls back
+  failed phases. `--usb-media-export` supports bounded auto-start/restart, and
+  the daemon's polling endpoint IO enforces transfer deadlines. See
+  [`phase4-functionfs-media-report.md`](phase4-functionfs-media-report.md).
+  No real UDC transfer has been validated. The userspace FunctionFS export is
+  not reconciled with the ConfigFS kernel LUN; support is limited to one LUN
+  and a SCSI command subset, with no class-control requests or Bulk-Only Mass
+  Storage Reset. Writes remain in the bounded overlay and persist only through
+  its checksummed overlay file.
 - **VNC surface hardening.** Security None, Raw only, no auth/TLS, no
   Tight/ZRLE/resize; acceptable only as a loopback/trusted-LAN opt-in.
 - **Node/desktop breadth.** GPIO power, sensors, USB PD/emulation, phone
