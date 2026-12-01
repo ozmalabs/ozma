@@ -6631,7 +6631,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- AI Agent Control endpoint ---
 
     @app.post("/api/v1/agent/control")
-    async def agent_control(body: dict) -> dict[str, Any]:
+    async def agent_control(request: Request, body: dict) -> dict[str, Any]:
         """
         AI agent control — single entry point for all agent interactions.
 
@@ -6645,6 +6645,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         Use som=true with screenshot/read_screen to get Set-of-Marks numbered
         overlays, then click by element_id for accurate element targeting.
         """
+        _require_scope(request, SCOPE_WRITE)
         if not agent_engine:
             raise HTTPException(status_code=503, detail="Agent engine not available")
         action = body.pop("action", "")
@@ -6654,8 +6655,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result.to_dict()
 
     @app.get("/api/v1/agent/tool-schema")
-    async def agent_tool_schema() -> dict[str, Any]:
+    async def agent_tool_schema(request: Request) -> dict[str, Any]:
         """Return the MCP tool schema for ozma_control."""
+        _require_scope(request, SCOPE_READ)
         from agent_engine import OZMA_CONTROL_TOOL
         return OZMA_CONTROL_TOOL
 
@@ -6708,8 +6710,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "approval_modes": agent_engine.get_approval_config()}
 
     @app.get("/api/v1/vision/providers")
-    async def list_vision_providers() -> dict[str, Any]:
+    async def list_vision_providers(request: Request) -> dict[str, Any]:
         """List available vision providers (OmniParser, YOLO, Ollama, Connect)."""
+        _require_scope(request, SCOPE_READ)
         if not agent_engine or not agent_engine._screen_reader._vision:
             return {"providers": []}
         return {"providers": agent_engine._screen_reader._vision.list_providers()}

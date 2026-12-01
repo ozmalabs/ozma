@@ -155,6 +155,34 @@ def _client(app):
     return TestClient(app)
 
 
+def test_agent_control_and_schema_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    assert client.get("/api/v1/agent/tool-schema", headers=read_headers).status_code != 403
+    assert client.get("/api/v1/vision/providers", headers=read_headers).status_code != 403
+    assert client.get("/api/v1/agent/tool-schema", headers=write_headers).status_code == 403
+    assert client.post("/api/v1/agent/control", json={"action": "screenshot"}, headers=write_headers).status_code != 403
+    assert client.post("/api/v1/agent/control", json={"action": "screenshot"}, headers=read_headers).status_code == 403
+
+
 def test_notification_replay_itsm_and_schedule_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

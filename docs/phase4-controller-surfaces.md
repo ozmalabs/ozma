@@ -11,6 +11,11 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+Controller agent tooling follows the same scope contract: `GET /api/v1/agent/tool-schema`
+and `GET /api/v1/vision/providers` require `SCOPE_READ`, while
+`POST /api/v1/agent/control` requires `SCOPE_WRITE`; pending-action approval and
+configuration retain their existing read/write/admin scopes.
+
 Controller management reads for notifications, replay status, ITSM status, and
 scheduler rules require `SCOPE_READ`; notification tests/mark-read, replay
 saves, and scheduler rule deletion require `SCOPE_WRITE`. Agent job result
