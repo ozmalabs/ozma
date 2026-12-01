@@ -18,7 +18,7 @@ use std::{
 use async_trait::async_trait;
 use pipewire::{
     context::ContextRc, core::Core, link::Link, main_loop::MainLoopRc, properties::properties,
-    registry::GlobalObject, spa::utils::dict::DictRef, types::ObjectType,
+    proxy::ProxyT, registry::GlobalObject, spa::utils::dict::DictRef, types::ObjectType,
 };
 use tokio::sync::{broadcast, oneshot};
 use tracing::{debug, info};
@@ -213,12 +213,19 @@ fn pw_thread_main(
     let cmd_rx = std::cell::RefCell::new(cmd_rx);
     let core_cmd = core.clone();
     let state_cmd = Arc::clone(&state);
+    // Link proxies are !Send and must stay owned by the PipeWire thread. Keep
+    // them alive until the matching destroy request arrives; dropping a proxy
+    // here would only tear down the client-side handle while leaving the
+    // lingering server-side link in place.
+    let link_proxies = std::cell::RefCell::new(HashMap::<u32, Link>::new());
 
     let timer = main_loop.loop_().add_timer(move |_| {
         // Drain all pending commands without blocking.
         loop {
             match cmd_rx.borrow_mut().try_recv() {
-                Ok(cmd) => handle_command(cmd, &core_cmd, &state_cmd),
+                Ok(cmd) => {
+                    handle_command(cmd, &core_cmd, &state_cmd, &mut link_proxies.borrow_mut())
+                }
                 Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
                 Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => break,
             }
@@ -236,7 +243,12 @@ fn pw_thread_main(
 
 // ── Command handler (runs on PW thread) ───────────────────────────────────
 
-fn handle_command(cmd: PwCommand, core: &Core, state: &Arc<Mutex<GraphState>>) {
+fn handle_command(
+    cmd: PwCommand,
+    core: &Core,
+    state: &Arc<Mutex<GraphState>>,
+    link_proxies: &mut HashMap<u32, Link>,
+) {
     match cmd {
         PwCommand::Snapshot { reply } => {
             let snap = state.lock().unwrap().snapshot();
@@ -246,17 +258,28 @@ fn handle_command(cmd: PwCommand, core: &Core, state: &Arc<Mutex<GraphState>>) {
             output_node,
             input_node,
             reply,
-        } => {
-            let result = create_link_sync(core, state, output_node, input_node);
-            let _ = reply.send(result);
-        }
+        } => match create_link_sync(core, state, output_node, input_node) {
+            Ok((link, proxy)) => {
+                let id = proxy.upcast_ref().id();
+                link_proxies.insert(id, proxy);
+                let _ = reply.send(Ok(link));
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        },
         PwCommand::DestroyLink { link_id, reply } => {
-            // TODO: destroying a link requires storing the Link proxy from
-            // create_link_sync. For now return an error — the link will be
-            // cleaned up when the PipeWire session ends.
-            let _ = reply.send(Err(anyhow::anyhow!(
-                "DestroyLink {link_id}: proxy-based destroy not yet implemented"
-            )));
+            let Some(proxy) = link_proxies.remove(&link_id) else {
+                let _ = reply.send(Err(anyhow::anyhow!(
+                    "DestroyLink {link_id}: link proxy is not available"
+                )));
+                return;
+            };
+            let result = core
+                .destroy_object(proxy)
+                .map(|_| ())
+                .map_err(|error| anyhow::anyhow!("DestroyLink {link_id}: {error}"));
+            let _ = reply.send(result);
         }
     }
 }
@@ -391,7 +414,7 @@ fn create_link_sync(
     state: &Arc<Mutex<GraphState>>,
     output_node_id: u32,
     input_node_id: u32,
-) -> anyhow::Result<AudioLink> {
+) -> anyhow::Result<(AudioLink, Link)> {
     let (out_port, in_port) = {
         let g = state.lock().unwrap();
 
@@ -418,17 +441,20 @@ fn create_link_sync(
         "object.linger"    => "1",
     };
 
-    // `core.create_object` returns a proxy; the registry global callback
-    // will fire and populate the link into GraphState with the real ID.
-    let _proxy: Link = core.create_object("link-factory", &props)?;
+    // `core.create_object` returns the proxy whose ID is also used by the
+    // registry global callback when it populates GraphState.
+    let proxy: Link = core.create_object("link-factory", &props)?;
 
-    // Return a provisional AudioLink — the authoritative ID arrives via
-    // AudioEvent::LinkAdded from the registry callback.
-    Ok(AudioLink {
-        id: 0,
-        output_node: output_node_id,
-        output_port: out_port,
-        input_node: input_node_id,
-        input_port: in_port,
-    })
+    // Return the proxy ID immediately; the registry callback will publish the
+    // same ID via AudioEvent::LinkAdded once PipeWire announces the object.
+    Ok((
+        AudioLink {
+            id: proxy.upcast_ref().id(),
+            output_node: output_node_id,
+            output_port: out_port,
+            input_node: input_node_id,
+            input_port: in_port,
+        },
+        proxy,
+    ))
 }

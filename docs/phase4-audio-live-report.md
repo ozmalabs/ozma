@@ -1,6 +1,13 @@
 # Phase 4 — live audio routing (`/audio/*` over PipeWire)
 
 Status: **live-validated** on the host's existing PipeWire/PulseAudio server
+
+The native `ozma-pipewire` graph backend now retains each created PipeWire
+link proxy on its dedicated thread and implements `destroy_link` with
+`Core::destroy_object`. Link removal therefore tears down the server-side
+object instead of returning the former "proxy-based destroy not yet
+implemented" error. The fallback PulseAudio path remains read-only for graph
+links when `pactl` cannot enumerate them.
 (2026-11-25). Two real defects were found and fixed. Sink provisioning is still
 owned by `ozma-softnode --provision-audio`, not by `/audio/apply`.
 
