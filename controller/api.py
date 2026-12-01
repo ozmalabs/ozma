@@ -6910,13 +6910,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Session recording endpoints ---
 
     @app.get("/api/v1/session-recording/status")
-    async def session_recording_status() -> dict[str, Any]:
+    async def session_recording_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not recorder:
             raise HTTPException(status_code=503, detail="Recorder not available")
         return recorder.status()
 
     @app.post("/api/v1/session-recording/start")
-    async def session_recording_start(body: dict = {}) -> dict[str, Any]:
+    async def session_recording_start(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not recorder:
             raise HTTPException(status_code=503, detail="Recorder not available")
         source_id = body.get("source_id", "hdmi-0")
@@ -6926,14 +6928,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.post("/api/v1/session-recording/stop")
-    async def session_recording_stop() -> dict[str, Any]:
+    async def session_recording_stop(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not recorder:
             raise HTTPException(status_code=503, detail="Recorder not available")
         rec = await recorder.stop_recording()
         return {"ok": bool(rec), "recording": rec.to_dict() if rec else None}
 
     @app.get("/api/v1/session-recording/list")
-    async def session_recording_list() -> dict[str, Any]:
+    async def session_recording_list(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not recorder:
             return {"recordings": []}
         return {"recordings": recorder.list_recordings()}
@@ -6941,13 +6945,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Network health endpoints ---
 
     @app.get("/api/v1/network/health")
-    async def network_health_list() -> dict[str, Any]:
+    async def network_health_list(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not net_health:
             return {"nodes": []}
         return {"nodes": net_health.list_health()}
 
     @app.get("/api/v1/network/health/{node_id}")
-    async def network_health_node(node_id: str) -> dict[str, Any]:
+    async def network_health_node(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not net_health:
             raise HTTPException(status_code=503, detail="Network monitor not available")
         h = net_health.get_health(node_id)

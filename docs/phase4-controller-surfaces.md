@@ -607,6 +607,13 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   query filtering, bounds, and
   token-free responses.
 
+## Session recording and network health
+
+`/api/v1/session-recording/status` and `/list` plus both network-health reads
+require `SCOPE_READ`. Starting or stopping a recording requires `SCOPE_WRITE`.
+These guards protect recorder state and node-health telemetry consistently with
+the other controller control surfaces.
+
 ## Remaining gaps
 
 - unrestricted RPA script execution and bitmap BIOS text OCR remain

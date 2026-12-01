@@ -155,6 +155,61 @@ def _client(app):
     return TestClient(app)
 
 
+def test_recording_and_network_health_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_routes = [
+        ("GET", "/api/v1/session-recording/status"),
+        ("GET", "/api/v1/session-recording/list"),
+        ("GET", "/api/v1/network/health"),
+        ("GET", f"/api/v1/network/health/{NODE_ID}"),
+    ]
+    write_routes = [
+        ("POST", "/api/v1/session-recording/start"),
+        ("POST", "/api/v1/session-recording/stop"),
+    ]
+    for method, path in read_routes:
+        allowed = getattr(client, method.lower())(
+            path, headers={"Authorization": "Bearer read-token"}
+        )
+        denied = getattr(client, method.lower())(
+            path, headers={"Authorization": "Bearer write-token"}
+        )
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+    for method, path in write_routes:
+        allowed = client.post(
+            path, json={}, headers={"Authorization": "Bearer write-token"}
+        )
+        denied = client.post(
+            path, json={}, headers={"Authorization": "Bearer read-token"}
+        )
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+
+
 def test_routing_graph_reads_require_read_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
