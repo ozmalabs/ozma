@@ -49,6 +49,17 @@ jobs:
         # agent/ are the one-release rollback trees and are advisory only.
         run: ruff check controller/ node/ softnode/ agent/ || true
 
+  python-freeze:
+    name: Legacy Python feature freeze
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject new legacy node/agent feature files
+        run: bash scripts/check-python-freeze.sh "${{ github.event.pull_request.base.sha }}"
+
   typecheck:
     runs-on: ubuntu-latest
     steps:
