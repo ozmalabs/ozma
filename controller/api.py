@@ -6120,12 +6120,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/nodes/{node_id}/rpa/screen")
     async def node_rpa_screen(
-        node_id: str,
+        request: Request, node_id: str,
         mode: str = "auto",
         console: str | None = None,
         regions: bool = False,
     ) -> Any:
         """Read screen text through the node's real OCR path."""
+        _require_scope(request, SCOPE_READ)
         from urllib.parse import quote
         path = f"screen?mode={quote(mode, safe='')}"
         if console is not None:
@@ -6136,11 +6137,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/nodes/{node_id}/rpa/ocr")
     async def node_rpa_ocr(
-        node_id: str,
+        request: Request, node_id: str,
         console: str | None = None,
         regions: bool = False,
     ) -> Any:
         """Run the node's real OCR engine, optionally returning line boxes."""
+        _require_scope(request, SCOPE_READ)
         from urllib.parse import quote
         path = "ocr"
         query = []
@@ -6178,6 +6180,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         A typed 501 JSON body is returned as JSON, never labelled image/jpeg.
         """
+        _require_scope(request, SCOPE_READ)
         from urllib.parse import quote
         path = "/api/v1/rpa/screenshot"
         if console is not None:
@@ -6357,15 +6360,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_node_surface(node_id, "/self")
 
     @app.post("/api/v1/nodes/{node_id}/rpa/key")
-    async def node_rpa_key(node_id: str, body: dict) -> dict[str, Any]:
+    async def node_rpa_key(request: Request, node_id: str, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "key", "POST", body)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/click")
-    async def node_rpa_click(node_id: str, body: dict) -> dict[str, Any]:
+    async def node_rpa_click(request: Request, node_id: str, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "click", "POST", body)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/click_text")
-    async def node_rpa_click_text(node_id: str, body: dict) -> Any:
+    async def node_rpa_click_text(request: Request, node_id: str, body: dict) -> Any:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "click_text", "POST", body)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/click_element")
@@ -6383,41 +6389,48 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _node_rpa_proxy(node_id, "click_element", "POST", body)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/type")
-    async def node_rpa_type(node_id: str, body: dict) -> dict[str, Any]:
+    async def node_rpa_type(request: Request, node_id: str, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "type", "POST", body)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/wait_for_text")
-    async def node_rpa_wait_for_text(node_id: str, body: dict) -> Any:
+    async def node_rpa_wait_for_text(request: Request, node_id: str, body: dict) -> Any:
+        _require_scope(request, SCOPE_WRITE)
         """Wait for bounded text detection through the node's real OCR path."""
         return await _node_rpa_proxy(
             node_id, "wait_for_text", "POST", body, timeout=65.0
         )
 
     @app.post("/api/v1/nodes/{node_id}/rpa/wait_for_any_text")
-    async def node_rpa_wait_for_any_text(node_id: str, body: dict) -> Any:
+    async def node_rpa_wait_for_any_text(request: Request, node_id: str, body: dict) -> Any:
+        _require_scope(request, SCOPE_WRITE)
         """Wait for any bounded text candidate through the node's OCR path."""
         return await _node_rpa_proxy(
             node_id, "wait_for_any_text", "POST", body, timeout=65.0
         )
 
     @app.post("/api/v1/nodes/{node_id}/rpa/script")
-    async def node_rpa_script(node_id: str, body: dict) -> dict[str, Any]:
+    async def node_rpa_script(request: Request, node_id: str, body: dict) -> dict[str, Any]:
         """Run an RPA script on the node locally (autonomous, no controller needed)."""
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "script", "POST", body, timeout=85.0)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/enter_bios")
-    async def node_rpa_enter_bios(node_id: str, body: dict = {}) -> dict[str, Any]:
+    async def node_rpa_enter_bios(request: Request, node_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "enter_bios", "POST", body, timeout=65.0)
 
     @app.post("/api/v1/nodes/{node_id}/rpa/set_boot_usb")
-    async def node_rpa_set_boot_usb(node_id: str) -> dict[str, Any]:
+    async def node_rpa_set_boot_usb(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _node_rpa_proxy(node_id, "set_boot_usb", "POST")
 
     # --- Wake-on-LAN ---
 
     @app.post("/api/v1/nodes/{node_id}/wol")
-    async def node_wol(node_id: str, body: dict = {}) -> dict[str, Any]:
+    async def node_wol(request: Request, node_id: str, body: dict = {}) -> dict[str, Any]:
         """Send Wake-on-LAN magic packet to a node's target machine."""
+        _require_scope(request, SCOPE_WRITE)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
