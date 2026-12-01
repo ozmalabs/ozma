@@ -91,7 +91,19 @@ impl ClipboardRing {
         let content = {
             let s: String = content.into();
             if s.len() > CONTENT_LIMIT {
-                s[..CONTENT_LIMIT].to_owned()
+                // CONTENT_LIMIT is a byte limit, but a clipboard string may
+                // contain UTF-8 characters wider than one byte.  Find the
+                // largest valid character boundary that fits instead of
+                // slicing at an arbitrary byte offset (which would panic).
+                let mut end = 0;
+                for (index, character) in s.char_indices() {
+                    let next = index + character.len_utf8();
+                    if next > CONTENT_LIMIT {
+                        break;
+                    }
+                    end = next;
+                }
+                s[..end].to_owned()
             } else {
                 s
             }
@@ -276,5 +288,15 @@ mod tests {
         let big = "x".repeat(100_000);
         let e = ring.push(big, "", "", ContentType::Text);
         assert_eq!(e.content.len(), CONTENT_LIMIT);
+    }
+
+    #[test]
+    fn content_truncation_preserves_utf8_boundaries() {
+        let mut ring = ClipboardRing::new();
+        let big = "界".repeat(CONTENT_LIMIT / "界".len() + 1);
+        let e = ring.push(big, "", "", ContentType::Text);
+        assert!(e.content.len() <= CONTENT_LIMIT);
+        assert!(e.content.is_char_boundary(e.content.len()));
+        assert_eq!(e.content.chars().count(), CONTENT_LIMIT / "界".len());
     }
 }
