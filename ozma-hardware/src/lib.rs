@@ -22,6 +22,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -652,7 +653,12 @@ impl LinuxHardwareCollector {
     }
 
     fn read_file_to_string(&self, path: &str) -> Result<String> {
-        let bytes = fs::read(path).with_context(|| format!("Failed to read file: {}", path))?;
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .with_context(|| format!("Failed to read file: {}", path))?
+            .take((MAX_SYSFS_TEXT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("Failed to read file: {}", path))?;
         if bytes.len() > MAX_SYSFS_TEXT_BYTES {
             bail!("File exceeds {} byte limit: {}", MAX_SYSFS_TEXT_BYTES, path);
         }
@@ -2657,7 +2663,12 @@ fn get_os_version() -> String {
 }
 
 fn read_bounded_system_text(path: &str, limit: usize) -> Option<String> {
-    let bytes = fs::read(path).ok()?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
     if bytes.len() > limit {
         return None;
     }
