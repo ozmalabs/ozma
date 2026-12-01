@@ -47,6 +47,8 @@ pub const SSH_CHALLENGE_NAMESPACE: &str = "ozma-auth";
 pub const DEFAULT_SSH_CHALLENGE_TTL_SECONDS: u64 = 60;
 /// Default upper bound on pending challenges.
 pub const DEFAULT_MAX_PENDING_SSH_CHALLENGES: usize = 64;
+/// Maximum principal length retained in a pending challenge.
+pub const MAX_SSH_PRINCIPAL_BYTES: usize = 256;
 
 /// Principal written into the temporary allowed-signers file.
 ///
@@ -320,6 +322,12 @@ impl SshChallengeStore {
             return Err(ApiError::new(
                 codes::SSH_CHALLENGE_INVALID,
                 "an SSH challenge requires a non-empty principal",
+            ));
+        }
+        if principal.len() > MAX_SSH_PRINCIPAL_BYTES {
+            return Err(ApiError::new(
+                codes::SSH_CHALLENGE_INVALID,
+                "SSH challenge principal is too long",
             ));
         }
 
@@ -749,6 +757,15 @@ mod tests {
             .consume(&challenge.challenge_id, "alice", 110)
             .unwrap_err();
         assert_eq!(replay.code, codes::SSH_CHALLENGE_INVALID);
+    }
+
+    #[test]
+    fn challenge_rejects_overlong_principal_before_retaining_it() {
+        let store = SshChallengeStore::with_limits(4, 60);
+        let principal = "x".repeat(MAX_SSH_PRINCIPAL_BYTES + 1);
+        let error = store.issue(&principal, 100).unwrap_err();
+        assert_eq!(error.code, codes::SSH_CHALLENGE_INVALID);
+        assert!(store.is_empty());
     }
 
     #[test]
