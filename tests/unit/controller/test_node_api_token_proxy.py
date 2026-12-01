@@ -1145,6 +1145,37 @@ def test_usb_nbd_controls_require_write_scope(fake_node, tmp_path, monkeypatch):
     assert client.post(stop, headers=read_headers).status_code == 403
 
 
+def test_automation_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: {"sub": "reader", "scopes": ["read"]}
+        if token == "read-token"
+        else {"sub": "writer", "scopes": ["write"]}
+        if token == "write-token"
+        else None,
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    assert client.post("/api/v1/automation/run", json={"script": "wait"}, headers=read_headers).status_code == 403
+    assert client.post("/api/v1/automation/run", json={"script": "wait"}, headers=write_headers).status_code != 403
+    assert client.get("/api/v1/automation", headers=write_headers).status_code == 403
+    assert client.get("/api/v1/automation", headers=read_headers).status_code != 403
+    assert client.get("/api/v1/automation/missing/status", headers=write_headers).status_code == 403
+    assert client.get("/api/v1/automation/missing/status", headers=read_headers).status_code != 403
+    assert client.post("/api/v1/automation/missing/cancel", headers=read_headers).status_code == 403
+    assert client.post("/api/v1/automation/missing/cancel", headers=write_headers).status_code != 403
+
+
 def test_usb_media_attach_detach_require_write_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

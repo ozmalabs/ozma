@@ -6118,12 +6118,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Automation ---
 
     @app.post("/api/v1/automation/run")
-    async def run_automation(body: dict = {}) -> dict[str, Any]:
+    async def run_automation(request: Request, body: dict = {}) -> dict[str, Any]:
         """Execute an automation script.
 
         Always runs in the background: returns {"ok": true, "id": run_id}
         immediately.  Use POST /api/v1/automation/{run_id}/cancel to abort.
         """
+        _require_scope(request, SCOPE_WRITE)
         if not auto_engine:
             raise HTTPException(status_code=503, detail="Automation engine not available")
         script = body.get("script", "")
@@ -6148,8 +6149,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"runs": auto_engine.list_runs() if hasattr(auto_engine, "list_runs") else []}
 
     @app.get("/api/v1/automation/{run_id}/status")
-    async def automation_status(run_id: str) -> dict[str, Any]:
+    async def automation_status(request: Request, run_id: str) -> dict[str, Any]:
         """Get status of a background automation run."""
+        _require_scope(request, SCOPE_READ)
         if not auto_engine:
             raise HTTPException(status_code=503, detail="Automation engine not available")
         status = auto_engine.get_script_status(run_id)
@@ -6158,8 +6160,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return status
 
     @app.post("/api/v1/automation/{run_id}/cancel")
-    async def cancel_automation(run_id: str) -> dict[str, Any]:
+    async def cancel_automation(request: Request, run_id: str) -> dict[str, Any]:
         """Cancel a running background automation script."""
+        _require_scope(request, SCOPE_WRITE)
         if not auto_engine:
             raise HTTPException(status_code=503, detail="Automation engine not available")
         cancelled = auto_engine.cancel_script(run_id)
