@@ -5927,6 +5927,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             return {"sources": []}
         return {"sources": metrics_collector.get_all()}
 
+    @app.post("/api/v1/metrics/query")
+    async def query_metrics(request: Request, body: dict = {}) -> dict[str, Any]:
+        """Query metrics across sources.
+        Body: {"queries": [{"source": "*", "key": "cpu_temp"}]}"""
+        _require_scope(request, SCOPE_READ)
+        if not metrics_collector:
+            return {"results": []}
+        return {"results": metrics_collector.query(body.get("queries", []))}
+
     @app.get("/api/v1/metrics/{source_id}")
     async def get_metrics(request: Request, source_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
@@ -5956,15 +5965,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             definitions=body.get("definitions"),
         )
         return {"ok": True}
-
-    @app.post("/api/v1/metrics/query")
-    async def query_metrics(request: Request, body: dict = {}) -> dict[str, Any]:
-        """Query metrics across sources.
-        Body: {"queries": [{"source": "*", "key": "cpu_temp"}]}"""
-        _require_scope(request, SCOPE_WRITE)
-        if not metrics_collector:
-            return {"results": []}
-        return {"results": metrics_collector.query(body.get("queries", []))}
 
     @app.get("/api/v1/metrics/{source_id}/{key}/history")
     async def get_metric_history(request: Request, source_id: str, key: str) -> dict[str, Any]:

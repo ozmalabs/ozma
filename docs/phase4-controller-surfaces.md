@@ -15,8 +15,9 @@ Local capture inventory, MJPEG, OCR, text, and resolution reads require
 `SCOPE_READ`; capture EDID changes require `SCOPE_WRITE`. These routes expose
 the configured capture manager only and preserve its unavailable-source errors.
 
-Controller device-metrics reads (`GET /api/v1/metrics*`) require `SCOPE_READ`;
-metric query, push, and other `POST` operations require `SCOPE_WRITE`.
+Controller device-metrics reads and queries (`GET /api/v1/metrics*` and
+`POST /api/v1/metrics/query`) require `SCOPE_READ`; metric push requires
+`SCOPE_WRITE`.
 
 Controller screen-reader capture and programmable-keyboard/layout reads require
 `SCOPE_READ`; `/api/v1/paste/key` is a `SCOPE_WRITE` input mutation.

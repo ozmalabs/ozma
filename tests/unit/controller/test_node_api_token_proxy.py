@@ -2314,13 +2314,13 @@ def test_metrics_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch
         json=query_body,
         headers={"Authorization": "Bearer read-token"},
     )
-    assert query_read.status_code == 403
+    assert query_read.status_code != 403
     query_write = client.post(
         "/api/v1/metrics/query",
         json=query_body,
         headers={"Authorization": "Bearer write-token"},
     )
-    assert query_write.status_code != 403
+    assert query_write.status_code == 403
     allowed_push = client.post(
         "/api/v1/metrics/source",
         json={"metrics": {"cpu": 1}},
