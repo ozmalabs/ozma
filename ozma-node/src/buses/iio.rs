@@ -330,9 +330,15 @@ fn read_text_bounded(path: &Path, max: usize) -> Result<Option<String>, BusError
         }
     };
     let mut buffer = Vec::new();
-    file.take(max as u64)
+    file.take(max as u64 + 1)
         .read_to_end(&mut buffer)
         .map_err(|error| io_failed(format!("could not read {}: {error}", path.display())))?;
+    if buffer.len() > max {
+        return Err(unavailable(format!(
+            "{} exceeds the {max}-byte value limit",
+            path.display()
+        )));
+    }
     Ok(Some(String::from_utf8_lossy(&buffer).into_owned()))
 }
 
@@ -623,6 +629,16 @@ mod tests {
 
     fn write(dir: &Path, name: &str, value: &str) {
         fs::write(dir.join(name), value).unwrap();
+    }
+
+    #[test]
+    fn oversized_value_is_rejected_instead_of_truncated() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("value");
+        fs::write(&path, vec![b'x'; MAX_VALUE_BYTES + 1]).unwrap();
+
+        let error = read_text_bounded(&path, MAX_VALUE_BYTES).unwrap_err();
+        assert!(matches!(error, BusError::Unavailable { .. }));
     }
 
     async fn get(app: &Router, uri: &str) -> (StatusCode, Value) {
