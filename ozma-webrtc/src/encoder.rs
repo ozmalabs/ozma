@@ -43,13 +43,20 @@ struct I420Frame {
 }
 
 impl I420Frame {
-    fn new(width: usize, height: usize) -> Self {
+    fn new(width: usize, height: usize) -> Result<Self, EncodeError> {
         debug_assert!(width % 2 == 0 && height % 2 == 0);
-        Self {
-            data: vec![0u8; width * height * 3 / 2],
+        let luma = width
+            .checked_mul(height)
+            .ok_or_else(|| EncodeError("I420 luma size overflows usize".to_owned()))?;
+        let chroma = luma
+            .checked_mul(3)
+            .and_then(|size| size.checked_div(2))
+            .ok_or_else(|| EncodeError("I420 frame size overflows usize".to_owned()))?;
+        Ok(Self {
+            data: vec![0u8; chroma],
             width,
             height,
-        }
+        })
     }
 
     fn set_luma(&mut self, x: usize, y: usize, value: u8) {
@@ -112,7 +119,7 @@ fn bgra_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, E
     }
 
     let matrix = ColorMatrix::for_frame(coded_width, coded_height);
-    let mut frame = I420Frame::new(coded_width, coded_height);
+    let mut frame = I420Frame::new(coded_width, coded_height)?;
 
     for y in 0..coded_height {
         for x in 0..coded_width {
@@ -356,6 +363,12 @@ mod tests {
     fn bgra_conversion_rejects_short_payloads() {
         let error = bgra_to_i420(&[0; 7], 2, 2).expect_err("short frame");
         assert!(error.to_string().contains("expected at least"), "{error}");
+    }
+
+    #[test]
+    fn i420_allocation_rejects_size_overflow() {
+        let width = usize::MAX - 1;
+        assert!(I420Frame::new(width, 2).is_err());
     }
 
     #[test]
