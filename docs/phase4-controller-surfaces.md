@@ -30,7 +30,7 @@ results.
 | remaining unsupported `/api/v1/rpa/*` capabilities | `controller/api.py::_node_rpa_proxy` | **Typed stub** (501) | Unrestricted script execution and bitmap BIOS text OCR remain unsupported. Bounded scripts, `click_element`, Tesseract-confirmed setup entry with marker fallback, and OCR/HID `set_boot_usb` are implemented by `ozma-node`. |
 | `/backup/{status,init,run,snapshots,restore,stats,verify,estimate}` and `DELETE /backup/snapshots/{id}` | `controller/api.py` backup proxy routes | **Implemented (opt-in, local only)** | Opt-in `--backup-repo` + `--backup-password-file` (0600) provider wrapping the local `restic` CLI. Sources and restore targets are explicit allow-lists; stats/verify/estimate are local restic operations; no cloud destination, app inventory, DB hooks, scheduling, or retention policy. See [`phase4-backup-report.md`](phase4-backup-report.md). |
 | remaining `/backup/*` (`config`, `apps`, `apps/restore`, `onboarding`, cloud) | `controller/api.py` backup proxy routes | **Typed stub** (501) | Python `agent/backup.py` owns app inventory, cloud/S3/SFTP/REST destinations, scheduling, macOS Time Machine, and DB hooks. A restic repository cannot supply an OS app inventory, so the Rust node advertises and returns `backup.unsupported` for those sub-surfaces. |
-| `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit MAC addresses only, exact argv, no shell, no auto-trust, scan bounded to 1–15 s with `scan off` cleanup, lists bounded. Without the flag the routes return a typed 503 `bluetooth.not-configured`. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
+| `/bluetooth/{status,devices,scan,pair,connect,disconnect,forget,power,trust,a2dp}` | `controller/api.py` node-scoped Bluetooth proxies | **Implemented (opt-in, guarded)** | Opt-in `--bluetooth` provider wrapping `bluetoothctl`. Explicit-address pair/connect/disconnect/forget/trust and A2DP selection, adapter power control, bounded scans with cleanup, and bounded device lists. Mutations require `SCOPE_WRITE`; reads require `SCOPE_READ`; typed Bluetooth errors pass through. Pair-key import/push remains separate from these node routes. See [`phase4-bluetooth-report.md`](phase4-bluetooth-report.md). |
 | `/api/v1/connect/{status,peers,events,rotate}` | Rust mesh service; controller node-scoped Connect proxy | **Implemented (opt-in, guarded)** | Key rotation requires `SCOPE_WRITE`, a ≤1 KiB JSON object with `confirm:true`, and optional `grace_secs` in 5–600. Typed `mesh.*` rotation errors pass through. This exposes the existing node rotation operation; it does not imply full mesh or Connect cloud parity. |
 | `/buses/*` documented GET/POST operations | `controller/api.py::node_bus_surface` | **Implemented (allowlisted proxy)** | Forwards only explicit 1-Wire/I²C/SPI/GPIO/CAN/PMBus/IIO/PWM/DDC routes; GET requires `SCOPE_READ`, POST requires `SCOPE_WRITE`. Preserves typed `bus.*` errors, forwards query values, and bounds JSON bodies. Unknown bus paths/methods are rejected. See [`phase4-bus-protocols-report.md`](phase4-bus-protocols-report.md). |
 | `/ui/scene` | `controller/api.py::node_ui_scene` → guarded `controller_compat::ui_scene` | **Partial (browser scene/OCR, pushed DOM snapshot, optional provider)** | Returns a physical scene as JSON, region hints, or a bounded wireframe (240×100 maximum); scenes retain at most 2,048 nodes. The bearer-guarded route forwards through the controller. Live `BrowserSceneHub` placements use captured viewport dimensions and fuse with Tesseract regions; guarded node `POST /api/v1/rpa/scene` and controller `POST /api/v1/nodes/{id}/rpa/scene` accept a `PhysicalScene` or CDP DOM snapshot and feed `/ui/hints` and `/ui/scene`; the controller proxy requires `SCOPE_WRITE` and limits the body to 2 MiB. Oversized serialized `PhysicalScene` trees receive typed 413 errors; CDP target lists are capped at 256 KiB, snapshot messages at 8 MiB, and converted scenes at 2,048 nodes. Native accessibility providers are opt-in through `--ui-accessibility`: AT-SPI2 on Linux, UI Automation on Windows, and Accessibility (AX) on macOS; heuristic vision and CDP are also opt-in desktop modes (`--ui-vision` or `--ui-cdp-endpoint`), and the modes are mutually exclusive. CDP requires an explicit debugging endpoint and viewport; no endpoint is discovered automatically. The vision detector rejects frames above 16,777,216 pixels, bounds candidate boxes at 8,192, and caps output at 2,048 nodes. Windows GNU cross-target `cargo check` for `ozma-node` passes; the macOS cross-check is not validated on this Linux host because the `ring` build requires Apple tooling. Live Windows/macOS UI Automation/AX behavior and privacy-permission handling still need target-host validation. |
@@ -186,7 +186,7 @@ Typed errors (`ok:false`, `supported:true`, stable `code`, `error`,
 
 ## Opt-in Bluetooth behaviour
 
-The Rust node exposes a bounded BlueZ surface only with `--bluetooth`. The seven
+The Rust node exposes a bounded BlueZ surface only with `--bluetooth`. These
 routes stay in `controller_compat::compat_router`, behind the same node bearer
 guard as the other control surfaces; they are never part of `public_router`.
 
@@ -194,6 +194,10 @@ guard as the other control surfaces; they are never part of `public_router`.
 |---|---|
 | `GET /bluetooth/status` | Adapter list (≤8) plus the selected adapter's `powered`, `discoverable`, `discovering`, and `pairable` flags, active scan state, and scan bounds. |
 | `GET /bluetooth/devices?limit=N` | Known devices (≤64), enriched by up to 32 `info` calls within an 8 s budget. Reports `paired`/`bonded`/`trusted`/`connected`/`blocked`, optional `rssi`, and `details_complete`. |
+| `POST /bluetooth/power` | Explicitly sets adapter `powered` state. |
+| `POST /bluetooth/trust` | Explicitly trusts or untrusts one validated MAC address. |
+| `GET /bluetooth/a2dp?address=...` | Reads A2DP profile state for one address. |
+| `POST /bluetooth/a2dp` | Selects a validated A2DP profile for one address. |
 | `POST /bluetooth/scan` | `{"duration_seconds": N}` (also `seconds`/`timeout`), clamped to 1–15 s (default 8). Always attempts `scan off`, including after timeout/failure. |
 | `POST /bluetooth/pair` | Explicit `{"address":"AA:BB:CC:DD:EE:FF"}` → `bluetoothctl pair <addr>`. Never calls `trust`; the response has `auto_trust:false`. |
 | `POST /bluetooth/connect` | Explicit address → `bluetoothctl connect <addr>`. |
@@ -202,8 +206,9 @@ guard as the other control surfaces; they are never part of `public_router`.
 
 Safety is enforced before a process starts: only a six-octet colon MAC is
 accepted, the exact argv is `pair|connect|disconnect|remove <validated-address>`,
-and no route auto-selects a device. The node never powers adapters, changes
-discoverability/pairability, blocks devices, or writes `/var/lib/bluetooth`.
+and no device-control route auto-selects a device. Adapter power, trust, and
+A2DP profile changes are explicit; the node does not change
+discoverability/pairability, block devices, or write `/var/lib/bluetooth`.
 
 Typed errors use the same `{ok:false,supported:true,configured,available,code,
 error,remediation}` shape: `bluetooth.not-configured` (503),
@@ -225,10 +230,12 @@ connection document also carries an additive
 Controller proxies:
 
 - `GET|POST /api/v1/nodes/{node_id}/bluetooth/{status,devices,scan,pair,connect,disconnect,forget}`
+- `POST /api/v1/nodes/{node_id}/bluetooth/{power,trust}` and
+  `GET|POST /api/v1/nodes/{node_id}/bluetooth/a2dp`
   forward to the node route with the node bearer token.
 - `_proxy_bluetooth_surface` returns success JSON verbatim and preserves
   `bluetooth.*` typed errors with their node status/code/error/remediation.
-- Read routes require `SCOPE_READ`; scan/pair/connect/disconnect/forget require
+- Read routes and A2DP status require `SCOPE_READ`; mutations require
   `SCOPE_WRITE`.
 
 Tests: `bluetooth::tests` (18; fake-runner parsing/argv/bounds/errors plus a live

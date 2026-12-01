@@ -2,8 +2,9 @@
 
 Status: **implemented behind `--bluetooth`**. The Rust node now owns a bounded
 BlueZ surface instead of leaving `/bluetooth/*` to a Python-only provider or a
-fake success. Every mutating call names exactly one MAC address, pairing never
-trusts a device, and a missing adapter/`bluetoothctl` is a typed 503.
+fake success. Device-specific operations require an explicit MAC address,
+pairing never trusts a device implicitly, and a missing adapter/`bluetoothctl`
+is a typed 503.
 
 The controller keeps its existing controller-local
 `/api/v1/bluetooth/*` routes, and adds node-scoped proxies under
@@ -17,9 +18,10 @@ The controller keeps its existing controller-local
 | `--bluetooth-adapter MAC` | Use an explicit adapter. Omit it to use BlueZ's `[default]` controller or the first listed controller. |
 | `--bluetooth-program PATH` | Override the `bluetoothctl` executable (default `bluetoothctl`). |
 
-The provider never powers a radio on/off, never changes discoverable/pairable
-state, and never edits `/var/lib/bluetooth` or system BlueZ configuration. A scan
-is the only state-changing operation, and it is bounded and cleaned up.
+Power, trust, and A2DP profile changes are explicit authenticated operations;
+the provider does not change discoverable/pairable state or edit
+`/var/lib/bluetooth` or system BlueZ configuration. Scanning is bounded and
+cleaned up.
 
 ## Endpoints
 
@@ -31,6 +33,10 @@ They are **not** part of the unauthenticated `public_router`.
 |---|---|
 | `GET /bluetooth/status` | Bounded adapter list plus the selected adapter's `powered`, `discoverable`, `discovering`, and `pairable` flags. Reports scan bounds and active-scan state. |
 | `GET /bluetooth/devices?limit=N` | Known devices from `bluetoothctl devices`, enriched with `info` for up to 32 rows. Returns `address`, `name`, `alias`, `paired`, `bonded`, `trusted`, `connected`, `blocked`, optional `rssi`/`icon`/`class`/`address_type`, and `detailed`. `limit` is 1–64 (default 64); the underlying list is always capped at 64. |
+| `POST /bluetooth/power` | `{"powered":true|false}` explicitly powers the selected adapter on/off. |
+| `POST /bluetooth/trust` | `{"address":"AA:BB:CC:DD:EE:FF","trusted":true|false}` explicitly trusts or untrusts one address; omitted `trusted` defaults to true. |
+| `GET /bluetooth/a2dp?address=...` | Read A2DP sink/profile state for the selected address. |
+| `POST /bluetooth/a2dp` | `{"address":"...","profile":"a2dp-sink"}` selects an A2DP profile. |
 | `POST /bluetooth/scan` | Bounded scan, 1–15 s (default 8). Accepts `{"duration_seconds": N}` (also `seconds`/`timeout` for controller compatibility). Returns known devices after the scan plus `seconds`, `cleanup`, and `truncated`. No pairing/trust/connect is attempted. |
 | `POST /bluetooth/pair` | `{"address":"AA:BB:CC:DD:EE:FF"}` → exact argv `bluetoothctl pair AA:BB:CC:DD:EE:FF`. **Never calls `trust`.** Response states `"auto_trust": false`. |
 | `POST /bluetooth/connect` | `{"address":"..."}` → exact argv `bluetoothctl connect <addr>`. |
@@ -168,14 +174,18 @@ confirm.
 - `POST /api/v1/nodes/{node_id}/bluetooth/connect`
 - `POST /api/v1/nodes/{node_id}/bluetooth/disconnect`
 - `POST /api/v1/nodes/{node_id}/bluetooth/forget`
+- `POST /api/v1/nodes/{node_id}/bluetooth/power`
+- `POST /api/v1/nodes/{node_id}/bluetooth/trust`
+- `GET|POST /api/v1/nodes/{node_id}/bluetooth/a2dp`
 
 `_proxy_bluetooth_surface` returns success documents verbatim and preserves
 `bluetooth.*` typed errors with their node status, code, error, and remediation.
-Read routes require `SCOPE_READ`; scan/pair/connect/disconnect/forget require
-`SCOPE_WRITE`. The node bearer token is forwarded only in the request header and
-is never copied into a response or error text. Request timeouts are 20 s for
-status/devices, 30 s for scan, 40 s for pair, 30 s for connect, and 25 s for
-disconnect/forget, comfortably above the node's own bounds.
+Read routes and A2DP status require `SCOPE_READ`; mutations, including power,
+trust, and A2DP profile selection, require `SCOPE_WRITE`. The node bearer token
+is forwarded only in the request header and is never copied into a response or
+error text. Request timeouts are 20 s for status/devices, 30 s for scan, 40 s
+for pair, 30 s for connect, and 25 s for disconnect/forget, comfortably above
+the node's own bounds.
 
 The pre-existing controller-local `/api/v1/bluetooth/*` routes still manage the
 controller host through `controller/bluetooth.py`; they are unchanged.

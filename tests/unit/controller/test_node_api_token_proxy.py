@@ -2587,6 +2587,166 @@ def test_bluetooth_forget_proxy_preserves_typed_unavailable(fake_node, tmp_path)
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+@pytest.mark.parametrize(
+    "method,controller_path,body,node_path,node_body",
+    [
+        (
+            "POST",
+            "power",
+            {"powered": True},
+            "/bluetooth/power",
+            {"powered": True},
+        ),
+        (
+            "POST",
+            "trust",
+            {"address": "AA:BB:CC:DD:EE:FF", "trusted": False},
+            "/bluetooth/trust",
+            {"address": "AA:BB:CC:DD:EE:FF", "trusted": False},
+        ),
+        (
+            "GET",
+            "a2dp?address=AA%3ABB%3ACC%3ADD%3AEE%3AFF&profile=ignored",
+            None,
+            "/bluetooth/a2dp?address=AA%3ABB%3ACC%3ADD%3AEE%3AFF&profile=ignored",
+            None,
+        ),
+        (
+            "POST",
+            "a2dp",
+            {"address": "AA:BB:CC:DD:EE:FF", "profile": "a2dp-sink"},
+            "/bluetooth/a2dp",
+            {"address": "AA:BB:CC:DD:EE:FF", "profile": "a2dp-sink"},
+        ),
+    ],
+)
+def test_bluetooth_control_proxies_forward_body_and_query(
+    fake_node, tmp_path, method, controller_path, body, node_path, node_body
+):
+    expected = {"ok": True, "action": controller_path.split("?")[0]}
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    url = f"/api/v1/nodes/{NODE_ID}/bluetooth/{controller_path}"
+    response = (
+        _client(app).get(url)
+        if method == "GET"
+        else _client(app).post(url, json=body)
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["method"] == method
+    assert record["path"] == node_path
+    assert record["body"] == node_body
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_bluetooth_control_proxies_enforce_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}/bluetooth"
+    read_status = client.get(
+        f"{base}/a2dp?address=AA%3ABB%3ACC%3ADD%3AEE%3AFF",
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert read_status.status_code == 200, read_status.text
+    for path, body in (
+        ("power", {"powered": True}),
+        ("trust", {"address": "AA:BB:CC:DD:EE:FF", "trusted": True}),
+        ("a2dp", {"address": "AA:BB:CC:DD:EE:FF", "profile": "a2dp-sink"}),
+    ):
+        denied_write = client.post(
+            f"{base}/{path}",
+            json=body,
+            headers={"Authorization": "Bearer read-token"},
+        )
+        allowed_write = client.post(
+            f"{base}/{path}",
+            json=body,
+            headers={"Authorization": "Bearer write-token"},
+        )
+        assert denied_write.status_code == 403, denied_write.text
+        assert allowed_write.status_code == 200, allowed_write.text
+    assert [record["path"] for record in fake_node.requests] == [
+        "/bluetooth/a2dp?address=AA%3ABB%3ACC%3ADD%3AEE%3AFF",
+        "/bluetooth/power",
+        "/bluetooth/trust",
+        "/bluetooth/a2dp",
+    ]
+
+
+@pytest.mark.parametrize(
+    "controller_path,body",
+    [
+        ("power", b"{"),
+        ("power", b"[]"),
+        ("power", b'{"powered":"yes"}'),
+        ("trust", b'{"address":null}'),
+        ("a2dp", b'{"profile":false}'),
+        ("power", b'{"powered":true}' + b" " * 8192),
+    ],
+)
+def test_bluetooth_control_proxies_reject_malformed_bodies(
+    fake_node, tmp_path, controller_path, body
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/bluetooth/{controller_path}",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code in (400, 413), response.text
+    assert fake_node.requests == []
+
+
+def test_bluetooth_control_proxy_preserves_typed_unsupported(fake_node, tmp_path):
+    expected = {
+        "ok": False,
+        "supported": False,
+        "configured": False,
+        "available": False,
+        "code": "bluetooth.not-configured",
+        "error": "Bluetooth is not configured on this node",
+        "remediation": "Start the node with --bluetooth.",
+    }
+    fake_node.responder = lambda _method, _record: (503, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/bluetooth/power", json={"powered": True}
+    )
+
+    assert response.status_code == 503, response.text
+    assert response.json() == expected
+    assert TOKEN not in response.text
+    assert fake_node.requests[-1]["path"] == "/bluetooth/power"
+
+
 def test_audio_nodes_proxy_preserves_real_graph_json(fake_node, tmp_path):
     expected = {
         "ok": True,

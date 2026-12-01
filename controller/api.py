@@ -4396,6 +4396,95 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             node_id, "/bluetooth/forget", method="POST", body=body, timeout=25.0
         )
 
+    async def _node_bluetooth_control_body(
+        request: Request,
+        required: dict[str, type],
+        optional: dict[str, type],
+        nullable_optional: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Read a small object matching the corresponding Rust request struct."""
+        max_body_bytes = 8 * 1024
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_body_bytes:
+                    raise HTTPException(413, "Bluetooth request body exceeds 8192 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "Bluetooth request Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "Bluetooth request body exceeds 8192 bytes")
+            raw.extend(chunk)
+        try:
+            body = json.loads(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Bluetooth request body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Bluetooth request body must be a JSON object")
+        for key, expected_type in required.items():
+            value = body.get(key)
+            if not isinstance(value, expected_type) or (
+                expected_type is bool and type(value) is not bool
+            ):
+                raise HTTPException(400, f"Bluetooth field '{key}' has an invalid type")
+        nullable_optional = nullable_optional or set()
+        for key, expected_type in optional.items():
+            if key not in body:
+                continue
+            if body[key] is None and key in nullable_optional:
+                continue
+            if not isinstance(body[key], expected_type):
+                raise HTTPException(400, f"Bluetooth field '{key}' has an invalid type")
+        return body
+
+    @app.post("/api/v1/nodes/{node_id}/bluetooth/power")
+    async def node_bluetooth_power(request: Request, node_id: str) -> Any:
+        """Set the node's Bluetooth adapter power state."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _node_bluetooth_control_body(
+            request, required={"powered": bool}, optional={}
+        )
+        return await _proxy_bluetooth_surface(
+            node_id, "/bluetooth/power", method="POST", body=body
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/bluetooth/trust")
+    async def node_bluetooth_trust(request: Request, node_id: str) -> Any:
+        """Trust or untrust one explicit node-side Bluetooth address."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _node_bluetooth_control_body(
+            request,
+            required={},
+            optional={"address": str, "trusted": bool},
+            nullable_optional={"trusted"},
+        )
+        return await _proxy_bluetooth_surface(
+            node_id, "/bluetooth/trust", method="POST", body=body
+        )
+
+    @app.get("/api/v1/nodes/{node_id}/bluetooth/a2dp")
+    async def node_bluetooth_a2dp_status(request: Request, node_id: str) -> Any:
+        """Read A2DP profile state for a node-side Bluetooth address."""
+        _require_scope(request, SCOPE_READ)
+        path = "/bluetooth/a2dp"
+        if request.url.query:
+            path = f"{path}?{request.url.query}"
+        return await _proxy_bluetooth_surface(node_id, path)
+
+    @app.post("/api/v1/nodes/{node_id}/bluetooth/a2dp")
+    async def node_bluetooth_a2dp_set(request: Request, node_id: str) -> Any:
+        """Select an A2DP profile for one explicit node-side Bluetooth address."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _node_bluetooth_control_body(
+            request,
+            required={},
+            optional={"address": str, "profile": str},
+        )
+        return await _proxy_bluetooth_surface(
+            node_id, "/bluetooth/a2dp", method="POST", body=body
+        )
+
     # --- Node-scoped serial/UART proxies ---
     #
     # These forward the Rust node's opt-in /serial/* surface. Typed
