@@ -135,13 +135,17 @@ route changes.
   as a general UDP relay. Never put a Connect bearer token or TURN password in
   a URL or log.
 - The controller-side adapter answers the WebRTC offer. After DTLS establishes
-  the DataChannel, it sends a fresh challenge. The client signs a
-  domain-separated transcript containing the session/device/controller/service
-  tuple, challenge, and available channel-binding material with its separate
-  Ed25519 key. The adapter asks Connect to atomically consume the grant after
-  proof, expiry, revoke, ownership, and service checks. TURN relays opaque DTLS
-  packets opaquely; it cannot inspect or authorize DTLS contents and is not the
-  authorization checker or an application gateway.
+  the DataChannel, it sends a fresh 32-byte challenge inside that encrypted
+  channel. The client proof helper now signs the exact transcript: domain bytes
+  `ozma-controller-service-admission-v1\0`, session/device/controller UUIDs
+  as raw 16-byte values, the fixed service ID as UTF-8 prefixed by a two-byte
+  big-endian length, then the challenge bytes. This proves possession for the
+  one-time grant challenge; it does not bind the signature to a particular
+  DataChannel or DTLS transport, and the helper is not wired into channel
+  admission yet. The adapter must verify the signature and ask Connect to
+  atomically consume the grant after expiry, revoke, ownership, and service
+  checks. TURN relays opaque DTLS packets; it cannot inspect or authorize their
+  contents and is not an application gateway.
 - Keep controller-user authentication separate from Connect account auth. The
   proposed selected-tester flow below provisions a local controller user and
   uses a fixed `auth.login` operation after channel admission; the adapter

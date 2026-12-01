@@ -13,8 +13,10 @@ use ozma_protocol::ApiError;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::connect::{ConnectServiceId, ConnectServiceSessionAudience, ConnectServiceSessionOffer};
 use crate::error::codes;
 
 const SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.wireguard";
@@ -60,6 +62,63 @@ impl ConnectServiceProofKey {
             .try_into()
             .map_err(|_| proof_key_error("sign service proof transcript"))
     }
+
+    /// Prove possession of this enrolled key for a one-time service-session
+    /// challenge. This binds the signature to the Connect offer tuple and
+    /// challenge, but not to a particular DataChannel or DTLS transport.
+    pub fn sign_admission_challenge(
+        &self,
+        offer: &ConnectServiceSessionOffer,
+        challenge: [u8; 32],
+    ) -> Result<String, ApiError> {
+        if offer.contract_version != 1
+            || offer.service_id != ConnectServiceId::ControllerUiApi
+            || offer.audience != ConnectServiceSessionAudience::ControllerServiceV1
+        {
+            return Err(crate::error::connect(
+                "Connect service-session offer is not valid for admission proof",
+            ));
+        }
+
+        let session_id = parse_offer_uuid("session_id", &offer.session_id)?;
+        let device_id = parse_offer_uuid("device_id", &offer.device_id)?;
+        let controller_id = parse_offer_uuid("controller_id", &offer.controller_id)?;
+        if offer.service_proof_public_key != self.public_key_base64()? {
+            return Err(crate::error::connect(
+                "Connect service-session offer does not match the stored proof key",
+            ));
+        }
+
+        let service_id = b"ozma.controller.ui-api";
+        let service_id_len = u16::try_from(service_id.len()).map_err(|_| {
+            crate::error::connect("Connect service identifier is too long for admission proof")
+        })?;
+        let mut transcript = Vec::with_capacity(128);
+        transcript.extend_from_slice(b"ozma-controller-service-admission-v1\0");
+        transcript.extend_from_slice(session_id.as_bytes());
+        transcript.extend_from_slice(device_id.as_bytes());
+        transcript.extend_from_slice(controller_id.as_bytes());
+        transcript.extend_from_slice(&service_id_len.to_be_bytes());
+        transcript.extend_from_slice(service_id);
+        transcript.extend_from_slice(&challenge);
+
+        self.sign(&transcript)
+            .map(|signature| BASE64.encode(signature))
+    }
+}
+
+fn parse_offer_uuid(field: &str, value: &str) -> Result<Uuid, ApiError> {
+    let parsed = Uuid::parse_str(value).map_err(|_| {
+        crate::error::connect(format!(
+            "Connect service-session offer contains an invalid {field}"
+        ))
+    })?;
+    if parsed.to_string() != value {
+        return Err(crate::error::connect(format!(
+            "Connect service-session offer contains a non-canonical {field}"
+        )));
+    }
+    Ok(parsed)
 }
 
 impl std::fmt::Debug for ConnectServiceProofKey {
