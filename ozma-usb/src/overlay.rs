@@ -245,11 +245,22 @@ impl WriteOverlay {
                 ),
             });
         }
-        let mut file = File::open(path)
+        let file = File::open(path)
             .map_err(|source| io_error("open overlay base", path.to_path_buf(), source))?;
-        let mut base = Vec::with_capacity(metadata.len() as usize);
-        file.read_to_end(&mut base)
+        let mut base = Vec::with_capacity(metadata.len().min(config.max_base_bytes + 1) as usize);
+        let read_limit = config.max_base_bytes.saturating_add(1);
+        file.take(read_limit)
+            .read_to_end(&mut base)
             .map_err(|source| io_error("read overlay base", path.to_path_buf(), source))?;
+        if base.len() as u64 > config.max_base_bytes {
+            return Err(UsbError::InvalidField {
+                field: "overlay.base",
+                reason: format!(
+                    "base image {} grew past the configured bound",
+                    path.display()
+                ),
+            });
+        }
         Self::from_bytes(base, config)
     }
 
@@ -616,10 +627,16 @@ impl WriteOverlay {
                 "persistence file exceeds the configured bounds",
             ));
         }
-        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        let mut bytes = Vec::with_capacity(metadata.len().min(allowed + 1) as usize);
         File::open(path)
-            .and_then(|mut file| file.read_to_end(&mut bytes))
+            .and_then(|file| file.take(allowed.saturating_add(1)).read_to_end(&mut bytes))
             .map_err(|source| io_error("read overlay persistence", path.to_path_buf(), source))?;
+        if bytes.len() as u64 > allowed {
+            return Err(corrupt(
+                path,
+                "persistence file grew past the configured bounds",
+            ));
+        }
         self.parse_persistence(path, &bytes)
     }
 
