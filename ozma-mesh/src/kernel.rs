@@ -192,7 +192,11 @@ pub fn parse_wg_dump(output: &str, now_unix_secs: u64) -> Result<WgDump, Datapla
                 "wg show dump peer line is malformed",
             ));
         }
-        let latest_handshake = fields[4].parse::<u64>().unwrap_or(0);
+        let latest_handshake = fields[4].parse::<u64>().map_err(|_| {
+            DataplaneError::command_failed(
+                "wg show dump peer handshake timestamp is not an unsigned integer",
+            )
+        })?;
         let last_handshake_age_secs = if latest_handshake == 0 {
             None
         } else {
@@ -223,8 +227,16 @@ pub fn parse_wg_dump(output: &str, now_unix_secs: u64) -> Result<WgDump, Datapla
             endpoint,
             allowed_ips,
             last_handshake_age_secs,
-            tx_bytes: fields[6].parse::<u64>().unwrap_or(0),
-            rx_bytes: fields[5].parse::<u64>().unwrap_or(0),
+            tx_bytes: fields[6].parse::<u64>().map_err(|_| {
+                DataplaneError::command_failed(
+                    "wg show dump peer transmitted-byte field is not an unsigned integer",
+                )
+            })?,
+            rx_bytes: fields[5].parse::<u64>().map_err(|_| {
+                DataplaneError::command_failed(
+                    "wg show dump peer received-byte field is not an unsigned integer",
+                )
+            })?,
             persistent_keepalive,
         });
     }
@@ -1957,6 +1969,26 @@ mod tests {
         assert_eq!(parsed.peers[1].last_handshake_age_secs, Some(100));
         assert_eq!(parsed.peers[1].persistent_keepalive, Some(25));
         assert!(!format!("{parsed:?}").contains(TEST_PRIVATE));
+    }
+
+    #[test]
+    fn wg_dump_rejects_malformed_peer_counters() {
+        let dump = format!(
+            "{TEST_PRIVATE}\t{PEER_A}\t51820\t0\n\
+             {PEER_A}\t(none)\t(none)\t(none)\t0\tnot-a-counter\t0\toff\n"
+        );
+        let error = parse_wg_dump(&dump, 1_800_000_100).unwrap_err();
+        assert!(error.reason.contains("received-byte"));
+    }
+
+    #[test]
+    fn wg_dump_rejects_malformed_handshake_timestamp() {
+        let dump = format!(
+            "{TEST_PRIVATE}\t{PEER_A}\t51820\t0\n\
+             {PEER_A}\t(none)\t(none)\t(none)\tnot-a-timestamp\t0\t0\toff\n"
+        );
+        let error = parse_wg_dump(&dump, 1_800_000_100).unwrap_err();
+        assert!(error.reason.contains("handshake timestamp"));
     }
 
     #[test]
