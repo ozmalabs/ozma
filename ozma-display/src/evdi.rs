@@ -316,18 +316,16 @@ fn libevdi_paths() -> Vec<PathBuf> {
 
     // `ldconfig -p` catches multiarch/custom loader directories that the
     // static list above does not know about. Failure is normal in containers.
-    if let Ok(output) = Command::new("ldconfig").arg("-p").output() {
-        if output.status.success() {
-            if let Ok(text) = String::from_utf8(output.stdout) {
-                for line in text.lines() {
-                    if line.contains("libevdi.so") {
-                        let Some(index) = line.find("=>") else {
-                            continue;
-                        };
-                        let path = PathBuf::from(line[index + 2..].trim());
-                        if path.exists() {
-                            paths.push(path);
-                        }
+    if let Some(stdout) = bounded_command_stdout("ldconfig", &["-p"], 4 * 1024 * 1024) {
+        if let Ok(text) = String::from_utf8(stdout) {
+            for line in text.lines() {
+                if line.contains("libevdi.so") {
+                    let Some(index) = line.find("=>") else {
+                        continue;
+                    };
+                    let path = PathBuf::from(line[index + 2..].trim());
+                    if path.exists() {
+                        paths.push(path);
                     }
                 }
             }
@@ -339,9 +337,51 @@ fn libevdi_paths() -> Vec<PathBuf> {
     paths
 }
 
+fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Option<Vec<u8>> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let out = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take((limit + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    });
+    let err = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr
+            .take(64 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    });
+    let status = child.wait().ok()?;
+    let bytes = out.join().ok()?.ok()?;
+    let _ = err.join();
+    status
+        .success()
+        .then_some(bytes)
+        .filter(|bytes| bytes.len() <= limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_command_stdout_rejects_oversized_output() {
+        assert!(bounded_command_stdout("sh", &["-c", "printf 1234567890"], 8).is_none());
+        assert_eq!(
+            bounded_command_stdout("sh", &["-c", "printf 1234567890"], 16),
+            Some(b"1234567890".to_vec())
+        );
+    }
 
     fn missing_probe() -> EvdiProbe {
         EvdiProbe {
