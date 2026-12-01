@@ -429,6 +429,23 @@ pub struct StereoResampler {
     initialized: bool,
 }
 
+fn stereo_capacity(frames: usize) -> Result<usize, String> {
+    frames
+        .checked_mul(2)
+        .ok_or_else(|| "audio stereo buffer size overflows usize".to_owned())
+}
+
+fn resampled_capacity(stereo_frames: usize, step: f64) -> Result<usize, String> {
+    let estimated_frames = stereo_frames as f64 / step;
+    if !estimated_frames.is_finite() || estimated_frames > (usize::MAX - 2) as f64 {
+        return Err("audio resampled buffer size overflows usize".to_owned());
+    }
+    let estimated_frames = (estimated_frames as usize)
+        .checked_add(2)
+        .ok_or_else(|| "audio resampled buffer size overflows usize".to_owned())?;
+    stereo_capacity(estimated_frames)
+}
+
 impl Default for StereoResampler {
     fn default() -> Self {
         Self::new()
@@ -481,7 +498,7 @@ impl StereoResampler {
 
         let channels = usize::from(chunk.channels);
         let frames = chunk.samples.len() / channels;
-        let mut stereo = Vec::with_capacity(frames * 2);
+        let mut stereo = Vec::with_capacity(stereo_capacity(frames)?);
         for frame in chunk.samples.chunks_exact(channels) {
             let left = f64::from(frame[0]);
             let right = if channels == 2 {
@@ -492,9 +509,7 @@ impl StereoResampler {
             stereo.push([left, right]);
         }
 
-        let mut output = Vec::with_capacity(
-            ((stereo.len() as f64 / self.step) as usize + 2) * usize::from(CHANNELS),
-        );
+        let mut output = Vec::with_capacity(resampled_capacity(stereo.len(), self.step)?);
         let base = self.consumed as f64;
         for (offset, current) in stereo.iter().enumerate() {
             let index = base + offset as f64;
@@ -1053,6 +1068,12 @@ mod tests {
         chunk.channels = 2;
         chunk.sample_rate = 4_000;
         assert!(resampler.push(&chunk).is_err());
+    }
+
+    #[test]
+    fn resampler_rejects_capacity_overflow_before_allocating() {
+        assert!(stereo_capacity(usize::MAX).is_err());
+        assert!(resampled_capacity(usize::MAX, 1.0).is_err());
     }
 
     #[test]
