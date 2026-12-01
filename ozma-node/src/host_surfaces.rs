@@ -1662,10 +1662,14 @@ async fn run_smartctl(program: &Path, device: &Path) -> Result<Value, String> {
         .ok_or_else(|| "smartctl stderr was not captured".to_owned())?;
 
     let read = async {
-        let (stdout, stdout_truncated) = read_limited_async(stdout, MAX_SMART_BYTES).await?;
-        let (stderr, _) = read_limited_async(stderr, MAX_SMART_STDERR_BYTES).await?;
+        // Drain both pipes concurrently: waiting for stdout first can deadlock
+        // when smartctl fills stderr while it is still producing stdout.
+        let (stdout, stderr) = tokio::try_join!(
+            read_limited_async(stdout, MAX_SMART_BYTES),
+            read_limited_async(stderr, MAX_SMART_STDERR_BYTES),
+        )?;
         let status = child.wait().await?;
-        Ok::<_, std::io::Error>((stdout, stdout_truncated, stderr, status))
+        Ok::<_, std::io::Error>((stdout.0, stdout.1, stderr.0, status))
     };
     let (stdout, stdout_truncated, stderr, _status) =
         match tokio::time::timeout(SMART_TIMEOUT, read).await {
@@ -1749,10 +1753,14 @@ async fn run_mdadm_scan(program: &Path) -> Result<Vec<ScannedArray>, String> {
         .take()
         .ok_or_else(|| "mdadm stderr was not captured".to_owned())?;
     let read = async {
-        let (stdout, stdout_truncated) = read_limited_async(stdout, MAX_MDADM_BYTES).await?;
-        let (stderr, _) = read_limited_async(stderr, MAX_MDADM_BYTES).await?;
+        // Drain both pipes concurrently so a verbose mdadm diagnostic cannot
+        // block the child while the parent waits on stdout.
+        let (stdout, stderr) = tokio::try_join!(
+            read_limited_async(stdout, MAX_MDADM_BYTES),
+            read_limited_async(stderr, MAX_MDADM_BYTES),
+        )?;
         let status = child.wait().await?;
-        Ok::<_, std::io::Error>((stdout, stdout_truncated, stderr, status))
+        Ok::<_, std::io::Error>((stdout.0, stdout.1, stderr.0, status))
     };
     let (stdout, stdout_truncated, stderr, status) =
         match tokio::time::timeout(MDADM_TIMEOUT, read).await {
@@ -2536,6 +2544,31 @@ JSON
 esac
 "#,
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn smartctl_drains_diagnostics_while_reading_json() {
+        let root = fixture_root("smartctl-pipe-drain");
+        let program = root.join("bin/smartctl");
+        write_executable(
+            &program,
+            r##"#!/bin/sh
+i=0
+while [ "$i" -lt 20000 ]; do
+  printf 'diagnostic\n' >&2
+  i=$((i + 1))
+done
+printf '{"device":{"type":"fixture"},"smart_status":{"passed":true}}\n'
+"##,
+        );
+
+        let result = run_smartctl(&program, Path::new("/dev/fixture")).await;
+        assert!(
+            result.is_ok(),
+            "verbose diagnostics must not deadlock: {result:?}"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     fn mdstat_fixture() -> &'static str {
