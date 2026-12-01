@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use tokio::io::AsyncReadExt;
 use thiserror::Error;
 
 /// Geometry of the shared-memory frame file.
@@ -89,7 +90,17 @@ pub async fn read_frame(path: &Path, spec: FrameSpec) -> Result<Vec<u8>, FrameEr
             actual,
         });
     }
-    let buffer = tokio::fs::read(path)
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|error| FrameError::Io {
+            path: path.display().to_string(),
+            message: error.to_string(),
+        })?;
+    // The metadata check above is only an early rejection. The file can be
+    // replaced or grow before the read, so cap the actual read as well.
+    let mut buffer = Vec::with_capacity(expected.saturating_add(1));
+    file.take(expected as u64 + 1)
+        .read_to_end(&mut buffer)
         .await
         .map_err(|error| FrameError::Io {
             path: path.display().to_string(),
