@@ -1449,56 +1449,53 @@ impl LinuxHardwareCollector {
         let mut gpus = Vec::new();
 
         // Try NVIDIA via nvidia-smi
-        let output = Command::new("nvidia-smi")
-            .args([
-                "--query-gpu=index,name,memory.total,memory.used,driver_version,temperature.gpu,temperature.memory,clocks.current.graphics,clocks.current.memory,clocks.current.sm,power.draw,power.limit,fan.speed,utilization.gpu,utilization.nvenc,utilization.nvdec,pcie.link.width.current,pcie.link.gen.current,vbios_version",
-                "--format=csv,noheader,nounits"
-            ])
-            .output();
+        let nvidia_args = [
+            "--query-gpu=index,name,memory.total,memory.used,driver_version,temperature.gpu,temperature.memory,clocks.current.graphics,clocks.current.memory,clocks.current.sm,power.draw,power.limit,fan.speed,utilization.gpu,utilization.nvenc,utilization.nvdec,pcie.link.width.current,pcie.link.gen.current,vbios_version",
+            "--format=csv,noheader,nounits",
+        ];
+        if let Ok(Some(stdout)) =
+            bounded_command_stdout("nvidia-smi", &nvidia_args, MAX_COMMAND_STDOUT_BYTES)
+        {
+            let nvidia_output = String::from_utf8_lossy(&stdout);
 
-        if let Ok(output) = output {
-            if output.status.success() {
-                let nvidia_output = String::from_utf8_lossy(&output.stdout);
-
-                for line in nvidia_output.lines() {
-                    let parts: Vec<&str> = line.split(',').collect();
-                    if parts.len() < 19 {
-                        continue;
-                    }
-
-                    let parse_float = |s: &str| s.trim().parse::<f32>().unwrap_or(0.0);
-                    let parse_int = |s: &str| s.trim().parse::<u32>().unwrap_or(0);
-
-                    let gpu = GpuInfo {
-                        index: parse_int(parts[0]),
-                        vendor: "NVIDIA".to_string(),
-                        model: parts[1].trim().to_string(),
-                        vram_gb: parse_float(parts[2]) / 1024.0,
-                        vram_used_gb: parse_float(parts[3]) / 1024.0,
-                        driver_version: parts[4].trim().to_string(),
-                        temperature_c: parse_float(parts[5]),
-                        vram_temp_c: parse_float(parts[6]),
-                        core_clock_mhz: parse_float(parts[7]),
-                        memory_clock_mhz: parse_float(parts[8]),
-                        shader_clock_mhz: parse_float(parts[9]),
-                        power_w: parse_float(parts[10]),
-                        power_limit_w: parse_float(parts[11]),
-                        fan_percent: parse_float(parts[12]),
-                        utilization_percent: parse_float(parts[13]),
-                        nvenc_usage_percent: parse_float(parts[14]),
-                        nvdec_usage_percent: parse_float(parts[15]),
-                        pcie_width: parse_int(parts[16]),
-                        pcie_gen: parse_int(parts[17]),
-                        bios_version: if parts.len() > 18 {
-                            parts[18].trim().to_string()
-                        } else {
-                            String::new()
-                        },
-                        ..Default::default()
-                    };
-
-                    gpus.push(gpu);
+            for line in nvidia_output.lines() {
+                let parts: Vec<&str> = line.split(',').collect();
+                if parts.len() < 19 {
+                    continue;
                 }
+
+                let parse_float = |s: &str| s.trim().parse::<f32>().unwrap_or(0.0);
+                let parse_int = |s: &str| s.trim().parse::<u32>().unwrap_or(0);
+
+                let gpu = GpuInfo {
+                    index: parse_int(parts[0]),
+                    vendor: "NVIDIA".to_string(),
+                    model: parts[1].trim().to_string(),
+                    vram_gb: parse_float(parts[2]) / 1024.0,
+                    vram_used_gb: parse_float(parts[3]) / 1024.0,
+                    driver_version: parts[4].trim().to_string(),
+                    temperature_c: parse_float(parts[5]),
+                    vram_temp_c: parse_float(parts[6]),
+                    core_clock_mhz: parse_float(parts[7]),
+                    memory_clock_mhz: parse_float(parts[8]),
+                    shader_clock_mhz: parse_float(parts[9]),
+                    power_w: parse_float(parts[10]),
+                    power_limit_w: parse_float(parts[11]),
+                    fan_percent: parse_float(parts[12]),
+                    utilization_percent: parse_float(parts[13]),
+                    nvenc_usage_percent: parse_float(parts[14]),
+                    nvdec_usage_percent: parse_float(parts[15]),
+                    pcie_width: parse_int(parts[16]),
+                    pcie_gen: parse_int(parts[17]),
+                    bios_version: if parts.len() > 18 {
+                        parts[18].trim().to_string()
+                    } else {
+                        String::new()
+                    },
+                    ..Default::default()
+                };
+
+                gpus.push(gpu);
             }
         }
 
