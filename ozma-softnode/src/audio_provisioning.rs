@@ -26,7 +26,7 @@
 //!   the sink name to `ozma-node` and `PULSE_SINK` to the libvirt XML.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
@@ -47,6 +47,7 @@ use ozma_audio::{
 
 /// Default per-VM sink prefix, matching the Python soft node.
 pub const DEFAULT_AUDIO_SINK_PREFIX: &str = "ozma-";
+const MAX_AUDIO_STATE_BYTES: u64 = 1 << 20;
 
 /// Audio backend selected by the operator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -410,7 +411,20 @@ impl AudioProvisionStateStore {
 }
 
 fn load_state(path: &Path) -> AudioProvisionState {
-    match fs::read_to_string(path) {
+    let text = (|| -> io::Result<String> {
+        let file = fs::File::open(path)?;
+        let mut bytes = Vec::with_capacity(4096);
+        file.take(MAX_AUDIO_STATE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_AUDIO_STATE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "audio state file is too large",
+            ));
+        }
+        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    })();
+    match text {
         Ok(text) => match serde_json::from_str::<AudioProvisionState>(&text) {
             Ok(mut state) if state.version == AUDIO_PROVISION_STATE_VERSION => {
                 state.sinks.retain(|record| {
@@ -968,6 +982,14 @@ mod tests {
         assert!(!provisioner.ensure("vm-a").await.unwrap().created);
         provisioner.release("vm-a").await.unwrap();
         assert!(router.removed().is_empty());
+    }
+
+    #[test]
+    fn oversized_state_starts_empty_before_json_parse() {
+        let dir = tempdir().unwrap();
+        let path = state_path(&dir);
+        fs::write(&path, vec![b'x'; (MAX_AUDIO_STATE_BYTES as usize) + 1]).unwrap();
+        assert!(load_state(&path).sinks.is_empty());
     }
 
     #[tokio::test]
