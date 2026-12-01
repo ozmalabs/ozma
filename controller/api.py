@@ -3730,7 +3730,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Room correction endpoints ---
 
     @app.get("/api/v1/audio/room-correction/node-audio")
-    async def get_node_audio_devices(node_id: str = "") -> Any:
+    async def get_node_audio_devices(request: Request, node_id: str = "") -> Any:
         """
         Fetch PipeWire audio devices from a node.
 
@@ -3738,6 +3738,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         The node's real JSON and typed HTTP error are passed through unchanged;
         no empty list is invented for an unreachable or unconfigured node.
         """
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -3747,7 +3748,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_audio_node("GET", node, "/audio/nodes")
 
     @app.get("/api/v1/audio/room-correction/usb-mics")
-    async def list_usb_mics(q: str = "") -> dict[str, Any]:
+    async def list_usb_mics(request: Request, q: str = "") -> dict[str, Any]:
         """
         Autocomplete for USB/XLR mic models.
 
@@ -3758,6 +3759,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         Filtered by q if provided. The list includes all known models from the
         hardcoded seed list.
         """
+        _require_scope(request, SCOPE_READ)
         from room_correction import KNOWN_USB_MICS, USB_MIC_CURVES, normalise_mic_name
         results = []
         for name in KNOWN_USB_MICS:
@@ -3771,12 +3773,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"mics": results}
 
     @app.post("/api/v1/audio/room-correction/sweep")
-    async def run_room_sweep(body: dict) -> dict[str, Any]:
+    async def run_room_sweep(request: Request, body: dict) -> dict[str, Any]:
         """
         Run a room correction sweep. If node_id is specified, the controller
         proxies the sweep to that node (where the audio hardware is).
         Otherwise runs locally on the controller's PipeWire.
         """
+        _require_scope(request, SCOPE_WRITE)
         source = body.get("source", "")
         sink = body.get("sink", "")
         if not source or not sink:
@@ -3817,16 +3820,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "profile": profile.to_dict()}
 
     @app.get("/api/v1/audio/room-correction/profile")
-    async def get_room_correction_profile(node_id: str = "") -> Any:
+    async def get_room_correction_profile(request: Request, node_id: str = "") -> Any:
         """Read the node's stored measured profile through the audio proxy."""
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id) if node_id else None
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
         return await _proxy_audio_node("GET", node, "/audio/room-correction/profile")
 
     @app.post("/api/v1/audio/room-correction/profile")
-    async def put_room_correction_profile(body: dict) -> Any:
+    async def put_room_correction_profile(request: Request, body: dict) -> Any:
         """Store a measured profile on the node, preserving typed errors."""
+        _require_scope(request, SCOPE_WRITE)
         node_id = body.get("node_id", "")
         node = state.nodes.get(node_id) if node_id else None
         if not node:
@@ -3837,8 +3842,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.delete("/api/v1/audio/room-correction/profile")
-    async def delete_room_correction_profile(node_id: str = "") -> Any:
+    async def delete_room_correction_profile(request: Request, node_id: str = "") -> Any:
         """Clear the node's stored measured profile."""
+        _require_scope(request, SCOPE_WRITE)
         node = state.nodes.get(node_id) if node_id else None
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -3847,7 +3853,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.post("/api/v1/audio/room-correction/measure")
-    async def process_room_measurement(body: dict) -> dict[str, Any]:
+    async def process_room_measurement(request: Request, body: dict) -> dict[str, Any]:
         """
         Process a room measurement from the phone/USB mic sweep UI.
 
@@ -3861,6 +3867,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             mic_model: "Blue Yeti",               // display name for USB/XLR mics
         }
         """
+        _require_scope(request, SCOPE_WRITE)
         if not room_correction:
             raise HTTPException(status_code=503, detail="Room correction not available")
         freq_resp = [(f, db) for f, db in body.get("frequency_response", [])]

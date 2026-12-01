@@ -4108,6 +4108,69 @@ def test_audio_nodes_proxy_preserves_real_graph_json(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_room_correction_routes_enforce_read_and_write_scopes(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    write_routes = [
+        ("/api/v1/audio/room-correction/sweep", {"source": "monitor", "sink": "sink"}),
+        (
+            "/api/v1/audio/room-correction/profile",
+            {"node_id": NODE_ID, "profile": {"id": "test", "bands": []}},
+        ),
+        ("/api/v1/audio/room-correction/profile?node_id=" + NODE_ID, None),
+        ("/api/v1/audio/room-correction/measure", {"frequency_response": [[100, -1.0]]}),
+    ]
+    for path, body in write_routes:
+        denied = (
+            client.delete(path, headers=read_headers)
+            if body is None
+            else client.post(path, json=body, headers=read_headers)
+        )
+        assert denied.status_code == 403, (path, denied.text)
+        allowed = (
+            client.delete(path, headers=write_headers)
+            if body is None
+            else client.post(path, json=body, headers=write_headers)
+        )
+        assert allowed.status_code != 403, (path, allowed.text)
+
+    for path in (
+        f"/api/v1/audio/room-correction/node-audio?node_id={NODE_ID}",
+        "/api/v1/audio/room-correction/usb-mics?q=usb",
+        f"/api/v1/audio/room-correction/profile?node_id={NODE_ID}",
+    ):
+        denied = client.get(path, headers={"Authorization": "Bearer write-token"})
+        assert denied.status_code == 403, (path, denied.text)
+        allowed = client.get(path, headers=read_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+
+
 def test_audio_sweep_proxy_passes_typed_error_and_forwards_bounds(fake_node, tmp_path):
     expected = {
         "ok": False,
