@@ -744,3 +744,20 @@ async fn tokio_runner_captures_stdout() {
     assert_eq!(output.stdout, "running\n");
     assert_eq!(output.stderr, "");
 }
+
+#[tokio::test]
+async fn tokio_runner_caps_large_output_without_deadlock() {
+    let argv = ["sh", "-c", "printf '%70000s' x >&2; exit 3"]
+        .iter()
+        .map(|part| (*part).to_string())
+        .collect::<Vec<_>>();
+
+    let error = TokioCommandRunner.run(&argv).await.unwrap_err();
+    match error {
+        PowerError::CommandFailed { stderr, .. } => {
+            assert!(stderr.ends_with("[output truncated]"));
+            assert!(stderr.len() <= 64 * 1024 + " [output truncated]".len());
+        }
+        other => panic!("expected CommandFailed, got {other:?}"),
+    }
+}

@@ -9,6 +9,7 @@ use std::io;
 use std::process::Stdio;
 
 use async_trait::async_trait;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::error::{PowerError, VIRSH_REMEDIATION};
@@ -55,6 +56,8 @@ pub trait CommandRunner: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TokioCommandRunner;
 
+const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
+
 #[async_trait]
 impl CommandRunner for TokioCommandRunner {
     async fn run(&self, argv: &[String]) -> Result<CommandOutput, PowerError> {
@@ -66,11 +69,12 @@ impl CommandRunner for TokioCommandRunner {
         };
 
         let rendered = render_command(argv);
-        let output = Command::new(program)
+        let mut child = Command::new(program)
             .args(arguments)
             .stdin(Stdio::null())
-            .output()
-            .await
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|source| {
                 if source.kind() == io::ErrorKind::NotFound {
                     PowerError::MissingCommand {
@@ -84,12 +88,39 @@ impl CommandRunner for TokioCommandRunner {
                     }
                 }
             })?;
+        let stdout_pipe = child.stdout.take().ok_or_else(|| PowerError::Spawn {
+            command: rendered.clone(),
+            source: io::Error::other("command stdout was not piped"),
+        })?;
+        let stderr_pipe = child.stderr.take().ok_or_else(|| PowerError::Spawn {
+            command: rendered.clone(),
+            source: io::Error::other("command stderr was not piped"),
+        })?;
+        let (stdout, stderr, status) = tokio::join!(
+            read_command_output(stdout_pipe),
+            read_command_output(stderr_pipe),
+            child.wait(),
+        );
+        let stdout = stdout.map_err(|source| PowerError::Spawn {
+            command: rendered.clone(),
+            source,
+        })?;
+        let stderr = stderr
+            .map_err(|source| PowerError::Spawn {
+                command: rendered.clone(),
+                source,
+            })?
+            .trim()
+            .to_string();
+        let status = status
+            .map_err(|source| PowerError::Spawn {
+                command: rendered.clone(),
+                source,
+            })?
+            .code()
+            .unwrap_or(-1);
 
-        let status = output.status.code().unwrap_or(-1);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-
-        if !output.status.success() {
+        if status != 0 {
             return Err(PowerError::CommandFailed {
                 command: rendered,
                 status,
@@ -103,6 +134,21 @@ impl CommandRunner for TokioCommandRunner {
             stderr,
         })
     }
+}
+
+async fn read_command_output<R: AsyncRead + Unpin>(reader: R) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_COMMAND_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    let truncated = bytes.len() > MAX_COMMAND_OUTPUT_BYTES;
+    bytes.truncate(MAX_COMMAND_OUTPUT_BYTES);
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if truncated {
+        text.push_str(" [output truncated]");
+    }
+    Ok(text)
 }
 
 /// Render an argv for diagnostics and error messages.
