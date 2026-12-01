@@ -28,7 +28,7 @@ a remote index. Set `OZMA_DISPLAY_PROFILE=off` to restore the previous all-off
 deployment.
 
 For offline browsing of the free community widget repository, clone or update
-the public Git repository outside Ozma and set
+[`ozmalabs/ozma-widgets`](https://github.com/ozmalabs/ozma-widgets) outside Ozma and set
 `OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` to its checkout root. The asset-db
 API then lists packs under `packs/` and installs a selected pack locally:
 

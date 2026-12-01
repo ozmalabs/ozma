@@ -39,7 +39,8 @@ Practical rules:
 ## Free community packs in the alpha editor
 
 Ozma can browse an explicitly configured local clone of the public
-`ozma-widgets` Git repository from the display editor. Configure
+[`ozmalabs/ozma-widgets`](https://github.com/ozmalabs/ozma-widgets) repository
+from the display editor. Configure
 `OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` to the checkout root; update that
 checkout with Git outside Ozma. Pack installation remains local, validates the
 declared license, paths, hashes, and sizes, and stores files in the controller's

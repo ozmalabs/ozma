@@ -49,6 +49,15 @@ impl SecretServiceConnectDeviceKeyStore {
             .map_err(|_| store_unavailable("open device key"))
     }
 
+    fn pending_registration_entry(account_id: &str) -> Result<keyring::Entry, ApiError> {
+        validate_identifier("account_id", account_id)?;
+        keyring::Entry::new(
+            SECRET_SERVICE_NAME,
+            &format!("account:{account_id}:pending-registration"),
+        )
+        .map_err(|_| store_unavailable("open pending-registration locator"))
+    }
+
     fn read(
         entry: &keyring::Entry,
         operation: &'static str,
@@ -128,11 +137,33 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
         let record = KeyRecord::new(registration_id, key);
         if let Some(existing) = Self::read(&entry, "read pending device key")? {
             if existing == record {
+                Self::pending_registration_entry(account_id)?
+                    .set_secret(registration_id.as_bytes())
+                    .map_err(|_| store_unavailable("write pending-registration locator"))?;
                 return Ok(());
             }
             return Err(store_conflict());
         }
+        // Record the non-secret locator first. If interrupted before the key
+        // write, the next caller sees a stale locator and can safely start a
+        // new registration because no request has reached Connect.
+        Self::pending_registration_entry(account_id)?
+            .set_secret(registration_id.as_bytes())
+            .map_err(|_| store_unavailable("write pending-registration locator"))?;
         Self::write(&entry, &record)
+    }
+
+    fn pending_registration_id(&self, account_id: &str) -> Result<Option<String>, ApiError> {
+        let entry = Self::pending_registration_entry(account_id)?;
+        let bytes = match entry.get_secret() {
+            Ok(bytes) => Zeroizing::new(bytes),
+            Err(keyring::Error::NoEntry) => return Ok(None),
+            Err(_) => return Err(store_unavailable("read pending-registration locator")),
+        };
+        let registration_id = std::str::from_utf8(&bytes)
+            .map_err(|_| store_unavailable("validate pending-registration locator"))?;
+        validate_identifier("registration_id", registration_id)?;
+        Ok(Some(registration_id.to_owned()))
     }
 
     fn bind_registration(
@@ -145,7 +176,9 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
         let bound = Self::device_entry(account_id, device_id)?;
         let Some(record) = Self::read(&pending, "read pending device key")? else {
             return match Self::read(&bound, "read bound device key")? {
-                Some(existing) if existing.registration_id == registration_id => Ok(()),
+                Some(existing) if existing.registration_id == registration_id => {
+                    self.clear_pending_registration(account_id, registration_id)
+                }
                 _ => Err(store_conflict()),
             };
         };
@@ -158,7 +191,8 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
             None => Self::write(&bound, &record)?,
         }
         // If deletion fails, both records remain and a retry can finish binding.
-        Self::delete(&pending, "remove pending device key after binding")
+        Self::delete(&pending, "remove pending device key after binding")?;
+        self.clear_pending_registration(account_id, registration_id)
     }
 
     fn load_registration_key(
@@ -191,7 +225,28 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
 
     fn remove_registration(&self, account_id: &str, registration_id: &str) -> Result<(), ApiError> {
         let entry = Self::registration_entry(account_id, registration_id)?;
-        Self::delete(&entry, "remove pending device key")
+        Self::delete(&entry, "remove pending device key")?;
+        self.clear_pending_registration(account_id, registration_id)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl SecretServiceConnectDeviceKeyStore {
+    fn clear_pending_registration(
+        &self,
+        account_id: &str,
+        registration_id: &str,
+    ) -> Result<(), ApiError> {
+        let entry = Self::pending_registration_entry(account_id)?;
+        let current = match entry.get_secret() {
+            Ok(bytes) => Zeroizing::new(bytes),
+            Err(keyring::Error::NoEntry) => return Ok(()),
+            Err(_) => return Err(store_unavailable("read pending-registration locator")),
+        };
+        if current.as_slice() == registration_id.as_bytes() {
+            Self::delete(&entry, "remove pending-registration locator")?;
+        }
+        Ok(())
     }
 }
 
@@ -260,6 +315,11 @@ pub trait ConnectDeviceKeyStore: Send + Sync {
         account_id: &str,
         registration_id: &str,
     ) -> Result<Option<WgPrivateKey>, ApiError>;
+
+    /// Return the account's latest pending registration ID after app restart.
+    /// The ID is not secret and is stored as a Secret Service locator so the
+    /// caller can retry enrollment with the same key and idempotency identity.
+    fn pending_registration_id(&self, account_id: &str) -> Result<Option<String>, ApiError>;
 
     /// Bind a stored registration to Connect's server-generated device ID.
     fn bind_registration(

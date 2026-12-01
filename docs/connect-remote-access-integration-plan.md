@@ -1,7 +1,10 @@
 # Ozma Connect remote-access integration plan
 
-**Status:** planned; the current `LinuxConnectTunnel` is a library slice, not a
-complete user flow. The Rust API/tunnel details and current constraints are in
+**Status:** the Linux `connect-account` CLI now supports hidden-prompt invite
+redemption/login, owner-scoped inventory, and logout with an origin-bound
+Secret Service session. Tunnel setup remains a library slice because no
+approved privilege boundary connects a user-session keyring to host networking.
+The Rust API/tunnel details and current constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope
@@ -27,13 +30,14 @@ helper IPC payloads.
 
 ### 1. Complete the Connect client contract
 
-- Add typed owner-scoped `GET /api/v1/controllers` and `GET /api/v1/devices`
+- [x] Add typed owner-scoped `GET /api/v1/controllers` and `GET /api/v1/devices`
   methods matching the private API schemas. Preserve server status and
   provisioning states; do not infer controller ownership client-side.
 - Keep login, invitation redemption, session lookup/refresh/logout, enrollment,
   device config, and revocation on the existing `ConnectClient` boundary.
-- Document contract versioning and handle unknown response fields/states
-  without treating them as authorization to connect.
+- [x] Handle unknown lifecycle states by failing deserialization closed rather
+  than treating them as authorization to connect.
+- Document contract versioning across public client and private service releases.
 
 **Gate:** a native client can list only the signed-in user's controllers and
 devices and can identify a device that is active, pending, revoked, or in an
@@ -41,21 +45,31 @@ error state.
 
 ### 2. Add protected account/session persistence
 
-- Store Connect access/refresh credentials in the OS credential service; do not
+- [x] Store Connect access/refresh credentials in the Linux OS credential
+  service; the session and last-account locator are bound to the normalized
+  Connect service URL. Do not
   put them in settings files, logs, browser storage, CLI arguments, or the
   controller's local API token store.
 - Serialize refresh for each account. Persist the rotated refresh credential
-  atomically before another request can use the previous value. Clear the
-  stored session on logout, server rejection, or account removal.
+  atomically before another request can use the previous value. Explicit logout
+  revokes then removes the stored session; add stale-session cleanup on server
+  rejection and account removal.
 - Keep device WireGuard private keys and pending registration IDs in the
   existing protected device-key store, separate from account credentials.
-- Make first-time invite activation and login explicit, with password entry in
-  a native trusted surface and no logging of codes/passwords/tokens.
+- [x] Make first-time invite activation and login explicit in the Linux CLI;
+  passwords and invitation codes use hidden terminal prompts. The CLI does not
+  automatically refresh tokens; expired sessions require re-login until
+  refresh can be serialized across processes.
 
 **Gate:** restart the app and recover the account/device inventory without
 reusing a consumed refresh token or exposing credentials in application logs.
 
 ### 3. Build a user-triggered Linux onboarding and device flow
+
+The account and inventory CLI is unprivileged. It does not invoke tunnel
+enrollment or network setup. Do not run the whole process as root to bridge
+this gap: that can switch to a different Secret Service identity. A dedicated
+native privilege helper and explicit OS authorization must be designed first.
 
 - Show the Connect service origin and signed-in account. Let the user choose an
   owned controller from the inventory; display its name/identity and the

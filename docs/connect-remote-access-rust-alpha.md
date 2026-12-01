@@ -4,7 +4,7 @@ See the staged [Ozma-facing remote-access integration plan](connect-remote-acces
 for the native app/helper boundary, session persistence, user flow, platform
 scope, and external acceptance gates.
 
-## Current slice: typed API, Linux key storage, and tunnel lifecycle
+## Current slice: account CLI, typed API, Linux key storage, and tunnel lifecycle
 
 `ozma-client` now exposes `ConnectClient`, a native HTTP API client for the
 invite-only Connect account session and client-device lifecycle, a Linux-only
@@ -15,6 +15,7 @@ client device. It covers:
 - `POST /api/v1/auth/login`, `GET /api/v1/auth/session`,
   `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, and
   `POST /api/v1/auth/invitations/redeem`.
+- `GET /api/v1/controllers` and `GET /api/v1/devices` for owner-scoped inventory.
 - `POST /api/v1/devices` for enrollment, `DELETE
   /api/v1/devices/{device_id}` for revocation, and `GET
   /api/v1/devices/{device_id}/config` for configuration reads.
@@ -25,7 +26,26 @@ default bearer token, and authenticated methods explicitly accept a
 `ConnectSession`. They are not shared with `ControllerClient` credentials.
 Refresh rotates the in-memory token pair after success; callers must serialize
 refresh attempts because the server consumes each refresh token once. Logout
-consumes the session value. There is no secure persistent Connect token storage yet.
+consumes the session value. On Linux, `SecretServiceConnectSessionStore`
+persists sessions in the unlocked desktop Secret Service and binds each saved
+session to the normalized Connect API URL. The account locator also remains in
+the credential store, so tokens are never loaded for a different service URL.
+
+The Linux CLI supports hidden-prompt invitation redemption/login, owner-scoped
+controller and device listing, and logout:
+
+```sh
+ozma-client connect-account --connect-url https://connect.example redeem --email tester@example.com
+ozma-client connect-account --connect-url https://connect.example login --email tester@example.com
+ozma-client connect-account --connect-url https://connect.example controllers
+ozma-client connect-account --connect-url https://connect.example devices
+ozma-client connect-account --connect-url https://connect.example logout
+```
+
+Passwords and invitation codes are read from hidden terminal prompts, never
+command-line arguments. The CLI does not automatically refresh tokens. When a
+saved session expires or is revoked, sign in again; cross-process refresh
+serialization is needed before automatic rotation is safe.
 
 The API client accepts a caller-provided WireGuard public key. `LinuxConnectTunnel`
 persists the private key and stable UUID v4 registration ID before enrollment,
@@ -42,7 +62,11 @@ can be retried.
 and the PipeWire clang include path configured. Formatting and whitespace checks
 also pass. No test suite or real remote network flow has been run. The Linux
 slice requires root, `ip`, `wg`, WireGuard kernel support, and an unlocked
-Secret Service; it is not yet alpha-ready.
+Secret Service; it is not yet alpha-ready. The CLI currently does not start or
+stop tunnels. Tunnel setup needs host network privileges while the account
+session belongs in the user's Secret Service. Running the whole client as root
+can select a different keyring, so this remains an experimental library slice
+until a dedicated native helper and explicit privilege/consent flow exist.
 
 ## Exact Connect contract
 
@@ -83,8 +107,9 @@ service origin, for example `https://connect.example`; the client appends the
    reconnect, and server revocation.
 2. Exercise failure recovery on a Linux host, including pending provisioning,
    API timeouts, local setup failure, stop failure, and Secret Service restart.
-3. Decide and document token persistence/refresh for the desktop app. Refresh
-   calls must be serialized because the server consumes each refresh token once.
+3. Integrate the account CLI with a native, user-session-aware privilege helper.
+   Keep browser pages out of private-key and host-network operations. Add
+   cross-process serialized refresh before enabling automatic token rotation.
 4. Confirm firewall and controller service exposure match the alpha's explicit
    reachable-service set. The tunnel health probe alone does not prove the
    intended control surface is protected or usable.

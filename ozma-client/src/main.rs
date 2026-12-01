@@ -25,6 +25,11 @@ use ozma_client::{
     ClientEvent, ControllerClient, ControllerNode, NativeClientConfig, NativeSessionClient,
     NodeApiClient, VideoAssembler, VideoFrame,
 };
+#[cfg(target_os = "linux")]
+use ozma_client::{
+    ConnectClient, ConnectInvitationRedeemRequest, ConnectLoginRequest, ConnectSession,
+    SecretServiceConnectSessionStore,
+};
 use ozma_decode::VideoDecoder as _;
 use ozma_protocol::{
     ApiError, AudioSpec, ChannelKind, ClientId, ConsentRequirement, DisplayMode, InputEvent,
@@ -32,6 +37,8 @@ use ozma_protocol::{
     SessionState, TrackId, TrackKind, TrackSpec, TransportPreference,
 };
 use serde_json::json;
+#[cfg(target_os = "linux")]
+use zeroize::Zeroizing;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -213,6 +220,38 @@ enum Command {
         #[arg(long)]
         input_latency: bool,
     },
+
+    /// Manage an Ozma Connect account using the native Linux CLI.
+    #[cfg(target_os = "linux")]
+    ConnectAccount {
+        /// Private Connect API base URL; credentials are stored bound to this URL.
+        #[arg(long, env = "OZMA_CONNECT_URL", value_name = "URL")]
+        connect_url: String,
+
+        #[command(subcommand)]
+        command: ConnectAccountCommand,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+enum ConnectAccountCommand {
+    /// Activate an invitation. Code and password are read from hidden prompts.
+    Redeem {
+        #[arg(long, value_name = "EMAIL")]
+        email: String,
+    },
+    /// Sign in. Password is read from a hidden prompt.
+    Login {
+        #[arg(long, value_name = "EMAIL")]
+        email: String,
+    },
+    /// List controllers owned by the stored account session.
+    Controllers,
+    /// List devices owned by the stored account session.
+    Devices,
+    /// Revoke the current account session and remove it from Secret Service.
+    Logout,
 }
 
 #[tokio::main]
@@ -318,6 +357,163 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
             )
             .await
         }
+        #[cfg(target_os = "linux")]
+        Command::ConnectAccount {
+            connect_url,
+            command,
+        } => connect_account(&connect_url, command, options.json).await,
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn connect_account(
+    service_url: &str,
+    command: ConnectAccountCommand,
+    json_output: bool,
+) -> Result<(), ApiError> {
+    let client = ConnectClient::new(service_url)?;
+    let sessions = SecretServiceConnectSessionStore;
+    match command {
+        ConnectAccountCommand::Redeem { email } => {
+            let invitation_code = prompt_hidden("Invitation code: ")?;
+            let password = prompt_hidden("New password: ")?;
+            let request = ConnectInvitationRedeemRequest {
+                invitation_code: invitation_code.to_string(),
+                email,
+                password: password.to_string(),
+            };
+            let session = client.redeem_invitation(&request).await?;
+            sessions.save_for_origin(&session, client.base_url())?;
+            print_session_identity(
+                &session.user.id,
+                &session.user.email,
+                &session.user.plan,
+                json_output,
+            );
+            Ok(())
+        }
+        ConnectAccountCommand::Login { email } => {
+            let password = prompt_hidden("Connect password: ")?;
+            let request = ConnectLoginRequest {
+                email,
+                password: password.to_string(),
+            };
+            let session = client.login(&request).await?;
+            sessions.save_for_origin(&session, client.base_url())?;
+            print_session_identity(
+                &session.user.id,
+                &session.user.email,
+                &session.user.plan,
+                json_output,
+            );
+            Ok(())
+        }
+        ConnectAccountCommand::Controllers => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let controllers = client.controllers(&session).await?;
+            if json_output {
+                println!("{}", json!({"items": controllers}));
+                return Ok(());
+            }
+            for controller in controllers {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    controller.id,
+                    controller.name,
+                    controller.status,
+                    controller.provisioning_state,
+                    controller.version.as_deref().unwrap_or("-")
+                );
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Devices => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let devices = client.devices(&session).await?;
+            if json_output {
+                println!("{}", json!({"items": devices}));
+                return Ok(());
+            }
+            for device in devices {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    device.id,
+                    device.controller_id,
+                    device.name,
+                    device.status,
+                    device.provisioning_state
+                );
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Logout => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let account_id = session.user.id.clone();
+            client.logout(session).await?;
+            sessions.delete(&account_id).map_err(|error| {
+                error.with_remediation(
+                    "Connect revoked the remote session, but the local credential remains in Secret Service. Retry logout or remove the `io.ozmalabs.ozma-connect.session` credential for this account.",
+                )
+            })?;
+            if json_output {
+                println!("{}", json!({"status":"logged_out"}));
+            } else {
+                println!("Connect session revoked and removed from Secret Service.");
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn load_connect_session(
+    client: &ConnectClient,
+    sessions: &SecretServiceConnectSessionStore,
+) -> Result<ConnectSession, ApiError> {
+    let session = sessions
+        .load_last_for_origin(client.base_url())?
+        .ok_or_else(|| {
+            ApiError::new(
+                codes::CLIENT_CONFIG,
+                "No Connect session is stored for this service.",
+            )
+            .with_remediation(
+                "Run `ozma-client connect-account --connect-url URL login --email EMAIL`.",
+            )
+        })?;
+    client.session(&session).await.map_err(|error| {
+        error.with_remediation(
+            "The saved session is expired or revoked. Sign in again with the same Connect service URL.",
+        )
+    })?;
+    Ok(session)
+}
+
+#[cfg(target_os = "linux")]
+fn prompt_hidden(prompt: &str) -> Result<Zeroizing<String>, ApiError> {
+    rpassword::prompt_password(prompt)
+        .map(Zeroizing::new)
+        .map_err(|_| {
+            ApiError::new(
+                codes::CLIENT_CONFIG,
+                "Could not read a hidden secret from the terminal.",
+            )
+            .with_remediation("Run this command from an interactive terminal.")
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn print_session_identity(account_id: &str, email: &str, plan: &str, json_output: bool) {
+    if json_output {
+        println!(
+            "{}",
+            json!({"account_id":account_id,"email":email,"plan":plan})
+        );
+    } else {
+        println!("Connect session stored in the OS credential service.");
+        println!("account_id: {account_id}");
+        println!("email: {email}");
+        println!("plan: {plan}");
     }
 }
 

@@ -47,6 +47,7 @@ uuid = { workspace = true }
 zeroize = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+rpassword = "=7.3.1"
 # Linux Connect device keys are stored in Secret Service (e.g. GNOME Keyring or
 # KWallet); do not enable keyring's mock or kernel-keyutils fallback stores.
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }

@@ -15,7 +15,7 @@ use reqwest::{Client, Method, RequestBuilder, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error;
 use crate::http::{self, DEFAULT_HTTP_TIMEOUT};
@@ -82,11 +82,13 @@ impl ConnectSession {
     /// Reconstitute a session after a credential-store read.
     pub(crate) fn from_persistence_parts(
         user: ConnectUser,
-        access_token: String,
-        refresh_token: String,
+        mut access_token: String,
+        mut refresh_token: String,
         expires_in: u64,
     ) -> Option<Self> {
         if user.id.trim().is_empty() || access_token.is_empty() || refresh_token.is_empty() {
+            access_token.zeroize();
+            refresh_token.zeroize();
             return None;
         }
         Some(Self {
@@ -123,10 +125,16 @@ impl Drop for ConnectRefreshToken {
 }
 
 /// Login credentials accepted by `POST /api/v1/auth/login`.
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 pub struct ConnectLoginRequest {
     pub email: String,
     pub password: String,
+}
+
+impl Drop for ConnectLoginRequest {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
 }
 
 /// Invitation redemption accepted by `POST /api/v1/auth/invitations/redeem`.
@@ -135,11 +143,18 @@ pub struct ConnectLoginRequest {
 /// 1024 characters), a valid email, and a password between 12 and 1024
 /// characters. Passwords are not included in `Debug` output because this
 /// request intentionally does not implement `Debug`.
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 pub struct ConnectInvitationRedeemRequest {
     pub invitation_code: String,
     pub email: String,
     pub password: String,
+}
+
+impl Drop for ConnectInvitationRedeemRequest {
+    fn drop(&mut self) {
+        self.invitation_code.zeroize();
+        self.password.zeroize();
+    }
 }
 
 /// A WireGuard public key and client metadata for device enrollment.
@@ -160,7 +175,7 @@ pub struct ConnectDeviceEnrollmentRequest {
 }
 
 /// Device lifecycle states returned by the Connect remote-access API.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectDeviceStatus {
     Pending,
@@ -170,8 +185,21 @@ pub enum ConnectDeviceStatus {
     Failed,
 }
 
+impl fmt::Display for ConnectDeviceStatus {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::Revoked => "revoked",
+            Self::RevocationPending => "revocation_pending",
+            Self::Failed => "failed",
+        };
+        formatter.write_str(state)
+    }
+}
+
 /// A Connect client-device record.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ConnectDevice {
     pub id: String,
     pub controller_id: String,
@@ -183,7 +211,7 @@ pub struct ConnectDevice {
 }
 
 /// Controller provisioning states returned by the owner-scoped inventory API.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectControllerProvisioningState {
     Pending,
@@ -192,8 +220,20 @@ pub enum ConnectControllerProvisioningState {
     RevocationPending,
 }
 
+impl fmt::Display for ConnectControllerProvisioningState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::Failed => "failed",
+            Self::RevocationPending => "revocation_pending",
+        };
+        formatter.write_str(state)
+    }
+}
+
 /// A controller owned by the authenticated Connect account.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ConnectController {
     pub id: String,
     pub name: String,
@@ -311,7 +351,7 @@ impl ConnectClient {
                 "Connect login",
             )
             .await?;
-        Ok(payload.into_session())
+        payload.into_session()
     }
 
     /// Redeem an invite and create an authenticated session using
@@ -327,7 +367,7 @@ impl ConnectClient {
                 "Connect invitation redemption",
             )
             .await?;
-        Ok(payload.into_session())
+        payload.into_session()
     }
 
     /// Validate the access token using `GET /api/v1/auth/session`.
@@ -353,7 +393,7 @@ impl ConnectClient {
             refresh_token: &session.refresh_token.0,
         });
         let payload: AuthSessionPayload = self.send_json(request, "Connect refresh").await?;
-        *session = payload.into_session();
+        *session = payload.into_session()?;
         Ok(())
     }
 
@@ -463,27 +503,34 @@ impl ConnectClient {
     ) -> Result<T, ApiError> {
         let response = request.send().await.map_err(error::transport_error)?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(error::transport_error)?;
+        let bytes = Zeroizing::new(
+            response
+                .bytes()
+                .await
+                .map_err(error::transport_error)?
+                .to_vec(),
+        );
         if !status.is_success() {
-            return Err(error::http_response_error(status, &bytes));
+            return Err(connect_http_error(status));
         }
-        serde_json::from_slice(&bytes).map_err(|parse_error| {
-            error::connect(format!(
-                "The {surface} returned invalid JSON: {parse_error}"
-            ))
-            .with_details(json!({
-                "status": status.as_u16(),
-                "body": String::from_utf8_lossy(&bytes[..bytes.len().min(512)]),
-            }))
+        serde_json::from_slice(&bytes).map_err(|_| {
+            error::connect(format!("The {surface} returned invalid JSON"))
+                .with_details(json!({"status": status.as_u16()}))
         })
     }
 
     async fn send_empty(&self, request: RequestBuilder, surface: &str) -> Result<(), ApiError> {
         let response: Response = request.send().await.map_err(error::transport_error)?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(error::transport_error)?;
+        let bytes = Zeroizing::new(
+            response
+                .bytes()
+                .await
+                .map_err(error::transport_error)?
+                .to_vec(),
+        );
         if !status.is_success() {
-            return Err(error::http_response_error(status, &bytes));
+            return Err(connect_http_error(status));
         }
         // The API intentionally returns 204 for logout and device revoke.
         // Accept a JSON response too for forward-compatible controller proxies.
@@ -497,6 +544,11 @@ impl ConnectClient {
     }
 }
 
+fn connect_http_error(status: reqwest::StatusCode) -> ApiError {
+    error::connect(format!("Connect returned HTTP {status}"))
+        .with_details(json!({ "status": status.as_u16() }))
+}
+
 #[derive(Deserialize)]
 struct AuthSessionPayload {
     user: ConnectUser,
@@ -506,13 +558,23 @@ struct AuthSessionPayload {
 }
 
 impl AuthSessionPayload {
-    fn into_session(self) -> ConnectSession {
-        ConnectSession {
-            user: self.user,
-            access_token: ConnectAccessToken(self.access_token),
-            refresh_token: ConnectRefreshToken(self.refresh_token),
-            expires_in: self.expires_in,
+    fn into_session(mut self) -> Result<ConnectSession, ApiError> {
+        if self.user.id.trim().is_empty()
+            || self.access_token.is_empty()
+            || self.refresh_token.is_empty()
+        {
+            self.access_token.zeroize();
+            self.refresh_token.zeroize();
+            return Err(error::connect(
+                "Connect returned an invalid authentication response",
+            ));
         }
+        Ok(ConnectSession {
+            user: self.user,
+            access_token: ConnectAccessToken(std::mem::take(&mut self.access_token)),
+            refresh_token: ConnectRefreshToken(std::mem::take(&mut self.refresh_token)),
+            expires_in: self.expires_in,
+        })
     }
 }
 
