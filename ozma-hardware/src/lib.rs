@@ -918,7 +918,7 @@ impl LinuxHardwareCollector {
         for entry in indexes {
             let path = entry.path();
             let read = |name: &str| -> Option<String> {
-                fs::read_to_string(path.join(name))
+                self.read_file_to_string(path.join(name).to_str().unwrap_or(""))
                     .ok()
                     .map(|v| v.trim().to_owned())
             };
@@ -2122,7 +2122,8 @@ impl LinuxHardwareCollector {
         for entry in entries.flatten() {
             let path = entry.path();
             let dir_name = entry.file_name().to_string_lossy().to_string();
-            let chip = fs::read_to_string(path.join("name"))
+            let chip = self
+                .read_file_to_string(path.join("name").to_str().unwrap_or(""))
                 .map(|value| value.trim().to_string())
                 .ok()
                 .filter(|value| !value.is_empty())
