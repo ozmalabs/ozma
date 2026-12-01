@@ -86,7 +86,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import labs.ozma.android.ffi.DisplayNodeData
 import labs.ozma.android.ffi.OzmaNative
 import labs.ozma.android.ffi.SessionCallback
 import labs.ozma.android.input.HidKeyCodes
@@ -276,10 +275,100 @@ private fun FleetScreen(
             }
         }
 
+        val onlineCount = nodes.count { it.online }
+        val totalCount = nodes.size.coerceAtLeast(1)
+        val controllerDashboardIr = remember(nodes, fleetClient) {
+            val modeLabel = if (fleetClient != null) "Controller Online" else "Preview Mode"
+            val pct = (onlineCount * 100) / totalCount
+            """
+            {
+              "viewport": {"x": 0, "y": 0, "width": 1080, "height": 420},
+              "nodes": [
+                {
+                  "id": "ctrl-dashboard",
+                  "bounds": {"x": 0, "y": 0, "width": 1080, "height": 420},
+                  "role": "panel",
+                  "label": "Controller Display IR Dashboard",
+                  "children": [
+                    {
+                      "id": "ctrl-row-header",
+                      "bounds": {"x": 0, "y": 0, "width": 1040, "height": 40},
+                      "role": "row",
+                      "children": [
+                        {
+                          "id": "ctrl-status-badge",
+                          "bounds": {"x": 0, "y": 0, "width": 200, "height": 32},
+                          "role": "status",
+                          "label": "$modeLabel"
+                        },
+                        {
+                          "id": "ctrl-fleet-summary",
+                          "bounds": {"x": 210, "y": 0, "width": 300, "height": 32},
+                          "role": "text",
+                          "label": "Online Nodes",
+                          "value": "$onlineCount / ${nodes.size}"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ctrl-fleet-gauge",
+                      "bounds": {"x": 0, "y": 48, "width": 1040, "height": 48},
+                      "role": "gauge",
+                      "label": "Fleet Availability",
+                      "value": "$pct%"
+                    },
+                    {
+                      "id": "ctrl-actions-row",
+                      "bounds": {"x": 0, "y": 104, "width": 1040, "height": 48},
+                      "role": "row",
+                      "children": [
+                        {
+                          "id": "ctrl-action-refresh",
+                          "bounds": {"x": 0, "y": 0, "width": 180, "height": 40},
+                          "role": "button",
+                          "label": "Sync Fleet",
+                          "interactive": true,
+                          "focused": false
+                        },
+                        {
+                          "id": "ctrl-action-primary-kvm",
+                          "bounds": {"x": 190, "y": 0, "width": 200, "height": 40},
+                          "role": "button",
+                          "label": "Open Primary KVM",
+                          "interactive": true,
+                          "focused": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent()
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "controller-display-ir-dashboard") {
+                DisplayIrRenderer(
+                    irJson = controllerDashboardIr,
+                    onAction = { actionId ->
+                        when (actionId) {
+                            "ctrl-action-refresh" -> refreshNodes()
+                            "ctrl-action-primary-kvm" -> {
+                                val target = nodes.firstOrNull { it.online } ?: nodes.firstOrNull()
+                                if (target != null) {
+                                    onOpenKvm(target)
+                                } else {
+                                    statusMessage = "No fleet nodes available"
+                                }
+                            }
+                        }
+                    },
+                )
+            }
             items(nodes, key = { it.id }) { node ->
                 FleetNodeCard(
                     node = node,
@@ -555,10 +644,6 @@ private fun KvmConsoleScreen(
           ]
         }
         """.trimIndent()
-    }
-
-    val displayProjection = remember(sampleSceneJson) {
-        OzmaNative.projectDisplayIrSafe(sampleSceneJson).getOrNull()
     }
 
     Column(
@@ -919,8 +1004,25 @@ private fun KvmConsoleScreen(
             }
         }
 
-        Text("Display IR Native Cards", style = MaterialTheme.typography.titleSmall)
-        DisplayIrCardList(nodes = displayProjection?.nodes.orEmpty())
+        Text("Display IR Native Renderer", style = MaterialTheme.typography.titleSmall)
+        DisplayIrRenderer(
+            irJson = sampleSceneJson,
+            onAction = { actionId ->
+                when (actionId) {
+                    "btn-bios" -> {
+                        sendMacros("UEFI Setup", inputController.buildEnterBios())
+                        if (node != null && fleetClient != null) {
+                            scope.launch(Dispatchers.IO) {
+                                fleetClient.rpaEnterBios(node.id)
+                            }
+                        }
+                    }
+                    else -> {
+                        lastMacroStatus = "Display IR action: $actionId"
+                    }
+                }
+            },
+        )
     }
 
     if (showKeyboardDialog) {
@@ -982,29 +1084,6 @@ private fun KvmConsoleScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun DisplayIrCardList(nodes: List<DisplayNodeData>) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(nodes, key = { it.id }) { node ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        "${node.role.uppercase()} • ${node.label ?: node.id}",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    if (!node.value.isNullOrBlank()) {
-                        Text(node.value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(
-                        "bounds=(${node.x}, ${node.y}, ${node.width}x${node.height}) interactive=${node.interactive}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
     }
 }
 
