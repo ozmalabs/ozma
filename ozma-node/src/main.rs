@@ -4415,8 +4415,9 @@ async fn run() -> std::process::ExitCode {
                  denial, timeout, or missing portal leaves the node running without capture \
                  (never a fake source). Remaining limits: a compositor that exposes the screen \
                  only through the portal fd cannot be opened by the current PipeWire backend \
-                 (typed error), returned portal restore tokens are not persisted, /audio/nodes \
-                 is still a typed 501, and desktop sink creation is not implemented. Capture or \
+                 (typed error), and live compositor consent/fd validation remains host-gated. \
+                 /audio/nodes and /audio/sweep require a configured audio router and otherwise \
+                 return typed 503 responses; desktop sink creation remains opt-in. Capture or \
                  input failures downgrade capabilities; the node keeps running rather than \
                  claiming a source it did not open."
             );

@@ -56,9 +56,11 @@ real provider or a documented product decision:
    create/reuse `ozma-desktop-<seat>` null sinks via `pactl` and unload
    node-created modules on shutdown. CI tests use an injected fake command
    runner rather than a live PulseAudio/PipeWire daemon.
-4. **`GET /audio/nodes` and `POST /audio/sweep`.** The Python desktop node
-   enumerated `pw-dump` audio nodes and proxied a room-correction sweep. The Rust
-   node returns typed 501 stubs for both.
+4. **`GET /audio/nodes` and `POST /audio/sweep`.** The Rust desktop profile now
+   exposes a bounded read-only audio graph snapshot and a generated-sweep
+   measurement through the configured PipeWire/PulseAudio router. The routes
+   return typed `503` responses when no router is configured; fake-runner
+   coverage is in `ozma-node` and live-server validation remains host-gated.
 5. **Multiseat.** The Python agent has `multiseat/` seat assignment and device
    ownership. [`ozma-multiseat`](../ozma-multiseat) now includes display/input
    backends, hub grouping, seat plans, per-seat `ozma-node` argv, real-process
