@@ -844,9 +844,16 @@ step; **Gap** = no Rust path.
   and display modes. Explicit bitmap OCR remains available and may be unsuitable
   for anti-aliased text. `testbench._capture_results` uses the same controller
   OCR path.
-- **Native WebRTC.** The worker is still Python (`scripts/webrtc/`), invoked as
-  a helper; the demo now wires it and survives modesets, but fit can pick the
-  transient boot head, geometry is not reported, and audio is unvalidated.
+- **Native WebRTC remains partial.** A Rust `ozma-webrtc` helper is implemented;
+  the Python GStreamer helper remains available. Settled-head probing and
+  `webrtc_geometry` reporting are implemented: Rust tests cover settled versus
+  alternating capture sizes, and later live evidence in
+  [`phase4-live-cutover-report.md`](phase4-live-cutover-report.md) records
+  native 1280x800 geometry with connected direct and controller-proxy peers.
+  Remaining gaps are the browser/TURN interoperability matrix, remote-audio
+  receive, end-to-end audio quality/synchronization validation, and the
+  controller-port decision. See
+  [`phase4-native-webrtc-integration-report.md`](phase4-native-webrtc-integration-report.md).
 - **UAC2 real hardware.** No UDC/host enumeration, no isochronous stall/xrun
   evidence, node format fixed at 48 kHz/S16, no hotplug/recreate.
 - **USB/IP kernel adapter.** Control codec and URB relay are library-green, but
