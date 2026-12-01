@@ -14,7 +14,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use ozma_protocol::display::{
     DisplayEvent, DisplayId, DisplayMode, DisplayTopology, DpmsState, VirtualDisplayBackend,
@@ -254,17 +254,28 @@ fn kernel_release() -> Option<String> {
     // tests on unusual sandboxes. This is a read-only command.
     Command::new("uname")
         .arg("-r")
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .ok()
-        .and_then(|output| {
-            if output.status.success() {
-                String::from_utf8(output.stdout)
-                    .ok()
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty())
-            } else {
-                None
+        .and_then(|mut child| {
+            let stdout = child.stdout.take()?;
+            let stderr = child.stderr.take()?;
+            let stderr_thread = std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = stderr.take(MAX_PROC_TEXT_BYTES + 1).read_to_end(&mut bytes);
+            });
+            let mut bytes = Vec::new();
+            let read = stdout.take(MAX_PROC_TEXT_BYTES + 1).read_to_end(&mut bytes);
+            let status = child.wait().ok()?;
+            let _ = stderr_thread.join();
+            if !status.success() || read.is_err() || bytes.len() as u64 > MAX_PROC_TEXT_BYTES {
+                return None;
             }
+            String::from_utf8(bytes)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
         })
 }
 
