@@ -231,9 +231,14 @@ rustfmt --edition 2021 --check \
   kernel USB device (or a userspace device backend) and must supply genuine
   completion bytes/statuses. The default seam fails closed with
   `usbip-kernel-required`.
-- The control server now performs the post-import handoff, but a node-level
-  orchestration/route that injects the kernel adapter, selects relay bounds,
-  and exposes data-session counters is not implemented. Client-side import
+- Node-level USB/IP orchestration is implemented. With an available configured
+  USB gadget, `--usbip` starts the bounded server; `--usbip-linux-adapters`
+  selects the Linux command/sysfs host adapter and data endpoint. The default
+  adapter remains `kernel-required` and fails closed. Server/session limits use
+  `UsbIpServerConfig::default` (including at most eight concurrent
+  connections); there is no CLI override for relay bounds. When `/usb` status
+  is available, its `usbip` object reports listener state, active connections,
+  import/data-session counts, and byte counters. Client-side import
   orchestration remains the existing argv-only controller/daemon path.
 - Attach/import success still requires `UsbIpKernelBackend::attach` to return a
   real local port **and** the data seam to open a real endpoint; default
