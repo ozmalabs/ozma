@@ -155,6 +155,44 @@ def _client(app):
     return TestClient(app)
 
 
+def test_routing_graph_reads_require_read_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    routes = [
+        "/api/v1/graph",
+        "/api/v1/graph/devices",
+        "/api/v1/graph/devices/missing",
+        "/api/v1/graph/links",
+    ]
+    for path in routes:
+        allowed = client.get(path, headers={"Authorization": "Bearer read-token"})
+        assert allowed.status_code != 403, (path, allowed.text)
+        denied = client.get(path, headers={"Authorization": "Bearer write-token"})
+        assert denied.status_code == 403, (path, denied.text)
+
+
 def test_screen_paste_and_keyboard_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

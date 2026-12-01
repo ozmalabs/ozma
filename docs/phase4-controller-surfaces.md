@@ -23,6 +23,10 @@ device discovery and pair-key listing/export require `SCOPE_READ`, while
 discovery actions, pairing, connection changes, key import, and pushing keys to
 a node require `SCOPE_WRITE`.
 
+The controller routing-graph snapshots (`/api/v1/graph`, `/graph/devices`,
+`/graph/devices/{id}`, and `/graph/links`) require `SCOPE_READ`; they are
+observational views and do not mutate the graph.
+
 ## Decisions
 
 | Surface | Controller consumer | Decision | Exact provider gap |

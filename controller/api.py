@@ -3018,23 +3018,27 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Routing graph endpoints (Phase 1: observational) ---
 
     @app.get("/api/v1/graph")
-    async def get_graph() -> dict[str, Any]:
+    async def get_graph(request: Request) -> dict[str, Any]:
         """Return the current routing graph (devices, ports, links)."""
+        _require_scope(request, SCOPE_READ)
         return state.routing_graph.to_dict()
 
     @app.get("/api/v1/graph/devices")
-    async def list_graph_devices() -> dict[str, Any]:
+    async def list_graph_devices(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"devices": [d.to_dict() for d in state.routing_graph.devices()]}
 
     @app.get("/api/v1/graph/devices/{device_id}")
-    async def get_graph_device(device_id: str) -> dict[str, Any]:
+    async def get_graph_device(request: Request, device_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         device = state.routing_graph.get_device(device_id)
         if device is None:
             raise HTTPException(status_code=404, detail=f"Device not found: {device_id}")
         return device.to_dict()
 
     @app.get("/api/v1/graph/links")
-    async def list_graph_links() -> dict[str, Any]:
+    async def list_graph_links(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"links": [l.to_dict() for l in state.routing_graph.links()]}
 
     @app.get("/api/v1/graph/topology")
