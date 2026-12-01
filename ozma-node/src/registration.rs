@@ -79,12 +79,21 @@ pub struct RegistrationExtras {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vm_ip: Option<String>,
     /// Optional camera stream metadata supplied by the operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub camera_streams: Option<String>,
     /// Optional Frigate API host and port for camera nodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub frigate_host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub frigate_port: Option<u16>,
     /// Optional Sunshine streaming port.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sunshine_port: Option<u16>,
+    /// Configured serial console endpoint and line rate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serial_port: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serial_baud: Option<u32>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,
     /// Controller registration fields this node does not implement. The values
@@ -151,6 +160,8 @@ impl RegistrationExtras {
             "frigate_host".to_owned(),
             "frigate_port".to_owned(),
             "sunshine_port".to_owned(),
+            "serial_port".to_owned(),
+            "serial_baud".to_owned(),
         ];
         if !vnc.is_configured() {
             unsupported_controller_fields.insert(0, "vnc_port".to_owned());
@@ -164,6 +175,8 @@ impl RegistrationExtras {
             frigate_host: None,
             frigate_port: None,
             sunshine_port: None,
+            serial_port: None,
+            serial_baud: None,
             vnc,
             unsupported_controller_fields,
         }
@@ -218,6 +231,30 @@ impl RegistrationExtras {
         result
     }
 
+    /// Add the explicitly configured serial console metadata.
+    ///
+    /// The device path and baud rate are advertised only together, matching
+    /// the legacy node's `serial_port`/`serial_baud` registration fields.
+    /// An unconfigured or blank path remains omitted rather than implying a
+    /// serial provider exists.
+    pub fn with_serial(mut self, serial_port: Option<&str>, serial_baud: Option<u32>) -> Self {
+        let path = non_empty(serial_port)
+            .filter(|value| value.len() <= 255)
+            .filter(|value| !value.chars().any(char::is_control))
+            .map(str::to_owned);
+        let (path, baud) = match (path, serial_baud.filter(|value| *value != 0)) {
+            (Some(path), Some(baud)) => (Some(path), Some(baud)),
+            _ => (None, None),
+        };
+        self.serial_port = path;
+        self.serial_baud = baud;
+        if self.serial_port.is_some() && self.serial_baud.is_some() {
+            self.unsupported_controller_fields
+                .retain(|field| field != "serial_port" && field != "serial_baud");
+        }
+        self
+    }
+
     /// Insert the resolved fields into the shared mDNS/direct-registration map.
     ///
     /// `vm_ip` and `vm_guest_ip` are both emitted: `controller/discovery.py`
@@ -246,6 +283,12 @@ impl RegistrationExtras {
         }
         if let Some(sunshine_port) = self.sunshine_port {
             txt.insert("sunshine_port".to_owned(), sunshine_port.to_string());
+        }
+        if let Some(serial_port) = &self.serial_port {
+            txt.insert("serial_port".to_owned(), serial_port.clone());
+        }
+        if let Some(serial_baud) = self.serial_baud {
+            txt.insert("serial_baud".to_owned(), serial_baud.to_string());
         }
     }
 }
@@ -639,6 +682,8 @@ mod tests {
                     "frigate_host",
                     "frigate_port",
                     "sunshine_port",
+                    "serial_port",
+                    "serial_baud",
                 ],
             })
         );
@@ -662,9 +707,43 @@ mod tests {
                     "frigate_host",
                     "frigate_port",
                     "sunshine_port",
+                    "serial_port",
+                    "serial_baud",
                 ],
             })
         );
+    }
+
+    #[test]
+    fn configured_serial_metadata_is_bounded_and_advertised_as_a_pair() {
+        let extras = RegistrationExtras::resolve(None, None, None, None)
+            .with_serial(Some(" /dev/ttyUSB0 "), Some(115_200));
+        let mut txt = desktop_txt();
+        extras.apply_to_txt(&mut txt);
+        assert_eq!(extras.serial_port.as_deref(), Some("/dev/ttyUSB0"));
+        assert_eq!(extras.serial_baud, Some(115_200));
+        assert_eq!(txt["serial_port"], "/dev/ttyUSB0");
+        assert_eq!(txt["serial_baud"], "115200");
+        assert!(!extras
+            .unsupported_controller_fields
+            .contains(&"serial_port".to_owned()));
+        assert!(!extras
+            .unsupported_controller_fields
+            .contains(&"serial_baud".to_owned()));
+
+        let partial = RegistrationExtras::resolve(None, None, None, None)
+            .with_serial(Some("/dev/ttyUSB0"), Some(0));
+        assert_eq!(partial.serial_port, None);
+        assert_eq!(partial.serial_baud, None);
+
+        let oversized = "x".repeat(256);
+        let invalid = RegistrationExtras::resolve(None, None, None, None)
+            .with_serial(Some(&oversized), Some(115_200));
+        assert_eq!(invalid.serial_port, None);
+        assert_eq!(invalid.serial_baud, None);
+        let control = RegistrationExtras::resolve(None, None, None, None)
+            .with_serial(Some("/dev/tty\nUSB0"), Some(115_200));
+        assert_eq!(control.serial_port, None);
     }
 
     #[test]

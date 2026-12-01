@@ -3488,6 +3488,10 @@ async fn run() -> std::process::ExitCode {
     // Precedence: a listening internal RFB server wins over an external QEMU
     // VNC host/port, because the controller can reach the node's advertised
     // address while a guest-local endpoint may be unreachable.
+    let serial_device_registration = args
+        .serial_device
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned());
     let registration_extras = registration::RegistrationExtras::resolve_with_metadata(
         registration::seat_id_from_env().as_deref(),
         served_vnc
@@ -3500,6 +3504,10 @@ async fn run() -> std::process::ExitCode {
         args.frigate_host.as_deref(),
         Some(args.frigate_port),
         Some(args.sunshine_port),
+    )
+    .with_serial(
+        serial_device_registration.as_deref(),
+        args.serial_device.as_ref().map(|_| args.serial_baud),
     );
 
     let compat_stats = controller_compat::CompatStats::default();
