@@ -9,6 +9,7 @@
 //! package.
 
 #[allow(clippy::large_enum_variant)]
+#[allow(unknown_lints, clippy::useless_borrows_in_formatting)]
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/ozma.v1.rs"));
     include!(concat!(env!("OUT_DIR"), "/ozma.v1.serde.rs"));
