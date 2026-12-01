@@ -5987,23 +5987,27 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _desc_packs = DescriptionPackManager()
 
     @app.get("/api/v1/descriptions")
-    async def list_description_packs() -> dict[str, Any]:
+    async def list_description_packs(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"packs": _desc_packs.list_packs(), "active": _desc_packs._active_pack_id}
 
     @app.post("/api/v1/descriptions/active")
-    async def set_active_description_pack(body: dict = {}) -> dict[str, Any]:
+    async def set_active_description_pack(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         ok = _desc_packs.set_active(body.get("pack_id", "plain"))
         return {"ok": ok}
 
     @app.post("/api/v1/descriptions/describe")
-    async def describe_metrics(body: dict = {}) -> dict[str, Any]:
+    async def describe_metrics(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """Describe metric values: {"metrics": {"cpu_temp": 82, "temperature": 28}}"""
         metrics = body.get("metrics", {})
         pack_id = body.get("pack_id", "")
         return {"descriptions": _desc_packs.describe_all(metrics, pack_id)}
 
     @app.post("/api/v1/descriptions/install")
-    async def install_description_pack(body: dict = {}) -> dict[str, Any]:
+    async def install_description_pack(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         ok = _desc_packs.install_pack(body)
         return {"ok": ok}
 
@@ -6014,18 +6018,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _widget_packs.load()
 
     @app.get("/api/v1/widget-packs")
-    async def list_widget_packs() -> dict[str, Any]:
+    async def list_widget_packs(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"packs": _widget_packs.list_packs()}
 
     @app.get("/api/v1/widget-packs/{pack_id}")
-    async def get_widget_pack(pack_id: str) -> dict[str, Any]:
+    async def get_widget_pack(request: Request, pack_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         pack = _widget_packs.get_pack(pack_id)
         if not pack:
             raise HTTPException(status_code=404, detail="Pack not found")
         return pack.to_dict()
 
     @app.post("/api/v1/widget-packs/{pack_id}/options")
-    async def set_widget_pack_option(pack_id: str, body: dict = {}) -> dict[str, Any]:
+    async def set_widget_pack_option(request: Request, pack_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Set a widget pack option: {"key": "bezel_color", "value": "#brass"}"""
         ok = _widget_packs.set_option(pack_id, body.get("key", ""), body.get("value"))
         if not ok:
@@ -6033,7 +6040,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/widget-packs/{pack_id}/theme")
-    async def set_widget_pack_theme(pack_id: str, body: dict = {}) -> dict[str, Any]:
+    async def set_widget_pack_theme(request: Request, pack_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Activate a theme: {"theme": "amber"}"""
         ok = _widget_packs.set_theme(pack_id, body.get("theme", ""))
         if not ok:
@@ -6041,7 +6049,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/widget-packs/install")
-    async def install_widget_pack(body: dict = {}) -> dict[str, Any]:
+    async def install_widget_pack(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Install a widget pack from manifest + files."""
         manifest = body.get("manifest", {})
         if not manifest.get("id"):
@@ -6051,14 +6060,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.delete("/api/v1/widget-packs/{pack_id}")
-    async def remove_widget_pack(pack_id: str) -> dict[str, Any]:
+    async def remove_widget_pack(request: Request, pack_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         ok = _widget_packs.remove_pack(pack_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Pack not found")
         return {"ok": True}
 
     @app.get("/api/v1/layouts")
-    async def list_layouts() -> dict[str, Any]:
+    async def list_layouts(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not screen_mgr:
             return {"layouts": []}
         return {"layouts": screen_mgr.list_layouts()}
@@ -6066,13 +6077,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Screens ---
 
     @app.get("/api/v1/screens")
-    async def list_screens() -> dict[str, Any]:
+    async def list_screens(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not screen_mgr:
             return {"screens": []}
         return {"screens": screen_mgr.list_screens()}
 
     @app.post("/api/v1/screens/{screen_id}/template")
-    async def set_screen_template(screen_id: str, body: dict = {}) -> dict[str, Any]:
+    async def set_screen_template(request: Request, screen_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Change a screen's template and data source."""
         if not screen_mgr:
             raise HTTPException(status_code=503, detail="Screen manager not available")

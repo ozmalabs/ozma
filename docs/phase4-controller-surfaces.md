@@ -34,6 +34,12 @@ Controller terminal session listing requires `SCOPE_READ`; terminal creation,
 close, and resize require `SCOPE_WRITE`. The authenticated terminal WebSocket
 keeps its existing connection-level authentication.
 
+Description-pack, widget-pack, layout, and screen inventory reads require
+`SCOPE_READ`; selecting/installing packs, changing widget options/themes,
+removing packs, and changing screen templates require `SCOPE_WRITE`.
+`POST /api/v1/descriptions/describe` is a read-only description query and uses
+`SCOPE_READ` despite its POST method.
+
 The controller-local Bluetooth migration helpers are also scope-guarded:
 device discovery and pair-key listing/export require `SCOPE_READ`, while
 discovery actions, pairing, connection changes, key import, and pushing keys to

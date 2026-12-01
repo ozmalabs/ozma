@@ -5190,3 +5190,61 @@ def test_provisioning_routes_require_matching_scopes(tmp_path, monkeypatch):
     for path, body in write_calls:
         assert client.post(path, json=body, headers=reader).status_code == 403
         assert client.post(path, json=body, headers=writer).status_code == 503
+
+
+def test_description_widget_and_screen_routes_require_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(0, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    reader = {"Authorization": "Bearer read-token"}
+    writer = {"Authorization": "Bearer write-token"}
+    read_routes = (
+        ("/api/v1/descriptions", "get"),
+        ("/api/v1/descriptions/describe", "post"),
+        ("/api/v1/widget-packs", "get"),
+        ("/api/v1/widget-packs/plain", "get"),
+        ("/api/v1/layouts", "get"),
+        ("/api/v1/screens", "get"),
+    )
+    write_routes = (
+        ("/api/v1/descriptions/active", "post"),
+        ("/api/v1/descriptions/install", "post"),
+        ("/api/v1/widget-packs/plain/options", "post"),
+        ("/api/v1/widget-packs/plain/theme", "post"),
+        ("/api/v1/widget-packs/install", "post"),
+        ("/api/v1/widget-packs/plain", "delete"),
+        ("/api/v1/screens/screen-1/template", "post"),
+    )
+    for path, method in read_routes:
+        if method == "get":
+            denied = client.get(path, headers=writer)
+            allowed = client.get(path, headers=reader)
+        else:
+            denied = client.post(path, json={}, headers=writer)
+            allowed = client.post(path, json={}, headers=reader)
+        assert denied.status_code == 403, (path, denied.text)
+        assert allowed.status_code != 403, (path, allowed.text)
+    for path, method in write_routes:
+        if method == "delete":
+            denied = client.delete(path, headers=reader)
+            allowed = client.delete(path, headers=writer)
+        else:
+            denied = client.post(path, json={}, headers=reader)
+            allowed = client.post(path, json={}, headers=writer)
+        assert denied.status_code == 403, (path, denied.text)
+        assert allowed.status_code != 403, (path, allowed.text)
