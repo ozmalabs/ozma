@@ -6513,8 +6513,14 @@ struct UsbNbdStartRequest {
     /// read-only and reject `false`.
     #[serde(default)]
     read_only: Option<bool>,
+    /// Opt-in copy-on-write [`WriteOverlay`] over a writable `raw` image.
+    #[serde(default)]
+    overlay: Option<bool>,
     /// Optional absolute path for the writable overlay's checksummed
     /// persistence file. Omit for an ephemeral overlay.
+    #[serde(default)]
+    overlay_path: Option<String>,
+    /// Legacy alias for `overlay_path`.
     #[serde(default)]
     persist_path: Option<String>,
     /// Commit the overlay on NBD FLUSH (defaults to true).
@@ -6537,20 +6543,26 @@ async fn usb_nbd_status(State(state): State<ConnectionState>) -> Response {
             "running": false,
             "url": null,
             "export": null,
+            "overlay": false,
+            "overlay_status": null,
             "stats": NbdServerStats::default(),
         }))
         .into_response(),
-        Some(runtime) => Json(serde_json::json!({
-            "ok": true,
-            "running": true,
-            "url": runtime.url,
-            "export": runtime.export,
-            "size_bytes": runtime.size_bytes,
-            "read_only": runtime.read_only,
-            "overlay": runtime.source.backend.overlay_status(),
-            "stats": runtime.handle.stats(),
-        }))
-        .into_response(),
+        Some(runtime) => {
+            let overlay_status = runtime.source.backend.overlay_status();
+            Json(serde_json::json!({
+                "ok": true,
+                "running": true,
+                "url": runtime.url,
+                "export": runtime.export,
+                "size_bytes": runtime.size_bytes,
+                "read_only": runtime.read_only,
+                "overlay": overlay_status.is_some(),
+                "overlay_status": overlay_status,
+                "stats": runtime.handle.stats(),
+            }))
+            .into_response()
+        }
     }
 }
 
@@ -6619,12 +6631,14 @@ async fn usb_nbd_start(
         }
     };
     let requested_read_only = request.read_only;
-    if format != UsbMediaFormat::Raw && requested_read_only == Some(false) {
+    if format != UsbMediaFormat::Raw
+        && (requested_read_only == Some(false) || request.overlay == Some(true))
+    {
         return compat_error_with_remediation(
             StatusCode::BAD_REQUEST,
             "usb-read-only-media",
             "ISO 9660 and FAT32 NBD exports are always read-only",
-            Some("Omit read_only or set it to true."),
+            Some("Omit read_only and overlay or set read_only to true."),
         );
     }
     let mut media = match format {
@@ -6633,6 +6647,14 @@ async fn usb_nbd_start(
         _ => MassStorageImage::disk(path),
     };
     let read_only = requested_read_only.unwrap_or(true) || format.is_read_only();
+    if read_only && request.overlay == Some(true) {
+        return compat_error_with_remediation(
+            StatusCode::BAD_REQUEST,
+            "usb-read-only-media",
+            "copy-on-write overlay requires `read_only: false` on a `raw` image",
+            Some("Pass `read_only: false` with `overlay: true` on a raw image."),
+        );
+    }
     if format == UsbMediaFormat::Raw {
         media = match media.with_read_only(read_only) {
             Ok(media) => media,
@@ -6653,14 +6675,29 @@ async fn usb_nbd_start(
     // persistence path must be absolute and must not be the base itself.
     let mut overlay_config = OverlayConfig::default();
     if !read_only {
-        if let Some(persist_text) = request.persist_path.as_deref() {
-            let persist_text = persist_text.trim();
+        let requested_overlay_path = match (
+            request.overlay_path.as_deref().map(str::trim),
+            request.persist_path.as_deref().map(str::trim),
+        ) {
+            (Some(a), Some(b)) if a != b => {
+                return compat_error_with_remediation(
+                    StatusCode::BAD_REQUEST,
+                    "usb-invalid-overlay-path",
+                    "conflicting `overlay_path` and `persist_path` values",
+                    Some("Pass only `overlay_path` (or matching values)."),
+                );
+            }
+            (Some(a), _) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(persist_text) = requested_overlay_path {
             if persist_text.is_empty() || persist_text.contains('\0') {
                 return compat_error_with_remediation(
                     StatusCode::BAD_REQUEST,
                     "usb-invalid-overlay-path",
-                    "overlay `persist_path` must be a non-empty path without NUL bytes",
-                    Some("Omit persist_path for an ephemeral overlay, or pass an absolute path."),
+                    "overlay `overlay_path` must be a non-empty path without NUL bytes",
+                    Some("Omit overlay_path for an ephemeral overlay, or pass an absolute path."),
                 );
             }
             let persist = Path::new(persist_text);
@@ -6668,7 +6705,7 @@ async fn usb_nbd_start(
                 return compat_error_with_remediation(
                     StatusCode::BAD_REQUEST,
                     "usb-invalid-overlay-path",
-                    "overlay `persist_path` must be absolute",
+                    "overlay `overlay_path` must be absolute",
                     Some("Use an absolute path outside the base image."),
                 );
             }
@@ -6676,7 +6713,7 @@ async fn usb_nbd_start(
                 return compat_error_with_remediation(
                     StatusCode::BAD_REQUEST,
                     "usb-invalid-overlay-path",
-                    "overlay `persist_path` must not be the base image",
+                    "overlay `overlay_path` must not be the base image",
                     Some("Choose a separate file; the base image is never written."),
                 );
             }
@@ -6689,6 +6726,8 @@ async fn usb_nbd_start(
     };
     let source = if read_only {
         NbdExportSource::from_media(export_name.clone(), &media)
+    } else if request.overlay == Some(true) {
+        NbdExportSource::overlay_file(export_name.clone(), path, overlay_config, overlay_policy)
     } else {
         NbdExportSource::overlay_media(export_name.clone(), &media, overlay_config, overlay_policy)
     };
@@ -6764,7 +6803,8 @@ async fn usb_nbd_start(
         "export": export_name,
         "size_bytes": size_bytes,
         "read_only": read_only,
-        "overlay": overlay_status,
+        "overlay": overlay_status.is_some(),
+        "overlay_status": overlay_status,
         "max_request_bytes": 1024 * 1024,
         "stats": NbdServerStats::default(),
     }))
@@ -19296,6 +19336,206 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "usb-invalid-media");
+
+        std::fs::remove_file(image).unwrap();
+    }
+
+    #[tokio::test]
+    async fn usb_nbd_start_with_overlay_serves_writes_without_mutating_backing_file() {
+        use std::io::{Read, Write};
+
+        use ozma_usb::nbd::{
+            NBD_CMD_DISC, NBD_CMD_READ, NBD_CMD_WRITE, NBD_FLAG_C_FIXED_NEWSTYLE,
+            NBD_FLAG_C_NO_ZEROES, NBD_NEWSTYLE_MAGIC, NBD_OPT_EXPORT_NAME, NBD_REPLY_MAGIC,
+            NBD_REQUEST_MAGIC,
+        };
+
+        let (state, _) = usb_fake_state();
+        let app = usb_router(state);
+        let original = vec![0x5Au8; 4096];
+        let image = temp_file("nbd-overlay-backing", &original);
+
+        let (status, body) = post_json(
+            &app,
+            "/usb/nbd/start",
+            serde_json::json!({
+                "path": image.to_string_lossy(),
+                "format": "raw",
+                "read_only": false,
+                "overlay": true,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["running"], true);
+        assert_eq!(body["read_only"], false);
+        assert_eq!(body["overlay"], true);
+        let url = body["url"].as_str().unwrap().to_owned();
+        let addr = url
+            .strip_prefix("nbd://")
+            .and_then(|rest| rest.strip_suffix("/media"))
+            .expect("expected nbd://<addr>/media url");
+
+        let (status, status_body) = get_json(&app, "/usb/nbd").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_body["running"], true);
+        assert_eq!(status_body["read_only"], false);
+        assert_eq!(status_body["overlay"], true);
+
+        // Perform an actual NBD newstyle handshake, WRITE, READ, and DISC on a
+        // blocking thread so the tokio runtime stays responsive.
+        let addr = addr.to_owned();
+        let read_back = tokio::task::spawn_blocking(move || {
+            let mut stream = std::net::TcpStream::connect(&addr).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+
+            // Server sends 18-byte newstyle greeting: "NBDMAGIC" + IHAVEOPT + flags(2).
+            let mut greeting = [0u8; 18];
+            stream.read_exact(&mut greeting).unwrap();
+            assert_eq!(&greeting[0..8], b"NBDMAGIC");
+
+            // Client flags: FIXED_NEWSTYLE | NO_ZEROES.
+            let client_flags = (NBD_FLAG_C_FIXED_NEWSTYLE | NBD_FLAG_C_NO_ZEROES).to_be_bytes();
+            stream.write_all(&client_flags).unwrap();
+
+            // NBD_OPT_EXPORT_NAME ("media").
+            let export_name = b"media";
+            let mut opt = Vec::with_capacity(16 + export_name.len());
+            opt.extend_from_slice(&NBD_NEWSTYLE_MAGIC.to_be_bytes());
+            opt.extend_from_slice(&NBD_OPT_EXPORT_NAME.to_be_bytes());
+            opt.extend_from_slice(&(export_name.len() as u32).to_be_bytes());
+            opt.extend_from_slice(export_name);
+            stream.write_all(&opt).unwrap();
+
+            // Server replies with 8-byte size + 2-byte transmission flags (NO_ZEROES).
+            let mut export_info = [0u8; 10];
+            stream.read_exact(&mut export_info).unwrap();
+            assert_eq!(u64::from_be_bytes(export_info[0..8].try_into().unwrap()), 4096);
+
+            // Send NBD_CMD_WRITE at offset 0 for 512 bytes of 0xA5.
+            let write_payload = vec![0xA5u8; 512];
+            let mut req = Vec::with_capacity(28 + write_payload.len());
+            req.extend_from_slice(&NBD_REQUEST_MAGIC.to_be_bytes());
+            req.extend_from_slice(&0u16.to_be_bytes());
+            req.extend_from_slice(&(NBD_CMD_WRITE as u16).to_be_bytes());
+            req.extend_from_slice(&1u64.to_be_bytes());
+            req.extend_from_slice(&0u64.to_be_bytes());
+            req.extend_from_slice(&(write_payload.len() as u32).to_be_bytes());
+            req.extend_from_slice(&write_payload);
+            stream.write_all(&req).unwrap();
+
+            let mut reply = [0u8; 16];
+            stream.read_exact(&mut reply).unwrap();
+            assert_eq!(u32::from_be_bytes(reply[0..4].try_into().unwrap()), NBD_REPLY_MAGIC);
+            assert_eq!(u32::from_be_bytes(reply[4..8].try_into().unwrap()), 0);
+            assert_eq!(u64::from_be_bytes(reply[8..16].try_into().unwrap()), 1);
+
+            // Send NBD_CMD_READ at offset 0 for 512 bytes.
+            let mut read_req = Vec::with_capacity(28);
+            read_req.extend_from_slice(&NBD_REQUEST_MAGIC.to_be_bytes());
+            read_req.extend_from_slice(&0u16.to_be_bytes());
+            read_req.extend_from_slice(&(NBD_CMD_READ as u16).to_be_bytes());
+            read_req.extend_from_slice(&2u64.to_be_bytes());
+            read_req.extend_from_slice(&0u64.to_be_bytes());
+            read_req.extend_from_slice(&512u32.to_be_bytes());
+            stream.write_all(&read_req).unwrap();
+
+            stream.read_exact(&mut reply).unwrap();
+            assert_eq!(u32::from_be_bytes(reply[0..4].try_into().unwrap()), NBD_REPLY_MAGIC);
+            assert_eq!(u32::from_be_bytes(reply[4..8].try_into().unwrap()), 0);
+            assert_eq!(u64::from_be_bytes(reply[8..16].try_into().unwrap()), 2);
+            let mut buf = vec![0u8; 512];
+            stream.read_exact(&mut buf).unwrap();
+
+            // Disconnect cleanly.
+            let mut disc_req = Vec::with_capacity(28);
+            disc_req.extend_from_slice(&NBD_REQUEST_MAGIC.to_be_bytes());
+            disc_req.extend_from_slice(&0u16.to_be_bytes());
+            disc_req.extend_from_slice(&(NBD_CMD_DISC as u16).to_be_bytes());
+            disc_req.extend_from_slice(&3u64.to_be_bytes());
+            disc_req.extend_from_slice(&0u64.to_be_bytes());
+            disc_req.extend_from_slice(&0u32.to_be_bytes());
+            stream.write_all(&disc_req).unwrap();
+
+            buf
+        })
+        .await
+        .unwrap();
+        assert_eq!(read_back, vec![0xA5u8; 512]);
+
+        let (status, status_body) = get_json(&app, "/usb/nbd").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_body["overlay"], true);
+        assert!(
+            status_body["overlay_status"]["allocated_blocks"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 1,
+            "{status_body}"
+        );
+
+        let (status, stop_body) = post_json(&app, "/usb/nbd/stop", serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(stop_body["running"], false);
+
+        // Backing image on disk must remain completely unmodified.
+        assert_eq!(std::fs::read(&image).unwrap(), original);
+        std::fs::remove_file(image).unwrap();
+    }
+
+    #[tokio::test]
+    async fn usb_nbd_start_overlay_respects_read_only_default_and_iso_fat32_policy() {
+        let (state, _) = usb_fake_state();
+        let app = usb_router(state);
+        let image = temp_file("nbd-overlay-policy", &vec![0u8; 4096]);
+
+        // Safe default: read_only defaults to true, so overlay: true without
+        // read_only: false is rejected rather than silently opening writable.
+        let (status, body) = post_json(
+            &app,
+            "/usb/nbd/start",
+            serde_json::json!({
+                "path": image.to_string_lossy(),
+                "overlay": true,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "usb-read-only-media");
+
+        for format in ["iso9660", "fat32"] {
+            let (status, body) = post_json(
+                &app,
+                "/usb/nbd/start",
+                serde_json::json!({
+                    "path": image.to_string_lossy(),
+                    "format": format,
+                    "overlay": true,
+                }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{format}: {body}");
+            assert_eq!(body["code"], "usb-read-only-media", "{format}");
+        }
+
+        // Relative overlay_path is rejected.
+        let (status, body) = post_json(
+            &app,
+            "/usb/nbd/start",
+            serde_json::json!({
+                "path": image.to_string_lossy(),
+                "format": "raw",
+                "read_only": false,
+                "overlay": true,
+                "overlay_path": "relative.ovl",
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "usb-invalid-overlay-path");
 
         std::fs::remove_file(image).unwrap();
     }
