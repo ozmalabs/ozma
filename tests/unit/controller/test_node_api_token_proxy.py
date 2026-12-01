@@ -4107,6 +4107,58 @@ def test_bluetooth_control_proxies_enforce_scopes(fake_node, tmp_path, monkeypat
     ]
 
 
+def test_local_bluetooth_routes_enforce_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    reader = {"Authorization": "Bearer read-token"}
+    writer = {"Authorization": "Bearer write-token"}
+
+    assert client.get("/api/v1/bluetooth/devices", headers=reader).status_code == 200
+    assert client.get("/api/v1/bluetooth/pair-keys", headers=reader).status_code == 200
+    for path, body in (
+        ("discover", {}),
+        ("pair", {"address": "AA:BB:CC:DD:EE:FF"}),
+        ("connect", {"address": "AA:BB:CC:DD:EE:FF"}),
+        ("disconnect", {"address": "AA:BB:CC:DD:EE:FF"}),
+        ("pair-keys/import", {}),
+        ("pair-keys/push-to-node", {}),
+    ):
+        assert client.post(f"/api/v1/bluetooth/{path}", json=body, headers=reader).status_code == 403
+        assert client.post(f"/api/v1/bluetooth/{path}", json=body, headers=writer).status_code == 503
+    assert client.post(
+        "/api/v1/bluetooth/pair-keys/export",
+        json={"address": "AA:BB:CC:DD:EE:FF"},
+        headers=reader,
+    ).status_code == 503
+    assert client.post(
+        "/api/v1/bluetooth/pair-keys/export",
+        json={"address": "AA:BB:CC:DD:EE:FF"},
+        headers=writer,
+    ).status_code == 503
+
+
 @pytest.mark.parametrize(
     "controller_path,body",
     [

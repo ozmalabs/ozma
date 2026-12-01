@@ -4599,13 +4599,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Bluetooth endpoints ---
 
     @app.get("/api/v1/bluetooth/devices")
-    async def list_bt_devices() -> dict[str, Any]:
+    async def list_bt_devices(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not bt:
             return {"devices": [], "available": False}
         return {"devices": bt.list_devices(), "available": bt.available}
 
     @app.post("/api/v1/bluetooth/discover")
-    async def bt_discover(body: dict = {}) -> dict[str, Any]:
+    async def bt_discover(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         timeout = float(body.get("timeout", 10))
@@ -4613,7 +4615,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"devices": [d.to_dict() for d in devices]}
 
     @app.post("/api/v1/bluetooth/pair")
-    async def bt_pair(body: dict = {}) -> dict[str, Any]:
+    async def bt_pair(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         addr = body.get("address", "")
@@ -4621,30 +4624,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok, "address": addr}
 
     @app.post("/api/v1/bluetooth/connect")
-    async def bt_connect(body: dict = {}) -> dict[str, Any]:
+    async def bt_connect(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         ok = await bt.connect(body.get("address", ""))
         return {"ok": ok}
 
     @app.post("/api/v1/bluetooth/disconnect")
-    async def bt_disconnect(body: dict = {}) -> dict[str, Any]:
+    async def bt_disconnect(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         ok = await bt.disconnect(body.get("address", ""))
         return {"ok": ok}
 
     @app.get("/api/v1/bluetooth/pair-keys")
-    async def list_pair_keys() -> dict[str, Any]:
+    async def list_pair_keys(request: Request) -> dict[str, Any]:
         """List exportable pair keys (for migration)."""
+        _require_scope(request, SCOPE_READ)
         if not bt or not bt.available:
             return {"keys": []}
         keys = bt.export_all_pair_keys()
         return {"keys": [k.to_dict() for k in keys]}
 
     @app.post("/api/v1/bluetooth/pair-keys/export")
-    async def export_pair_key(body: dict = {}) -> dict[str, Any]:
+    async def export_pair_key(request: Request, body: dict = {}) -> dict[str, Any]:
         """Export a single device's pair key."""
+        _require_scope(request, SCOPE_READ)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         addr = body.get("address", "")
@@ -4657,8 +4664,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         }
 
     @app.post("/api/v1/bluetooth/pair-keys/import")
-    async def import_pair_key(body: dict = {}) -> dict[str, Any]:
+    async def import_pair_key(request: Request, body: dict = {}) -> dict[str, Any]:
         """Import a pair key (from another device)."""
+        _require_scope(request, SCOPE_WRITE)
         if not bt:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         from bluetooth import PairKey
@@ -4673,8 +4681,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.post("/api/v1/bluetooth/pair-keys/push-to-node")
-    async def push_pair_key_to_node(body: dict = {}) -> dict[str, Any]:
+    async def push_pair_key_to_node(request: Request, body: dict = {}) -> dict[str, Any]:
         """Push a pair key to a remote node via its HTTP API."""
+        _require_scope(request, SCOPE_WRITE)
         if not bt or not bt.available:
             raise HTTPException(status_code=503, detail="Bluetooth not available")
         addr = body.get("address", "")

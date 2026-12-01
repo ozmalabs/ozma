@@ -11,6 +11,11 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+The controller-local Bluetooth migration helpers are also scope-guarded:
+device discovery and pair-key listing/export require `SCOPE_READ`, while
+discovery actions, pairing, connection changes, key import, and pushing keys to
+a node require `SCOPE_WRITE`.
+
 ## Decisions
 
 | Surface | Controller consumer | Decision | Exact provider gap |
