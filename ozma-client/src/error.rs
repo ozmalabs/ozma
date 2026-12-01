@@ -19,6 +19,10 @@ pub mod codes {
     pub const CLIENT_PROTOCOL: &str = "client.protocol";
     /// The controller HTTP API failed.
     pub const CLIENT_CONTROLLER: &str = "client.controller";
+    /// The Connect account or remote-access API failed.
+    pub const CLIENT_CONNECT: &str = "client.connect";
+    /// OS-backed Connect device key storage failed or rejected an operation.
+    pub const CLIENT_CONNECT_KEY_STORE: &str = "client.connect-key-store";
     /// An operation timed out.
     pub const CLIENT_TIMEOUT: &str = "client.timeout";
     /// The session transport closed when an operation needed it.
@@ -42,6 +46,10 @@ pub(crate) fn protocol(message: impl Into<String>) -> ApiError {
 pub(crate) fn controller(message: impl Into<String>) -> ApiError {
     ApiError::new(codes::CLIENT_CONTROLLER, message)
         .with_remediation("Check the controller URL, token, and that the controller is running.")
+}
+
+pub(crate) fn connect(message: impl Into<String>) -> ApiError {
+    ApiError::new(codes::CLIENT_CONNECT, message)
 }
 
 pub(crate) fn timeout(what: &str, duration: std::time::Duration) -> ApiError {

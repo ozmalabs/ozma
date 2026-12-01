@@ -20,6 +20,7 @@ window = ["ozma-playback/window"]
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
 ozma-client-core = { path = "../ozma-client-core" }
+ozma-mesh = { path = "../ozma-mesh" }
 ozma-transport = { path = "../ozma-transport" }
 ozma-display-protocol = { path = "../ozma-display-protocol" }
 ozma-media = { path = "../ozma-media" }
@@ -42,6 +43,13 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 tracing-subscriber = { workspace = true }
 urlencoding = "2"
+uuid = { workspace = true }
+zeroize = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux Connect device keys are stored in Secret Service (e.g. GNOME Keyring or
+# KWallet); do not enable keyring's mock or kernel-keyutils fallback stores.
+keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]
 axum = "0.7"

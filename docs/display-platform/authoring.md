@@ -36,6 +36,27 @@ Practical rules:
 5. Keep the wire projection small. The wire definition is limited to 1 MiB;
    full source, previews, and large assets belong in the pack.
 
+## Free community packs in the alpha editor
+
+Ozma can browse an explicitly configured local clone of the public
+`ozma-widgets` Git repository from the display editor. Configure
+`OZMA_DISPLAY_COMMUNITY_WIDGETS_REPOSITORY` to the checkout root; update that
+checkout with Git outside Ozma. Pack installation remains local, validates the
+declared license, paths, hashes, and sizes, and stores files in the controller's
+asset repository. It does not contact Connect or submit contributions.
+
+The alpha editor can add validated semantic Widget IR documents whose kinds
+map to existing built-in ScreenLayout widgets (`number`, `text`, `gauge`, `bar`,
+`sparkline`, `status`, or `icon`). IR layout coordinates and dimensions are
+normalized fractions; Ozma scales them to the current editor canvas dimensions
+and converts them into ordinary ScreenLayout data. The added widget remains
+editable and uses the existing screen renderer. `custom` kinds and executable
+pack assets are not run by this path. Unsupported packs may install for local
+storage, but the editor reports that they cannot yet be composed by the alpha
+semantic renderer. Runtime appearance is limited to the existing built-in
+widget fields; arbitrary token styling and renderer-specific code are not
+interpreted.
+
 ## Theme tokens
 
 Themes express a design language through tokens rather than per-widget colours.

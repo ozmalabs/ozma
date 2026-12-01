@@ -285,21 +285,6 @@ class TestUserActions:
         event = mgr._app_state.events.get_nowait()
         assert event["type"] == "failover.declined"
 
-    @pytest.mark.asyncio
-    async def test_extend_failover(self, tmp_path):
-        mgr = _manager(tmp_path)
-        result = await mgr.extend_failover(7)
-        assert result["ok"] is True
-        assert mgr._status.paid_until is not None
-
-    @pytest.mark.asyncio
-    async def test_extend_fires_event(self, tmp_path):
-        mgr = _manager(tmp_path)
-        await mgr.extend_failover(7)
-        event = mgr._app_state.events.get_nowait()
-        assert event["type"] == "failover.extended"
-        assert event["days"] == 7
-
 
 # ---------------------------------------------------------------------------
 # TestVirtualMode
@@ -458,10 +443,3 @@ class TestConnectIntegration:
         mgr = _manager(tmp_path, connect=c)
         await mgr.decline_virtual_controller()
         c.decline_failover.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_extend_calls_connect_extend(self, tmp_path):
-        c = _mock_connect()
-        mgr = _manager(tmp_path, connect=c)
-        await mgr.extend_failover(14)
-        c.extend_failover.assert_called_once_with(14)

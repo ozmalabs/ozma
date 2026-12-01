@@ -5,11 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/verify-intent-assets.mjs",
     "build": "tsc -b && vite build",
+    "fetch:intent-model": "node scripts/fetch-intent-model.mjs",
+    "verify:intent-assets": "node scripts/verify-intent-assets.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "onnxruntime-web": "1.22.0",
     "graphql": "^16.8.1",
     "graphql-request": "^6.1.0",
     "graphql-ws": "^5.14.3",

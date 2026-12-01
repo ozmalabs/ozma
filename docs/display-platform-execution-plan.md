@@ -26,7 +26,7 @@ Make Ozma display assets a first-class platform:
 - Executing third-party JavaScript in the controller or main browser origin.
 - Pixel-perfect reproduction of arbitrary proprietary skins.
 - Full design-tool (Figma/Penpot) round-trip in the first release.
-- A public asset marketplace UI before the repository/API is stable.
+- Hosted submission and review endpoints in public Ozma; community UI components are distributed through the free Git repository.
 
 ## 3. Invariants
 
@@ -68,7 +68,7 @@ Components:
 - `ozma-display-ir` — lossless IR, validation, translation traits, reports, vibe/shape/coherence.
 - `ozma-fonts` — font metadata, shape/intent matching, subset/raster helpers.
 - `controller/asset_repository.py` — local index/cache/install/update.
-- `connect/assets/` — shared Postgres metadata + object storage index.
+- Hosted Connect asset services are private; public Ozma keeps only the local asset client and widget repository contract.
 - `controller/display_importers/` — format importers (Python).
 - `web/display/widgets/` — browser widgets, uPlot, theme loader.
 - `renderer/` — controller PNG renderer extended to consume IR.
@@ -79,7 +79,7 @@ Components:
 | Track | Workstream | Depends on |
 |---|---|---|
 | A | Schemas, IR, translation contracts | — |
-| B | Local asset repository + Connect shared DB | A |
+| B | Local asset repository + free widget Git repository | A |
 | C | Font subsystem | A |
 | D | Render adapters + built-in themes | A, C |
 | E | Importers (AIDA64, Rainmeter, HA, MagicMirror, Grafana) | A |
@@ -105,7 +105,7 @@ M0 must land before B/C/D/E merge to avoid schema churn.
 |---|---|---|
 | M0 | Contracts and fixtures | JSON Schemas + Rust/Python types validate the same golden fixtures; wire-vs-IR storage decision recorded |
 | M1 | Local asset repository | Existing packs load unchanged; install/update/rollback/offline work; hash/signature/path tests pass |
-| M2 | Connect shared database | Index sync, category search, install, submission, stats work against Postgres/object storage; offline fallback tested |
+| M2 | Widget repository and local client | Free Git contribution workflow and local install/cache behavior are documented; hosted Connect APIs remain private service work |
 | M3 | IR + translation core | Lossless source→IR→same-source round-trip on fixtures; IR→ScreenLayout renders in browser |
 | M3b | Vibe/shape/coherence | Versioned taxonomy; source/user/derived tags separated; shape signatures; coherence report; repository filter |
 | M4 | Font subsystem | Font intent/asset schema; shape scoring; LVGL/BDF/bitmap export; licence checks; golden font tests |
@@ -119,13 +119,13 @@ M0 must land before B/C/D/E merge to avoid schema churn.
 |---|---|---|---|
 | M0 Contracts | **Done** | `ozma-display-ir` models/validation/canonical hash; `controller/display_ir.py` parity; six `schemas/display/*.schema.json`; golden fixtures; lossless capture arrays aligned across Rust/Python/importers | `WGT-004` cross-link in `docs/protocols.md` |
 | M1 Local repository | **Done** | `controller/asset_repository.py` index/cache/install/update/rollback, hashes, signatures, safe extraction, sync policy, API router; `retro-gauges` manifest migrated; `WidgetPack` preserves repository fields; signed Connect index sync interop tested | Operator deployment tuning only |
-| M2 Connect shared DB | **Done** | `connect/assets/` models + migration, object storage, deterministic signed index, full API, licence/attestation rules, environment bootstrap (`bootstrap.py`), controller→Connect sync tests | Production key management, review UI, marketplace surface |
+| M2 Connect shared DB | **Private service work** | Hosted asset database, object storage, signed index API, submission/review routes, and cloud bootstrap belong in private `ozmaconnect`; public Ozma retains only local repository/client support | Schema and licence review, service integration, production key management |
 | M3 IR/translation core | **Done** | IR→`ScreenLayout`/`DisplayDefinition`, compact `meta.ozma_ir`, validation, export-report helper; adapters for gauge/bar/number/text/sparkline/status/icon/table/card; PNG render-plan/SVG, fake-canvas PNG/JPEG tests, LVGL export; browser/LVGL/Adaptive Cards goldens | Real raster run requires optional `@napi-rs/canvas`; per-target visual pixel snapshots |
 | M3b Vibe/shape/coherence | **Done** | `org.ozma.vibe/1` models/validation; SVG/CSS/property shape extraction; source/user/derived keyword separation; advisory coherence with dimensions/outliers/conflicts/overrides; Rust/Python parity; repository filter/related packs | Optional local vision tagging (`WGT-049a`, disabled by default) |
 | M4 Font subsystem | **Done** | Rust + Python metadata, PANOSE/metrics/scripts/features, `fsType` gate, deterministic matching, reports; TTF/OTF/WOFF2 subsetting (system Brotli fallback), BDF, LVGL C, previews; Latin/CJK/Arabic/Indic/icon golden corpus | Live shaping render comparison |
 | M5 Render adapters/themes | **Done** | Five original themes + hashed pack; gauge/bar/dual/threshold, VU ballistics, sparkline/history, multi-series chart, and grid editor; sandboxed widgets; real PNG/JPEG raster; LVGL C/JSON; Adaptive Cards; AIDA64 `/panel` from `WidgetIR`; opt-in Windows shared-memory/registry bridge | AIDA64 private native layouts/WMI (not claimed) |
 | M6 Importers | **Done** | AIDA64/SensorPanel, Rainmeter, Home Assistant, MagicMirror, Grafana, Adaptive Cards import/export; private import store + API; lossless capture and IR validation | Native AIDA64 `.rslcd` remains best-effort/opaque (`WGT-070`) |
-| M7 Hardening | **Done** | Feature flags/runtime with default-on `local` profile (IR/fonts/repository on; importers and network sync off), licence/checksum/sandbox gate, Ed25519 trust + signing CLI, browser sandbox/CSP, bounded fuzz regression, migration tooling, perf benchmarks, targeted CI, Connect bootstrap, release notes | Marketplace/review UI; optional field validation |
+| M7 Hardening | **Done** | Feature flags/runtime with default-on `local` profile (IR/fonts/repository on; importers and network sync off), licence/checksum/sandbox gate, Ed25519 trust + signing CLI, browser sandbox/CSP, bounded fuzz regression, migration tooling, perf benchmarks, targeted CI, local repository support, release notes | Hosted submission/review UI; optional field validation |
 
 Known gaps for the next slice:
 
@@ -133,7 +133,7 @@ Known gaps for the next slice:
    cover the canvas contract with an injected recording factory.
 2. Optional uPlot/gridstack editor and AIDA64 native Windows exporters.
 3. Optional field validation of the shipped default-on `local` profile; Connect
-   review UI/marketplace. The local profile is on by default, while sync stays
+   hosted submission/review service. The local profile is on by default, while sync stays
    `offline` and importers require `OZMA_DISPLAY_PROFILE=full`.
 4. Live font shaping/render comparison and WOFF2 writing with `brotli`.
 
@@ -163,17 +163,17 @@ Known gaps for the next slice:
 | WGT-026 | Add report/yank handling | repository/API | Yanked versions not auto-installed; reports recorded locally |
 | WGT-027 | Index/search `vibe`, `shape`, `coherence`; add related-pack queries | `controller/asset_repository.py`, API | Filter by keyword/taxonomy/shape; coherent packs surface |
 
-### Phase 2 — Connect shared database (M2)
+### Phase 2 — Widget repository and client (M2)
 
 | ID | Task | Files / components | Acceptance |
 |---|---|---|---|
-| WGT-030 | Postgres schema/migration for `asset_pack`, `asset_version`, `asset_file`, `asset_tag`, `asset_provenance`, `asset_report` | `connect/assets/migrations/` | Migration applies; constraints/indexes tested |
-| WGT-031 | Object-storage layout and signed index generation | `connect/assets/storage.py`, `index.py` | Deterministic index; Ed25519 signature verifies |
-| WGT-032 | Connect API `/assets/{search,entry,versions,categories,submit,stats}` | `connect/assets/router.py`, `connect/main.py` | API tests with fake DB/storage |
+| WGT-030 | Local widget pack manifest and validation contract | `controller/asset_repository.py`, `scripts/check_display_licenses.py` | Local installation validates manifest, hashes, and licence policy |
+| WGT-031 | Signed index client verification and offline cache | `controller/asset_repository.py`, `controller/asset_trust.py` | Client verifies configured signatures and preserves cache offline |
+| WGT-032 | Free Git widget repository contract | repository docs and local asset client | local format and contribution guidance |
 | WGT-033 | Controller sync client (ETag/hash, retries, offline) | `controller/asset_repository.py` | Sync idempotent; network loss falls back to cache |
-| WGT-034 | Submission/review workflow and licence allowlist | Connect asset service | Rejects non-allowlisted licences; records provenance |
-| WGT-035 | Category packs and delta sync | Connect/controller | Full/installed/manual/offline modes tested |
-| WGT-036 | Shared DB integration tests | `tests/unit/connect/test_assets.py` | Search/install/submit/stats pass |
+| WGT-034 | Local licence and provenance validation | local widget-pack tooling | Rejects unsupported licences and records provenance |
+| WGT-035 | Category packs and optional index sync | Local repository client; compatible endpoint hosted separately | Full/installed/manual/offline modes tested |
+| WGT-036 | Local repository and client integration coverage | controller asset repository tests | Install/cache/signature behavior is covered locally |
 
 ### Phase 3 — IR and translation core (M3)
 
@@ -267,7 +267,9 @@ GET  /api/v1/asset-db/stats
 POST /api/v1/asset-db/import
 ```
 
-### Connect
+### Private Connect API contract
+
+These routes describe the separate private service API. They are not implemented in this public repository.
 
 ```text
 GET  /assets/search
@@ -307,7 +309,6 @@ Commands will be added per crate/package; examples:
 cargo test -p ozma-display-ir -p ozma-fonts
 python3 -m pytest tests/unit/controller/test_asset_repository.py
 node --test web/display/**/*.test.mjs
-python3 -m pytest tests/unit/connect/test_assets.py
 ```
 
 ## 10. Performance budgets
@@ -355,13 +356,13 @@ python3 -m pytest tests/unit/connect/test_assets.py
 
 1. **Local default (shipped):** IR + font translation + local asset repository +
    existing packs; no Connect, no importers, sync stays `offline`.
-2. **Connect opt-in:** shared index/category packs; offline cache.
+2. **Widget repository opt-in:** users may configure compatible signed-index sync; cache remains usable offline. Hosted service lives in private `ozmaconnect`.
 3. **Fonts:** ship original OFL themes; font substitution reports.
 4. **Importers:** private imports; no public submission until licence attestation.
-5. **Community:** submission/review workflow, reports, curated categories.
+5. **Community:** free Git widget repository for user-submitted open-source UI components.
 6. **Default-on (shipped):** `OZMA_DISPLAY_PROFILE=local` enables local repo/IR
    by default; `full` adds importers; `off` preserves the legacy all-off mode.
-   Sync remains `offline` unless set explicitly, and Connect stays opt-in per
+   Sync remains `offline` unless set explicitly, and remote index sync remains opt-in per
    deployment. Unsigned local packs still require the explicit
    `OZMA_DISPLAY_ALLOW_UNSIGNED_PACKS=1` flag or a verifier.
 

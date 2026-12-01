@@ -1025,6 +1025,8 @@ const els = {
   layoutBackground: byId('layout-background'),
   layoutRefresh: byId('layout-refresh'),
   palette: byId('palette'),
+  communityPacks: byId('community-widget-packs'),
+  communityWidgetRefresh: byId('community-widget-refresh'),
   canvas: byId('editor-canvas'),
   canvasScroll: byId('canvas-scroll'),
   canvasEmpty: byId('canvas-empty'),
@@ -1562,6 +1564,184 @@ function initEditor() {
     if (state !== before) setStatus(message);
   }
 
+  function showCommunityWidgets(packCard, definitions, runtimeError = '') {
+    const list = document.createElement('div');
+    list.className = 'community-widget-definitions';
+    for (const definition of definitions) {
+      const sourceLayout = definition && definition.layout;
+      const widget = sourceLayout && Array.isArray(sourceLayout.widgets)
+        ? sourceLayout.widgets[0]
+        : null;
+      if (!widget || !WIDGET_KINDS.includes(widget.type)) continue;
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'community-widget-add';
+      add.textContent = `Add ${widget.label || widget.type}`;
+      add.addEventListener('click', () => addCommunityWidget(definition));
+      list.appendChild(add);
+    }
+    if (!list.childElementCount) {
+      const note = document.createElement('p');
+      note.className = 'muted small';
+      note.textContent = runtimeError
+        ? `Pack files installed, but no widget could be added: ${runtimeError}`
+        : 'This pack has no widgets supported by the semantic alpha renderer.';
+      list.appendChild(note);
+    }
+    packCard.appendChild(list);
+  }
+
+  function addCommunityWidget(definition) {
+    const sourceLayout = definition && definition.layout;
+    const widget = sourceLayout && Array.isArray(sourceLayout.widgets)
+      ? sourceLayout.widgets[0]
+      : null;
+    if (!widget || !WIDGET_KINDS.includes(widget.type)) {
+      setStatus('This community widget is not supported by the current editor.', 'error');
+      return;
+    }
+
+    // The server scales normalized IR geometry to the requested editor canvas.
+    // Rescale if the canvas changed while the pack was being installed.
+    const sourceWidth = Math.max(1, Number(sourceLayout.width) || 480);
+    const sourceHeight = Math.max(1, Number(sourceLayout.height) || 480);
+    const targetWidth = layoutWidth(state.layout);
+    const targetHeight = layoutHeight(state.layout);
+    const scaleX = targetWidth / sourceWidth;
+    const scaleY = targetHeight / sourceHeight;
+    const scaled = {
+      ...widget,
+      x: Math.round((Number(widget.x) || 0) * scaleX),
+      y: Math.round((Number(widget.y) || 0) * scaleY),
+      w: Math.max(1, Math.round((Number(widget.w) || 120) * scaleX)),
+      h: Math.max(1, Math.round((Number(widget.h) || 80) * scaleY)),
+    };
+    const layout = cloneLayout(state.layout);
+    const free = findFreePosition(layout, scaled.w, scaled.h, state.grid);
+    const bounds = boundsFor(layout);
+    const position = snapRect({ ...scaled, x: free.x, y: free.y }, state.grid, bounds);
+    const placed = widgetDefaults(widget.type, {
+      ...scaled,
+      x: position.x,
+      y: position.y,
+    });
+    const importedFields = Array.isArray(sourceLayout.fields)
+      ? sourceLayout.fields
+      : (Array.isArray(definition.fields) ? definition.fields : []);
+    if (importedFields.length) {
+      const fields = Array.isArray(layout.fields) ? [...layout.fields] : [];
+      const fieldIds = new Set(fields.flatMap((field) => [field.key, field.id]
+        .filter((value) => value !== undefined && value !== null)
+        .map(String)));
+      for (const field of importedFields) {
+        const ids = [field.key, field.id]
+          .filter((value) => value !== undefined && value !== null)
+          .map(String);
+        if (ids.length && !ids.some((id) => fieldIds.has(id))) {
+          for (const id of ids) fieldIds.add(id);
+          fields.push(field);
+        }
+      }
+      layout.fields = fields;
+    }
+    const allocated = allocateWidgetId(state, layout);
+    setWidgetId(placed, allocated.id);
+    layout.widgets.push(placed);
+    state = {
+      ...commitLayout(state, layout, allocated.id, 'Added community widget'),
+      nextId: allocated.nextId,
+    };
+    renderAll({ focusId: state.selectionId });
+    setStatus(`Added ${widget.label || widget.type} from the community pack.`);
+  }
+
+  async function loadCommunityPacks() {
+    if (!els.communityPacks) return;
+    els.communityPacks.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'muted small';
+    loading.textContent = 'Loading community packs…';
+    els.communityPacks.appendChild(loading);
+    try {
+      const response = await fetch('/api/v1/asset-db/community', {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.detail || `Community repo request failed (${response.status}).`);
+      }
+      els.communityPacks.replaceChildren();
+      if (!payload.configured || !payload.available) {
+        const note = document.createElement('p');
+        note.className = 'muted small';
+        note.textContent = 'Configure a local widget repository checkout to browse free community packs.';
+        els.communityPacks.appendChild(note);
+        return;
+      }
+      const entries = Array.isArray(payload.entries) ? payload.entries : [];
+      if (!entries.length) {
+        const note = document.createElement('p');
+        note.className = 'muted small';
+        note.textContent = 'No community packs are available in the configured checkout.';
+        els.communityPacks.appendChild(note);
+        return;
+      }
+      for (const entry of entries) {
+        const card = document.createElement('article');
+        card.className = 'community-pack-entry';
+        const title = document.createElement('strong');
+        title.textContent = entry.name || entry.id;
+        const details = document.createElement('p');
+        details.className = 'muted small';
+        details.textContent = `${entry.id} · v${entry.version} · ${entry.license || 'license not declared'}`;
+        const description = document.createElement('p');
+        description.className = 'small';
+        description.textContent = entry.description || '';
+        const install = document.createElement('button');
+        install.type = 'button';
+        install.textContent = entry.installed_version ? 'Refresh install' : 'Install pack';
+        install.addEventListener('click', async () => {
+          install.disabled = true;
+          install.textContent = 'Validating…';
+          try {
+            const installResponse = await fetch(
+              `/api/v1/asset-db/community/install/${encodeURIComponent(entry.id)}`
+                + `?target_width=${encodeURIComponent(layoutWidth(state.layout))}`
+                + `&target_height=${encodeURIComponent(layoutHeight(state.layout))}`,
+              { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } },
+            );
+            const installed = await installResponse.json().catch(() => ({}));
+            if (!installResponse.ok) {
+              throw new Error(installed.detail || `Install failed (${installResponse.status}).`);
+            }
+            showCommunityWidgets(
+              card,
+              Array.isArray(installed.screen_definitions) ? installed.screen_definitions : [],
+              installed.runtime_error || '',
+            );
+            install.textContent = 'Pack installed';
+            setStatus(`Installed ${entry.name || entry.id} from the local community repository.`);
+          } catch (error) {
+            install.disabled = false;
+            install.textContent = 'Retry install';
+            setStatus(`Community pack install failed: ${error.message}`, 'error');
+          }
+        });
+        card.append(title, details);
+        if (description.textContent) card.appendChild(description);
+        card.appendChild(install);
+        els.communityPacks.appendChild(card);
+      }
+    } catch (error) {
+      els.communityPacks.replaceChildren();
+      const note = document.createElement('p');
+      note.className = 'muted small';
+      note.textContent = `Community packs unavailable: ${error.message}`;
+      els.communityPacks.appendChild(note);
+    }
+  }
+
   if (els.addWidget) {
     els.addWidget.addEventListener('click', () => {
       const kind = els.widgetKind ? els.widgetKind.value : 'gauge';
@@ -1580,6 +1760,10 @@ function initEditor() {
       renderAll({ focusId: state.selectionId });
       setStatus(`Added ${kind}.`);
     });
+  }
+
+  if (els.communityWidgetRefresh) {
+    els.communityWidgetRefresh.addEventListener('click', loadCommunityPacks);
   }
 
   if (els.duplicateWidget) {
@@ -1889,6 +2073,7 @@ function initEditor() {
 
   renderAll();
   setStatus('Ready. Add a widget or import a layout.');
+  void loadCommunityPacks();
 }
 
 if (typeof document !== 'undefined' && byId('editor-canvas')) {

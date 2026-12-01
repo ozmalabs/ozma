@@ -1,14 +1,13 @@
 # Publishing packs and themes
 
-A publishable display pack is a directory with a `manifest.json`, declared
-assets, licence information, provenance, and hashes. Local installs are
-deliberately more permissive than public submission; publishing is where the
-community licence gate is enforced.
+A widget pack is a directory with a `manifest.json`, declared assets, licence
+information, provenance, and hashes. Ozma supports local installation and
+validation. Community contributions are shared through the free Git widget
+repository using its contribution workflow; hosted Connect submission and
+review APIs are private service concerns and are not part of this public repo.
 
-The shared Connect asset database (M2) is implemented in `connect/assets/`.
-The manifest and policy below are the contract that local tooling, Connect, and
-the licence gate enforce. Public submission requires explicit attestation and an
-allowlisted licence; private submissions stay out of public search and indexes.
+The manifest and policy below describe the local tooling and repository
+contract. Keep third-party licence and provenance information with every pack.
 
 ## Manifest fields
 
@@ -109,10 +108,9 @@ configured, verification fails closed. Requiring signatures is a policy
 (`verify_signatures` / `require_signature`); unsigned packs can be refused even
 when a signature is absent.
 
-Connect signs the canonical index payload (canonical JSON without the signature
-envelope) with an injectable Ed25519 or HMAC signer. The controller verifies that
-same canonical payload before replacing its cache. Deployments should use
-Ed25519 in production and distribute public keys out of band.
+The local repository can verify canonical signed index payloads through an
+injectable verifier. Connect's private service signs hosted indexes; controller
+installations receive public keys through their deployment configuration.
 
 - local installs can use hash verification without a signature;
 - deployments that enable signature requirements must supply a verifier;
@@ -132,60 +130,12 @@ Yanking is not deletion. If material must be removed for legal or security
 reasons, coordinate removal of the object and index entry in addition to
 yanking the version.
 
-## Review workflow
+## Community contributions
 
-Connect implements the submission/review workflow behind
-`OZMA_CONNECT_REVIEW_REQUIRED` (default off). The flow is:
-
-1. **Local validation.** The author runs the repository tests and the licence
-   gate in local mode.
-2. **Pre-submission gate.** The author runs the gate in published mode. This
-   rejects third-party AGPL/GPL, non-commercial, personal-use, and unknown
-   licences, and checks declared hashes and sandbox declarations.
-3. **Submission.** The pack is uploaded with manifest, provenance, previews,
-   hashes, and any signature. Submission is explicit; importing a file never
-   auto-publishes it.
-4. **Review.** A reviewer checks licence compatibility, provenance, bundled
-   assets, executable content, sandboxing, and whether the preview is
-   representative. Connect records the decision as `approved`, `rejected`, or
-   `pending` per pack version, together with the reviewer, note, and timestamp.
-5. **Publication.** An approved version becomes visible in public search, stats,
-   and the signed index. Published versions are immutable; fixes use a new
-   version.
-6. **Post-publication.** Reports, yanks, and security takedowns are recorded
-   against the version.
-
-Review decisions are made with an operator token:
-
-```bash
-# `status` defaults to pending; omit it to list every reviewed version.
-curl -H "X-Ozma-Review-Token: $OZMA_CONNECT_REVIEW_TOKEN" \
-  https://connect.example.test/assets/review?status=pending
-
-curl -X POST \
-  -H "X-Ozma-Review-Token: $OZMA_CONNECT_REVIEW_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"version":"1.0.0","note":"licence and provenance checked"}' \
-  https://connect.example.test/assets/review/example-gauges/approve
-```
-
-Rejection requires a non-empty `note`. Repeating the same decision is
-idempotent and does not create a duplicate audit event. If
-`OZMA_CONNECT_REVIEW_TOKEN` is unset, the review endpoints return
-`503 review_unavailable` rather than opening up. Public submissions remain
-`pending` only while `OZMA_CONNECT_REVIEW_REQUIRED=1`; with review off they are
-approved automatically, preserving existing behaviour. Private submissions and
-first-party public submissions are approved automatically.
-
-`GET /assets/marketplace` (and the compatible `/assets/gallery` alias) renders
-the approved-only public marketplace UI: search, type/licence/tag filters,
-pagination, pack detail, versions, and provenance/vibe/shape metadata. It uses
-same-origin static JS/CSS only, applies a strict CSP, escapes every
-manifest-derived value, and validates preview URLs/colours before use. Pending,
-rejected, and private packs never appear there. The same page exposes a
-token-gated review panel; the token stays in memory/session storage and is never
-embedded in the HTML or URL. `/assets/gallery` and the JSON search API remain
-available for simple integrations.
+Submit open-source UI components as Git changes with their manifest, source,
+licence, provenance, and any required third-party notices. Keep previews and
+examples in the pack when they help reviewers understand the component. The
+repository is free to use and contribute to; paid distribution features are outside this alpha scope.
 
 Run the gate with:
 

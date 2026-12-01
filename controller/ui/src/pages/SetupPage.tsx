@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiFetch } from '../api/client'
+import { semanticIntentPreview } from '../intent/localSemanticPreview'
 
 type GraphDevice = {
   id: string
@@ -17,6 +18,22 @@ type RoutingIntent = {
   name: string
   description?: string
   streams?: StreamIntent[]
+}
+
+type IntentPreview = {
+  source: 'local-rule-based' | 'local-model'
+  intentName: string | null
+  summary: string
+  signals: string[]
+  matchedTarget: GraphDevice | null
+}
+
+type IntentPreviewProvider = {
+  preview: (
+    text: string,
+    availableIntents: Record<string, RoutingIntent>,
+    devices: GraphDevice[],
+  ) => Promise<IntentPreview>
 }
 
 type Feasibility = {
@@ -130,6 +147,89 @@ const MEDIA_LABELS: Record<string, string> = {
   rgb: 'Lighting',
 }
 
+function describeIntentPreview(
+  text: string,
+  availableIntents: Record<string, RoutingIntent>,
+  devices: GraphDevice[],
+): IntentPreview {
+  const normalized = text.trim().toLowerCase()
+  const noInput = /\b(without|no|don't|do not|never)\s+(using\s+)?(any\s+)?(keyboard|mouse|input|control|controlling)|\bwatch[- ]only\b|\bread[- ]only\b/.test(normalized)
+  const explicitHidOnly = /\b(keyboard and mouse only|mouse and keyboard only|hid only|without (a )?(screen|video|picture))\b/.test(normalized)
+  const previewRequest = /\b(thumbnail|preview|quick glance)\b/.test(normalized)
+  const watchRequest = /\b(watch|view|see|monitor|observe|look at)\b/.test(normalized)
+  const controlRequest = /\b(control|type|click|keyboard|mouse|interact|kvm)\b/.test(normalized)
+
+  let suggestedIntent: string | null = null
+  let summary = ''
+  let signals: string[] = []
+  if (previewRequest) {
+    suggestedIntent = 'preview'
+    summary = 'This reads like a request for a low-quality video preview or thumbnail.'
+    signals = ['preview or thumbnail wording']
+  } else if (explicitHidOnly) {
+    suggestedIntent = 'control'
+    summary = 'This reads like keyboard and mouse input without a picture stream.'
+    signals = ['keyboard/mouse-only wording']
+  } else if (noInput || (watchRequest && !controlRequest)) {
+    suggestedIntent = 'observe'
+    summary = 'This reads like watching the target without sending keyboard or mouse input.'
+    signals = noInput ? ['watch-only or no-input wording'] : ['watch or view wording']
+  } else if (controlRequest) {
+    suggestedIntent = 'desktop'
+    summary = 'This reads like an interactive desktop session with a picture and keyboard/mouse input.'
+    signals = ['interactive control wording']
+  } else if (watchRequest) {
+    suggestedIntent = 'observe'
+    summary = 'This reads like a request to view or monitor the target.'
+    signals = ['watch or view wording']
+  }
+
+  if (!suggestedIntent || !availableIntents[suggestedIntent]) {
+    return {
+      source: 'local-rule-based',
+      intentName: null,
+      summary: 'I cannot map that wording to a built-in routing intent yet. Try describing whether you want to watch, interact with, or preview a computer.',
+      signals: [],
+      matchedTarget: null,
+    }
+  }
+
+  const matchedTarget = devices.filter(device => {
+    const name = device.name?.normalize('NFKC').trim().toLowerCase()
+    if (!name || name.length < 2) return false
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, 'u').test(text.normalize('NFKC').toLowerCase())
+  })
+  const uniqueTarget = matchedTarget.length === 1 ? matchedTarget[0] : null
+  return {
+    source: 'local-rule-based',
+    intentName: suggestedIntent,
+    summary,
+    signals,
+    matchedTarget: uniqueTarget,
+  }
+}
+
+// Narrow seam keeps inference and fallback independent of UI/routing state.
+const intentPreviewProvider: IntentPreviewProvider = {
+  async preview(text, availableIntents, devices) {
+    try {
+      return await semanticIntentPreview(text, availableIntents, devices)
+    } catch {
+      return describeIntentPreview(text, availableIntents, devices)
+    }
+  },
+}
+
+function streamPreview(intent: RoutingIntent): string {
+  const streams = intent.streams ?? []
+  if (streams.length === 0) return 'The routing intent does not list any streams.'
+  return streams.map(stream => {
+    const label = MEDIA_LABELS[stream.media_type] ?? stream.media_type
+    return `${label} ${stream.required === false ? 'optional' : 'required'}`
+  }).join('; ')
+}
+
 function displayName(device: GraphDevice): string {
   const name = device.name?.trim()
   if (name) return name
@@ -225,6 +325,9 @@ function decodeSetupProfile(value: unknown): SetupProfile {
 export default function SetupPage() {
   const [devices, setDevices] = useState<GraphDevice[]>([])
   const [intents, setIntents] = useState<Record<string, RoutingIntent>>({})
+  const [intentText, setIntentText] = useState('')
+  const [intentPreview, setIntentPreview] = useState<IntentPreview | null>(null)
+  const [intentPreviewPending, setIntentPreviewPending] = useState(false)
   const [selectedGoal, setSelectedGoal] = useState('control')
   const [showInboundInstructions, setShowInboundInstructions] = useState(false)
   const [source, setSource] = useState('controller')
@@ -298,6 +401,49 @@ export default function SetupPage() {
     void load()
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    const text = intentText.trim()
+    if (!text) {
+      setIntentPreview(null)
+      setIntentPreviewPending(false)
+      return
+    }
+    if (loading) {
+      setIntentPreviewPending(true)
+      return
+    }
+    if (Object.keys(intents).length === 0) {
+      setIntentPreview({
+        source: 'local-rule-based',
+        intentName: null,
+        summary: 'The built-in routing intent catalog is unavailable, so I cannot make a supported preview right now.',
+        signals: [],
+        matchedTarget: null,
+      })
+      setIntentPreviewPending(false)
+      return
+    }
+
+    let cancelled = false
+    setIntentPreviewPending(true)
+    const timer = window.setTimeout(() => {
+      void intentPreviewProvider.preview(text, intents, devices)
+        .then(preview => {
+          if (!cancelled) setIntentPreview(preview)
+        })
+        .catch(() => {
+          if (!cancelled) setIntentPreview(null)
+        })
+        .finally(() => {
+          if (!cancelled) setIntentPreviewPending(false)
+        })
+    }, 300)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [intentText, intents, devices, loading])
 
   const goal = GOALS.find(item => item.id === selectedGoal) ?? GOALS[0]
   const routingIntent = goal.id === 'custom'
@@ -676,6 +822,65 @@ export default function SetupPage() {
           {error}
         </div>
       )}
+
+      <section aria-labelledby="intent-entry-heading" className="rounded-2xl border border-oz-border bg-oz-surface p-5 sm:p-6">
+        <h2 id="intent-entry-heading" className="text-lg font-medium text-oz-text">Describe what you want to do</h2>
+        <p id="intent-entry-help" className="mt-1 text-sm text-oz-muted">
+          Write it in your own words. A small model checks it locally against built-in routing intents; simple rules are used if the model is unavailable.
+        </p>
+        <label htmlFor="setup-intent-text" className="sr-only">Describe the outcome you want from Ozma</label>
+        <textarea
+          id="setup-intent-text"
+          value={intentText}
+          onChange={event => setIntentText(event.target.value)}
+          maxLength={1000}
+          rows={3}
+          aria-describedby="intent-entry-help intent-preview"
+          placeholder="For example: Let me watch the office computer without controlling it."
+          className="mt-3 w-full resize-y rounded-lg border border-oz-border bg-oz-bg px-3 py-2.5 text-sm text-oz-text placeholder:text-oz-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oz-primary"
+        />
+        <div
+          id="intent-preview"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="mt-3 rounded-xl border border-oz-primary/30 bg-oz-primary/5 p-4 text-sm"
+        >
+          {intentPreviewPending ? (
+            <p className="text-oz-muted">Checking the wording against the available built-in intents…</p>
+          ) : intentText.trim() && intentPreview ? (
+            <div className="space-y-2">
+              <p className="font-medium text-oz-text">What Ozma thinks you want</p>
+              <p className="text-oz-muted">{intentPreview.summary}</p>
+              {intentPreview.signals.length > 0 && (
+                <p className="text-xs text-oz-muted">{intentPreview.source === 'local-model' ? 'Model signal' : 'Rule signal'}: {intentPreview.signals.join(' ')}</p>
+              )}
+              {intentPreview.intentName && intents[intentPreview.intentName] && (
+                <>
+                  <p className="text-oz-text">
+                    Suggested graph intent: <code className="text-oz-primary">{intentPreview.intentName}</code>
+                  </p>
+                  <p className="text-oz-muted">Streams: {streamPreview(intents[intentPreview.intentName])}</p>
+                </>
+              )}
+              {intentPreview.matchedTarget && (
+                <p className="text-oz-muted">I noticed “{displayName(intentPreview.matchedTarget)}” in your wording. The selected computer is unchanged.</p>
+              )}
+              <p className="text-xs text-oz-muted">
+                {intentPreview.source === 'local-model' ? 'Local model preview.' : 'Local rule-based fallback.'} It does not change your selected goal or computer, check a route, request access, or start a session.
+              </p>
+            </div>
+          ) : intentText.trim() ? (
+            <div>
+              <p className="font-medium text-oz-text">What Ozma thinks you want</p>
+              <p className="mt-1 text-oz-muted">The local preview could not map that wording to a supported built-in routing intent.</p>
+              <p className="mt-2 text-xs text-oz-muted">The local preview is uncertain. Your goal and computer choices have not changed.</p>
+            </div>
+          ) : (
+            <p className="text-sm text-oz-muted">As you type, the local preview will explain the closest supported graph intent. You can still choose every setup option manually below.</p>
+          )}
+        </div>
+      </section>
 
       <section aria-labelledby="goal-heading" className="space-y-3">
         <h2 id="goal-heading" className="text-lg font-medium text-oz-text">Choose a goal</h2>

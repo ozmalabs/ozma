@@ -1523,6 +1523,7 @@ class AssetRepository:
         limits: RepositoryLimits | None = None,
         transport: Callable[..., Any] | None = None,
         index_url: str | None = None,
+        community_repo_dir: str | Path | None = None,
     ) -> None:
         self.packs_dir = (
             Path(packs_dir) if packs_dir is not None else Path(__file__).parent / "widget_packs"
@@ -1538,6 +1539,11 @@ class AssetRepository:
         self.limits = limits or RepositoryLimits()
         self.transport = transport
         self.index_url = index_url
+        self.community_repo_dir = (
+            Path(community_repo_dir).expanduser()
+            if community_repo_dir is not None and str(community_repo_dir).strip()
+            else None
+        )
         if isinstance(policy, AssetSyncPolicy):
             self.policy = policy
         else:
@@ -1709,6 +1715,9 @@ class AssetRepository:
         version: str | None = None,
         auto: bool = False,
         pack_id: str | None = None,
+        expected_pack_id: str | None = None,
+        expected_pack_type: str | None = None,
+        enforce_license: bool | None = None,
     ) -> AssetPackEntry:
         """Install a local pack directory or zip/tar archive atomically.
 
@@ -1723,6 +1732,14 @@ class AssetRepository:
             files = _collect_source(source, self.limits)
             files = _normalize_manifest_root(files, max_depth=self.limits.max_depth)
             entry, manifest_bytes = _parse_manifest(files)
+            if expected_pack_id is not None and entry.id != expected_pack_id:
+                raise InvalidAssetError(
+                    f"pack manifest id {entry.id!r} does not match requested id {expected_pack_id!r}"
+                )
+            if expected_pack_type is not None and entry.type != expected_pack_type:
+                raise InvalidAssetError(
+                    f"pack type {entry.type!r} does not match required type {expected_pack_type!r}"
+                )
             if version is not None and entry.version != version:
                 raise InvalidAssetError(
                     f"manifest version {entry.version!r} does not match requested {version!r}"
@@ -1731,7 +1748,10 @@ class AssetRepository:
                 raise AssetConflictError(
                     f"pack {entry.id!r} version {entry.version!r} is yanked"
                 )
-            if self.enforce_license:
+            must_check_license = (
+                self.enforce_license if enforce_license is None else enforce_license
+            )
+            if must_check_license:
                 self._check_license(entry)
             self._verify_signature(entry, manifest_bytes, files)
             self._verify_assets(entry, files)
@@ -1748,6 +1768,92 @@ class AssetRepository:
             self.cache.record_installed(entry.id, entry.version, previous=previous)
             log.info("Installed asset pack %s v%s", entry.id, entry.version)
             return entry
+
+    def community_packs(self) -> list[dict[str, Any]]:
+        """List valid pack manifests from the configured local Git checkout.
+
+        This is deliberately filesystem-only. It never clones, fetches, or
+        contacts Connect; operators/users update their checkout with Git.
+        """
+        root = self.community_repo_dir
+        if root is None:
+            return []
+        try:
+            root = root.resolve(strict=True)
+            packs_root = root / "packs"
+            if packs_root.is_symlink() or not packs_root.is_dir():
+                return []
+            packs_root = packs_root.resolve(strict=True)
+        except OSError:
+            return []
+
+        try:
+            children = sorted(packs_root.iterdir(), key=lambda path: path.name)
+        except OSError:
+            return []
+
+        entries: list[dict[str, Any]] = []
+        for child in children:
+            if not _ID_RE.fullmatch(child.name) or child.is_symlink() or not child.is_dir():
+                continue
+            manifest_path = child / "manifest.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                continue
+            try:
+                if manifest_path.stat().st_size > self.limits.max_file_bytes:
+                    continue
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                entry = AssetPackEntry.from_manifest(manifest)
+                if entry.id != child.name:
+                    continue
+            except (
+                OSError,
+                UnicodeDecodeError,
+                ValueError,
+                TypeError,
+                AssetRepositoryError,
+            ):
+                continue
+            entries.append({
+                "id": entry.id,
+                "type": entry.type,
+                "name": entry.name,
+                "version": entry.version,
+                "author": entry.author,
+                "description": entry.description,
+                "license": entry.license,
+                "tags": list(entry.tags),
+                "preview": entry.preview,
+                "installed_version": self.installed_version(entry.id),
+            })
+        return entries
+
+    def install_community_pack(self, pack_id: str) -> AssetPackEntry:
+        """Validate and install one pack from the configured local checkout."""
+        if not _ID_RE.fullmatch(pack_id or ""):
+            raise InvalidAssetError(f"invalid pack id: {pack_id!r}")
+        if self.community_repo_dir is None:
+            raise AssetNotFoundError("no local community widget repository is configured")
+        try:
+            root = self.community_repo_dir.resolve(strict=True)
+            packs_root = root / "packs"
+            if packs_root.is_symlink() or not packs_root.is_dir():
+                raise AssetNotFoundError("configured community repository has no packs directory")
+            packs_root = packs_root.resolve(strict=True)
+            source = packs_root / pack_id
+            if source.is_symlink() or not source.is_dir():
+                raise AssetNotFoundError(f"community pack {pack_id!r} was not found")
+            source = source.resolve(strict=True)
+            if source.parent != packs_root:
+                raise UnsafeArchiveError("community pack path escaped the configured repository")
+        except OSError as exc:
+            raise AssetNotFoundError("configured community repository is unavailable") from exc
+        return self.install(
+            source,
+            expected_pack_id=pack_id,
+            expected_pack_type="widget_pack",
+            enforce_license=True,
+        )
 
     def update(
         self,
@@ -2202,6 +2308,65 @@ def build_router(manager: AssetRepository, *, enabled: bool = True) -> APIRouter
     @router.get("/api/v1/asset-db/categories")
     def get_categories() -> dict[str, Any]:
         return manager.categories()
+
+    @router.get("/api/v1/asset-db/community")
+    def get_community_packs() -> dict[str, Any]:
+        """List packs from an explicitly configured local Git checkout."""
+        repo_dir = manager.community_repo_dir
+        available = False
+        if repo_dir is not None:
+            try:
+                packs_root = repo_dir.expanduser() / "packs"
+                available = (
+                    not packs_root.is_symlink()
+                    and packs_root.is_dir()
+                )
+            except OSError:
+                available = False
+        return {
+            "source": "local_git_checkout",
+            "configured": repo_dir is not None,
+            "available": available,
+            "entries": manager.community_packs() if available else [],
+        }
+
+    @router.post("/api/v1/asset-db/community/install/{pack_id}")
+    def install_community_pack(
+        pack_id: str,
+        target_width: int = Query(default=480, ge=1, le=16_384),
+        target_height: int = Query(default=480, ge=1, le=16_384),
+    ) -> dict[str, Any]:
+        """Install a selected pack from the configured local Git checkout."""
+        try:
+            entry = manager.install_community_pack(pack_id)
+        except AssetRepositoryError as exc:
+            raise _http_error(exc) from exc
+        runtime_error = None
+        try:
+            from community_widget_runtime import (
+                CommunityWidgetRuntimeError,
+                definitions_from_installed_pack,
+            )
+
+            definitions = definitions_from_installed_pack(
+                manager.packs_dir,
+                entry.id,
+                target_width=target_width,
+                target_height=target_height,
+            )
+        except CommunityWidgetRuntimeError as exc:
+            definitions = []
+            runtime_error = str(exc)
+        return {
+            "ok": True,
+            "id": entry.id,
+            "version": entry.version,
+            "pack": entry.to_manifest(),
+            "screen_definitions": definitions,
+            "runtime_registered": False,
+            "runtime_mode": "validated_semantic_screenlayout",
+            "runtime_error": runtime_error,
+        }
 
     @router.post("/api/v1/asset-db/install/{pack_id}")
     def install_pack(

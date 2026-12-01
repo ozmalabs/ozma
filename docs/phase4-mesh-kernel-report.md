@@ -65,11 +65,13 @@ Start:
 | Address | `ip addr replace <addr>/<prefix> dev <if>` |
 | Up | `ip link set dev <if> up` |
 | Peer (each) | `wg set <if> peer <pubkey> allowed-ips <mesh-ip>/32 endpoint <addr:port> persistent-keepalive 25` |
-| Route (each) | `ip route replace <mesh-ip>/32 dev <if>` |
+| Route (each) | `ip route add <mesh-ip>/32 dev <if>` (fails on an existing route; never replaces it) |
 
 Runtime peer add repeats the peer + route commands; peer remove runs
 `ip route del <mesh-ip>/32 dev <if>` and `wg set <if> peer <pubkey> remove`.
-A route failure rolls the `wg set peer`/`allowed-ips` change back. Discovery
+Only a successful route add is tracked for teardown; a route conflict leaves
+the existing route untouched and rolls the `wg set peer`/`allowed-ips` change
+back. Discovery
 uses the observed mDNS underlay IP as the endpoint; static peers use
 `--mesh-peer-endpoint ID=ADDRESS:PORT` when supplied, otherwise
 `<mesh-ip>:<wg-port>`.
@@ -136,7 +138,7 @@ filesystem seams:
 
 1. exact start argv order for two peers, including key-file write/remove and the
    absence of the private key from every argv, `Debug`, and settings;
-2. runtime peer add and remove argv (`wg set` + route replace/del);
+2. runtime peer add and remove argv (`wg set` + route add/del);
 3. peer-add rollback when the route command fails;
 4. discovery add/update/remove with an underlay endpoint and one peer update;
 5. static underlay endpoint override (mesh IP remains the `/32` route);

@@ -21,6 +21,7 @@ x25519-dalek = { version = "=2.0.0-rc.3", features = ["static_secrets"] }
 ed25519-dalek = { version = "=2.0.0-rc.3", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
 sha2         = "0.10"
 rand         = "0.8"
+zeroize      = "1"
 
 # Base64 for WireGuard key encoding/decoding
 base64       = "0.22"

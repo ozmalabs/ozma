@@ -136,6 +136,9 @@ class DisplayRuntime:
             "asset_index_url_configured": bool(
                 self.config.asset_index_url.strip()
             ),
+            "community_widgets_repository_configured": bool(
+                self.config.community_widgets_repository_dir.strip()
+            ),
             "cache_dir_configured": bool(self.config.cache_dir.strip()),
             "trusted_keys_configured": bool(self.config.trusted_keys.strip()),
             "limits": {
@@ -221,6 +224,7 @@ def build_runtime(
         limits=limits,
         transport=transport,
         index_url=config.asset_index_url or None,
+        community_repo_dir=config.community_widgets_repository_dir or None,
     )
     import_store = ImportStore(
         import_root,

@@ -321,6 +321,45 @@ output {
   font-size: 12px;
 }
 
+.community-widget-browser {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.community-widget-browser .panel-head {
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.community-widget-browser .panel-head h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.community-widget-browser button {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.community-pack-entry {
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.community-pack-entry p {
+  margin: 4px 0;
+}
+
+.community-widget-definitions {
+  margin-top: 8px;
+}
+
 .canvas-scroll {
   min-height: 280px;
   overflow: auto;

@@ -6641,11 +6641,54 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ok = await connect.login(body.get("email", ""), body.get("password", ""))
         return {"ok": ok, "tier": connect.tier}
 
+    @app.post("/api/v1/connect/activate")
+    async def connect_activate(request: Request, body: dict = {}) -> dict[str, Any]:
+        """Redeem a Connect alpha invitation without returning session tokens."""
+        _require_scope(request, SCOPE_WRITE)
+        if not connect:
+            raise HTTPException(status_code=503, detail="Connect not available")
+        ok = await connect.activate_invitation(
+            body.get("invitation_code", ""),
+            body.get("email", ""),
+            body.get("password", ""),
+        )
+        return {"ok": ok, "tier": connect.tier}
+
     @app.post("/api/v1/connect/logout")
     async def connect_logout() -> dict[str, Any]:
         if connect:
             connect.logout()
         return {"ok": True}
+
+    @app.get("/api/v1/connect/billing/status")
+    async def connect_billing_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
+        if not connect:
+            raise HTTPException(status_code=503, detail="Connect not available")
+        result = await connect.get_billing_status()
+        if result is None:
+            raise HTTPException(status_code=503, detail="Connect billing unavailable")
+        return result
+
+    @app.post("/api/v1/connect/billing/checkout")
+    async def connect_billing_checkout(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
+        if not connect:
+            raise HTTPException(status_code=503, detail="Connect not available")
+        result = await connect.billing_checkout()
+        if result is None:
+            raise HTTPException(status_code=503, detail="Connect billing unavailable")
+        return result
+
+    @app.post("/api/v1/connect/billing/portal")
+    async def connect_billing_portal(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
+        if not connect:
+            raise HTTPException(status_code=503, detail="Connect not available")
+        result = await connect.billing_portal()
+        if result is None:
+            raise HTTPException(status_code=503, detail="Connect billing unavailable")
+        return result
 
     @app.get("/api/v1/connect/webhooks")
     async def connect_webhooks_list(request: Request) -> dict[str, Any]:
@@ -12544,17 +12587,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         """User declines — no further notifications for this outage event."""
         _require_scope(request, SCOPE_WRITE)
         return await _failover().decline_virtual_controller()
-
-    @app.post("/api/v1/failover/extend")
-    async def failover_extend(request: Request) -> dict[str, Any]:
-        """Purchase additional days of virtual failover beyond the free tier.
-
-        Returns {ok, checkout_url, paid_until}.
-        """
-        _require_scope(request, SCOPE_WRITE)
-        body = await request.json()
-        days = int(body.get("days", 7))
-        return await _failover().extend_failover(days)
 
     @app.get("/api/v1/failover/sync")
     async def failover_sync_pull(request: Request) -> dict[str, Any]:
