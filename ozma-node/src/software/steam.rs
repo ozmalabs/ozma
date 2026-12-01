@@ -13,6 +13,8 @@
 //! object, the **last** value wins (a plain `insert` into a `BTreeMap`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -30,6 +32,8 @@ pub enum VdfValue {
 
 /// One KeyValues object. Keys are stored sorted for deterministic iteration.
 pub type VdfMap = BTreeMap<String, VdfValue>;
+
+const MAX_STEAM_METADATA_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The subset of an `appmanifest_<appid>.acf` file Ozma reports.
 ///
@@ -72,6 +76,33 @@ pub enum SteamError {
         #[source]
         source: std::io::Error,
     },
+}
+
+fn read_bounded_text(path: &Path) -> Result<String, SteamError> {
+    let file = File::open(path).map_err(|source| SteamError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_STEAM_METADATA_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|source| SteamError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    if bytes.len() as u64 > MAX_STEAM_METADATA_BYTES {
+        return Err(SteamError::Io {
+            path: path.to_path_buf(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Steam metadata exceeds {MAX_STEAM_METADATA_BYTES} bytes"),
+            ),
+        });
+    }
+    String::from_utf8(bytes).map_err(|error| SteamError::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+    })
 }
 
 impl SteamError {
@@ -131,7 +162,7 @@ pub fn collect(
         add_library(&mut libraries, &mut seen_libraries, &root);
 
         let library_vdf = root.join("steamapps").join("libraryfolders.vdf");
-        match std::fs::read_to_string(&library_vdf) {
+        match read_bounded_text(&library_vdf) {
             Ok(text) => match parse_library_folders(&text) {
                 Ok(extra_libraries) => {
                     for library in extra_libraries {
@@ -146,12 +177,6 @@ pub fn collect(
                     );
                 }
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                tracing::debug!(
-                    path = %library_vdf.display(),
-                    "Steam libraryfolders.vdf not present"
-                );
-            }
             Err(error) => {
                 tracing::warn!(
                     path = %library_vdf.display(),
@@ -192,7 +217,7 @@ pub fn collect(
                 continue;
             }
 
-            let text = match std::fs::read_to_string(&manifest_path) {
+            let text = match read_bounded_text(&manifest_path) {
                 Ok(text) => text,
                 Err(error) => {
                     tracing::warn!(
@@ -1209,6 +1234,16 @@ mod tests {
     fn collect_with_empty_root_list_collects_nothing() {
         let records = collect(Some(&[]), "alice").expect("collect empty roots");
         assert!(records.is_empty());
+    }
+
+    #[test]
+    fn steam_metadata_reader_rejects_oversized_input() {
+        let temp = TempDir::new("oversized");
+        let path = temp.path().join("libraryfolders.vdf");
+        std::fs::write(&path, vec![b'x'; (MAX_STEAM_METADATA_BYTES + 1) as usize])
+            .expect("write oversized metadata");
+        let error = read_bounded_text(&path).expect_err("oversized metadata must be rejected");
+        assert!(error.to_string().contains("exceeds"));
     }
 
     #[test]
