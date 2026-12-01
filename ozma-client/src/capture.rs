@@ -50,6 +50,9 @@ use crate::error;
 /// channel payload of 1200 bytes.
 pub const CAMERA_FRAGMENT_PAYLOAD: usize = 1_100;
 
+/// Keep camera access units within the reassembler's bounded fragment count.
+const MAX_CAMERA_FRAGMENTS: usize = 4_096;
+
 /// Logical track index for the single camera upload track.
 pub const CAMERA_TRACK_ID: u8 = 0;
 
@@ -465,8 +468,20 @@ async fn video_sender(
     stop: watch::Sender<bool>,
 ) {
     while let Some(work) = queue.recv().await {
+        let fragments = match fragment_access_unit(work.keyframe, work.sequence, &work.access_unit)
+        {
+            Some(fragments) => fragments,
+            None => {
+                state.dropped.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(
+                    bytes = work.access_unit.len(),
+                    "camera access unit exceeds the fragment count limit"
+                );
+                continue;
+            }
+        };
         let mut failed = false;
-        for datagram in fragment_access_unit(work.keyframe, work.sequence, &work.access_unit) {
+        for datagram in fragments {
             if let Err(error) = sender.send(channel, Bytes::from(datagram)).await {
                 state.errors.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(error = %error, "camera fragment send failed");
@@ -570,18 +585,24 @@ async fn audio_sender(
 }
 
 /// Split one access unit into camera-channel datagrams.
-fn fragment_access_unit(keyframe: bool, sequence: u64, data: &[u8]) -> Vec<Vec<u8>> {
+fn fragment_access_unit(keyframe: bool, sequence: u64, data: &[u8]) -> Option<Vec<Vec<u8>>> {
     if data.is_empty() {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    let count = data.len().div_ceil(CAMERA_FRAGMENT_PAYLOAD) as u16;
-    data.chunks(CAMERA_FRAGMENT_PAYLOAD)
-        .enumerate()
-        .map(|(index, chunk)| {
-            VideoFragmentHeader::new(keyframe, CAMERA_TRACK_ID, sequence, index as u16, count)
-                .encode_into(chunk)
-        })
-        .collect()
+    let fragment_count = data.len().div_ceil(CAMERA_FRAGMENT_PAYLOAD);
+    if fragment_count > MAX_CAMERA_FRAGMENTS {
+        return None;
+    }
+    let count = fragment_count as u16;
+    Some(
+        data.chunks(CAMERA_FRAGMENT_PAYLOAD)
+            .enumerate()
+            .map(|(index, chunk)| {
+                VideoFragmentHeader::new(keyframe, CAMERA_TRACK_ID, sequence, index as u16, count)
+                    .encode_into(chunk)
+            })
+            .collect(),
+    )
 }
 
 fn open_camera_source(camera: &str) -> Result<Box<dyn CaptureSource>, ApiError> {
@@ -756,6 +777,7 @@ mod tests {
             .map(|index| (index % 251) as u8)
             .collect();
         let fragments = fragment_access_unit(true, 7, &data);
+        let fragments = fragments.expect("fragment count is within protocol limit");
         assert_eq!(fragments.len(), 3);
         let mut assembler = VideoAssembler::default();
         let mut complete = None;
@@ -772,6 +794,12 @@ mod tests {
         assert_eq!(frame.sequence, 7);
         assert_eq!(frame.data, data);
         assert_eq!(assembler.pending_len(), 0);
+    }
+
+    #[test]
+    fn fragmentation_rejects_access_units_that_wrap_the_fragment_count() {
+        let data = vec![0_u8; MAX_CAMERA_FRAGMENTS * CAMERA_FRAGMENT_PAYLOAD + 1];
+        assert!(fragment_access_unit(false, 8, &data).is_none());
     }
 
     #[tokio::test]
