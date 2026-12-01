@@ -37,7 +37,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -54,6 +54,8 @@ pub const SEAT_STORE_VERSION: u32 = 1;
 
 /// Conventional file name for the seat store.
 pub const DEFAULT_SEAT_STORE_NAME: &str = "seats.json";
+
+const MAX_SEAT_STORE_BYTES: u64 = 1024 * 1024;
 
 /// Display identity persisted with a seat.
 ///
@@ -289,7 +291,19 @@ impl SeatStore {
     /// are typed errors rather than silently discarded state.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, MultiseatError> {
         let path = path.as_ref();
-        let text = match fs::read_to_string(path) {
+        let text = match File::open(path).and_then(|file| {
+            let mut bytes = Vec::new();
+            file.take(MAX_SEAT_STORE_BYTES + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_SEAT_STORE_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::FileTooLarge,
+                    format!("seat store exceeds {MAX_SEAT_STORE_BYTES} bytes"),
+                ));
+            }
+            String::from_utf8(bytes)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        }) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Self::new()),
             Err(error) => {
@@ -624,6 +638,17 @@ mod tests {
         assert!(status.seats[0].available);
         assert_eq!(status.seats[0].state, SeatState::Planned);
         assert!(status.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn load_rejects_oversized_store_before_parsing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seats.json");
+        std::fs::write(&path, vec![b' '; MAX_SEAT_STORE_BYTES as usize + 1]).unwrap();
+
+        let error = SeatStore::load(&path).unwrap_err();
+        assert!(matches!(error, MultiseatError::SeatStoreRead { .. }));
+        assert!(error.to_string().contains("exceeds"));
     }
 
     #[test]
