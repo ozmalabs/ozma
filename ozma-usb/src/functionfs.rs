@@ -408,7 +408,19 @@ impl FunctionFsOsDescriptor {
                             ),
                         });
                     }
-                    let name_bytes = (property.name.chars().count() + 1) * 2;
+                    // The wire format uses UTF-16 code units.  A supplementary
+                    // Unicode scalar occupies a surrogate pair, so counting
+                    // Rust chars would understate the descriptor size.
+                    let name_bytes = property
+                        .name
+                        .encode_utf16()
+                        .count()
+                        .checked_add(1)
+                        .and_then(|units| units.checked_mul(2))
+                        .ok_or_else(|| UsbError::InvalidField {
+                            field: "function.functionfs.os_descriptor.property.name",
+                            reason: "property name is too large".to_owned(),
+                        })?;
                     total = total.saturating_add(10 + name_bytes + 4 + property.data.len());
                     if total > MAX_FUNCTIONFS_OS_DESCRIPTOR_BYTES {
                         return Err(UsbError::InvalidField {
@@ -1335,5 +1347,15 @@ mod tests {
             descriptors.total_len(),
             18 + 9 + 9 + 2 * 7 + descriptors.strings.iter().map(Vec::len).sum::<usize>()
         );
+    }
+
+    #[test]
+    fn os_property_limit_counts_utf16_surrogate_pairs() {
+        let name = "😀".repeat(64);
+        let descriptor = FunctionFsOsDescriptor::properties(
+            (0..4).map(|_| FunctionFsOsProperty::new(name.clone(), Vec::new())),
+        );
+
+        assert!(descriptor.validate().is_err());
     }
 }
