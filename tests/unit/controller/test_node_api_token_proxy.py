@@ -421,6 +421,56 @@ def test_usb_observability_proxies_require_read_scope(fake_node, tmp_path, monke
 
 
 @pytest.mark.parametrize(
+    "url,node_path",
+    [
+        (f"/api/v1/nodes/{NODE_ID}/hardware", "/hardware"),
+        (f"/api/v1/nodes/{NODE_ID}/storage", "/storage"),
+        (f"/api/v1/nodes/{NODE_ID}/storage/health", "/storage/health"),
+        (
+            f"/api/v1/nodes/{NODE_ID}/storage/smart?device=/dev/sda",
+            "/storage/smart",
+        ),
+        (f"/api/v1/nodes/{NODE_ID}/apps", "/apps"),
+        (f"/api/v1/nodes/{NODE_ID}/self", "/self"),
+    ],
+)
+def test_host_read_proxies_require_read_scope(
+    fake_node, tmp_path, monkeypatch, url, node_path
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    denied = client.get(url, headers={"Authorization": "Bearer write-token"})
+    allowed = client.get(url, headers={"Authorization": "Bearer read-token"})
+
+    assert denied.status_code == 403, denied.text
+    assert allowed.status_code == 200, allowed.text
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["path"].startswith(node_path)
+
+
+@pytest.mark.parametrize(
     "path,status,code",
     [
         ("media", 501, "usb.unsupported"),

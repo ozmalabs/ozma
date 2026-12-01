@@ -44,9 +44,10 @@ results.
 | remaining `/serial/*` (`setup`) | legacy panels | **Typed stub** (501) | Serial setup and device configuration remain startup-only; no route claims to change line configuration at runtime. |
 | `/rgb/*` | `controller/api.py` RGB proxy, `controller/rgb_outputs.py::_push_node` | **Typed stub** (501) | Python `node/rgb_leds.py` drives WS2812B/SK6812 over SPI and runs effects. `ozma-usb`/`ozma-hid` are gadget/HID injectors, not SPI LED drivers; no WS2812 or SPI crate is used by the node. |
 | `/current` (and `/current/history`) | `controller/api.py::node_current` | **Typed stub** (501) | Python `node/current_sensor.py` reads an INA219-class power sensor. No Rust sensor driver or ADC source is present. |
-| `GET /storage` | `controller/api.py::node_storage` (`/api/v1/nodes/{id}/storage`) | **Implemented (read-only)** | `/proc/mounts` + `statvfs`, real `/dev` block filesystems only, at most 64 entries. No ZFS/md/multipath/SMART/admin surface. |
-| `GET /apps?limit=N` | `controller/api.py::node_apps` (`/api/v1/nodes/{id}/apps`) | **Implemented (read-only)** | Bounded `/proc` pid/name/CPU/RSS/user list, `limit` 1–100 (default 20). Never reads `cmdline` and never kills a process; no parental-control policy. |
-| `GET /self` | `controller/api.py::node_self` (`/api/v1/nodes/{id}/self`) | **Implemented (read-only)** | This process's pid, procfs uptime, version/profile, RSS/virtual memory, cgroup unit, and `OZMA_RESTART_COUNT` when exported. No network/Wi-Fi/load/temperature/RTT yet. |
+| `GET /hardware[/{summary,sensors}]` | `controller/api.py::node_hardware*` | **Implemented (read-only, `SCOPE_READ`)** | Rust host hardware snapshots and sensor projections are bounded and preserve typed availability errors; refresh remains node-controlled. |
+| `GET /storage` | `controller/api.py::node_storage` (`/api/v1/nodes/{id}/storage`) | **Implemented (read-only, `SCOPE_READ`)** | `/proc/mounts` + `statvfs`, real `/dev` block filesystems only, at most 64 entries. No ZFS/md/multipath/SMART/admin surface. |
+| `GET /apps?limit=N` | `controller/api.py::node_apps` (`/api/v1/nodes/{id}/apps`) | **Implemented (read-only, `SCOPE_READ`)** | Bounded `/proc` pid/name/CPU/RSS/user list, `limit` 1–100 (default 20). Never reads `cmdline` and never kills a process; no parental-control policy. |
+| `GET /self` | `controller/api.py::node_self` (`/api/v1/nodes/{id}/self`) | **Implemented (read-only, `SCOPE_READ`)** | This process's pid, procfs uptime, version/profile, RSS/virtual memory, cgroup unit, and `OZMA_RESTART_COUNT` when exported. No network/Wi-Fi/load/temperature/RTT yet. |
 
 No surface was dropped: the controller routes remain, and every one has either
 a real implementation backed by a node primitive or a discoverable typed result.

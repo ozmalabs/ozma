@@ -6187,18 +6187,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return Response(content=data, media_type=content_type or "image/jpeg")
 
     @app.get("/api/v1/nodes/{node_id}/hardware")
-    async def node_hardware(node_id: str, refresh: bool = False) -> Any:
+    async def node_hardware(request: Request, node_id: str, refresh: bool = False) -> Any:
         """Proxy a node's HWiNFO-class hardware snapshot."""
+        _require_scope(request, SCOPE_READ)
         suffix = "?refresh=true" if refresh else ""
         return await _proxy_node_surface(node_id, f"/hardware{suffix}")
 
     @app.get("/api/v1/nodes/{node_id}/hardware/summary")
-    async def node_hardware_summary(node_id: str, refresh: bool = False) -> Any:
+    async def node_hardware_summary(request: Request, node_id: str, refresh: bool = False) -> Any:
+        _require_scope(request, SCOPE_READ)
         suffix = "?refresh=true" if refresh else ""
         return await _proxy_node_surface(node_id, f"/hardware/summary{suffix}")
 
     @app.get("/api/v1/nodes/{node_id}/hardware/sensors")
-    async def node_hardware_sensors(node_id: str, refresh: bool = False) -> Any:
+    async def node_hardware_sensors(request: Request, node_id: str, refresh: bool = False) -> Any:
+        _require_scope(request, SCOPE_READ)
         suffix = "?refresh=true" if refresh else ""
         return await _proxy_node_surface(node_id, f"/hardware/sensors{suffix}")
 
@@ -6223,19 +6226,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_node_surface(node_id, "/api/v1/thermal/profiles")
 
     @app.get("/api/v1/nodes/{node_id}/storage")
-    async def node_storage(node_id: str) -> Any:
+    async def node_storage(request: Request, node_id: str) -> Any:
         """Proxy a node's bounded mounted-block-filesystem report."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/storage")
 
     @app.get("/api/v1/nodes/{node_id}/storage/health")
     async def node_storage_health(
-        node_id: str, serials: bool = False, attributes: bool = False
+        request: Request, node_id: str, serials: bool = False, attributes: bool = False
     ) -> Any:
         """Proxy bounded per-device SMART and mdraid health.
 
         Serials and arbitrary SMART attributes stay hidden unless the caller
         explicitly asks for them; the node applies its own bounds.
         """
+        _require_scope(request, SCOPE_READ)
         params = []
         if serials:
             params.append("serials=true")
@@ -6246,12 +6251,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/nodes/{node_id}/storage/smart")
     async def node_storage_smart(
+        request: Request,
         node_id: str,
         device: str,
         serials: bool = False,
         attributes: bool = False,
     ) -> Any:
         """Proxy one explicitly named block device's normalized SMART report."""
+        _require_scope(request, SCOPE_READ)
         from urllib.parse import quote
 
         params = [f"device={quote(device, safe='')}"]
@@ -6262,8 +6269,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_node_surface(node_id, f"/storage/smart?{'&'.join(params)}")
 
     @app.get("/api/v1/nodes/{node_id}/apps")
-    async def node_apps(node_id: str, limit: int | None = None) -> Any:
+    async def node_apps(request: Request, node_id: str, limit: int | None = None) -> Any:
         """Proxy a node's bounded process list; the node caps ``limit``."""
+        _require_scope(request, SCOPE_READ)
         suffix = ""
         if limit is not None:
             suffix = f"?limit={max(1, min(limit, 100))}"
@@ -6328,8 +6336,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _node_app_control(node_id, pid, "resume", body)
 
     @app.get("/api/v1/nodes/{node_id}/self")
-    async def node_self(node_id: str) -> Any:
+    async def node_self(request: Request, node_id: str) -> Any:
         """Proxy a node process's bounded self-management report."""
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/self")
 
     @app.post("/api/v1/nodes/{node_id}/rpa/key")
