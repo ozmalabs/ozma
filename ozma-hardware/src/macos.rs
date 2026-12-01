@@ -19,6 +19,8 @@ use crate::{
     HardwareSnapshot, MemorySlotInfo, MemoryTiming, MotherboardInfo, NetworkInfo, StorageInfo,
 };
 
+const MAX_COMMAND_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+
 /// macOS collector.
 pub struct MacOsHardwareCollector;
 
@@ -607,7 +609,11 @@ fn run_command(program: &str, args: &[&str]) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    bounded_command_output(&output.stdout)
+}
+
+fn bounded_command_output(bytes: &[u8]) -> Option<String> {
+    (bytes.len() <= MAX_COMMAND_OUTPUT_BYTES).then(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
 fn sysctl(key: &str) -> Option<String> {
@@ -1415,6 +1421,12 @@ const GIB: f32 = 1024.0 * 1024.0 * 1024.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_output_rejects_oversized_payloads() {
+        assert!(bounded_command_output(&vec![b'x'; MAX_COMMAND_OUTPUT_BYTES]).is_some());
+        assert!(bounded_command_output(&vec![b'x'; MAX_COMMAND_OUTPUT_BYTES + 1]).is_none());
+    }
 
     fn json(payload: &str) -> Value {
         parse_system_profiler_json(payload)
