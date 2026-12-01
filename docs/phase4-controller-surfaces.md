@@ -16,6 +16,10 @@ and `GET /api/v1/vision/providers` require `SCOPE_READ`, while
 `POST /api/v1/agent/control` requires `SCOPE_WRITE`; pending-action approval and
 configuration retain their existing read/write/admin scopes.
 
+Visual test and TestBench inventory/results reads require `SCOPE_READ`; starting,
+loading, aborting, or running visual/TestBench jobs requires `SCOPE_WRITE`.
+These routes preserve the runner's unavailable and validation responses.
+
 Controller management reads for notifications, replay status, ITSM status, and
 scheduler rules require `SCOPE_READ`; notification tests/mark-read, replay
 saves, and scheduler rule deletion require `SCOPE_WRITE`. Agent job result

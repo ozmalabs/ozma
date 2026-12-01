@@ -6792,7 +6792,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Visual regression test runner ---
 
     @app.post("/api/v1/tests/run")
-    async def run_visual_test(body: dict) -> dict[str, Any]:
+    async def run_visual_test(request: Request, body: dict) -> dict[str, Any]:
         """
         Run a visual regression test.
 
@@ -6801,6 +6801,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
           - test: inline YAML test definition (dict)
           - node_id: target node (overrides test file)
         """
+        _require_scope(request, SCOPE_WRITE)
         if not test_runner:
             raise HTTPException(status_code=503, detail="Test runner not available")
         if "test_file" in body:
@@ -6810,7 +6811,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         raise HTTPException(status_code=400, detail="Provide test_file or test")
 
     @app.get("/api/v1/tests/{test_id}")
-    async def get_test_result(test_id: str) -> dict[str, Any]:
+    async def get_test_result(request: Request, test_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not test_runner:
             raise HTTPException(status_code=503, detail="Test runner not available")
         result = test_runner.get_result(test_id)
@@ -6819,13 +6821,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result
 
     @app.get("/api/v1/tests/history")
-    async def test_history() -> dict[str, Any]:
+    async def test_history(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not test_runner:
             return {"tests": []}
         return {"tests": test_runner.list_results()}
 
     @app.post("/api/v1/tests/abort/{test_id}")
-    async def abort_test(test_id: str) -> dict[str, Any]:
+    async def abort_test(request: Request, test_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not test_runner:
             raise HTTPException(status_code=503, detail="Test runner not available")
         ok = test_runner.abort(test_id)
@@ -6834,14 +6838,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- TestBench endpoints ---
 
     @app.get("/api/v1/testbench/harnesses")
-    async def list_harnesses() -> dict[str, Any]:
+    async def list_harnesses(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """List available test harnesses (MarkBench-compatible manifests)."""
         if not testbench:
             return {"harnesses": []}
         return {"harnesses": testbench.list_harnesses()}
 
     @app.post("/api/v1/testbench/harnesses/load")
-    async def load_harnesses(body: dict) -> dict[str, Any]:
+    async def load_harnesses(request: Request, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Load MarkBench manifest.yaml files from a directory."""
         if not testbench:
             raise HTTPException(status_code=503, detail="TestBench not available")
@@ -6849,7 +6855,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "loaded": count}
 
     @app.post("/api/v1/testbench/run")
-    async def run_test(body: dict) -> dict[str, Any]:
+    async def run_test(request: Request, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Run a test harness on a node."""
         if not testbench:
             raise HTTPException(status_code=503, detail="TestBench not available")
@@ -6860,7 +6867,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return run.to_dict()
 
     @app.post("/api/v1/testbench/run/parallel")
-    async def run_test_parallel(body: dict) -> dict[str, Any]:
+    async def run_test_parallel(request: Request, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Run the same test on multiple nodes simultaneously."""
         if not testbench:
             raise HTTPException(status_code=503, detail="TestBench not available")
@@ -6870,20 +6878,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"runs": [r.to_dict() if hasattr(r, "to_dict") else {"error": str(r)} for r in results]}
 
     @app.get("/api/v1/testbench/runs")
-    async def list_test_runs() -> dict[str, Any]:
+    async def list_test_runs(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """List all test runs (active + completed)."""
         if not testbench:
             return {"runs": []}
         return {"runs": testbench.list_runs()}
 
     @app.get("/api/v1/testbench/suites")
-    async def list_test_suites() -> dict[str, Any]:
+    async def list_test_suites(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not testbench:
             return {"suites": []}
         return {"suites": testbench.list_suites()}
 
     @app.post("/api/v1/testbench/suites/run")
-    async def run_test_suite(body: dict) -> dict[str, Any]:
+    async def run_test_suite(request: Request, body: dict) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not testbench:
             raise HTTPException(status_code=503, detail="TestBench not available")
         suite = await testbench.run_suite(body.get("suite_id", ""))
