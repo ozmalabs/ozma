@@ -529,6 +529,20 @@ pub struct Args {
     #[arg(long, env = "OZMA_VM_GUEST_IP")]
     pub vm_guest_ip: Option<String>,
 
+    /// JSON camera stream metadata advertised to the controller.
+    #[arg(long, env = "OZMA_CAMERA_STREAMS")]
+    pub camera_streams: Option<String>,
+
+    /// Frigate API host and port advertised for camera integrations.
+    #[arg(long, env = "OZMA_FRIGATE_HOST")]
+    pub frigate_host: Option<String>,
+    #[arg(long, env = "OZMA_FRIGATE_PORT", default_value_t = 0)]
+    pub frigate_port: u16,
+
+    /// Sunshine game-streaming port advertised for this node.
+    #[arg(long, env = "OZMA_SUNSHINE_PORT", default_value_t = 0)]
+    pub sunshine_port: u16,
+
     /// VM console head for the controller's display picker (repeatable).
     ///
     /// Form: `<label>:<width>x<height>[:primary][:<source>]` or
@@ -3474,7 +3488,7 @@ async fn run() -> std::process::ExitCode {
     // Precedence: a listening internal RFB server wins over an external QEMU
     // VNC host/port, because the controller can reach the node's advertised
     // address while a guest-local endpoint may be unreachable.
-    let registration_extras = registration::RegistrationExtras::resolve_with_served_vnc(
+    let registration_extras = registration::RegistrationExtras::resolve_with_metadata(
         registration::seat_id_from_env().as_deref(),
         served_vnc
             .as_ref()
@@ -3482,6 +3496,10 @@ async fn run() -> std::process::ExitCode {
         args.vnc_host.as_deref(),
         args.vnc_port,
         args.vm_guest_ip.as_deref(),
+        args.camera_streams.as_deref(),
+        args.frigate_host.as_deref(),
+        Some(args.frigate_port),
+        Some(args.sunshine_port),
     );
 
     let compat_stats = controller_compat::CompatStats::default();
@@ -6514,6 +6532,75 @@ mod tests {
         assert_eq!(txt["vm_ip"], "10.0.0.42");
         assert_eq!(txt["vm_guest_ip"], "10.0.0.42");
         assert!(!txt.contains_key("seat_id"));
+    }
+
+    #[test]
+    fn txt_emits_explicit_camera_and_stream_metadata() {
+        let args = parse_args([
+            "ozma-node",
+            "--camera-streams",
+            "[{\"name\":\"front\"}]",
+            "--frigate-host",
+            "cam.local",
+            "--frigate-port",
+            "5000",
+            "--sunshine-port",
+            "47990",
+        ]);
+        let extras = registration::RegistrationExtras::resolve_with_metadata(
+            None,
+            None,
+            None,
+            None,
+            None,
+            args.camera_streams.as_deref(),
+            args.frigate_host.as_deref(),
+            Some(args.frigate_port),
+            Some(args.sunshine_port),
+        );
+        let txt = build_txt(&args, "192.0.2.40", &extras);
+        assert_eq!(txt["camera_streams"], "[{\"name\":\"front\"}]");
+        assert_eq!(txt["frigate_host"], "cam.local");
+        assert_eq!(txt["frigate_port"], "5000");
+        assert_eq!(txt["sunshine_port"], "47990");
+        assert!(!extras
+            .unsupported_controller_fields
+            .iter()
+            .any(|f| f == "camera_streams"));
+    }
+
+    #[test]
+    fn invalid_camera_stream_metadata_is_omitted() {
+        let invalid = registration::RegistrationExtras::resolve_with_metadata(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("not-json"),
+            None,
+            None,
+            None,
+        );
+        assert!(invalid.camera_streams.is_none());
+        assert!(invalid
+            .unsupported_controller_fields
+            .iter()
+            .any(|f| f == "camera_streams"));
+
+        let oversized = format!("[{}]", "{\"name\":\"front\"},".repeat(30));
+        let oversized = registration::RegistrationExtras::resolve_with_metadata(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&oversized),
+            None,
+            None,
+            None,
+        );
+        assert!(oversized.camera_streams.is_none());
     }
 
     #[test]

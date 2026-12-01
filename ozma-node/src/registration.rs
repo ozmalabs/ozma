@@ -78,6 +78,13 @@ pub struct RegistrationExtras {
     /// registration copy is also emitted as `vm_guest_ip` for old consumers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vm_ip: Option<String>,
+    /// Optional camera stream metadata supplied by the operator.
+    pub camera_streams: Option<String>,
+    /// Optional Frigate API host and port for camera nodes.
+    pub frigate_host: Option<String>,
+    pub frigate_port: Option<u16>,
+    /// Optional Sunshine streaming port.
+    pub sunshine_port: Option<u16>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,
     /// Controller registration fields this node does not implement. The values
@@ -153,9 +160,62 @@ impl RegistrationExtras {
         Self {
             seat_id,
             vm_ip,
+            camera_streams: None,
+            frigate_host: None,
+            frigate_port: None,
+            sunshine_port: None,
             vnc,
             unsupported_controller_fields,
         }
+    }
+
+    /// Resolve registration fields including explicitly configured camera and
+    /// game-stream metadata. Values are advertised only when non-empty/non-zero.
+    pub fn resolve_with_metadata(
+        seat_id: Option<&str>,
+        served: Option<(&str, u16)>,
+        vnc_host: Option<&str>,
+        vnc_port: Option<u16>,
+        vm_ip: Option<&str>,
+        camera_streams: Option<&str>,
+        frigate_host: Option<&str>,
+        frigate_port: Option<u16>,
+        sunshine_port: Option<u16>,
+    ) -> Self {
+        let mut result = Self::resolve_with_served_vnc(seat_id, served, vnc_host, vnc_port, vm_ip);
+        result.camera_streams = camera_streams
+            .filter(|value| !value.trim().is_empty())
+            .filter(|value| value.len() <= 240)
+            .filter(|value| {
+                serde_json::from_str::<Value>(value)
+                    .ok()
+                    .is_some_and(|parsed| parsed.is_array())
+            })
+            .map(str::to_owned);
+        result.frigate_host = non_empty(frigate_host).map(str::to_owned);
+        result.frigate_port = frigate_port.filter(|port| *port != 0);
+        result.sunshine_port = sunshine_port.filter(|port| *port != 0);
+        if result.camera_streams.is_some() {
+            result
+                .unsupported_controller_fields
+                .retain(|f| f != "camera_streams");
+        }
+        if result.frigate_host.is_some() {
+            result
+                .unsupported_controller_fields
+                .retain(|f| f != "frigate_host");
+        }
+        if result.frigate_port.is_some() {
+            result
+                .unsupported_controller_fields
+                .retain(|f| f != "frigate_port");
+        }
+        if result.sunshine_port.is_some() {
+            result
+                .unsupported_controller_fields
+                .retain(|f| f != "sunshine_port");
+        }
+        result
     }
 
     /// Insert the resolved fields into the shared mDNS/direct-registration map.
@@ -174,6 +234,18 @@ impl RegistrationExtras {
         if let Some(vm_ip) = &self.vm_ip {
             txt.insert("vm_ip".to_owned(), vm_ip.clone());
             txt.insert("vm_guest_ip".to_owned(), vm_ip.clone());
+        }
+        if let Some(camera_streams) = &self.camera_streams {
+            txt.insert("camera_streams".to_owned(), camera_streams.clone());
+        }
+        if let Some(frigate_host) = &self.frigate_host {
+            txt.insert("frigate_host".to_owned(), frigate_host.clone());
+        }
+        if let Some(frigate_port) = self.frigate_port {
+            txt.insert("frigate_port".to_owned(), frigate_port.to_string());
+        }
+        if let Some(sunshine_port) = self.sunshine_port {
+            txt.insert("sunshine_port".to_owned(), sunshine_port.to_string());
         }
     }
 }

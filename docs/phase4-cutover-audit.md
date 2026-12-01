@@ -194,7 +194,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | USB | `ozma-usb`, node `/usb`/NBD | Partial | Model/ConfigFS/NBD good; virtual USB/PD/emulation/FunctionFS media daemon gaps. |
 | Mesh/Connect | Python `softnode/connect_client.py`, `mesh_interface.py`, `agent/connect_client.py`; `ozma-mesh` library | Gap | No wired Rust path. Product decision required. |
 | Multiseat | Python `agent/multiseat/*`; `ozma-multiseat` | Partial | Controller groups explicit Rust `seat_id` values when configured and retains the name fallback; live display/audio ownership and Windows backends remain open. |
-| Camera node fields | Controller `NodeInfo.camera_streams`, `frigate_*`; Python node roles | Gap | Rust `build_txt` does not emit `camera_streams`, `frigate_host`, `frigate_port`, or `sunshine_port`. |
+| Camera node fields | Controller `NodeInfo.camera_streams`, `frigate_*`; Python node roles | Partial | Rust emits explicitly configured `camera_streams`, `frigate_host`/`frigate_port`, and `sunshine_port` through `--camera-streams`, `--frigate-*`, and `--sunshine-port`; unset fields remain omitted. No camera/Frigate backend is created by these metadata-only options. |
 
 ## 4. Python-only features still required by the controller/demo
 
@@ -268,7 +268,7 @@ Systemd units and the Rust installers are **clean**:
 | `seat_id` | `controller/api.py:244`, `controller/state.py:87`, `controller/api.py:1074` | `ozma-node` emits `seat_id` when `OZMA_SEAT_ID` is configured; multiseat also supplies that environment value | Explicit seat grouping works when configured; the name convention remains the fallback. |
 | `vnc_host`, `vnc_port` | `controller/discovery.py:125-127`, `controller/api.py:223-224`, `controller/state.py:44-45` | Configured VNC authority is emitted by `build_txt`; absent values remain explicitly unsupported | Rust nodes can be discovered for VNC-backed consumers when configured; live multi-host validation remains open. |
 | `audio_vban_port`, `mic_vban_port` | `controller/discovery.py:138-141`, `controller/api.py:231-232` | Not emitted | VBAN audio nodes unsupported. |
-| `camera_streams`, `frigate_host`, `frigate_port`, `sunshine_port` | `controller/discovery.py:144-158`, `controller/api.py:236-239` | Not emitted | Camera-node and Sunshine discovery unsupported. |
+| `camera_streams`, `frigate_host`, `frigate_port`, `sunshine_port` | `controller/discovery.py:144-158`, `controller/api.py:236-239` | Emitted only when explicitly configured (`--camera-streams`, `--frigate-*`, `--sunshine-port`); camera JSON is validated and bounded for mDNS | Metadata discovery works when configured; no camera/Frigate/Sunshine backend is created by these options. |
 | `vm_ip` (mDNS) vs `vm_guest_ip` (direct) | `controller/discovery.py:147` reads `vm_ip`; `DirectRegisterRequest` uses `vm_guest_ip` (`controller/api.py:240`) | `build_txt` emits both aliases when the VM guest IP is configured | mDNS and direct registration retain the same guest address. |
 | `--hls` in supervisor children | Demo launcher passes `--hls` (`demo/run_demo.sh:119`) | Supervisor emits the opt-in HLS flags and per-VM directory | Packaged children can run HLS; live systemd validation remains open. |
 | `--display-output` in supervisor children | Controller display picker expects `display_outputs`; demo direct node can pass it | Supervisor forwards display-output and guest-IP mappings | Multi-console support is available when configured; live packaged validation remains open. |
