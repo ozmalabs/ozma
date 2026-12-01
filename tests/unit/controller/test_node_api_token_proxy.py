@@ -1410,10 +1410,16 @@ def test_audio_output_mutations_require_write_scope(tmp_path, monkeypatch):
         mesh_ca=mesh_ca,
     )
     client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    listed = client.get("/api/v1/audio/outputs", headers=read_headers)
+    denied_list = client.get("/api/v1/audio/outputs", headers=write_headers)
+    assert listed.status_code == 200, listed.text
+    assert denied_list.status_code == 403, denied_list.text
     for path in ("enable", "disable"):
         url = f"/api/v1/audio/outputs/{path}"
-        denied = client.post(url, json={"output_id": "local"}, headers={"Authorization": "Bearer read-token"})
-        allowed = client.post(url, json={"output_id": "local"}, headers={"Authorization": "Bearer write-token"})
+        denied = client.post(url, json={"output_id": "local"}, headers=read_headers)
+        allowed = client.post(url, json={"output_id": "local"}, headers=write_headers)
         assert denied.status_code == 403, denied.text
         assert allowed.status_code == 503, allowed.text
 
