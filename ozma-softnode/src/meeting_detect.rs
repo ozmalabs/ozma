@@ -10,6 +10,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    io::{self, Read},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -20,6 +21,21 @@ use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 use tracing::{debug, info};
 
 use crate::ipc::{ActiveMeeting, MeetingPlatform, MeetingStatus, ServerMessage};
+
+const MAX_ICS_BYTES: u64 = 1 << 20;
+
+fn read_ics(path: &Path) -> io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICS_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_ICS_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "ICS file exceeds 1 MiB limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
 
 // ── Platform detection patterns ──────────────────────────────────────────────
 
@@ -140,7 +156,7 @@ fn dpt_to_utc(dpt: DatePerhapsTime) -> Option<chrono::DateTime<Utc>> {
 
 /// Parse a single ICS file and return events whose time window contains now.
 fn parse_active_events(path: &Path) -> Vec<CalendarEvent> {
-    let Ok(content) = std::fs::read_to_string(path) else {
+    let Ok(content) = read_ics(path) else {
         return vec![];
     };
     let calendar = match content.parse::<icalendar::Calendar>() {
@@ -195,6 +211,22 @@ fn parse_active_events(path: &Path) -> Vec<CalendarEvent> {
     }
 
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_ics_is_rejected_before_parsing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("calendar.ics");
+        std::fs::write(&path, vec![b'x'; MAX_ICS_BYTES as usize + 1]).unwrap();
+
+        let error = read_ics(&path).expect_err("oversized ICS should be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(parse_active_events(&path).is_empty());
+    }
 }
 
 // ── Detector ─────────────────────────────────────────────────────────────────
