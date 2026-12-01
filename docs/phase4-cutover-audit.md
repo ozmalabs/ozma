@@ -1281,10 +1281,6 @@ The following pushed commits advance specific rows above:
   runtime serial setup remain unsupported.
 - `bc55621` removes unreferenced legacy capture/server/task sketches after a
   module/include/build-script/reference audit; the workspace check passed.
-- `ee72a06` routes HLS through the registered node host/API port and node bearer
-  header; 7 focused tests passed. Live multi-host deployment validation remains
-  pending.
-
 - `32ec725` adds the controller's remote clipboard read fallback: it tries the
   legacy agent first, then the registered Rust node's bearer-authenticated
   `GET /clipboard`, then the existing OCR/none fallback. It accepts only a 200
@@ -1298,6 +1294,15 @@ The following pushed commits advance specific rows above:
   invalid/oversized frames, and no-frame behavior. This provides remote
   clipboard reads; it does not provide bidirectional clipboard sync or wire in
   `ozma-clipboard`.
+- `ee72a06` routes HLS through the registered node host/API port and node bearer
+  header; 7 focused tests passed. Live multi-host deployment validation remains
+  pending.
+- `8504046` centralizes controller node API URL construction, brackets IPv6
+  literals, rejects scoped/malformed authorities and invalid ports, and uses
+  registered node hosts for core typed/raw, USB, audio, Bluetooth, codec,
+  serial SSE, WebRTC offer/candidate, and snapshot routes. Ten focused tests
+  passed; the sole remaining literal loopback proxy is the documented
+  same-host KVM input path.
 
 The default Rust demo startup initially stopped before controller startup
 because system Python lacked declared controller dependencies (`nacl`, then
