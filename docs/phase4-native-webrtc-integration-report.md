@@ -400,16 +400,54 @@ the default source.
    on this host. The manager clones the backend and derives per-console
    socket/shm paths; only config/status unit tests and two independent helper
    processes were validated here.
-3. **TURN is still not live-verified** for the native helper (host/STUN paths
-   were exercised in the prototype report).
-4. **No browser matrix** was rerun; the live peer is GStreamer. The Opus
+3. **TURN configuration is implemented but not live-verified** for the native
+   helper. Node CLI/environment settings are validated and forwarded to the
+   native helper; it builds `RTCIceServer` entries and gathers relay candidates.
+   Host/STUN paths were exercised, but there is no accepted forced-relay run.
+4. **Non-admin direct-to-relay acceptance remains open.** The native WebRTC
+   helper uses ordinary UDP sockets and local IPC; its media path does not
+   require a TUN, kernel WireGuard, root, or OS route changes. Prove this on a
+   standard non-admin account. Then force direct ICE failure between genuinely
+   separate networks and verify that the selected candidate pair is `relay`,
+   media flows through TURN, the UI reports the relay path and failure state,
+   and reconnect/revoke behavior remains bounded. A configured TURN server or
+   gathered relay candidate alone is not proof that the session used TURN.
+5. **TURN credential handling needs hardening before production credentials.**
+   The current node launches the helper with TURN username/password in argv
+   (`ozma-node/src/webrtc.rs::helper_argv`). Although config Debug and logs
+   redact values, process arguments can expose secrets to local process
+   inspection. Replace argv handoff with a protected local IPC/config handoff
+   and use scoped, expiring credentials from Connect where supported; verify
+   no credential appears in logs, status, diagnostics, or process arguments.
+6. **No browser matrix** was rerun; the live peer is GStreamer. The Opus
    `sendonly`/`inactive` shapes are designed for browsers but not
    browser-tested in this pass.
-5. **The checkout was not frozen.** It contains pre-existing parallel edits
+7. **The checkout was not frozen.** It contains pre-existing parallel edits
    outside this task (controller, ozma-api, other crates); only the files listed
    below were changed here. Nothing was committed.
-6. **Static SDP H.264 profile-level-id**, single video track, and no
+8. **Static SDP H.264 profile-level-id**, single video track, and no
    RTX/RTCP-stat assertion remain as documented in the prototype report.
+
+### Userspace relay acceptance gate
+
+Before using native WebRTC as Ozma's no-admin external media path:
+
+1. Run `ozma-node --webrtc-native` as an ordinary user and confirm it creates
+   no TUN, kernel WireGuard interface, firewall rule, or OS route.
+2. Connect two peers from separate NATed networks with direct connectivity
+   deliberately blocked. Confirm the nominated ICE candidate pair is relay,
+   and verify decoded media counters continue over TURN.
+3. Repeat with TURN unavailable, invalid/expired credentials, peer restart,
+   and path loss. Report a typed unavailable/degraded state; never silently
+   claim connected based only on helper startup or candidate gathering.
+4. Verify relay use, selected path, connection duration, and byte counters are
+   observable without logging credentials or private media content.
+5. Complete the browser interoperability matrix. The current live peer evidence
+   uses GStreamer and does not establish browser support.
+
+TURN infrastructure is still required for this gate: a reachable relay service
+with production-like authentication, TLS/TCP support if that fallback is in
+scope, bounded allocation/traffic policy, and rotation/revocation procedures.
 
 ## 8. Files changed by this integration
 

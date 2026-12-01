@@ -832,9 +832,8 @@ pub struct Args {
 
     /// Underlay UDP endpoint for a static peer: `ID=ADDRESS:PORT`. Repeatable.
     ///
-    /// The peer's mesh IP stays its overlay identity and `/32` route. Set this
-    /// in kernel WireGuard mode when the peer's mesh IP is itself routed via
-    /// the WireGuard link, so encrypted UDP does not recurse into `wg`.
+    /// Used by both userspace and kernel WireGuard. The peer's mesh IP remains
+    /// its overlay identity/address; this endpoint carries encrypted UDP.
     #[arg(
         long = "mesh-peer-endpoint",
         env = "OZMA_MESH_PEER_ENDPOINT",

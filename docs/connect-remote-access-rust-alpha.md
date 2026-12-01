@@ -4,7 +4,15 @@ See the staged [Ozma-facing remote-access integration plan](connect-remote-acces
 for the native app/helper boundary, session persistence, user flow, platform
 scope, and external acceptance gates.
 
-## Current slice: account CLI, typed API, Linux key storage, and tunnel lifecycle
+## Current slice: account CLI, typed API, Linux key storage, optional IP tunnel
+
+**Alpha status:** the CLI/account and owner-scoped API work is usable without
+administrative privileges. `LinuxConnectTunnel` is an experimental,
+administrator-enabled IP-access option; its kernel WireGuard/TUN setup needs
+root and is not the standard alpha remote-access path. The current Connect
+client contract has no userspace application-service channel, so non-admin
+remote service access remains unimplemented and is an alpha blocker. See the
+[integration plan](connect-remote-access-integration-plan.md).
 
 `ozma-client` now exposes `ConnectClient`, a native HTTP API client for the
 invite-only Connect account session and client-device lifecycle, a Linux-only
@@ -60,13 +68,13 @@ can be retried.
 
 `cargo check -p ozma-client` passes with the installed stable Rust toolchain
 and the PipeWire clang include path configured. Formatting and whitespace checks
-also pass. No test suite or real remote network flow has been run. The Linux
-slice requires root, `ip`, `wg`, WireGuard kernel support, and an unlocked
-Secret Service; it is not yet alpha-ready. The CLI currently does not start or
-stop tunnels. Tunnel setup needs host network privileges while the account
-session belongs in the user's Secret Service. Running the whole client as root
-can select a different keyring, so this remains an experimental library slice
-until a dedicated native helper and explicit privilege/consent flow exist.
+also pass. No test suite or real remote network flow has been run. The optional
+Linux IP tunnel requires root, `ip`, `wg`, WireGuard kernel support, and an
+unlocked Secret Service; it is not the default alpha path. The CLI currently
+does not start or stop tunnels. Running the whole client as root can select a
+different keyring, so the optional IP mode needs a dedicated native helper and
+explicit privilege/consent flow. That helper does not address the required
+non-admin service-access path.
 
 ## Exact Connect contract
 
@@ -102,20 +110,21 @@ service origin, for example `https://connect.example`; the client appends the
 
 ## Remaining work before alpha remote-access acceptance
 
-1. Run a selected-user flow against a deployed Connect service from an external
-   network: invitation, login, device enrollment, tunnel health, disconnect,
-   reconnect, and server revocation.
-2. Exercise failure recovery on a Linux host, including pending provisioning,
-   API timeouts, local setup failure, stop failure, and Secret Service restart.
-3. Integrate the account CLI with a native, user-session-aware privilege helper.
-   Keep browser pages out of private-key and host-network operations. Add
-   cross-process serialized refresh before enabling automatic token rotation.
+1. Define the missing userspace service-access contract with private Connect;
+   then implement and accept a non-admin external flow with named controller
+   and node services, direct-path attempt, authorized relay fallback, reconnect,
+   and revoke/expiry.
+2. Exercise failure recovery for that service path, including pending
+   authorization, API timeouts, relay loss/restart, network changes, and
+   Secret Service restart.
+3. Add cross-process serialized refresh before enabling automatic token
+   rotation. Keep browser pages out of private-key and host-network operations.
 4. Confirm firewall and controller service exposure match the alpha's explicit
-   reachable-service set. The tunnel health probe alone does not prove the
-   intended control surface is protected or usable.
-5. Calibrate support and operational requirements for selected alpha machines;
-   this implementation requires Linux root privileges, `ip`, `wg`, WireGuard
-   kernel support, and an unlocked D-Bus Secret Service.
+   reachable-service set. A successful transport handshake alone does not prove
+   the intended service is authorized or usable.
+5. Separately evaluate the optional Linux IP mode and helper on systems where
+   transparent IP connectivity is a real requirement; its root, `ip`, `wg`,
+   kernel WireGuard, and Secret Service prerequisites must remain optional.
 
 The current `KernelWireguard` backend installs controller `/32` routes with
 `ip route add`, which fails if a route already exists rather than replacing it.

@@ -1,30 +1,37 @@
 # Ozma Connect remote-access integration plan
 
-**Status:** the Linux `connect-account` CLI now supports hidden-prompt invite
+**Status:** the Linux `connect-account` CLI supports hidden-prompt invite
 redemption/login, owner-scoped inventory, and logout with an origin-bound
-Secret Service session. Tunnel setup remains a library slice because no
-approved privilege boundary connects a user-session keyring to host networking.
-The Rust API/tunnel details and current constraints are in
+Secret Service session. The current Connect tunnel is an optional Linux
+kernel-WireGuard/TUN slice that requires administrative privileges. It does
+not satisfy standard alpha remote access on non-admin devices. A userspace,
+service-scoped remote-access path is a required alpha dependency and is not
+implemented by the current client contract. The Rust API/tunnel details and current constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope
 
 Keep account, device selection, and user-facing explanations in an Ozma-owned
-application surface. Keep host networking in a native Linux component that
-owns the WireGuard interface and key store. A browser page must never receive a
-private key, invoke arbitrary commands, or silently request elevated access.
-The existing `ozma-desktop` shell is Windows-only and cannot host the current
-Linux tunnel. The current alpha implementation target is Linux desktop only;
-other operating systems need separate native tunnel adapters and security
-reviews.
+application surface. Standard local operation and remote service access must
+work without root/admin, TUN creation, kernel WireGuard, device adapters, or
+operating-system route changes. Use authenticated application/service channels
+with explicit controller/node service authorization. Do not turn these
+channels into arbitrary IP forwarding or a generic proxy.
 
-If the browser setup UI needs to control the Linux component, define a narrow
-loopback-only protocol with strict origin/CSRF checks, fixed operations, input
-validation, and no generic command execution. Prefer an explicit native app
-handoff where practical. Any privileged helper must expose only the required
-WireGuard setup/teardown operations, use OS authorization (for example,
-polkit), and keep account tokens and private keys outside the browser and
-helper IPC payloads.
+A browser page must never receive a private key, invoke arbitrary commands, or
+silently request elevated access. The current `ozma-desktop` shell is
+Windows-only; platform-specific userspace transports still need acceptance on
+each supported alpha platform. The standard alpha journey must not depend on a
+Linux-only tunnel adapter.
+
+Keep TUN/kernel WireGuard as a separate optional mode for users who explicitly
+want transparent IP access and can grant host privileges. If the browser setup
+UI controls that optional Linux component, use an explicit native app handoff
+or a narrow loopback protocol with strict origin/CSRF checks, fixed operations,
+and no generic command execution. Any privileged helper must use OS
+authorization and keep Connect credentials outside helper IPC. Private-key
+handoff needs its own reviewed design; it is not a prerequisite for the
+standard service-access path.
 
 ## Implementation stages
 
@@ -66,10 +73,38 @@ reusing a consumed refresh token or exposing credentials in application logs.
 
 ### 3. Build a user-triggered Linux onboarding and device flow
 
-The account and inventory CLI is unprivileged. It does not invoke tunnel
-enrollment or network setup. Do not run the whole process as root to bridge
-this gap: that can switch to a different Secret Service identity. A dedicated
-native privilege helper and explicit OS authorization must be designed first.
+The account and inventory CLI is unprivileged. The current kernel tunnel is an
+optional administrator-enabled feature; do not make its helper a prerequisite
+for ordinary Ozma remote access. Do not run the whole process as root: that can
+switch to a different Secret Service identity.
+
+#### Required alpha path: userspace service access
+
+- Define the service-access contract with the private Connect service before
+  implementing a client data path. The current public API exposes login,
+  inventory, device enrollment/configuration, and revocation; its device config
+  describes a WireGuard peer and does not grant an application service channel.
+- Let the user select an owned controller and a named, explicitly supported
+  service. Keep the allowed service set and authorization bound to the signed-in
+  account, enrolled device, and controller/node identity. Do not infer access
+  from discovery or from possession of a WireGuard key.
+- Use an unprivileged userspace transport selected by the agreed client/server
+  contract. Prefer direct connectivity when available; fall back to the
+  authorized application relay. Do not prompt for elevation or install system
+  routes during this flow.
+- Show service identity, authorization state, selected path (direct or
+  relayed), connection health, and actionable failure/retry state separately.
+- Reconnect after address/NAT changes without changing the logical device
+  identity. On revoke or grant expiry, deny new channels and terminate active
+  service sessions within the server contract's documented bound.
+- Keep local Ozma operation available when Connect or the network is down. Do
+  not silently expose a public endpoint or widen a service grant as fallback.
+
+**Userspace gate:** from a non-admin device on an external network, an invited
+user reaches the selected controller surface and one explicitly authorized
+node service. Prove direct-path success where possible and force direct-path
+failure to prove authorized relay fallback, then verify reconnect, revoke,
+expiry, Connect outage, and truthful path status without OS route changes.
 
 #### Linux helper security design
 
@@ -98,47 +133,40 @@ helper boundary.
 invalid or out-of-range routes/configuration, stale-interface confusion,
 symlink/TOCTOU attacks, duplicate route conflicts, and stale requests. Prove
 crash/restart cleanup and truthful stop/revoke failure reporting before the
-helper is used by the alpha UI.
+optional IP-tunnel mode is offered to users.
 
-- Show the Connect service origin and signed-in account. Let the user choose an
-  owned controller from the inventory; display its name/identity and the
-  supported remote surface before proceeding.
-- Ask the user to name this client device and explicitly consent to creating a
-  remote-access peer. Explain that Linux network setup needs host authorization
-  and that the tunnel routes only the currently supported controller `/32`.
-- Start the native tunnel only after the user presses Connect and grants the
-  OS privilege prompt. Never connect on login, page load, or app startup without
-  an explicit saved user preference and visible status.
-- Show enrollment/provisioning, interface, handshake, and controller health
-  status separately. A configured WireGuard interface alone is not “connected.”
-- Support explicit disconnect, reconnect, and server-side revoke. On app restart,
-  recover enrolled devices from Connect inventory, reconcile local protected
-  keys, and explain when a device cannot be reconnected because its key is
-  missing or its server state is revoked.
-- Surface incomplete/retryable provisioning and cleanup failures. Preserve the
-  registration ID and device key on ambiguous enrollment failures; do not
-  create a second peer to make the UI appear successful.
+- Keep the current `/32` kernel tunnel only as an advanced optional path. Its
+  setup must be explicitly user-triggered and clearly describe the route and
+  required host authorization. Never connect on login, page load, or startup
+  without explicit saved consent and visible status.
+- Preserve existing idempotent enrollment, stable registration ID, protected
+  device key, disconnect/reconnect, and server-side revoke behavior. Surface
+  retryable provisioning and cleanup failures; do not create a second peer to
+  make the UI appear successful.
 
-**Gate:** a selected user can activate an invite, select an owned controller,
-enroll one Linux client, inspect truthful status, disconnect/reconnect, and
-revoke it without shell commands or hidden privilege escalation.
+**Optional IP gate:** a selected user can explicitly enable the `/32` tunnel on
+a supported Linux host with visible OS authorization, inspect truthful
+interface/handshake/health status, disconnect/reconnect, and revoke it. Failure
+or unavailability of this optional mode must not block standard userspace access.
 
 ### 4. Stage and accept the real external path
 
 - Deploy the private API and one relay zone using the private Connect staging
   runbook; confirm `/ready`, mTLS, firewall, database migrations, backups, and
   relay reconciliation first.
-- From a genuinely external network, complete invitation, login, inventory,
-  enrollment, handshake, controller health, disconnect/reconnect, account
-  disable, device revoke, and relay-restart recovery.
-- Verify the tunnel reaches only the documented controller surface; test that
-  local Ozma operation continues when Connect or the network is unavailable.
-- Record supported Linux distributions, kernel/WireGuard requirements, required
-  host authorization, logs with secrets redacted, and recovery instructions.
+- From a genuinely external network and a non-admin account, complete
+  invitation, login, inventory, userspace service authorization, direct path,
+  forced relay fallback, service health, reconnect after network change, account
+  disable, device revoke/expiry, and relay-restart recovery.
+- Verify each channel reaches only its documented controller/node service; test
+  that local Ozma operation continues when Connect or the network is
+  unavailable.
+- Separately document the optional Linux TUN/kernel WireGuard mode, supported
+  distributions, host authorization, redacted diagnostics, and recovery steps.
 
-**Gate:** all selected-user acceptance steps pass on supported Linux hardware.
+**Gate:** the userspace flow passes on the supported non-admin alpha platforms.
 Until then, label Connect remote access experimental and keep it out of the
-general setup journey.
+general setup journey. The optional privileged IP mode has a separate gate.
 
 ### 5. Evaluate QUIC and HTTPS/2 transport resilience
 
