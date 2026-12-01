@@ -52,6 +52,7 @@ results.
 | `GET /hardware[/{summary,sensors}]` | `controller/api.py::node_hardware*` | **Implemented (read-only, `SCOPE_READ`)** | Rust host hardware snapshots and sensor projections are bounded and preserve typed availability errors; refresh remains node-controlled. |
 | `GET /storage` | `controller/api.py::node_storage` (`/api/v1/nodes/{id}/storage`) | **Implemented (read-only, `SCOPE_READ`)** | `/proc/mounts` + `statvfs`, real `/dev` block filesystems only, at most 64 entries. No ZFS/md/multipath/SMART/admin surface. |
 | `GET /apps?limit=N` | `controller/api.py::node_apps` (`/api/v1/nodes/{id}/apps`) | **Implemented (read-only, `SCOPE_READ`)** | Bounded `/proc` pid/name/CPU/RSS/user list, `limit` 1–100 (default 20). Never reads `cmdline` and never kills a process; no parental-control policy. |
+| `POST /apps/{pid}/{terminate,signal,suspend,resume}` | `controller/api.py::_node_app_control` | **Implemented (write-scoped control)** | Exact-PID process controls require `SCOPE_WRITE`; the controller forwards the caller body and preserves typed `apps.*` policy errors. Node-side `--app-control` remains the authority for PID, ownership, start-time, and escalation checks. |
 | `GET /self` | `controller/api.py::node_self` (`/api/v1/nodes/{id}/self`) | **Implemented (read-only, `SCOPE_READ`)** | This process's pid, procfs uptime, version/profile, RSS/virtual memory, cgroup unit, and `OZMA_RESTART_COUNT` when exported. No network/Wi-Fi/load/temperature/RTT yet. |
 
 No surface was dropped: the controller routes remain, and every one has either

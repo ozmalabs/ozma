@@ -1313,6 +1313,45 @@ def test_apps_proxy_forwards_limit_to_the_node(fake_node, tmp_path):
     assert fake_node.requests[-1]["path"].startswith("/apps?limit=100")
 
 
+def test_app_control_routes_require_write_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    headers_read = {"Authorization": "Bearer read-token"}
+    headers_write = {"Authorization": "Bearer write-token"}
+    for action in ("terminate", "signal", "suspend", "resume"):
+        url = f"/api/v1/nodes/{NODE_ID}/apps/4242/{action}"
+        denied = client.post(url, headers=headers_read)
+        allowed = client.post(url, headers=headers_write)
+        assert denied.status_code == 403, denied.text
+        assert allowed.status_code == 200, allowed.text
+
+    assert [record["path"] for record in fake_node.requests] == [
+        f"/apps/4242/{action}" for action in ("terminate", "signal", "suspend", "resume")
+    ]
+
+
 def test_app_control_proxies_forward_exact_pid_body_and_typed_errors(fake_node, tmp_path):
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
     client = _client(app)

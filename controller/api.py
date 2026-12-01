@@ -6336,30 +6336,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/nodes/{node_id}/apps/{pid}/terminate")
     async def node_app_terminate(
-        node_id: str, pid: int, body: dict | None = None
+        request: Request, node_id: str, pid: int, body: dict | None = None
     ) -> Any:
         """Proxy SIGTERM plus the node's bounded SIGKILL escalation."""
+        _require_scope(request, SCOPE_WRITE)
         return await _node_app_control(node_id, pid, "terminate", body)
 
     @app.post("/api/v1/nodes/{node_id}/apps/{pid}/signal")
     async def node_app_signal(
-        node_id: str, pid: int, body: dict | None = None
+        request: Request, node_id: str, pid: int, body: dict | None = None
     ) -> Any:
         """Proxy one allow-listed signal (TERM/KILL/STOP/CONT)."""
+        _require_scope(request, SCOPE_WRITE)
         return await _node_app_control(node_id, pid, "signal", body)
 
     @app.post("/api/v1/nodes/{node_id}/apps/{pid}/suspend")
     async def node_app_suspend(
-        node_id: str, pid: int, body: dict | None = None
+        request: Request, node_id: str, pid: int, body: dict | None = None
     ) -> Any:
         """Proxy SIGSTOP for one exact pid."""
+        _require_scope(request, SCOPE_WRITE)
         return await _node_app_control(node_id, pid, "suspend", body)
 
     @app.post("/api/v1/nodes/{node_id}/apps/{pid}/resume")
     async def node_app_resume(
-        node_id: str, pid: int, body: dict | None = None
+        request: Request, node_id: str, pid: int, body: dict | None = None
     ) -> Any:
         """Proxy SIGCONT for one exact pid."""
+        _require_scope(request, SCOPE_WRITE)
         return await _node_app_control(node_id, pid, "resume", body)
 
     @app.get("/api/v1/nodes/{node_id}/self")
