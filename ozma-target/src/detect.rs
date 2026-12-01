@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use crate::catalog::{
@@ -130,7 +131,7 @@ fn match_device_tree_profile(model: &str, normalized_arch: &str) -> Option<Hardw
 }
 
 fn read_device_tree_text(root: &Path, rel: &str) -> Option<String> {
-    let bytes = fs::read(root.join(rel)).ok()?;
+    let bytes = read_bounded(root.join(rel), 64 * 1024)?;
     let text = String::from_utf8_lossy(&bytes);
     let trimmed = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     if trimmed.is_empty() {
@@ -141,7 +142,7 @@ fn read_device_tree_text(root: &Path, rel: &str) -> Option<String> {
 }
 
 fn read_meminfo_mb(root: &Path) -> Option<u64> {
-    let content = fs::read_to_string(root.join("proc/meminfo")).ok()?;
+    let content = String::from_utf8(read_bounded(root.join("proc/meminfo"), 256 * 1024)?).ok()?;
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {
             let kb: u64 = rest
@@ -154,6 +155,16 @@ fn read_meminfo_mb(root: &Path) -> Option<u64> {
         }
     }
     None
+}
+
+fn read_bounded(path: impl AsRef<Path>, limit: u64) -> Option<Vec<u8>> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
 fn dir_has_entries(path: &Path) -> bool {
