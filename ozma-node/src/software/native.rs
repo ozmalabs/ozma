@@ -9,6 +9,8 @@ use std::process::Command;
 
 use super::model::{SoftwareRecord, SoftwareScope, UpdateState};
 
+const MAX_NATIVE_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+
 /// Collect installed packages from the platform's native package managers.
 pub fn collect() -> Vec<SoftwareRecord> {
     if cfg!(target_os = "linux") {
@@ -36,7 +38,11 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
     if !output.status.success() && output.stdout.is_empty() {
         return None;
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    bounded_stdout(output.stdout)
+}
+
+fn bounded_stdout(bytes: Vec<u8>) -> Option<String> {
+    (bytes.len() <= MAX_NATIVE_OUTPUT_BYTES).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn collect_linux() -> Vec<SoftwareRecord> {
@@ -263,6 +269,12 @@ fn parse_winget_rows_whitespace(lines: &[&str]) -> Vec<SoftwareRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_command_output_is_bounded() {
+        assert!(bounded_stdout(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES]).is_some());
+        assert!(bounded_stdout(vec![b'x'; MAX_NATIVE_OUTPUT_BYTES + 1]).is_none());
+    }
 
     #[test]
     fn dpkg_keeps_only_installed_packages() {
