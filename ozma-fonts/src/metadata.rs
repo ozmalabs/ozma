@@ -741,7 +741,8 @@ fn os2_info(face: &Face<'_>) -> Os2Info {
 }
 
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
-    let bytes = data.get(offset..offset + 2)?;
+    let end = offset.checked_add(2)?;
+    let bytes = data.get(offset..end)?;
     Some(u16::from_be_bytes([bytes[0], bytes[1]]))
 }
 
@@ -1358,6 +1359,11 @@ mod tests {
         let error = FontMetadata::from_path(&path).expect_err("oversized font must be rejected");
         assert!(matches!(error, FontError::Io { .. }));
         assert!(error.to_string().contains("exceeds"));
+    }
+
+    #[test]
+    fn sfnt_u16_reader_rejects_offset_overflow() {
+        assert_eq!(read_u16(&[0, 1], usize::MAX), None);
     }
 
     #[test]
