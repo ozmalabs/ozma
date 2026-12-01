@@ -128,6 +128,9 @@ from msp_portal import MSPPortalManager, PortalConfig
 from parental_controls import ParentalControlsManager
 from backup_status import BackupNudgeService
 
+_MAX_CLIPBOARD_OCR_FRAME_BYTES = 8 * 1024 * 1024
+_MAX_CLIPBOARD_OCR_FRAME_PIXELS = 16_777_216
+
 log = logging.getLogger("ozma.api")
 
 
@@ -7421,11 +7424,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         # Fallback: OCR the screen
         if streams:
             frame = await streams.get_snapshot(node_id)
-            if frame:
+            if (
+                isinstance(frame, (bytes, bytearray, memoryview))
+                and 0 < len(frame) <= _MAX_CLIPBOARD_OCR_FRAME_BYTES
+            ):
                 try:
+                    from io import BytesIO
+                    from PIL import Image
                     from screen_reader import ScreenReader
+
+                    image = Image.open(BytesIO(frame))
+                    width, height = image.size
+                    if (
+                        image.format != "JPEG"
+                        or width <= 0
+                        or height <= 0
+                        or width * height > _MAX_CLIPBOARD_OCR_FRAME_PIXELS
+                    ):
+                        return {"text": "", "source": "none"}
+                    image.load()
+                    image = image.convert("RGB")
                     reader = ScreenReader()
-                    text = await reader.extract_text_from_image(frame)
+                    screen_state = await reader.read_screen(
+                        image, use_ai=False, level="auto"
+                    )
+                    text = (
+                        screen_state.raw_text
+                        if isinstance(screen_state.raw_text, str)
+                        else ""
+                    )
                     return {"text": text, "source": "ocr"}
                 except Exception:
                     pass

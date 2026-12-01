@@ -1148,6 +1148,14 @@ def test_remote_clipboard_uses_rust_node_and_forwards_node_token(fake_node, tmp_
 def test_remote_clipboard_malformed_node_response_falls_back_to_ocr(
     fake_node, tmp_path, monkeypatch
 ):
+    from io import BytesIO
+
+    from PIL import Image
+    from screen_reader import ScreenReader, TextRegion
+
+    encoded = BytesIO()
+    Image.new("RGB", (24, 16), color=(20, 40, 60)).save(encoded, format="JPEG")
+    jpeg_frame = encoded.getvalue()
     fake_node.responder = lambda _method, _record: (
         200,
         {"ok": True, "text": ["not", "text"]},
@@ -1156,18 +1164,23 @@ def test_remote_clipboard_malformed_node_response_falls_back_to_ocr(
 
     async def fake_snapshot(_self, node_id):
         assert node_id == NODE_ID
-        return b"jpeg-frame"
+        return jpeg_frame
 
-    async def fake_extract(_self, frame):
-        assert frame == b"jpeg-frame"
-        return "screen text"
-
-    from screen_reader import ScreenReader
+    async def fake_advanced_ocr(_self, image, _arr, _screen_type):
+        assert isinstance(image, Image.Image)
+        assert image.mode == "RGB"
+        assert image.size == (24, 16)
+        return [TextRegion("screen text", 1, 1, 20, 10, confidence=0.99)]
 
     monkeypatch.setattr(StreamManager, "get_snapshot", fake_snapshot)
+    # Exercise the real supported read_screen entry point and only stub the
+    # expensive OCR engine, making the fallback deterministic in unit tests.
+    monkeypatch.setattr(ScreenReader, "_check_tesseract", lambda _self: True)
     monkeypatch.setattr(
-        ScreenReader, "extract_text_from_image", fake_extract, raising=False
+        ScreenReader, "_detect_screen_type", lambda _self, _arr: "gui_light"
     )
+    monkeypatch.setattr(ScreenReader, "_advanced_ocr", fake_advanced_ocr)
+    monkeypatch.setattr(ScreenReader, "_detect_elements", lambda *_args: [])
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
 
     response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
@@ -1175,6 +1188,100 @@ def test_remote_clipboard_malformed_node_response_falls_back_to_ocr(
     assert response.status_code == 200, response.text
     assert response.json() == {"text": "screen text", "source": "ocr"}
     assert fake_node.requests[-1]["path"] == "/clipboard"
+
+
+def test_remote_clipboard_ocr_fallback_rejects_oversized_frame(
+    fake_node, tmp_path, monkeypatch
+):
+    fake_node.responder = lambda _method, _record: (
+        200,
+        {"ok": True, "text": ["not", "text"]},
+        "application/json",
+    )
+
+    async def oversized_snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return b"x" * (8 * 1024 * 1024 + 1)
+
+    from screen_reader import ScreenReader
+
+    async def unexpected_read_screen(*_args, **_kwargs):
+        pytest.fail("oversized frame must not be sent to OCR")
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", oversized_snapshot)
+    monkeypatch.setattr(ScreenReader, "read_screen", unexpected_read_screen)
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "", "source": "none"}
+
+
+def test_remote_clipboard_ocr_fallback_rejects_invalid_image_bytes(
+    fake_node, tmp_path, monkeypatch
+):
+    fake_node.responder = lambda _method, _record: (
+        200,
+        {"ok": True, "text": ["not", "text"]},
+        "application/json",
+    )
+
+    async def invalid_snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return b"not a JPEG frame"
+
+    from screen_reader import ScreenReader
+
+    async def unexpected_read_screen(*_args, **_kwargs):
+        pytest.fail("invalid image bytes must not be sent to OCR")
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", invalid_snapshot)
+    monkeypatch.setattr(ScreenReader, "read_screen", unexpected_read_screen)
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "", "source": "none"}
+
+
+def test_remote_clipboard_ocr_fallback_rejects_oversized_image_dimensions(
+    fake_node, tmp_path, monkeypatch
+):
+    from PIL import Image
+    from screen_reader import ScreenReader
+
+    fake_node.responder = lambda _method, _record: (
+        200,
+        {"ok": True, "text": ["not", "text"]},
+        "application/json",
+    )
+
+    async def snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return b"jpeg-header"
+
+    class OversizedJpegHeader:
+        format = "JPEG"
+        size = (5000, 4000)
+
+        def load(self):
+            pytest.fail("oversized image must be rejected before decoding")
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", snapshot)
+    monkeypatch.setattr(Image, "open", lambda _stream: OversizedJpegHeader())
+
+    async def unexpected_read_screen(*_args, **_kwargs):
+        pytest.fail("oversized image must not be sent to OCR")
+
+    monkeypatch.setattr(ScreenReader, "read_screen", unexpected_read_screen)
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "", "source": "none"}
 
 
 def test_remote_clipboard_unavailable_node_and_no_frame_return_none(
