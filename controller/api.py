@@ -298,6 +298,83 @@ class DirectRegisterRequest(BaseModel):
     seat_id: str = ""
 
 
+class RemoteControlRpcRequest(BaseModel):
+    """Strict input for the small, target-authorized remote-control API."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    operation: Literal["controller.summary", "nodes.list", "nodes.get_status"]
+    node_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "RemoteControlRpcRequest":
+        requires_node = self.operation == "nodes.get_status"
+        if requires_node and self.node_id is None:
+            raise ValueError("nodes.get_status requires node_id")
+        if not requires_node and self.node_id is not None:
+            raise ValueError("node_id is only valid for nodes.get_status")
+        if self.node_id is not None and any(ord(char) < 32 or ord(char) == 127 for char in self.node_id):
+            raise ValueError("node_id must not contain control characters")
+        return self
+
+
+class RemoteControlNodeSummary(BaseModel):
+    """Token-free node facts suitable for the first remote-control surface."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str
+    role: str
+    hardware: str
+    firmware_version: str
+    machine_class: str
+    capabilities: list[str]
+    online: bool
+    active: bool
+    display_count: int
+
+
+class RemoteControlControllerSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_count: int
+    online_node_count: int
+    active_node_id: str | None
+    uptime_seconds: int
+
+
+class RemoteControlControllerSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    contract_version: Literal[1] = 1
+    operation: Literal["controller.summary"]
+    result: RemoteControlControllerSummary
+
+
+class RemoteControlNodesListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    contract_version: Literal[1] = 1
+    operation: Literal["nodes.list"]
+    result: list[RemoteControlNodeSummary]
+    active_node_id: str | None
+
+
+class RemoteControlNodeStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    contract_version: Literal[1] = 1
+    operation: Literal["nodes.get_status"]
+    result: RemoteControlNodeSummary
+
+
+RemoteControlRpcResponse = (
+    RemoteControlControllerSummaryResponse
+    | RemoteControlNodesListResponse
+    | RemoteControlNodeStatusResponse
+)
+
+
 def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
 
@@ -1180,6 +1257,101 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             for i, o in enumerate(display_outputs)
         ] if display_outputs else []
         return d
+
+    @app.post(
+        "/api/v1/remote-control",
+        response_model=RemoteControlRpcResponse,
+        summary="Run one fixed, read-only controller RPC",
+        description=(
+            "Version 1 supports only controller.summary, nodes.list, and "
+            "nodes.get_status. It accepts no HTTP path, URL, host, or "
+            "destination. A controller JWT with read scope and per-node use "
+            "permission is required; this route fails closed when auth is disabled."
+        ),
+        tags=["Remote control"],
+    )
+    async def remote_control_rpc(
+        payload: RemoteControlRpcRequest,
+        request: Request,
+    ) -> RemoteControlRpcResponse:
+        """Serve the first fixed RPC surface for Connect's future adapter.
+
+        The route intentionally does not proxy arbitrary controller or node
+        HTTP resources. The controller's existing JWT and per-node permission
+        checks remain authoritative; Connect authorization is not a user JWT.
+        """
+        if not _auth.enabled:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "remote_control_auth_disabled",
+                    "message": "Remote control requires controller authentication to be enabled.",
+                },
+            )
+        ctx = _require_scope(request, SCOPE_READ)
+        if ctx.auth_method != "jwt":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "remote_control_jwt_required",
+                    "message": "Remote control requires a controller JWT.",
+                },
+            )
+
+        visible_nodes = [
+            node
+            for node in state.nodes.values()
+            if check_node_permission(node, ctx.user_id, "use", state)
+        ]
+        visible_node_ids = {node.id for node in visible_nodes}
+        active_node_id = (
+            state.active_node_id
+            if state.active_node_id in visible_node_ids
+            else None
+        )
+
+        def node_summary(node: NodeInfo) -> RemoteControlNodeSummary:
+            return RemoteControlNodeSummary(
+                node_id=node.id,
+                role=node.role,
+                hardware=node.hw,
+                firmware_version=node.fw_version,
+                machine_class=node.machine_class,
+                capabilities=list(node.capabilities),
+                online=(time.monotonic() - node.last_seen) < 60,
+                active=node.id == active_node_id,
+                display_count=len(node.display_outputs),
+            )
+
+        if payload.operation == "controller.summary":
+            online_count = sum(
+                1 for node in visible_nodes if time.monotonic() - node.last_seen < 60
+            )
+            return RemoteControlControllerSummaryResponse(
+                operation="controller.summary",
+                result=RemoteControlControllerSummary(
+                    node_count=len(visible_nodes),
+                    online_node_count=online_count,
+                    active_node_id=active_node_id,
+                    uptime_seconds=max(0, int(time.monotonic() - state._start_time)),
+                ),
+            )
+
+        if payload.operation == "nodes.list":
+            return RemoteControlNodesListResponse(
+                operation="nodes.list",
+                result=[node_summary(node) for node in sorted(visible_nodes, key=lambda item: item.id)],
+                active_node_id=active_node_id,
+            )
+
+        # Pydantic's request validator guarantees this field for get_status.
+        node = state.nodes.get(payload.node_id or "")
+        if node is None or not check_node_permission(node, ctx.user_id, "use", state):
+            raise HTTPException(status_code=404, detail="Node not found")
+        return RemoteControlNodeStatusResponse(
+            operation="nodes.get_status",
+            result=node_summary(node),
+        )
 
     @app.get("/api/v1/seats")
     async def list_seats() -> dict[str, Any]:

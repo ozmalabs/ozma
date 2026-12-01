@@ -22,6 +22,26 @@ Base URL: `http://<controller>:7380`
 | `POST` | `/api/v1/switch/{node_id}` | Set the active node |
 | `GET` | `/api/v1/nodes/{node_id}/usb` | USB gadget state for a node |
 
+### Remote control RPC v1
+
+`POST /api/v1/remote-control` is the target-side entry point for a future
+Connect service adapter. It accepts a strict JSON body containing only an
+operation and, for `nodes.get_status`, a logical `node_id`:
+
+| Operation | Request fields | Result |
+|-----------|----------------|--------|
+| `controller.summary` | `operation` | Visible node counts, active visible node, and controller uptime |
+| `nodes.list` | `operation` | Read-only summaries of nodes the JWT user may use |
+| `nodes.get_status` | `operation`, `node_id` | One read-only node summary, or `404` if absent or not permitted |
+
+The endpoint requires an enabled controller, a controller JWT with `read`
+scope, and `use` permission for each node. It fails closed when controller
+authentication is disabled, because that mode grants all scopes. The response
+omits node host/IPs, ports, and bearer tokens. Arbitrary HTTP paths, GraphQL,
+terminal/input WebSockets, and media are not part of this RPC surface. The
+Connect service grant will authorize transport only; it does not replace this
+controller JWT.
+
 ### Supervisor multi-VM view (read-only)
 
 Set `OZMA_SUPERVISOR_STATUS_URL` to a supervisor's status document, for example

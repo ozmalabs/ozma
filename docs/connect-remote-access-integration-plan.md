@@ -144,7 +144,7 @@ expiry, Connect outage, and truthful path status without OS route changes.
   not prove device-key possession, consume a ticket, or establish a channel;
   UI must not report the service connected until these gateway gates pass.
 
-#### Service transport endpoint and DataChannel scope (selected; not implemented)
+#### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
 
 - Do not treat the existing native `ozma-webrtc` helper as the endpoint for
   `ozma.controller.ui-api`. That helper runs with an Ozma node and serves node
@@ -155,14 +155,19 @@ expiry, Connect outage, and truthful path status without OS route changes.
   only an authorized client session to that controller adapter. The gateway
   must not be an open proxy, and FastAPI remains the authorization/control
   plane rather than forwarding service bytes.
-- Use a fixed typed controller RPC for v1, optionally presented through a
-  deliberately small remote-control UI. The existing full React controller UI
-  depends on a broad REST surface, GraphQL, WebSockets, and media routes; a
-  same-origin proxy for that UI would expose too much for the first alpha.
-  Define a short operation allowlist and schemas before implementation. Start
-  with controller summary, node inventory/status, and explicitly scoped
-  node-session, power, and display actions. Every node ID and session ID must
-  be checked against the selected controller and target-side permissions.
+- **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
+  only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
+  strict request/response models, requires enabled controller authentication,
+  JWT `read` scope, and per-node `use` permission, and omits node host/IP,
+  ports, and tokens. This prepares the controller RPC surface; it does not
+  create a Connect channel.
+- Continue with fixed typed controller RPC for v1, optionally presented
+  through a deliberately small remote-control UI. The existing full React
+  controller UI depends on a broad REST surface, GraphQL, WebSockets, and media
+  routes; a same-origin proxy for that UI would expose too much for the first
+  alpha. Add only explicitly scoped node-session, power, and display actions
+  after defining their request/response schemas and target-side permissions.
+  Every node ID and session ID must be checked against the selected controller.
   GraphQL, arbitrary HTTP methods/paths, terminal/input WebSockets, service
   proxy routes, and media streams stay out of v1.
 - Controller JWT authentication and its user scopes remain required at the
