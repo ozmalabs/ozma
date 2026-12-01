@@ -41,6 +41,10 @@ DEFAULT_TOKEN_TTL_SECONDS = 600  # 10 minutes
 DEFAULT_CERT_LIFETIME_DAYS = 30
 DEFAULT_MAX_DEVICES_PER_USER = 10
 VALID_KEY_BACKING_TIERS = frozenset({"strongbox", "tee", "secure_enclave", "software"})
+MAX_PHONE_AUDIO_FRAME_BYTES = 65536
+MIN_PHONE_AUDIO_SAMPLE_RATE_HZ = 8000
+MAX_PHONE_AUDIO_SAMPLE_RATE_HZ = 192000
+VALID_PHONE_AUDIO_CHANNELS = frozenset({1, 2})
 
 
 class MobileEnrollmentError(Exception):
@@ -317,6 +321,10 @@ class PhoneNode:
     vendor: str
     registered_at: float
     updated_at: float
+    frames_received: int = 0
+    bytes_received: int = 0
+    last_seq: int | None = None
+    last_audio_at: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -329,6 +337,10 @@ class PhoneNode:
             "vendor": self.vendor,
             "registered_at": self.registered_at,
             "updated_at": self.updated_at,
+            "frames_received": self.frames_received,
+            "bytes_received": self.bytes_received,
+            "last_seq": self.last_seq,
+            "last_audio_at": self.last_audio_at,
         }
 
 
@@ -1128,6 +1140,10 @@ class MobileEnrollmentManager:
                 vendor=(vendor or "Android").strip() or "Android",
                 registered_at=registered_at,
                 updated_at=now,
+                frames_received=existing.frames_received if existing is not None else 0,
+                bytes_received=existing.bytes_received if existing is not None else 0,
+                last_seq=existing.last_seq if existing is not None else None,
+                last_audio_at=existing.last_audio_at if existing is not None else None,
             )
             self._phone_nodes[cleaned_id] = record
 
@@ -1141,6 +1157,116 @@ class MobileEnrollmentManager:
             "registered_at": record.registered_at,
             "updated_at": record.updated_at,
         }
+
+    def ingest_phone_audio(
+        self,
+        node_id: str,
+        *,
+        sample_rate_hz: Any,
+        channels: Any,
+        pcm_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and record a bounded Phone-as-Node PCM audio uplink frame."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        if (
+            not isinstance(sample_rate_hz, int)
+            or isinstance(sample_rate_hz, bool)
+            or sample_rate_hz < MIN_PHONE_AUDIO_SAMPLE_RATE_HZ
+            or sample_rate_hz > MAX_PHONE_AUDIO_SAMPLE_RATE_HZ
+        ):
+            raise MobileEnrollmentError(
+                "invalid_sample_rate",
+                (
+                    "sample_rate_hz must be an integer between "
+                    f"{MIN_PHONE_AUDIO_SAMPLE_RATE_HZ} and {MAX_PHONE_AUDIO_SAMPLE_RATE_HZ}"
+                ),
+                400,
+            )
+
+        if (
+            not isinstance(channels, int)
+            or isinstance(channels, bool)
+            or channels not in VALID_PHONE_AUDIO_CHANNELS
+        ):
+            raise MobileEnrollmentError("invalid_channels", "channels must be 1 or 2", 400)
+
+        if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool) or seq < 0):
+            raise MobileEnrollmentError("invalid_seq", "seq must be a non-negative integer", 400)
+
+        if not isinstance(pcm_base64, str) or not pcm_base64.strip():
+            raise MobileEnrollmentError("invalid_audio_payload", "pcm_base64 is required", 400)
+
+        cleaned_b64 = pcm_base64.strip()
+        if len(cleaned_b64) > MAX_PHONE_AUDIO_FRAME_BYTES * 2:
+            raise MobileEnrollmentError(
+                "audio_payload_too_large",
+                f"pcm_base64 exceeds maximum frame size ({MAX_PHONE_AUDIO_FRAME_BYTES} bytes)",
+                400,
+            )
+
+        try:
+            pcm_bytes = base64.b64decode(cleaned_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise MobileEnrollmentError(
+                "invalid_audio_payload", f"invalid base64 pcm_base64: {exc}", 400
+            ) from exc
+
+        if not pcm_bytes:
+            raise MobileEnrollmentError(
+                "invalid_audio_payload", "pcm_base64 decoded to empty payload", 400
+            )
+
+        if len(pcm_bytes) > MAX_PHONE_AUDIO_FRAME_BYTES:
+            raise MobileEnrollmentError(
+                "audio_payload_too_large",
+                f"decoded audio frame exceeds {MAX_PHONE_AUDIO_FRAME_BYTES} bytes",
+                400,
+            )
+
+        now = self._now_fn()
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            phone.frames_received += 1
+            phone.bytes_received += len(pcm_bytes)
+            if seq is not None:
+                phone.last_seq = seq
+            phone.last_audio_at = now
+            phone.updated_at = now
+            frames_received = phone.frames_received
+            bytes_received = phone.bytes_received
+            last_seq = phone.last_seq
+
+        return {
+            "ok": True,
+            "node_id": cleaned_id,
+            "frames_received": frames_received,
+            "bytes_received": bytes_received,
+            "last_seq": last_seq,
+        }
+
+    def get_phone_status(self, node_id: str) -> dict[str, Any]:
+        """Return registered PhoneNode metadata and audio uplink counters."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            data = phone.to_dict()
+
+        return {"ok": True, **data}
 
     def enqueue_agent_approval(
         self,
@@ -1648,6 +1774,32 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
                 connection=str(body.get("connection") or "wireguard"),
                 vendor=str(body.get("vendor") or "Android"),
             )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.post("/{node_id}/phone-audio")
+    def post_phone_audio(
+        request: Request,
+        node_id: str,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.ingest_phone_audio(
+                node_id,
+                sample_rate_hz=body.get("sample_rate_hz"),
+                channels=body.get("channels"),
+                pcm_base64=body.get("pcm_base64"),
+                seq=body.get("seq"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.get("/{node_id}/phone-status")
+    def get_phone_status(request: Request, node_id: str) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.get_phone_status(node_id)
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
 
