@@ -98,6 +98,7 @@ pub const DEFAULT_FIT_SETTLE: Duration = Duration::from_millis(1_500);
 pub const MAX_FIT_SETTLE_MS: u64 = 5_000;
 /// Hard bound for the whole fit probe, including frame waits and settling.
 pub const MAX_FIT_PROBE: Duration = Duration::from_secs(8);
+const MAX_SCALED_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// Largest error string retained for `/api/v1/connection`.
 const MAX_STATUS_ERROR_CHARS: usize = 512;
 /// How long `stop` waits for the frame feeder before aborting it.
@@ -427,6 +428,16 @@ pub enum WebRtcError {
         expected_width: u32,
         /// Height advertised to the helper.
         expected_height: u32,
+    },
+    /// A requested scale target would require an unreasonably large frame.
+    #[error("scaled WebRTC frame {width}x{height} exceeds the {max_bytes}-byte limit")]
+    ScaledFrameTooLarge {
+        /// Requested output width.
+        width: u32,
+        /// Requested output height.
+        height: u32,
+        /// Maximum packed BGRA allocation.
+        max_bytes: usize,
     },
     /// A directory needed by the helper could not be created.
     #[error("could not create {label} directory `{path}`: {message}")]
@@ -1932,13 +1943,7 @@ fn convert_to_bgra(
     if source_width == width && source_height == height {
         return Ok(bgra);
     }
-    Ok(scale_bgra_nearest(
-        &bgra,
-        source_width,
-        source_height,
-        width,
-        height,
-    ))
+    scale_bgra_nearest(&bgra, source_width, source_height, width, height)
 }
 
 /// Nearest-neighbour BGRA rescale. Cheap, deterministic, and adequate for a
@@ -1949,10 +1954,20 @@ fn scale_bgra_nearest(
     source_height: u32,
     width: u32,
     height: u32,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(width as usize * height as usize * 4);
+) -> Result<Vec<u8>, WebRtcError> {
+    let output_bytes = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .map(|bytes| bytes as usize)
+        .filter(|bytes| *bytes <= MAX_SCALED_FRAME_BYTES)
+        .ok_or(WebRtcError::ScaledFrameTooLarge {
+            width,
+            height,
+            max_bytes: MAX_SCALED_FRAME_BYTES,
+        })?;
+    let mut out = Vec::with_capacity(output_bytes);
     if source_width == 0 || source_height == 0 || width == 0 || height == 0 {
-        return out;
+        return Ok(out);
     }
     for y in 0..height {
         let source_y = (u64::from(y) * u64::from(source_height) / u64::from(height))
@@ -1964,7 +1979,7 @@ fn scale_bgra_nearest(
             out.extend_from_slice(&source[offset..offset + 4]);
         }
     }
-    out
+    Ok(out)
 }
 
 fn byte_len(format: PixelFormat, width: u32, height: u32) -> Result<usize, WebRtcError> {
@@ -3443,6 +3458,14 @@ for line in reader:
         let same = convert_to_bgra(&frame, PixelFormat::Rgb24, 2, 2, false)
             .expect("matching dimensions need no scaling");
         assert_eq!(same.len(), 2 * 2 * 4);
+    }
+
+    #[test]
+    fn scale_to_fit_rejects_oversized_target_before_allocation() {
+        let frame = rgb24_frame(1, 1, vec![255, 0, 0]);
+        let error = convert_to_bgra(&frame, PixelFormat::Rgb24, u32::MAX, 2, true)
+            .expect_err("an oversized scale target must be rejected");
+        assert!(matches!(error, WebRtcError::ScaledFrameTooLarge { .. }));
     }
 
     #[tokio::test]
