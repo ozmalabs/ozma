@@ -607,13 +607,16 @@ const MAX_HARDWARE_TEXT_BYTES: usize = 64 * 1024;
 const MAX_HARDWARE_COMMAND_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HARDWARE_COMMAND_STDERR_BYTES: usize = 64 * 1024;
 
-fn read_hardware_command_stream(reader: impl Read, limit: usize) -> Vec<u8> {
+fn read_hardware_command_stream(reader: impl Read, limit: usize, stream: &str) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let _ = reader
+    reader
         .take((limit + 1) as u64)
-        .read_to_end(&mut bytes);
-    bytes.truncate(limit);
-    bytes
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("failed to read hardware probe {stream}"))?;
+    if bytes.len() > limit {
+        return Err(anyhow!("hardware probe {stream} output exceeds {limit} byte limit"));
+    }
+    Ok(bytes)
 }
 
 /// Run an optional hardware probe without allowing either pipe to block it.
@@ -626,24 +629,24 @@ fn run_bounded_hardware_command(command: &mut Command) -> Result<Output> {
         .context("failed to start hardware probe")?;
     let stdout = child.stdout.take().map(|reader| {
         thread::spawn(move || {
-            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDOUT_BYTES)
+            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDOUT_BYTES, "stdout")
         })
     });
     let stderr = child.stderr.take().map(|reader| {
         thread::spawn(move || {
-            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDERR_BYTES)
+            read_hardware_command_stream(reader, MAX_HARDWARE_COMMAND_STDERR_BYTES, "stderr")
         })
     });
     let status = child.wait().context("failed to wait for hardware probe")?;
-    Ok(Output {
-        status,
-        stdout: stdout
-            .and_then(|thread| thread.join().ok())
-            .unwrap_or_default(),
-        stderr: stderr
-            .and_then(|thread| thread.join().ok())
-            .unwrap_or_default(),
-    })
+    let stdout = stdout
+        .map(|thread| thread.join().map_err(|_| anyhow!("hardware stdout reader panicked"))?)
+        .transpose()?
+        .unwrap_or_default();
+    let stderr = stderr
+        .map(|thread| thread.join().map_err(|_| anyhow!("hardware stderr reader panicked"))?)
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Output { status, stdout, stderr })
 }
 
 fn read_bounded_hardware_text(path: &str) -> Result<String> {
@@ -2310,6 +2313,7 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     fn temp_path(label: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
@@ -2335,5 +2339,24 @@ mod tests {
         let error = read_bounded_hardware_text(path.to_str().unwrap()).unwrap_err();
         assert!(error.to_string().contains("byte limit"));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn hardware_command_stream_rejects_oversized_output_but_accepts_exact_limit() {
+        let exact = read_hardware_command_stream(
+            Cursor::new(vec![b'x'; MAX_HARDWARE_COMMAND_STDERR_BYTES]),
+            MAX_HARDWARE_COMMAND_STDERR_BYTES,
+            "stderr",
+        )
+        .unwrap();
+        assert_eq!(exact.len(), MAX_HARDWARE_COMMAND_STDERR_BYTES);
+
+        let oversized = read_hardware_command_stream(
+            Cursor::new(vec![b'x'; MAX_HARDWARE_COMMAND_STDERR_BYTES + 1]),
+            MAX_HARDWARE_COMMAND_STDERR_BYTES,
+            "stderr",
+        )
+        .unwrap_err();
+        assert!(oversized.to_string().contains("exceeds"));
     }
 }
