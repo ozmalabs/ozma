@@ -944,30 +944,54 @@ impl FrameDecoder {
 
     fn push(&mut self, bytes: &[u8]) -> Result<Vec<(ChannelId, Bytes)>> {
         const HEADER: usize = 5;
-        self.buffer.extend_from_slice(bytes);
         let mut frames = Vec::new();
-        let mut offset = 0;
-        while self.buffer.len() - offset >= HEADER {
-            let channel = ChannelId::new(self.buffer[offset]);
-            let length = u32::from_be_bytes([
-                self.buffer[offset + 1],
-                self.buffer[offset + 2],
-                self.buffer[offset + 3],
-                self.buffer[offset + 4],
-            ]) as usize;
-            if length > self.max_payload {
-                return Err(payload_too_large(channel, length, self.max_payload));
+        let mut pending = bytes;
+        while !pending.is_empty() || self.buffer.len() >= HEADER {
+            loop {
+                if self.buffer.len() < HEADER {
+                    break;
+                }
+                let channel = ChannelId::new(self.buffer[0]);
+                let length = u32::from_be_bytes([
+                    self.buffer[1],
+                    self.buffer[2],
+                    self.buffer[3],
+                    self.buffer[4],
+                ]) as usize;
+                if length > self.max_payload {
+                    return Err(payload_too_large(channel, length, self.max_payload));
+                }
+                let end = HEADER + length;
+                if self.buffer.len() < end {
+                    break;
+                }
+                frames.push((channel, Bytes::copy_from_slice(&self.buffer[HEADER..end])));
+                self.buffer.drain(..end);
             }
-            if self.buffer.len() - offset - HEADER < length {
+            if pending.is_empty() {
                 break;
             }
-            let start = offset + HEADER;
-            let end = start + length;
-            frames.push((channel, Bytes::copy_from_slice(&self.buffer[start..end])));
-            offset = end;
-        }
-        if offset > 0 {
-            self.buffer.drain(..offset);
+            let target = if self.buffer.len() < HEADER {
+                HEADER
+            } else {
+                let length = u32::from_be_bytes([
+                    self.buffer[1],
+                    self.buffer[2],
+                    self.buffer[3],
+                    self.buffer[4],
+                ]) as usize;
+                if length > self.max_payload {
+                    return Err(payload_too_large(
+                        ChannelId::new(self.buffer[0]),
+                        length,
+                        self.max_payload,
+                    ));
+                }
+                HEADER + length
+            };
+            let take = (target - self.buffer.len()).min(pending.len());
+            self.buffer.extend_from_slice(&pending[..take]);
+            pending = &pending[take..];
         }
         Ok(frames)
     }
