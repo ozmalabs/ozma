@@ -190,13 +190,41 @@ route changes.
   controller authentication enabled because the current disabled-auth mode
   grants all scopes. Do not forward or reinterpret Connect bearer tokens as
   controller credentials.
+- **Proposed selected-tester credential flow (not implemented):** Connect
+  invitation acceptance proves access to Connect, not to an Ozma controller.
+  For alpha, an operator separately provisions each selected tester as a local
+  controller user and grants that user only the required node `use`
+  permissions. The user supplies the controller username/password in the
+  Connect client after the adapter has verified device proof, atomically
+  consumed the Connect grant, and opened the admitted WebRTC DataChannel. Add
+  one fixed `auth.login` adapter operation that submits those credentials only
+  to the controller's existing `POST /api/v1/auth/token` endpoint over its
+  local trusted interface. Require a non-empty username and an enabled local
+  `UserManager`; do not fall back to the legacy password-only admin token path.
+  The adapter keeps the resulting controller JWT in memory for that channel,
+  never sends it to Connect or returns it to the client, and attaches it only
+  to the fixed `/api/v1/remote-control` call for each RPC.
+  Keep the existing controller login, role-to-scope mapping, read-scope check,
+  and per-node `use` check authoritative. This is a constrained credential
+  bootstrap for real controller users, not a Connect-to-controller identity
+  mapping or service account.
+- Rate-limit login attempts per channel and controller user, use generic login
+  failures, never log/store passwords or target JWTs, clear channel credential
+  state on close/revoke/lease expiry, and reject another `auth.login` after
+  successful authentication. Logout closes the channel; a fresh channel is
+  required for another login. Do not add arbitrary path forwarding. Controller
+  users and their passwords remain managed locally for alpha; automatic
+  provisioning/identity federation is deferred. Code can start on the fixed adapter login contract
+  and its credential-handling review, but end-to-end implementation must wait
+  for the answerer/admission path and selected-tester UX to be designed.
 - **Proposed DataChannel RPC v1 framing (contract only; not implemented):** use
   one ordered, reliable DataChannel and UTF-8 JSON messages. Every message is a
   strict object with `version: 1`, `id` (a UUID string), and `type` (`request`,
   `response`, or `error`). A request additionally contains `operation` and
-  `payload`; v1 operations are exactly `controller.summary`, `nodes.list`, and
-  `nodes.get_status`, with payload fields matching the existing
-  `/api/v1/remote-control` request model (`node_id` only for
+  `payload`; pre-authentication is limited to the single `auth.login` request
+  described above. After login, allowed operations are exactly
+  `controller.summary`, `nodes.list`, and `nodes.get_status`, with payload
+  fields matching the existing `/api/v1/remote-control` request model (`node_id` only for
   `nodes.get_status`). A response echoes `id` and `operation` and carries the
   existing typed `result`; an error echoes `id` and carries a bounded stable
   error `code` and safe `message`. Reject unknown fields, versions, operations,
@@ -211,11 +239,11 @@ route changes.
 - The adapter must bind the channel to the admitted grant's exact device,
   controller, and service tuple, but must still call the existing target RPC
   under a real controller JWT so target-side scopes and node permissions are
-  checked on every request. That JWT login/credential flow remains unresolved;
-  do not ship a channel adapter that substitutes a Connect token or silently
-  bypasses controller auth. Bind admission to the Ed25519 proof challenge and
-  exact service tuple; keep target-side authorization active after transport
-  admission.
+  checked on every request. The proposed local-user login/bootstrap is a
+  contract, not implemented behavior; do not ship a channel adapter that
+  substitutes a Connect token or silently bypasses controller auth. Bind
+  admission to the Ed25519 proof challenge and exact service tuple; keep
+  target-side authorization active after transport admission.
 - Reuse of the current node media helper is only a transport prototype option
   for a node service with an explicit node service ID. It does not satisfy the
   controller UI/API service gate or change the direct-target/controller-adapter boundary.
