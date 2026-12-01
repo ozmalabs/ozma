@@ -641,13 +641,16 @@ pub(crate) struct I420Frame {
 }
 
 impl I420Frame {
-    fn new(width: usize, height: usize) -> Self {
+    fn new(width: usize, height: usize) -> Result<Self, String> {
         debug_assert!(width.is_multiple_of(2) && height.is_multiple_of(2));
-        Self {
-            data: vec![0u8; width * height * 3 / 2],
+        let data_len = checked_len(&[width, height, 3])?
+            .checked_div(2)
+            .ok_or_else(|| "I420 frame size is not divisible by two".to_owned())?;
+        Ok(Self {
+            data: vec![0u8; data_len],
             width,
             height,
-        }
+        })
     }
 
     fn y_index(&self, x: usize, y: usize) -> usize {
@@ -749,7 +752,7 @@ fn rgb24_to_i420(
 ) -> Result<I420Frame, String> {
     let needed = checked_len(&[stride, source_height, 3])?;
     require_len(data, needed, "RGB24")?;
-    let mut frame = I420Frame::new(width, height);
+    let mut frame = I420Frame::new(width, height)?;
 
     for y in 0..height {
         for x in 0..width {
@@ -787,7 +790,7 @@ fn bgra_to_i420(
 ) -> Result<I420Frame, String> {
     let needed = checked_len(&[stride, source_height, 4])?;
     require_len(data, needed, "BGRA")?;
-    let mut frame = I420Frame::new(width, height);
+    let mut frame = I420Frame::new(width, height)?;
 
     for y in 0..height {
         for x in 0..width {
@@ -823,7 +826,7 @@ fn nv12_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, S
     }
     let pixels = checked_len(&[width, height])?;
     require_len(data, pixels + pixels / 2, "NV12")?;
-    let mut frame = I420Frame::new(width, height);
+    let mut frame = I420Frame::new(width, height)?;
 
     frame.data[..pixels].copy_from_slice(&data[..pixels]);
     let chroma = pixels / 4;
@@ -845,7 +848,7 @@ fn yuyv_to_i420(data: &[u8], width: usize, height: usize) -> Result<I420Frame, S
     }
     let needed = checked_len(&[width, height, 2])?;
     require_len(data, needed, "YUYV")?;
-    let mut frame = I420Frame::new(width, height);
+    let mut frame = I420Frame::new(width, height)?;
 
     for y in 0..height {
         for x in 0..width {
@@ -974,6 +977,12 @@ pub fn annex_b_is_keyframe(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i420_frame_rejects_size_overflow() {
+        let error = I420Frame::new(usize::MAX - 1, 2).unwrap_err();
+        assert!(error.contains("frame size overflows"));
+    }
 
     fn i420_pixel(frame: &I420Frame, x: usize, y: usize) -> (u8, u8, u8) {
         (
