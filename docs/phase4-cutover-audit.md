@@ -766,7 +766,7 @@ step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
-| `node.py` — hardware node | `ozma-node --profile hardware` | Partial | **Partial** | Core registration/HID/capture/HLS/USB/health/connection routes remain. New typed `supported:false` 501s for `/api/v1/rpa/*`, `/serial/*`, `/rgb/*`, `/current`, `/backup/*`, `/ui/windows`, advertised in `/api/v1/connection.controller_surfaces`. Still no real providers for any of those, no `/video`, no sensor/PD/phone/self-management. |
+| `node.py` — hardware node | `ozma-node --profile hardware` | Partial | **Partial** | Core registration/HID/capture/HLS/USB/health/connection routes remain. Rust `/video` MJPEG/encoded streaming and the node-scoped controller proxy are implemented; this does not match the legacy Python README's V4L2-info description. New typed `supported:false` 501s for `/api/v1/rpa/*`, `/serial/*`, `/rgb/*`, `/current`, `/backup/*`, `/ui/windows`, advertised in `/api/v1/connection.controller_surfaces`. Sensor/PD/phone/self-management gaps remain. |
 | `power.py` | `ozma-power` | Partial | **Partial** | QMP/libvirt only; GPIO power/reset pins still Python-only. |
 | `usb_audio.py` | `ozma-usb` UAC2 + `ozma-audio` | Partial | **Partial (software bridge)** | Node bridge reports `configured/running/stopped` and requires observed PCM; ALSA/PipeWire adapters exist. Real UDC/host enumeration, isochronous stalls, hotplug, and non-S16 node selection unproven. |
 | `usb_storage.py`, `usb_emulation.py`, `usb_pd.py` | `ozma-usb` | Partial/Gap | **Partial/Gap** | SCSI/FunctionFS/overlay path implemented at library+route level; emulation/PD/dummy_hcd and a wired USB/IP kernel data path remain absent. |
