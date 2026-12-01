@@ -101,7 +101,10 @@ impl ServerState {
 
     fn session_id(&self) -> String {
         let count = self.counter.fetch_add(1, Ordering::Relaxed);
-        format!("{:016x}{:04x}", self.nonce, count as u16)
+        // Keep the complete monotonic counter in the identifier. Truncating
+        // it to 16 bits would reuse a live session ID after 65,536 sessions
+        // and could route a later client's requests to the wrong session.
+        format!("{:016x}{:016x}", self.nonce, count)
     }
 }
 
@@ -1085,5 +1088,28 @@ async fn read_limited_line(
         }
         out.extend_from_slice(available);
         reader.consume(length);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ServerState;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::Arc;
+
+    #[test]
+    fn session_ids_do_not_wrap_at_u16() {
+        let state = ServerState {
+            nonce: 0x0123_4567_89ab_cdef,
+            counter: Arc::new(AtomicU64::new(u16::MAX as u64)),
+        };
+
+        let before_wrap = state.session_id();
+        let after_wrap = state.session_id();
+
+        assert_ne!(before_wrap, after_wrap);
+        assert_eq!(before_wrap.len(), 32);
+        assert_eq!(after_wrap.len(), 32);
+        assert!(after_wrap.ends_with("0000000000010000"));
     }
 }
