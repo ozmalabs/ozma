@@ -2480,11 +2480,10 @@ impl LinuxHardwareCollector {
                 } else if ps_path.join("charge_full_design").exists() {
                     // Convert charge (µAh) to energy (mWh) using voltage
                     let v_uv = read_int("voltage_now").max(3_700_000);
-                    bat.capacity_design_mwh =
-                        (read_int("charge_full_design") * v_uv / 1_000_000_000) as u32;
-                    bat.capacity_full_mwh = (read_int("charge_full") * v_uv / 1_000_000_000) as u32;
-                    bat.capacity_now_mwh = (read_int("charge_now") * v_uv / 1_000_000_000) as u32;
-                    bat.charge_rate_mw = (read_int("current_now") * v_uv / 1_000_000_000) as u32;
+                    bat.capacity_design_mwh = charge_to_mwh(read_int("charge_full_design"), v_uv);
+                    bat.capacity_full_mwh = charge_to_mwh(read_int("charge_full"), v_uv);
+                    bat.capacity_now_mwh = charge_to_mwh(read_int("charge_now"), v_uv);
+                    bat.charge_rate_mw = charge_to_mwh(read_int("current_now"), v_uv);
                 }
 
                 bats.push(bat);
@@ -2680,6 +2679,11 @@ fn parse_cache_kb(value: &str) -> u32 {
     }
 }
 
+fn charge_to_mwh(charge_uah: i64, voltage_uv: i64) -> u32 {
+    let energy_mwh = i128::from(charge_uah).saturating_mul(i128::from(voltage_uv)) / 1_000_000_000;
+    energy_mwh.clamp(0, i128::from(u32::MAX)) as u32
+}
+
 fn counter_rate_mbs(current: u64, previous: u64, elapsed_secs: f64) -> f32 {
     if elapsed_secs <= 0.0 {
         return 0.0;
@@ -2782,6 +2786,12 @@ mod tests {
 
         assert_eq!(battery.health_percent(), 100);
         assert!((battery.charge_percent() - 100.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn charge_conversion_clamps_extreme_sysfs_values() {
+        assert_eq!(super::charge_to_mwh(i64::MAX, i64::MAX), u32::MAX);
+        assert_eq!(super::charge_to_mwh(-1, 3_700_000), 0);
     }
 
     #[test]
