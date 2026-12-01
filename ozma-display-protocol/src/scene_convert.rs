@@ -170,7 +170,7 @@ pub fn scene_commit_from_proto(
             return Err(SceneConvertError::DuplicateImageNodeId { node_id });
         }
 
-        let transform = node.transform.clone().unwrap_or_default();
+        let transform = node.transform.unwrap_or_default();
         images.push(ImagePlacement {
             node_id,
             resource_id: image.id,

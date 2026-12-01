@@ -103,6 +103,7 @@ impl MediaPacket {
 
 /// A typed event produced by [`ClientDriver::recv`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum ClientEvent {
     /// Video, audio, mic, telemetry, or bulk bytes from the node.
     Media(MediaPacket),

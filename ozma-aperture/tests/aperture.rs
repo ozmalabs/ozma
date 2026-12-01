@@ -170,7 +170,8 @@ fn same_residual_has_provenance_specific_recourse() {
             provenance,
             aperture([(Dimension::Width, num(1920))]),
         );
-        let evaluation = evaluate(&physiology, &[frame.clone()], &request).expect("not empty");
+        let evaluation =
+            evaluate(&physiology, std::slice::from_ref(&frame), &request).expect("not empty");
         let Evaluation::Residual(residual) = evaluation else {
             panic!("expected a residual for {provenance:?}");
         };
