@@ -1,7 +1,7 @@
 # Phase 4 — opt-in serial/UART console report
 
 Status: **implemented and opt-in**. A node started without `--serial-device`
-returns a typed 503 `serial.not-configured` from the nine implemented routes;
+returns a typed 503 `serial.not-configured` from the eleven implemented routes;
 only `/serial/setup` remains a typed 501. Nothing is auto-detected and no device
 is opened unless the operator supplies an explicit path.
 
@@ -74,7 +74,7 @@ the reader thread; a blocking read is bounded by the configured read timeout.
 
 ## Node endpoints
 
-All nine implemented routes are behind the node bearer guard.
+All eleven implemented routes are behind the node bearer guard.
 
 | Endpoint | Behaviour |
 |---|---|
@@ -87,6 +87,8 @@ All nine implemented routes are behind the node bearer guard.
 | `GET /serial/read?max=N&since=C` | Base64 of exact buffered bytes. `max` is 1–65,536 (default 4,096). `since` is an absolute cursor. Returns `offset`, `next`, `dropped`, `has_more`, and buffer start/end. |
 | `GET /serial/stream?since=C&idle_ms=N` | SSE (`text/event-stream`) with `data` events of at most 8 KiB. `idle_ms` is 100–120,000 (default 15,000). Emits `gap` when the cursor predates retained data, then `idle` or `disconnected` and ends. Dropping the client closes only that subscription. |
 | `POST /serial/control` | Opt-in via `--serial-control`. Accepts exactly `{"dtr":bool}` and/or `{"rts":bool}`, rejects unknown fields, and is body-capped at 1 KiB. Returns the requested levels plus current `lines`. Without the flag it is a typed 403 `serial.control-disabled`. |
+| `POST /serial/break` | Opt-in via `--serial-control`. Accepts optional `duration_ms` (default 250 ms, bounded 1–2,000 ms); returns the applied duration or a typed error. |
+| `POST /serial/dial` | Opt-in via `--serial-control`. Accepts a validated printable AT command, optional timeout (bounded to 10 s), and bounded expected-response strings; sends no shell command and returns the matched response or typed timeout/error. |
 
 `lines` always has keys `dtr`, `rts`, `cts`, `dsr`, `dcd`, and `ri`. DTR/RTS
 are the last commanded output levels (`null` until set); CTS/DSR/DCD/RI are
@@ -142,13 +144,18 @@ remediation}`. The status route keeps the most recent typed failure in
 
 ## Controller proxies
 
-`controller/api.py` adds node-scoped routes for the four original surfaces:
+`controller/api.py` adds node-scoped proxies for all implemented serial
+surfaces:
 
 - `GET /api/v1/nodes/{node_id}/serial/status`
+- `GET /api/v1/nodes/{node_id}/serial/state`, `/buffer`, and `/text`
 - `GET /api/v1/nodes/{node_id}/serial/read` (`max`, `since` forwarded)
 - `POST /api/v1/nodes/{node_id}/serial/write` (JSON body forwarded verbatim)
+- `POST /api/v1/nodes/{node_id}/serial/send` (exact JSON text body)
 - `POST /api/v1/nodes/{node_id}/serial/control` (DTR/RTS body; controller
   `SCOPE_WRITE` and node `--serial-control` required)
+- `POST /api/v1/nodes/{node_id}/serial/break` and `/dial` (write-scoped,
+  strict JSON object, 1 KiB body cap; proxy deadlines exceed node maxima)
 - `GET /api/v1/nodes/{node_id}/serial/stream` (`since`, `idle_ms` forwarded)
 
 The node preserves the typed `serial.control-disabled` response when
@@ -219,14 +226,19 @@ Controller (`python3 -m pytest tests/unit/controller/test_node_api_token_proxy.p
   bodies, including the typed 403 distinction.
 - `test_serial_stream_proxy_forwards_sse_and_token` covers SSE relay, forwarded
   `since`/`idle_ms`, content type, and token-free output.
+- Break/dial node-scoped proxies require `SCOPE_WRITE`, cap request JSON at
+  1 KiB, validate object bodies, add timeout margin beyond the node's 2 s/10 s
+  maximum actions, and preserve typed `serial.*` errors. Focused controller
+  tests cover forwarding, scopes, malformed/non-object/oversized bodies, and
+  typed errors.
 
 ## Remaining gaps
 
 - One explicit device only; no auto-detection or multi-port sessions. Reconnect
   never falls back to a different path.
-- No break control, modem dial/answer sequences, binary logging/rotation, or
-  pin-change event stream. `POST /serial/control` sets DTR/RTS only and is
-  opt-in.
+- No auto-detection, multiple simultaneous devices, automated modem answer
+  workflow, or pin-change event stream. Break, bounded AT dial, DTR/RTS control,
+  and sanitized rotated session logging are opt-in.
 - Input pins are read opportunistically through `serialport`; a PTY or driver
   that cannot report CTS/DSR/DCD/RI shows `null`, not a guessed value.
 - The controller poller now consumes bounded `/serial/read` cursor chunks,

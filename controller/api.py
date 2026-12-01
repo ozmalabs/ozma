@@ -4374,6 +4374,60 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             node_id, "/serial/control", method="POST", body=body
         )
 
+    async def _serial_action_json(request: Request, action: str) -> dict[str, Any]:
+        """Read a strict JSON object with a 1 KiB wire-body limit."""
+        limit = 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > limit:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Serial {action} request body exceeds {limit} bytes",
+                    )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400, detail="Serial request Content-Length is invalid"
+                ) from exc
+
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > limit:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Serial {action} request body exceeds {limit} bytes",
+                )
+            raw.extend(chunk)
+        try:
+            payload = json.loads(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Serial {action} body must be valid JSON"
+            ) from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(
+                status_code=400, detail=f"Serial {action} body must be a JSON object"
+            )
+        return payload
+
+    @app.post("/api/v1/nodes/{node_id}/serial/break")
+    async def node_serial_break(request: Request, node_id: str) -> Any:
+        """Send a bounded serial break (node maximum 2 s)."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _serial_action_json(request, "break")
+        return await _proxy_serial_surface(
+            node_id, "/serial/break", method="POST", body=body, timeout=5.0
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/serial/dial")
+    async def node_serial_dial(request: Request, node_id: str) -> Any:
+        """Run the bounded AT dial helper (node maximum timeout 10 s)."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _serial_action_json(request, "dial")
+        return await _proxy_serial_surface(
+            node_id, "/serial/dial", method="POST", body=body, timeout=15.0
+        )
+
     @app.get("/api/v1/nodes/{node_id}/serial/stream")
     async def node_serial_stream(request: Request, node_id: str) -> Any:
         """Stream a node's bounded serial SSE events without buffering."""

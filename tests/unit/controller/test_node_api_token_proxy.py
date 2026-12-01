@@ -2008,6 +2008,25 @@ def test_serial_proxy_routes_enforce_read_and_write_scopes(
     assert fake_node.requests[-1]["method"] == "POST"
     assert fake_node.requests[-1]["path"] == "/serial/send"
 
+    for action, body in (
+        ("break", {"duration_ms": 100}),
+        ("dial", {"command": "ATD123", "timeout_ms": 1000}),
+    ):
+        denied = client.post(
+            f"/api/v1/nodes/{NODE_ID}/serial/{action}",
+            json=body,
+            headers={"Authorization": "Bearer read-token"},
+        )
+        assert denied.status_code == 403, denied.text
+
+        allowed = client.post(
+            f"/api/v1/nodes/{NODE_ID}/serial/{action}",
+            json=body,
+            headers={"Authorization": "Bearer write-token"},
+        )
+        assert allowed.status_code == 200, allowed.text
+        assert fake_node.requests[-1]["path"] == f"/serial/{action}"
+
 
 @pytest.mark.parametrize(
     "node_status,code",
@@ -2044,6 +2063,71 @@ def test_serial_proxy_preserves_typed_errors(fake_node, tmp_path, node_status, c
     assert response.json() == expected
     assert TOKEN not in response.text
     assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize(
+    "action,body,code",
+    [
+        ("break", {"duration_ms": 125}, "serial.break-unavailable"),
+        (
+            "dial",
+            {"command": "AT+CSQ", "timeout_ms": 9000, "expect": ["OK"]},
+            "serial.dial-timeout",
+        ),
+    ],
+)
+def test_serial_break_and_dial_proxies_forward_and_preserve_errors(
+    fake_node, tmp_path, action, body, code
+):
+    expected = {
+        "ok": False,
+        "supported": True,
+        "code": code,
+        "error": f"typed failure for {code}",
+        "remediation": "check the serial device",
+    }
+    fake_node.responder = lambda _method, _record: (
+        503 if action == "break" else 504,
+        expected,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/serial/{action}", json=body
+    )
+
+    assert response.status_code == (503 if action == "break" else 504)
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == f"/serial/{action}"
+    assert record["body"] == body
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize("action", ["break", "dial"])
+@pytest.mark.parametrize(
+    "payload,expected_status",
+    [
+        (b"{", 400),
+        (b"[]", 400),
+        (b'{"padding":"' + b"x" * 1100 + b'"}', 413),
+    ],
+)
+def test_serial_break_and_dial_reject_invalid_or_oversized_bodies(
+    fake_node, tmp_path, action, payload, expected_status
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/serial/{action}",
+        content=payload,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
 
 
 def test_serial_stream_proxy_forwards_sse_and_token(fake_node, tmp_path):
