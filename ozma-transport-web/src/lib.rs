@@ -86,6 +86,7 @@ pub const DEFAULT_MAX_PAYLOAD: usize = u16::MAX as usize;
 ///
 /// Keep the addition checked: callers can pass lengths derived from an
 /// untrusted buffer, and an overflowing length must never bypass the limit.
+#[allow(dead_code)]
 pub(crate) fn datagram_payload_fits(payload_len: usize, datagram_limit: usize) -> bool {
     payload_len
         .checked_add(1)
