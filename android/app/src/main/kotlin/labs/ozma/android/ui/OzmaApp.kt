@@ -47,6 +47,8 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -130,6 +132,7 @@ import labs.ozma.android.network.MobileDeviceInfo
 import labs.ozma.android.network.MobileEnrollmentClient
 import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
+import labs.ozma.android.node.PhoneAudioCapture
 import labs.ozma.android.node.buildPhoneNodeRegistrationPayload
 import labs.ozma.android.onboarding.NodeOnboardingFormat
 import labs.ozma.android.onboarding.OnboardingPayload
@@ -141,7 +144,9 @@ import labs.ozma.android.workers.CertLifecycleState
 import labs.ozma.android.workers.RenewalSchedule
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 enum class OzmaDestination(val label: String, val icon: ImageVector) {
@@ -834,6 +839,41 @@ private fun KvmConsoleScreen(
             }
         }
 
+        // Compact telemetry/status strip
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Codec: ${videoCodec.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Zoom: ${String.format(Locale.US, "%.1f", zoom)}x",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Audio: ${if (audioEnabled) "Live" else "Muted"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (audioEnabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+
         // Pointer mode & audio/input toolbar
         Row(
             modifier = Modifier
@@ -1092,7 +1132,7 @@ private fun KvmConsoleScreen(
                     ),
             )
             Text(
-                "H.264/H.265 • ${String.format("%.1f", zoom)}x • $lastMacroStatus",
+                "${videoCodec.name} • ${String.format(Locale.US, "%.1f", zoom)}x • ${if (audioEnabled) "Live" else "Muted"} • $lastMacroStatus",
                 color = Color.White.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
@@ -1834,6 +1874,64 @@ private fun DevicesScreen(
     var isRegisteringPhoneNode by remember { mutableStateOf(false) }
     var phoneNodeStatus by remember { mutableStateOf<String?>(null) }
 
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val audioCapture = remember { PhoneAudioCapture() }
+    val micFrameCounter = remember { AtomicLong(0L) }
+    var isMicCapturing by remember { mutableStateOf(false) }
+    var capturedAudioFrames by remember { mutableLongStateOf(0L) }
+    var micCaptureStatus by remember { mutableStateOf<String?>(null) }
+
+    fun startMicCapture() {
+        if (isMicCapturing) return
+        micFrameCounter.set(0L)
+        capturedAudioFrames = 0L
+        runCatching {
+            audioCapture.start { _ ->
+                val count = micFrameCounter.incrementAndGet()
+                scope.launch {
+                    capturedAudioFrames = count
+                }
+            }
+        }.fold(
+            onSuccess = {
+                isMicCapturing = true
+                micCaptureStatus = "Live 48 kHz stereo PCM capture active"
+            },
+            onFailure = { err ->
+                isMicCapturing = false
+                micCaptureStatus = "Mic capture failed: ${err.message}"
+            },
+        )
+    }
+
+    fun stopMicCapture() {
+        audioCapture.stop()
+        isMicCapturing = false
+        micCaptureStatus = "Mic capture stopped ($capturedAudioFrames frames)"
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasMicPermission = granted
+        if (granted) {
+            startMicCapture()
+        } else {
+            micCaptureStatus = "Microphone permission denied"
+        }
+    }
+
+    DisposableEffect(audioCapture) {
+        onDispose {
+            audioCapture.stop()
+        }
+    }
+
     fun scanUsbHardware() {
         if (!usbProvisioner.isUsbHostSupported()) {
             usbDevices = emptyList()
@@ -2019,6 +2117,55 @@ private fun DevicesScreen(
                         Text(
                             phoneNodeStatus.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isMicCapturing) {
+                                    stopMicCapture()
+                                } else if (hasMicPermission) {
+                                    startMicCapture()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (isMicCapturing) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isMicCapturing -> "Stop Live Mic"
+                                    hasMicPermission -> "Start Live Mic"
+                                    else -> "Grant Mic & Capture"
+                                },
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                "Frames: $capturedAudioFrames",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (!micCaptureStatus.isNullOrBlank()) {
+                        Text(
+                            micCaptureStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
