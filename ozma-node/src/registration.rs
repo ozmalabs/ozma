@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ use tracing::{error, info, warn};
 /// node can register an explicit identity instead of relying only on the
 /// `<machine>-seat-<n>` node-name convention.
 pub const SEAT_ID_ENV: &str = "OZMA_SEAT_ID";
+const MAX_REGISTRATION_ERROR_BYTES: usize = 16 * 1024;
 
 /// Controller endpoints this node really serves.
 ///
@@ -395,8 +397,39 @@ pub async fn register(
         Ok(())
     } else {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
+        let body = bounded_error_body(resp).await;
         Err(format!("Controller returned {status}: {body}").into())
+    }
+}
+
+async fn bounded_error_body(response: reqwest::Response) -> String {
+    let mut bytes = Vec::with_capacity(MAX_REGISTRATION_ERROR_BYTES.min(4096));
+    let mut truncated = response
+        .content_length()
+        .is_some_and(|length| length > MAX_REGISTRATION_ERROR_BYTES as u64);
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            truncated = true;
+            break;
+        };
+        let remaining = MAX_REGISTRATION_ERROR_BYTES.saturating_sub(bytes.len());
+        if chunk.len() > remaining {
+            bytes.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    render_bounded_error(&bytes, truncated)
+}
+
+fn render_bounded_error(bytes: &[u8], truncated: bool) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    if truncated {
+        format!("{text} [response body truncated at {MAX_REGISTRATION_ERROR_BYTES} bytes]")
+    } else {
+        text.into_owned()
     }
 }
 
@@ -440,6 +473,14 @@ pub async fn heartbeat_loop(base_url: &str, node_id: &str, interval_secs: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_error_limit_marker_is_bounded() {
+        let body = vec![b'x'; MAX_REGISTRATION_ERROR_BYTES];
+        let rendered = render_bounded_error(&body, true);
+        assert!(rendered.contains("response body truncated"));
+        assert!(rendered.len() < MAX_REGISTRATION_ERROR_BYTES + 128);
+    }
 
     #[test]
     fn registration_payload_carries_controller_fields_as_strings() {
