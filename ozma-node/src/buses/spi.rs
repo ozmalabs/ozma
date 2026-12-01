@@ -29,6 +29,8 @@ pub const DEFAULT_SPEED_HZ: u32 = 1_000_000;
 pub const MIN_SPEED_HZ: u32 = 1_000;
 /// Highest accepted SPI clock rate.
 pub const MAX_SPEED_HZ: u32 = 50_000_000;
+/// Maximum number of segments in a single `SPI_IOC_MESSAGE(N)` transfer.
+pub const MAX_SPI_SEGMENTS: usize = 16;
 
 /// Exact SPI device-node allowlist.
 #[derive(Clone, Debug, Default)]
@@ -172,12 +174,37 @@ pub fn resolve_device(raw: &str) -> Result<PathBuf, BusError> {
     validate_device_path(&PathBuf::from("/dev").join(name))
 }
 
+/// One segment in a multi-segment `SPI_IOC_MESSAGE(N)` transfer.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SpiSegmentRequest {
+    /// TX bytes as bounded hex. Optional if `rx_len` is given (clocks out zeroes).
+    #[serde(default)]
+    pub tx: Option<String>,
+    /// Number of bytes to receive when `tx` is omitted (or must match `tx` byte len).
+    #[serde(default)]
+    pub rx_len: Option<usize>,
+    /// Deassert/reassert chip select after this segment (`spi_ioc_transfer.cs_change`).
+    #[serde(default)]
+    pub cs_change: Option<bool>,
+    /// Delay in microseconds after this segment (`spi_ioc_transfer.delay_usecs`).
+    #[serde(default)]
+    pub delay_usecs: Option<u16>,
+    /// Optional per-segment clock rate override in Hz.
+    #[serde(default)]
+    pub speed_hz: Option<u32>,
+    /// Optional per-segment bits-per-word override (8 or 16).
+    #[serde(default)]
+    pub bits_per_word: Option<u8>,
+}
+
 /// `POST /buses/spi/{device}/transfer` body.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SpiTransferRequest {
-    /// Full-duplex TX bytes as bounded hex.
-    pub tx: String,
+    /// Full-duplex TX bytes as bounded hex for single-segment transfers.
+    #[serde(default)]
+    pub tx: Option<String>,
     /// SPI mode 0–3; defaults to 0.
     #[serde(default)]
     pub mode: Option<u8>,
@@ -187,6 +214,9 @@ pub struct SpiTransferRequest {
     /// Bits per word: 8 or 16; defaults to 8.
     #[serde(default)]
     pub bits: Option<u8>,
+    /// Multi-segment `SPI_IOC_MESSAGE(N)` transfer list. Mutually exclusive with `tx`.
+    #[serde(default)]
+    pub segments: Option<Vec<SpiSegmentRequest>>,
 }
 
 /// Normalized transfer handed to a backend.
@@ -198,11 +228,48 @@ pub struct SpiTransferOp {
     pub bits: u8,
 }
 
+/// Normalized segment handed to [`SpiBackend::transfer_segments`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpiSegmentOp {
+    pub tx: Vec<u8>,
+    pub cs_change: bool,
+    pub delay_usecs: u16,
+    pub speed_hz: u32,
+    pub bits_per_word: u8,
+}
+
 /// SPI backend abstraction. Production uses [`RealSpiBackend`]; tests inject a
 /// fake so the allowlist is observable before any device is opened.
 pub trait SpiBackend: Send + Sync {
     /// Full-duplex transfer; returns exactly one byte per TX byte.
     fn transfer(&self, device: &Path, op: &SpiTransferOp) -> Result<Vec<u8>, BusError>;
+
+    /// Multi-segment `SPI_IOC_MESSAGE(N)` transfer; returns one RX buffer per segment.
+    fn transfer_segments(
+        &self,
+        device: &Path,
+        mode: u8,
+        default_speed_hz: u32,
+        default_bits: u8,
+        segments: &[SpiSegmentOp],
+    ) -> Result<Vec<Vec<u8>>, BusError> {
+        if let [single] = segments {
+            if !single.cs_change && single.delay_usecs == 0 {
+                let op = SpiTransferOp {
+                    tx: single.tx.clone(),
+                    mode,
+                    speed_hz: single.speed_hz,
+                    bits: single.bits_per_word,
+                };
+                return Ok(vec![self.transfer(device, &op)?]);
+            }
+        }
+        let _ = (default_speed_hz, default_bits);
+        Err(BusError::Unsupported {
+            detail: "multi-segment SPI_IOC_MESSAGE transfers are not supported by this backend"
+                .to_owned(),
+        })
+    }
 }
 
 /// Real Linux spidev backend using the safe `spidev` wrapper.
@@ -217,6 +284,27 @@ impl SpiBackend for RealSpiBackend {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (device, op);
+            Err(BusError::Unsupported {
+                detail: "SPI is only implemented on Linux spidev".to_owned(),
+            })
+        }
+    }
+
+    fn transfer_segments(
+        &self,
+        device: &Path,
+        mode: u8,
+        default_speed_hz: u32,
+        default_bits: u8,
+        segments: &[SpiSegmentOp],
+    ) -> Result<Vec<Vec<u8>>, BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            transfer_segments_real(device, mode, default_speed_hz, default_bits, segments)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (device, mode, default_speed_hz, default_bits, segments);
             Err(BusError::Unsupported {
                 detail: "SPI is only implemented on Linux spidev".to_owned(),
             })
@@ -270,6 +358,74 @@ fn transfer_real(device: &Path, op: &SpiTransferOp) -> Result<Vec<u8>, BusError>
 }
 
 #[cfg(target_os = "linux")]
+fn transfer_segments_real(
+    device: &Path,
+    mode: u8,
+    default_speed_hz: u32,
+    default_bits: u8,
+    segments: &[SpiSegmentOp],
+) -> Result<Vec<Vec<u8>>, BusError> {
+    use spidev::{SpiModeFlags, Spidev, SpidevOptions, SpidevTransfer};
+
+    let mode_flag = match mode {
+        0 => SpiModeFlags::SPI_MODE_0,
+        1 => SpiModeFlags::SPI_MODE_1,
+        2 => SpiModeFlags::SPI_MODE_2,
+        3 => SpiModeFlags::SPI_MODE_3,
+        other => {
+            return Err(invalid_request(format!(
+                "SPI mode must be 0..=3, got {other}"
+            )))
+        }
+    };
+    let mut spi = Spidev::open(device)
+        .map_err(|error| map_spi_error(&format!("opening {}", device.display()), error))?;
+    let mut options = SpidevOptions::new();
+    options
+        .bits_per_word(default_bits)
+        .max_speed_hz(default_speed_hz)
+        .mode(mode_flag);
+    spi.configure(&options.build()).map_err(|error| {
+        map_spi_error(
+            &format!(
+                "configuring {} mode {} {} Hz {} bits",
+                device.display(),
+                mode,
+                default_speed_hz,
+                default_bits
+            ),
+            error,
+        )
+    })?;
+
+    let mut rx_bufs: Vec<Vec<u8>> = segments.iter().map(|seg| vec![0u8; seg.tx.len()]).collect();
+    let mut transfers: Vec<SpidevTransfer<'_, '_>> = segments
+        .iter()
+        .zip(rx_bufs.iter_mut())
+        .map(|(seg, rx)| {
+            let mut xfer = SpidevTransfer::read_write(&seg.tx, rx);
+            xfer.delay_usecs = seg.delay_usecs;
+            xfer.speed_hz = seg.speed_hz;
+            xfer.bits_per_word = seg.bits_per_word;
+            xfer.cs_change = u8::from(seg.cs_change);
+            xfer
+        })
+        .collect();
+
+    spi.transfer_multiple(&mut transfers).map_err(|error| {
+        map_spi_error(
+            &format!(
+                "transferring {} segments on {}",
+                segments.len(),
+                device.display()
+            ),
+            error,
+        )
+    })?;
+    Ok(rx_bufs)
+}
+
+#[cfg(target_os = "linux")]
 fn map_spi_error(context: &str, error: std::io::Error) -> BusError {
     let detail = format!("{context}: {error}");
     if error.kind() == std::io::ErrorKind::TimedOut || error.raw_os_error() == Some(libc::ETIMEDOUT)
@@ -306,6 +462,19 @@ pub struct SpiListResponse {
     pub limits: BusLimits,
 }
 
+/// One segment outcome in a multi-segment `SPI_IOC_MESSAGE(N)` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SpiSegmentResponse {
+    pub index: usize,
+    pub tx_bytes: usize,
+    pub rx_bytes: usize,
+    pub rx: String,
+    pub cs_change: bool,
+    pub delay_usecs: u16,
+    pub speed_hz: u32,
+    pub bits_per_word: u8,
+}
+
 /// `POST /buses/spi/{device}/transfer` response.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SpiTransferResponse {
@@ -318,9 +487,11 @@ pub struct SpiTransferResponse {
     pub bits: u8,
     pub tx_bytes: usize,
     pub rx_bytes: usize,
-    /// Exact RX bytes as lower-case hex.
+    /// Exact RX bytes as lower-case hex (concatenated across segments for multi-segment transfers).
     pub rx: String,
     pub encoding: &'static str,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<SpiSegmentResponse>>,
 }
 
 impl BusState {
@@ -372,12 +543,6 @@ impl BusState {
                 ),
             });
         }
-        let tx = parse_hex_bytes(&request.tx, self.inner.config.max_transfer_bytes)?;
-        if tx.is_empty() {
-            return Err(invalid_request(
-                "SPI transfer requires at least one TX byte",
-            ));
-        }
         let mode = request.mode.unwrap_or(0);
         if mode > 3 {
             return Err(invalid_request(format!(
@@ -396,39 +561,181 @@ impl BusState {
                 "SPI bits must be 8 or 16, got {bits}"
             )));
         }
-        if bits == 16 && !tx.len().is_multiple_of(2) {
-            return Err(invalid_request(
-                "16-bit SPI transfers require an even number of TX bytes",
-            ));
+        let max_bytes = self.inner.config.max_transfer_bytes;
+
+        match (request.tx, request.segments) {
+            (Some(tx_hex), None) => {
+                let tx = parse_hex_bytes(&tx_hex, max_bytes)?;
+                if tx.is_empty() {
+                    return Err(invalid_request(
+                        "SPI transfer requires at least one TX byte",
+                    ));
+                }
+                if bits == 16 && !tx.len().is_multiple_of(2) {
+                    return Err(invalid_request(
+                        "16-bit SPI transfers require an even number of TX bytes",
+                    ));
+                }
+                let op = SpiTransferOp {
+                    tx,
+                    mode,
+                    speed_hz,
+                    bits,
+                };
+                let mut rx = self.inner.spi.transfer(&device, &op)?;
+                if rx.len() != op.tx.len() {
+                    return Err(io_failed(format!(
+                        "SPI backend returned {} RX bytes for {} TX bytes",
+                        rx.len(),
+                        op.tx.len()
+                    )));
+                }
+                rx.truncate(op.tx.len());
+                Ok(SpiTransferResponse {
+                    ok: true,
+                    supported: true,
+                    configured: true,
+                    device: device.display().to_string(),
+                    mode,
+                    speed_hz,
+                    bits,
+                    tx_bytes: op.tx.len(),
+                    rx_bytes: rx.len(),
+                    rx: encode_hex(&rx),
+                    encoding: "hex",
+                    segments: None,
+                })
+            }
+            (None, Some(segments_req)) => {
+                if segments_req.is_empty() || segments_req.len() > MAX_SPI_SEGMENTS {
+                    return Err(invalid_request(format!(
+                        "SPI segments must contain between 1 and {MAX_SPI_SEGMENTS} segments, got {}",
+                        segments_req.len()
+                    )));
+                }
+                let mut ops = Vec::with_capacity(segments_req.len());
+                let mut total_tx_bytes = 0usize;
+                for (index, seg) in segments_req.into_iter().enumerate() {
+                    let seg_speed = seg.speed_hz.unwrap_or(speed_hz);
+                    if !(MIN_SPEED_HZ..=MAX_SPEED_HZ).contains(&seg_speed) {
+                        return Err(invalid_request(format!(
+                            "SPI segment {index} speed_hz must be between {MIN_SPEED_HZ} and {MAX_SPEED_HZ}"
+                        )));
+                    }
+                    let seg_bits = seg.bits_per_word.unwrap_or(bits);
+                    if !matches!(seg_bits, 8 | 16) {
+                        return Err(invalid_request(format!(
+                            "SPI segment {index} bits_per_word must be 8 or 16, got {seg_bits}"
+                        )));
+                    }
+                    let tx = match (seg.tx, seg.rx_len) {
+                        (Some(hex), expected_len) => {
+                            let bytes = parse_hex_bytes(&hex, max_bytes)?;
+                            if bytes.is_empty() {
+                                return Err(invalid_request(format!(
+                                    "SPI segment {index} requires at least one byte"
+                                )));
+                            }
+                            if let Some(len) = expected_len {
+                                if len != bytes.len() {
+                                    return Err(invalid_request(format!(
+                                        "SPI segment {index} rx_len ({len}) must match tx byte length ({})",
+                                        bytes.len()
+                                    )));
+                                }
+                            }
+                            bytes
+                        }
+                        (None, Some(len)) => {
+                            if !(1..=max_bytes).contains(&len) {
+                                return Err(invalid_request(format!(
+                                    "SPI segment {index} rx_len must be between 1 and {max_bytes}"
+                                )));
+                            }
+                            vec![0u8; len]
+                        }
+                        (None, None) => {
+                            return Err(invalid_request(format!(
+                                "SPI segment {index} must specify `tx` or `rx_len`"
+                            )));
+                        }
+                    };
+                    if seg_bits == 16 && !tx.len().is_multiple_of(2) {
+                        return Err(invalid_request(format!(
+                            "16-bit SPI segment {index} requires an even number of bytes"
+                        )));
+                    }
+                    total_tx_bytes = total_tx_bytes.saturating_add(tx.len());
+                    if total_tx_bytes > max_bytes {
+                        return Err(invalid_request(format!(
+                            "SPI multi-segment total bytes ({total_tx_bytes}) exceeds {max_bytes}-byte bound"
+                        )));
+                    }
+                    ops.push(SpiSegmentOp {
+                        tx,
+                        cs_change: seg.cs_change.unwrap_or(false),
+                        delay_usecs: seg.delay_usecs.unwrap_or(0),
+                        speed_hz: seg_speed,
+                        bits_per_word: seg_bits,
+                    });
+                }
+
+                let rx_bufs = self
+                    .inner
+                    .spi
+                    .transfer_segments(&device, mode, speed_hz, bits, &ops)?;
+                if rx_bufs.len() != ops.len() {
+                    return Err(io_failed(format!(
+                        "SPI backend returned {} segments for {} requested segments",
+                        rx_bufs.len(),
+                        ops.len()
+                    )));
+                }
+                let mut combined_rx = Vec::with_capacity(total_tx_bytes);
+                let mut seg_responses = Vec::with_capacity(ops.len());
+                for (index, (op, mut rx)) in ops.iter().zip(rx_bufs).enumerate() {
+                    if rx.len() != op.tx.len() {
+                        return Err(io_failed(format!(
+                            "SPI backend returned {} RX bytes for {} TX bytes in segment {index}",
+                            rx.len(),
+                            op.tx.len()
+                        )));
+                    }
+                    rx.truncate(op.tx.len());
+                    combined_rx.extend_from_slice(&rx);
+                    seg_responses.push(SpiSegmentResponse {
+                        index,
+                        tx_bytes: op.tx.len(),
+                        rx_bytes: rx.len(),
+                        rx: encode_hex(&rx),
+                        cs_change: op.cs_change,
+                        delay_usecs: op.delay_usecs,
+                        speed_hz: op.speed_hz,
+                        bits_per_word: op.bits_per_word,
+                    });
+                }
+                Ok(SpiTransferResponse {
+                    ok: true,
+                    supported: true,
+                    configured: true,
+                    device: device.display().to_string(),
+                    mode,
+                    speed_hz,
+                    bits,
+                    tx_bytes: total_tx_bytes,
+                    rx_bytes: combined_rx.len(),
+                    rx: encode_hex(&combined_rx),
+                    encoding: "hex",
+                    segments: Some(seg_responses),
+                })
+            }
+            (Some(_), Some(_)) => Err(invalid_request(
+                "SPI transfer cannot specify both `tx` and `segments`",
+            )),
+            (None, None) => Err(invalid_request(
+                "SPI transfer must specify either `tx` or `segments`",
+            )),
         }
-        let op = SpiTransferOp {
-            tx,
-            mode,
-            speed_hz,
-            bits,
-        };
-        let mut rx = self.inner.spi.transfer(&device, &op)?;
-        if rx.len() != op.tx.len() {
-            return Err(io_failed(format!(
-                "SPI backend returned {} RX bytes for {} TX bytes",
-                rx.len(),
-                op.tx.len()
-            )));
-        }
-        rx.truncate(op.tx.len());
-        Ok(SpiTransferResponse {
-            ok: true,
-            supported: true,
-            configured: true,
-            device: device.display().to_string(),
-            mode,
-            speed_hz,
-            bits,
-            tx_bytes: op.tx.len(),
-            rx_bytes: rx.len(),
-            rx: encode_hex(&rx),
-            encoding: "hex",
-        })
     }
 }
 
@@ -512,12 +819,14 @@ mod tests {
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Call {
         Transfer(PathBuf, SpiTransferOp),
+        TransferSegments(PathBuf, u8, u32, u8, Vec<SpiSegmentOp>),
     }
 
     #[derive(Default)]
     struct FakeInner {
         calls: Vec<Call>,
         results: VecDeque<Result<Vec<u8>, BusError>>,
+        segment_results: VecDeque<Result<Vec<Vec<u8>>, BusError>>,
     }
 
     #[derive(Clone, Default)]
@@ -528,6 +837,10 @@ mod tests {
     impl FakeSpi {
         fn queue(&self, result: Result<Vec<u8>, BusError>) {
             self.inner.lock().unwrap().results.push_back(result);
+        }
+
+        fn queue_segments(&self, result: Result<Vec<Vec<u8>>, BusError>) {
+            self.inner.lock().unwrap().segment_results.push_back(result);
         }
 
         fn calls(&self) -> Vec<Call> {
@@ -545,6 +858,28 @@ mod tests {
                 .results
                 .pop_front()
                 .unwrap_or_else(|| Ok(op.tx.clone()))
+        }
+
+        fn transfer_segments(
+            &self,
+            device: &Path,
+            mode: u8,
+            default_speed_hz: u32,
+            default_bits: u8,
+            segments: &[SpiSegmentOp],
+        ) -> Result<Vec<Vec<u8>>, BusError> {
+            let mut inner = self.inner.lock().unwrap();
+            inner.calls.push(Call::TransferSegments(
+                device.to_path_buf(),
+                mode,
+                default_speed_hz,
+                default_bits,
+                segments.to_vec(),
+            ));
+            if let Some(result) = inner.segment_results.pop_front() {
+                return result;
+            }
+            Ok(segments.iter().map(|seg| seg.tx.clone()).collect())
         }
     }
 
@@ -793,5 +1128,68 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["code"], "bus.not-configured");
         assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn multi_segment_transfers_validate_bounds_and_forward_per_segment_options() {
+        let fake = FakeSpi::default();
+        fake.queue_segments(Ok(vec![vec![0x00], vec![0xef, 0x40, 0x18]]));
+        let app = router(state(config(), fake.clone()));
+
+        let (status, body) = post(
+            &app,
+            "/buses/spi/spidev0.0/transfer",
+            json!({
+                "mode": 0,
+                "speed_hz": 2_000_000,
+                "bits": 8,
+                "segments": [
+                    { "tx": "9f", "cs_change": false, "delay_usecs": 25 },
+                    { "rx_len": 3, "cs_change": true, "speed_hz": 1_000_000, "bits_per_word": 8 }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["tx_bytes"], 4);
+        assert_eq!(body["rx_bytes"], 4);
+        assert_eq!(body["rx"], "00ef4018");
+        assert_eq!(body["segments"][0]["rx"], "00");
+        assert_eq!(body["segments"][0]["delay_usecs"], 25);
+        assert_eq!(body["segments"][1]["rx"], "ef4018");
+        assert_eq!(body["segments"][1]["cs_change"], true);
+        assert_eq!(body["segments"][1]["speed_hz"], 1_000_000);
+
+        // Both tx and segments -> 400.
+        let (status, both) = post(
+            &app,
+            "/buses/spi/spidev0.0/transfer",
+            json!({ "tx": "9f", "segments": [{ "tx": "9f" }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(both["code"], "bus.invalid-request");
+
+        // Empty segments -> 400.
+        let (status, empty) = post(
+            &app,
+            "/buses/spi/spidev0.0/transfer",
+            json!({ "segments": [] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(empty["code"], "bus.invalid-request");
+
+        // Per-segment out-of-range speed -> 400.
+        let (status, bad_speed) = post(
+            &app,
+            "/buses/spi/spidev0.0/transfer",
+            json!({ "segments": [{ "tx": "9f", "speed_hz": 10 }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(bad_speed["code"], "bus.invalid-request");
+
+        assert_eq!(fake.calls().len(), 1);
     }
 }

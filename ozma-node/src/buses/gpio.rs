@@ -33,6 +33,41 @@ use super::{
 
 /// Consumer label presented to the kernel for every requested line.
 pub const GPIO_CONSUMER: &str = "ozma-node";
+/// Default edge-event poll timeout in milliseconds.
+pub const DEFAULT_GPIO_EVENT_TIMEOUT_MS: u64 = 1_000;
+/// Minimum edge-event poll timeout in milliseconds.
+pub const MIN_GPIO_EVENT_TIMEOUT_MS: u64 = 1;
+/// Maximum edge-event poll timeout in milliseconds.
+pub const MAX_GPIO_EVENT_TIMEOUT_MS: u64 = 10_000;
+/// Default maximum number of edge events returned per poll.
+pub const DEFAULT_GPIO_MAX_EVENTS: usize = 16;
+/// Hard ceiling on edge events returned per poll.
+pub const MAX_GPIO_EVENTS: usize = 64;
+
+/// Edge selector for GPIO event polling.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GpioEdge {
+    Rising,
+    Falling,
+    #[default]
+    Both,
+}
+
+/// One captured GPIO edge event with kernel nanosecond timestamp and sequence number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct GpioEdgeEvent {
+    pub edge: GpioEdge,
+    pub timestamp_ns: u64,
+    pub seq: u64,
+}
+
+/// Outcome returned by [`GpioBackend::poll_events`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GpioPollEventsOutcome {
+    pub events: Vec<GpioEdgeEvent>,
+    pub timed_out: bool,
+}
 
 /// Direction recorded in the operator allowlist.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -290,6 +325,18 @@ pub trait GpioBackend: Send + Sync {
         value: u8,
         duration: std::time::Duration,
     ) -> Result<GpioPulseOutcome, BusError>;
+
+    /// Poll for rising/falling/both edge events up to `timeout` or `max_events`.
+    fn poll_events(
+        &self,
+        _chip: &str,
+        _line: u32,
+        _edge: GpioEdge,
+        _timeout: std::time::Duration,
+        _max_events: usize,
+    ) -> Result<GpioPollEventsOutcome, BusError> {
+        Err(unsupported())
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -358,6 +405,25 @@ impl GpioBackend for RealGpioBackend {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (chip, line, value, duration);
+            Err(unsupported())
+        }
+    }
+
+    fn poll_events(
+        &self,
+        chip: &str,
+        line: u32,
+        edge: GpioEdge,
+        timeout: std::time::Duration,
+        max_events: usize,
+    ) -> Result<GpioPollEventsOutcome, BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            poll_events_real(chip, line, edge, timeout, max_events)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (chip, line, edge, timeout, max_events);
             Err(unsupported())
         }
     }
@@ -539,6 +605,82 @@ fn pulse_real(
 }
 
 #[cfg(target_os = "linux")]
+fn poll_events_real(
+    chip: &str,
+    line: u32,
+    edge: GpioEdge,
+    timeout: std::time::Duration,
+    max_events: usize,
+) -> Result<GpioPollEventsOutcome, BusError> {
+    use gpio_cdev::{EventRequestFlags, EventType, LineRequestFlags};
+    use std::os::unix::io::AsRawFd;
+    use std::time::Instant;
+
+    let (_chip_handle, line_ref, _info) = open_line(chip, line)?;
+    let event_flags = match edge {
+        GpioEdge::Rising => EventRequestFlags::RISING_EDGE,
+        GpioEdge::Falling => EventRequestFlags::FALLING_EDGE,
+        GpioEdge::Both => EventRequestFlags::BOTH_EDGES,
+    };
+    let mut handle = line_ref
+        .events(LineRequestFlags::INPUT, event_flags, GPIO_CONSUMER)
+        .map_err(|error| {
+            map_gpio_error(&format!("requesting events on {chip} line {line}"), error)
+        })?;
+    let fd = handle.as_raw_fd();
+    let deadline = Instant::now() + timeout;
+    let mut events = Vec::new();
+    let mut seq = 0u64;
+    let mut timed_out = false;
+
+    while events.len() < max_events {
+        let now = Instant::now();
+        if now >= deadline {
+            timed_out = events.is_empty();
+            break;
+        }
+        let remaining_ms = deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .min(i32::MAX as u128) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, remaining_ms.max(1)) };
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(io_failed(format!(
+                "polling GPIO events on {chip} line {line}: {err}"
+            )));
+        }
+        if rc == 0 {
+            timed_out = events.is_empty();
+            break;
+        }
+        let event = handle.get_event().map_err(|error| {
+            map_gpio_error(&format!("reading event on {chip} line {line}"), error)
+        })?;
+        let kind = match event.event_type() {
+            EventType::RisingEdge => GpioEdge::Rising,
+            EventType::FallingEdge => GpioEdge::Falling,
+        };
+        seq += 1;
+        events.push(GpioEdgeEvent {
+            edge: kind,
+            timestamp_ns: event.timestamp(),
+            seq,
+        });
+    }
+
+    Ok(GpioPollEventsOutcome { events, timed_out })
+}
+
+#[cfg(target_os = "linux")]
 fn open_line(
     chip: &str,
     line: u32,
@@ -677,6 +819,33 @@ pub struct GpioSetResponse {
     pub previous_value: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restored_value: Option<u8>,
+}
+
+/// `POST /buses/gpio/{chip}/{line}/events` body.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GpioPollEventsRequest {
+    #[serde(default)]
+    pub edge: Option<GpioEdge>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub max_events: Option<usize>,
+}
+
+/// `POST /buses/gpio/{chip}/{line}/events` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GpioPollEventsResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub chip: String,
+    pub line: u32,
+    pub edge: GpioEdge,
+    pub timeout_ms: u64,
+    pub count: usize,
+    pub timed_out: bool,
+    pub events: Vec<GpioEdgeEvent>,
 }
 
 impl BusState {
@@ -842,6 +1011,58 @@ impl BusState {
             }
         }
     }
+
+    pub(super) fn gpio_poll_events(
+        &self,
+        chip_raw: &str,
+        line_raw: &str,
+        request: GpioPollEventsRequest,
+    ) -> Result<GpioPollEventsResponse, BusError> {
+        if !self.inner.config.gpio.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let chip = parse_chip(chip_raw)?;
+        let line = parse_line(line_raw)?;
+        if self.inner.config.gpio.direction(&chip, line).is_none() {
+            return Err(BusError::NotAllowed {
+                detail: format!(
+                    "GPIO {chip} line {line} is not allowlisted; add --gpio-allow {chip}:{line}:input"
+                ),
+            });
+        }
+        let edge = request.edge.unwrap_or(GpioEdge::Both);
+        let timeout_ms = request.timeout_ms.unwrap_or(DEFAULT_GPIO_EVENT_TIMEOUT_MS);
+        if !(MIN_GPIO_EVENT_TIMEOUT_MS..=MAX_GPIO_EVENT_TIMEOUT_MS).contains(&timeout_ms) {
+            return Err(invalid_request(format!(
+                "GPIO event timeout_ms must be between {MIN_GPIO_EVENT_TIMEOUT_MS} and {MAX_GPIO_EVENT_TIMEOUT_MS}"
+            )));
+        }
+        let max_events = request.max_events.unwrap_or(DEFAULT_GPIO_MAX_EVENTS);
+        if !(1..=MAX_GPIO_EVENTS).contains(&max_events) {
+            return Err(invalid_request(format!(
+                "GPIO event max_events must be between 1 and {MAX_GPIO_EVENTS}"
+            )));
+        }
+        let outcome = self.inner.gpio.poll_events(
+            &chip,
+            line,
+            edge,
+            std::time::Duration::from_millis(timeout_ms),
+            max_events,
+        )?;
+        Ok(GpioPollEventsResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            chip,
+            line,
+            edge,
+            timeout_ms,
+            count: outcome.events.len(),
+            timed_out: outcome.timed_out,
+            events: outcome.events,
+        })
+    }
 }
 
 pub(super) fn router(state: BusState) -> Router {
@@ -851,6 +1072,10 @@ pub(super) fn router(state: BusState) -> Router {
         .route(
             "/buses/gpio/:chip/:line/set",
             post(set_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
+        )
+        .route(
+            "/buses/gpio/:chip/:line/events",
+            post(events_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
         )
         .with_state(state)
 }
@@ -899,6 +1124,25 @@ async fn set_handler(
     }
 }
 
+async fn events_handler(
+    State(state): State<BusState>,
+    AxumPath((chip, line)): AxumPath<(String, String)>,
+    body: Result<axum::Json<GpioPollEventsRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(axum::Json(request)) => request,
+        Err(rejection) => return rejection_response(rejection),
+    };
+    match tokio::task::spawn_blocking(move || state.gpio_poll_events(&chip, &line, request)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "GPIO events task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
 fn rejection_response(rejection: JsonRejection) -> Response {
     let status = rejection.status();
     let detail = if status == StatusCode::PAYLOAD_TOO_LARGE {
@@ -934,6 +1178,7 @@ mod tests {
         Get(String, u32),
         Set(String, u32, u8),
         Pulse(String, u32, u8, u64),
+        PollEvents(String, u32, GpioEdge, u64, usize),
     }
 
     struct FakeInner {
@@ -942,6 +1187,7 @@ mod tests {
         values: VecDeque<Result<u8, BusError>>,
         set_results: VecDeque<Result<GpioSetOutcome, BusError>>,
         pulse_results: VecDeque<Result<GpioPulseOutcome, BusError>>,
+        event_results: VecDeque<Result<GpioPollEventsOutcome, BusError>>,
     }
 
     #[derive(Clone)]
@@ -971,6 +1217,7 @@ mod tests {
                     values: VecDeque::new(),
                     set_results: VecDeque::new(),
                     pulse_results: VecDeque::new(),
+                    event_results: VecDeque::new(),
                 })),
             }
         }
@@ -979,6 +1226,10 @@ mod tests {
     impl FakeGpio {
         fn calls(&self) -> Vec<Call> {
             self.inner.lock().unwrap().calls.clone()
+        }
+
+        fn queue_events(&self, result: Result<GpioPollEventsOutcome, BusError>) {
+            self.inner.lock().unwrap().event_results.push_back(result);
         }
     }
 
@@ -1025,6 +1276,31 @@ mod tests {
                     previous: 0,
                     pulsed: value,
                     restored: 0,
+                }))
+        }
+
+        fn poll_events(
+            &self,
+            chip: &str,
+            line: u32,
+            edge: GpioEdge,
+            timeout: std::time::Duration,
+            max_events: usize,
+        ) -> Result<GpioPollEventsOutcome, BusError> {
+            let mut inner = self.inner.lock().unwrap();
+            inner.calls.push(Call::PollEvents(
+                chip.to_owned(),
+                line,
+                edge,
+                timeout.as_millis() as u64,
+                max_events,
+            ));
+            inner
+                .event_results
+                .pop_front()
+                .unwrap_or(Ok(GpioPollEventsOutcome {
+                    events: Vec::new(),
+                    timed_out: true,
                 }))
         }
     }
@@ -1367,5 +1643,82 @@ mod tests {
         let listed = state.gpio_list().expect("list");
         assert_eq!(listed.count, 1);
         assert_eq!(listed.lines[0].chip, chip);
+    }
+
+    #[tokio::test]
+    async fn edge_event_polling_enforces_allowlist_bounds_and_returns_timestamps() {
+        let fake = FakeGpio::default();
+        fake.queue_events(Ok(GpioPollEventsOutcome {
+            events: vec![
+                GpioEdgeEvent {
+                    edge: GpioEdge::Rising,
+                    timestamp_ns: 1_000_000,
+                    seq: 1,
+                },
+                GpioEdgeEvent {
+                    edge: GpioEdge::Falling,
+                    timestamp_ns: 2_500_000,
+                    seq: 2,
+                },
+            ],
+            timed_out: false,
+        }));
+        let app = router(state(config(&["gpiochip7:3:input"]), fake.clone()));
+
+        let (status, body) = post(
+            &app,
+            "/buses/gpio/gpiochip7/3/events",
+            json!({ "edge": "both", "timeout_ms": 250, "max_events": 8 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["edge"], "both");
+        assert_eq!(body["count"], 2);
+        assert_eq!(body["timed_out"], false);
+        assert_eq!(body["events"][0]["edge"], "rising");
+        assert_eq!(body["events"][0]["timestamp_ns"], 1_000_000);
+        assert_eq!(body["events"][1]["edge"], "falling");
+        assert_eq!(body["events"][1]["seq"], 2);
+
+        // Unlisted line is rejected before backend.
+        let (status, denied) = post(
+            &app,
+            "/buses/gpio/gpiochip7/99/events",
+            json!({ "edge": "rising", "timeout_ms": 100 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+
+        // Out-of-bounds timeout_ms -> 400.
+        let (status, bad_timeout) = post(
+            &app,
+            "/buses/gpio/gpiochip7/3/events",
+            json!({ "edge": "falling", "timeout_ms": 99_999 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(bad_timeout["code"], "bus.invalid-request");
+
+        // Out-of-bounds max_events -> 400.
+        let (status, bad_max) = post(
+            &app,
+            "/buses/gpio/gpiochip7/3/events",
+            json!({ "max_events": 0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(bad_max["code"], "bus.invalid-request");
+
+        assert_eq!(
+            fake.calls(),
+            vec![Call::PollEvents(
+                "gpiochip7".to_owned(),
+                3,
+                GpioEdge::Both,
+                250,
+                8
+            )]
+        );
     }
 }

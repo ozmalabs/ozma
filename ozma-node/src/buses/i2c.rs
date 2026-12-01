@@ -30,6 +30,10 @@ use super::{
 pub const MIN_I2C_ADDRESS: u8 = 0x08;
 /// Highest non-reserved 7-bit I²C target address accepted by this surface.
 pub const MAX_I2C_ADDRESS: u8 = 0x77;
+/// Highest 10-bit I²C target address (`0x000..=0x3ff`).
+pub const MAX_I2C_10BIT_ADDRESS: u16 = 0x3ff;
+/// Maximum number of messages in a single `I2C_RDWR` transaction.
+pub const MAX_RDWR_MESSAGES: usize = 16;
 /// Default `i2cdetect` deadline.
 pub const DEFAULT_DETECT_TIMEOUT_MS: u64 = 2_000;
 /// Smallest accepted `i2cdetect` deadline.
@@ -48,10 +52,16 @@ pub fn is_user_address(address: u8) -> bool {
     (MIN_I2C_ADDRESS..=MAX_I2C_ADDRESS).contains(&address)
 }
 
-/// Exact I²C bus/address allowlist.
+/// True when `address` is a valid 10-bit I²C target (`0x000..=0x3ff`).
+pub fn is_valid_10bit_address(address: u16) -> bool {
+    address <= MAX_I2C_10BIT_ADDRESS
+}
+
+/// Exact I²C bus/address allowlist (7-bit and optional 10-bit targets).
 #[derive(Clone, Debug)]
 pub struct I2cConfig {
     allow: BTreeMap<u16, BTreeSet<u8>>,
+    allow_tenbit: BTreeMap<u16, BTreeSet<u16>>,
     /// Opt-in SMBus Packet Error Checking for every transaction.
     pec: bool,
     /// `i2cdetect` deadline. The subprocess is killed when it expires.
@@ -62,6 +72,7 @@ impl Default for I2cConfig {
     fn default() -> Self {
         Self {
             allow: BTreeMap::new(),
+            allow_tenbit: BTreeMap::new(),
             pec: false,
             detect_timeout: Duration::from_millis(DEFAULT_DETECT_TIMEOUT_MS),
         }
@@ -107,13 +118,36 @@ impl I2cConfig {
             )));
         }
         let bus = parse_bus(bus.trim())?;
-        let address = parse_address_value(address.trim())?;
-        if !is_user_address(address) {
-            return Err(invalid_request(format!(
-                "--i2c-allow address 0x{address:02x} is reserved or broadcast; use 0x{MIN_I2C_ADDRESS:02x}..=0x{MAX_I2C_ADDRESS:02x}"
-            )));
+        let addr_str = address.trim();
+        let (addr_num, explicit_tenbit) = if let Some(prefix) = addr_str
+            .strip_suffix("@10bit")
+            .or_else(|| addr_str.strip_suffix("@10BIT"))
+        {
+            (prefix.trim(), true)
+        } else {
+            (addr_str, false)
+        };
+        let value = parse_u16_address_value(addr_num)?;
+        if explicit_tenbit {
+            if !is_valid_10bit_address(value) {
+                return Err(invalid_request(format!(
+                    "--i2c-allow 10-bit address 0x{value:03x} exceeds 0x{MAX_I2C_10BIT_ADDRESS:03x}"
+                )));
+            }
+            self.allow_tenbit.entry(bus).or_default().insert(value);
+        } else {
+            let addr7 = u8::try_from(value).map_err(|_| {
+                invalid_request(format!(
+                    "--i2c-allow address 0x{value:03x} exceeds 7-bit range; append @10bit for 10-bit addressing"
+                ))
+            })?;
+            if !is_user_address(addr7) {
+                return Err(invalid_request(format!(
+                    "--i2c-allow address 0x{addr7:02x} is reserved or broadcast; use 0x{MIN_I2C_ADDRESS:02x}..=0x{MAX_I2C_ADDRESS:02x}"
+                )));
+            }
+            self.allow.entry(bus).or_default().insert(addr7);
         }
-        self.allow.entry(bus).or_default().insert(address);
         Ok(())
     }
 
@@ -137,7 +171,7 @@ impl I2cConfig {
 
     /// True when at least one exact pair is allowlisted.
     pub fn is_configured(&self) -> bool {
-        !self.allow.is_empty()
+        !self.allow.is_empty() || !self.allow_tenbit.is_empty()
     }
 
     /// Opt in/out of SMBus PEC. PEC is a per-transaction kernel option; no
@@ -152,11 +186,27 @@ impl I2cConfig {
         self.pec
     }
 
-    /// Exact allowlist check used before any open or CLI invocation.
+    /// Exact 7-bit allowlist check used before any open or CLI invocation.
     pub fn allows(&self, bus: u16, address: u8) -> bool {
         self.allow
             .get(&bus)
             .is_some_and(|addresses| addresses.contains(&address))
+    }
+
+    /// Exact 10-bit allowlist check used before any open or IOCTL.
+    pub fn allows_tenbit(&self, bus: u16, address: u16) -> bool {
+        self.allow_tenbit
+            .get(&bus)
+            .is_some_and(|addresses| addresses.contains(&address))
+    }
+
+    /// Exact allowlist check for either 7-bit or 10-bit target.
+    pub fn allows_target(&self, bus: u16, address: u16, ten_bit: bool) -> bool {
+        if ten_bit {
+            self.allows_tenbit(bus, address)
+        } else {
+            u8::try_from(address).is_ok_and(|addr7| self.allows(bus, addr7))
+        }
     }
 
     /// True when the bus has at least one allowlisted address.
@@ -164,21 +214,33 @@ impl I2cConfig {
         self.allow
             .get(&bus)
             .is_some_and(|addresses| !addresses.is_empty())
+            || self
+                .allow_tenbit
+                .get(&bus)
+                .is_some_and(|addresses| !addresses.is_empty())
     }
 
-    /// Allowlisted addresses for one bus.
+    /// Allowlisted 7-bit addresses for one bus.
     pub fn addresses(&self, bus: u16) -> Option<&BTreeSet<u8>> {
         self.allow.get(&bus)
     }
 
+    /// Allowlisted 10-bit addresses for one bus.
+    pub fn tenbit_addresses(&self, bus: u16) -> Option<&BTreeSet<u16>> {
+        self.allow_tenbit.get(&bus)
+    }
+
     /// Allowlisted bus numbers in ascending order.
     pub fn bus_numbers(&self) -> impl Iterator<Item = u16> + '_ {
-        self.allow.keys().copied()
+        let mut buses: BTreeSet<u16> = self.allow.keys().copied().collect();
+        buses.extend(self.allow_tenbit.keys().copied());
+        buses.into_iter()
     }
 
     /// Number of exact pairs across all buses.
     pub fn total_addresses(&self) -> usize {
-        self.allow.values().map(BTreeSet::len).sum()
+        self.allow.values().map(BTreeSet::len).sum::<usize>()
+            + self.allow_tenbit.values().map(BTreeSet::len).sum::<usize>()
     }
 }
 
@@ -200,28 +262,76 @@ pub fn parse_bus(raw: &str) -> Result<u16, BusError> {
 /// Validate an I²C address string. Accepts decimal or `0x` hex and rejects
 /// reserved/broadcast addresses with `bus.invalid-request`.
 pub fn parse_address(raw: &str) -> Result<u8, BusError> {
-    let raw = raw.trim();
-    let address = parse_address_value(raw)?;
-    if !is_user_address(address) {
-        return Err(invalid_request(format!(
-            "I2C address 0x{address:02x} is reserved or broadcast; allowed range is 0x{MIN_I2C_ADDRESS:02x}..=0x{MAX_I2C_ADDRESS:02x}"
-        )));
-    }
-    Ok(address)
+    let (addr, _) = parse_target_address(raw, Some(false))?;
+    Ok(addr as u8)
 }
 
-fn parse_address_value(raw: &str) -> Result<u8, BusError> {
+fn parse_u16_address_value(raw: &str) -> Result<u16, BusError> {
     let raw = raw.trim();
     let parsed = if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
-        u8::from_str_radix(hex, 16)
+        u16::from_str_radix(hex, 16)
     } else {
-        raw.parse::<u8>()
+        raw.parse::<u16>()
     };
     parsed.map_err(|_| {
         invalid_request(format!(
-            "invalid I2C address {raw:?}; expected 0..=255 decimal or 0xHEX"
+            "invalid I2C address {raw:?}; expected 0..={MAX_I2C_10BIT_ADDRESS} decimal or 0xHEX"
         ))
     })
+}
+
+/// Validate a 7-bit or 10-bit I²C target address.
+///
+/// Addresses `> 0x7f` (up to `0x3ff`) are automatically treated as 10-bit;
+/// `ten_bit == Some(true)` also permits 10-bit addresses in `0x00..=0x7f`.
+pub fn parse_target_address(raw: &str, ten_bit: Option<bool>) -> Result<(u16, bool), BusError> {
+    let raw = raw.trim();
+    let (addr_str, suffix_tenbit) = if let Some(prefix) = raw
+        .strip_suffix("@10bit")
+        .or_else(|| raw.strip_suffix("@10BIT"))
+    {
+        (prefix.trim(), true)
+    } else {
+        (raw, false)
+    };
+    let value = parse_u16_address_value(addr_str)?;
+    let use_tenbit = match ten_bit {
+        Some(true) => true,
+        Some(false) => {
+            if suffix_tenbit || value > 0x7f {
+                return Err(invalid_request(format!(
+                    "I2C address 0x{value:03x} requires 10-bit addressing"
+                )));
+            }
+            false
+        }
+        None => suffix_tenbit || value > 0x7f,
+    };
+    if use_tenbit {
+        if !is_valid_10bit_address(value) {
+            return Err(invalid_request(format!(
+                "I2C 10-bit address 0x{value:03x} exceeds 0x{MAX_I2C_10BIT_ADDRESS:03x}"
+            )));
+        }
+        if !suffix_tenbit && ten_bit.is_none() && (0x78..=0x7f).contains(&value) {
+            return Err(invalid_request(format!(
+                "I2C address 0x{value:02x} is reserved for 10-bit prefix; set `ten_bit: true` to use it as a 10-bit address"
+            )));
+        }
+        Ok((value, true))
+    } else {
+        let addr7 = u8::try_from(value).map_err(|_| {
+            invalid_request(format!(
+                "invalid I2C address {raw:?}; expected 0..=255 decimal or 0xHEX"
+            ))
+        })?;
+        if !is_user_address(addr7) {
+            return Err(invalid_request(format!(
+                "I2C address 0x{addr7:02x} is reserved or broadcast; allowed range is 0x{MIN_I2C_ADDRESS:02x}..=0x{MAX_I2C_ADDRESS:02x}"
+            )));
+        }
+        Ok((u16::from(addr7), false))
+    }
 }
 
 /// `/dev/i2c-N` path for a validated numeric bus.
@@ -267,6 +377,9 @@ pub struct I2cReadRequest {
     /// for `smbus-block`, rejected otherwise.
     #[serde(default)]
     pub length: Option<usize>,
+    /// Explicit 10-bit addressing flag (`I2C_TENBIT`). Addresses `> 0x7f` imply 10-bit.
+    #[serde(default)]
+    pub ten_bit: Option<bool>,
 }
 
 /// `POST /buses/i2c/{bus}/{addr}/write` body.
@@ -284,6 +397,49 @@ pub struct I2cWriteRequest {
     /// Hex data for `block` writes, bounded by `max_block_bytes`.
     #[serde(default)]
     pub data: Option<String>,
+    /// Explicit 10-bit addressing flag (`I2C_TENBIT`). Addresses `> 0x7f` imply 10-bit.
+    #[serde(default)]
+    pub ten_bit: Option<bool>,
+}
+
+/// One message in `POST /buses/i2c/{bus}/{addr}/rdwr`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct I2cRdwrMessageRequest {
+    /// Optional target address override for this message; defaults to the path address.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Explicit 10-bit addressing flag (`I2C_M_TEN`).
+    #[serde(default)]
+    pub ten_bit: Option<bool>,
+    /// Hex bytes to write for a write message. Mutually exclusive with `read_len`.
+    #[serde(default)]
+    pub write: Option<String>,
+    /// Number of bytes to read for a read message. Mutually exclusive with `write`.
+    #[serde(default)]
+    pub read_len: Option<usize>,
+}
+
+/// `POST /buses/i2c/{bus}/{addr}/rdwr` body for combined multi-message `I2C_RDWR`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct I2cRdwrRequest {
+    pub messages: Vec<I2cRdwrMessageRequest>,
+}
+
+/// Normalized `I2C_RDWR` message operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum I2cRdwrOpKind {
+    Write(Vec<u8>),
+    Read(usize),
+}
+
+/// Normalized `I2C_RDWR` message handed to a backend.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct I2cRdwrOp {
+    pub address: u16,
+    pub ten_bit: bool,
+    pub kind: I2cRdwrOpKind,
 }
 
 /// Normalized read operation handed to a backend.
@@ -487,9 +643,57 @@ pub trait I2cBackend: Send + Sync {
     fn read(&self, bus: u16, address: u8, op: &I2cReadOp, pec: bool) -> Result<Vec<u8>, BusError>;
     /// Perform a normalized SMBus write. `pec` behaves as for [`Self::read`].
     fn write(&self, bus: u16, address: u8, op: &I2cWriteOp, pec: bool) -> Result<(), BusError>;
+
+    /// Perform a read targeting either a 7-bit or 10-bit (`I2C_TENBIT`) address.
+    fn read_target(
+        &self,
+        bus: u16,
+        address: u16,
+        ten_bit: bool,
+        op: &I2cReadOp,
+        pec: bool,
+    ) -> Result<Vec<u8>, BusError> {
+        if !ten_bit {
+            if let Ok(addr7) = u8::try_from(address) {
+                return self.read(bus, addr7, op, pec);
+            }
+        }
+        Err(BusError::Unsupported {
+            detail: "10-bit I2C addressing is not supported by this backend".to_owned(),
+        })
+    }
+
+    /// Perform a write targeting either a 7-bit or 10-bit (`I2C_TENBIT`) address.
+    fn write_target(
+        &self,
+        bus: u16,
+        address: u16,
+        ten_bit: bool,
+        op: &I2cWriteOp,
+        pec: bool,
+    ) -> Result<(), BusError> {
+        if !ten_bit {
+            if let Ok(addr7) = u8::try_from(address) {
+                return self.write(bus, addr7, op, pec);
+            }
+        }
+        Err(BusError::Unsupported {
+            detail: "10-bit I2C addressing is not supported by this backend".to_owned(),
+        })
+    }
+
+    /// Perform a combined multi-message `I2C_RDWR` transaction.
+    ///
+    /// Returns one `Vec<u8>` per message in `messages` (empty for write messages,
+    /// read bytes for read messages).
+    fn rdwr(&self, _bus: u16, _messages: &[I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+        Err(BusError::Unsupported {
+            detail: "combined I2C_RDWR transactions are not supported by this backend".to_owned(),
+        })
+    }
 }
 
-/// Real Linux `i2c-dev` backend using the safe `i2cdev` wrapper.
+/// Real Linux `i2c-dev` backend using `i2cdev` and `I2C_TENBIT` / `I2C_RDWR` ioctls.
 pub struct RealI2cBackend;
 
 impl I2cBackend for RealI2cBackend {
@@ -531,6 +735,68 @@ impl I2cBackend for RealI2cBackend {
             let _ = (bus, address, op, pec);
             Err(BusError::Unsupported {
                 detail: "I2C is only implemented on Linux i2c-dev".to_owned(),
+            })
+        }
+    }
+
+    fn read_target(
+        &self,
+        bus: u16,
+        address: u16,
+        ten_bit: bool,
+        op: &I2cReadOp,
+        pec: bool,
+    ) -> Result<Vec<u8>, BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            if !ten_bit {
+                return read_real(bus, address as u8, op, pec);
+            }
+            read_tenbit_real(bus, address, op, pec)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (bus, address, ten_bit, op, pec);
+            Err(BusError::Unsupported {
+                detail: "I2C is only implemented on Linux i2c-dev".to_owned(),
+            })
+        }
+    }
+
+    fn write_target(
+        &self,
+        bus: u16,
+        address: u16,
+        ten_bit: bool,
+        op: &I2cWriteOp,
+        pec: bool,
+    ) -> Result<(), BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            if !ten_bit {
+                return write_real(bus, address as u8, op, pec);
+            }
+            write_tenbit_real(bus, address, op, pec)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (bus, address, ten_bit, op, pec);
+            Err(BusError::Unsupported {
+                detail: "I2C is only implemented on Linux i2c-dev".to_owned(),
+            })
+        }
+    }
+
+    fn rdwr(&self, bus: u16, messages: &[I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+        #[cfg(target_os = "linux")]
+        {
+            rdwr_real(bus, messages)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (bus, messages);
+            Err(BusError::Unsupported {
+                detail: "I2C_RDWR is only implemented on Linux i2c-dev".to_owned(),
             })
         }
     }
@@ -705,6 +971,232 @@ fn write_real(bus: u16, address: u8, op: &I2cWriteOp, pec: bool) -> Result<(), B
 }
 
 #[cfg(target_os = "linux")]
+const I2C_TENBIT: libc::c_ulong = 0x0704;
+#[cfg(target_os = "linux")]
+const I2C_RDWR: libc::c_ulong = 0x0707;
+#[cfg(target_os = "linux")]
+const I2C_M_RD: u16 = 0x0001;
+#[cfg(target_os = "linux")]
+const I2C_M_TEN: u16 = 0x0010;
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct I2cMsg {
+    addr: u16,
+    flags: u16,
+    len: u16,
+    buf: *mut u8,
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct I2cRdwrIoctlData {
+    msgs: *mut I2cMsg,
+    nmsgs: u32,
+}
+
+#[cfg(target_os = "linux")]
+fn read_tenbit_real(
+    bus: u16,
+    address: u16,
+    op: &I2cReadOp,
+    pec: bool,
+) -> Result<Vec<u8>, BusError> {
+    if pec {
+        return Err(BusError::Unsupported {
+            detail: "SMBus PEC is not supported with 10-bit I2C_M_TEN addressing".to_owned(),
+        });
+    }
+    let ops = match op {
+        I2cReadOp::Byte {
+            register: Some(register),
+        } => vec![
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Write(vec![*register]),
+            },
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Read(1),
+            },
+        ],
+        I2cReadOp::Byte { register: None } => vec![I2cRdwrOp {
+            address,
+            ten_bit: true,
+            kind: I2cRdwrOpKind::Read(1),
+        }],
+        I2cReadOp::Word { register } => vec![
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Write(vec![*register]),
+            },
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Read(2),
+            },
+        ],
+        I2cReadOp::Block { register, length } => vec![
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Write(vec![*register]),
+            },
+            I2cRdwrOp {
+                address,
+                ten_bit: true,
+                kind: I2cRdwrOpKind::Read(*length),
+            },
+        ],
+        I2cReadOp::SmbusBlock { .. } => {
+            return Err(BusError::Unsupported {
+                detail: "SMBus variable-length block read is not supported with 10-bit addressing"
+                    .to_owned(),
+            });
+        }
+    };
+    let mut results = rdwr_real(bus, &ops)?;
+    Ok(results.pop().unwrap_or_default())
+}
+
+#[cfg(target_os = "linux")]
+fn write_tenbit_real(bus: u16, address: u16, op: &I2cWriteOp, pec: bool) -> Result<(), BusError> {
+    if pec {
+        return Err(BusError::Unsupported {
+            detail: "SMBus PEC is not supported with 10-bit I2C_M_TEN addressing".to_owned(),
+        });
+    }
+    let payload = match op {
+        I2cWriteOp::Byte {
+            register: Some(register),
+            value,
+        } => vec![*register, *value],
+        I2cWriteOp::Byte {
+            register: None,
+            value,
+        } => vec![*value],
+        I2cWriteOp::Word { register, value } => {
+            let [lo, hi] = value.to_le_bytes();
+            vec![*register, lo, hi]
+        }
+        I2cWriteOp::Block { register, data } => {
+            let mut buf = Vec::with_capacity(1 + data.len());
+            buf.push(*register);
+            buf.extend_from_slice(data);
+            buf
+        }
+        I2cWriteOp::SmbusBlock { .. } => {
+            return Err(BusError::Unsupported {
+                detail: "SMBus variable-length block write is not supported with 10-bit addressing"
+                    .to_owned(),
+            });
+        }
+    };
+    let ops = [I2cRdwrOp {
+        address,
+        ten_bit: true,
+        kind: I2cRdwrOpKind::Write(payload),
+    }];
+    rdwr_real(bus, &ops)?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn rdwr_real(bus: u16, messages: &[I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+    use std::os::unix::io::AsRawFd;
+
+    let path = device_path(bus);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| map_io_error(&format!("opening {path}"), error))?;
+    let fd = file.as_raw_fd();
+
+    // Also set I2C_TENBIT when any message uses 10-bit addressing so adapters
+    // that inspect the fd flag as well as I2C_M_TEN behave consistently.
+    if messages.iter().any(|msg| msg.ten_bit) {
+        let rc = unsafe { libc::ioctl(fd, I2C_TENBIT as _, 1 as libc::c_ulong) };
+        if rc < 0 {
+            return Err(map_io_error(
+                &format!("{path} I2C_TENBIT"),
+                std::io::Error::last_os_error(),
+            ));
+        }
+    }
+
+    let mut buffers: Vec<Vec<u8>> = messages
+        .iter()
+        .map(|msg| match &msg.kind {
+            I2cRdwrOpKind::Write(bytes) => bytes.clone(),
+            I2cRdwrOpKind::Read(len) => vec![0u8; *len],
+        })
+        .collect();
+
+    let mut c_msgs: Vec<I2cMsg> = messages
+        .iter()
+        .zip(buffers.iter_mut())
+        .map(|(msg, buf)| {
+            let mut flags = if msg.ten_bit { I2C_M_TEN } else { 0 };
+            if matches!(msg.kind, I2cRdwrOpKind::Read(_)) {
+                flags |= I2C_M_RD;
+            }
+            I2cMsg {
+                addr: msg.address,
+                flags,
+                len: buf.len() as u16,
+                buf: buf.as_mut_ptr(),
+            }
+        })
+        .collect();
+
+    let mut ioctl_data = I2cRdwrIoctlData {
+        msgs: c_msgs.as_mut_ptr(),
+        nmsgs: c_msgs.len() as u32,
+    };
+
+    let rc = unsafe { libc::ioctl(fd, I2C_RDWR as _, &mut ioctl_data) };
+    if rc < 0 {
+        return Err(map_io_error(
+            &format!("{path} I2C_RDWR ({} messages)", messages.len()),
+            std::io::Error::last_os_error(),
+        ));
+    }
+
+    let results = messages
+        .iter()
+        .zip(buffers)
+        .map(|(msg, buf)| match msg.kind {
+            I2cRdwrOpKind::Write(_) => Vec::new(),
+            I2cRdwrOpKind::Read(_) => buf,
+        })
+        .collect();
+    Ok(results)
+}
+
+#[cfg(target_os = "linux")]
+fn map_io_error(context: &str, error: std::io::Error) -> BusError {
+    let detail = format!("{context}: {error}");
+    if error.kind() == std::io::ErrorKind::TimedOut || error.raw_os_error() == Some(libc::ETIMEDOUT)
+    {
+        BusError::Timeout {
+            detail: bounded_detail(&detail),
+        }
+    } else if error.kind() == std::io::ErrorKind::NotFound
+        || matches!(error.raw_os_error(), Some(libc::ENXIO) | Some(libc::ENODEV))
+    {
+        unavailable(detail)
+    } else if error.raw_os_error() == Some(libc::EOPNOTSUPP) {
+        BusError::Unsupported { detail }
+    } else {
+        io_failed(detail)
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn map_i2c_error(context: &str, error: i2cdev::linux::LinuxI2CError) -> BusError {
     let error = std::io::Error::from(error);
     let detail = format!("{context}: {error}");
@@ -831,6 +1323,8 @@ pub struct I2cBusInfo {
     pub device: String,
     pub available: bool,
     pub addresses: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tenbit_addresses: Vec<u16>,
 }
 
 /// `GET /buses/i2c` response. This only reads configuration and stats device
@@ -873,7 +1367,9 @@ pub struct I2cReadResponse {
     pub supported: bool,
     pub configured: bool,
     pub bus: u16,
-    pub address: u8,
+    pub address: u16,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ten_bit: bool,
     pub op: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub register: Option<u8>,
@@ -895,13 +1391,39 @@ pub struct I2cWriteResponse {
     pub supported: bool,
     pub configured: bool,
     pub bus: u16,
-    pub address: u8,
+    pub address: u16,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ten_bit: bool,
     pub op: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub register: Option<u8>,
     pub bytes: usize,
     /// SMBus PEC was enabled for this transaction (`--i2c-pec`).
     pub pec: bool,
+}
+
+/// One message outcome in `POST /buses/i2c/{bus}/{addr}/rdwr`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct I2cRdwrMessageResult {
+    pub index: usize,
+    pub address: u16,
+    pub ten_bit: bool,
+    pub op: &'static str,
+    pub bytes: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+}
+
+/// `POST /buses/i2c/{bus}/{addr}/rdwr` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct I2cRdwrResponse {
+    pub ok: bool,
+    pub supported: bool,
+    pub configured: bool,
+    pub bus: u16,
+    pub count: usize,
+    pub messages: Vec<I2cRdwrMessageResult>,
+    pub encoding: &'static str,
 }
 
 impl BusState {
@@ -926,6 +1448,13 @@ impl BusState {
                         .config
                         .i2c
                         .addresses(bus)
+                        .map(|addresses| addresses.iter().copied().collect())
+                        .unwrap_or_default(),
+                    tenbit_addresses: self
+                        .inner
+                        .config
+                        .i2c
+                        .tenbit_addresses(bus)
                         .map(|addresses| addresses.iter().copied().collect())
                         .unwrap_or_default(),
                 }
@@ -1002,17 +1531,21 @@ impl BusState {
             return Err(BusError::NotConfigured);
         }
         let bus = parse_bus(bus_raw)?;
-        let address = parse_address(address_raw)?;
-        if !self.inner.config.i2c.allows(bus, address) {
+        let (address, ten_bit) = parse_target_address(address_raw, request.ten_bit)?;
+        if !self.inner.config.i2c.allows_target(bus, address, ten_bit) {
             return Err(BusError::NotAllowed {
                 detail: format!(
-                    "I2C bus {bus} address 0x{address:02x} is not allowlisted; add --i2c-allow {bus}:0x{address:02x}"
+                    "I2C bus {bus} address 0x{address:02x} ({}) is not allowlisted; add --i2c-allow {bus}:0x{address:02x}",
+                    if ten_bit { "10-bit" } else { "7-bit" }
                 ),
             });
         }
         let op = request.into_op(self.inner.config.max_block_bytes)?;
         let pec = self.inner.config.i2c.pec_enabled();
-        let mut data = self.inner.i2c.read(bus, address, &op, pec)?;
+        let mut data = self
+            .inner
+            .i2c
+            .read_target(bus, address, ten_bit, &op, pec)?;
         match &op {
             I2cReadOp::Byte { .. } if data.len() != 1 => {
                 return Err(io_failed(format!(
@@ -1048,6 +1581,7 @@ impl BusState {
             configured: true,
             bus,
             address,
+            ten_bit,
             op: op.op_name(),
             register: op.register(),
             bytes: data.len(),
@@ -1068,27 +1602,148 @@ impl BusState {
             return Err(BusError::NotConfigured);
         }
         let bus = parse_bus(bus_raw)?;
-        let address = parse_address(address_raw)?;
-        if !self.inner.config.i2c.allows(bus, address) {
+        let (address, ten_bit) = parse_target_address(address_raw, request.ten_bit)?;
+        if !self.inner.config.i2c.allows_target(bus, address, ten_bit) {
             return Err(BusError::NotAllowed {
                 detail: format!(
-                    "I2C bus {bus} address 0x{address:02x} is not allowlisted; add --i2c-allow {bus}:0x{address:02x}"
+                    "I2C bus {bus} address 0x{address:02x} ({}) is not allowlisted; add --i2c-allow {bus}:0x{address:02x}",
+                    if ten_bit { "10-bit" } else { "7-bit" }
                 ),
             });
         }
         let op = request.into_op(self.inner.config.max_block_bytes)?;
         let pec = self.inner.config.i2c.pec_enabled();
-        self.inner.i2c.write(bus, address, &op, pec)?;
+        self.inner
+            .i2c
+            .write_target(bus, address, ten_bit, &op, pec)?;
         Ok(I2cWriteResponse {
             ok: true,
             supported: true,
             configured: true,
             bus,
             address,
+            ten_bit,
             op: op.op_name(),
             register: op.register(),
             bytes: op.byte_len(),
             pec,
+        })
+    }
+
+    pub(super) fn i2c_rdwr(
+        &self,
+        bus_raw: &str,
+        address_raw: &str,
+        request: I2cRdwrRequest,
+    ) -> Result<I2cRdwrResponse, BusError> {
+        if !self.inner.config.i2c.is_configured() {
+            return Err(BusError::NotConfigured);
+        }
+        let bus = parse_bus(bus_raw)?;
+        if request.messages.is_empty() || request.messages.len() > MAX_RDWR_MESSAGES {
+            return Err(invalid_request(format!(
+                "I2C_RDWR requires between 1 and {MAX_RDWR_MESSAGES} messages, got {}",
+                request.messages.len()
+            )));
+        }
+        let max_bytes = self.inner.config.max_block_bytes;
+        let mut ops = Vec::with_capacity(request.messages.len());
+        for msg in request.messages {
+            let target_raw = msg.address.as_deref().unwrap_or(address_raw);
+            let (address, ten_bit) = parse_target_address(target_raw, msg.ten_bit)?;
+            if !self.inner.config.i2c.allows_target(bus, address, ten_bit) {
+                return Err(BusError::NotAllowed {
+                    detail: format!(
+                        "I2C bus {bus} address 0x{address:02x} ({}) is not allowlisted",
+                        if ten_bit { "10-bit" } else { "7-bit" }
+                    ),
+                });
+            }
+            let kind = match (msg.write, msg.read_len) {
+                (Some(hex), None) => {
+                    let bytes = parse_hex_bytes(&hex, max_bytes)?;
+                    if bytes.is_empty() {
+                        return Err(invalid_request(
+                            "I2C_RDWR write message must contain at least 1 byte",
+                        ));
+                    }
+                    I2cRdwrOpKind::Write(bytes)
+                }
+                (None, Some(len)) => {
+                    if !(1..=max_bytes).contains(&len) {
+                        return Err(invalid_request(format!(
+                            "I2C_RDWR read_len must be between 1 and {max_bytes} bytes"
+                        )));
+                    }
+                    I2cRdwrOpKind::Read(len)
+                }
+                (Some(_), Some(_)) => {
+                    return Err(invalid_request(
+                        "I2C_RDWR message cannot specify both `write` and `read_len`",
+                    ));
+                }
+                (None, None) => {
+                    return Err(invalid_request(
+                        "I2C_RDWR message must specify either `write` or `read_len`",
+                    ));
+                }
+            };
+            ops.push(I2cRdwrOp {
+                address,
+                ten_bit,
+                kind,
+            });
+        }
+
+        let raw_results = self.inner.i2c.rdwr(bus, &ops)?;
+        if raw_results.len() != ops.len() {
+            return Err(io_failed(format!(
+                "I2C_RDWR backend returned {} results for {} messages",
+                raw_results.len(),
+                ops.len()
+            )));
+        }
+
+        let mut messages = Vec::with_capacity(ops.len());
+        for (index, (op, rx)) in ops.iter().zip(raw_results).enumerate() {
+            match &op.kind {
+                I2cRdwrOpKind::Write(tx) => {
+                    messages.push(I2cRdwrMessageResult {
+                        index,
+                        address: op.address,
+                        ten_bit: op.ten_bit,
+                        op: "write",
+                        bytes: tx.len(),
+                        data: None,
+                    });
+                }
+                I2cRdwrOpKind::Read(expected) => {
+                    if rx.len() != *expected {
+                        return Err(io_failed(format!(
+                            "I2C_RDWR backend returned {} bytes for message {index} (expected {expected})",
+                            rx.len()
+                        )));
+                    }
+                    messages.push(I2cRdwrMessageResult {
+                        index,
+                        address: op.address,
+                        ten_bit: op.ten_bit,
+                        op: "read",
+                        bytes: rx.len(),
+                        data: Some(super::encode_hex(&rx)),
+                    });
+                }
+            }
+        }
+
+        Ok(I2cRdwrResponse {
+            ok: true,
+            supported: true,
+            configured: true,
+            bus,
+            count: messages.len(),
+            messages,
+            encoding: "hex",
         })
     }
 }
@@ -1104,6 +1759,10 @@ pub(super) fn router(state: BusState) -> Router {
         .route(
             "/buses/i2c/:bus/:addr/write",
             post(write_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
+        )
+        .route(
+            "/buses/i2c/:bus/:addr/rdwr",
+            post(rdwr_handler).layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES)),
         )
         .with_state(state)
 }
@@ -1171,6 +1830,25 @@ async fn write_handler(
     }
 }
 
+async fn rdwr_handler(
+    State(state): State<BusState>,
+    AxumPath((bus, address)): AxumPath<(String, String)>,
+    body: Result<axum::Json<I2cRdwrRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(axum::Json(request)) => request,
+        Err(rejection) => return rejection_response(rejection),
+    };
+    match tokio::task::spawn_blocking(move || state.i2c_rdwr(&bus, &address, request)).await {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(error)) => error_response(error),
+        Err(error) => error_response(io_failed(format!(
+            "I2C rdwr task failed: {}",
+            bounded_detail(&error.to_string())
+        ))),
+    }
+}
+
 fn rejection_response(rejection: JsonRejection) -> Response {
     let status = rejection.status();
     let detail = if status == StatusCode::PAYLOAD_TOO_LARGE {
@@ -1204,6 +1882,9 @@ mod tests {
         Detect(u16),
         Read(u16, u8, I2cReadOp, bool),
         Write(u16, u8, I2cWriteOp, bool),
+        ReadTarget(u16, u16, bool, I2cReadOp, bool),
+        WriteTarget(u16, u16, bool, I2cWriteOp, bool),
+        Rdwr(u16, Vec<I2cRdwrOp>),
     }
 
     #[derive(Default)]
@@ -1213,6 +1894,7 @@ mod tests {
         detect_error: Option<BusError>,
         reads: VecDeque<Result<Vec<u8>, BusError>>,
         writes: VecDeque<Result<(), BusError>>,
+        rdwrs: VecDeque<Result<Vec<Vec<u8>>, BusError>>,
     }
 
     #[derive(Clone, Default)]
@@ -1233,6 +1915,10 @@ mod tests {
 
         fn queue_write(&self, result: Result<(), BusError>) {
             self.inner.lock().unwrap().writes.push_back(result);
+        }
+
+        fn queue_rdwr(&self, result: Result<Vec<Vec<u8>>, BusError>) {
+            self.inner.lock().unwrap().rdwrs.push_back(result);
         }
 
         fn calls(&self) -> Vec<Call> {
@@ -1266,6 +1952,57 @@ mod tests {
             let mut inner = self.inner.lock().unwrap();
             inner.calls.push(Call::Write(bus, address, op.clone(), pec));
             inner.writes.pop_front().unwrap_or(Ok(()))
+        }
+
+        fn read_target(
+            &self,
+            bus: u16,
+            address: u16,
+            ten_bit: bool,
+            op: &I2cReadOp,
+            pec: bool,
+        ) -> Result<Vec<u8>, BusError> {
+            if !ten_bit {
+                return self.read(bus, address as u8, op, pec);
+            }
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .calls
+                .push(Call::ReadTarget(bus, address, ten_bit, op.clone(), pec));
+            inner.reads.pop_front().unwrap_or_else(|| Ok(vec![0x5a]))
+        }
+
+        fn write_target(
+            &self,
+            bus: u16,
+            address: u16,
+            ten_bit: bool,
+            op: &I2cWriteOp,
+            pec: bool,
+        ) -> Result<(), BusError> {
+            if !ten_bit {
+                return self.write(bus, address as u8, op, pec);
+            }
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .calls
+                .push(Call::WriteTarget(bus, address, ten_bit, op.clone(), pec));
+            inner.writes.pop_front().unwrap_or(Ok(()))
+        }
+
+        fn rdwr(&self, bus: u16, messages: &[I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+            let mut inner = self.inner.lock().unwrap();
+            inner.calls.push(Call::Rdwr(bus, messages.to_vec()));
+            if let Some(result) = inner.rdwrs.pop_front() {
+                return result;
+            }
+            Ok(messages
+                .iter()
+                .map(|msg| match &msg.kind {
+                    I2cRdwrOpKind::Write(_) => Vec::new(),
+                    I2cRdwrOpKind::Read(len) => vec![0xab; *len],
+                })
+                .collect())
         }
     }
 
@@ -1819,6 +2556,7 @@ mod tests {
                     op: I2cOp::Byte,
                     register: Some(0x10),
                     length: None,
+                    ten_bit: None,
                 },
             )
             .expect_err("i2c-stub does not advertise SMBus PEC");
@@ -1839,6 +2577,7 @@ mod tests {
                     op: I2cOp::SmbusBlock,
                     register: Some(0x10),
                     length: Some(4),
+                    ten_bit: None,
                 },
             )
             .expect_err("i2c-stub does not advertise SMBus block reads");
@@ -1876,6 +2615,7 @@ mod tests {
                     register: Some(0x10),
                     value: Some(0x5a),
                     data: None,
+                    ten_bit: None,
                 },
             )
             .expect("byte write");
@@ -1888,6 +2628,7 @@ mod tests {
                     op: I2cOp::Byte,
                     register: Some(0x10),
                     length: None,
+                    ten_bit: None,
                 },
             )
             .expect("byte read");
@@ -1903,6 +2644,7 @@ mod tests {
                     register: Some(0x11),
                     value: Some(0x1234),
                     data: None,
+                    ten_bit: None,
                 },
             )
             .expect("word write");
@@ -1914,6 +2656,7 @@ mod tests {
                     op: I2cOp::Word,
                     register: Some(0x11),
                     length: None,
+                    ten_bit: None,
                 },
             )
             .expect("word read");
@@ -1928,6 +2671,7 @@ mod tests {
                     register: Some(0x12),
                     value: None,
                     data: Some("01 02 03".to_owned()),
+                    ten_bit: None,
                 },
             )
             .expect("block write");
@@ -1939,6 +2683,7 @@ mod tests {
                     op: I2cOp::Block,
                     register: Some(0x12),
                     length: Some(3),
+                    ten_bit: None,
                 },
             )
             .expect("block read");
@@ -1947,5 +2692,158 @@ mod tests {
         let detected = state.i2c_detect(&bus).expect("detect");
         assert!(detected.scanned);
         assert_eq!(detected.addresses, vec![0x50]);
+    }
+
+    #[tokio::test]
+    async fn ten_bit_addressing_enforces_allowlist_and_reaches_backend() {
+        let cfg = BusConfig::new()
+            .with_i2c_allow(&["1:0x1a5@10bit".to_owned(), "1:0x050@10bit".to_owned()])
+            .expect("valid 10-bit allowlist");
+        let fake = FakeI2c::default();
+        fake.queue_read(Ok(vec![0x7c]));
+        let app = super::super::router(state(cfg, fake.clone()));
+
+        let (status, list_body) = get(&app, "/buses/i2c").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            list_body["buses"][0]["tenbit_addresses"],
+            json!([0x050, 0x1a5])
+        );
+
+        // Unlisted 10-bit address is rejected before backend.
+        let (status, denied) = post(
+            &app,
+            "/buses/i2c/1/0x1a6/read",
+            json!({"op": "byte", "register": 0x10}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+        assert!(fake.calls().is_empty());
+
+        // Listed 10-bit address (> 0x7f) automatically uses 10-bit mode.
+        let (status, ok_read) = post(
+            &app,
+            "/buses/i2c/1/0x1a5/read",
+            json!({"op": "byte", "register": 0x10}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ok_read["address"], 0x1a5);
+        assert_eq!(ok_read["ten_bit"], true);
+        assert_eq!(ok_read["data"], "7c");
+
+        // Listed 10-bit address <= 0x7f with explicit ten_bit: true.
+        let (status, ok_write) = post(
+            &app,
+            "/buses/i2c/1/0x050/write",
+            json!({"op": "byte", "register": 0x01, "value": 0x99, "ten_bit": true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ok_write["address"], 0x050);
+        assert_eq!(ok_write["ten_bit"], true);
+
+        // Same address without ten_bit is not in 7-bit allowlist -> 403.
+        let (status, denied7) = post(
+            &app,
+            "/buses/i2c/1/0x050/write",
+            json!({"op": "byte", "register": 0x01, "value": 0x99}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied7["code"], "bus.not-allowed");
+
+        assert_eq!(
+            fake.calls(),
+            vec![
+                Call::ReadTarget(
+                    1,
+                    0x1a5,
+                    true,
+                    I2cReadOp::Byte {
+                        register: Some(0x10)
+                    },
+                    false
+                ),
+                Call::WriteTarget(
+                    1,
+                    0x050,
+                    true,
+                    I2cWriteOp::Byte {
+                        register: Some(0x01),
+                        value: 0x99,
+                    },
+                    false
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn rdwr_combined_transactions_validate_bounds_and_allowlist() {
+        let cfg = BusConfig::new()
+            .with_i2c_allow(&["1:0x50".to_owned(), "1:0x234@10bit".to_owned()])
+            .expect("valid allowlist");
+        let fake = FakeI2c::default();
+        fake.queue_rdwr(Ok(vec![Vec::new(), vec![0xde, 0xad, 0xbe, 0xef]]));
+        let app = super::super::router(state(cfg, fake.clone()));
+
+        let (status, body) = post(
+            &app,
+            "/buses/i2c/1/0x50/rdwr",
+            json!({
+                "messages": [
+                    { "write": "00 10" },
+                    { "read_len": 4 }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 2);
+        assert_eq!(body["messages"][0]["op"], "write");
+        assert_eq!(body["messages"][0]["bytes"], 2);
+        assert_eq!(body["messages"][1]["op"], "read");
+        assert_eq!(body["messages"][1]["data"], "deadbeef");
+
+        // Empty messages list is invalid.
+        let (status, bad) = post(&app, "/buses/i2c/1/0x50/rdwr", json!({"messages": []})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(bad["code"], "bus.invalid-request");
+
+        // Unlisted per-message target override is rejected before backend.
+        let (status, denied) = post(
+            &app,
+            "/buses/i2c/1/0x50/rdwr",
+            json!({
+                "messages": [
+                    { "write": "01" },
+                    { "address": "0x51", "read_len": 1 }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(denied["code"], "bus.not-allowed");
+
+        // Mixed 7-bit + 10-bit combined transaction works when both are allowlisted.
+        let (status, mixed) = post(
+            &app,
+            "/buses/i2c/1/0x50/rdwr",
+            json!({
+                "messages": [
+                    { "write": "aa" },
+                    { "address": "0x234", "read_len": 2 }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(mixed["messages"][1]["address"], 0x234);
+        assert_eq!(mixed["messages"][1]["ten_bit"], true);
+        assert_eq!(mixed["messages"][1]["data"], "abab");
+
+        assert_eq!(fake.calls().len(), 2);
     }
 }
