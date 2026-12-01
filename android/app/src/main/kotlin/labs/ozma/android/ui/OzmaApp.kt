@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
@@ -110,6 +111,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import labs.ozma.android.crypto.KeystoreIdentityManager
 import labs.ozma.android.ffi.OzmaNative
 import labs.ozma.android.ffi.SessionCallback
 import labs.ozma.android.input.HidKeyCodes
@@ -135,6 +137,8 @@ import labs.ozma.android.onboarding.QrAndNfcOnboarding
 import labs.ozma.android.onboarding.QrImageAnalyzer
 import labs.ozma.android.usb.EnumeratedUsbDevice
 import labs.ozma.android.usb.UsbOtgProvisioner
+import labs.ozma.android.workers.CertLifecycleState
+import labs.ozma.android.workers.RenewalSchedule
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -146,6 +150,7 @@ enum class OzmaDestination(val label: String, val icon: ImageVector) {
     APPROVALS("Approvals", Icons.Default.CheckCircle),
     ENROLL("Enroll QR", Icons.Default.QrCodeScanner),
     DEVICES("Devices", Icons.Default.Devices),
+    SETTINGS("Settings", Icons.Default.Settings),
 }
 
 private val DefaultSampleNodes = listOf(
@@ -164,6 +169,17 @@ fun OzmaApp(
     mobileClient: MobileEnrollmentClient? = null,
     enrollmentStatus: String? = null,
     isEnrolling: Boolean = false,
+    tunnelStateLabel: String = "DOWN",
+    onStartTunnel: () -> Unit = {},
+    onStopTunnel: () -> Unit = {},
+    controllerUrl: String = "",
+    controllerPin: String = "",
+    onSaveControllerConfig: (String, String) -> Unit = { _, _ -> },
+    certVersion: Int = 0,
+    settingsStatus: String? = null,
+    isRenewingCert: Boolean = false,
+    onRenewCertificate: () -> Unit = {},
+    onResetIdentity: () -> Unit = {},
 ) {
     var selectedTab by remember {
         mutableStateOf(
@@ -229,6 +245,19 @@ fun OzmaApp(
                     OzmaDestination.DEVICES -> DevicesScreen(
                         mobileClient = mobileClient,
                         fleetClient = fleetClient,
+                    )
+                    OzmaDestination.SETTINGS -> SettingsScreen(
+                        tunnelStateLabel = tunnelStateLabel,
+                        onStartTunnel = onStartTunnel,
+                        onStopTunnel = onStopTunnel,
+                        controllerUrl = controllerUrl,
+                        controllerPin = controllerPin,
+                        onSaveControllerConfig = onSaveControllerConfig,
+                        certVersion = certVersion,
+                        settingsStatus = settingsStatus,
+                        isRenewingCert = isRenewingCert,
+                        onRenewCertificate = onRenewCertificate,
+                        onResetIdentity = onResetIdentity,
                     )
                 }
             }
@@ -572,6 +601,8 @@ private fun KvmConsoleScreen(
     var sessionHandle by remember { mutableLongStateOf(0L) }
     var lastMacroStatus by remember { mutableStateOf("Ready") }
     var audioEnabled by remember { mutableStateOf(false) }
+    var videoCodec by remember { mutableStateOf(VideoCodec.H264) }
+    var activeSurface by remember { mutableStateOf<android.view.Surface?>(null) }
 
     var zoom by remember { mutableFloatStateOf(KvmViewportTransform.MIN_ZOOM) }
     var panX by remember { mutableFloatStateOf(0f) }
@@ -753,6 +784,22 @@ private fun KvmConsoleScreen(
                 )
             }
 
+            VideoCodec.entries.forEach { codec ->
+                FilterChip(
+                    selected = videoCodec == codec,
+                    onClick = {
+                        videoCodec = codec
+                        activeSurface?.let { surface ->
+                            runCatching {
+                                mediaPipeline.reconfigureVideo(codec, 1920, 1080, surface)
+                                lastMacroStatus = "Decoder switched to ${codec.name}"
+                            }
+                        }
+                    },
+                    label = { Text(codec.name) },
+                )
+            }
+
             IconButton(
                 onClick = {
                     audioEnabled = !audioEnabled
@@ -922,8 +969,9 @@ private fun KvmConsoleScreen(
                         holder.addCallback(
                             object : SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: SurfaceHolder) {
+                                    activeSurface = holder.surface
                                     runCatching {
-                                        mediaPipeline.startVideo(VideoCodec.H264, 1920, 1080, holder.surface)
+                                        mediaPipeline.startVideo(videoCodec, 1920, 1080, holder.surface)
                                     }
                                     if (node != null) {
                                         connectionStatus = "Connecting"
@@ -953,6 +1001,7 @@ private fun KvmConsoleScreen(
                                 ) {}
 
                                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    activeSurface = null
                                     mediaPipeline.stopVideo()
                                     if (sessionHandle != 0L) {
                                         OzmaNative.disconnectSessionSafe(sessionHandle)
@@ -2212,5 +2261,231 @@ private fun UsbOtgHardwareCard(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun SettingsScreen(
+    tunnelStateLabel: String,
+    onStartTunnel: () -> Unit,
+    onStopTunnel: () -> Unit,
+    controllerUrl: String,
+    controllerPin: String,
+    onSaveControllerConfig: (String, String) -> Unit,
+    certVersion: Int,
+    settingsStatus: String?,
+    isRenewingCert: Boolean,
+    onRenewCertificate: () -> Unit,
+    onResetIdentity: () -> Unit,
+) {
+    val context = LocalContext.current
+    val identity = remember(context) { KeystoreIdentityManager(context.applicationContext) }
+    val certInfo = remember(certVersion, settingsStatus) {
+        val cert = identity.loadMtlsCertificate()
+        if (cert != null) {
+            val decision = RenewalSchedule.evaluate(
+                issuedAtEpochMs = cert.notBefore.time,
+                expiresAtEpochMs = cert.notAfter.time,
+            )
+            decision to identity.getRecordedBackingTier()
+        } else {
+            null
+        }
+    }
+
+    var urlInput by remember(controllerUrl) { mutableStateOf(controllerUrl) }
+    var pinInput by remember(controllerPin) { mutableStateOf(controllerPin) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (!settingsStatus.isNullOrBlank()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = settingsStatus,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("WireGuard Mesh Tunnel", style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (tunnelStateLabel.equals("UP", ignoreCase = true)) {
+                                Color(0xFF1B5E20)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                        ) {
+                            Text(
+                                text = tunnelStateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (tunnelStateLabel.equals("UP", ignoreCase = true)) {
+                                    Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        "Split-tunnel interface ozma0 routes mesh subnets while keeping regular internet traffic local.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onStartTunnel) {
+                            Text("Start Tunnel")
+                        }
+                        OutlinedButton(onClick = onStopTunnel) {
+                            Text("Stop Tunnel")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("mTLS Certificate Lifecycle", style = MaterialTheme.typography.titleMedium)
+                    if (certInfo != null) {
+                        val (decision, backingTier) = certInfo
+                        val stateLabel = when (decision.state) {
+                            CertLifecycleState.OK -> "Healthy"
+                            CertLifecycleState.RENEW_RECOMMENDED -> "Renewal Recommended (Day 15+)"
+                            CertLifecycleState.EXPIRY_WARNING_7D -> "Expiring Soon (<= 7 days)"
+                            CertLifecycleState.EXPIRY_PERSISTENT_3D -> "Critical Expiry (<= 3 days)"
+                            CertLifecycleState.EXPIRED_DEGRADED -> "Expired (Degraded)"
+                        }
+                        Text(
+                            text = "${decision.remainingDays} day(s) remaining • $stateLabel",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "Key backing tier: ${backingTier.wireValue}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "No enrolled mTLS certificate present on this device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = onRenewCertificate,
+                            enabled = certInfo != null && !isRenewingCert,
+                        ) {
+                            if (isRenewingCert) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("Renew Certificate Now")
+                        }
+                        OutlinedButton(onClick = { showResetConfirm = true }) {
+                            Text("Reset Local Identity")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Controller Endpoint & Pinning", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Controller URL") },
+                        placeholder = { Text("https://controller.ozma.local:8443") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it },
+                        label = { Text("Controller SHA-256 Fingerprint") },
+                        placeholder = { Text("64-hex SHA-256 pin") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { onSaveControllerConfig(urlInput.trim(), pinInput.trim()) },
+                        enabled = urlInput.isNotBlank(),
+                    ) {
+                        Text("Save Controller Config")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset Local Identity?") },
+            text = {
+                Text(
+                    "This removes the device's mTLS certificate, AndroidKeyStore keys, WireGuard configuration, and saved controller settings. You will need to re-enroll via QR code.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onResetIdentity()
+                    },
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
