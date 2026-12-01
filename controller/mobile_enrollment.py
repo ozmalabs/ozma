@@ -332,6 +332,174 @@ class PhoneNode:
         }
 
 
+VALID_APPROVAL_DECISIONS = frozenset({"approve", "deny", "always_allow", "always-allow"})
+_DECISION_TO_STATUS = {
+    "approve": ("approve", "approved"),
+    "deny": ("deny", "denied"),
+    "always_allow": ("always_allow", "always_allowed"),
+    "always-allow": ("always_allow", "always_allowed"),
+}
+
+
+@dataclass
+class AgentApproval:
+    """Pending or decided agent action approval item."""
+
+    id: str
+    agent_name: str
+    action_summary: str
+    workstation: str
+    created_at: str
+    action_type: str = ""
+    status: str = "pending"
+    decision: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "agent_name": self.agent_name,
+            "action_summary": self.action_summary,
+            "workstation": self.workstation,
+            "node_name": self.workstation,
+            "created_at": self.created_at,
+            "action_type": self.action_type,
+            "status": self.status,
+            "decision": self.decision,
+            "decided_by": self.decided_by,
+            "decided_at": self.decided_at,
+        }
+
+
+class AgentApprovalQueue:
+    """Thread-safe queue for controller agent approvals and pause/resume state."""
+
+    def __init__(self, *, now_fn: Callable[[], float] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._now_fn = now_fn or time.time
+        self._approvals: dict[str, AgentApproval] = {}
+        self._always_allowed_rules: set[str] = set()
+        self._paused = False
+        self._paused_at: str | None = None
+        self._updated_by: str | None = None
+
+    def enqueue(
+        self,
+        action_summary: str,
+        *,
+        agent_name: str = "ozma-agent",
+        workstation: str = "",
+        approval_id: str | None = None,
+        action_type: str = "",
+    ) -> AgentApproval:
+        cleaned_summary = (action_summary or "").strip()
+        if not cleaned_summary:
+            raise MobileEnrollmentError("invalid_approval", "action_summary is required", 400)
+        resolved_id = (approval_id or "").strip() or f"apr_{secrets.token_hex(8)}"
+        resolved_agent = (agent_name or "ozma-agent").strip() or "ozma-agent"
+        resolved_workstation = (workstation or "").strip()
+        resolved_type = (action_type or "").strip()
+        created_at = _utc_now(self._now_fn).isoformat()
+
+        with self._lock:
+            if resolved_id in self._approvals:
+                raise MobileEnrollmentError(
+                    "approval_already_exists",
+                    f"Approval {resolved_id} already exists",
+                    409,
+                )
+            item = AgentApproval(
+                id=resolved_id,
+                agent_name=resolved_agent,
+                action_summary=cleaned_summary,
+                workstation=resolved_workstation,
+                created_at=created_at,
+                action_type=resolved_type,
+            )
+            self._approvals[resolved_id] = item
+            return item
+
+    def list_pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [item.to_dict() for item in self._approvals.values() if item.status == "pending"]
+
+    def get(self, approval_id: str) -> AgentApproval:
+        cleaned_id = (approval_id or "").strip()
+        with self._lock:
+            item = self._approvals.get(cleaned_id)
+            if item is None:
+                raise MobileEnrollmentError("approval_not_found", f"Approval {cleaned_id} not found", 404)
+            return item
+
+    def decide(
+        self,
+        approval_id: str,
+        decision: str,
+        *,
+        decided_by: str | None = None,
+    ) -> dict[str, Any]:
+        norm = (decision or "").strip().lower()
+        if norm not in _DECISION_TO_STATUS:
+            raise MobileEnrollmentError(
+                "invalid_decision",
+                f"Unsupported decision: {decision}",
+                400,
+            )
+        canonical_decision, target_status = _DECISION_TO_STATUS[norm]
+        cleaned_id = (approval_id or "").strip()
+        decided_at = _utc_now(self._now_fn).isoformat()
+
+        with self._lock:
+            item = self._approvals.get(cleaned_id)
+            if item is None:
+                raise MobileEnrollmentError("approval_not_found", f"Approval {cleaned_id} not found", 404)
+            if item.status != "pending":
+                raise MobileEnrollmentError(
+                    "approval_already_decided",
+                    f"Approval {cleaned_id} has already been decided ({item.status})",
+                    409,
+                )
+            item.status = target_status
+            item.decision = canonical_decision
+            item.decided_by = decided_by
+            item.decided_at = decided_at
+            if canonical_decision == "always_allow":
+                rule_key = item.action_type or item.action_summary
+                self._always_allowed_rules.add(rule_key)
+            snapshot = item.to_dict()
+
+        return {
+            "ok": True,
+            "approval": snapshot,
+            "decision": canonical_decision,
+            "status": target_status,
+        }
+
+    def set_paused(self, paused: bool, *, actor: str | None = None) -> dict[str, Any]:
+        with self._lock:
+            self._paused = bool(paused)
+            self._paused_at = _utc_now(self._now_fn).isoformat() if self._paused else None
+            self._updated_by = actor
+            return self._status_locked()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return self._status_locked()
+
+    def _status_locked(self) -> dict[str, Any]:
+        pending_count = sum(1 for item in self._approvals.values() if item.status == "pending")
+        return {
+            "ok": True,
+            "paused": self._paused,
+            "state": "paused" if self._paused else "running",
+            "pending_count": pending_count,
+            "always_allowed_rules": sorted(self._always_allowed_rules),
+            "paused_at": self._paused_at,
+            "updated_by": self._updated_by,
+        }
+
+
 class MobileClientCA:
     """Dedicated P-256 Mobile Client CA for signing mobile mTLS certificates."""
 
@@ -495,6 +663,11 @@ class MobileEnrollmentManager:
         self._active_sessions: dict[str, set[str]] = {}
         self._revoked_serials: set[str] = set()
         self._next_ip_offset = 2  # skip .0.0 (network) and .0.1 (controller gateway)
+        self._agent_queue = AgentApprovalQueue(now_fn=self._now_fn)
+
+    @property
+    def agent_queue(self) -> AgentApprovalQueue:
+        return self._agent_queue
 
     @property
     def ca(self) -> MobileClientCA:
@@ -968,6 +1141,46 @@ class MobileEnrollmentManager:
             "updated_at": record.updated_at,
         }
 
+    def enqueue_agent_approval(
+        self,
+        action_summary: str,
+        *,
+        agent_name: str = "ozma-agent",
+        workstation: str = "",
+        approval_id: str | None = None,
+        action_type: str = "",
+    ) -> dict[str, Any]:
+        """Queue a pending agent approval for mobile/controller review."""
+        return self._agent_queue.enqueue(
+            action_summary,
+            agent_name=agent_name,
+            workstation=workstation,
+            approval_id=approval_id,
+            action_type=action_type,
+        ).to_dict()
+
+    def list_pending_agent_approvals(self) -> list[dict[str, Any]]:
+        """List all pending agent approvals."""
+        return self._agent_queue.list_pending()
+
+    def decide_agent_approval(
+        self,
+        approval_id: str,
+        decision: str,
+        *,
+        decided_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Apply an approval decision (`approve`, `deny`, `always_allow`)."""
+        return self._agent_queue.decide(approval_id, decision, decided_by=decided_by)
+
+    def get_agent_status(self) -> dict[str, Any]:
+        """Return current agent pause/resume and pending approval status."""
+        return self._agent_queue.status()
+
+    def set_agent_paused(self, paused: bool, *, actor: str | None = None) -> dict[str, Any]:
+        """Pause or resume agent execution."""
+        return self._agent_queue.set_paused(paused, actor=actor)
+
 
 def _extract_client_cert_pem(request: Request) -> str:
     """Extract mTLS client certificate PEM from ASGI TLS extension or proxy header."""
@@ -1006,6 +1219,8 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
     root = APIRouter()
     router = APIRouter(prefix="/api/v1/mobile", tags=["mobile"])
     nodes_router = APIRouter(prefix="/api/v1/nodes", tags=["nodes"])
+    agent_router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
+    approvals_router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
 
     @router.post("/enrollment-tokens", status_code=201)
     def create_enrollment_token(request: Request, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
@@ -1143,6 +1358,64 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
 
+    def _list_pending_approvals(request: Request) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        pending = manager.list_pending_agent_approvals()
+        return {"approvals": pending, "pending": pending, "count": len(pending)}
+
+    def _decide_approval(request: Request, approval_id: str, decision: str) -> dict[str, Any]:
+        ctx = _require_auth_ctx(request)
+        try:
+            return manager.decide_agent_approval(approval_id, decision, decided_by=ctx.user_id)
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @agent_router.get("/status")
+    def get_agent_status(request: Request) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        return manager.get_agent_status()
+
+    @agent_router.get("/approvals/pending")
+    def list_agent_pending_approvals(request: Request) -> dict[str, Any]:
+        return _list_pending_approvals(request)
+
+    @agent_router.post("/approvals/{approval_id}/approve")
+    def approve_agent_action(request: Request, approval_id: str) -> dict[str, Any]:
+        return _decide_approval(request, approval_id, "approve")
+
+    @agent_router.post("/approvals/{approval_id}/deny")
+    def deny_agent_action(request: Request, approval_id: str) -> dict[str, Any]:
+        return _decide_approval(request, approval_id, "deny")
+
+    @agent_router.post("/approvals/{approval_id}/always-allow")
+    def always_allow_agent_action(request: Request, approval_id: str) -> dict[str, Any]:
+        return _decide_approval(request, approval_id, "always_allow")
+
+    @agent_router.post("/pause")
+    def pause_agent(request: Request, body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+        ctx = _require_auth_ctx(request)
+        paused = bool(body["paused"]) if isinstance(body, dict) and "paused" in body else True
+        return manager.set_agent_paused(paused, actor=ctx.user_id)
+
+    @agent_router.post("/resume")
+    def resume_agent(request: Request) -> dict[str, Any]:
+        ctx = _require_auth_ctx(request)
+        return manager.set_agent_paused(False, actor=ctx.user_id)
+
+    @approvals_router.get("/pending")
+    def list_fleet_pending_approvals(request: Request) -> dict[str, Any]:
+        return _list_pending_approvals(request)
+
+    @approvals_router.post("/{approval_id}/decide")
+    def decide_fleet_approval(
+        request: Request,
+        approval_id: str,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        return _decide_approval(request, approval_id, str(body.get("decision") or ""))
+
     root.include_router(router)
     root.include_router(nodes_router)
+    root.include_router(agent_router)
+    root.include_router(approvals_router)
     return root

@@ -659,3 +659,136 @@ class TestNodeOnboardingAndPhoneRegistration:
         unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
         unauth = unauth_client.post("/api/v1/nodes/register-phone", json=payload)
         assert unauth.status_code == 401
+
+
+class TestAgentApprovalsAndPauseResume:
+    def test_agent_status_pause_and_resume(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        # Initial status is running with 0 pending approvals
+        st0 = client.get("/api/v1/agent/status")
+        assert st0.status_code == 200
+        assert st0.json()["paused"] is False
+        assert st0.json()["state"] == "running"
+        assert st0.json()["pending_count"] == 0
+
+        # Pause with empty body
+        p1 = client.post("/api/v1/agent/pause")
+        assert p1.status_code == 200
+        assert p1.json()["paused"] is True
+        assert p1.json()["state"] == "paused"
+        assert p1.json()["updated_by"] == "admin-1"
+
+        # Resume via /api/v1/agent/resume
+        r1 = client.post("/api/v1/agent/resume")
+        assert r1.status_code == 200
+        assert r1.json()["paused"] is False
+        assert r1.json()["state"] == "running"
+
+        # ControllerFleetClient.setAgentPaused(true/false) sends {"paused": bool}
+        p2 = client.post("/api/v1/agent/pause", json={"paused": True})
+        assert p2.status_code == 200
+        assert p2.json()["paused"] is True
+
+        p3 = client.post("/api/v1/agent/pause", json={"paused": False})
+        assert p3.status_code == 200
+        assert p3.json()["paused"] is False
+
+    def test_agent_approvals_pending_and_decisions(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        a1 = mgr.enqueue_agent_approval(
+            "Run apt upgrade on workstation-1",
+            agent_name="ozma-agent",
+            workstation="workstation-1",
+            action_type="shell.exec",
+        )
+        a2 = mgr.enqueue_agent_approval(
+            "Delete /tmp/cache on workstation-2",
+            workstation="workstation-2",
+        )
+        a3 = mgr.enqueue_agent_approval(
+            "Read /var/log/syslog",
+            workstation="workstation-1",
+            action_type="log.read",
+        )
+
+        # List pending via /api/v1/agent/approvals/pending and /api/v1/approvals/pending
+        pending_resp = client.get("/api/v1/agent/approvals/pending")
+        assert pending_resp.status_code == 200
+        pending_data = pending_resp.json()
+        assert pending_data["count"] == 3
+        assert [item["id"] for item in pending_data["approvals"]] == [a1["id"], a2["id"], a3["id"]]
+        assert pending_data["approvals"][0]["agent_name"] == "ozma-agent"
+        assert pending_data["approvals"][0]["workstation"] == "workstation-1"
+
+        fleet_pending = client.get("/api/v1/approvals/pending")
+        assert fleet_pending.status_code == 200
+        assert fleet_pending.json()["count"] == 3
+
+        # Approve a1
+        r_app = client.post(f"/api/v1/agent/approvals/{a1['id']}/approve")
+        assert r_app.status_code == 200
+        assert r_app.json()["decision"] == "approve"
+        assert r_app.json()["status"] == "approved"
+        assert r_app.json()["approval"]["decided_by"] == "admin-1"
+
+        # Deny a2
+        r_deny = client.post(f"/api/v1/agent/approvals/{a2['id']}/deny")
+        assert r_deny.status_code == 200
+        assert r_deny.json()["decision"] == "deny"
+        assert r_deny.json()["status"] == "denied"
+
+        # Always-allow a3
+        r_aa = client.post(f"/api/v1/agent/approvals/{a3['id']}/always-allow")
+        assert r_aa.status_code == 200
+        assert r_aa.json()["decision"] == "always_allow"
+        assert r_aa.json()["status"] == "always_allowed"
+
+        # Pending list is now empty, status reflects always_allowed_rules
+        assert client.get("/api/v1/agent/approvals/pending").json()["count"] == 0
+        st = client.get("/api/v1/agent/status").json()
+        assert st["pending_count"] == 0
+        assert "log.read" in st["always_allowed_rules"]
+
+        # Fleet decide endpoint also works
+        a4 = mgr.enqueue_agent_approval("Restart nginx", workstation="web-1")
+        r_decide = client.post(f"/api/v1/approvals/{a4['id']}/decide", json={"decision": "always_allow"})
+        assert r_decide.status_code == 200
+        assert r_decide.json()["status"] == "always_allowed"
+
+    def test_agent_approvals_validation_auth_and_concurrency(self) -> None:
+        mgr = MobileEnrollmentManager()
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        # Unknown approval -> 404
+        missing = client.post("/api/v1/agent/approvals/apr_missing/approve")
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["code"] == "approval_not_found"
+
+        # Invalid decision on /decide -> 400
+        item = mgr.enqueue_agent_approval("Reboot node", workstation="node-1")
+        bad_dec = client.post(f"/api/v1/approvals/{item['id']}/decide", json={"decision": "maybe"})
+        assert bad_dec.status_code == 400
+        assert bad_dec.json()["detail"]["code"] == "invalid_decision"
+
+        # Concurrent decision: exactly one thread wins, others get 409
+        def _decide_once(_idx: int) -> int:
+            return client.post(f"/api/v1/agent/approvals/{item['id']}/approve").status_code
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            statuses = list(pool.map(_decide_once, range(6)))
+        assert statuses.count(200) == 1
+        assert statuses.count(409) == 5
+
+        # Unauthenticated requests rejected
+        unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        assert unauth_client.get("/api/v1/agent/status").status_code == 401
+        assert unauth_client.get("/api/v1/agent/approvals/pending").status_code == 401
+        assert unauth_client.post("/api/v1/agent/pause").status_code == 401
+        assert unauth_client.post("/api/v1/agent/resume").status_code == 401
+        assert unauth_client.post(f"/api/v1/agent/approvals/{item['id']}/deny").status_code == 401
