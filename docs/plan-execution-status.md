@@ -310,11 +310,15 @@ OZMA_TEST_CAPTURE_DEVICE=/dev/video0 \
   source-outputs, apply sink/source volume and mute, and play a reference track
   through `pactl`/`pw-play`/`paplay` when `--audio-router pipewire|pulseaudio`
   is set. `/audio/apply` accepts a named `source` (source-only profiles need no
-  sink). It does not implement DSP/room correction, per-VM source/mic
-  provisioning, VBAN/UAC2 mic transport, or a live audio-server validation;
-  default tests use a fake router. Capturing a mic/source uses the existing
-  PipeWire `StreamTarget::Object` path, so the source must already exist in the
-  graph.
+  sink). Active room EQ is implemented through a disposable private
+  `libpipewire-module-filter-chain` path; see
+  [`phase4-room-eq-report.md`](phase4-room-eq-report.md). It targets one
+  existing sink, does not move streams or change the default device, and does
+  not provide per-VM source/mic provisioning or VBAN/UAC2 mic transport. The
+  room-EQ path was live-validated on the documented local PipeWire host; remote
+  PulseAudio servers and non-Linux hosts were not validated. Capturing a
+  mic/source uses the existing PipeWire `StreamTarget::Object` path, so the
+  source must already exist in the graph.
 - HLS is a local rawvideo→ffmpeg pipeline and does not delete old segments.
   WebRTC is helper-first only: it supervises the external GStreamer/Python
   worker, has no native stack or audio, and the current worker does not
