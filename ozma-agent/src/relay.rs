@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::path::PathBuf;
 use tokio::fs;
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tracing::{info, warn};
 
@@ -25,6 +26,43 @@ pub struct RelayParams {
 
 fn config_path() -> PathBuf {
     PathBuf::from("/etc/wireguard/ozma-relay.conf")
+}
+
+const MAX_COMMAND_OUTPUT: usize = 64 * 1024;
+
+async fn run_wg_quick(args: &[&str]) -> Result<std::process::Output> {
+    let mut child = Command::new("wg-quick")
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("spawn wg-quick")?;
+    let mut stdout = child.stdout.take().context("capture wg-quick stdout")?;
+    let mut stderr = child.stderr.take().context("capture wg-quick stderr")?;
+    let (stdout, stderr) = tokio::join!(read_bounded(&mut stdout), read_bounded(&mut stderr));
+    let status = child.wait().await.context("wait for wg-quick")?;
+    Ok(std::process::Output {
+        status,
+        stdout: stdout?,
+        stderr: stderr?,
+    })
+}
+
+async fn read_bounded<R: tokio::io::AsyncRead + Unpin>(reader: &mut R) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(MAX_COMMAND_OUTPUT.min(4096));
+    reader
+        .take((MAX_COMMAND_OUTPUT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    Ok(truncate_output(bytes))
+}
+
+fn truncate_output(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.len() > MAX_COMMAND_OUTPUT {
+        bytes.truncate(MAX_COMMAND_OUTPUT);
+        bytes.extend_from_slice(b"\n[output truncated]");
+    }
+    bytes
 }
 
 /// Bring up (or reconfigure) the WireGuard relay tunnel via wg-quick.
@@ -52,14 +90,9 @@ pub async fn setup(params: &RelayParams, private_key_b64: &str) -> Result<String
         .context("Write WireGuard relay config")?;
 
     // Tear down first in case it was already up, ignore errors.
-    let _ = Command::new("wg-quick")
-        .args(["down", "ozma-relay"])
-        .output()
-        .await;
+    let _ = run_wg_quick(&["down", "ozma-relay"]).await;
 
-    let out = Command::new("wg-quick")
-        .args(["up", "ozma-relay"])
-        .output()
+    let out = run_wg_quick(&["up", "ozma-relay"])
         .await
         .context("wg-quick up ozma-relay")?;
 
@@ -74,10 +107,7 @@ pub async fn setup(params: &RelayParams, private_key_b64: &str) -> Result<String
 
 /// Tear down the relay tunnel interface.
 pub async fn teardown() {
-    let out = Command::new("wg-quick")
-        .args(["down", "ozma-relay"])
-        .output()
-        .await;
+    let out = run_wg_quick(&["down", "ozma-relay"]).await;
 
     match out {
         Ok(o) if !o.status.success() => {
@@ -91,4 +121,16 @@ pub async fn teardown() {
     }
 
     let _ = fs::remove_file(config_path()).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{truncate_output, MAX_COMMAND_OUTPUT};
+
+    #[test]
+    fn command_output_is_bounded_with_truncation_marker() {
+        let output = truncate_output(vec![b'x'; MAX_COMMAND_OUTPUT + 1]);
+        assert!(output.len() <= MAX_COMMAND_OUTPUT + 64);
+        assert!(output.ends_with(b"[output truncated]"));
+    }
 }
