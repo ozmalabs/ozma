@@ -45,6 +45,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError};
 use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::runtime::Runtime;
 use tokio::sync::Mutex as AsyncMutex;
@@ -69,6 +70,8 @@ pub const DEFAULT_DEVICE_NUMBER_START: u16 = 10;
 /// Upper bound applied to the ffmpeg `-r` argument.
 pub const MAX_FPS: u32 = 240;
 const MAX_VIRTUAL_SYSFS_NAME_BYTES: u64 = 4 * 1024;
+const MAX_COMMAND_STDOUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_COMMAND_STDERR_BYTES: usize = 64 * 1024;
 
 /// Configuration for one [`VirtualCapture`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,11 +189,26 @@ impl ProcessCommandRunner {
 impl CommandRunner for ProcessCommandRunner {
     async fn run(&self, argv: &[String]) -> std::io::Result<CommandOutput> {
         let (program, args) = split_argv(argv)?;
-        let output = Command::new(program).args(args).output().await?;
+        let mut child = Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let mut stdout = child.stdout.take().expect("stdout was piped");
+        let mut stderr = child.stderr.take().expect("stderr was piped");
+        let stdout_task = tokio::spawn(async move {
+            read_bounded_stream(&mut stdout, MAX_COMMAND_STDOUT_BYTES).await
+        });
+        let stderr_task = tokio::spawn(async move {
+            read_bounded_stream(&mut stderr, MAX_COMMAND_STDERR_BYTES).await
+        });
+        let status = child.wait().await?;
+        let stdout = stdout_task.await.map_err(std::io::Error::other)??;
+        let stderr = stderr_task.await.map_err(std::io::Error::other)??;
         Ok(CommandOutput {
-            code: output.status.code(),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            code: status.code(),
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
         })
     }
 
@@ -225,6 +243,32 @@ fn split_argv(argv: &[String]) -> std::io::Result<(&str, &[String])> {
         ));
     };
     Ok((program, &argv[1..]))
+}
+
+async fn read_bounded_stream<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R,
+    limit: usize,
+) -> std::io::Result<Vec<u8>> {
+    let mut retained = Vec::with_capacity(limit.min(4096));
+    let mut chunk = [0u8; 8192];
+    let mut overflow = false;
+    loop {
+        let count = reader.read(&mut chunk).await?;
+        if count == 0 {
+            break;
+        }
+        let remaining = limit.saturating_sub(retained.len());
+        if count > remaining {
+            retained.extend_from_slice(&chunk[..remaining]);
+            overflow = true;
+        } else {
+            retained.extend_from_slice(&chunk[..count]);
+        }
+    }
+    if overflow {
+        retained.extend_from_slice(b"\n[output truncated]");
+    }
+    Ok(retained)
 }
 
 type DeviceProbe = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -1965,5 +2009,24 @@ mod tests {
         let mut source = provider.open(&capability).unwrap();
         let _ = source.next_frame().await;
         source.stop().await.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn process_runner_bounds_large_command_output_without_deadlock() {
+        let runner = ProcessCommandRunner::new();
+        let output = runner
+            .run(&[
+                "sh".into(),
+                "-c".into(),
+                "head -c 5000000 /dev/zero; head -c 100000 /dev/zero >&2".into(),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(output.code, Some(0));
+        assert!(output.stdout.len() <= MAX_COMMAND_STDOUT_BYTES + 20);
+        assert!(output.stderr.len() <= MAX_COMMAND_STDERR_BYTES + 20);
+        assert!(output.stdout.ends_with("[output truncated]"));
+        assert!(output.stderr.ends_with("[output truncated]"));
     }
 }
