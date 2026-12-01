@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
@@ -23,8 +25,29 @@ pub struct SourceArgs {
     scene: bool,
 }
 
+const MAX_OFFER_BYTES: u64 = 1024 * 1024;
+
+fn read_offer_file(path: &Path) -> Result<Vec<u8>> {
+    let mut file =
+        File::open(path).with_context(|| format!("opening session offer {}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_OFFER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("reading session offer {}", path.display()))?;
+    if bytes.len() as u64 > MAX_OFFER_BYTES {
+        bail!("session offer exceeds {MAX_OFFER_BYTES} bytes");
+    }
+    // Ensure a file that grows after the bounded read is still rejected.
+    let end = file.seek(SeekFrom::End(0)).unwrap_or(0);
+    if end > MAX_OFFER_BYTES {
+        bail!("session offer exceeds {MAX_OFFER_BYTES} bytes");
+    }
+    Ok(bytes)
+}
+
 pub async fn connect(args: &SourceArgs) -> Result<NativeSessionClient> {
-    let offer: SessionOffer = serde_json::from_slice(&std::fs::read(&args.offer)?)
+    let offer: SessionOffer = serde_json::from_slice(&read_offer_file(&args.offer)?)
         .context("reading session offer JSON")?;
     let node = NodeApiClient::builder(&args.node).build()?;
     let mut config = NativeClientConfig::new();
@@ -112,4 +135,22 @@ pub fn compose(
         vec![DamageRect::full(width, height)],
     )
     .context("invalid composed frame")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offer_file_rejects_oversized_input() {
+        let path = std::env::temp_dir().join(format!(
+            "ozma-offer-{}-{}.json",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        std::fs::write(&path, vec![b'x'; (MAX_OFFER_BYTES + 1) as usize]).unwrap();
+        let result = read_offer_file(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err());
+    }
 }
