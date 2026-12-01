@@ -26,7 +26,7 @@ pub const DEFAULT_KEYBOARD_PATH: &str = "/dev/hidg0";
 pub const DEFAULT_MOUSE_PATH: &str = "/dev/hidg1";
 
 /// Construction options for [`HidGadgetSink`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GadgetOptions {
     /// Mouse report layout. The default matches the Ozma six-byte absolute
     /// gadget descriptor.
@@ -34,15 +34,6 @@ pub struct GadgetOptions {
     /// Mapping from event pixel coordinates to absolute report coordinates.
     /// The default is [`AbsoluteMapping::hid_space`].
     pub mapping: AbsoluteMapping,
-}
-
-impl Default for GadgetOptions {
-    fn default() -> Self {
-        Self {
-            mouse_protocol: MouseProtocol::default(),
-            mapping: AbsoluteMapping::default(),
-        }
-    }
 }
 
 #[derive(Debug)]

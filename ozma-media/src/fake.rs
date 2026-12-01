@@ -236,7 +236,7 @@ impl Encoder for FakeEncoder {
         }
 
         let keyframe = self.encoded == 0
-            || (self.keyframe_interval > 0 && self.encoded % self.keyframe_interval == 0);
+            || (self.keyframe_interval > 0 && self.encoded.is_multiple_of(self.keyframe_interval));
         let source = frame.data();
         let mut data = Vec::with_capacity(16 + source.len().min(64));
         data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
@@ -302,8 +302,8 @@ mod tests {
         for sequence in 0u64..4 {
             let frame = Frame::with_data(
                 FrameFormat::rgb24(16, 16),
-                u64::from(sequence),
-                u64::from(sequence),
+                sequence,
+                sequence,
                 true,
                 vec![1, 2, 3],
             )

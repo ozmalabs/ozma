@@ -53,7 +53,7 @@ fn layout_constants_match_the_kernel_urb_records() {
     assert_eq!(USBIP_ISO_PACKET_BYTES, 16);
     assert_eq!(USBIP_MAX_ENDPOINT, 15);
     assert_eq!(USBIP_MAX_ISO_PACKETS, 128);
-    assert!(USBIP_URB_MAX_TRANSFER_BYTES >= 64 * 1024);
+    const { assert!(USBIP_URB_MAX_TRANSFER_BYTES >= 64 * 1024) };
 }
 
 #[test]

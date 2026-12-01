@@ -565,6 +565,7 @@ impl UsbIpServer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn accept_loop(
     listener: TcpListener,
     daemon: Arc<UsbIpDaemon>,

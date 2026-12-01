@@ -786,11 +786,7 @@ impl<S: UsbIpTransport> DataSession<'_, S> {
     }
 
     fn drain_completions(&mut self) -> Result<(), UsbError> {
-        loop {
-            let completion = match self.receiver.try_recv() {
-                Ok(completion) => completion,
-                Err(_) => break,
-            };
+        while let Ok(completion) = self.receiver.try_recv() {
             let Completion {
                 ret,
                 endpoint_error,

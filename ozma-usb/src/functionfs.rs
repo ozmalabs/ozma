@@ -409,9 +409,7 @@ impl FunctionFsOsDescriptor {
                         });
                     }
                     let name_bytes = (property.name.chars().count() + 1) * 2;
-                    total = total
-                        .checked_add(10 + name_bytes + 4 + property.data.len())
-                        .unwrap_or(usize::MAX);
+                    total = total.saturating_add(10 + name_bytes + 4 + property.data.len());
                     if total > MAX_FUNCTIONFS_OS_DESCRIPTOR_BYTES {
                         return Err(UsbError::InvalidField {
                             field: "function.functionfs.os_descriptor",

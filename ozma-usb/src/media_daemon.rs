@@ -1263,8 +1263,10 @@ mod tests {
 
     #[test]
     fn invalid_bounds_are_typed() {
-        let mut config = MediaDaemonConfig::default();
-        config.event_timeout_ms = 0;
+        let mut config = MediaDaemonConfig {
+            event_timeout_ms: 0,
+            ..Default::default()
+        };
         assert_eq!(config.validate().unwrap_err().kind(), "invalid-config");
         config.event_timeout_ms = 1;
         config.idle_poll_ms = 0;

@@ -79,7 +79,7 @@ impl MassStorageLoopConfig {
         }
         if self.max_transfer_bytes < SCSI_SECTOR_BYTES
             || self.max_transfer_bytes > SCSI_MAX_TRANSFER_BYTES
-            || self.max_transfer_bytes % SCSI_SECTOR_BYTES != 0
+            || !self.max_transfer_bytes.is_multiple_of(SCSI_SECTOR_BYTES)
         {
             return Err(UsbError::InvalidField {
                 field: "mass-storage.max_transfer_bytes",
@@ -540,9 +540,8 @@ impl<T: MassStorageBulkTransport> MassStorageLoop<T> {
         self.write_all_in(&csw, "CSW", "write")?;
         self.transport
             .flush_in(self.config.transfer_timeout_ms)
-            .map_err(|error| {
-                self.record_transport_error(&error);
-                error
+            .inspect_err(|error| {
+                self.record_transport_error(error);
             })?;
         self.stats.csws = self.stats.csws.saturating_add(1);
         self.stats.commands = self.stats.commands.saturating_add(1);

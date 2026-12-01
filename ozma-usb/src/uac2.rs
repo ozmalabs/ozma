@@ -216,7 +216,7 @@ impl Uac2Config {
             .max()
             .unwrap_or(self.sample_rate_hz);
         // USB high-speed isochronous service interval is one microframe.
-        let per_microframe = (u64::from(rate) + 7_999) / 8_000;
+        let per_microframe = u64::from(rate).div_ceil(8_000);
         let bytes = per_microframe * u64::from(self.sample_size_bytes()) * u64::from(channels);
         bytes.min(u64::from(u16::MAX)) as u16
     }

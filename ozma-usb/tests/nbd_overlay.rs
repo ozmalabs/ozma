@@ -140,8 +140,8 @@ fn overlay_write_read_back_trim_and_base_immutability() {
     assert_eq!(status.allocated_blocks, 1);
     assert_eq!(status.allocated_bytes, 512);
     assert!(status.dirty);
-    assert_eq!(status.persist_on_flush, true);
-    assert_eq!(status.persist_on_stop, true);
+    assert!(status.persist_on_flush);
+    assert!(status.persist_on_stop);
 }
 
 #[test]

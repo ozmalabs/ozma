@@ -446,7 +446,7 @@ impl WriteOverlay {
         sector: u64,
         data: &[u8],
     ) -> Result<OverlayWriteReport, UsbError> {
-        if data.len() % FAT32_SECTOR_SIZE != 0 {
+        if !data.len().is_multiple_of(FAT32_SECTOR_SIZE) {
             return Err(UsbError::InvalidField {
                 field: "overlay.write_sectors",
                 reason: "sector payload must be a multiple of 512 bytes".to_owned(),

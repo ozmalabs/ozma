@@ -995,11 +995,15 @@ mod tests {
 
     #[test]
     fn config_rejects_zero_deadline_and_port() {
-        let mut config = LinuxUsbIpDataConfig::default();
-        config.timeout_ms = 0;
+        let config = LinuxUsbIpDataConfig {
+            timeout_ms: 0,
+            ..Default::default()
+        };
         assert_eq!(config.validate().unwrap_err().kind(), "invalid-usbip");
-        let mut config = LinuxUsbIpDataConfig::default();
-        config.port = 0;
+        let config = LinuxUsbIpDataConfig {
+            port: 0,
+            ..Default::default()
+        };
         assert_eq!(config.validate().unwrap_err().kind(), "invalid-usbip");
     }
 }

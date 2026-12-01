@@ -202,7 +202,7 @@ impl Uac2PcmFormat {
 
     /// Whole frames represented by `bytes`, rejecting ragged buffers.
     pub fn bytes_to_frames(&self, bytes: usize) -> Result<usize, UsbError> {
-        if bytes % self.frame_bytes() != 0 {
+        if !bytes.is_multiple_of(self.frame_bytes()) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "{bytes} bytes is not a whole number of {}-channel {} frames ({} bytes/frame)",
@@ -379,9 +379,7 @@ impl Uac2Packetizer {
             + u64::from(self.format.sample_rate) * u64::from(self.interval);
         let frames =
             usize::try_from(total / u64::from(UAC2_MICROFRAMES_PER_SECOND)).unwrap_or(usize::MAX);
-        let bytes = frames
-            .saturating_mul(self.format.frame_bytes())
-            .min(usize::MAX);
+        let bytes = frames.saturating_mul(self.format.frame_bytes());
         Uac2PacketSpec { frames, bytes }
     }
 
@@ -609,7 +607,7 @@ impl PcmRing {
     }
 
     fn push(&mut self, data: &[u8]) -> Result<RingPush, UsbError> {
-        if data.len() % self.frame_bytes != 0 {
+        if !data.len().is_multiple_of(self.frame_bytes) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "PCM buffer of {} bytes is not frame-aligned ({} bytes/frame)",
@@ -1028,7 +1026,7 @@ impl Uac2AudioSink for FakeUac2AudioSink {
             reason: "fake sink state lock poisoned".to_owned(),
         })?;
         state.write_calls = state.write_calls.saturating_add(1);
-        if pcm.len() % state.format.frame_bytes() != 0 {
+        if !pcm.len().is_multiple_of(state.format.frame_bytes()) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "sink received {} bytes, not whole {}-byte frames",

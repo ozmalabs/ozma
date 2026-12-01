@@ -149,10 +149,8 @@ pub fn parse_iso_volume_descriptors(bytes: &[u8]) -> Result<IsoVolumeDescriptor,
             return Err("unsupported ISO 9660 descriptor version".to_owned());
         }
         match descriptor[0] {
-            ISO9660_PRIMARY => {
-                if found.is_none() {
-                    found = Some(parse_primary_descriptor(descriptor)?);
-                }
+            ISO9660_PRIMARY if found.is_none() => {
+                found = Some(parse_primary_descriptor(descriptor)?);
             }
             ISO9660_TERMINATOR => break,
             _ => {}
@@ -174,7 +172,7 @@ fn parse_primary_descriptor(descriptor: &[u8]) -> Result<IsoVolumeDescriptor, St
     }
     let block_count = both_endian_u32(descriptor, 80, "volume space size")?;
     let block_size = both_endian_u32(descriptor, 128, "logical block size")?;
-    if block_size < 512 || block_size > 4096 || !block_size.is_power_of_two() {
+    if !(512..=4096).contains(&block_size) || !block_size.is_power_of_two() {
         return Err(format!("invalid logical block size {block_size}"));
     }
     if block_count == 0 {

@@ -182,10 +182,7 @@ pub fn global_to_local(placement: &DisplayPlacement, global: GlobalPoint) -> Res
 }
 
 /// Which display contains a global point, if any.
-pub fn display_at<'a>(
-    topology: &'a DisplayTopology,
-    global: GlobalPoint,
-) -> Option<&'a DisplayPlacement> {
+pub fn display_at(topology: &DisplayTopology, global: GlobalPoint) -> Option<&DisplayPlacement> {
     topology
         .displays
         .iter()

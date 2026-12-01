@@ -718,8 +718,8 @@ fn successful_import_relays_one_and_many_urbs_on_the_same_connection() {
     assert_eq!(data.submits, 3);
     assert_eq!(data.submits_dispatched, 3);
     assert_eq!(data.ret_submits, 3);
-    assert_eq!(data.bytes_from_peer > 0, true);
-    assert_eq!(data.bytes_to_peer > 0, true);
+    assert!(data.bytes_from_peer > 0);
+    assert!(data.bytes_to_peer > 0);
     assert_eq!(factory.opens(), vec!["1-1"]);
     assert!(daemon.connections().is_empty());
 

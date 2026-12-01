@@ -548,7 +548,7 @@ impl FunctionFsMount {
         descriptors: &FunctionFsDescriptors,
     ) -> Result<FunctionFsWriteReport, UsbError> {
         self.validate()?;
-        let mut ep0 = FileEp0Io::open(&self.ep0_path())?;
+        let mut ep0 = FileEp0Io::open(self.ep0_path())?;
         descriptors.write_to_ep0(&mut ep0)
     }
 }
@@ -2791,7 +2791,7 @@ fn descriptor_set_len(
         }
         let descriptor_type = bytes[cursor + 1];
         match descriptor_type {
-            0x01 | 0x02 | 0x03 => {
+            0x01..=0x03 => {
                 return Err(invalid_descriptor(format!(
                     "{label} set contains reserved gadget descriptor type 0x{descriptor_type:02x}"
                 )));
@@ -2876,7 +2876,10 @@ fn validate_os_descriptors(bytes: &[u8], count: u32) -> Result<(), UsbError> {
                     }
                     let name_len = read_u16(descriptor, cursor + 8)? as usize;
                     let data_len_offset = cursor + 10 + name_len;
-                    if name_len == 0 || name_len % 2 != 0 || data_len_offset + 4 > cursor + size {
+                    if name_len == 0
+                        || !name_len.is_multiple_of(2)
+                        || data_len_offset + 4 > cursor + size
+                    {
                         return Err(invalid_descriptor(format!(
                             "OS descriptor {index} property {property} name is invalid"
                         )));

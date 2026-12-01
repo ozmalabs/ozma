@@ -113,7 +113,7 @@ impl Fat32Options {
         if self.cluster_size < FAT32_SECTOR_SIZE
             || self.cluster_size > 65_536
             || !self.cluster_size.is_power_of_two()
-            || self.cluster_size % FAT32_SECTOR_SIZE != 0
+            || !self.cluster_size.is_multiple_of(FAT32_SECTOR_SIZE)
         {
             return Err(invalid_fat32(
                 "cluster size must be a power of two from 512 to 65536 bytes",
@@ -251,14 +251,12 @@ impl Fat32ImageBuilder {
                 display_path(&components)
             )));
         }
-        if self.files.insert(key, data).is_none() {
-            if self.files.len() > self.options.max_files {
-                self.files.remove(&components);
-                return Err(invalid_fat32(format!(
-                    "at most {} files are supported",
-                    self.options.max_files
-                )));
-            }
+        if self.files.insert(key, data).is_none() && self.files.len() > self.options.max_files {
+            self.files.remove(&components);
+            return Err(invalid_fat32(format!(
+                "at most {} files are supported",
+                self.options.max_files
+            )));
         }
         self.file_bytes = self.files.values().map(|data| data.len() as u64).sum();
         Ok(self)
@@ -1545,7 +1543,7 @@ fn make_directory_entry(
 fn append_lfn_entries(entries: &mut Vec<u8>, name: &str, short_name: &[u8; FAT32_MAX_LABEL]) {
     let mut units: Vec<u16> = name.encode_utf16().collect();
     units.push(0);
-    while units.len() % 13 != 0 {
+    while !units.len().is_multiple_of(13) {
         units.push(0xFFFF);
     }
     let count = units.len() / 13;
@@ -1558,8 +1556,8 @@ fn append_lfn_entries(entries: &mut Vec<u8>, name: &str, short_name: &[u8; FAT32
             sequence |= 0x40;
         }
         entry[0] = sequence;
-        for offset in 0..5 {
-            put_u16(&mut entry, 1 + offset * 2, chunk[offset]);
+        for (offset, &unit) in chunk.iter().enumerate().take(5) {
+            put_u16(&mut entry, 1 + offset * 2, unit);
         }
         entry[11] = ATTR_LFN;
         entry[12] = 0;

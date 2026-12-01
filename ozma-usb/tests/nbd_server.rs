@@ -743,8 +743,10 @@ fn file_and_media_backends_enforce_read_only() {
 
 #[test]
 fn configuration_bounds_are_validated() {
-    let mut config = NbdServerConfig::default();
-    config.max_request_bytes = 0;
+    let mut config = NbdServerConfig {
+        max_request_bytes: 0,
+        ..Default::default()
+    };
     assert_eq!(config.validate().unwrap_err().kind(), "invalid-media");
     config.max_request_bytes = 1024;
     config.max_clients = 0;

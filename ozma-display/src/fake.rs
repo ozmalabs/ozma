@@ -558,9 +558,9 @@ mod tests {
         let topology = provider.topology().unwrap();
         assert_eq!(topology.displays.len(), 2);
         assert_eq!(topology.displays[0].x, 0);
-        assert_eq!(topology.displays[0].primary, true);
+        assert!(topology.displays[0].primary);
         assert_eq!(topology.displays[1].x, 1920);
-        assert_eq!(topology.displays[1].primary, false);
+        assert!(!topology.displays[1].primary);
         assert_eq!(topology.bounds(), Some((0, 0, 3840, 1080)));
     }
 

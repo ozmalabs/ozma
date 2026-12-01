@@ -358,7 +358,7 @@ fn real_remote_import_is_environment_gated() {
         product_id: None,
     };
     let session = endpoint.open(&attachment).unwrap();
-    assert!(!session
+    assert!(session
         .submit(&UsbIpCmdSubmit::in_request(1, 0, 1, 8))
-        .is_err());
+        .is_ok());
 }

@@ -45,7 +45,7 @@ fn layout_constants_match_the_kernel_records() {
     assert_eq!(USBIP_IMPORT_REQUEST_BYTES, 40);
     assert_eq!(USBIP_IMPORT_REPLY_BYTES, 320);
     assert_eq!(USBIP_MAX_INTERFACES, 32);
-    assert!(USBIP_MAX_FRAME_BYTES > USBIP_DEVLIST_HEADER_BYTES);
+    const { assert!(USBIP_MAX_FRAME_BYTES > USBIP_DEVLIST_HEADER_BYTES) };
 }
 
 #[test]

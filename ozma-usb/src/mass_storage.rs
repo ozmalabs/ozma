@@ -674,7 +674,7 @@ impl MassStorageDevice {
                 "mass-storage media is read-only".to_owned(),
             ));
         }
-        if data.len() % SCSI_SECTOR_BYTES != 0 {
+        if !data.len().is_multiple_of(SCSI_SECTOR_BYTES) {
             return Err(bounds(format!(
                 "write length {} is not a multiple of {SCSI_SECTOR_BYTES}",
                 data.len()
@@ -905,7 +905,7 @@ fn validate_image_len(
             reason: "media image must not be empty".to_owned(),
         });
     }
-    if length % SCSI_SECTOR_BYTES as u64 != 0 {
+    if !length.is_multiple_of(SCSI_SECTOR_BYTES as u64) {
         return Err(UsbError::InvalidMedia {
             format,
             path: path.to_path_buf(),

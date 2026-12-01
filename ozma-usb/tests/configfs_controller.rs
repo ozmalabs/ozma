@@ -102,12 +102,12 @@ fn create_writes_descriptors_strings_config_and_functions() {
 
     let lun = gadget.join("functions/mass_storage.usb0/lun.0");
     assert_eq!(
-        fixture.read(&lun.join("file")),
+        fixture.read(lun.join("file")),
         fixture.image.to_string_lossy()
     );
-    assert_eq!(fixture.read(&lun.join("ro")), "0");
-    assert_eq!(fixture.read(&lun.join("cdrom")), "0");
-    assert_eq!(fixture.read(&lun.join("removable")), "1");
+    assert_eq!(fixture.read(lun.join("ro")), "0");
+    assert_eq!(fixture.read(lun.join("cdrom")), "0");
+    assert_eq!(fixture.read(lun.join("removable")), "1");
     assert_eq!(
         fixture.read(gadget.join("functions/mass_storage.usb0/stall")),
         "1"

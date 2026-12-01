@@ -378,8 +378,8 @@ fn one_in_flight_out_submit_round_trips_through_the_endpoint() {
     assert_eq!(outcome.submits, 1);
     assert_eq!(outcome.submits_dispatched, 1);
     assert_eq!(outcome.ret_submits, 1);
-    assert_eq!(outcome.bytes_from_peer > 0, true);
-    assert_eq!(outcome.bytes_to_peer > 0, true);
+    assert!(outcome.bytes_from_peer > 0);
+    assert!(outcome.bytes_to_peer > 0);
     assert_eq!(
         endpoint.submissions(),
         vec![SubmissionRecord {

@@ -223,7 +223,7 @@ fn is_classic_established(mode: &DisplayMode) -> bool {
 
 /// Encode one standard timing (EDID 1.4, 2 bytes) if the mode fits the format.
 fn standard_timing(mode: &DisplayMode) -> Option<[u8; 2]> {
-    if mode.width < 256 || mode.width > 2288 || mode.width % 8 != 0 {
+    if mode.width < 256 || mode.width > 2288 || !mode.width.is_multiple_of(8) {
         return None;
     }
     let width = (mode.width / 8 - 31) as u8;
@@ -274,8 +274,8 @@ impl DetailedTiming {
             ));
         }
 
-        let h_blank = (mode.width / 8).max(160).min(4095) as u16;
-        let v_blank = (mode.height / 30).max(30).min(4095) as u16;
+        let h_blank = (mode.width / 8).clamp(160, 4095) as u16;
+        let v_blank = (mode.height / 30).clamp(30, 4095) as u16;
 
         let h_total = u64::from(mode.width) + u64::from(h_blank);
         let v_total = u64::from(mode.height) + u64::from(v_blank);
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn checksum_sums_to_zero() {
         let edid = build(&spec()).unwrap();
-        assert_eq!(edid.checksum_valid(), true);
+        assert!(edid.checksum_valid());
         let sum: u32 = edid.as_bytes().iter().map(|b| u32::from(*b)).sum();
         assert_eq!(sum % 256, 0);
         assert_eq!(edid.checksum(), edid.as_bytes()[127]);

@@ -226,8 +226,10 @@ mod tests {
 
     #[test]
     fn invalid_bounds_are_typed() {
-        let mut policy = MediaRestartPolicy::default();
-        policy.max_attempts = USB_MEDIA_RESTART_MAX_ATTEMPTS_LIMIT + 1;
+        let policy = MediaRestartPolicy {
+            max_attempts: USB_MEDIA_RESTART_MAX_ATTEMPTS_LIMIT + 1,
+            ..Default::default()
+        };
         assert_eq!(policy.validate().unwrap_err().kind(), "invalid-config");
 
         let policy = MediaRestartPolicy::new(1, 500, 100);
