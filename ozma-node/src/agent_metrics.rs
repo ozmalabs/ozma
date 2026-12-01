@@ -406,9 +406,17 @@ fn max_matching_temp(sensors: &[ozma_thermal::SensorReading], needles: &[&str]) 
 
 fn read_bounded(path: &Path) -> std::io::Result<String> {
     let file = File::open(path)?;
-    let mut reader = file.take(MAX_PROC_BYTES);
+    // Read one byte beyond the advertised limit so a file that is larger than
+    // the cap is rejected instead of being silently truncated and parsed.
+    let mut reader = file.take(MAX_PROC_BYTES + 1);
     let mut buffer = Vec::new();
     reader.read_to_end(&mut buffer)?;
+    if buffer.len() as u64 > MAX_PROC_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "proc file exceeds the configured size limit",
+        ));
+    }
     String::from_utf8(buffer)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
@@ -773,5 +781,21 @@ mod tests {
                 "{key} must be labelled unavailable"
             );
         }
+    }
+
+    #[test]
+    fn rejects_proc_files_that_exceed_the_read_limit() {
+        let root = std::env::temp_dir().join(format!(
+            "ozma-agent-metrics-oversized-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("proc.txt");
+        fs::write(&path, vec![b'x'; (MAX_PROC_BYTES + 1) as usize]).unwrap();
+
+        let error = read_bounded(&path).expect_err("oversized proc input must be rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        let _ = fs::remove_dir_all(root);
     }
 }
