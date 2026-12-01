@@ -63,12 +63,13 @@ What blocks Phase 4:
 4. The top-level `install.sh` installs the deprecated Rust `ozma-agent`
    skeleton and tells users to `uv pip install ozma-softnode`; there is no
    `ozma-node --profile desktop` install path there.
-5. The Rust node does not register `seat_id`, `vnc_host`/`vnc_port`,
-   `audio_vban_port`/`mic_vban_port`, `camera_streams`, or `frigate_*`.
-6. The controller still proxies Python-only node/agent surfaces (`/rpa/*`,
-   `/backup/*`, `/ui/windows`, `/serial/*`, `/rgb/*`, `/audio/nodes`,
-   `/audio/sweep`) that Rust nodes either do not implement or answer with a
-   typed 501.
+5. The Rust node registers configured `seat_id` and VNC authority fields;
+   `audio_vban_port`/`mic_vban_port`, `camera_streams`, and `frigate_*` remain
+   intentionally unsupported.
+6. The controller still proxies Python-only node/agent surfaces, but the Rust
+   implementation now covers bounded RPA, backup, UI-window, serial, audio
+   graph/sweep, and display MJPEG subsets with typed unsupported responses for
+   capabilities that remain outside the cutover.
 7. The Python trees are still referenced by the default demo, `demo/record.py`,
    CI/build/release, the Dockerfile, dev scripts, and 24 Python test files.
 8. `ozma-multiseat` and `ozma-meeting-detect` are not installed by
@@ -122,7 +123,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 |---|---|---|---|
 | `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). Gaps: no `vnc_host`/`vnc_port` registration, no `/display/ws` or `/input/ws`, no VNC server, no VBAN, no `capture_device` v4l2loopback feed, WebRTC helper is Python, and the demo does not wire WebRTC. |
 | `virtual_node.py` — multi-VM supervisor, Proxmox/libvirt/QMP discovery, provisioning, agent install, GPU passthrough, ports | `ozma-softnode` / `ozma-virtual-node` | **Partial** | Discovery (`src/discovery/{libvirt,proxmox,qmp_scan}.rs`), port allocation, restart/backoff, `--provision` QMP/display/evdev/audio, and guest-agent provisioning (`src/agent.rs`) are implemented and tested (111 tests). **Blocker:** `build_node_spec` (`src/supervisor.rs:89-139`) passes only QMP capture/input/power, name, ports, register URL, and optional audio sink. It does not pass `--hls`, `--display-output`, `--vm-guest-ip`, WebRTC, VNC, or USB flags. GPU passthrough/`has_gpu_passthrough` is discovered but not turned into capture/agent argv. |
-| `desktop_node.py` — desktop soft node: HID, audio, screen capture, mDNS | `ozma-node --profile desktop` | **Partial** | PipeWire/X11/portal capture, uinput-first input, audio capture/router, `/status`, `/snapshot`, `/display/info`, `/health`, `/api/v1/connection`, metrics are implemented and tested. Gaps: portal fd-connect/restore-token persistence, `/audio/nodes` and `/audio/sweep` 501, `/display/mjpeg` 501, Windows/macOS capture/input. |
+| `desktop_node.py` — desktop soft node: HID, audio, screen capture, mDNS | `ozma-node --profile desktop` | **Partial** | PipeWire/X11/portal capture, uinput-first input, audio capture/router, `/status`, `/snapshot`, `/display/info`, `/display/mjpeg`, `/health`, `/api/v1/connection`, metrics are implemented and tested. Gaps: Windows/macOS capture/input and live host validation; audio graph/sweep require a configured router and return typed 503s when unavailable. |
 | `qmp_client.py`, `hid_to_qmp.py` | `ozma-qmp`, `ozma-input` | **Done** | Unit/fake-QMP and Gate 2 live evidence; HID→qcode state machines, shared QMP client, `screendump`, input events. |
 | `evdev_input.py`, `evdev_create.py`, `evdev_service.py` | `ozma-input` `UinputSink` + `ozma-softnode --provision-evdev` | **Partial** | 70 `ozma-input` tests, 1 ignored real-device test; provisioning creates uinput devices and marker/symlink paths. Real `/dev/uinput`/udev validation is opt-in. |
 | `qemu_display.py`, `dbus_display.py` | `ozma-capture` QMP/D-Bus providers | **Done** | Unit/fake plus live two-head QEMU D-Bus evidence in the parity/status docs; shared QMP client prevents a second control connection. |
@@ -204,16 +205,16 @@ it.
 
 | Consumer | Controller path | Python provider | Current Rust behavior |
 |---|---|---|---|
-| RPA | `GET/POST /api/v1/nodes/{id}/rpa/*` (`controller/api.py:4069-4123`) | `node/rpa.py`, `node/node.py:437-445` | 404 (no route) |
+| RPA | `GET/POST /api/v1/nodes/{id}/rpa/*` (`controller/api.py`) | `node/rpa.py`, `node/node.py:437-445` | Node-backed screen/OCR and bounded input/script routes are implemented and exposed through scoped controller proxies; unsupported capabilities remain typed 501s |
 | Backup fleet | `/api/v1/backup/nodes/{id}/...` proxies (`controller/api.py:10621-10693`) | `agent/ozma_desktop_agent.py:1167-1183`, `agent/backup.py` | 404 |
-| UI windows | `/ui/windows` (`agent/ozma_desktop_agent.py:996`) | Python agent | 404 |
-| Audio graph/sweep | `GET /audio/nodes`, `POST /audio/sweep` (`controller/api.py:2531,2583`) | `softnode/desktop_node.py`, `softnode/soft_node.py` | Typed 501 (`controller_compat.rs:2437-2448`) |
+| UI windows | `/ui/windows` (`agent/ozma_desktop_agent.py:996`) | Python agent | Rust active-scene window projection is implemented; controller proxy is read-scoped |
+| Audio graph/sweep | `GET /audio/nodes`, `POST /audio/sweep` (`controller/api.py`) | `softnode/desktop_node.py`, `softnode/soft_node.py` | Rust router-backed graph enumeration and generated sweep are implemented; unconfigured routers return typed 503s |
 | Serial panel | `/serial/*` | `node/serial_capture.py` | Typed 501 (`controller_compat.rs:2572`) |
 | RGB/current | `/rgb/*`, `/current` | `node/rgb_leds.py`, `node/current_sensor.py` | Typed 501 (`controller_compat.rs:2565-2571`) |
 | VNC screen read/OCR | `controller/api.py:3097-3158`, `agent_engine.py:382-408`, `testbench.py:364-366` | QEMU VNC via `vnc_host`/`vnc_port` | No VNC registration; snapshots work instead |
 | USB virtual media/passthrough | `/api/v1/nodes/{id}/usb` proxy | `softnode/virtual_usb.py`, `virtual_media.py` | `/usb` + NBD implemented; no dummy_hcd/passthrough/PD |
-| Mesh/Connect | controller mesh/Connect APIs | `softnode/connect_client.py`, `mesh_interface.py` | No wired Rust path |
-| Seat identity | `controller/seats.py` grouping | `seat_id` in direct registration | Rust sends no `seat_id`; name convention only |
+| Mesh/Connect | controller mesh/Connect APIs | `softnode/connect_client.py`, `mesh_interface.py` | Rust mesh service exposes authenticated status, peers, events, key rotation, and node-scoped controller proxies; TUN/routing/cloud relay parity remains open |
+| Seat identity | `controller/seats.py` grouping | `seat_id` in direct registration | Rust emits explicit `seat_id` when `OZMA_SEAT_ID` is configured; controller grouping retains the name fallback |
 | Meeting detection | controller meeting report | `softnode/meeting_detect.py` | `ozma-meeting-detect` exists but is not installed/integrated |
 | Wallpaper | desktop commands | `softnode/wallpaper.py` | None |
 | Hyper-V | VM discovery/supervision | `softnode/hyperv_node.py` | None |
