@@ -32,9 +32,8 @@ import logging
 import os
 import platform
 import shutil
-import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 log = logging.getLogger("ozma.node.connect")
 
@@ -94,35 +93,35 @@ class ConnectionState:
         label = f'node="{node_id}"' if node_id else ""
         lb = "{" + label + "}" if label else ""
         lines = [
-            f"# HELP ozma_node_controller_rtt_ms RTT to controller in milliseconds",
-            f"# TYPE ozma_node_controller_rtt_ms gauge",
+            "# HELP ozma_node_controller_rtt_ms RTT to controller in milliseconds",
+            "# TYPE ozma_node_controller_rtt_ms gauge",
             f"ozma_node_controller_rtt_ms{lb} {self.controller_rtt_ms:.1f}",
-            f"# HELP ozma_node_controller_packet_loss Packet loss ratio to controller",
-            f"# TYPE ozma_node_controller_packet_loss gauge",
+            "# HELP ozma_node_controller_packet_loss Packet loss ratio to controller",
+            "# TYPE ozma_node_controller_packet_loss gauge",
             f"ozma_node_controller_packet_loss{lb} {self.controller_packet_loss:.4f}",
-            f"# HELP ozma_node_controller_jitter_ms Jitter to controller in milliseconds",
-            f"# TYPE ozma_node_controller_jitter_ms gauge",
+            "# HELP ozma_node_controller_jitter_ms Jitter to controller in milliseconds",
+            "# TYPE ozma_node_controller_jitter_ms gauge",
             f"ozma_node_controller_jitter_ms{lb} {self.controller_jitter_ms:.1f}",
-            f"# HELP ozma_node_relay_rtt_ms RTT to Connect relay in milliseconds",
-            f"# TYPE ozma_node_relay_rtt_ms gauge",
+            "# HELP ozma_node_relay_rtt_ms RTT to Connect relay in milliseconds",
+            "# TYPE ozma_node_relay_rtt_ms gauge",
             f"ozma_node_relay_rtt_ms{lb} {self.relay_rtt_ms:.1f}",
-            f"# HELP ozma_node_relay_connected Whether the relay tunnel is up",
-            f"# TYPE ozma_node_relay_connected gauge",
+            "# HELP ozma_node_relay_connected Whether the relay tunnel is up",
+            "# TYPE ozma_node_relay_connected gauge",
             f"ozma_node_relay_connected{lb} {int(self.relay_connected)}",
-            f"# HELP ozma_node_connect_rtt_ms RTT to Connect API in milliseconds",
-            f"# TYPE ozma_node_connect_rtt_ms gauge",
+            "# HELP ozma_node_connect_rtt_ms RTT to Connect API in milliseconds",
+            "# TYPE ozma_node_connect_rtt_ms gauge",
             f"ozma_node_connect_rtt_ms{lb} {self.connect_rtt_ms:.1f}",
-            f"# HELP ozma_node_connect_reachable Whether Connect API is reachable",
-            f"# TYPE ozma_node_connect_reachable gauge",
+            "# HELP ozma_node_connect_reachable Whether Connect API is reachable",
+            "# TYPE ozma_node_connect_reachable gauge",
             f"ozma_node_connect_reachable{lb} {int(self.connect_reachable)}",
-            f"# HELP ozma_node_uptime_seconds Node uptime in seconds",
-            f"# TYPE ozma_node_uptime_seconds counter",
+            "# HELP ozma_node_uptime_seconds Node uptime in seconds",
+            "# TYPE ozma_node_uptime_seconds counter",
             f"ozma_node_uptime_seconds{lb} {self.uptime_s:.0f}",
-            f"# HELP ozma_node_hid_packets_total Total HID packets received",
-            f"# TYPE ozma_node_hid_packets_total counter",
+            "# HELP ozma_node_hid_packets_total Total HID packets received",
+            "# TYPE ozma_node_hid_packets_total counter",
             f"ozma_node_hid_packets_total{lb} {self.hid_packets_received}",
-            f"# HELP ozma_node_hid_packets_per_second Current HID packet rate",
-            f"# TYPE ozma_node_hid_packets_per_second gauge",
+            "# HELP ozma_node_hid_packets_per_second Current HID packet rate",
+            "# TYPE ozma_node_hid_packets_per_second gauge",
             f"ozma_node_hid_packets_per_second{lb} {self.hid_packets_per_second:.1f}",
         ]
         return "\n".join(lines) + "\n"
