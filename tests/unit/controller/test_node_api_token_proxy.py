@@ -172,6 +172,7 @@ PROXY_CASES = [
     ),
     ("get", f"/api/v1/streams/{NODE_ID}/snapshot", None, "/display/snapshot"),
     ("get", f"/api/v1/nodes/{NODE_ID}/ui/hints", None, "/ui/hints"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/ui/windows", None, "/ui/windows"),
     ("get", f"/api/v1/nodes/{NODE_ID}/power/state", None, "/power/state"),
     ("post", f"/api/v1/nodes/{NODE_ID}/power/pause", {}, "/power/pause"),
     ("post", f"/api/v1/nodes/{NODE_ID}/power/resume", {}, "/power/resume"),

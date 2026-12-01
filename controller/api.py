@@ -6514,6 +6514,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         """
         return await _proxy_node_surface(node_id, f"/ui/hints?level={level}")
 
+    @app.get("/api/v1/nodes/{node_id}/ui/windows")
+    async def node_ui_windows(node_id: str) -> Any:
+        """Read the node's bounded active-scene window projection."""
+        return await _proxy_node_surface(node_id, "/ui/windows")
+
     @app.get("/api/v1/nodes/{node_id}/ui/scene")
     async def node_ui_scene(
         node_id: str,
