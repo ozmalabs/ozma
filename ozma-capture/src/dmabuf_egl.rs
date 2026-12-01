@@ -1200,9 +1200,13 @@ fn egl_query_count(count: i32) -> Option<usize> {
         .filter(|count| *count <= MAX_EGL_QUERY_ITEMS)
 }
 
+fn valid_gl_dimension(value: u32) -> bool {
+    value <= i32::MAX as u32
+}
+
 #[cfg(test)]
 mod query_tests {
-    use super::egl_query_count;
+    use super::{egl_query_count, valid_gl_dimension};
 
     #[test]
     fn rejects_invalid_or_unbounded_egl_query_counts() {
@@ -1210,6 +1214,12 @@ mod query_tests {
         assert_eq!(egl_query_count(0), Some(0));
         assert_eq!(egl_query_count(4096), Some(4096));
         assert_eq!(egl_query_count(4097), None);
+    }
+
+    #[test]
+    fn rejects_dimensions_that_wrap_when_passed_to_gl() {
+        assert!(valid_gl_dimension(i32::MAX as u32));
+        assert!(!valid_gl_dimension(i32::MAX as u32 + 1));
     }
 }
 
@@ -1420,6 +1430,16 @@ impl EglState {
         fourcc: u32,
         modifier: u64,
     ) -> Result<(), EglImportError> {
+        if !valid_gl_dimension(width) || !valid_gl_dimension(height) {
+            return Err(EglImportError {
+                stage: EglImportStage::CreateImage,
+                message: format!(
+                    "EGL DMA-BUF dimensions must fit in a signed 32-bit value, got {width}x{height}"
+                ),
+                egl_error: None,
+                gl_error: None,
+            });
+        }
         self.make_current().map_err(|message| EglImportError {
             stage: EglImportStage::Context,
             message,
