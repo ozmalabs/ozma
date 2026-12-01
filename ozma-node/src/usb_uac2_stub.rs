@@ -43,10 +43,7 @@ impl Uac2BridgeShared {
         })))
     }
 
-    pub fn from_report_with_error(
-        mut report: Uac2BridgeReport,
-        error: Uac2BridgeError,
-    ) -> Self {
+    pub fn from_report_with_error(mut report: Uac2BridgeReport, error: Uac2BridgeError) -> Self {
         report = normalize_report(report);
         if report.status == ozma_usb::Uac2BridgeStatus::Running {
             report.status = ozma_usb::Uac2BridgeStatus::Configured;
@@ -58,7 +55,11 @@ impl Uac2BridgeShared {
     }
 
     pub fn report(&self) -> Uac2BridgeReport {
-        self.0.lock().unwrap_or_else(|error| error.into_inner()).report.clone()
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .report
+            .clone()
     }
 
     pub fn last_error(&self) -> Option<Uac2BridgeError> {

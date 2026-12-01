@@ -288,7 +288,10 @@ impl BrowserSceneHub {
         self.ingest_resource(image.id, image.png)
     }
 
-    pub fn decode_payload<'a>(&self, payload: &'a [u8]) -> Result<ImageResource<'a>, SceneIngestError> {
+    pub fn decode_payload<'a>(
+        &self,
+        payload: &'a [u8],
+    ) -> Result<ImageResource<'a>, SceneIngestError> {
         let limit = self.lock().limits.max_resource_bytes;
         if payload.len() > limit {
             return Err(SceneIngestError::ResourceTooLarge { limit });

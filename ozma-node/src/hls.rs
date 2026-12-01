@@ -7253,9 +7253,9 @@ mod tests {
             assert!(argv
                 .windows(2)
                 .any(|window| window == ["-hls_segment_type", "fmp4"]));
-            assert!(argv
-                .windows(2)
-                .any(|window| { window[0] == "-hls_fmp4_init_filename" && window[1] == "init.mp4" }));
+            assert!(argv.windows(2).any(|window| {
+                window[0] == "-hls_fmp4_init_filename" && window[1] == "init.mp4"
+            }));
             assert!(
                 argv.iter()
                     .any(|argument| argument.ends_with("seg_%05d.m4s")),

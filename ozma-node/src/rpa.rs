@@ -250,7 +250,11 @@ impl OcrControl {
         let output = match tokio::time::timeout(self.timeout, child.wait_with_output()).await {
             Ok(Ok(output)) => output,
             Ok(Err(error)) => return Err(OcrError::Spawn(error)),
-            Err(_) => return Err(OcrError::Timeout { timeout: self.timeout }),
+            Err(_) => {
+                return Err(OcrError::Timeout {
+                    timeout: self.timeout,
+                })
+            }
         };
         if !output.status.success() {
             return Err(OcrError::Failed {
@@ -316,8 +320,14 @@ fn parse_tesseract_tsv(tsv: &[u8]) -> Result<Vec<OcrTextRegion>, OcrError> {
             if let Some(region) = regions.last_mut() {
                 region.text.push(' ');
                 region.text.push_str(word);
-                let right = region.x.saturating_add(region.width).max(x.saturating_add(width));
-                let bottom = region.y.saturating_add(region.height).max(y.saturating_add(height));
+                let right = region
+                    .x
+                    .saturating_add(region.width)
+                    .max(x.saturating_add(width));
+                let bottom = region
+                    .y
+                    .saturating_add(region.height)
+                    .max(y.saturating_add(height));
                 region.x = region.x.min(x);
                 region.y = region.y.min(y);
                 region.width = right.saturating_sub(region.x);

@@ -581,9 +581,8 @@ fn build_http_client(cfg: &ConnectRelayConfig) -> Result<Client, ConnectRelayErr
                 ConnectRelayError::ClientBuild(format!("read client key {key_path:?}: {e}"))
             })?;
             pem.extend_from_slice(&key_pem);
-            let identity = Identity::from_pem(&pem).map_err(|e| {
-                ConnectRelayError::ClientBuild(format!("parse mTLS identity: {e}"))
-            })?;
+            let identity = Identity::from_pem(&pem)
+                .map_err(|e| ConnectRelayError::ClientBuild(format!("parse mTLS identity: {e}")))?;
             builder = builder.identity(identity);
         } else {
             warn!(
@@ -594,8 +593,9 @@ fn build_http_client(cfg: &ConnectRelayConfig) -> Result<Client, ConnectRelayErr
     }
 
     if let Some(ca_path) = &cfg.ca_cert_pem {
-        let ca_pem = fs::read(ca_path)
-            .map_err(|e| ConnectRelayError::ClientBuild(format!("read CA cert {ca_path:?}: {e}")))?;
+        let ca_pem = fs::read(ca_path).map_err(|e| {
+            ConnectRelayError::ClientBuild(format!("read CA cert {ca_path:?}: {e}"))
+        })?;
         let ca_cert = Certificate::from_pem(&ca_pem)
             .map_err(|e| ConnectRelayError::ClientBuild(format!("parse CA cert: {e}")))?;
         builder = builder.add_root_certificate(ca_cert);
@@ -661,11 +661,9 @@ mod tests {
         let register_body = r#"{"ok":true,"relay":{"assigned_ip":"10.100.0.42","relay_endpoint":"relay.ozma.dev:51820","relay_public_key":"pubKeyBase64==","allowed_ips":"10.100.0.0/16"}}"#;
         let heartbeat_body = r#"{"ok":true}"#;
 
-        let (base_url, mut requests) = spawn_mock_connect_server(vec![
-            ("200 OK", register_body),
-            ("200 OK", heartbeat_body),
-        ])
-        .await;
+        let (base_url, mut requests) =
+            spawn_mock_connect_server(vec![("200 OK", register_body), ("200 OK", heartbeat_body)])
+                .await;
 
         let cfg = ConnectRelayConfig {
             api_base: base_url,
@@ -688,7 +686,10 @@ mod tests {
 
         let reg_req = requests.recv().await.unwrap();
         assert!(reg_req.starts_with("POST /agents/register HTTP/1.1"));
-        assert!(reg_req.contains("authorization: Bearer test-connect-token") || reg_req.contains("Authorization: Bearer test-connect-token"));
+        assert!(
+            reg_req.contains("authorization: Bearer test-connect-token")
+                || reg_req.contains("Authorization: Bearer test-connect-token")
+        );
         assert!(reg_req.contains("\"machine_id\":\"node-test-01\""));
         assert!(reg_req.contains("\"pubkey\":\"nodeWgPubKey==\""));
 
@@ -722,11 +723,17 @@ mod tests {
         let client = ConnectRelayClient::new(cfg).unwrap();
 
         let reg_err = client.register_once().await.unwrap_err();
-        assert!(reg_err.is_unreachable(), "expected unreachable, got {reg_err:?}");
+        assert!(
+            reg_err.is_unreachable(),
+            "expected unreachable, got {reg_err:?}"
+        );
         assert_eq!(reg_err.code(), "connect.unreachable");
 
         let hb_err = client.send_heartbeat("online").await.unwrap_err();
-        assert!(hb_err.is_unreachable(), "expected unreachable, got {hb_err:?}");
+        assert!(
+            hb_err.is_unreachable(),
+            "expected unreachable, got {hb_err:?}"
+        );
         assert_eq!(hb_err.code(), "connect.unreachable");
     }
 

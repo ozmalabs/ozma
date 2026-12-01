@@ -164,11 +164,7 @@ impl CdpSceneProvider {
         });
 
         if !matches!(
-            tokio::time::timeout(
-                self.timeout,
-                ws.send(Message::Text(request.to_string())),
-            )
-            .await,
+            tokio::time::timeout(self.timeout, ws.send(Message::Text(request.to_string())),).await,
             Ok(Ok(()))
         ) {
             tracing::debug!("CDP WebSocket send failed");

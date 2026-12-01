@@ -268,31 +268,34 @@ impl DesktopAudioProvisioner {
             (true, Some(module_id))
         };
 
-        let (remap_source_name, remap_source_created, remap_source_module_id) =
-            if let Some(source_name) = self.config.source_name() {
-                match self
-                    .ensure_remap_source(&source_name, &monitor_target)
-                    .await
-                {
-                    Ok((created, module_id)) => (Some(source_name), created, module_id),
-                    Err(error) => {
-                        if let Some(id) = sink_module_id {
-                            if let Err(rollback_err) = self.unload_module(id).await {
-                                warn!(
-                                    module_id = id,
-                                    error = %rollback_err,
-                                    "failed to roll back newly created desktop sink after remap source error"
-                                );
-                            } else {
-                                self.remove_recorded_module(id);
-                            }
+        let (remap_source_name, remap_source_created, remap_source_module_id) = if let Some(
+            source_name,
+        ) =
+            self.config.source_name()
+        {
+            match self
+                .ensure_remap_source(&source_name, &monitor_target)
+                .await
+            {
+                Ok((created, module_id)) => (Some(source_name), created, module_id),
+                Err(error) => {
+                    if let Some(id) = sink_module_id {
+                        if let Err(rollback_err) = self.unload_module(id).await {
+                            warn!(
+                                module_id = id,
+                                error = %rollback_err,
+                                "failed to roll back newly created desktop sink after remap source error"
+                            );
+                        } else {
+                            self.remove_recorded_module(id);
                         }
-                        return Err(error);
                     }
+                    return Err(error);
                 }
-            } else {
-                (None, false, None)
-            };
+            }
+        } else {
+            (None, false, None)
+        };
 
         Ok(ProvisionedDesktopAudio {
             sink_name,
@@ -537,10 +540,9 @@ fn validate_token(field: &str, value: &str) -> Result<(), DesktopAudioProvisionE
             detail: format!("{field} must not contain control character {character:?}"),
         });
     }
-    if let Some(character) = value
-        .chars()
-        .find(|character| !(character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')))
-    {
+    if let Some(character) = value.chars().find(|character| {
+        !(character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
+    }) {
         return Err(DesktopAudioProvisionError::InvalidConfig {
             detail: format!(
                 "{field} must be a single token made of letters, digits, `.`, `_`, or `-`; found {character:?}"
@@ -789,10 +791,12 @@ mod tests {
 
     #[tokio::test]
     async fn missing_pactl_returns_typed_error_without_fabricating_success() {
-        let runner = Arc::new(RecordingRunner::new(vec![Err(AudioError::MissingCommand {
-            command: "pactl".to_owned(),
-            remediation: "install pulseaudio-utils or pipewire-pulse".to_owned(),
-        })]));
+        let runner = Arc::new(RecordingRunner::new(vec![Err(
+            AudioError::MissingCommand {
+                command: "pactl".to_owned(),
+                remediation: "install pulseaudio-utils or pipewire-pulse".to_owned(),
+            },
+        )]));
         let provisioner = DesktopAudioProvisioner::new(DesktopAudioConfig::new("seat0"), runner);
 
         let error = provisioner
@@ -832,8 +836,10 @@ mod tests {
         ));
         assert!(provisioner.created_module_ids().is_empty());
 
-        let parse_runner =
-            Arc::new(RecordingRunner::new(vec![ok_out(""), ok_out("not-a-number\n")]));
+        let parse_runner = Arc::new(RecordingRunner::new(vec![
+            ok_out(""),
+            ok_out("not-a-number\n"),
+        ]));
         let provisioner =
             DesktopAudioProvisioner::new(DesktopAudioConfig::new("seat0"), parse_runner);
         let error = provisioner
@@ -889,7 +895,10 @@ mod tests {
         );
 
         let error = provisioner.provision().await.expect_err("invalid seat");
-        assert!(matches!(error, DesktopAudioProvisionError::InvalidConfig { .. }));
+        assert!(matches!(
+            error,
+            DesktopAudioProvisionError::InvalidConfig { .. }
+        ));
         assert!(runner.calls().is_empty());
     }
 }

@@ -5918,7 +5918,9 @@ async fn ui_scene(
         .as_ref()
         .and_then(|hub| hub.latest_commit());
     let frame = if browser_commit.is_some() || state.ocr.is_available() {
-        capture_display_frame(&state, query.console.as_deref()).await.ok()
+        capture_display_frame(&state, query.console.as_deref())
+            .await
+            .ok()
     } else {
         None
     };
@@ -5937,11 +5939,7 @@ async fn ui_scene(
             .await
             .ok()
             .map(|regions| {
-                crate::rpa::ocr_regions_to_scene(
-                    frame.format.width,
-                    frame.format.height,
-                    &regions,
-                )
+                crate::rpa::ocr_regions_to_scene(frame.format.width, frame.format.height, &regions)
             }),
         _ => None,
     };
@@ -8021,7 +8019,11 @@ async fn execute_rpa_click_element(
     let (target_id, target_label) = if let Some(bare) = bare_trimmed {
         (Some(bare), Some(bare.to_lowercase()))
     } else {
-        let target_id = request.id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let target_id = request
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let target_label = request
             .label
             .as_deref()
@@ -8038,7 +8040,12 @@ async fn execute_rpa_click_element(
         (target_id, target_label)
     };
 
-    let target_role = match request.role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let target_role = match request
+        .role
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => {
             match serde_json::from_value::<ozma_display_ir::scene::NodeRole>(
                 serde_json::Value::String(raw.to_ascii_lowercase()),
@@ -8102,8 +8109,9 @@ async fn execute_rpa_click_element(
     scene.prune_occluded();
 
     let matched_node = if bare_trimmed.is_some() {
-        find_matching_scene_node(&scene.nodes, target_id, None, target_role)
-            .or_else(|| find_matching_scene_node(&scene.nodes, None, target_label.as_deref(), target_role))
+        find_matching_scene_node(&scene.nodes, target_id, None, target_role).or_else(|| {
+            find_matching_scene_node(&scene.nodes, None, target_label.as_deref(), target_role)
+        })
     } else {
         find_matching_scene_node(
             &scene.nodes,
@@ -8392,7 +8400,8 @@ async fn rpa_script(
                 Json(serde_json::json!({"ok": true})).into_response()
             }
             "wait_for_text" => {
-                let (text, timeout) = if let Some((text, timeout)) = argument.split_once("timeout=") {
+                let (text, timeout) = if let Some((text, timeout)) = argument.split_once("timeout=")
+                {
                     let Ok(timeout) = timeout.trim().parse::<f64>() else {
                         return compat_error(
                             StatusCode::BAD_REQUEST,
@@ -8435,7 +8444,10 @@ async fn rpa_script(
                 return compat_error(
                     StatusCode::BAD_REQUEST,
                     "unsupported-script-command",
-                    format!("line {}: unsupported or incomplete command {command:?}", index + 1),
+                    format!(
+                        "line {}: unsupported or incomplete command {command:?}",
+                        index + 1
+                    ),
                 );
             }
         };
@@ -8793,8 +8805,9 @@ fn scale_display_coordinate(pixel: i64, dimension: u32) -> Option<i64> {
     if dimension == 1 {
         return Some(0);
     }
-    Some((i128::from(pixel) * i128::from(MAX_POINTER_COORDINATE)
-        / i128::from(dimension - 1)) as i64)
+    Some(
+        (i128::from(pixel) * i128::from(MAX_POINTER_COORDINATE) / i128::from(dimension - 1)) as i64,
+    )
 }
 
 /// Resolve an RPA key request to one HID usage plus modifier bits.
@@ -9110,10 +9123,7 @@ fn ocr_error_response(error: OcrError) -> Response {
             "rpa.ocr-output-too-large",
             error.to_string(),
         ),
-        OcrError::Spawn(_)
-        | OcrError::Io(_)
-        | OcrError::Failed { .. }
-        | OcrError::InvalidTsv => {
+        OcrError::Spawn(_) | OcrError::Io(_) | OcrError::Failed { .. } | OcrError::InvalidTsv => {
             compat_error(StatusCode::BAD_GATEWAY, "rpa.ocr-failed", error.to_string())
         }
     }
@@ -14075,12 +14085,8 @@ mod tests {
         assert_eq!(body["code"], "element-not-found");
 
         // Missing both id and label returns 400.
-        let (status, body) = post_json(
-            &app,
-            "/api/v1/rpa/click_element",
-            serde_json::json!({}),
-        )
-        .await;
+        let (status, body) =
+            post_json(&app, "/api/v1/rpa/click_element", serde_json::json!({})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "missing-element-selector");
     }
@@ -19427,7 +19433,10 @@ mod tests {
             // Server replies with 8-byte size + 2-byte transmission flags (NO_ZEROES).
             let mut export_info = [0u8; 10];
             stream.read_exact(&mut export_info).unwrap();
-            assert_eq!(u64::from_be_bytes(export_info[0..8].try_into().unwrap()), 4096);
+            assert_eq!(
+                u64::from_be_bytes(export_info[0..8].try_into().unwrap()),
+                4096
+            );
 
             // Send NBD_CMD_WRITE at offset 0 for 512 bytes of 0xA5.
             let write_payload = vec![0xA5u8; 512];
@@ -19443,7 +19452,10 @@ mod tests {
 
             let mut reply = [0u8; 16];
             stream.read_exact(&mut reply).unwrap();
-            assert_eq!(u32::from_be_bytes(reply[0..4].try_into().unwrap()), NBD_REPLY_MAGIC);
+            assert_eq!(
+                u32::from_be_bytes(reply[0..4].try_into().unwrap()),
+                NBD_REPLY_MAGIC
+            );
             assert_eq!(u32::from_be_bytes(reply[4..8].try_into().unwrap()), 0);
             assert_eq!(u64::from_be_bytes(reply[8..16].try_into().unwrap()), 1);
 
@@ -19458,7 +19470,10 @@ mod tests {
             stream.write_all(&read_req).unwrap();
 
             stream.read_exact(&mut reply).unwrap();
-            assert_eq!(u32::from_be_bytes(reply[0..4].try_into().unwrap()), NBD_REPLY_MAGIC);
+            assert_eq!(
+                u32::from_be_bytes(reply[0..4].try_into().unwrap()),
+                NBD_REPLY_MAGIC
+            );
             assert_eq!(u32::from_be_bytes(reply[4..8].try_into().unwrap()), 0);
             assert_eq!(u64::from_be_bytes(reply[8..16].try_into().unwrap()), 2);
             let mut buf = vec![0u8; 512];

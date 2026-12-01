@@ -246,7 +246,8 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
     if w < 2 || h < 2 {
         return Vec::new();
     }
-    if w.checked_mul(h).is_none_or(|pixels| pixels > MAX_VISION_PIXELS)
+    if w.checked_mul(h)
+        .is_none_or(|pixels| pixels > MAX_VISION_PIXELS)
         || config.max_nodes == 0
     {
         return Vec::new();
@@ -374,7 +375,11 @@ fn detect_boxes_in_rgb(img: &RgbImage, config: &HeuristicUiDetectorConfig) -> Ve
             continue;
         }
         kept.push(cand);
-        if kept.len() >= config.max_nodes.min(ozma_display_ir::scene::MAX_SCENE_NODES) {
+        if kept.len()
+            >= config
+                .max_nodes
+                .min(ozma_display_ir::scene::MAX_SCENE_NODES)
+        {
             break;
         }
     }

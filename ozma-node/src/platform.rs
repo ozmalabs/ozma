@@ -1374,7 +1374,13 @@ mod tests {
 
     #[test]
     fn desktop_nonlinux_reports_unavailable_capabilities_when_no_display_present() {
-        for provider in ["windows", "dxgi", "macos", "avfoundation", "screencapturekit"] {
+        for provider in [
+            "windows",
+            "dxgi",
+            "macos",
+            "avfoundation",
+            "screencapturekit",
+        ] {
             let desktop = desktop_with_provider(provider);
 
             // Without a display/provider in the registry, capabilities must

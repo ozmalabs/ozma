@@ -355,11 +355,7 @@ pub struct Args {
     pub looking_glass_fps: u32,
 
     /// Looking Glass capture source id advertised to the controller.
-    #[arg(
-        long,
-        env = "OZMA_LOOKING_GLASS_ID",
-        default_value = "looking-glass0"
-    )]
+    #[arg(long, env = "OZMA_LOOKING_GLASS_ID", default_value = "looking-glass0")]
     pub looking_glass_id: String,
 
     /// Looking Glass capture source name advertised to the controller.
@@ -2003,17 +1999,13 @@ async fn run() -> std::process::ExitCode {
         error!("--ui-cdp-endpoint requires both --ui-cdp-width and --ui-cdp-height");
         std::process::exit(2);
     }
-    if args
-        .ui_cdp_endpoint
-        .as_deref()
-        .is_some_and(|endpoint| {
-            let endpoint = endpoint.trim();
-            endpoint.is_empty()
-                || !["http://", "https://", "ws://", "wss://"]
-                    .iter()
-                    .any(|scheme| endpoint.starts_with(scheme))
-        })
-    {
+    if args.ui_cdp_endpoint.as_deref().is_some_and(|endpoint| {
+        let endpoint = endpoint.trim();
+        endpoint.is_empty()
+            || !["http://", "https://", "ws://", "wss://"]
+                .iter()
+                .any(|scheme| endpoint.starts_with(scheme))
+    }) {
         error!("--ui-cdp-endpoint must be an HTTP(S) or WS(S) debugging URL");
         std::process::exit(2);
     }
@@ -2183,9 +2175,7 @@ async fn run() -> std::process::ExitCode {
         portal_source_type: args.portal_source_type.unwrap_or_default(),
         portal_cursor: args.portal_cursor.unwrap_or_default(),
         portal_restore_token: args.portal_restore_token.clone(),
-        portal_timeout: std::time::Duration::from_millis(
-            args.portal_timeout_ms.unwrap_or(180_000),
-        ),
+        portal_timeout: std::time::Duration::from_millis(args.portal_timeout_ms.unwrap_or(180_000)),
         portal_requested,
         audio_capture_target,
         audio_router: args.audio_router,
@@ -3931,29 +3921,23 @@ async fn run() -> std::process::ExitCode {
     let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
     let ui_scene_provider: Option<ozma_node::ui_scene::SharedSceneProvider> =
         if args.ui_accessibility {
-            Some(
-                Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new())
-                    as ozma_node::ui_scene::SharedSceneProvider,
-            )
+            Some(Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new())
+                as ozma_node::ui_scene::SharedSceneProvider)
         } else if args.ui_vision {
-            Some(
-                Arc::new(ozma_node::ui_vision::VisionSceneProvider::new(
-                    SnapshotControl::from_shared(registry_slot.clone()),
-                    Arc::new(ozma_node::ui_vision::HeuristicUiDetector::new()),
-                )) as ozma_node::ui_scene::SharedSceneProvider,
-            )
+            Some(Arc::new(ozma_node::ui_vision::VisionSceneProvider::new(
+                SnapshotControl::from_shared(registry_slot.clone()),
+                Arc::new(ozma_node::ui_vision::HeuristicUiDetector::new()),
+            )) as ozma_node::ui_scene::SharedSceneProvider)
         } else if let Some(endpoint) = args.ui_cdp_endpoint.as_deref() {
-            Some(
-                Arc::new(ozma_node::ui_cdp::CdpSceneProvider::new(
-                    endpoint,
-                    ozma_display_ir::scene::Rect::new(
-                        0,
-                        0,
-                        args.ui_cdp_width.expect("validated CDP viewport width"),
-                        args.ui_cdp_height.expect("validated CDP viewport height"),
-                    ),
-                )) as ozma_node::ui_scene::SharedSceneProvider,
-            )
+            Some(Arc::new(ozma_node::ui_cdp::CdpSceneProvider::new(
+                endpoint,
+                ozma_display_ir::scene::Rect::new(
+                    0,
+                    0,
+                    args.ui_cdp_width.expect("validated CDP viewport width"),
+                    args.ui_cdp_height.expect("validated CDP viewport height"),
+                ),
+            )) as ozma_node::ui_scene::SharedSceneProvider)
         } else {
             None
         };
@@ -4416,7 +4400,9 @@ async fn run() -> std::process::ExitCode {
             ..ConnectRelayConfig::default()
         };
         if !relay_cfg.is_enabled() {
-            warn!("--connect-url is set without a non-empty --connect-token; Connect relay disabled");
+            warn!(
+                "--connect-url is set without a non-empty --connect-token; Connect relay disabled"
+            );
             None
         } else {
             match ConnectRelayClient::new(relay_cfg) {
@@ -4559,9 +4545,13 @@ async fn run() -> std::process::ExitCode {
     // packet or poll timeout.
     shutdown.cancel();
     if let Some(client) = connect_relay_client.as_ref() {
-        if shutdown::with_timeout("connect-relay-stop", shutdown::TASK_STOP_TIMEOUT, client.stop())
-            .await
-            .is_none()
+        if shutdown::with_timeout(
+            "connect-relay-stop",
+            shutdown::TASK_STOP_TIMEOUT,
+            client.stop(),
+        )
+        .await
+        .is_none()
         {
             warn!("Connect relay client did not stop within its bound");
         }

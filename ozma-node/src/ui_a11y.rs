@@ -588,7 +588,9 @@ mod windows_uia {
     fn map_uia_control_type(control_type: UIA_CONTROLTYPE_ID) -> &'static str {
         match control_type {
             UIA_WindowControlTypeId => "window",
-            UIA_PaneControlTypeId | UIA_GroupControlTypeId | UIA_TabControlTypeId
+            UIA_PaneControlTypeId
+            | UIA_GroupControlTypeId
+            | UIA_TabControlTypeId
             | UIA_TabItemControlTypeId => "panel",
             UIA_ToolBarControlTypeId | UIA_AppBarControlTypeId => "tool bar",
             UIA_StatusBarControlTypeId => "status bar",
@@ -606,7 +608,9 @@ mod windows_uia {
             UIA_HyperlinkControlTypeId => "link",
             UIA_TextControlTypeId | UIA_HeaderControlTypeId => "label",
             UIA_ImageControlTypeId => "image",
-            UIA_TableControlTypeId | UIA_TreeControlTypeId | UIA_ListControlTypeId
+            UIA_TableControlTypeId
+            | UIA_TreeControlTypeId
+            | UIA_ListControlTypeId
             | UIA_DataGridControlTypeId => "table",
             UIA_ListItemControlTypeId | UIA_TreeItemControlTypeId | UIA_DataItemControlTypeId => {
                 "list item"
@@ -637,8 +641,7 @@ mod windows_uia {
                 break;
             }
             let path = format!("uia:{index}");
-            if let Some(node) =
-                walk_element(&walker, &element, &path, 0, max_depth, &mut remaining)
+            if let Some(node) = walk_element(&walker, &element, &path, 0, max_depth, &mut remaining)
             {
                 roots.push(node);
             }
@@ -697,11 +700,12 @@ mod windows_uia {
             .ok()
             .is_some_and(|b| b.as_bool());
 
-        let value = unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
-            .ok()
-            .and_then(|pattern| unsafe { pattern.CurrentValue() }.ok())
-            .map(|b| b.to_string())
-            .filter(|s| !s.trim().is_empty());
+        let value =
+            unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+                .ok()
+                .and_then(|pattern| unsafe { pattern.CurrentValue() }.ok())
+                .map(|b| b.to_string())
+                .filter(|s| !s.trim().is_empty());
 
         let mut children = Vec::new();
         if depth < max_depth && *remaining > 0 {
@@ -788,7 +792,9 @@ mod macos_ax {
     fn copy_ax_attr(element: AXUIElementRef, attr: &str) -> Option<CFType> {
         let key = CFString::new(attr);
         let mut value: CFTypeRef = std::ptr::null();
-        let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut value) };
+        let err = unsafe {
+            AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut value)
+        };
         if err != K_AX_ERROR_SUCCESS || value.is_null() {
             return None;
         }
@@ -864,9 +870,7 @@ mod macos_ax {
             "AXTable" | "AXOutline" | "AXList" => "table",
             "AXRow" => "table row",
             "AXColumn" => "table column header",
-            "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXTabGroup" | "AXApplication" => {
-                "panel"
-            }
+            "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXTabGroup" | "AXApplication" => "panel",
             _ => "unknown",
         }
     }
