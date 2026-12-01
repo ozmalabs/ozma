@@ -628,6 +628,7 @@ pub struct LinuxHardwareCollector {
 }
 
 const MAX_SYSFS_TEXT_BYTES: usize = 64 * 1024;
+const MAX_PROC_TEXT_BYTES: usize = 256 * 1024;
 
 impl Default for LinuxHardwareCollector {
     fn default() -> Self {
@@ -2635,7 +2636,7 @@ fn counter_rate_mbs(current: u64, previous: u64, elapsed_secs: f64) -> f32 {
 }
 
 fn read_meminfo_total_gb() -> Option<f32> {
-    let text = fs::read_to_string("/proc/meminfo").ok()?;
+    let text = read_bounded_system_text("/proc/meminfo", MAX_PROC_TEXT_BYTES)?;
     let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
     let kib = line.split_whitespace().nth(1)?.parse::<u64>().ok()?;
     Some(kib as f32 / 1024.0 / 1024.0)
@@ -2648,11 +2649,19 @@ fn get_hostname() -> String {
 }
 
 fn get_os_version() -> String {
-    if let Ok(release) = fs::read_to_string("/proc/version") {
+    if let Some(release) = read_bounded_system_text("/proc/version", MAX_PROC_TEXT_BYTES) {
         release.trim().to_string()
     } else {
         "unknown".to_string()
     }
+}
+
+fn read_bounded_system_text(path: &str, limit: usize) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() > limit {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 // Main hardware info collector
@@ -2682,7 +2691,9 @@ impl HardwareInfoCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::{counter_rate_mbs, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES};
+    use super::{
+        counter_rate_mbs, read_bounded_system_text, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
+    };
     use std::fs;
 
     #[test]
@@ -2700,5 +2711,14 @@ mod tests {
         assert_eq!(counter_rate_mbs(100, 40, 2.0), 0.00003);
         assert_eq!(counter_rate_mbs(10, 40, 2.0), 0.0);
         assert_eq!(counter_rate_mbs(10, 40, 0.0), 0.0);
+    }
+
+    #[test]
+    fn bounded_system_text_rejects_oversized_files() {
+        let path =
+            std::env::temp_dir().join(format!("ozma-hardware-proc-test-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; 8]).unwrap();
+        assert!(read_bounded_system_text(path.to_str().unwrap(), 7).is_none());
+        let _ = fs::remove_file(path);
     }
 }
