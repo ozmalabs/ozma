@@ -1,7 +1,5 @@
 package labs.ozma.android
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import labs.ozma.android.ffi.OzmaNative
 import labs.ozma.android.network.ControllerFleetClient
 import labs.ozma.android.ui.DisplayNodeKind
@@ -16,6 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigInteger
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.KeyPairGenerator
 import java.security.Principal
@@ -37,12 +37,7 @@ class DoorbellWidgetIntegrationTest {
         var latestVideoDownlink: String? = null
         var latestAudioDownlink: String? = null
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val path = exchange.requestURI.path
-            val method = exchange.requestMethod.uppercase()
-            val body = exchange.requestBody.readBytes().toString(StandardCharsets.UTF_8)
-
+        val server = LoopbackHttpServer { method, path, body ->
             when {
                 method == "GET" && path == "/api/v1/nodes/$nodeId/display-ir" -> {
                     val irJson = buildDoorbellWidgetDisplayIrJson(
@@ -55,7 +50,7 @@ class DoorbellWidgetIntegrationTest {
                         doorUnlocked = doorUnlocked,
                         talking = talking,
                     )
-                    respondJson(exchange, 200, irJson)
+                    TestHttpResponse(200, irJson)
                 }
 
                 method == "POST" && path == "/api/v1/display/ir/action" -> {
@@ -82,54 +77,53 @@ class DoorbellWidgetIntegrationTest {
                             doorUnlocked = false
                         }
                     }
-                    respondJson(exchange, 200, """{"ok":true}""")
+                    TestHttpResponse(200, """{"ok":true}""")
                 }
 
                 method == "POST" && path == "/api/v1/nodes/$nodeId/phone-video" -> {
                     videoUplinkFrames.add(body)
-                    respondJson(exchange, 200, """{"ok":true}""")
+                    TestHttpResponse(200, """{"ok":true}""")
                 }
 
                 method == "POST" && path == "/api/v1/nodes/$nodeId/phone-audio" -> {
                     audioUplinkFrames.add(body)
-                    respondJson(exchange, 200, """{"ok":true}""")
+                    TestHttpResponse(200, """{"ok":true}""")
                 }
 
                 method == "POST" && path == "/api/v1/nodes/$nodeId/phone-video-downlink" -> {
                     latestVideoDownlink = body
-                    respondJson(exchange, 200, """{"ok":true}""")
+                    TestHttpResponse(200, """{"ok":true}""")
                 }
 
                 method == "GET" && path == "/api/v1/nodes/$nodeId/phone-video-downlink/latest" -> {
                     val frame = latestVideoDownlink
                     if (frame == null) {
-                        respondJson(exchange, 404, """{"error":"no video downlink"}""")
+                        TestHttpResponse(404, """{"error":"no video downlink"}""")
                     } else {
-                        respondJson(exchange, 200, frame)
+                        TestHttpResponse(200, frame)
                     }
                 }
 
                 method == "POST" && path == "/api/v1/nodes/$nodeId/phone-audio-downlink" -> {
                     latestAudioDownlink = body
-                    respondJson(exchange, 200, """{"ok":true}""")
+                    TestHttpResponse(200, """{"ok":true}""")
                 }
 
                 method == "GET" && path == "/api/v1/nodes/$nodeId/phone-audio-downlink/latest" -> {
                     val frame = latestAudioDownlink
                     if (frame == null) {
-                        respondJson(exchange, 404, """{"error":"no audio downlink"}""")
+                        TestHttpResponse(404, """{"error":"no audio downlink"}""")
                     } else {
-                        respondJson(exchange, 200, frame)
+                        TestHttpResponse(200, frame)
                     }
                 }
 
-                else -> respondJson(exchange, 404, """{"error":"not found: $method $path"}""")
+                else -> TestHttpResponse(404, """{"error":"not found: $method $path"}""")
             }
         }
-        server.start()
 
         try {
-            val port = server.address.port
+            val port = server.port
             val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
             val stubCert = createStubX509Certificate(keyPair.public)
             val client = ControllerFleetClient(
@@ -207,7 +201,7 @@ class DoorbellWidgetIntegrationTest {
             assertEquals("Idle", finalBadge?.data?.label)
             assertEquals("Locked", finalBadge?.data?.value)
         } finally {
-            server.stop(0)
+            server.close()
         }
     }
 
@@ -245,13 +239,6 @@ class DoorbellWidgetIntegrationTest {
         return null
     }
 
-    private fun respondJson(exchange: HttpExchange, statusCode: Int, json: String) {
-        val bytes = json.toByteArray(StandardCharsets.UTF_8)
-        exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-        exchange.sendResponseHeaders(statusCode, bytes.size.toLong())
-        exchange.responseBody.use { it.write(bytes) }
-    }
-
     private fun createStubX509Certificate(publicKey: PublicKey): X509Certificate {
         val now = Date()
         val later = Date(now.time + 86_400_000L)
@@ -284,5 +271,97 @@ class DoorbellWidgetIntegrationTest {
             override fun toString(): String = "StubX509Certificate(CN=ozma-test)"
             override fun getPublicKey(): PublicKey = publicKey
         }
+    }
+}
+
+private data class TestHttpResponse(val statusCode: Int, val body: String)
+
+/** Minimal single-request-per-connection HTTP server for Android JVM tests. */
+private class LoopbackHttpServer(
+    private val handler: (method: String, path: String, body: String) -> TestHttpResponse,
+) : AutoCloseable {
+    private val serverSocket = ServerSocket().apply {
+        reuseAddress = true
+        bind(InetSocketAddress("127.0.0.1", 0))
+    }
+    val port: Int = serverSocket.localPort
+
+    private val acceptThread = Thread({
+        while (!serverSocket.isClosed) {
+            try {
+                serverSocket.accept().use(::serve)
+            } catch (error: java.net.SocketException) {
+                if (!serverSocket.isClosed) throw error
+            }
+        }
+    }, "doorbell-test-http").apply {
+        isDaemon = true
+        start()
+    }
+
+    override fun close() {
+        serverSocket.close()
+        acceptThread.join(1_000)
+    }
+
+    private fun serve(socket: Socket) {
+        socket.soTimeout = 5_000
+        val input = socket.getInputStream()
+        val requestLine = readLine(input) ?: return
+        val request = requestLine.split(' ', limit = 3)
+        if (request.size < 2) return
+        val method = request[0].uppercase()
+        val path = request[1].substringBefore('?')
+
+        var contentLength = 0
+        while (true) {
+            val header = readLine(input) ?: return
+            if (header.isEmpty()) break
+            val separator = header.indexOf(':')
+            if (separator > 0 && header.substring(0, separator).equals("Content-Length", ignoreCase = true)) {
+                contentLength = header.substring(separator + 1).trim().toIntOrNull() ?: 0
+            }
+        }
+        require(contentLength >= 0 && contentLength <= 1024 * 1024) {
+            "test request body has invalid length $contentLength"
+        }
+        val requestBody = ByteArray(contentLength)
+        var offset = 0
+        while (offset < requestBody.size) {
+            val count = input.read(requestBody, offset, requestBody.size - offset)
+            if (count < 0) return
+            offset += count
+        }
+        val response = handler(
+            method,
+            path,
+            requestBody.toString(StandardCharsets.UTF_8),
+        )
+        val responseBody = response.body.toByteArray(StandardCharsets.UTF_8)
+        val reason = if (response.statusCode == 200) "OK" else "Not Found"
+        val output = socket.getOutputStream()
+        output.write(
+            ("HTTP/1.1 ${response.statusCode} $reason\r\n" +
+                "Content-Type: application/json; charset=utf-8\r\n" +
+                "Content-Length: ${responseBody.size}\r\n" +
+                "Connection: close\r\n\r\n").toByteArray(StandardCharsets.US_ASCII),
+        )
+        output.write(responseBody)
+        output.flush()
+    }
+
+    private fun readLine(input: java.io.InputStream): String? {
+        val bytes = ArrayList<Byte>()
+        while (true) {
+            val next = input.read()
+            if (next < 0) return if (bytes.isEmpty()) null else String(
+                bytes.toByteArray(),
+                StandardCharsets.US_ASCII,
+            )
+            if (next == '\n'.code) break
+            if (next != '\r'.code) bytes.add(next.toByte())
+            require(bytes.size <= 8 * 1024) { "test HTTP line is too long" }
+        }
+        return String(bytes.toByteArray(), StandardCharsets.US_ASCII)
     }
 }
