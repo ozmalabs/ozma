@@ -22,6 +22,8 @@ pub enum TargetError {
         #[source]
         source: std::io::Error,
     },
+    #[error("unsafe or invalid target block device `{device}`: {reason}")]
+    UnsafeTargetDevice { device: String, reason: String },
 }
 
 /// Deployment role for a target board or host.
@@ -90,6 +92,12 @@ pub struct HardwareSpec {
     /// OCI/Docker platform string for controller containers (e.g. `linux/arm64`).
     #[serde(default)]
     pub docker_platform: String,
+    /// Optional appliance category (e.g. `kvm-usb` for IP-KVM / USB gadget appliances).
+    #[serde(default)]
+    pub appliance_kind: Option<String>,
+    /// Optional recommended flashing method (e.g. `sd-dd`, `emmc-dd`).
+    #[serde(default)]
+    pub flash_method: Option<String>,
 }
 
 impl HardwareSpec {
@@ -167,6 +175,98 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "riscv64gc-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node],
             docker_platform: "linux/riscv64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
+        },
+        HardwareSpec {
+            id: "nanokvm-riscv64".to_owned(),
+            name: "Sipeed NanoKVM / NanoKVM-PCIe (SG2002 RISC-V64)".to_owned(),
+            arch: "riscv64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 256,
+            wifi: false,
+            bluetooth: false,
+            usb_otg_udc: true,
+            video_capture: true,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "riscv64gc-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node],
+            docker_platform: "linux/riscv64".to_owned(),
+            appliance_kind: Some("kvm-usb".to_owned()),
+            flash_method: Some("sd-dd".to_owned()),
+        },
+        HardwareSpec {
+            id: "pikvm-v4-cm4".to_owned(),
+            name: "PiKVM v3/v4 (Raspberry Pi CM4 ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 2048,
+            wifi: true,
+            bluetooth: true,
+            usb_otg_udc: true,
+            video_capture: true,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: Some("kvm-usb".to_owned()),
+            flash_method: Some("sd-dd".to_owned()),
+        },
+        HardwareSpec {
+            id: "blikvm-cm4".to_owned(),
+            name: "BliKVM CM4/v4 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 2048,
+            wifi: false,
+            bluetooth: false,
+            usb_otg_udc: true,
+            video_capture: true,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: Some("kvm-usb".to_owned()),
+            flash_method: Some("sd-dd".to_owned()),
+        },
+        HardwareSpec {
+            id: "tinypilot-rpi4".to_owned(),
+            name: "TinyPilot Voyager / Raspberry Pi 4 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 2048,
+            wifi: true,
+            bluetooth: false,
+            usb_otg_udc: true,
+            video_capture: true,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: Some("kvm-usb".to_owned()),
+            flash_method: Some("sd-dd".to_owned()),
+        },
+        HardwareSpec {
+            id: "gl-rm1-comet".to_owned(),
+            name: "GL.iNet Comet GL-RM1 (ARM64)".to_owned(),
+            arch: "aarch64".to_owned(),
+            os: "linux".to_owned(),
+            ram_mb: 1024,
+            wifi: false,
+            bluetooth: false,
+            usb_otg_udc: true,
+            video_capture: true,
+            desktop_gpu: false,
+            default_profile: "hardware".to_owned(),
+            rust_target: "aarch64-unknown-linux-gnu".to_owned(),
+            supported_roles: vec![DeployRole::Node, DeployRole::Controller],
+            docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: Some("kvm-usb".to_owned()),
+            flash_method: Some("emmc-dd".to_owned()),
         },
         HardwareSpec {
             id: "rpi-zero2w".to_owned(),
@@ -183,6 +283,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi3-arm64".to_owned(),
@@ -199,6 +301,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi3-armv7".to_owned(),
@@ -215,6 +319,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "armv7-unknown-linux-gnueabihf".to_owned(),
             supported_roles: vec![DeployRole::Node],
             docker_platform: "linux/arm/v7".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi4-arm64".to_owned(),
@@ -231,6 +337,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi5-arm64".to_owned(),
@@ -247,6 +355,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi-cm4-arm64".to_owned(),
@@ -263,6 +373,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "rpi-cm5-arm64".to_owned(),
@@ -279,6 +391,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "x86_64-linux-gnu".to_owned(),
@@ -295,6 +409,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "x86_64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/amd64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "aarch64-linux-gnu".to_owned(),
@@ -311,6 +427,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-unknown-linux-gnu".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "macos-arm64".to_owned(),
@@ -327,6 +445,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "aarch64-apple-darwin".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/arm64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
         HardwareSpec {
             id: "windows-x86_64".to_owned(),
@@ -343,6 +463,8 @@ pub fn builtin_profiles() -> Vec<HardwareSpec> {
             rust_target: "x86_64-pc-windows-msvc".to_owned(),
             supported_roles: vec![DeployRole::Node, DeployRole::Controller],
             docker_platform: "linux/amd64".to_owned(),
+            appliance_kind: None,
+            flash_method: None,
         },
     ]
 }

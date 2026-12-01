@@ -19,7 +19,8 @@ pub fn detect_hardware_with_root(root: &Path) -> HardwareSpec {
 /// Probes hardware capabilities under `root` with explicit `host_arch` and `host_os`
 /// overrides (primarily for deterministic cross-platform tests).
 pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> HardwareSpec {
-    let dt_model = read_device_tree_model(root);
+    let dt_model = read_device_tree_text(root, "proc/device-tree/model");
+    let dt_compatible = read_device_tree_text(root, "proc/device-tree/compatible");
     let mem_mb = read_meminfo_mb(root);
     let usb_otg_udc = dir_has_entries(&root.join("sys/class/udc"));
     let bluetooth = dir_has_entries(&root.join("sys/class/bluetooth"));
@@ -29,17 +30,24 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
     let arch = normalize_arch(host_arch);
     let os = normalize_os(host_os);
 
-    if let Some(model) = dt_model.as_deref() {
-        if let Some(mut spec) = match_device_tree_profile(model, &arch) {
-            if let Some(mb) = mem_mb {
-                spec.ram_mb = mb;
-            }
-            spec.wifi |= wifi;
-            spec.bluetooth |= bluetooth;
-            spec.usb_otg_udc |= usb_otg_udc;
-            spec.video_capture |= video_capture;
-            return spec;
+    let matched = dt_model
+        .as_deref()
+        .and_then(|m| match_device_tree_profile(m, &arch))
+        .or_else(|| {
+            dt_compatible
+                .as_deref()
+                .and_then(|c| match_device_tree_profile(c, &arch))
+        });
+
+    if let Some(mut spec) = matched {
+        if let Some(mb) = mem_mb {
+            spec.ram_mb = mb;
         }
+        spec.wifi |= wifi;
+        spec.bluetooth |= bluetooth;
+        spec.usb_otg_udc |= usb_otg_udc;
+        spec.video_capture |= video_capture;
+        return spec;
     }
 
     let ram_mb = mem_mb.unwrap_or_else(|| default_ram_mb(&arch, &os));
@@ -77,41 +85,52 @@ pub fn detect_hardware_with_env(root: &Path, host_arch: &str, host_os: &str) -> 
         rust_target,
         supported_roles,
         docker_platform,
+        appliance_kind: None,
+        flash_method: None,
     }
 }
 
 fn match_device_tree_profile(model: &str, normalized_arch: &str) -> Option<HardwareSpec> {
     let lower = model.to_ascii_lowercase();
-    let profile_id =
-        if lower.contains("milkv") || lower.contains("duo s") || lower.contains("sg2000") {
-            "milkv-duo-s-512m"
-        } else if normalized_arch == "armv7"
-            && (lower.contains("raspberry pi 3")
-                || lower.contains("raspberry pi zero 2")
-                || lower.contains("raspberry pi"))
-        {
-            "rpi3-armv7"
-        } else if lower.contains("compute module 5") {
-            "rpi-cm5-arm64"
-        } else if lower.contains("compute module 4") {
-            "rpi-cm4-arm64"
-        } else if lower.contains("raspberry pi 5") {
-            "rpi5-arm64"
-        } else if lower.contains("raspberry pi 4") {
-            "rpi4-arm64"
-        } else if lower.contains("raspberry pi 3") {
-            "rpi3-arm64"
-        } else if lower.contains("raspberry pi zero 2") {
-            "rpi-zero2w"
-        } else {
-            return None;
-        };
+    let profile_id = if lower.contains("nanokvm") || lower.contains("sg2002") {
+        "nanokvm-riscv64"
+    } else if lower.contains("pikvm") {
+        "pikvm-v4-cm4"
+    } else if lower.contains("blikvm") {
+        "blikvm-cm4"
+    } else if lower.contains("tinypilot") {
+        "tinypilot-rpi4"
+    } else if lower.contains("gl-rm1") {
+        "gl-rm1-comet"
+    } else if lower.contains("milkv") || lower.contains("duo s") || lower.contains("sg2000") {
+        "milkv-duo-s-512m"
+    } else if normalized_arch == "armv7"
+        && (lower.contains("raspberry pi 3")
+            || lower.contains("raspberry pi zero 2")
+            || lower.contains("raspberry pi"))
+    {
+        "rpi3-armv7"
+    } else if lower.contains("compute module 5") {
+        "rpi-cm5-arm64"
+    } else if lower.contains("compute module 4") {
+        "rpi-cm4-arm64"
+    } else if lower.contains("raspberry pi 5") {
+        "rpi5-arm64"
+    } else if lower.contains("raspberry pi 4") {
+        "rpi4-arm64"
+    } else if lower.contains("raspberry pi 3") {
+        "rpi3-arm64"
+    } else if lower.contains("raspberry pi zero 2") {
+        "rpi-zero2w"
+    } else {
+        return None;
+    };
 
     find_profile(profile_id)
 }
 
-fn read_device_tree_model(root: &Path) -> Option<String> {
-    let bytes = fs::read(root.join("proc/device-tree/model")).ok()?;
+fn read_device_tree_text(root: &Path, rel: &str) -> Option<String> {
+    let bytes = fs::read(root.join(rel)).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let trimmed = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     if trimmed.is_empty() {

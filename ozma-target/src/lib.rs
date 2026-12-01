@@ -14,7 +14,9 @@ pub use catalog::{
     HardwareSpec, TargetError,
 };
 pub use detect::{detect_hardware, detect_hardware_with_env, detect_hardware_with_root};
-pub use plan::{plan_build, plan_build_with_host, BuildOverrides, BuildPlan};
+pub use plan::{
+    plan_build, plan_build_with_host, plan_flash, BuildOverrides, BuildPlan, FlashPlan,
+};
 
 /// Loads a [`HardwareSpec`] from a JSON file on disk.
 pub fn load_spec_file(path: &Path) -> Result<HardwareSpec, TargetError> {
@@ -480,5 +482,201 @@ mod tests {
             spec.effective_supported_roles(),
             vec![DeployRole::Node, DeployRole::Controller]
         );
+        assert_eq!(spec.appliance_kind, None);
+        assert_eq!(spec.flash_method, None);
+    }
+
+    #[test]
+    fn builtin_catalog_contains_kvm_usb_appliances() {
+        let nano = find_profile("nanokvm-riscv64").expect("nanokvm-riscv64");
+        assert_eq!(nano.arch, "riscv64");
+        assert_eq!(nano.effective_rust_target(), "riscv64gc-unknown-linux-gnu");
+        assert_eq!(nano.ram_mb, 256);
+        assert!(nano.usb_otg_udc);
+        assert!(nano.video_capture);
+        assert_eq!(nano.default_profile, "hardware");
+        assert_eq!(nano.appliance_kind.as_deref(), Some("kvm-usb"));
+        assert!(nano.flash_method.is_some());
+
+        let nano_plan = plan_build_with_host(
+            &nano,
+            &BuildOverrides::default(),
+            "x86_64-unknown-linux-gnu",
+        );
+        assert!(nano_plan.no_default_features);
+        assert!(nano_plan
+            .cargo_args
+            .contains(&"--no-default-features".to_owned()));
+
+        let pikvm = find_profile("pikvm-v4-cm4").expect("pikvm-v4-cm4");
+        assert_eq!(pikvm.effective_rust_target(), "aarch64-unknown-linux-gnu");
+        assert_eq!(pikvm.ram_mb, 2048);
+        assert!(pikvm.wifi);
+        assert!(pikvm.bluetooth);
+        assert!(pikvm.usb_otg_udc);
+        assert!(pikvm.video_capture);
+        assert_eq!(pikvm.default_profile, "hardware");
+        assert_eq!(pikvm.appliance_kind.as_deref(), Some("kvm-usb"));
+
+        let blikvm = find_profile("blikvm-cm4").expect("blikvm-cm4");
+        assert_eq!(blikvm.effective_rust_target(), "aarch64-unknown-linux-gnu");
+        assert_eq!(blikvm.ram_mb, 2048);
+        assert!(blikvm.usb_otg_udc);
+        assert!(blikvm.video_capture);
+        assert_eq!(blikvm.appliance_kind.as_deref(), Some("kvm-usb"));
+
+        let tinypilot = find_profile("tinypilot-rpi4").expect("tinypilot-rpi4");
+        assert_eq!(
+            tinypilot.effective_rust_target(),
+            "aarch64-unknown-linux-gnu"
+        );
+        assert_eq!(tinypilot.ram_mb, 2048);
+        assert!(tinypilot.wifi);
+        assert!(tinypilot.usb_otg_udc);
+        assert!(tinypilot.video_capture);
+        assert_eq!(tinypilot.appliance_kind.as_deref(), Some("kvm-usb"));
+
+        let comet = find_profile("gl-rm1-comet").expect("gl-rm1-comet");
+        assert_eq!(comet.effective_rust_target(), "aarch64-unknown-linux-gnu");
+        assert_eq!(comet.ram_mb, 1024);
+        assert!(comet.usb_otg_udc);
+        assert!(comet.video_capture);
+        assert_eq!(comet.appliance_kind.as_deref(), Some("kvm-usb"));
+    }
+
+    #[test]
+    fn detect_kvm_usb_appliances_from_device_tree_hints() {
+        let cases = [
+            (
+                "nanokvm-model",
+                "proc/device-tree/model",
+                b"Sipeed NanoKVM-PCIe\0".as_slice(),
+                "riscv64",
+                "nanokvm-riscv64",
+            ),
+            (
+                "sg2002-compat",
+                "proc/device-tree/compatible",
+                b"sophgo,sg2002\0".as_slice(),
+                "riscv64",
+                "nanokvm-riscv64",
+            ),
+            (
+                "pikvm-model",
+                "proc/device-tree/model",
+                b"PiKVM v4 Plus (Raspberry Pi Compute Module 4)\0".as_slice(),
+                "aarch64",
+                "pikvm-v4-cm4",
+            ),
+            (
+                "blikvm-model",
+                "proc/device-tree/model",
+                b"BliKVM CM4 v4\0".as_slice(),
+                "aarch64",
+                "blikvm-cm4",
+            ),
+            (
+                "tinypilot-model",
+                "proc/device-tree/model",
+                b"TinyPilot Voyager 2a (Raspberry Pi 4)\0".as_slice(),
+                "aarch64",
+                "tinypilot-rpi4",
+            ),
+            (
+                "gl-rm1-model",
+                "proc/device-tree/model",
+                b"GL.iNet GL-RM1 Comet\0".as_slice(),
+                "aarch64",
+                "gl-rm1-comet",
+            ),
+        ];
+
+        for (label, dt_rel, dt_bytes, arch, expected_id) in cases {
+            let root = TestRoot::new(label);
+            root.write_file(dt_rel, dt_bytes);
+            let spec = detect_hardware_with_env(&root.path, arch, "linux");
+            assert_eq!(spec.id, expected_id, "case {label}");
+            assert_eq!(spec.appliance_kind.as_deref(), Some("kvm-usb"));
+        }
+    }
+
+    #[test]
+    fn plan_flash_generates_safe_commands_and_outputs() {
+        let nano = find_profile("nanokvm-riscv64").expect("nanokvm-riscv64");
+        let plan = plan_flash(
+            &nano,
+            "/dev/mmcblk0",
+            Some(Path::new("out/nanokvm-ozma.img")),
+        )
+        .expect("plan_flash nanokvm");
+
+        assert_eq!(plan.board_id, "nanokvm-riscv64");
+        assert_eq!(plan.target_device, "/dev/mmcblk0");
+        assert_eq!(plan.image_path, "out/nanokvm-ozma.img");
+        assert!(plan
+            .image_build_cmd
+            .contains("dev/scripts/build-node-image.sh --arch riscv64"));
+        assert!(plan
+            .notes
+            .iter()
+            .any(|n| n.contains("dev/scripts/build-riscv-image.sh")));
+        assert!(plan
+            .cross_build_cmd
+            .contains("--target riscv64gc-unknown-linux-gnu"));
+        assert!(plan.cross_build_cmd.contains("--no-default-features"));
+        assert!(plan.flash_cmd.contains(
+            "dd if=out/nanokvm-ozma.img of=/dev/mmcblk0 bs=4M status=progress conv=fsync"
+        ));
+        assert!(plan.flash_cmd.contains("sync"));
+
+        let json = plan.to_json_pretty().expect("flash json");
+        let decoded: FlashPlan = serde_json::from_str(&json).expect("round-trip flash json");
+        assert_eq!(decoded, plan);
+
+        let summary = plan.to_summary();
+        assert!(summary.contains("nanokvm-riscv64"));
+        assert!(summary.contains("/dev/mmcblk0"));
+
+        let script = plan.to_shell_script();
+        assert!(script.starts_with("#!/usr/bin/env bash"));
+        assert!(script.contains("dd if=out/nanokvm-ozma.img of=/dev/mmcblk0"));
+
+        let pikvm = find_profile("pikvm-v4-cm4").expect("pikvm");
+        let pikvm_plan = plan_flash(&pikvm, "/dev/sdb", None).expect("plan_flash pikvm");
+        assert_eq!(pikvm_plan.image_path, "images/ozma-node-aarch64.img");
+        assert!(pikvm_plan
+            .image_build_cmd
+            .contains("dev/scripts/build-node-image.sh --arch aarch64"));
+        assert!(!pikvm_plan.cross_build_cmd.contains("--no-default-features"));
+    }
+
+    #[test]
+    fn plan_flash_rejects_unsafe_or_empty_devices() {
+        let pikvm = find_profile("pikvm-v4-cm4").expect("pikvm");
+        for bad in [
+            "",
+            "   ",
+            "/",
+            "/dev",
+            "/dev/",
+            "sdb",
+            "/tmp/fake-dev",
+            "/dev/sda",
+            "/dev/sda1",
+            "/dev/vda",
+            "/dev/xvda1",
+            "/dev/nvme0n1",
+            "/dev/nvme0n1p1",
+            "/dev/null",
+            "/dev/zero",
+            "/dev/../sda",
+            "/dev/sdb; rm -rf /",
+        ] {
+            let err = plan_flash(&pikvm, bad, None).unwrap_err();
+            assert!(
+                matches!(err, TargetError::UnsafeTargetDevice { .. }),
+                "expected UnsafeTargetDevice for `{bad}`, got {err:?}"
+            );
+        }
     }
 }

@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ozma_target::{
     builtin_profiles, detect_hardware, detect_hardware_with_root, find_profile, load_spec_file,
-    plan_build, write_spec_template, BuildOverrides, DeployRole, HardwareSpec, TargetError,
+    plan_build, plan_flash, write_spec_template, BuildOverrides, DeployRole, HardwareSpec,
+    TargetError,
 };
 
 #[derive(Debug, Parser)]
@@ -39,6 +40,8 @@ enum Commands {
     },
     /// Generate a Cargo build and ozma-node runtime plan.
     Plan(PlanArgs),
+    /// Generate a safe dry-run image build and block-device flash plan.
+    Flash(FlashArgs),
     /// Write a customizable hardware.json template.
     Init {
         /// Output path for the generated JSON template.
@@ -110,6 +113,36 @@ struct PlanArgs {
     shell: bool,
 }
 
+#[derive(Debug, Args)]
+struct FlashArgs {
+    /// Use a built-in board or appliance ID (e.g. `nanokvm-riscv64`).
+    #[arg(long, conflicts_with_all = ["detect", "spec"])]
+    board: Option<String>,
+    /// Auto-detect hardware from the local machine (default when no source flag is passed).
+    #[arg(long, conflicts_with_all = ["board", "spec"])]
+    detect: bool,
+    /// Load a custom HardwareSpec JSON file.
+    #[arg(long, conflicts_with_all = ["board", "detect"])]
+    spec: Option<PathBuf>,
+    /// Override filesystem root when using --detect.
+    #[arg(long)]
+    root: Option<PathBuf>,
+
+    /// Target block device path for dd dry-run planning (e.g. `/dev/mmcblk0` or `/dev/sdb`).
+    #[arg(long)]
+    device: String,
+    /// Output image path (defaults to `images/ozma-node-<arch>.img`).
+    #[arg(long)]
+    image_out: Option<PathBuf>,
+
+    /// Emit the flash plan as JSON.
+    #[arg(long, conflicts_with = "shell")]
+    json: bool,
+    /// Emit a bash flash script (dry-run output; never writes to block devices).
+    #[arg(long, conflicts_with = "json")]
+    shell: bool,
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     run(cli)
@@ -146,9 +179,28 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Commands::Plan(args) => {
-            let spec = resolve_spec(&args)?;
+            let spec = resolve_spec_source(
+                args.board.as_deref(),
+                args.spec.as_deref(),
+                args.root.as_deref(),
+            )?;
             let overrides = build_overrides(&args);
             let plan = plan_build(&spec, &overrides);
+            if args.json {
+                println!("{}", plan.to_json_pretty()?);
+            } else if args.shell {
+                print!("{}", plan.to_shell_script());
+            } else {
+                print!("{}", plan.to_summary());
+            }
+        }
+        Commands::Flash(args) => {
+            let spec = resolve_spec_source(
+                args.board.as_deref(),
+                args.spec.as_deref(),
+                args.root.as_deref(),
+            )?;
+            let plan = plan_flash(&spec, &args.device, args.image_out.as_deref())?;
             if args.json {
                 println!("{}", plan.to_json_pretty()?);
             } else if args.shell {
@@ -173,16 +225,20 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-fn resolve_spec(args: &PlanArgs) -> Result<HardwareSpec> {
-    if let Some(id) = &args.board {
+fn resolve_spec_source(
+    board: Option<&str>,
+    spec_path: Option<&Path>,
+    root: Option<&Path>,
+) -> Result<HardwareSpec> {
+    if let Some(id) = board {
         return find_profile(id)
-            .ok_or_else(|| TargetError::UnknownBoard(id.clone()))
+            .ok_or_else(|| TargetError::UnknownBoard(id.to_owned()))
             .context("failed to resolve --board");
     }
-    if let Some(path) = &args.spec {
+    if let Some(path) = spec_path {
         return load_spec_file(path).context("failed to load --spec");
     }
-    let spec = match &args.root {
+    let spec = match root {
         Some(root) => detect_hardware_with_root(root),
         None => detect_hardware(),
     };
@@ -358,6 +414,33 @@ mod tests {
                 assert_eq!(output, PathBuf::from("custom.json"));
                 assert_eq!(board.as_deref(), Some("milkv-duo-s-512m"));
                 assert!(force);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_flash_subcommand() {
+        let cli = Cli::try_parse_from([
+            "ozma-target",
+            "flash",
+            "--board",
+            "nanokvm-riscv64",
+            "--device",
+            "/dev/mmcblk0",
+            "--image-out",
+            "images/custom.img",
+            "--json",
+        ])
+        .expect("parse flash");
+
+        match cli.command {
+            Commands::Flash(args) => {
+                assert_eq!(args.board.as_deref(), Some("nanokvm-riscv64"));
+                assert_eq!(args.device, "/dev/mmcblk0");
+                assert_eq!(args.image_out, Some(PathBuf::from("images/custom.img")));
+                assert!(args.json);
+                assert!(!args.shell);
             }
             other => panic!("unexpected command: {other:?}"),
         }
