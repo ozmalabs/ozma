@@ -895,9 +895,19 @@ fn normalize_payload(data: &mut [u8], header: &KvmfrFrameHeader) -> Result<(), A
 
             let width = header.width as usize;
             let height = header.height as usize;
-            let y_size = width * height;
-            let chroma = (width / 2) * (height / 2);
-            if data.len() < y_size + chroma * 2 {
+            let y_size = width.checked_mul(height).ok_or_else(|| {
+                invalid_kvmfr("KVMFR YUV420 luma plane size overflows memory accounting.")
+            })?;
+            let chroma = (width / 2).checked_mul(height / 2).ok_or_else(|| {
+                invalid_kvmfr("KVMFR YUV420 chroma plane size overflows memory accounting.")
+            })?;
+            let payload_len = chroma
+                .checked_mul(2)
+                .and_then(|chroma_bytes| y_size.checked_add(chroma_bytes))
+                .ok_or_else(|| {
+                    invalid_kvmfr("KVMFR YUV420 payload size overflows memory accounting.")
+                })?;
+            if data.len() < payload_len {
                 return Err(invalid_kvmfr(
                     "KVMFR planar YUV420 payload is shorter than its planes.",
                 ));
@@ -1255,6 +1265,25 @@ mod tests {
         let shm = vec![0u8; OFFSET + 12];
         let error = extract_frame(&shm, &header).unwrap_err();
         assert_eq!(error.code, codes::UNSUPPORTED);
+    }
+
+    #[test]
+    fn planar_yuv420_rejects_overflowing_plane_math() {
+        let header = KvmfrFrameHeader {
+            frame_serial: 1,
+            frame_type: FRAME_TYPE_YUV420,
+            width: u32::MAX - 1,
+            height: u32::MAX - 1,
+            stride: u32::MAX - 1,
+            pitch: u32::MAX - 1,
+            offset: OFFSET as u32,
+            data_size: u32::MAX,
+            flags: 0,
+            rotation: 0,
+            damaged_rects_count: 0,
+        };
+        let error = normalize_payload(&mut [], &header).unwrap_err();
+        assert_eq!(error.code, codes::CAPTURE_UNAVAILABLE);
     }
 
     #[tokio::test]
