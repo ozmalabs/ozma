@@ -29,6 +29,15 @@ use tracing::{debug, error, info, warn};
 
 use crate::{ClipboardContent, ClipboardManager};
 
+const DEFAULT_LIST_LIMIT: usize = 20;
+
+fn requested_list_limit(params: &Value) -> usize {
+    params["limit"]
+        .as_u64()
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or(DEFAULT_LIST_LIMIT)
+}
+
 // ── Request / Response types ──────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
@@ -222,7 +231,7 @@ async fn handle_connection<R, W>(
             }
 
             "LIST" => {
-                let limit = req.params["limit"].as_u64().unwrap_or(20) as usize;
+                let limit = requested_list_limit(&req.params);
                 let entries = mgr.ring.lock().await.list(limit);
                 send_response(
                     &mut writer,
@@ -305,6 +314,28 @@ async fn handle_connection<R, W>(
                 .await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_limit_rejects_unrepresentable_values() {
+        assert_eq!(
+            requested_list_limit(&serde_json::json!({})),
+            DEFAULT_LIST_LIMIT
+        );
+        assert_eq!(requested_list_limit(&serde_json::json!({"limit": 7})), 7);
+        assert_eq!(
+            requested_list_limit(&serde_json::json!({"limit": -1})),
+            DEFAULT_LIST_LIMIT
+        );
+        assert_eq!(
+            requested_list_limit(&serde_json::json!({"limit": u64::MAX})),
+            usize::try_from(u64::MAX).unwrap_or(DEFAULT_LIST_LIMIT)
+        );
     }
 }
 
