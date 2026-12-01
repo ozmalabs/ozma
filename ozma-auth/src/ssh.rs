@@ -458,13 +458,23 @@ impl SshKeyAuthenticator {
 
     /// Parse the configured file. Unreadable files are `auth.ssh_unavailable`.
     pub fn load_authorized_keys(&self) -> Result<AuthorizedKeys> {
-        let bytes = fs::read(&self.authorized_keys).map_err(|error| {
+        let mut file = fs::File::open(&self.authorized_keys).map_err(|error| {
             ApiError::new(
                 codes::SSH_UNAVAILABLE,
                 format!("cannot read the SSH authorized_keys file: {error}"),
             )
             .with_remediation("create the file or configure an existing authorized_keys path")
         })?;
+        let mut bytes = Vec::with_capacity(MAX_AUTHORIZED_KEYS_BYTES.min(4096));
+        Read::by_ref(&mut file)
+            .take((MAX_AUTHORIZED_KEYS_BYTES as u64) + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                ApiError::new(
+                    codes::SSH_UNAVAILABLE,
+                    format!("cannot read the SSH authorized_keys file: {error}"),
+                )
+            })?;
         if bytes.len() > MAX_AUTHORIZED_KEYS_BYTES {
             return Err(ApiError::new(
                 codes::SSH_UNAVAILABLE,
