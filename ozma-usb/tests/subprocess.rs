@@ -141,3 +141,18 @@ fn system_runner_reports_a_missing_executable() {
         .unwrap_err();
     assert_eq!(error.kind(), "missing-command");
 }
+
+#[cfg(unix)]
+#[test]
+fn system_runner_bounds_large_output_without_deadlock() {
+    let output = SystemCommandRunner
+        .run(&CommandSpec::new(
+            "sh",
+            ["-c", "printf '%*s' 5000000 x; printf '%*s' 100000 x >&2"],
+        ))
+        .unwrap();
+    assert!(output.stdout.ends_with("[output truncated]"));
+    assert!(output.stderr.ends_with("[output truncated]"));
+    assert!(output.stdout.len() <= 4 * 1024 * 1024 + 32);
+    assert!(output.stderr.len() <= 64 * 1024 + 32);
+}

@@ -6,7 +6,34 @@
 //! Bus IDs, hosts, and ports are validated and may not begin with `-`, so a
 //! caller cannot smuggle an extra option into `usbip`.
 
+use std::io::Read;
 use std::process::{Command, Stdio};
+use std::thread;
+
+const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_STDERR_BYTES: usize = 64 * 1024;
+const TRUNCATION_MARKER: &str = " [output truncated]";
+
+fn read_bounded(mut stream: impl Read, limit: usize) -> (Vec<u8>, bool) {
+    let mut bytes = Vec::with_capacity(limit.min(4096));
+    let mut chunk = [0u8; 8192];
+    let mut truncated = false;
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let remaining = limit.saturating_sub(bytes.len());
+                if remaining > 0 {
+                    bytes.extend_from_slice(&chunk[..n.min(remaining)]);
+                }
+                if n > remaining || bytes.len() == limit {
+                    truncated = true;
+                }
+            }
+        }
+    }
+    (bytes, truncated)
+}
 
 use serde::{Deserialize, Serialize};
 
@@ -92,10 +119,12 @@ impl CommandRunner for SystemCommandRunner {
         }
 
         let rendered = render_command(command);
-        let output = Command::new(&command.program)
+        let mut child = Command::new(&command.program)
             .args(&command.args)
             .stdin(Stdio::null())
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|source| {
                 if source.kind() == std::io::ErrorKind::NotFound {
                     UsbError::MissingCommand {
@@ -110,19 +139,36 @@ impl CommandRunner for SystemCommandRunner {
                 }
             })?;
 
-        let status = output.status.code().unwrap_or(-1);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        if !output.status.success() {
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        let stdout_reader = thread::spawn(move || read_bounded(stdout, MAX_STDOUT_BYTES));
+        let stderr_reader = thread::spawn(move || read_bounded(stderr, MAX_STDERR_BYTES));
+        let status = child.wait().map_err(|source| UsbError::Spawn {
+            command: rendered.clone(),
+            source,
+        })?;
+        let (stdout, stdout_truncated) = stdout_reader.join().unwrap_or_default();
+        let (stderr, stderr_truncated) = stderr_reader.join().unwrap_or_default();
+
+        let status_code = status.code().unwrap_or(-1);
+        let mut stdout = String::from_utf8_lossy(&stdout).into_owned();
+        let mut stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
+        if stdout_truncated {
+            stdout.push_str(TRUNCATION_MARKER);
+        }
+        if stderr_truncated {
+            stderr.push_str(TRUNCATION_MARKER);
+        }
+        if !status.success() {
             return Err(UsbError::CommandFailed {
                 command: rendered,
-                status,
+                status: status_code,
                 stderr,
             });
         }
 
         Ok(CommandOutput {
-            status,
+            status: status_code,
             stdout,
             stderr,
         })
