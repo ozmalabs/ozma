@@ -9,6 +9,7 @@
 //! that is absent from `--i2c-allow`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -42,6 +43,18 @@ pub const MIN_DETECT_TIMEOUT_MS: u64 = 100;
 pub const MAX_DETECT_TIMEOUT_MS: u64 = 10_000;
 /// Bounded `i2cdetect` stdout read.
 const MAX_DETECT_OUTPUT_BYTES: usize = 64 * 1024;
+
+fn read_detect_pipe<R: std::io::Read>(mut reader: R) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take(MAX_DETECT_OUTPUT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_DETECT_OUTPUT_BYTES {
+        bytes.truncate(MAX_DETECT_OUTPUT_BYTES);
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 /// True when `address` is an ordinary 7-bit user target.
 ///
@@ -860,6 +873,14 @@ fn pec_supported(bus: u16) -> Result<bool, BusError> {
                 "could not start i2cdetect -F on bus {bus}: {error}"
             )),
         })?;
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_detect_pipe(pipe)));
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_detect_pipe(pipe)));
     let deadline = Instant::now() + Duration::from_millis(DEFAULT_DETECT_TIMEOUT_MS);
     let status = loop {
         match child.try_wait() {
@@ -885,13 +906,13 @@ fn pec_supported(bus: u16) -> Result<bool, BusError> {
             }
         }
     };
-    let mut stdout = String::new();
-    if let Some(pipe) = child.stdout.take() {
-        use std::io::Read as _;
-        let _ = pipe
-            .take(MAX_DETECT_OUTPUT_BYTES as u64)
-            .read_to_string(&mut stdout);
-    }
+    let stdout = stdout_pipe
+        .and_then(|handle| handle.join().ok())
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let _ = stderr_pipe
+        .and_then(|handle| handle.join().ok())
+        .and_then(Result::ok);
     if !status.success() {
         return Err(BusError::Unsupported {
             detail: format!("i2cdetect -F on bus {bus} exited with {status}"),
@@ -1238,6 +1259,14 @@ fn detect_real(bus: u16, timeout: Duration) -> Result<Vec<u8>, BusError> {
             },
             _ => io_failed(format!("could not start i2cdetect on bus {bus}: {error}")),
         })?;
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_detect_pipe(pipe)));
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_detect_pipe(pipe)));
 
     let deadline = Instant::now() + timeout;
     let status = loop {
@@ -1266,18 +1295,14 @@ fn detect_real(bus: u16, timeout: Duration) -> Result<Vec<u8>, BusError> {
         }
     };
 
-    let mut stdout = String::new();
-    if let Some(pipe) = child.stdout.take() {
-        use std::io::Read as _;
-        let _ = pipe
-            .take(MAX_DETECT_OUTPUT_BYTES as u64)
-            .read_to_string(&mut stdout);
-    }
-    let mut stderr = String::new();
-    if let Some(pipe) = child.stderr.take() {
-        use std::io::Read as _;
-        let _ = pipe.take(2 * 1024).read_to_string(&mut stderr);
-    }
+    let stdout = stdout_pipe
+        .and_then(|handle| handle.join().ok())
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let stderr = stderr_pipe
+        .and_then(|handle| handle.join().ok())
+        .and_then(Result::ok)
+        .unwrap_or_default();
     if !status.success() {
         let detail = if stderr.trim().is_empty() {
             format!("i2cdetect on bus {bus} exited with {status}")
@@ -1876,6 +1901,16 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
     use tower::ServiceExt;
+
+    #[test]
+    fn detect_pipe_is_bounded() {
+        let output = read_detect_pipe(std::io::Cursor::new(vec![
+            b'x';
+            MAX_DETECT_OUTPUT_BYTES + 1024
+        ]))
+        .expect("bounded pipe read");
+        assert_eq!(output.len(), MAX_DETECT_OUTPUT_BYTES);
+    }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Call {
