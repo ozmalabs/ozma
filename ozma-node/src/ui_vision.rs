@@ -205,8 +205,13 @@ fn decode_to_rgb(bytes: &[u8], width: u32, height: u32) -> Option<RgbImage> {
 
 fn decode_jpeg_to_rgb(bytes: &[u8]) -> Option<RgbImage> {
     let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-    let pixels = decoder.decode().ok()?;
+    decoder.read_info().ok()?;
     let info = decoder.info()?;
+    let pixel_count = (info.width as usize).checked_mul(info.height as usize)?;
+    if pixel_count > MAX_VISION_PIXELS {
+        return None;
+    }
+    let pixels = decoder.decode().ok()?;
     let w = info.width as u32;
     let h = info.height as u32;
 
@@ -551,6 +556,37 @@ pub(crate) mod tests {
         png_bytes[20..24].copy_from_slice(&5000u32.to_be_bytes());
         let detector = HeuristicUiDetector::new();
         assert!(detector.detect(&png_bytes, 2, 2).is_empty());
+    }
+
+    #[test]
+    fn heuristic_detector_rejects_jpeg_over_pixel_budget_before_decode() {
+        let img = RgbImage::from_pixel(2, 2, Rgb([12, 34, 56]));
+        let mut jpeg_bytes = Vec::new();
+        jpeg_encoder::Encoder::new(&mut jpeg_bytes, 90)
+            .encode(
+                img.as_raw(),
+                img.width() as u16,
+                img.height() as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .expect("JPEG encode");
+
+        // Rewrite the first baseline/progressive SOF dimensions while leaving
+        // the compressed payload untouched. The decoder must reject the
+        // advertised 25M-pixel image before allocating its pixel buffer.
+        let sof = jpeg_bytes
+            .windows(2)
+            .position(|marker| {
+                marker[0] == 0xff
+                    && matches!(marker[1], 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf)
+            })
+            .expect("JPEG SOF marker")
+            + 2;
+        jpeg_bytes[sof + 3..sof + 5].copy_from_slice(&5000u16.to_be_bytes());
+        jpeg_bytes[sof + 5..sof + 7].copy_from_slice(&5000u16.to_be_bytes());
+
+        let detector = HeuristicUiDetector::new();
+        assert!(detector.detect(&jpeg_bytes, 2, 2).is_empty());
     }
 
     struct MockFrameSource {
