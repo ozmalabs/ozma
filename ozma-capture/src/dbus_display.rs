@@ -268,7 +268,10 @@ impl From<DmaBufError> for DBusError {
 
 fn align_up(value: usize, alignment: usize) -> usize {
     debug_assert!(alignment.is_power_of_two());
-    (value + alignment - 1) & !(alignment - 1)
+    value
+        .checked_add(alignment - 1)
+        .map(|aligned| aligned & !(alignment - 1))
+        .unwrap_or(usize::MAX)
 }
 
 fn read_le_u32(data: &[u8], offset: usize) -> Option<u32> {
@@ -3088,6 +3091,12 @@ fn missing_socket_error(path: &Path) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn align_up_does_not_wrap_at_usize_limit() {
+        assert_eq!(align_up(usize::MAX - 7, 8), usize::MAX - 7);
+        assert_eq!(align_up(usize::MAX, 8), usize::MAX);
+    }
     use crate::CaptureRegistry;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
