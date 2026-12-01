@@ -106,6 +106,35 @@ node service. Prove direct-path success where possible and force direct-path
 failure to prove authorized relay fallback, then verify reconnect, revoke,
 expiry, Connect outage, and truthful path status without OS route changes.
 
+#### Next planned gateway admission work (not implemented)
+
+- Extend client-device enrollment with a separate Ed25519 public key for
+  service-session proof. It must be distinct from the existing WireGuard
+  X25519 key. Generate and keep the Ed25519 private key in platform-protected
+  client storage; never derive it from or reuse the WireGuard private key.
+  Connect snapshots the signing key into each future service grant. Grants
+  issued without this key are not eligible for gateway admission.
+- Authenticate gateway-to-Connect calls with a dedicated inbound mTLS gateway
+  principal on a private API path. Give it only session-consume and
+  session-status permissions. Do not reuse Connect's outbound relay client
+  certificate or trust caller-supplied identity headers.
+- The gateway sends a fresh challenge to the client over the established
+  DataChannel. The client signs a domain-separated transcript containing the
+  session/device/controller/service tuple, challenge, and DataChannel binding.
+  Connect verifies proof against the grant's snapshotted Ed25519 key, rechecks
+  current ownership/lifecycle state and fixed service/audience, and atomically
+  marks the ticket consumed before returning admission. Ticket, identity, proof,
+  or lifecycle mismatch fails closed.
+- Treat the five-minute ticket expiry as the admission deadline. After
+  admission, renew an authenticated status lease every 5–10 seconds, with each
+  lease capped at 10 seconds. Revoke or invalid state denies renewal; close
+  channels within 30 seconds. If Connect is unreachable, fail closed within
+  15 seconds. Polling current grant state is the initial alpha mechanism; a
+  durable push/outbox can be considered after the single-zone path is measured.
+- The current typed offer client only receives authorization offers. It does
+  not prove device-key possession, consume a ticket, or establish a channel;
+  UI must not report the service connected until these gateway gates pass.
+
 #### Linux helper security design
 
 Keep the user-session coordinator responsible for Connect API calls, account
