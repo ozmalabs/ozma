@@ -144,6 +144,31 @@ expiry, Connect outage, and truthful path status without OS route changes.
   not prove device-key possession, consume a ticket, or establish a channel;
   UI must not report the service connected until these gateway gates pass.
 
+#### Service transport endpoint and DataChannel decision (not implemented)
+
+- Do not treat the existing native `ozma-webrtc` helper as the endpoint for
+  `ozma.controller.ui-api`. That helper runs with an Ozma node and serves node
+  display sessions; adding a DataChannel there would terminate at that node,
+  not at the controller UI/API service.
+- Put the direct-path service adapter at the controller service that owns the
+  UI/API. Put relay fallback in a separate, bounded service gateway that joins
+  only an authorized client session to that controller adapter. The gateway
+  must not be an open proxy, and FastAPI remains the authorization/control
+  plane rather than forwarding service bytes.
+- Before implementing any DataChannel protocol, decide whether v1 exposes a
+  fixed typed controller RPC or a tightly allowlisted set of same-origin HTTP
+  resources. Define each operation/resource, method, authentication behavior,
+  and response semantics. Do not accept arbitrary client-supplied HTTP methods,
+  paths, URLs, hosts, ports, or redirect targets.
+- If DataChannel is selected, specify versioned framing, request IDs, ordered
+  reliability, chunk/message/body bounds, concurrent request limits, rate and
+  idle timeouts, and binary response handling. Bind admission to the existing
+  Ed25519 proof challenge and exact service tuple; keep controller-side
+  authorization active after transport admission.
+- Reuse of the current node media helper is only a transport prototype option
+  for a node service with an explicit node service ID. It does not satisfy the
+  controller UI/API service gate or change the direct-target/gateway boundary.
+
 #### Linux helper security design
 
 Keep the user-session coordinator responsible for Connect API calls, account
