@@ -55,6 +55,7 @@ pub const MAX_SSH_PRINCIPAL_BYTES: usize = 256;
 /// The caller's requested principal is checked separately; using a constant
 /// here keeps caller input out of a file format that has an options grammar.
 const ALLOWED_SIGNER_PRINCIPAL: &str = "ozma-auth";
+const MAX_SSH_VERIFY_OUTPUT_BYTES: usize = 64 * 1024;
 
 const KEY_TYPES: &[&str] = &[
     "ssh-ed25519",
@@ -645,14 +646,23 @@ fn wait_with_timeout(mut child: Child, timeout: Duration) -> Result<Output> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let mut stdout = Vec::new();
-                let mut stderr = Vec::new();
-                if let Some(mut pipe) = child.stdout.take() {
-                    let _ = pipe.read_to_end(&mut stdout);
-                }
-                if let Some(mut pipe) = child.stderr.take() {
-                    let _ = pipe.read_to_end(&mut stderr);
-                }
+                // Drain both pipes concurrently: waiting for one pipe first can
+                // deadlock if ssh-keygen fills the other. Keep diagnostics
+                // bounded because the verifier is an external process.
+                let stdout_thread = child
+                    .stdout
+                    .take()
+                    .map(|pipe| std::thread::spawn(|| read_capped_output(pipe)));
+                let stderr_thread = child
+                    .stderr
+                    .take()
+                    .map(|pipe| std::thread::spawn(|| read_capped_output(pipe)));
+                let stdout = stdout_thread
+                    .and_then(|thread| thread.join().ok())
+                    .unwrap_or_default();
+                let stderr = stderr_thread
+                    .and_then(|thread| thread.join().ok())
+                    .unwrap_or_default();
                 return Ok(Output {
                     status,
                     stdout,
@@ -680,6 +690,16 @@ fn wait_with_timeout(mut child: Child, timeout: Duration) -> Result<Output> {
     }
 }
 
+fn read_capped_output(mut reader: impl Read) -> Vec<u8> {
+    let mut output = Vec::with_capacity(MAX_SSH_VERIFY_OUTPUT_BYTES + 1);
+    let _ = reader
+        .by_ref()
+        .take((MAX_SSH_VERIFY_OUTPUT_BYTES + 1) as u64)
+        .read_to_end(&mut output);
+    output.truncate(MAX_SSH_VERIFY_OUTPUT_BYTES);
+    output
+}
+
 #[cfg(unix)]
 fn restrict_permissions(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -700,6 +720,13 @@ fn restrict_permissions(_path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn ssh_verify_output_is_capped() {
+        let output = read_capped_output(Cursor::new(vec![b'x'; MAX_SSH_VERIFY_OUTPUT_BYTES + 1]));
+        assert_eq!(output.len(), MAX_SSH_VERIFY_OUTPUT_BYTES);
+    }
 
     fn blob(seed: u8) -> Vec<u8> {
         let mut blob = Vec::new();
