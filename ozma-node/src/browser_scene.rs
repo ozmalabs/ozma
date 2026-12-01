@@ -499,6 +499,21 @@ impl SceneProducer for BrowserSceneHub {
 
 impl BrowserSceneSink for BrowserSceneHub {
     fn ingest_resource(&self, id: u64, payload_base64: &str) -> Result<(), SceneSinkError> {
+        let max_encoded = self
+            .limits()
+            .max_resource_bytes
+            .saturating_add(2)
+            .saturating_div(3)
+            .saturating_mul(4);
+        if payload_base64.len() > max_encoded {
+            return Err(SceneSinkError::new(
+                "resource_too_large",
+                format!(
+                    "base64 resource exceeds the {} byte transport limit",
+                    self.limits().max_resource_bytes
+                ),
+            ));
+        }
         let payload = base64::engine::general_purpose::STANDARD
             .decode(payload_base64)
             .map_err(|error| {
@@ -708,6 +723,18 @@ mod tests {
             matches!(error, SceneIngestError::InvalidPlacement(message) if message.contains("maximum is 1"))
         );
         assert_eq!(hub.last_revision(), 0);
+    }
+
+    #[test]
+    fn browser_sink_rejects_oversized_base64_before_decoding() {
+        let hub = BrowserSceneHub::with_limits(BrowserSceneLimits {
+            max_resource_bytes: 3,
+            ..BrowserSceneLimits::default()
+        });
+        let encoded = "A".repeat(8);
+        let error = <BrowserSceneHub as BrowserSceneSink>::ingest_resource(&hub, 7, &encoded)
+            .expect_err("oversized base64 must be rejected before decoding");
+        assert_eq!(error.code, "resource_too_large");
     }
 
     #[test]
