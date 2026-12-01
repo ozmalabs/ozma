@@ -1213,7 +1213,9 @@ pub(crate) fn parse_hex_bytes(input: &str, max: usize) -> Result<Vec<u8>, BusErr
         ));
     }
     let mut bytes = Vec::with_capacity(cleaned.len() / 2);
-    for pair in cleaned.as_bytes().chunks_exact(2) {
+    let raw = cleaned.as_bytes();
+    for idx in 0..(raw.len() / 2) {
+        let pair = &raw[idx * 2..(idx + 1) * 2];
         let pair = std::str::from_utf8(pair).expect("ASCII hex digits");
         let byte = u8::from_str_radix(pair, 16)
             .map_err(|_| invalid_request("hex payload contains a non-hex pair".to_owned()))?;

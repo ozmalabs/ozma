@@ -184,7 +184,8 @@ fn decode_to_rgb(bytes: &[u8], width: u32, height: u32) -> Option<RgbImage> {
     }
     if bytes.len() == pixel_count.checked_mul(4)? {
         let mut rgb = Vec::with_capacity(pixel_count * 3);
-        for rgba in bytes.chunks_exact(4) {
+        for idx in 0..(bytes.len() / 4) {
+            let rgba = &bytes[idx * 4..(idx + 1) * 4];
             rgb.extend_from_slice(&rgba[..3]);
         }
         return RgbImage::from_raw(width, height, rgb);
@@ -211,15 +212,16 @@ fn decode_jpeg_to_rgb(bytes: &[u8]) -> Option<RgbImage> {
         }
         jpeg_decoder::PixelFormat::L16 => {
             let mut rgb = Vec::with_capacity((pixels.len() / 2) * 3);
-            for chunk in pixels.chunks_exact(2) {
-                let l = chunk[0];
+            for idx in 0..(pixels.len() / 2) {
+                let l = pixels[idx * 2];
                 rgb.extend_from_slice(&[l, l, l]);
             }
             RgbImage::from_raw(w, h, rgb)
         }
         jpeg_decoder::PixelFormat::CMYK32 => {
             let mut rgb = Vec::with_capacity((pixels.len() / 4) * 3);
-            for cmyk in pixels.chunks_exact(4) {
+            for idx in 0..(pixels.len() / 4) {
+                let cmyk = &pixels[idx * 4..(idx + 1) * 4];
                 let c = cmyk[0] as u16;
                 let m = cmyk[1] as u16;
                 let y = cmyk[2] as u16;

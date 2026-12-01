@@ -1705,7 +1705,8 @@ fn read_directory(
         let Some(data) = bytes.get(offset..offset.saturating_add(cluster_size)) else {
             return Err(invalid_fat32("directory cluster is outside the image"));
         };
-        for raw in data.chunks_exact(DIR_ENTRY_SIZE) {
+        for idx in 0..(data.len() / DIR_ENTRY_SIZE) {
+            let raw = &data[idx * DIR_ENTRY_SIZE..(idx + 1) * DIR_ENTRY_SIZE];
             if raw[0] == 0x00 {
                 return Ok(entries);
             }

@@ -605,9 +605,8 @@ impl Uac2AudioSink for PipeWireUac2Sink {
         }
 
         let bytes = frames * frame_bytes;
-        let samples: Vec<i16> = pcm[..bytes]
-            .chunks_exact(2)
-            .map(|sample| i16::from_le_bytes([sample[0], sample[1]]))
+        let samples: Vec<i16> = (0..(bytes / 2))
+            .map(|idx| i16::from_le_bytes([pcm[idx * 2], pcm[idx * 2 + 1]]))
             .collect();
         match self.sink.write_all(&samples) {
             Ok(()) => {

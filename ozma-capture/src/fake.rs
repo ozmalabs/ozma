@@ -395,10 +395,9 @@ mod tests {
         // A ramp would have runs of consecutive byte values; a mosaic should
         // not. Check the first 32-pixel block is flat, which is the property
         // that keeps the encoder out of the full-noise regime.
+        let block = &a.data()[..90];
         assert!(
-            a.data()[..90]
-                .chunks_exact(3)
-                .all(|pixel| pixel == &a.data()[..3]),
+            (0..(block.len() / 3)).all(|idx| block[idx * 3..(idx + 1) * 3] == block[..3]),
             "the first 32x32 block must be one uniform color"
         );
         assert!(
@@ -436,7 +435,9 @@ mod tests {
         );
         assert_ne!(first.data(), second.data());
         // Every Y sample is a 10-bit little-endian value in limited range.
-        for sample in first.data()[..64 * 32 * 2].chunks_exact(2) {
+        let y_plane = &first.data()[..64 * 32 * 2];
+        for idx in 0..(y_plane.len() / 2) {
+            let sample = &y_plane[idx * 2..(idx + 1) * 2];
             let value = u16::from_le_bytes([sample[0], sample[1]]);
             assert!(
                 (64..=960).contains(&value),
@@ -445,8 +446,7 @@ mod tests {
         }
         // The first 32x32 luma block is uniform (the block mosaic property).
         let first_luma = &first.data()[..2 * 32];
-        assert!(first_luma
-            .chunks_exact(2)
-            .all(|sample| sample == &first_luma[..2]));
+        assert!((0..(first_luma.len() / 2))
+            .all(|idx| first_luma[idx * 2..(idx + 1) * 2] == first_luma[..2]));
     }
 }

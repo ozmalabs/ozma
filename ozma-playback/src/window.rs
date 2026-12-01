@@ -276,7 +276,8 @@ fn window_worker(
                 }
                 buffer.clear();
                 buffer.reserve(rgb.len() / 3);
-                for pixel in rgb.chunks_exact(3) {
+                for idx in 0..(rgb.len() / 3) {
+                    let pixel = &rgb[idx * 3..(idx + 1) * 3];
                     buffer.push(
                         (u32::from(pixel[0]) << 16)
                             | (u32::from(pixel[1]) << 8)

@@ -2391,7 +2391,8 @@ async fn kill_owned_child(child: &mut Option<Child>) {
 /// reads is found on the next append.
 fn mpegts_has_keyframe(codec: CompressedCodec, bytes: &[u8]) -> bool {
     const TS_PACKET: usize = 188;
-    for packet in bytes.chunks_exact(TS_PACKET) {
+    for idx in 0..(bytes.len() / TS_PACKET) {
+        let packet = &bytes[idx * TS_PACKET..(idx + 1) * TS_PACKET];
         if packet[0] != 0x47 {
             continue;
         }

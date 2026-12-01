@@ -146,7 +146,7 @@ fn rgba_and_ppm_conversions_are_headless_and_exact() {
 
     let rgba = frame.to_rgba();
     assert_eq!(rgba.len(), 4 * 2 * 4);
-    assert!(rgba.chunks_exact(4).all(|pixel| pixel[3] == 255));
+    assert!((0..(rgba.len() / 4)).all(|idx| rgba[idx * 4 + 3] == 255));
 
     let ppm = frame.to_ppm();
     let header = b"P6\n4 2\n255\n";

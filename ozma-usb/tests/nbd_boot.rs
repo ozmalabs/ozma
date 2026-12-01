@@ -169,9 +169,8 @@ fn bootable_iso() -> Vec<u8> {
         validation[4..17].copy_from_slice(b"OZMA NBD BOOT");
         validation[30] = 0x55;
         validation[31] = 0xAA;
-        let sum = validation
-            .chunks_exact(2)
-            .map(|word| u16::from_le_bytes([word[0], word[1]]))
+        let sum = (0..(validation.len() / 2))
+            .map(|idx| u16::from_le_bytes([validation[idx * 2], validation[idx * 2 + 1]]))
             .fold(0u16, |sum, word| sum.wrapping_add(word));
         put_u16_le(validation, 28, 0u16.wrapping_sub(sum));
 

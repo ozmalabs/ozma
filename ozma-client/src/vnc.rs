@@ -294,7 +294,9 @@ fn damage(rect: Rect, previous: &RfbFrame, latest: &RfbFrame) -> Option<Rect> {
         if old == new {
             continue;
         }
-        for (index, (a, b)) in old.chunks_exact(4).zip(new.chunks_exact(4)).enumerate() {
+        for index in 0..(old.len().min(new.len()) / 4) {
+            let a = &old[index * 4..(index + 1) * 4];
+            let b = &new[index * 4..(index + 1) * 4];
             if a[..3] != b[..3] {
                 let x = rect.x + index as u16;
                 left = left.min(x);
@@ -342,7 +344,9 @@ async fn send_update(
     let mut row = Vec::with_capacity(usize::from(width) * format.bytes);
     for row_index in y..y + height {
         let start = (usize::from(row_index) * usize::from(frame.width) + usize::from(x)) * 4;
-        for pixel in frame.rgba[start..start + usize::from(width) * 4].chunks_exact(4) {
+        let row_slice = &frame.rgba[start..start + usize::from(width) * 4];
+        for idx in 0..(row_slice.len() / 4) {
+            let pixel = &row_slice[idx * 4..(idx + 1) * 4];
             format.encode(pixel, &mut row);
         }
         stream.write_all(&row).await?;

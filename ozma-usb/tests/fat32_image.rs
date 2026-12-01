@@ -118,10 +118,9 @@ fn builds_a_valid_fat32_image_with_files_and_directories() {
     // the lowercase names. Files are marked read-only.
     let root = &bytes[data_offset(bytes)..data_offset(bytes) + 512];
     assert!(root[11] == 0x08 || root[11] == 0x0F);
-    assert!(root.chunks_exact(32).any(|entry| entry[11] == 0x0F));
-    assert!(root
-        .chunks_exact(32)
-        .any(|entry| entry[11] & 0x01 != 0 && entry[11] & 0x10 == 0));
+    assert!((0..(root.len() / 32)).any(|idx| root[idx * 32 + 11] == 0x0F));
+    assert!((0..(root.len() / 32))
+        .any(|idx| root[idx * 32 + 11] & 0x01 != 0 && root[idx * 32 + 11] & 0x10 == 0));
 
     // Independent parser agrees with the builder.
     let parsed = parse_fat32_image(bytes).unwrap();
@@ -227,7 +226,8 @@ fn long_names_and_short_name_collisions_stay_unique() {
     let bytes = image.as_bytes();
     let root = &bytes[data_offset(bytes)..data_offset(bytes) + 512];
     let mut short_names = Vec::new();
-    for entry in root.chunks_exact(32) {
+    for idx in 0..(root.len() / 32) {
+        let entry = &root[idx * 32..(idx + 1) * 32];
         if entry[0] == 0 {
             break;
         }
@@ -376,7 +376,8 @@ fn synthesize_directory_entries_encodes_multiple_files_and_directories() {
     let mut short_entries = Vec::new();
     let mut lfn_count = 0usize;
     let mut saw_terminator = false;
-    for entry in raw.chunks_exact(32) {
+    for idx in 0..(raw.len() / 32) {
+        let entry = &raw[idx * 32..(idx + 1) * 32];
         if entry[0] == 0x00 {
             saw_terminator = true;
             break;

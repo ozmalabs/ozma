@@ -96,7 +96,8 @@ pub fn to_rgb24(format: FrameFormat, data: &[u8]) -> Result<Vec<u8>, ConvertErro
             let needed = checked_len(width, height, 4)?;
             require_len(format, data, needed)?;
             let mut rgb = Vec::with_capacity(rgb_len);
-            for pixel in data[..needed].chunks_exact(4) {
+            for idx in 0..(needed / 4) {
+                let pixel = &data[idx * 4..(idx + 1) * 4];
                 rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
             }
             Ok(rgb)
@@ -124,7 +125,8 @@ fn yuyv_to_rgb24(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>, Conver
     )?;
 
     let mut rgb = Vec::with_capacity(checked_len(width, height, 3)?);
-    for pair in data[..needed].chunks_exact(4) {
+    for idx in 0..(needed / 4) {
+        let pair = &data[idx * 4..(idx + 1) * 4];
         let y0 = i32::from(pair[0]);
         let u = i32::from(pair[1]);
         let y1 = i32::from(pair[2]);

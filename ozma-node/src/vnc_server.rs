@@ -2432,7 +2432,8 @@ async fn read_set_encodings(
     // remembered per client. Raw is always acceptable in RFB, so an
     // all-unsupported or empty list falls back to Raw.
     let mut state = ClientEncodingState::default();
-    for chunk in encodings.chunks_exact(4) {
+    for idx in 0..(encodings.len() / 4) {
+        let chunk = &encodings[idx * 4..(idx + 1) * 4];
         let encoding = i32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         state.apply(encoding);
     }
@@ -6049,9 +6050,8 @@ mod tests {
             width * height * 3,
             "wrong Tight JPEG data size"
         );
-        decoded
-            .chunks_exact(3)
-            .map(|rgb| (rgb[0], rgb[1], rgb[2]))
+        (0..(decoded.len() / 3))
+            .map(|idx| (decoded[idx * 3], decoded[idx * 3 + 1], decoded[idx * 3 + 2]))
             .collect()
     }
 

@@ -218,7 +218,8 @@ impl DecodedVideoFrame {
     pub fn to_rgba(&self) -> Vec<u8> {
         let rgb = self.to_rgb();
         let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
-        for pixel in rgb.chunks_exact(3) {
+        for idx in 0..(rgb.len() / 3) {
+            let pixel = &rgb[idx * 3..(idx + 1) * 3];
             rgba.extend_from_slice(pixel);
             rgba.push(255);
         }
@@ -358,7 +359,8 @@ mod tests {
     fn conversion_lengths_and_ppm_header_are_exact() {
         let frame = frame(6, 4);
         assert_eq!(frame.to_rgba().len(), 6 * 4 * 4);
-        assert!(frame.to_rgba().chunks_exact(4).all(|pixel| pixel[3] == 255));
+        let rgba = frame.to_rgba();
+        assert!((0..(rgba.len() / 4)).all(|idx| rgba[idx * 4 + 3] == 255));
 
         let ppm = frame.to_ppm();
         let header = b"P6\n6 4\n255\n";
