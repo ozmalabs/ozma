@@ -4156,7 +4156,7 @@ fn plan_layout(
             }
             let mirrored = mirrors.get(left.name.as_str()) == Some(&right.name.as_str())
                 || mirrors.get(right.name.as_str()) == Some(&left.name.as_str())
-                || (mirrors.get(left.name.as_str()).is_some()
+                || (mirrors.contains_key(left.name.as_str())
                     && mirrors.get(left.name.as_str()) == mirrors.get(right.name.as_str()));
             if !mirrored {
                 return Err(layout_invalid(
@@ -5227,6 +5227,7 @@ pub fn router(state: ConnectionState) -> Router {
         .with_state(state)
 }
 
+#[allow(clippy::result_large_err)]
 fn controls(state: &ConnectionState) -> Result<&DesktopControls, Response> {
     state
         .desktop_controls
@@ -5761,7 +5762,7 @@ pub fn parse_wlr_randr_text(text: &str) -> Result<Vec<LayoutOutput>, String> {
         let trimmed = raw.trim();
         if let Some(rest) = trimmed.strip_prefix("Physical size:") {
             in_modes = false;
-            let dims = rest.trim().split_whitespace().next().unwrap_or_default();
+            let dims = rest.split_whitespace().next().unwrap_or_default();
             if let Some((w, h)) = dims.split_once('x') {
                 output.mm_width = w.parse().unwrap_or(0);
                 output.mm_height = h.parse().unwrap_or(0);
@@ -5803,7 +5804,7 @@ pub fn parse_wlr_randr_text(text: &str) -> Result<Vec<LayoutOutput>, String> {
                     let refresh_hz = trimmed
                         .split(',')
                         .nth(1)
-                        .and_then(|part| part.trim().split_whitespace().next())
+                        .and_then(|part| part.split_whitespace().next())
                         .and_then(|num| num.parse::<f64>().ok())
                         .filter(|hz| *hz > 0.0);
                     let flags = trimmed

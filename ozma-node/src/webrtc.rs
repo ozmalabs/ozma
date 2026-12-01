@@ -309,8 +309,8 @@ impl WebRtcConfig {
         validate_ice_server("--webrtc-stun", self.stun_server.as_deref(), "stun")?;
         validate_ice_server("--webrtc-turn", self.turn_server.as_deref(), "turn")?;
         if self.turn_server.is_some() {
-            if self.turn_user.as_deref().map_or(true, str::is_empty)
-                || self.turn_password.as_deref().map_or(true, str::is_empty)
+            if self.turn_user.as_deref().is_none_or(str::is_empty)
+                || self.turn_password.as_deref().is_none_or(str::is_empty)
             {
                 return Err(WebRtcError::InvalidConfig(
                     "--webrtc-turn requires non-empty --webrtc-turn-user and \
@@ -915,7 +915,6 @@ fn connect_with_timeout(
         match child.try_wait() {
             Ok(Some(status)) => {
                 let _ = child.start_kill();
-                let _ = child.wait();
                 return Err(WebRtcError::HelperExited {
                     path: config.socket_path.clone(),
                     status: status.to_string(),

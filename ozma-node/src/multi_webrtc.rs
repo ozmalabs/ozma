@@ -875,7 +875,7 @@ impl MultiConsoleWebrtc {
             let entry = state
                 .entries
                 .get_mut(&console)
-                .ok_or_else(|| WebRtcError::NotRunning)?;
+                .ok_or(WebRtcError::NotRunning)?;
             entry.last_used = Instant::now();
             entry.session.clone().ok_or(WebRtcError::NotRunning)?
         };
@@ -1288,7 +1288,7 @@ pub fn expand_audio_source(template: &str, console: u32) -> Result<String, Strin
 /// over-long for a later index is rejected at startup.
 pub fn validate_audio_source_template(template: &str) -> Result<(), String> {
     expand_audio_source(template, 0)?;
-    expand_audio_source(template, MAX_VM_CONSOLES as u32 - 1)?;
+    expand_audio_source(template, MAX_VM_CONSOLES - 1)?;
     Ok(())
 }
 

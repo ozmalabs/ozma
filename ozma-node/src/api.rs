@@ -67,6 +67,7 @@ pub async fn serve(
 
 /// Run the node API, the native QUIC listener, and (when `webtransport` is
 /// `Some`) the browser WebTransport listener until the HTTP server exits.
+#[allow(clippy::too_many_arguments)]
 pub async fn serve_with_scene_replay(
     port: u16,
     quic_port: u16,
@@ -244,46 +245,43 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     // Browser WebTransport listener. Its ECDSA P-256 identity is separate from
     // the raw QUIC certificate because browsers only accept certificates with a
     // validity of at most two weeks through `serverCertificateHashes`.
-    match webtransport {
-        Some(bind) => {
-            #[cfg(feature = "webtransport")]
-            {
-                let runtime =
-                    WebTransportRuntime::bind_on(bind).context("binding WebTransport service")?;
-                backend.configure_webtransport_with_certificate(
-                    runtime.endpoint(),
-                    runtime.fingerprint(),
-                    runtime.certificate_der(),
-                );
-                let webtransport_backend = backend.clone();
-                let webtransport_shutdown = shutdown.clone();
-                listeners.push((
-                    "webtransport-listener",
-                    tokio::spawn(async move {
-                        tokio::select! {
-                            _ = webtransport_shutdown.cancelled() => {}
-                            result = crate::transport::run_webtransport(
-                                runtime,
-                                webtransport_backend,
-                            ) => {
-                                if let Err(error) = result {
-                                    error!("WebTransport listener exited: {error:#}");
-                                }
+    if let Some(bind) = webtransport {
+        #[cfg(feature = "webtransport")]
+        {
+            let runtime =
+                WebTransportRuntime::bind_on(bind).context("binding WebTransport service")?;
+            backend.configure_webtransport_with_certificate(
+                runtime.endpoint(),
+                runtime.fingerprint(),
+                runtime.certificate_der(),
+            );
+            let webtransport_backend = backend.clone();
+            let webtransport_shutdown = shutdown.clone();
+            listeners.push((
+                "webtransport-listener",
+                tokio::spawn(async move {
+                    tokio::select! {
+                        _ = webtransport_shutdown.cancelled() => {}
+                        result = crate::transport::run_webtransport(
+                            runtime,
+                            webtransport_backend,
+                        ) => {
+                            if let Err(error) = result {
+                                error!("WebTransport listener exited: {error:#}");
                             }
                         }
-                    }),
-                ));
-            }
-            #[cfg(not(feature = "webtransport"))]
-            {
-                let _ = bind;
-                error!(
-                    "--webtransport-port was set but this ozma-node build has no \
-                     `webtransport` feature; the browser listener is disabled"
-                );
-            }
+                    }
+                }),
+            ));
         }
-        None => {}
+        #[cfg(not(feature = "webtransport"))]
+        {
+            let _ = bind;
+            error!(
+                "--webtransport-port was set but this ozma-node build has no \
+                 `webtransport` feature; the browser listener is disabled"
+            );
+        }
     }
 
     if rtsp_port != 0 {

@@ -313,7 +313,7 @@ fn unix_millis() -> u64 {
 }
 
 /// Mesh configuration built from the node CLI.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct MeshServiceConfig {
     /// Stable human-readable node identity.
     pub node_id: String,
@@ -351,28 +351,6 @@ pub struct MeshServiceConfig {
     pub dataplane: Option<DataplaneConfig>,
     /// Optional event-log capacity override (bounded by the constant default).
     pub event_capacity: Option<usize>,
-}
-
-impl Default for MeshServiceConfig {
-    fn default() -> Self {
-        Self {
-            node_id: String::new(),
-            mesh_ip: String::new(),
-            wg_port: 0,
-            key_file: None,
-            requires_root: false,
-            requires_wg: false,
-            kernel: None,
-            peers: Vec::new(),
-            peer_endpoints: BTreeMap::new(),
-            capabilities: Vec::new(),
-            discovery: None,
-            cluster_key: None,
-            rotation_schedule: None,
-            dataplane: None,
-            event_capacity: None,
-        }
-    }
 }
 
 /// Host prerequisites. Kept injectable so tests never require root or a real

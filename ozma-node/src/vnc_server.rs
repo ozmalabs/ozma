@@ -1269,7 +1269,7 @@ fn validate_concrete_geometry(format: FrameFormat) -> Result<(), VncServerError>
         || format
             .pixel_format
             .nominal_len(format.width, format.height)
-            .map_or(true, |len| len > MAX_FRAME_BYTES)
+            .is_none_or(|len| len > MAX_FRAME_BYTES)
     {
         return Err(VncServerError::Geometry {
             width: format.width,
@@ -2223,11 +2223,11 @@ mod vnc_des {
     fn feistel(right: u32, subkey: u64) -> u32 {
         let expanded = permute(u64::from(right), &E, 32) ^ subkey;
         let mut substituted = 0u32;
-        for index in 0..8 {
+        for (index, s_box) in S.iter().enumerate() {
             let six = ((expanded >> (42 - 6 * index)) & 0x3f) as u8;
             let row = ((six >> 4) & 0x2 | (six & 0x1)) as usize;
             let column = ((six >> 1) & 0x0f) as usize;
-            substituted = (substituted << 4) | u32::from(S[index][row][column]);
+            substituted = (substituted << 4) | u32::from(s_box[row][column]);
         }
         permute(u64::from(substituted), &P, 32) as u32
     }
@@ -3618,7 +3618,7 @@ fn encode_hextile_tile(
         bytes.push(((subrect_width - 1) << 4) | (subrect_height - 1));
     }
 
-    if bytes.len() >= 1 + count * pixel.pixel_len() {
+    if bytes.len() > count * pixel.pixel_len() {
         emit_hextile_raw(values, pixel, out);
         return Ok(());
     }
@@ -3811,7 +3811,7 @@ fn tight_sub_rects(rect: Rect) -> Vec<Rect> {
     if width == 0 || height == 0 {
         return rects;
     }
-    let columns = (width + TIGHT_MAX_WIDTH - 1) / TIGHT_MAX_WIDTH;
+    let columns = width.div_ceil(TIGHT_MAX_WIDTH);
     for column in 0..columns {
         let x_offset = column * TIGHT_MAX_WIDTH;
         let sub_width = TIGHT_MAX_WIDTH.min(width - x_offset);
@@ -3926,7 +3926,7 @@ fn encode_tight_sub_rect(
     let copy_size = area * tpixel;
     let palette_size = (!too_many_colours).then(|| {
         let index_size = if palette.len() <= 2 {
-            ((width + 7) / 8) * height
+            width.div_ceil(8) * height
         } else {
             area
         };
@@ -3937,7 +3937,7 @@ fn encode_tight_sub_rect(
     if use_palette {
         if palette.len() <= 2 {
             // Two colours use one bit per pixel, MSB first, row aligned.
-            filtered.reserve(((width + 7) / 8) * height);
+            filtered.reserve(width.div_ceil(8) * height);
             for row in 0..height {
                 let mut byte = 0u8;
                 let mut used = 0usize;
@@ -4415,7 +4415,7 @@ fn encode_zrle_tile(
             for value in palette.iter() {
                 pixel.push_cpixel(*value, out);
             }
-            push_packed_palette(&indices, width, height, palette.len(), out);
+            push_packed_palette(indices, width, height, palette.len(), out);
         }
         ZrleTileKind::PaletteRle => {
             out.push((128 + palette.len()) as u8);
@@ -4449,7 +4449,7 @@ fn packed_palette_row_bytes(width: usize, palette_size: usize) -> usize {
         3..=4 => 2,
         _ => 4,
     };
-    (width * bits + 7) / 8
+    (width * bits).div_ceil(8)
 }
 
 fn push_packed_palette(
@@ -4499,8 +4499,8 @@ fn push_run_length(length: usize, out: &mut Vec<u8>) {
 }
 
 fn clip_rects(rects: &[Rect], width: u32, height: u32) -> Vec<Rect> {
-    let width = width.min(u32::from(u16::MAX)) as u32;
-    let height = height.min(u32::from(u16::MAX)) as u32;
+    let width = width.min(u32::from(u16::MAX));
+    let height = height.min(u32::from(u16::MAX));
     rects
         .iter()
         .filter_map(|rect| {

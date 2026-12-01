@@ -2215,6 +2215,8 @@ async fn run_live_stream(
     }
 }
 
+type LiveFeedSpawnResult = Result<(Box<dyn AsyncRead + Send + Unpin>, Option<Child>), HlsError>;
+
 #[allow(clippy::too_many_arguments)]
 async fn feed_live_frames(
     mut source: Box<dyn CaptureSource>,
@@ -2223,7 +2225,7 @@ async fn feed_live_frames(
     mut expected: Option<(u32, u32)>,
     spawner: Arc<dyn MpegTsSpawner>,
     cancel: Arc<Notify>,
-    spawn_tx: oneshot::Sender<Result<(Box<dyn AsyncRead + Send + Unpin>, Option<Child>), HlsError>>,
+    spawn_tx: oneshot::Sender<LiveFeedSpawnResult>,
     error_tx: mpsc::Sender<MpegTsFeedEvent>,
     container: LiveContainer,
 ) {
@@ -2605,9 +2607,7 @@ fn fmp4_init_and_keyframe(bytes: &[u8]) -> Option<Vec<u8>> {
             b"moof" => {
                 let start = fragment_start.take().unwrap_or(position);
                 let moof_end = position + container.size;
-                let Some(mdat) = mp4_box_at(bytes, moof_end) else {
-                    return None;
-                };
+                let mdat = mp4_box_at(bytes, moof_end)?;
                 if &mdat.kind != b"mdat" {
                     return None;
                 }
@@ -3024,10 +3024,9 @@ fn validate_encoder_runtime(config: &HlsConfig, probe: &dyn EncoderProbe) -> Res
         return Err(HlsError::VaapiDevice {
             path: config.vaapi_device.clone(),
             message: "the path does not exist".to_owned(),
-            remediation: format!(
-                "Pass --vaapi-device with an existing render node (default \
+            remediation: "Pass --vaapi-device with an existing render node (default \
                  /dev/dri/renderD128), or choose a software encoder."
-            ),
+                .to_owned(),
         });
     }
     if !encoder.is_hardware() {
@@ -3258,9 +3257,7 @@ impl HlsPipeline {
         if !stream_copy {
             validate_encoder_runtime(&config, probe.as_ref())?;
         }
-        if let Err(error) = ensure_supported(declared.pixel_format) {
-            return Err(error);
-        }
+        ensure_supported(declared.pixel_format)?;
         create_output_dir(&config)?;
 
         let manifest = config.manifest_path();

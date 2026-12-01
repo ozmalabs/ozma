@@ -1609,6 +1609,7 @@ impl AudioControl {
         }
     }
 
+    #[allow(clippy::result_large_err)]
     fn router(&self) -> Result<&Arc<dyn AudioRouter>, Response> {
         match (&self.router, &self.error) {
             (Some(router), None) => Ok(router),
@@ -1617,6 +1618,7 @@ impl AudioControl {
         }
     }
 
+    #[allow(clippy::result_large_err)]
     fn sink_or_default(&self, sink: Option<String>) -> Result<String, Response> {
         self.optional_sink(sink).ok_or_else(|| {
             compat_error_with_remediation(
@@ -2262,8 +2264,7 @@ fn build_media_device(spec: &MediaExportSpec, reload: bool) -> Result<MassStorag
     if let Some(path) = persistence {
         overlay_config = overlay_config.with_persistence(path);
     }
-    if reload && persistence.is_some() {
-        let persist = persistence.expect("persistence was just checked");
+    if let Some(persist) = persistence.filter(|_| reload) {
         MassStorageDevice::load_writable_file(&spec.path, overlay_config, policy, persist)
     } else {
         MassStorageDevice::from_media(&media, overlay_config, policy)
@@ -2485,6 +2486,7 @@ impl UsbControl {
     }
 
     /// Install a built export, refusing to replace a live/configured one.
+    #[allow(clippy::result_large_err)]
     fn install_media_runtime(
         &self,
         runtime: MassStorageMediaRuntime,
@@ -2970,6 +2972,7 @@ impl UsbControl {
         self.capabilities.protocol_capability()
     }
 
+    #[allow(clippy::result_large_err)]
     fn controller(&self) -> Result<&Arc<dyn UsbGadgetController>, Response> {
         match (&self.controller, &self.error) {
             (Some(controller), None) => Ok(controller),
@@ -3004,6 +3007,7 @@ impl UsbControl {
     }
 
     /// The mass-storage instance to use when a request omits `function`.
+    #[allow(clippy::result_large_err)]
     fn default_media_function(&self) -> Result<String, Response> {
         let snapshot = self
             .snapshot()
@@ -3033,6 +3037,7 @@ impl UsbControl {
     /// must not require a `mass_storage.*` function. If one exists its instance
     /// is used for hotplug labels; otherwise the default instance is reported
     /// and no kernel LUN is implied.
+    #[allow(clippy::result_large_err)]
     fn media_export_function(&self, requested: Option<&str>) -> Result<String, Response> {
         if let Some(function) = requested.map(str::trim).filter(|value| !value.is_empty()) {
             return normalized_media_function(function);
@@ -4853,6 +4858,7 @@ fn bluetooth_json_no_store(body: serde_json::Value) -> Response {
     response
 }
 
+#[allow(clippy::result_large_err)]
 fn require_bluetooth(
     state: &ConnectionState,
 ) -> Result<&crate::bluetooth::BluetoothService, Response> {
@@ -6836,6 +6842,7 @@ async fn usb_nbd_stop(State(state): State<ConnectionState>) -> Response {
 }
 
 /// Accept `usb0` or `mass_storage.usb0`, returning the instance name.
+#[allow(clippy::result_large_err)]
 fn normalized_media_function(function: &str) -> Result<String, Response> {
     let instance = function
         .strip_prefix("mass_storage.")
@@ -7472,6 +7479,7 @@ fn json_rejection(error: JsonRejection) -> Response {
     compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
 }
 
+#[allow(clippy::result_large_err)]
 fn require_input_sink(state: &ConnectionState) -> Result<SharedSink, Response> {
     state.input_sink.clone().ok_or_else(|| {
         compat_error_with_remediation(
@@ -7486,6 +7494,7 @@ fn require_input_sink(state: &ConnectionState) -> Result<SharedSink, Response> {
     })
 }
 
+#[allow(clippy::result_large_err)]
 fn submit_input(sink: &SharedSink, event: &InputEvent) -> Result<SubmitReport, Response> {
     sink.submit_report(event).map_err(input_error_response)
 }
@@ -8789,6 +8798,7 @@ fn scale_display_coordinate(pixel: i64, dimension: u32) -> Option<i64> {
 }
 
 /// Resolve an RPA key request to one HID usage plus modifier bits.
+#[allow(clippy::result_large_err)]
 fn resolve_rpa_key(state: &ConnectionState, request: &RpaKeyRequest) -> Result<(u8, u8), Response> {
     let mut bits = 0u8;
     if let Some(modifier) = request.modifier {
@@ -9697,6 +9707,7 @@ async fn audio_room_correction_delete(State(state): State<ConnectionState>) -> R
     Json(body).into_response()
 }
 
+#[allow(clippy::result_large_err)]
 fn integer_field(
     body: &serde_json::Map<String, Value>,
     field: &str,
@@ -9830,6 +9841,7 @@ fn audio_profile_error_response(error: AudioError) -> Response {
     (status, Json(body)).into_response()
 }
 
+#[allow(clippy::result_large_err)]
 fn required_profile_id(value: Option<&str>) -> Result<String, Response> {
     value
         .map(str::trim)

@@ -714,6 +714,7 @@ struct SceneStream<'a> {
     poll: Interval,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn session_loop(
     transport: &mut dyn SessionTransport,
     backend: &Arc<SessionBackend>,
@@ -846,6 +847,7 @@ async fn session_loop(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_control(
     backend: &Arc<SessionBackend>,
     session_id: &SessionId,
@@ -955,6 +957,7 @@ async fn handle_control(
 /// Authorize and apply one latency-probe event, then build the ack. Split out
 /// from the transport loop so the authorization/ack contract is unit-testable
 /// without a QUIC connection.
+#[allow(clippy::too_many_arguments)]
 fn authorize_latency_event(
     backend: &SessionBackend,
     session_id: &SessionId,

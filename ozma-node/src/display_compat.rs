@@ -706,6 +706,7 @@ impl SnapshotControl {
         }
     }
 
+    #[allow(clippy::result_large_err)]
     async fn open_source(
         &self,
     ) -> Result<(CaptureCapability, Box<dyn CaptureSource>), SnapshotError> {

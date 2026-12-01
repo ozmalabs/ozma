@@ -377,12 +377,12 @@ impl DeadKey {
     /// dead key and the base key, not this result character.
     pub fn compose(self, base: char) -> Option<char> {
         match self {
-            Self::Grave => compose_from(&GRAVE_COMPOSITIONS, base),
-            Self::Acute => compose_from(&ACUTE_COMPOSITIONS, base),
-            Self::Circumflex => compose_from(&CIRCUMFLEX_COMPOSITIONS, base),
-            Self::Tilde => compose_from(&TILDE_COMPOSITIONS, base),
-            Self::Diaeresis => compose_from(&DIAERESIS_COMPOSITIONS, base),
-            Self::Cedilla => compose_from(&CEDILLA_COMPOSITIONS, base),
+            Self::Grave => compose_from(GRAVE_COMPOSITIONS, base),
+            Self::Acute => compose_from(ACUTE_COMPOSITIONS, base),
+            Self::Circumflex => compose_from(CIRCUMFLEX_COMPOSITIONS, base),
+            Self::Tilde => compose_from(TILDE_COMPOSITIONS, base),
+            Self::Diaeresis => compose_from(DIAERESIS_COMPOSITIONS, base),
+            Self::Cedilla => compose_from(CEDILLA_COMPOSITIONS, base),
         }
     }
 }

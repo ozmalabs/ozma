@@ -163,14 +163,14 @@ impl CdpSceneProvider {
             }
         });
 
-        if tokio::time::timeout(
-            self.timeout,
-            ws.send(Message::Text(request.to_string().into())),
-        )
-        .await
-        .unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::AlreadyClosed))
-        .is_err()
-        {
+        if !matches!(
+            tokio::time::timeout(
+                self.timeout,
+                ws.send(Message::Text(request.to_string())),
+            )
+            .await,
+            Ok(Ok(()))
+        ) {
             tracing::debug!("CDP WebSocket send failed");
             return None;
         }

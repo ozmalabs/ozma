@@ -194,7 +194,7 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn some_endpoint<'a>(host: &'a str, port: u16) -> Option<(&'a str, u16)> {
+fn some_endpoint(host: &str, port: u16) -> Option<(&str, u16)> {
     let host = host.trim();
     (!host.is_empty() && port != 0).then_some((host, port))
 }

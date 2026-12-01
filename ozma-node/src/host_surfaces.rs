@@ -2034,7 +2034,7 @@ fn json_i64(value: Option<&Value>) -> Option<i64> {
         .or_else(|| value.as_u64().and_then(|value| i64::try_from(value).ok()))
 }
 
-fn json_string<'a>(value: Option<&'a Value>) -> Option<&'a str> {
+fn json_string(value: Option<&Value>) -> Option<&str> {
     value?
         .as_str()
         .map(str::trim)
@@ -2046,25 +2046,29 @@ fn parse_smart_document(
     include_serials: bool,
     include_attributes: bool,
 ) -> SmartHealth {
-    let mut smart = SmartHealth::default();
-    smart.protocol = value
-        .get("device")
-        .and_then(|device| device.get("protocol").or_else(|| device.get("type")))
-        .and_then(Value::as_str)
-        .map(|value| bounded_label(value, 32))
-        .filter(|value| !value.is_empty());
-    smart.model = json_string(value.get("model_name"))
-        .map(|value| bounded_label(value, MAX_MODEL_CHARS))
-        .filter(|value| !value.is_empty());
-    if include_serials {
-        smart.serial = json_string(value.get("serial_number"))
-            .map(|value| bounded_label(value, MAX_SERIAL_CHARS))
-            .filter(|value| !value.is_empty());
-    }
-    smart.passed = value
-        .get("smart_status")
-        .and_then(|status| status.get("passed"))
-        .and_then(Value::as_bool);
+    let mut smart = SmartHealth {
+        protocol: value
+            .get("device")
+            .and_then(|device| device.get("protocol").or_else(|| device.get("type")))
+            .and_then(Value::as_str)
+            .map(|value| bounded_label(value, 32))
+            .filter(|value| !value.is_empty()),
+        model: json_string(value.get("model_name"))
+            .map(|value| bounded_label(value, MAX_MODEL_CHARS))
+            .filter(|value| !value.is_empty()),
+        serial: if include_serials {
+            json_string(value.get("serial_number"))
+                .map(|value| bounded_label(value, MAX_SERIAL_CHARS))
+                .filter(|value| !value.is_empty())
+        } else {
+            None
+        },
+        passed: value
+            .get("smart_status")
+            .and_then(|status| status.get("passed"))
+            .and_then(Value::as_bool),
+        ..Default::default()
+    };
 
     if let Some(log) = value.get("nvme_smart_health_information_log") {
         smart.temperature_c = json_i64(log.get("temperature"));

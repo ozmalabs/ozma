@@ -126,6 +126,7 @@ impl ConsoleBroker {
 
     /// Resolve `?console=<N|label|Console_N|source-id>` against the advertised
     /// outputs. `None` means the active console.
+    #[allow(clippy::result_large_err)]
     pub fn resolve_console(
         &self,
         query: Option<&str>,
@@ -361,6 +362,7 @@ impl ConsoleBroker {
         matches!(self.inner.factory.provider(), Some(VmConsoleBackend::Dbus))
     }
 
+    #[allow(clippy::result_large_err)]
     fn reject_if_unavailable(
         &self,
         console: u32,

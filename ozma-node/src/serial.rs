@@ -380,10 +380,9 @@ fn validate_device_path(path: &Path) -> Result<(), SerialError> {
             reason: "device path must not contain '.' or '..' components".to_owned(),
         });
     }
-    if path
+    if !path
         .components()
         .any(|component| matches!(component, Component::RootDir | Component::Normal(_)))
-        == false
     {
         return Err(SerialError::InvalidDevice {
             reason: "device path must name a filesystem entry".to_owned(),
@@ -785,7 +784,7 @@ fn parse_hex(input: &str, max: usize) -> Result<Vec<u8>, SerialError> {
             return Err(SerialError::PayloadTooLarge { max });
         }
     }
-    if cleaned.len() % 2 != 0 {
+    if !cleaned.len().is_multiple_of(2) {
         return Err(SerialError::InvalidHex {
             detail: "hex payload has an odd number of digits".to_owned(),
         });

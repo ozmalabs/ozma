@@ -648,7 +648,7 @@ impl Uac2EndpointIo for AlsaUac2EndpointIo {
     }
 
     fn write_packet(&mut self, data: &[u8]) -> Result<usize, UsbError> {
-        if data.len() % self.frame_bytes != 0 {
+        if !data.len().is_multiple_of(self.frame_bytes) {
             return Err(UsbError::Uac2Format {
                 reason: format!(
                     "IN packet of {} bytes is not frame-aligned ({} bytes/frame)",

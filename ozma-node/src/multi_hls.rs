@@ -1309,7 +1309,7 @@ const MAX_AUDIO_SOURCE_CHARS: usize = 256;
 /// that is valid early but over-long later is rejected at startup.
 pub fn validate_audio_source_template(template: &str) -> Result<(), String> {
     expand_audio_source_template(template, 0)?;
-    expand_audio_source_template(template, MAX_VM_CONSOLES as u32 - 1)?;
+    expand_audio_source_template(template, MAX_VM_CONSOLES - 1)?;
     Ok(())
 }
 
