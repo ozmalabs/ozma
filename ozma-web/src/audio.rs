@@ -40,9 +40,12 @@ const OPUS_PACKET_MICROS: f64 = 20_000.0;
 /// Normal Opus packets are 20 ms, so this leaves ample room for jitter while
 /// bounding memory use if a browser decoder returns malformed metadata.
 const MAX_AUDIO_FRAMES: u32 = 48_000;
+/// Refuse malformed decoder metadata that would otherwise cause an
+/// unbounded per-channel allocation/copy loop.
+const MAX_AUDIO_CHANNELS: u32 = 32;
 
 fn acceptable_audio_frames(frames: u32, channels: u32) -> bool {
-    frames > 0 && channels > 0 && frames <= MAX_AUDIO_FRAMES
+    frames > 0 && channels > 0 && frames <= MAX_AUDIO_FRAMES && channels <= MAX_AUDIO_CHANNELS
 }
 
 pub struct AudioPipeline {
@@ -359,7 +362,7 @@ pub(crate) fn performance_seconds() -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{acceptable_audio_frames, MAX_AUDIO_FRAMES};
+    use super::{acceptable_audio_frames, MAX_AUDIO_CHANNELS, MAX_AUDIO_FRAMES};
 
     #[test]
     fn decoder_frame_limit_rejects_empty_and_oversized_output() {
@@ -367,5 +370,7 @@ mod tests {
         assert!(!acceptable_audio_frames(1, 0));
         assert!(acceptable_audio_frames(MAX_AUDIO_FRAMES, 2));
         assert!(!acceptable_audio_frames(MAX_AUDIO_FRAMES + 1, 2));
+        assert!(acceptable_audio_frames(1, MAX_AUDIO_CHANNELS));
+        assert!(!acceptable_audio_frames(1, MAX_AUDIO_CHANNELS + 1));
     }
 }
