@@ -2601,8 +2601,8 @@ impl LinuxHardwareCollector {
                     let (prx, ptx, pt) = *prev;
                     let dt = now - pt;
                     if dt > 0.0 {
-                        nic.rx_rate_mbs = ((rx - prx) as f32) / 1_000_000.0 / dt as f32;
-                        nic.tx_rate_mbs = ((tx - ptx) as f32) / 1_000_000.0 / dt as f32;
+                        nic.rx_rate_mbs = counter_rate_mbs(rx, prx, dt);
+                        nic.tx_rate_mbs = counter_rate_mbs(tx, ptx, dt);
                     }
                 }
 
@@ -2625,6 +2625,13 @@ fn parse_cache_kb(value: &str) -> u32 {
     } else {
         value.parse::<u32>().unwrap_or(0)
     }
+}
+
+fn counter_rate_mbs(current: u64, previous: u64, elapsed_secs: f64) -> f32 {
+    if elapsed_secs <= 0.0 {
+        return 0.0;
+    }
+    current.saturating_sub(previous) as f32 / 1_000_000.0 / elapsed_secs as f32
 }
 
 fn read_meminfo_total_gb() -> Option<f32> {
@@ -2675,7 +2682,7 @@ impl HardwareInfoCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::{LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES};
+    use super::{counter_rate_mbs, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES};
     use std::fs;
 
     #[test]
@@ -2686,5 +2693,12 @@ mod tests {
         let _ = fs::remove_file(&path);
         let error = result.expect_err("oversized sysfs text must be rejected");
         assert!(error.to_string().contains("byte limit"));
+    }
+
+    #[test]
+    fn counter_rate_resets_cleanly_when_kernel_counter_wraps_or_restarts() {
+        assert_eq!(counter_rate_mbs(100, 40, 2.0), 0.00003);
+        assert_eq!(counter_rate_mbs(10, 40, 2.0), 0.0);
+        assert_eq!(counter_rate_mbs(10, 40, 0.0), 0.0);
     }
 }
