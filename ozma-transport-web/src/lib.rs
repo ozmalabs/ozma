@@ -82,6 +82,16 @@ pub use transport::{BrowserSender, BrowserTransport};
 /// `u16::MAX` channel limit.
 pub const DEFAULT_MAX_PAYLOAD: usize = u16::MAX as usize;
 
+/// Check whether a payload plus its one-byte channel prefix fits a datagram.
+///
+/// Keep the addition checked: callers can pass lengths derived from an
+/// untrusted buffer, and an overflowing length must never bypass the limit.
+pub(crate) fn datagram_payload_fits(payload_len: usize, datagram_limit: usize) -> bool {
+    payload_len
+        .checked_add(1)
+        .is_some_and(|framed_len| framed_len <= datagram_limit)
+}
+
 /// Everything [`BrowserTransport::connect`] needs.
 #[derive(Clone, Debug)]
 pub struct BrowserConnectOptions {
@@ -283,6 +293,13 @@ pub fn certificate_sha256_from_fingerprint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn datagram_length_overflow_is_rejected() {
+        assert!(!datagram_payload_fits(usize::MAX, usize::MAX));
+        assert!(datagram_payload_fits(1199, 1200));
+        assert!(!datagram_payload_fits(1200, 1200));
+    }
 
     #[test]
     fn base64_and_hex_helpers_agree() {

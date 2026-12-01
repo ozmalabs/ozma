@@ -144,7 +144,7 @@ impl BrowserSender {
             return Ok(());
         }
 
-        if payload.len() + 1 > self.shared.datagram_limit {
+        if !crate::datagram_payload_fits(payload.len(), self.shared.datagram_limit) {
             return Err(WebTransportError::PayloadTooLarge {
                 channel: channel.raw(),
                 len: payload.len(),

@@ -369,6 +369,18 @@ mod rencode_tests {
             Err(RecordError::UnsupportedEncoder)
         );
     }
+
+    #[test]
+    fn rejects_overlong_decimal_length_prefixes_before_parsing() {
+        // An 11-digit length cannot describe a payload within the bounded
+        // Xpra record, and must be rejected as malformed rencodeplus.
+        let mut input = b"12345678901:".to_vec();
+        input.extend_from_slice(b"x");
+        assert_eq!(
+            decode_rencodeplus(&input),
+            Err(RecordError::InvalidRencodeplus)
+        );
+    }
 }
 
 /// Convert one already-decoded Xpra packet array. The caller remains
@@ -613,7 +625,11 @@ impl<'a> RencodeDecoder<'a> {
                             .into())
                     };
                 }
-                if !b.is_ascii_digit() || digits.len() > 10 {
+                // Keep decimal length prefixes bounded before parsing them.
+                // The old post-push check admitted an 11-digit prefix, which
+                // needlessly performed a platform-sized parse for malformed
+                // input before `take` rejected it.
+                if !b.is_ascii_digit() || digits.len() >= 10 {
                     return Err(());
                 }
                 digits.push(b);

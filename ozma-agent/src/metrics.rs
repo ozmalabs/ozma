@@ -59,6 +59,11 @@ use prometheus::{Encoder, IntGauge, Registry, TextEncoder};
 use std::sync::Arc;
 use tracing::info;
 
+/// Maximum Prometheus exposition response retained in memory and returned to
+/// a scraper. A malformed or unexpectedly large registry must fail closed
+/// rather than allowing the scrape endpoint to grow without bound.
+const MAX_METRICS_RESPONSE_BYTES: usize = 1024 * 1024;
+
 /// Build a Prometheus registry pre-populated with agent and process metrics.
 pub fn build_registry() -> Arc<Registry> {
     let registry = Registry::new();
@@ -86,10 +91,29 @@ async fn scrape(
     encoder
         .encode(&registry.gather(), &mut buf)
         .unwrap_or_default();
+    if buf.len() > MAX_METRICS_RESPONSE_BYTES {
+        return axum::response::Response::builder()
+            .status(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(format!(
+                "metrics response exceeds {MAX_METRICS_RESPONSE_BYTES}-byte limit"
+            ))
+            .expect("valid metrics error response");
+    }
     axum::response::Response::builder()
         .header("Content-Type", encoder.format_type())
         .body(String::from_utf8_lossy(&buf).into_owned())
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MAX_METRICS_RESPONSE_BYTES;
+
+    #[test]
+    fn metrics_response_limit_is_explicit_and_nonzero() {
+        assert_eq!(MAX_METRICS_RESPONSE_BYTES, 1024 * 1024);
+    }
 }
 
 /// Start the metrics scrape server and block until it exits.

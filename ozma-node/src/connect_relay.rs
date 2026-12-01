@@ -70,8 +70,10 @@ async fn read_bounded<R: AsyncRead + Unpin>(
         .read_to_end(&mut bytes)
         .await?;
     if bytes.len() > limit {
-        bytes.truncate(limit);
-        bytes.extend_from_slice(b" [output truncated]");
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("command output exceeds {limit} bytes"),
+        ));
     }
     Ok(bytes)
 }
@@ -879,16 +881,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wg_command_output_is_capped_with_marker() {
+    async fn wg_command_output_rejects_oversized_output() {
         let mut input = std::io::Cursor::new(vec![b'x'; MAX_WG_COMMAND_STDOUT + 1]);
-        let output = read_bounded(&mut input, MAX_WG_COMMAND_STDOUT)
+        let error = read_bounded(&mut input, MAX_WG_COMMAND_STDOUT)
             .await
-            .unwrap();
-        assert_eq!(
-            output.len(),
-            MAX_WG_COMMAND_STDOUT + b" [output truncated]".len()
-        );
-        assert!(output.ends_with(b" [output truncated]"));
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     /// Minimal HTTP/1.1 mock Connect server over `tokio::net::TcpListener`.

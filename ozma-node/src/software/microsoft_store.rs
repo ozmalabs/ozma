@@ -21,6 +21,8 @@ const SOURCE_NAME: &str = "microsoft_store";
 const MANAGED_BY: &str = "microsoft_store";
 #[cfg(any(windows, test))]
 const MAX_POWERSHELL_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+#[cfg(windows)]
+const MAX_POWERSHELL_STDERR_BYTES: usize = 64 * 1024;
 
 /// Errors produced while collecting or parsing Microsoft Store packages.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -215,36 +217,97 @@ pub fn collect() -> Result<Vec<SoftwareRecord>, StoreError> {
 
 #[cfg(windows)]
 fn run_powershell(script: &str) -> Result<String, StoreError> {
+    use std::io::Read;
     use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    use std::thread;
 
     // CREATE_NO_WINDOW keeps a service/GUI wrapper from flashing a console.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let output = std::process::Command::new("powershell")
+    let mut child = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| StoreError::Command(format!("failed to start powershell: {error}")))?;
 
-    let stdout = bounded_powershell_output(&output.stdout).ok_or_else(|| {
-        StoreError::Command(format!(
+    // Drain stdout and stderr concurrently. `Command::output` buffers both
+    // streams without a limit, so a malformed or unexpectedly large package
+    // inventory could grow memory before the size check below runs.
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| StoreError::Command("powershell stdout was unavailable".to_owned()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| StoreError::Command("powershell stderr was unavailable".to_owned()))?;
+    let stdout_reader =
+        thread::spawn(move || read_limited_to_end(stdout, MAX_POWERSHELL_OUTPUT_BYTES));
+    let stderr_reader =
+        thread::spawn(move || read_limited_to_end(stderr, MAX_POWERSHELL_STDERR_BYTES));
+    let status = child
+        .wait()
+        .map_err(|error| StoreError::Command(format!("powershell wait failed: {error}")))?;
+    let (stdout, stdout_truncated) = stdout_reader
+        .join()
+        .map_err(|_| StoreError::Command("powershell stdout reader panicked".to_owned()))?
+        .map_err(|error| StoreError::Command(format!("powershell stdout read failed: {error}")))?;
+    let (stderr, _) = stderr_reader
+        .join()
+        .map_err(|_| StoreError::Command("powershell stderr reader panicked".to_owned()))?
+        .map_err(|error| StoreError::Command(format!("powershell stderr read failed: {error}")))?;
+
+    let stdout = if stdout_truncated {
+        return Err(StoreError::Command(format!(
             "powershell output exceeds the {MAX_POWERSHELL_OUTPUT_BYTES}-byte limit"
-        ))
-    })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        )));
+    } else {
+        bounded_powershell_output(&stdout).ok_or_else(|| {
+            StoreError::Command(format!(
+                "powershell output exceeds the {MAX_POWERSHELL_OUTPUT_BYTES}-byte limit"
+            ))
+        })?
+    };
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
         let detail = if stderr.trim().is_empty() {
             stdout.trim()
         } else {
             stderr.trim()
         };
         return Err(StoreError::Command(format!(
-            "exit status {}: {detail}",
-            output.status
+            "exit status {status}: {detail}"
         )));
     }
 
     Ok(stdout)
+}
+
+#[cfg(windows)]
+fn read_limited_to_end<R: std::io::Read>(
+    mut reader: R,
+    limit: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut buffer = [0u8; 8192];
+    let mut truncated = false;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            return Ok((output, truncated));
+        }
+        if output.len() < limit {
+            let take = read.min(limit - output.len());
+            output.extend_from_slice(&buffer[..take]);
+            truncated |= take < read;
+        } else {
+            truncated = true;
+        }
+    }
 }
 
 #[cfg(any(windows, test))]

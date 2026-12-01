@@ -35,7 +35,9 @@ impl FrameSpec {
 
     /// Exact packed BGRA byte length.
     pub fn frame_len(self) -> usize {
-        self.width as usize * self.height as usize * 4
+        (self.width as usize)
+            .saturating_mul(self.height as usize)
+            .saturating_mul(4)
     }
 }
 
@@ -129,6 +131,16 @@ mod tests {
     #[test]
     fn oversized_geometry_is_rejected_before_reading() {
         assert!(FrameSpec::new(16_384, 16_384).is_err());
+    }
+
+    #[test]
+    fn externally_constructed_extreme_geometry_does_not_overflow() {
+        let spec = FrameSpec {
+            width: u32::MAX,
+            height: u32::MAX,
+        };
+        assert_eq!(spec.frame_len(), usize::MAX);
+        assert!(validate_frame(&[], spec).is_err());
     }
 
     #[test]

@@ -51,7 +51,10 @@ fn read_detect_pipe<R: std::io::Read>(mut reader: R) -> std::io::Result<String> 
         .take(MAX_DETECT_OUTPUT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() > MAX_DETECT_OUTPUT_BYTES {
-        bytes.truncate(MAX_DETECT_OUTPUT_BYTES);
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("i2cdetect output exceeds {MAX_DETECT_OUTPUT_BYTES} bytes"),
+        ));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -909,10 +912,19 @@ fn pec_supported(bus: u16) -> Result<bool, BusError> {
     let stdout = stdout_pipe
         .and_then(|handle| handle.join().ok())
         .and_then(Result::ok)
-        .unwrap_or_default();
+        .ok_or_else(|| {
+            unavailable(format!(
+                "i2cdetect -F on bus {bus} produced oversized output"
+            ))
+        })?;
     let _ = stderr_pipe
         .and_then(|handle| handle.join().ok())
-        .and_then(Result::ok);
+        .and_then(Result::ok)
+        .ok_or_else(|| {
+            unavailable(format!(
+                "i2cdetect -F on bus {bus} produced oversized output"
+            ))
+        })?;
     if !status.success() {
         return Err(BusError::Unsupported {
             detail: format!("i2cdetect -F on bus {bus} exited with {status}"),
@@ -1298,11 +1310,11 @@ fn detect_real(bus: u16, timeout: Duration) -> Result<Vec<u8>, BusError> {
     let stdout = stdout_pipe
         .and_then(|handle| handle.join().ok())
         .and_then(Result::ok)
-        .unwrap_or_default();
+        .ok_or_else(|| unavailable(format!("i2cdetect on bus {bus} produced oversized output")))?;
     let stderr = stderr_pipe
         .and_then(|handle| handle.join().ok())
         .and_then(Result::ok)
-        .unwrap_or_default();
+        .ok_or_else(|| unavailable(format!("i2cdetect on bus {bus} produced oversized output")))?;
     if !status.success() {
         let detail = if stderr.trim().is_empty() {
             format!("i2cdetect on bus {bus} exited with {status}")
@@ -1903,13 +1915,14 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
-    fn detect_pipe_is_bounded() {
-        let output = read_detect_pipe(std::io::Cursor::new(vec![
+    fn detect_pipe_rejects_oversized_output() {
+        let error = read_detect_pipe(std::io::Cursor::new(vec![
             b'x';
             MAX_DETECT_OUTPUT_BYTES + 1024
         ]))
-        .expect("bounded pipe read");
-        assert_eq!(output.len(), MAX_DETECT_OUTPUT_BYTES);
+        .expect_err("oversized pipe output must be rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("exceeds"));
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
