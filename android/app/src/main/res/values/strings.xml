@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ozma</string>
+    <string name="vpn_tunnel_name">ozma0</string>
+    <string name="notification_channel_cert_id">ozma_cert_lifecycle</string>
+    <string name="notification_channel_cert_name">Certificate Lifecycle</string>
+    <string name="notification_channel_vpn_id">ozma_vpn_status</string>
+    <string name="notification_channel_vpn_name">Ozma Mesh Tunnel</string>
+</resources>
