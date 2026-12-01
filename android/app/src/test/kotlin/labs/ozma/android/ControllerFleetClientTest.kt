@@ -133,4 +133,28 @@ class ControllerFleetClientTest {
         assertEquals("stick-1", onboardResp.name)
         assertEquals("onboarded", onboardResp.status)
     }
+
+    @Test
+    fun routePathsMatchControllerApi() {
+        assertEquals(
+            "/api/v1/nodes/node-1/power/power_on",
+            ControllerFleetClient.powerActionPath("node-1", PowerAction.POWER_ON),
+        )
+        assertEquals(
+            "/api/v1/nodes/node-1/power/power_off",
+            ControllerFleetClient.powerActionPath("node-1", PowerAction.POWER_OFF),
+        )
+        assertEquals(
+            "/api/v1/nodes/node-1/power/reset",
+            ControllerFleetClient.powerActionPath("node-1", PowerAction.RESET),
+        )
+        assertEquals(
+            "/api/v1/nodes/node-1/power/power_cycle",
+            ControllerFleetClient.powerActionPath("node-1", PowerAction.POWER_CYCLE),
+        )
+        assertEquals(
+            "/api/v1/nodes/register-phone",
+            ControllerFleetClient.registerPhoneNodePath(),
+        )
+    }
 }
