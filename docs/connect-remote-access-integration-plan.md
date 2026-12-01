@@ -115,16 +115,18 @@ route changes.
   allows a one-time null-to-key upgrade for an otherwise identical
   registration, snapshots the key into new grants, and rejects service offers
   for devices without it.
-- Implemented in the public Linux client only through
-  `LinuxConnectTunnel` (the optional kernel WireGuard/TUN flow): it creates a
-  separate Ed25519 proof key, stores it in its own Secret Service entry across
-  enrollment retries, and sends only the public key. It never derives or
-  reuses the WireGuard X25519 key. A custom store without proof-key support
-  omits the field and stays WireGuard-only.
-- Still required: platform-protected proof-key stores for non-Linux clients and
-  integration of this key with the standard non-admin service-access account
-  flow. `LinuxConnectTunnel` still requires admin privileges and does not
-  complete the userspace alpha path.
+- Implemented in the public Linux `connect-account enroll` flow, which enrolls
+  without creating a tunnel or changing host routes: it creates a separate
+  Ed25519 proof key, stores it in its own Secret Service entry across retries,
+  and sends only the public key. It never derives or reuses the WireGuard
+  X25519 key. `LinuxConnectTunnel` shares the protected-key behavior but remains
+  an optional administrator-enabled IP-access path; it is not required for
+  service enrollment. A custom store without proof-key support omits the field
+  and remains ineligible for service-session offers.
+- Still required: platform-protected proof-key stores and standard account
+  enrollment integration for non-Linux clients. The Linux CLI now has the
+  separate proof-key enrollment prerequisite for userspace access, but it does
+  not yet establish the service channel.
 - Add bounded Connect rendezvous for SDP offers/answers and trickled ICE only;
   Connect must not forward DataChannel bytes. Bind signaling to the live grant,
   selected controller, device, and service, with strict size and expiry limits.

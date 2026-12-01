@@ -69,16 +69,18 @@ A device enrolled without a supported proof-key store remains usable for
 WireGuard, but cannot request a service-session offer. The current Linux CLI
 uses Secret Service, which supports the proof key.
 
-The API client accepts a caller-provided WireGuard public key. `LinuxConnectTunnel`
-persists that private key and stable UUID v4 registration ID before enrollment,
-reuses them while provisioning is pending, and binds the ready device in
-Secret Service. New Linux registrations through this optional kernel-tunnel
-flow also create a distinct Ed25519
-service-proof key, persist it in a separate Secret Service entry, and send only
-its standard-base64 raw 32-byte public key as optional
-`service_proof_public_key`. Retries reuse the stored proof key. A custom key
-store that does not support proof keys omits that field; the device remains
-usable for WireGuard but Connect will not issue it a service-session offer.
+The API client accepts a caller-provided WireGuard public key. Both the
+non-tunnel `connect-account enroll` command and `LinuxConnectTunnel` persist
+their private WireGuard key and stable UUID v4 registration ID before
+enrollment, reuse them while provisioning is pending, and bind the ready device
+in Secret Service. Linux enrollment also creates a distinct Ed25519
+service-proof key, persists it in a separate Secret Service entry, and sends
+only its standard-base64 raw 32-byte public key as optional
+`service_proof_public_key`. This works through `connect-account enroll`
+without creating a tunnel or changing host routes. Retries reuse the stored
+proof key. A custom key store that does not support proof keys omits that
+field; the device remains enrolled but Connect will not issue it a service-
+session offer.
 The key exposes signing only for a future domain-separated controller-adapter challenge;
 this client does not yet establish a DataChannel. Non-Linux protected key-store
 implementations are still needed before those platforms can enroll a
