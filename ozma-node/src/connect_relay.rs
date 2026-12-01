@@ -29,6 +29,13 @@ const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_WG_CONFIG_PATH: &str = "/etc/wireguard/ozma-relay.conf";
 const MAX_MESH_PEERS: usize = 4096;
 const MAX_MESH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+fn mesh_response_capacity_hint(content_length: Option<u64>) -> usize {
+    content_length
+        .and_then(|length| usize::try_from(length).ok())
+        .unwrap_or(0)
+        .min(MAX_MESH_RESPONSE_BYTES)
+}
 const MAX_CONNECT_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// The controller's mesh peer view contains runtime state in addition to the
@@ -633,12 +640,7 @@ impl ConnectRelayClient {
             });
         }
 
-        let mut body = Vec::with_capacity(
-            resp.content_length()
-                .map(|length| length as usize)
-                .unwrap_or(0)
-                .min(MAX_MESH_RESPONSE_BYTES),
-        );
+        let mut body = Vec::with_capacity(mesh_response_capacity_hint(resp.content_length()));
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| ConnectRelayError::InvalidResponse {
@@ -808,6 +810,20 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn mesh_response_capacity_hint_is_bounded_without_u64_truncation() {
+        assert_eq!(mesh_response_capacity_hint(None), 0);
+        assert_eq!(mesh_response_capacity_hint(Some(1024)), 1024);
+        assert_eq!(
+            mesh_response_capacity_hint(Some(MAX_MESH_RESPONSE_BYTES as u64 + 1)),
+            MAX_MESH_RESPONSE_BYTES
+        );
+        assert_eq!(
+            mesh_response_capacity_hint(Some(u64::MAX)),
+            MAX_MESH_RESPONSE_BYTES
+        );
+    }
 
     /// Minimal HTTP/1.1 mock Connect server over `tokio::net::TcpListener`.
     async fn spawn_mock_connect_server(
