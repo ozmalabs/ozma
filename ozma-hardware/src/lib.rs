@@ -681,6 +681,27 @@ fn bounded_command_stdout(program: &str, args: &[&str], limit: usize) -> Result<
         .and_then(|(status, bytes)| status.success().then_some(bytes)))
 }
 
+/// Read a command pipe to EOF while retaining only enough bytes to detect an
+/// over-limit response.  Stopping after `limit + 1` bytes leaves the child
+/// blocked if it continues writing, so the pipe must be drained even after we
+/// know the response is too large.
+fn read_bounded_pipe<R: Read>(mut reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
+    let cap = limit.saturating_add(1);
+    let mut bytes = Vec::with_capacity(cap.min(4096));
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        let read = reader.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        if bytes.len() <= limit {
+            let keep = cap.saturating_sub(bytes.len()).min(read);
+            bytes.extend_from_slice(&chunk[..keep]);
+        }
+    }
+    Ok(bytes)
+}
+
 fn bounded_command_output(
     program: &str,
     args: &[&str],
@@ -694,20 +715,8 @@ fn bounded_command_output(
         .with_context(|| format!("failed to start {program}"))?;
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
-    let out = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take((limit + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let err = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr
-            .take(64 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
+    let out = thread::spawn(move || read_bounded_pipe(stdout, limit));
+    let err = thread::spawn(move || read_bounded_pipe(stderr, 64 * 1024));
     let status = child.wait().context("failed waiting for command")?;
     let bytes = out
         .join()
@@ -2753,8 +2762,8 @@ impl HardwareInfoCollector {
 #[cfg(test)]
 mod tests {
     use super::{
-        counter_rate_mbs, parse_cache_kb, read_bounded_system_text, smartctl_status_allows_json,
-        BatteryInfo, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
+        bounded_command_output, counter_rate_mbs, parse_cache_kb, read_bounded_system_text,
+        smartctl_status_allows_json, BatteryInfo, LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
 
@@ -2807,6 +2816,17 @@ mod tests {
         fs::write(&path, vec![b'x'; 8]).unwrap();
         assert!(read_bounded_system_text(path.to_str().unwrap(), 7).is_none());
         let _ = fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_command_output_drains_oversized_stdout() {
+        let output = bounded_command_output("sh", &["-c", "printf 123456789"], 8)
+            .expect("command should run");
+        assert!(
+            output.is_none(),
+            "oversized command output must be rejected"
+        );
     }
 
     #[cfg(unix)]
