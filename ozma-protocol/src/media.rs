@@ -215,6 +215,11 @@ impl VideoFragmentHeader {
         if version != VIDEO_FRAGMENT_VERSION {
             return None;
         }
+        // Only bit 0 is currently defined (`keyframe`). Reject reserved
+        // bits instead of silently normalising a sender's unknown flags.
+        if bytes[1] & !1 != 0 {
+            return None;
+        }
         let keyframe = bytes[1] & 1 != 0;
         let track_id = bytes[2];
         let frame_sequence = u64::from_le_bytes(bytes[3..11].try_into().ok()?);
@@ -258,6 +263,10 @@ mod fragment_tests {
         assert!(VideoFragmentHeader::parse(&bytes).is_none());
         let mut bytes = VideoFragmentHeader::new(false, 0, 1, 2, 2).encode_into(b"x");
         bytes[13..15].copy_from_slice(&2u16.to_le_bytes());
+        assert!(VideoFragmentHeader::parse(&bytes).is_none());
+
+        let mut bytes = VideoFragmentHeader::new(false, 0, 1, 0, 2).encode_into(b"x");
+        bytes[1] = 0x02;
         assert!(VideoFragmentHeader::parse(&bytes).is_none());
     }
 }
