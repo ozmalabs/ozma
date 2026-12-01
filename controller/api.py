@@ -2746,8 +2746,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail=f"Node unreachable: {e}")
 
     @app.get("/api/v1/nodes/{node_id}/display")
-    async def node_display(node_id: str) -> dict[str, Any]:
+    async def node_display(request: Request, node_id: str) -> dict[str, Any]:
         """Read a node's advertised consoles and active capture console."""
+        _require_scope(request, SCOPE_READ)
         connection = await _proxy_node(node_id, "/api/v1/connection")
         return {
             "ok": True,
@@ -2827,7 +2828,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/nodes/{node_id}/display/info")
     async def node_display_info(
-        node_id: str, console: str | None = None
+        request: Request, node_id: str, console: str | None = None
     ) -> dict[str, Any]:
         """Read per-console snapshot geometry/source/availability from a node.
 
@@ -2835,6 +2836,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         the node's ``GET /display/info``. Without it the node reports its active
         console, preserving the existing shape.
         """
+        _require_scope(request, SCOPE_READ)
         path = "/display/info"
         if console not in (None, ""):
             from urllib.parse import quote
@@ -2844,7 +2846,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/nodes/{node_id}/display/select")
     async def node_display_select(
-        node_id: str, body: dict[str, Any] | None = None
+        request: Request, node_id: str, body: dict[str, Any] | None = None
     ) -> Any:
         """Select a runtime VM console through the node, with its bearer token.
 
@@ -2853,6 +2855,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         console) are preserved so the dashboard can show the real reason. A
         successful switch updates the controller's cached ``display_outputs``.
         """
+        _require_scope(request, SCOPE_WRITE)
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")

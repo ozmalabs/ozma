@@ -1570,6 +1570,46 @@ def test_display_info_proxy_forwards_a_console_query(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_display_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    for url in (
+        f"/api/v1/nodes/{NODE_ID}/display",
+        f"/api/v1/nodes/{NODE_ID}/display/info",
+    ):
+        assert client.get(url, headers=read_headers).status_code == 200
+        assert client.get(url, headers=write_headers).status_code == 200
+
+    select_url = f"/api/v1/nodes/{NODE_ID}/display/select"
+    assert client.post(select_url, json={"index": 0}, headers=read_headers).status_code == 403
+    assert client.post(select_url, json={"index": 0}, headers=write_headers).status_code == 200
+
+
 def test_display_select_preserves_single_head_409_without_updating_state(
     fake_node, tmp_path
 ):
