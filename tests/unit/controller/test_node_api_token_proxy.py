@@ -183,6 +183,14 @@ PROXY_CASES = [
         "/display/select",
     ),
     ("get", f"/api/v1/nodes/{NODE_ID}/usb", None, "/usb"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/usb/media", None, "/usb/media"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/usb/nbd", None, "/usb/nbd"),
+    (
+        "get",
+        f"/api/v1/nodes/{NODE_ID}/usb/hotplug?since=12&limit=4",
+        None,
+        "/usb/hotplug?since=12&limit=4",
+    ),
     ("get", f"/api/v1/streams/{NODE_ID}/codec", None, "/codec"),
     ("get", f"/api/v1/remote/{NODE_ID}/screenshot", None, "/display/snapshot"),
     ("get", f"/api/v1/nodes/{NODE_ID}/hardware", None, "/hardware"),
@@ -325,6 +333,115 @@ def test_proxy_sends_configured_bearer_token(
     record = fake_node.requests[-1]
     assert record["path"].startswith(node_path)
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_usb_hotplug_proxy_forwards_validated_query(fake_node, tmp_path):
+    expected = {
+        "ok": True,
+        "events": [{"sequence": 9, "kind": "attach", "state": "attached"}],
+        "capacity": 64,
+        "next_sequence": 10,
+    }
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(
+        f"/api/v1/nodes/{NODE_ID}/usb/hotplug?since=8&limit=1"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["path"] == "/usb/hotplug?since=8&limit=1"
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "since=-1",
+        "since=18446744073709551616",
+        "limit=-1",
+        "limit=65",
+        "since=1&since=2",
+        "unknown=1",
+    ],
+)
+def test_usb_hotplug_proxy_rejects_invalid_query(fake_node, tmp_path, query):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(
+        f"/api/v1/nodes/{NODE_ID}/usb/hotplug?{query}"
+    )
+
+    assert response.status_code == 400, response.text
+    assert fake_node.requests == []
+
+
+def test_usb_observability_proxies_require_read_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}/usb/media"
+    denied = client.get(base, headers={"Authorization": "Bearer write-token"})
+    allowed = client.get(base, headers={"Authorization": "Bearer read-token"})
+
+    assert denied.status_code == 403, denied.text
+    assert allowed.status_code == 200, allowed.text
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["path"] == "/usb/media"
+
+
+@pytest.mark.parametrize(
+    "path,status,code",
+    [
+        ("media", 501, "usb.unsupported"),
+        ("nbd", 503, "usb-unavailable"),
+        ("hotplug", 403, "usb-permission-denied"),
+    ],
+)
+def test_usb_observability_preserves_typed_node_errors(
+    fake_node, tmp_path, path, status, code
+):
+    expected = {
+        "ok": False,
+        "code": code,
+        "error": "USB is not available on this node",
+        "remediation": "Check node USB configuration.",
+    }
+    fake_node.responder = lambda _method, _record: (
+        status,
+        expected,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/usb/{path}")
+
+    assert response.status_code == status, response.text
+    assert response.json() == expected
+    assert TOKEN not in response.text
 
 
 def test_native_session_availability_requires_transport_and_uses_node_token(fake_node, tmp_path):

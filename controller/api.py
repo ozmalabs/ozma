@@ -1838,6 +1838,66 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Node unreachable: {e}")
 
+    def _is_typed_usb_error(payload: Any) -> bool:
+        return (
+            isinstance(payload, dict)
+            and isinstance(payload.get("code"), str)
+            and payload["code"].startswith(("usb.", "usb-"))
+            and isinstance(payload.get("error"), str)
+        )
+
+    async def _proxy_node_usb_status(node_id: str, path: str) -> Any:
+        status, payload = await _proxy_node_response(node_id, path)
+        if status >= 400 and (
+            _is_typed_unsupported(payload) or _is_typed_usb_error(payload)
+        ):
+            return JSONResponse(status_code=status, content=payload)
+        if status in (401, 403):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=502,
+                detail=detail or f"Node returned HTTP {status}",
+            )
+        return payload
+
+    @app.get("/api/v1/nodes/{node_id}/usb/media")
+    async def node_usb_media_status(request: Request, node_id: str) -> Any:
+        """Read bounded USB media-export state and transfer counters."""
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_usb_status(node_id, "/usb/media")
+
+    @app.get("/api/v1/nodes/{node_id}/usb/nbd")
+    async def node_usb_nbd_status(request: Request, node_id: str) -> Any:
+        """Read node-local NBD export status and counters."""
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_usb_status(node_id, "/usb/nbd")
+
+    @app.get("/api/v1/nodes/{node_id}/usb/hotplug")
+    async def node_usb_hotplug(request: Request, node_id: str) -> Any:
+        """Read bounded USB media transitions after an optional cursor."""
+        _require_scope(request, SCOPE_READ)
+        params: list[tuple[str, str]] = []
+        for name in request.query_params:
+            if name not in {"since", "limit"}:
+                raise HTTPException(400, "Only since and limit query values are supported")
+            values = request.query_params.getlist(name)
+            if len(values) != 1 or not values[0].isascii() or not values[0].isdigit():
+                raise HTTPException(400, f"{name} must be a non-negative integer")
+            value = int(values[0])
+            if name == "since" and value > (1 << 64) - 1:
+                raise HTTPException(400, "since must fit an unsigned 64-bit integer")
+            if name == "limit" and value > 64:
+                raise HTTPException(400, "limit must be between 0 and 64")
+            params.append((name, str(value)))
+        path = "/usb/hotplug"
+        if params:
+            from urllib.parse import urlencode
+
+            path = f"{path}?{urlencode(params)}"
+        return await _proxy_node_usb_status(node_id, path)
+
     async def _proxy_node(node_id: str, path: str, method: str = "GET", body: dict | None = None) -> dict:
         """Proxy a request to a node's HTTP API, requiring a success body."""
         status, payload = await _proxy_node_response(node_id, path, method, body)

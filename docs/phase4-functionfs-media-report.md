@@ -1,8 +1,7 @@
 # Phase 4 — FunctionFS SCSI Media Path Report
 
-Status: implemented and green (no commit). Scope: `ozma-usb/` and
-`ozma-node/` USB/media wiring plus this report. No changes were made to
-`docs/parity-matrix.md` or `docs/plan-execution-status.md`.
+Status: implemented and green. Scope: `ozma-usb/` and `ozma-node/` USB/media
+wiring plus the controller's read-only observability proxies.
 
 ## Summary
 
@@ -14,9 +13,9 @@ bounded command loop, then exposes it through node routes:
   declared, dispatches `MassStorageDevice::execute_cbw`, writes IN data, and
   writes the 13-byte CSW.
 - `FunctionFsBulkTransport` adapts an enabled `FunctionFsDaemonCore`.
-- `GET/POST /usb/media`, `POST /usb/media/stop`, and `GET /usb/hotplug`
-  start/stop a userspace export and report state, capacity, overlay status,
-  counters, and bounded transitions.
+- `GET /usb/media` reports the userspace export; `POST /usb/media/start|stop`
+  control it. `GET /usb/hotplug` reports bounded transitions.
+- `GET /usb/nbd` reports loopback NBD export state and counters.
 - `--usb-media-export` auto-starts the same export at node startup from the
   `--usb-media-export*`/`--usb-media-restart*` options. The startup state is
   typed `not-configured`/`configured`/`running`/`failed`; a failure never
@@ -165,8 +164,19 @@ binds `usb-storage` automatically.
 | `GET /usb/media` | State, capacity, overlay/persistence summary, counters, typed last error. |
 | `POST /usb/media/start` | Build a userspace SCSI export from an existing image. |
 | `POST /usb/media/stop` | Stop the export and apply the overlay persistence policy. |
-| `GET /usb/hotplug` | Bounded poll view of `export_start`, `export_stop`, `attach`, `detach`, `unbind`. |
+| `GET /usb/hotplug?since=N&limit=N` | Bounded poll view of `export_start`, `export_stop`, `attach`, `detach`, `unbind`; `since` is `u64`, and `limit` returns at most 64 events. |
 | `GET /usb` | Now includes a nested `media_export` object with the same state. |
+| `GET /usb/nbd` | Loopback NBD export state, overlay state, and transfer counters. |
+
+### Controller read-only observability proxies
+
+The controller exposes `GET /api/v1/nodes/{node_id}/usb/media`,
+`GET /api/v1/nodes/{node_id}/usb/nbd`, and
+`GET /api/v1/nodes/{node_id}/usb/hotplug`. These require `SCOPE_READ`, forward
+the registered node bearer token, and preserve typed USB errors. The hotplug
+proxy accepts only `since` in `0..=u64::MAX` and `limit` in `0..=64`; the node
+clamps the effective limit to its retained log capacity. No media or NBD
+controls are exposed through this controller slice.
 
 Start request fields: `path`, optional `function`, `format`
 (`raw`/`fat32`/`iso9660`), `read_only`, `persist_path`, `persist_on_flush`,
