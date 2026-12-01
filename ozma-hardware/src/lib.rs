@@ -18,7 +18,7 @@
 //! 5. Prometheus metrics integration: extend prometheus_metrics.py with deep
 //!    hardware sensors as additional ozma_node_* gauge metrics.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -627,6 +627,8 @@ pub struct LinuxHardwareCollector {
     prev_disk: HashMap<String, (u64, u64, f64)>,
 }
 
+const MAX_SYSFS_TEXT_BYTES: usize = 64 * 1024;
+
 impl Default for LinuxHardwareCollector {
     fn default() -> Self {
         Self::new()
@@ -649,7 +651,11 @@ impl LinuxHardwareCollector {
     }
 
     fn read_file_to_string(&self, path: &str) -> Result<String> {
-        fs::read_to_string(path).with_context(|| format!("Failed to read file: {}", path))
+        let bytes = fs::read(path).with_context(|| format!("Failed to read file: {}", path))?;
+        if bytes.len() > MAX_SYSFS_TEXT_BYTES {
+            bail!("File exceeds {} byte limit: {}", MAX_SYSFS_TEXT_BYTES, path);
+        }
+        String::from_utf8(bytes).with_context(|| format!("File is not valid UTF-8: {}", path))
     }
 
     fn read_file_to_int(&self, path: &str) -> Result<i64> {
@@ -2664,5 +2670,21 @@ impl HardwareInfoCollector {
 
     pub fn snapshot(&mut self) -> Result<HardwareSnapshot> {
         self.collector.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES};
+    use std::fs;
+
+    #[test]
+    fn sysfs_text_reader_rejects_oversized_files() {
+        let path = std::env::temp_dir().join(format!("ozma-hardware-test-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; MAX_SYSFS_TEXT_BYTES + 1]).unwrap();
+        let result = LinuxHardwareCollector::new().read_file_to_string(path.to_str().unwrap());
+        let _ = fs::remove_file(&path);
+        let error = result.expect_err("oversized sysfs text must be rejected");
+        assert!(error.to_string().contains("byte limit"));
     }
 }
