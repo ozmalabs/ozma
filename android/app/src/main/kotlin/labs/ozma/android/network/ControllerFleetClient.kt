@@ -1,5 +1,7 @@
 package labs.ozma.android.network
 
+import labs.ozma.android.onboarding.OnboardingPayload
+import labs.ozma.android.onboarding.QrAndNfcOnboarding
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,6 +40,12 @@ enum class ApprovalDecision(val wireValue: String) {
     ALWAYS_ALLOW("always_allow"),
     DENY("deny"),
 }
+
+data class NodeOnboardResponse(
+    val nodeId: String? = null,
+    val name: String? = null,
+    val status: String = "onboarded",
+)
 
 /**
  * Controller mTLS REST client for fleet management, power/RPA actions, and Phase 3 approvals.
@@ -123,6 +131,16 @@ class ControllerFleetClient(
             .post(payload.toRequestBody(jsonMediaType))
             .build()
         return executeRaw(req) { Unit }
+    }
+
+    /** `POST /api/v1/nodes/onboard` */
+    fun onboardNodeOrDisplayStick(payload: String): Result<NodeOnboardResponse> {
+        val body = buildNodeOnboardPayload(payload)
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/v1/nodes/onboard")
+            .post(body.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { raw -> parseNodeOnboardResponse(raw) }
     }
 
     private fun <T> executeRaw(request: Request, mapper: (String) -> T): Result<T> {
@@ -226,5 +244,46 @@ class ControllerFleetClient(
 
         fun buildAgentPausedPayload(paused: Boolean): String =
             JSONObject().put("paused", paused).toString()
+
+        fun buildNodeOnboardPayload(rawPayload: String): String {
+            val trimmed = rawPayload.trim()
+            if (trimmed.startsWith("{")) {
+                return try {
+                    JSONObject(trimmed).toString()
+                } catch (_: Exception) {
+                    JSONObject().put("payload", trimmed).toString()
+                }
+            }
+            val parsed = QrAndNfcOnboarding.classifyAndParse(trimmed).getOrNull()
+            return if (parsed is OnboardingPayload.NodeOrDisplayStick) {
+                JSONObject()
+                    .put("payload", parsed.rawPayload)
+                    .put("token", parsed.token)
+                    .apply {
+                        if (!parsed.hardwareTarget.isNullOrBlank()) {
+                            put("hardware_target", parsed.hardwareTarget)
+                        }
+                        if (!parsed.nodeName.isNullOrBlank()) {
+                            put("name", parsed.nodeName)
+                        }
+                        if (!parsed.endpoint.isNullOrBlank()) {
+                            put("endpoint", parsed.endpoint)
+                        }
+                    }
+                    .toString()
+            } else {
+                JSONObject().put("payload", trimmed).toString()
+            }
+        }
+
+        fun parseNodeOnboardResponse(rawJson: String): NodeOnboardResponse {
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) return NodeOnboardResponse()
+            val obj = JSONObject(trimmed)
+            val nodeId = obj.optString("node_id", "").ifEmpty { obj.optString("id", "").ifEmpty { null } }
+            val name = obj.optString("name", "").ifEmpty { null }
+            val status = obj.optString("status", "onboarded").ifEmpty { "onboarded" }
+            return NodeOnboardResponse(nodeId = nodeId, name = name, status = status)
+        }
     }
 }

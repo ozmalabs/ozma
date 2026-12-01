@@ -119,5 +119,18 @@ class ControllerFleetClientTest {
 
         val paused = JSONObject(ControllerFleetClient.buildAgentPausedPayload(true))
         assertTrue(paused.getBoolean("paused"))
+
+        val nodeUri = "ozma-node-enroll://v1/tok_node_12345678/display-stick/ctrl.ozma.local:8443?name=stick-1"
+        val onboardUriPayload = JSONObject(ControllerFleetClient.buildNodeOnboardPayload(nodeUri))
+        assertEquals("tok_node_12345678", onboardUriPayload.getString("token"))
+        assertEquals("display-stick", onboardUriPayload.getString("hardware_target"))
+        assertEquals("stick-1", onboardUriPayload.getString("name"))
+
+        val onboardResp = ControllerFleetClient.parseNodeOnboardResponse(
+            """{"node_id":"node-9","name":"stick-1","status":"onboarded"}""",
+        )
+        assertEquals("node-9", onboardResp.nodeId)
+        assertEquals("stick-1", onboardResp.name)
+        assertEquals("onboarded", onboardResp.status)
     }
 }
