@@ -7384,7 +7384,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/remote/{node_id}/clipboard")
     async def get_remote_clipboard(request: Request, node_id: str) -> dict[str, Any]:
-        """Read clipboard from guest — via agent if connected, else OCR the screen."""
+        """Read guest clipboard from agent, node, or OCR fallback."""
         _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
@@ -7400,6 +7400,24 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     return {"text": result, "source": "agent"}
             except (asyncio.TimeoutError, Exception):
                 pass
+        # Rust desktop-profile nodes expose a bounded, read-only clipboard
+        # endpoint. Treat it as a source only when the complete success shape
+        # is present; transport failures, typed errors, and malformed responses
+        # continue through the established OCR/none fallback.
+        try:
+            status, payload = await _proxy_node_response(
+                node_id, "/clipboard", timeout=3.0
+            )
+            if (
+                status == 200
+                and isinstance(payload, dict)
+                and payload.get("ok") is True
+                and isinstance(payload.get("text"), str)
+                and len(payload["text"].encode("utf-8")) <= 64 * 1024
+            ):
+                return {"text": payload["text"], "source": "node"}
+        except Exception:
+            pass
         # Fallback: OCR the screen
         if streams:
             frame = await streams.get_snapshot(node_id)

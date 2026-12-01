@@ -1125,6 +1125,85 @@ def test_node_401_maps_to_clear_token_free_controller_error(fake_node, tmp_path,
     assert TOKEN not in response.text
 
 
+def test_remote_clipboard_uses_rust_node_and_forwards_node_token(fake_node, tmp_path):
+    node_clipboard = {"ok": True, "bytes": 14, "text": "from Rust node"}
+    fake_node.responder = lambda _method, _record: (
+        200,
+        node_clipboard,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "from Rust node", "source": "node"}
+    record = fake_node.requests[-1]
+    assert record["method"] == "GET"
+    assert record["path"] == "/clipboard"
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert TOKEN not in response.text
+
+
+def test_remote_clipboard_malformed_node_response_falls_back_to_ocr(
+    fake_node, tmp_path, monkeypatch
+):
+    fake_node.responder = lambda _method, _record: (
+        200,
+        {"ok": True, "text": ["not", "text"]},
+        "application/json",
+    )
+
+    async def fake_snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return b"jpeg-frame"
+
+    async def fake_extract(_self, frame):
+        assert frame == b"jpeg-frame"
+        return "screen text"
+
+    from screen_reader import ScreenReader
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", fake_snapshot)
+    monkeypatch.setattr(
+        ScreenReader, "extract_text_from_image", fake_extract, raising=False
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "screen text", "source": "ocr"}
+    assert fake_node.requests[-1]["path"] == "/clipboard"
+
+
+def test_remote_clipboard_unavailable_node_and_no_frame_return_none(
+    fake_node, tmp_path, monkeypatch
+):
+    fake_node.responder = lambda _method, _record: (
+        503,
+        {
+            "ok": False,
+            "code": "desktop.no_display",
+            "error": "no display clipboard is available",
+        },
+        "application/json",
+    )
+
+    async def no_snapshot(_self, node_id):
+        assert node_id == NODE_ID
+        return None
+
+    monkeypatch.setattr(StreamManager, "get_snapshot", no_snapshot)
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/clipboard")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "", "source": "none"}
+    assert fake_node.requests[-1]["path"] == "/clipboard"
+
+
 def test_json_input_proxy_maps_node_401_to_clear_error(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         401,
