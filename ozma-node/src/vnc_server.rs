@@ -3878,7 +3878,12 @@ fn encode_tight_sub_rect(
     out.clear();
     let width = usize::from(rect.width);
     let height = usize::from(rect.height);
-    let area = width * height;
+    let area = tight_area(width, height).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Tight rectangle area overflows usize",
+        )
+    })?;
     if width == 0 || height == 0 || width > TIGHT_MAX_WIDTH || area > TIGHT_MAX_PIXELS {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -4059,6 +4064,11 @@ fn encode_tight_sub_rect(
         out.push(filter_id);
     }
     write_tight_filtered(stream, filtered, out)
+}
+
+#[inline]
+fn tight_area(width: usize, height: usize) -> Option<usize> {
+    width.checked_mul(height)
 }
 
 /// Append filtered Tight pixels, compressing them through the per-client zlib
@@ -7608,6 +7618,12 @@ mod tests {
             }
             assert_eq!(covered, rect.width as usize * rect.height as usize);
         }
+    }
+
+    #[test]
+    fn tight_area_rejects_usize_overflow() {
+        assert_eq!(tight_area(usize::MAX, 2), None);
+        assert_eq!(tight_area(usize::MAX, 1), Some(usize::MAX));
     }
 
     #[test]
