@@ -68,3 +68,19 @@ fn directories_without_status_are_ignored_and_missing_roots_are_unavailable() {
     assert!(!missing.available);
     assert!(missing.reason.is_some());
 }
+
+#[test]
+fn oversized_modes_file_is_reported_unavailable() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("drm");
+    write(&root.join("card0-HDMI-A-1/status"), "connected\n");
+    write(
+        &root.join("card0-HDMI-A-1/modes"),
+        &"x".repeat(64 * 1024 + 1),
+    );
+
+    let detection = detect_at(&root);
+    assert!(!detection.available);
+    assert!(detection.connectors.is_empty());
+    assert!(detection.reason.unwrap().contains("exceeds"));
+}

@@ -5,6 +5,7 @@
 //! Xrandr for capture regions today; DRM gives an honest answer about which
 //! connectors the kernel sees as connected and which modes they advertise.
 
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,22 @@ use crate::error::MultiseatError;
 
 /// Default sysfs DRM class root.
 pub const DEFAULT_DRM_ROOT: &str = "/sys/class/drm";
+const MAX_STATUS_BYTES: u64 = 64;
+const MAX_MODES_BYTES: u64 = 64 * 1024;
+
+fn read_sysfs_text(path: &Path, limit: u64) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} exceeds the {limit}-byte limit", path.display()),
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+}
 
 /// Kernel-reported connector status.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,14 +175,14 @@ pub fn detect_connectors(root: &Path) -> Result<Vec<DrmConnector>, MultiseatErro
         }
 
         let status_path = path.join("status");
-        let status = match std::fs::read_to_string(&status_path) {
+        let status = match read_sysfs_text(&status_path, MAX_STATUS_BYTES) {
             Ok(value) => DrmStatus::parse(&value),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(MultiseatError::io(&status_path, error)),
         };
 
         let modes_path = path.join("modes");
-        let modes = match std::fs::read_to_string(&modes_path) {
+        let modes = match read_sysfs_text(&modes_path, MAX_MODES_BYTES) {
             Ok(value) => value
                 .lines()
                 .map(str::trim)
