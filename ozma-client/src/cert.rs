@@ -19,6 +19,7 @@ use crate::error;
 
 const PEM_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
 const PEM_END: &str = "-----END CERTIFICATE-----";
+const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;
 
 /// Load a certificate from a file containing either DER or one or more PEM
 /// `CERTIFICATE` blocks. The first certificate is returned.
@@ -40,6 +41,11 @@ pub fn load_certificate(path: impl AsRef<Path>) -> Result<Vec<u8>, ApiError> {
 pub fn parse_certificate(bytes: &[u8]) -> Result<Vec<u8>, ApiError> {
     if bytes.is_empty() {
         return Err(error::certificate("The certificate file is empty"));
+    }
+    if bytes.len() > MAX_CERTIFICATE_BYTES {
+        return Err(error::certificate(format!(
+            "The certificate exceeds the {MAX_CERTIFICATE_BYTES}-byte limit"
+        )));
     }
 
     let text = String::from_utf8_lossy(bytes);
@@ -226,5 +232,12 @@ mod tests {
     fn garbage_is_rejected() {
         assert!(parse_certificate(b"not a certificate").is_err());
         assert!(certificate_der_from_base64("!!!!").is_err());
+    }
+
+    #[test]
+    fn oversized_certificate_is_rejected_before_parsing() {
+        let bytes = vec![0x30; MAX_CERTIFICATE_BYTES + 1];
+        let error = parse_certificate(&bytes).expect_err("oversized certificate");
+        assert!(error.to_string().contains("exceeds"));
     }
 }
