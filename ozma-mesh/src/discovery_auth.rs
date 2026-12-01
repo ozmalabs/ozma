@@ -32,6 +32,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -60,6 +61,8 @@ pub const MAX_KEY_ID_BYTES: usize = 64;
 pub const MAX_SIGNATURE_BYTES: usize = 128;
 /// Domain separator for the canonical advertisement payload.
 pub const PAYLOAD_PREFIX: &str = "ozma-mesh-ad-v1";
+/// Maximum bytes read from a configured cluster-key file.
+pub const MAX_CLUSTER_KEY_FILE_BYTES: u64 = 4096;
 
 /// Secret-free description of the authentication fields in one advertisement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,12 +273,26 @@ impl ClusterSigningKey {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         check_key_file_mode(path)?;
-        let raw = std::fs::read(path).map_err(|error| {
+        let file = std::fs::File::open(path).map_err(|error| {
             MeshError::Io(std::io::Error::new(
                 error.kind(),
                 format!("read cluster key {}: {error}", path.display()),
             ))
         })?;
+        let mut raw = Vec::with_capacity(MAX_CLUSTER_KEY_FILE_BYTES as usize + 1);
+        file.take(MAX_CLUSTER_KEY_FILE_BYTES + 1)
+            .read_to_end(&mut raw)
+            .map_err(|error| {
+                MeshError::Io(std::io::Error::new(
+                    error.kind(),
+                    format!("read cluster key {}: {error}", path.display()),
+                ))
+            })?;
+        if raw.len() as u64 > MAX_CLUSTER_KEY_FILE_BYTES {
+            return Err(MeshError::KeyError(format!(
+                "cluster key file exceeds {MAX_CLUSTER_KEY_FILE_BYTES} bytes"
+            )));
+        }
         let key = match std::str::from_utf8(&raw) {
             Ok(text)
                 if text.chars().all(|character| {
@@ -790,6 +807,24 @@ mod tests {
         );
         assert!(ClusterSigningKey::from_text("").is_err());
         assert!(ClusterSigningKey::from_bytes(&[1u8; 31]).is_err());
+    }
+
+    #[test]
+    fn oversized_cluster_key_file_is_rejected_before_parsing() {
+        let path = std::env::temp_dir().join(format!(
+            "ozma-oversized-cluster-key-{}-{}",
+            std::process::id(),
+            unix_seconds(SystemTime::now())
+        ));
+        std::fs::write(&path, vec![b'x'; MAX_CLUSTER_KEY_FILE_BYTES as usize + 1]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let error = ClusterSigningKey::load(&path).unwrap_err();
+        assert!(error.to_string().contains("exceeds"), "{error}");
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
