@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +29,7 @@ import labs.ozma.android.vpn.OzmaVpnManager
 import labs.ozma.android.vpn.WireGuardTunnelConfig
 import labs.ozma.android.workers.ApprovalPollWorker
 import labs.ozma.android.workers.RenewalSchedule
+import java.security.KeyStore
 
 class MainActivity : ComponentActivity() {
 
@@ -34,6 +37,10 @@ class MainActivity : ComponentActivity() {
         private const val CONTROLLER_PREFS_NAME = "ozma_controller_prefs"
         private const val KEY_CONTROLLER_URL = "controller_url"
         private const val KEY_CONTROLLER_PIN = "controller_pin"
+        private const val KEY_WG_ASSIGNED_CIDR = "wg_assigned_cidr"
+        private const val KEY_WG_CTRL_PUBKEY = "wg_ctrl_pubkey"
+        private const val KEY_WG_CTRL_ENDPOINT = "wg_ctrl_endpoint"
+        private const val KEY_WG_ALLOWED_IPS = "wg_allowed_ips"
     }
 
     private var deepLinkEnrollUri by mutableStateOf<String?>(null)
@@ -42,6 +49,12 @@ class MainActivity : ComponentActivity() {
     private var mobileClient by mutableStateOf<MobileEnrollmentClient?>(null)
     private var enrollmentStatus by mutableStateOf<String?>(null)
     private var isEnrolling by mutableStateOf(false)
+    private var tunnelStateLabel by mutableStateOf("DOWN")
+    private var controllerUrlState by mutableStateOf("")
+    private var controllerPinState by mutableStateOf("")
+    private var certVersion by mutableIntStateOf(0)
+    private var settingsStatus by mutableStateOf<String?>(null)
+    private var isRenewingCert by mutableStateOf(false)
 
     private lateinit var vpnManager: OzmaVpnManager
     private var pendingTunnelConfig: WireGuardTunnelConfig? = null
@@ -56,12 +69,15 @@ class MainActivity : ComponentActivity() {
                 runCatching { vpnManager.startTunnel(cfg) }
                     .onSuccess { state ->
                         withContext(Dispatchers.Main) {
+                            tunnelStateLabel = state.name
                             enrollmentStatus = "Enrolled and WireGuard tunnel $state"
+                            settingsStatus = "WireGuard tunnel $state"
                         }
                     }
                     .onFailure { err ->
                         withContext(Dispatchers.Main) {
                             enrollmentStatus = "Enrolled, but tunnel start failed: ${err.message}"
+                            settingsStatus = "Tunnel start failed: ${err.message}"
                         }
                     }
             }
@@ -76,13 +92,16 @@ class MainActivity : ComponentActivity() {
 
         handleIncomingIntent(intent)
         restoreClientsFromPrefs()
+        runCatching { vpnManager.refreshState().name }.onSuccess { tunnelStateLabel = it }
 
         RenewalSchedule.schedulePeriodic(this)
         val prefs = getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
+        controllerUrlState = prefs.getString(KEY_CONTROLLER_URL, "") ?: ""
+        controllerPinState = prefs.getString(KEY_CONTROLLER_PIN, "") ?: ""
         ApprovalPollWorker.schedulePeriodic(
             context = this,
-            controllerUrl = prefs.getString(KEY_CONTROLLER_URL, null),
-            controllerPin = prefs.getString(KEY_CONTROLLER_PIN, null),
+            controllerUrl = controllerUrlState.takeIf { it.isNotBlank() },
+            controllerPin = controllerPinState.takeIf { it.isNotBlank() },
         )
 
         setContent {
@@ -94,6 +113,17 @@ class MainActivity : ComponentActivity() {
                 mobileClient = mobileClient,
                 enrollmentStatus = enrollmentStatus,
                 isEnrolling = isEnrolling,
+                tunnelStateLabel = tunnelStateLabel,
+                onStartTunnel = { startManualTunnel() },
+                onStopTunnel = { stopManualTunnel() },
+                controllerUrl = controllerUrlState,
+                controllerPin = controllerPinState,
+                onSaveControllerConfig = { url, pin -> saveControllerConfig(url, pin) },
+                certVersion = certVersion,
+                settingsStatus = settingsStatus,
+                isRenewingCert = isRenewingCert,
+                onRenewCertificate = { renewCertificateNow() },
+                onResetIdentity = { resetLocalIdentity() },
             )
         }
     }
@@ -199,6 +229,10 @@ class MainActivity : ComponentActivity() {
                             .edit()
                             .putString(KEY_CONTROLLER_URL, baseUrl)
                             .putString(KEY_CONTROLLER_PIN, parsed.controllerFingerprint)
+                            .putString(KEY_WG_ASSIGNED_CIDR, resp.assignedIpCidr)
+                            .putString(KEY_WG_CTRL_PUBKEY, resp.controllerWgPublicKey)
+                            .putString(KEY_WG_CTRL_ENDPOINT, resp.controllerWgEndpoint)
+                            .putString(KEY_WG_ALLOWED_IPS, resp.allowedIps.joinToString(","))
                             .apply()
 
                         ApprovalPollWorker.schedulePeriodic(
@@ -221,6 +255,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         withContext(Dispatchers.Main) {
+                            controllerUrlState = baseUrl
+                            controllerPinState = parsed.controllerFingerprint
+                            certVersion++
                             initializeLiveClients(baseUrl, parsed.controllerFingerprint, identity)
                             if (wgConfig != null) {
                                 val prepareIntent = vpnManager.prepareVpnIntent()
@@ -232,6 +269,7 @@ class MainActivity : ComponentActivity() {
                                     withContext(Dispatchers.IO) {
                                         runCatching { vpnManager.startTunnel(wgConfig) }
                                     }.onSuccess { state ->
+                                        tunnelStateLabel = state.name
                                         enrollmentStatus = "Enrolled (${resp.assignedIpCidr}); WireGuard tunnel $state"
                                     }.onFailure { err ->
                                         enrollmentStatus = "Enrolled (${resp.assignedIpCidr}); tunnel error: ${err.message}"
@@ -254,5 +292,167 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun loadSavedTunnelConfig(): WireGuardTunnelConfig? {
+        val prefs = getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
+        val cidr = prefs.getString(KEY_WG_ASSIGNED_CIDR, null)?.takeIf { it.isNotBlank() } ?: return null
+        val ctrlPub = prefs.getString(KEY_WG_CTRL_PUBKEY, null)?.takeIf { it.isNotBlank() } ?: return null
+        val ctrlEndpoint = prefs.getString(KEY_WG_CTRL_ENDPOINT, null)?.takeIf { it.isNotBlank() } ?: return null
+        val allowedRaw = prefs.getString(KEY_WG_ALLOWED_IPS, null).orEmpty()
+        val allowedIps = allowedRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            .ifEmpty { WireGuardTunnelConfig.DEFAULT_MESH_ALLOWED_IPS }
+        val privKey = KeystoreIdentityManager(applicationContext).decryptWireGuardPrivateKeyBase64() ?: return null
+        return WireGuardTunnelConfig(
+            assignedAddressCidr = cidr,
+            privateKeyBase64 = privKey,
+            controllerPublicKeyBase64 = ctrlPub,
+            controllerEndpoint = ctrlEndpoint,
+            allowedIps = allowedIps,
+        )
+    }
+
+    private fun startManualTunnel() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cfg = loadSavedTunnelConfig()
+            if (cfg == null) {
+                withContext(Dispatchers.Main) {
+                    settingsStatus = "No WireGuard configuration saved. Enroll device first."
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                val prepareIntent = vpnManager.prepareVpnIntent()
+                if (prepareIntent != null) {
+                    pendingTunnelConfig = cfg
+                    settingsStatus = "Requesting VPN consent..."
+                    vpnConsentLauncher.launch(prepareIntent)
+                } else {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching { vpnManager.startTunnel(cfg) }
+                            .onSuccess { state ->
+                                withContext(Dispatchers.Main) {
+                                    tunnelStateLabel = state.name
+                                    settingsStatus = "WireGuard tunnel $state"
+                                }
+                            }
+                            .onFailure { err ->
+                                withContext(Dispatchers.Main) {
+                                    settingsStatus = "Failed to start tunnel: ${err.message}"
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopManualTunnel() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { vpnManager.stopTunnel() }
+                .onSuccess { state ->
+                    withContext(Dispatchers.Main) {
+                        tunnelStateLabel = state.name
+                        settingsStatus = "WireGuard tunnel $state"
+                    }
+                }
+                .onFailure { err ->
+                    withContext(Dispatchers.Main) {
+                        settingsStatus = "Failed to stop tunnel: ${err.message}"
+                    }
+                }
+        }
+    }
+
+    private fun renewCertificateNow() {
+        if (isRenewingCert) return
+        val baseUrl = controllerUrlState.trim()
+        if (baseUrl.isBlank()) {
+            settingsStatus = "Configure Controller URL before renewing certificate."
+            return
+        }
+        isRenewingCert = true
+        settingsStatus = "Renewing mTLS certificate..."
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val identity = KeystoreIdentityManager(applicationContext)
+                val cert = identity.loadMtlsCertificate()
+                val privateKey = identity.loadMtlsPrivateKey()
+                val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val pubKeyDer = ks.getCertificate("ozma_mtls_p256")?.publicKey?.encoded
+                if (cert == null || privateKey == null || pubKeyDer == null) {
+                    withContext(Dispatchers.Main) {
+                        settingsStatus = "No enrolled mTLS keypair found."
+                    }
+                    return@launch
+                }
+
+                val pin = controllerPinState.trim().takeIf { it.isNotBlank() }
+                val client = MobileEnrollmentClient(
+                    baseUrl = baseUrl,
+                    pinnedControllerSha256 = pin,
+                    clientKeyProvider = { privateKey to cert },
+                )
+                val pubBase64 = Base64.encodeToString(pubKeyDer, Base64.NO_WRAP)
+                val result = client.renew(pubBase64)
+                withContext(Dispatchers.Main) {
+                    result.fold(
+                        onSuccess = { resp ->
+                            identity.storeSignedMtlsCertificatePem(resp.clientCertificatePem)
+                            certVersion++
+                            initializeLiveClients(baseUrl, pin, identity)
+                            settingsStatus = "mTLS certificate renewed successfully."
+                        },
+                        onFailure = { err ->
+                            settingsStatus = "Certificate renewal failed: ${err.message}"
+                        },
+                    )
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isRenewingCert = false
+                }
+            }
+        }
+    }
+
+    private fun resetLocalIdentity() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { vpnManager.stopTunnel() }
+            KeystoreIdentityManager(applicationContext).resetIdentity()
+            getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+            withContext(Dispatchers.Main) {
+                fleetClient = null
+                mobileClient = null
+                tunnelStateLabel = "DOWN"
+                controllerUrlState = ""
+                controllerPinState = ""
+                certVersion++
+                settingsStatus = "Local identity and WireGuard configuration cleared."
+            }
+        }
+    }
+
+    private fun saveControllerConfig(url: String, pin: String) {
+        val cleanUrl = url.trim()
+        val cleanPin = pin.trim()
+        getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CONTROLLER_URL, cleanUrl)
+            .putString(KEY_CONTROLLER_PIN, cleanPin)
+            .apply()
+        controllerUrlState = cleanUrl
+        controllerPinState = cleanPin
+
+        val identity = KeystoreIdentityManager(applicationContext)
+        if (cleanUrl.isNotBlank() && identity.loadMtlsCertificate() != null && identity.loadMtlsPrivateKey() != null) {
+            initializeLiveClients(cleanUrl, cleanPin.takeIf { it.isNotBlank() }, identity)
+        }
+        ApprovalPollWorker.schedulePeriodic(
+            context = applicationContext,
+            controllerUrl = cleanUrl.takeIf { it.isNotBlank() },
+            controllerPin = cleanPin.takeIf { it.isNotBlank() },
+        )
+        settingsStatus = "Controller endpoint and pin saved."
     }
 }

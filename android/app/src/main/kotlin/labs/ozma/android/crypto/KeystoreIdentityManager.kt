@@ -249,6 +249,19 @@ class KeystoreIdentityManager(private val context: Context) {
         prefs.edit().putString(PREF_MTLS_CERT_PEM, certPem).apply()
     }
 
+    /** Clears stored certificates, wrapped keys, and AndroidKeyStore aliases. */
+    fun resetIdentity() {
+        prefs.edit().clear().apply()
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            listOf(MTLS_KEY_ALIAS, WG_WRAP_ALIAS, WG_NATIVE_ALIAS).forEach { alias ->
+                if (keyStore.containsAlias(alias)) {
+                    keyStore.deleteEntry(alias)
+                }
+            }
+        }
+    }
+
     fun loadMtlsPrivateKey(): PrivateKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         return keyStore.getKey(MTLS_KEY_ALIAS, null) as? PrivateKey
