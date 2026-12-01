@@ -15,6 +15,11 @@ use serde::Deserialize;
 
 use crate::backend::{SceneProducer, SceneUpdate};
 
+// Base64 expands binary data by four bytes for every three bytes. Reject an
+// encoded resource before decoding when it cannot fit the transport's u16
+// payload limit, avoiding a large temporary allocation for malformed input.
+const MAX_RESOURCE_BASE64_BYTES: usize = (u16::MAX as usize).div_ceil(3) * 4;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ReplayError {
     #[error("could not read scene replay: {0}")]
@@ -72,6 +77,12 @@ impl JsonlSceneProducer {
                     let encoded = record
                         .payload_base64
                         .ok_or_else(|| invalid(index, "resource payload is missing"))?;
+                    if encoded.len() > MAX_RESOURCE_BASE64_BYTES {
+                        return Err(invalid(
+                            index,
+                            "resource base64 exceeds the transport payload limit",
+                        ));
+                    }
                     let payload = base64::engine::general_purpose::STANDARD
                         .decode(encoded)
                         .map_err(|error| invalid(index, format!("invalid base64: {error}")))?;
@@ -173,6 +184,17 @@ mod tests {
         assert!(matches!(
             JsonlSceneProducer::from_jsonl(data, 1),
             Err(ReplayError::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_base64_before_decoding() {
+        let encoded = "A".repeat(MAX_RESOURCE_BASE64_BYTES + 1);
+        let data = format!("{{\"type\":\"resource\",\"id\":7,\"payload_base64\":\"{encoded}\"}}");
+        assert!(matches!(
+            JsonlSceneProducer::from_jsonl(data.as_bytes(), data.len() + 1),
+            Err(ReplayError::InvalidLine { message, .. })
+                if message.contains("base64 exceeds")
         ));
     }
 }
