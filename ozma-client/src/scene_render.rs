@@ -11,6 +11,8 @@ const MAX_DECODED_BYTES: usize = 16 * 1024 * 1024;
 pub enum SceneRenderError {
     #[error("frame dimensions do not match its RGBA buffer")]
     InvalidFrame,
+    #[error("scene contains an image placement with zero dimensions")]
+    InvalidPlacement,
     #[error("scene references missing image resource {0}")]
     MissingImage(u64),
     #[error("decoded image exceeds the reference renderer's limits")]
@@ -32,6 +34,12 @@ pub fn composite_over_video(
     }
 
     let placements = &scene.presented().images;
+    if placements
+        .iter()
+        .any(|placement| !valid_placement(placement))
+    {
+        return Err(SceneRenderError::InvalidPlacement);
+    }
     let mut images = std::collections::HashMap::new();
     let mut remaining = MAX_DECODED_BYTES;
     for placement in placements {
@@ -52,6 +60,10 @@ pub fn composite_over_video(
         draw(placement, info, pixels, width, height, rgba);
     }
     Ok(())
+}
+
+fn valid_placement(placement: &ImagePlacement) -> bool {
+    placement.width > 0 && placement.height > 0
 }
 
 fn byte_len(width: u32, height: u32) -> Option<usize> {
@@ -169,5 +181,25 @@ mod tests {
             composite_over_video(&scene, 2, 1, &mut frame).unwrap();
             assert_eq!(frame, expected);
         }
+    }
+
+    #[test]
+    fn zero_sized_placement_is_rejected_before_rendering() {
+        assert!(!valid_placement(&ImagePlacement {
+            node_id: 1,
+            resource_id: 7,
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 1,
+        }));
+        assert!(!valid_placement(&ImagePlacement {
+            node_id: 1,
+            resource_id: 7,
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 0,
+        }));
     }
 }
