@@ -541,11 +541,15 @@ fn frame_with_limit(values: &[Value<'_>], limit: usize) -> Result<Vec<u8>, Outpu
     let mut out = vec![RECORD_MAGIC, RENCODEPLUS, 0, 0, 0, 0, 0, 0];
     encode(Value::List(values), &mut out);
     let len = out.len() - 8;
-    if len > limit {
+    out[4..8].copy_from_slice(&encoded_length(len, limit)?.to_be_bytes());
+    Ok(out)
+}
+
+fn encoded_length(len: usize, limit: usize) -> Result<u32, OutputError> {
+    if len > limit || len > u32::MAX as usize {
         return Err(OutputError::RecordTooLarge);
     }
-    out[4..8].copy_from_slice(&(len as u32).to_be_bytes());
-    Ok(out)
+    Ok(len as u32)
 }
 
 /// Rencodeplus uses the low tag ranges to carry collection lengths directly.
@@ -615,6 +619,15 @@ mod tests {
             frame_with_limit(&[Value::Map(&map)], MAX_RECORD),
             Err(OutputError::RecordTooLarge)
         );
+    }
+
+    #[test]
+    fn rejects_record_lengths_that_do_not_fit_xpra_header() {
+        assert_eq!(
+            encoded_length(usize::MAX, usize::MAX),
+            Err(OutputError::RecordTooLarge)
+        );
+        assert_eq!(encoded_length(42, usize::MAX), Ok(42));
     }
 
     #[test]
