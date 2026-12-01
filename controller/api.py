@@ -2871,23 +2871,28 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         raise HTTPException(status_code=502, detail=detail or f"Node returned HTTP {status}")
 
     @app.get("/api/v1/nodes/{node_id}/power/state")
-    async def node_power_state(node_id: str) -> dict[str, Any]:
+    async def node_power_state(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node(node_id, "/power/state")
 
     @app.post("/api/v1/nodes/{node_id}/power/{action}")
-    async def node_power_action(node_id: str, action: str) -> dict[str, Any]:
+    async def node_power_action(request: Request, node_id: str, action: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_node(node_id, f"/power/{action}", method="POST")
 
     @app.get("/api/v1/nodes/{node_id}/current")
-    async def node_current(node_id: str) -> Any:
+    async def node_current(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/current")
 
     @app.get("/api/v1/nodes/{node_id}/rgb/state")
-    async def node_rgb_state(node_id: str) -> Any:
+    async def node_rgb_state(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/rgb/state")
 
     @app.post("/api/v1/nodes/{node_id}/rgb/set")
-    async def node_rgb_set(node_id: str, body: dict = {}) -> Any:
+    async def node_rgb_set(request: Request, node_id: str, body: dict = {}) -> Any:
+        _require_scope(request, SCOPE_WRITE)
         return await _proxy_node_surface(node_id, "/rgb/set", method="POST", body=body)
 
     @app.get("/api/v1/status")

@@ -723,7 +723,7 @@ def test_usb_media_attach_detach_require_write_scope(fake_node, tmp_path, monkey
         lambda token, _key: (
             {"sub": "reader", "scopes": ["read"]}
             if token == "read-token"
-            else {"sub": "writer", "scopes": ["read", "write"]}
+            else {"sub": "writer", "scopes": ["write"]}
             if token == "write-token"
             else None
         ),
@@ -1611,6 +1611,57 @@ def test_power_pause_and_resume_actions_are_propagated(fake_node, tmp_path, acti
     assert record["method"] == "POST"
     assert record["path"] == f"/power/{action}"
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_power_current_and_rgb_proxies_require_matching_scopes(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    read_urls = [
+        f"/api/v1/nodes/{NODE_ID}/power/state",
+        f"/api/v1/nodes/{NODE_ID}/current",
+        f"/api/v1/nodes/{NODE_ID}/rgb/state",
+    ]
+    for url in read_urls:
+        denied = client.get(url, headers={"Authorization": "Bearer write-token"})
+        allowed = client.get(url, headers=read_headers)
+        assert denied.status_code == 200
+        assert allowed.status_code == 200
+
+    for url, body in [
+        (f"/api/v1/nodes/{NODE_ID}/power/pause", {}),
+        (f"/api/v1/nodes/{NODE_ID}/rgb/set", {"color": [1, 2, 3]}),
+    ]:
+        denied = client.post(url, json=body, headers=read_headers)
+        allowed = client.post(url, json=body, headers=write_headers)
+        assert denied.status_code == 403
+        assert allowed.status_code == 200
 
 
 @pytest.mark.parametrize("method,url,body,node_path", PROXY_CASES)
