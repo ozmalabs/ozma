@@ -144,9 +144,11 @@ route changes.
   packets opaquely; it cannot inspect or authorize DTLS contents and is not the
   authorization checker or an application gateway.
 - Keep controller-user authentication separate from Connect account auth. The
-  client must obtain a controller JWT and the adapter must preserve its target
-  scopes. The selected-tester login flow over or before the DataChannel remains
-  unresolved; never forward a Connect bearer as a controller JWT.
+  proposed selected-tester flow below provisions a local controller user and
+  uses a fixed `auth.login` operation after channel admission; the adapter
+  retains that user's JWT only for the channel and preserves target scopes.
+  This flow is not implemented, and its credential UX and adapter handling
+  still need validation. Never forward a Connect bearer as a controller JWT.
 - Treat the five-minute ticket expiry as the admission deadline. After
   admission, have the controller adapter renew an authenticated status lease
   every 5–10 seconds, with each lease capped at 10 seconds. Revoke or invalid
