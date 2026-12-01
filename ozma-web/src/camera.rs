@@ -42,6 +42,10 @@ use crate::stats::Stats;
 /// the transport adds the channel byte plus this header, so 1100 leaves room
 /// even on a small negotiated datagram.
 const MAX_FRAGMENT: usize = 1100;
+// Fragment indices are encoded as u16, so frames larger than this can never
+// be delivered. Reject them before copying the browser-owned chunk into a
+// potentially large allocation.
+const MAX_ENCODED_FRAME_BYTES: usize = MAX_FRAGMENT * usize::from(u16::MAX);
 
 /// Capture cadence. The camera track is requested at 30 fps.
 const FRAME_INTERVAL_MS: i32 = 33;
@@ -334,7 +338,14 @@ impl CameraOutput {
 
     fn on_chunk(self: &Rc<Self>, chunk: web_sys::EncodedVideoChunk) {
         let length = chunk.byte_length() as usize;
-        if length == 0 {
+        if !acceptable_encoded_frame_length(length) {
+            if length != 0 {
+                self.record_error(
+                    error::CAPTURE_FAILED,
+                    "The encoded camera frame is too large to fragment",
+                    None,
+                );
+            }
             return;
         }
         let mut data = vec![0u8; length];
@@ -395,6 +406,25 @@ impl CameraOutput {
             .saturating_sub(1 + VIDEO_FRAGMENT_HEADER_LEN)
             .min(MAX_FRAGMENT);
         (capacity > 0).then_some(capacity)
+    }
+}
+
+fn acceptable_encoded_frame_length(length: usize) -> bool {
+    (1..=MAX_ENCODED_FRAME_BYTES).contains(&length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{acceptable_encoded_frame_length, MAX_ENCODED_FRAME_BYTES};
+
+    #[test]
+    fn encoded_frame_length_is_bounded_by_fragment_index_space() {
+        assert!(!acceptable_encoded_frame_length(0));
+        assert!(acceptable_encoded_frame_length(1));
+        assert!(acceptable_encoded_frame_length(MAX_ENCODED_FRAME_BYTES));
+        assert!(!acceptable_encoded_frame_length(
+            MAX_ENCODED_FRAME_BYTES + 1
+        ));
     }
 }
 
