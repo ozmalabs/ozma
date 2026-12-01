@@ -5151,3 +5151,42 @@ def test_wifi_audio_and_kdeconnect_routes_require_scopes(tmp_path, monkeypatch):
         url = f"/api/v1/kdeconnect/device-1/{path}"
         assert client.post(url, json=body, headers=reader).status_code == 403
         assert client.post(url, json=body, headers=writer).status_code == 503
+
+
+def test_provisioning_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(0, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    reader = {"Authorization": "Bearer read-token"}
+    writer = {"Authorization": "Bearer write-token"}
+    read_paths = (
+        "/api/v1/provisioning/status",
+        "/api/v1/provisioning/bays",
+        "/api/v1/provisioning/profiles",
+        "/api/v1/provisioning/jobs",
+    )
+    write_calls = (
+        ("/api/v1/provisioning/bays", {"id": "bay-1"}),
+        ("/api/v1/provisioning/profiles", {"id": "profile-1"}),
+        ("/api/v1/provisioning/jobs", {"profile_id": "profile-1"}),
+        ("/api/v1/provisioning/directory/sync", {}),
+    )
+    for path in read_paths:
+        assert client.get(path, headers=reader).status_code == 200
+        assert client.get(path, headers=writer).status_code == 200
+    for path, body in write_calls:
+        assert client.post(path, json=body, headers=reader).status_code == 403
+        assert client.post(path, json=body, headers=writer).status_code == 503

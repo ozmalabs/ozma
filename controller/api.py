@@ -7922,19 +7922,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Provisioning endpoints ---
 
     @app.get("/api/v1/provisioning/status")
-    async def provisioning_status() -> dict[str, Any]:
+    async def provisioning_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not provision_mgr:
             return {"bays": [], "queue_length": 0}
         return provision_mgr.status()
 
     @app.get("/api/v1/provisioning/bays")
-    async def list_provision_bays() -> dict[str, Any]:
+    async def list_provision_bays(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not provision_mgr:
             return {"bays": []}
         return {"bays": provision_mgr.list_bays()}
 
     @app.post("/api/v1/provisioning/bays")
-    async def add_provision_bay(body: dict = {}) -> dict[str, Any]:
+    async def add_provision_bay(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not provision_mgr:
             raise HTTPException(status_code=503, detail="Provisioning not available")
         bay = provision_mgr.add_bay(
@@ -7944,26 +7947,30 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return bay.to_dict()
 
     @app.get("/api/v1/provisioning/profiles")
-    async def list_provision_profiles() -> dict[str, Any]:
+    async def list_provision_profiles(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not provision_mgr:
             return {"profiles": []}
         return {"profiles": provision_mgr.list_profiles()}
 
     @app.post("/api/v1/provisioning/profiles")
-    async def add_provision_profile(body: dict = {}) -> dict[str, Any]:
+    async def add_provision_profile(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not provision_mgr:
             raise HTTPException(status_code=503, detail="Provisioning not available")
         profile = provision_mgr.add_profile(body)
         return profile.to_dict()
 
     @app.get("/api/v1/provisioning/jobs")
-    async def list_provision_jobs(state: str = "") -> dict[str, Any]:
+    async def list_provision_jobs(request: Request, state: str = "") -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not provision_mgr:
             return {"jobs": []}
         return {"jobs": provision_mgr.list_jobs(state)}
 
     @app.get("/api/v1/provisioning/jobs/{job_id}")
-    async def get_provision_job(job_id: str) -> dict[str, Any]:
+    async def get_provision_job(request: Request, job_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not provision_mgr:
             raise HTTPException(status_code=503, detail="Provisioning not available")
         job = provision_mgr.get_job(job_id)
@@ -7972,7 +7979,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return job.to_dict()
 
     @app.post("/api/v1/provisioning/jobs")
-    async def create_provision_job(body: dict = {}) -> dict[str, Any]:
+    async def create_provision_job(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """
         Create a provisioning job.
 
@@ -7995,7 +8003,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return job.to_dict()
 
     @app.post("/api/v1/provisioning/jobs/{job_id}/complete")
-    async def complete_provision_job(job_id: str) -> dict[str, Any]:
+    async def complete_provision_job(request: Request, job_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Mark a job as complete (device picked up or shipped)."""
         if not provision_mgr:
             raise HTTPException(status_code=503, detail="Provisioning not available")
@@ -8005,7 +8014,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/provisioning/directory/sync")
-    async def provisioning_directory_sync(body: dict = {}) -> dict[str, Any]:
+    async def provisioning_directory_sync(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Sync users from an external directory (LDAP, Azure AD, etc.)."""
         if not provision_mgr:
             raise HTTPException(status_code=503, detail="Provisioning not available")

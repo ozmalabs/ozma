@@ -11,6 +11,10 @@ This document covers the Rust `ozma-node` side of the controller-only proxies
 `/rgb/*`, plus `/current`) and the controller behaviour that preserves typed
 results.
 
+Provisioning inventory and status reads require controller `SCOPE_READ`; bay and
+profile changes, job creation/completion, and directory synchronization require
+`SCOPE_WRITE`.
+
 Local capture inventory, MJPEG, OCR, text, and resolution reads require
 `SCOPE_READ`; capture EDID changes require `SCOPE_WRITE`. These routes expose
 the configured capture manager only and preserve its unavailable-source errors.
