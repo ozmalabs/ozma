@@ -170,7 +170,16 @@ fn decode_to_rgb(bytes: &[u8], width: u32, height: u32) -> Option<RgbImage> {
     }
 
     if bytes.starts_with(PNG_SIGNATURE) {
-        let dyn_img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+        // Keep decoder allocations bounded by the same pixel budget enforced
+        // for raw frames. The PNG header can advertise dimensions that differ
+        // from the caller-provided viewport, so checking `width`/`height`
+        // above alone is insufficient.
+        let mut reader =
+            image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some((MAX_VISION_PIXELS * 3) as u64);
+        reader.limits(limits);
+        let dyn_img = reader.decode().ok()?;
         return Some(dyn_img.to_rgb8());
     }
 
@@ -527,6 +536,21 @@ pub(crate) mod tests {
         assert_matches_rect(&jpeg_nodes, dialog, NodeRole::Dialog);
         assert_matches_rect(&jpeg_nodes, ok_btn, NodeRole::Button);
         assert_matches_rect(&jpeg_nodes, cancel_btn, NodeRole::Button);
+    }
+
+    #[test]
+    fn heuristic_detector_rejects_png_over_pixel_budget() {
+        let img = RgbImage::from_pixel(2, 2, Rgb([12, 34, 56]));
+        let mut png_bytes = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+            .expect("PNG encode");
+        // Rewrite the IHDR dimensions while leaving the compressed payload
+        // untouched. The decoder must enforce its allocation limit before it
+        // attempts to materialize the advertised 25M-pixel image.
+        png_bytes[16..20].copy_from_slice(&5000u32.to_be_bytes());
+        png_bytes[20..24].copy_from_slice(&5000u32.to_be_bytes());
+        let detector = HeuristicUiDetector::new();
+        assert!(detector.detect(&png_bytes, 2, 2).is_empty());
     }
 
     struct MockFrameSource {
