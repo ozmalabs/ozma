@@ -220,7 +220,7 @@ class KeystoreIdentityManager(private val context: Context) {
                 WG_NATIVE_ALIAS,
                 KeyProperties.PURPOSE_AGREE_KEY,
             ).build()
-            generator.init(spec)
+            generator.initialize(spec)
             generator.generateKeyPair()
         } catch (_: Exception) {
             null
