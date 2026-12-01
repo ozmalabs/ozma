@@ -22,6 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::process::Command;
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 use anyhow::{Result, Context, anyhow};
@@ -601,6 +602,8 @@ pub struct LinuxHardwareCollector {
     prev_disk: HashMap<String, (u64, u64, f64)>,
 }
 
+const MAX_HARDWARE_TEXT_BYTES: usize = 64 * 1024;
+
 impl LinuxHardwareCollector {
     pub fn new() -> Self {
         Self {
@@ -617,8 +620,21 @@ impl LinuxHardwareCollector {
     }
     
     fn read_file_to_string(&self, path: &str) -> Result<String> {
-        fs::read_to_string(path)
-            .with_context(|| format!("Failed to read file: {}", path))
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .with_context(|| format!("Failed to read file: {}", path))?
+            .take((MAX_HARDWARE_TEXT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("Failed to read file: {}", path))?;
+        if bytes.len() > MAX_HARDWARE_TEXT_BYTES {
+            return Err(anyhow!(
+                "File exceeds {} byte limit: {}",
+                MAX_HARDWARE_TEXT_BYTES,
+                path
+            ));
+        }
+        String::from_utf8(bytes)
+            .with_context(|| format!("File is not valid UTF-8: {}", path))
     }
     
     fn read_file_to_int(&self, path: &str) -> Result<i64> {
@@ -2246,5 +2262,27 @@ impl HardwareInfoCollector {
     
     pub fn snapshot(&self) -> Result<HardwareSnapshot> {
         self.collector.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(label: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "ozma-agent-hardware-info-{label}-{}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn hardware_text_reads_are_bounded() {
+        let path = temp_path("oversized");
+        fs::write(&path, vec![b'x'; MAX_HARDWARE_TEXT_BYTES + 1]).unwrap();
+        let collector = LinuxHardwareCollector::new();
+        let error = collector.read_file_to_string(path.to_str().unwrap()).unwrap_err();
+        assert!(error.to_string().contains("byte limit"));
+        let _ = fs::remove_file(path);
     }
 }
