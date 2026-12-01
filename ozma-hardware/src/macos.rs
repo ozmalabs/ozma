@@ -8,7 +8,9 @@
 //! rather than being filled with synthetic values.
 
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
@@ -605,11 +607,37 @@ pub fn parse_powermetrics(text: &str) -> (Vec<FanReading>, Option<f32>, Option<f
 }
 
 fn run_command(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
-    if !output.status.success() {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let out = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take((MAX_COMMAND_OUTPUT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()
+            .map(|_| bytes)
+    });
+    let err = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr
+            .take(64 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .ok()
+            .map(|_| bytes)
+    });
+    let status = child.wait().ok()?;
+    let bytes = out.join().ok()??;
+    let _ = err.join();
+    if !status.success() || bytes.len() > MAX_COMMAND_OUTPUT_BYTES {
         return None;
     }
-    bounded_command_output(&output.stdout)
+    bounded_command_output(&bytes)
 }
 
 fn bounded_command_output(bytes: &[u8]) -> Option<String> {
