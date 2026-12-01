@@ -874,9 +874,19 @@ step; **Gap** = no Rust path.
   dataplane's forwarding/NAT setup; static peers may need an explicit underlay
   endpoint. See [`phase4-mesh-node-report.md`](phase4-mesh-node-report.md) and
   [`phase4-mesh-dataplane-report.md`](phase4-mesh-dataplane-report.md).
-- **DRM/compositor and seat input.** Xvfb/Xephyr private roots exist, but no DRM
-  leasing/KMS ownership/compositor, and the per-seat uinput devices are not
-  consumed by a seat session. One shared X focus remains.
+- **DRM/compositor and seat input remain partial.** `ozma-multiseat` implements
+  DRM lease handoff and an opt-in bounded, single-output KMS scanout proof;
+  live vkms evidence covers the lease and scanout paths in
+  [`phase4-drm-lease-report.md`](phase4-drm-lease-report.md) and
+  [`phase4-kms-scanout-report.md`](phase4-kms-scanout-report.md). Per-display
+  Xorg input isolation and headless Weston/sway seat paths also have focused
+  live evidence ([`phase4-xorg-seat-report.md`](phase4-xorg-seat-report.md),
+  [`phase4-wayland-input-report.md`](phase4-wayland-input-report.md)). These
+  pieces do not form an end-to-end node-owned graphics seat: there is no
+  compositor/window management, `ozma-node` does not consume the DRM lease fd,
+  and no physical-output handoff or host-desktop isolation is established.
+  Seat lifecycle and input attachment remain opt-in/provider-specific rather
+  than integrated with node capture and display ownership.
 - **FunctionFS/SCSI durability.** No real UDC/kernel mount, no persistent
   daemon or auto-attach, blocking endpoint reads do not enforce the loop
   deadline, one LUN, no class-control/BOT reset, overlay-only writes.
