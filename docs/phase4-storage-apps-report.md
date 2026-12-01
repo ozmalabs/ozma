@@ -305,11 +305,13 @@ connection summary (plus the `host_surfaces` advertisement) and adds `/self`
 for the bounded process report. `controller/mesh_intelligence.py` keeps parsing
 the legacy Python self-report shape (`cpu`, `memory`, `storage`, `network`,
 `wifi`) from `/node/status`; when it sees Rust's `host_surfaces`, it also reads
-`/self` and reports measured process RSS, virtual bytes, and process uptime.
-Rust values absent from `/self` remain unavailable (`null`), including host CPU
-and memory pressure, storage usage, network counters/link speed, Wi-Fi details,
+`/self` and `/agent/metrics`. It reports measured process RSS, virtual bytes,
+and process uptime; host CPU usage; RAM and disk percentages derived only when
+their used/total values are numeric and totals are positive; and explicit
+network RX/TX byte rates when present. Rust values absent from those reports remain
+unavailable (`null`), including Wi-Fi details, link speed, packet drops/errors,
 and USB voltage; these are not inferred from process memory or connection
-status.
+status. Missing metric values stay null instead of being turned into zeroes.
 
 The app-control proxies currently have no controller UI or parental-control
 consumer. The Python agent enforced pushed whitelist/blacklist/kiosk/timer
@@ -416,12 +418,13 @@ processes and a reused start time.
   gadget speed, and controller RTT from `node/self_management.py` are not in
   `/self`. The existing `/agent/metrics`, `/hardware`, and `/usb` routes cover
   parts of that vocabulary.
-- **Host metrics remain a subset.** The mesh collector now reads Rust `/self`
-  for measured process RSS, virtual bytes, and process uptime while preserving
-  the Python `/node/status` parser. CPU/memory pressure, storage, network,
-  Wi-Fi, and USB-voltage metrics remain unavailable because Rust `/self` does
-  not report those host-level values; the collector leaves them null rather
-  than reporting fabricated zeroes.
+- **Host metrics remain a subset.** The mesh collector reads Rust `/self` and
+  `/agent/metrics` for measured process memory/uptime, CPU usage, RAM/disk
+  percentages, and available network rates while preserving the Python
+  `/node/status` parser. Wi-Fi, link speed, packet drops/errors, and USB
+  voltage remain unavailable because these reports do not provide them; the
+  collector leaves them null rather than reporting fabricated zeroes. Network
+  rates are omitted by the node until it has two samples at least 50 ms apart.
 - **No privileged mount/devices.** The route cannot see a block device that the
   node process is not allowed to `statvfs`, and it deliberately does not use
   elevated privileges to inspect one. `/storage/smart` inherits the same

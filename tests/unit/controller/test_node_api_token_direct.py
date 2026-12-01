@@ -266,6 +266,16 @@ async def test_mesh_status_poll_maps_only_measured_rust_self_fields(fake_node):
                 "memory": {"virtual_bytes": 12000, "rss_bytes": 8000},
                 "unavailable": [],
             }, "application/json"
+        if record["path"] == "/agent/metrics":
+            return 200, {
+                "cpu_usage": 17.5,
+                "ram_used": 400,
+                "ram_total": 1000,
+                "disk_used": 300,
+                "disk_total": 1200,
+                "net_rx_rate": 12.5,
+                "net_tx_rate": 6,
+            }, "application/json"
         raise AssertionError(f"unexpected node path {record['path']}")
 
     fake_node.responder = responder
@@ -276,7 +286,9 @@ async def test_mesh_status_poll_maps_only_measured_rust_self_fields(fake_node):
 
     mesh = manager._mesh[NODE_ID]
     report = mesh.to_dict()
-    assert [record["path"] for record in fake_node.requests] == ["/node/status", "/self"]
+    assert [record["path"] for record in fake_node.requests] == [
+        "/node/status", "/self", "/agent/metrics"
+    ]
     assert all(
         record["headers"].get("authorization") == f"Bearer {TOKEN}"
         for record in fake_node.requests
@@ -284,19 +296,21 @@ async def test_mesh_status_poll_maps_only_measured_rust_self_fields(fake_node):
     assert mesh.process_rss_bytes == 8000
     assert mesh.process_virtual_bytes == 12000
     assert mesh.process_uptime_seconds == 123.5
-    assert mesh.cpu_pct is None
-    assert mesh.mem_pct is None
+    assert mesh.cpu_pct == 17.5
+    assert mesh.mem_pct == 40
     assert mesh.link_speed_mbps is None
     assert mesh.net_errors is None
     assert mesh.net_drops is None
     assert mesh.is_wifi is None
     assert mesh.wifi_signal_dbm is None
-    assert mesh.storage_pct is None
+    assert mesh.storage_pct == 25
+    assert mesh.net_rx_rate == 12.5
+    assert mesh.net_tx_rate == 6
     assert mesh.usb_voltage is None
-    assert report["cpu_pct"] is None
+    assert report["cpu_pct"] == 17.5
     assert report["is_wifi"] is None
     assert report["bandwidth_mbps"] is None
-    assert report["storage_pct"] is None
+    assert report["storage_pct"] == 25
 
 
 async def test_mesh_status_poll_brackets_ipv6_node_authority(monkeypatch):
@@ -308,11 +322,21 @@ async def test_mesh_status_poll_brackets_ipv6_node_authority(monkeypatch):
         calls.append((request.full_url, dict(request.header_items()), timeout))
         if request.full_url.endswith("/node/status"):
             payload = {"host_surfaces": {"self": {"supported": True}}}
-        else:
+        elif request.full_url.endswith("/self"):
             payload = {
                 "available": True,
                 "uptime_seconds": 3.0,
                 "memory": {"rss_bytes": 512, "virtual_bytes": 1024},
+            }
+        else:
+            payload = {
+                "cpu_usage": 10,
+                "ram_used": 1,
+                "ram_total": 2,
+                "disk_used": 3,
+                "disk_total": 4,
+                "net_rx_rate": 5,
+                "net_tx_rate": 6,
             }
         return io.BytesIO(json.dumps(payload).encode())
 
@@ -323,6 +347,7 @@ async def test_mesh_status_poll_brackets_ipv6_node_authority(monkeypatch):
     assert [call[0] for call in calls] == [
         "http://[2001:db8::42]:12345/node/status",
         "http://[2001:db8::42]:12345/self",
+        "http://[2001:db8::42]:12345/agent/metrics",
     ]
     assert all(call[1]["Authorization"] == f"Bearer {TOKEN}" for call in calls)
     assert all(call[2] == 5 for call in calls)
@@ -361,8 +386,18 @@ async def test_mesh_status_poll_leaves_absent_rust_self_metrics_unavailable(fake
     def responder(_method, record):
         if record["path"] == "/node/status":
             return 200, {"host_surfaces": {"self": {"supported": True}}}, "application/json"
-        return 200, {"ok": True, "available": False, "memory": None,
-                     "uptime_seconds": None, "unavailable": ["procfs"]}, "application/json"
+        if record["path"] == "/self":
+            return 200, {"ok": True, "available": False, "memory": None,
+                         "uptime_seconds": None, "unavailable": ["procfs"]}, "application/json"
+        return 200, {
+            "cpu_usage": True,
+            "ram_used": "200",
+            "ram_total": 1000,
+            "disk_used": float("nan"),
+            "disk_total": 0,
+            "net_rx_rate": "unavailable",
+            "net_tx_rate": False,
+        }, "application/json"
 
     fake_node.responder = responder
     state, _ = _state(fake_node.server_address[1])
@@ -371,7 +406,9 @@ async def test_mesh_status_poll_leaves_absent_rust_self_metrics_unavailable(fake
     await manager._collect_mesh_state()
 
     mesh = manager._mesh[NODE_ID]
-    assert [record["path"] for record in fake_node.requests] == ["/node/status", "/self"]
+    assert [record["path"] for record in fake_node.requests] == [
+        "/node/status", "/self", "/agent/metrics"
+    ]
     assert mesh.rtt_ms >= 0
     assert mesh.last_report > 0
     assert mesh.process_rss_bytes is None
@@ -382,6 +419,8 @@ async def test_mesh_status_poll_leaves_absent_rust_self_metrics_unavailable(fake
     assert mesh.link_speed_mbps is None
     assert mesh.storage_pct is None
     assert mesh.is_wifi is None
+    assert mesh.net_rx_rate is None
+    assert mesh.net_tx_rate is None
     manager._run_assessments()
 
 

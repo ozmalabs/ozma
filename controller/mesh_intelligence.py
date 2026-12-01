@@ -37,6 +37,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import math
 import re
 import time
 import urllib.request
@@ -70,6 +71,28 @@ def _node_api_url(node: Any, path: str) -> str:
     if not path.startswith("/") or any(char in path for char in "\r\n"):
         raise ValueError("invalid node API path")
     return f"http://{authority}:{port}{path}"
+
+
+def _numeric_metric(value: Any) -> int | float | None:
+    """Return finite JSON numbers only; booleans are not measurements."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        if not math.isfinite(float(value)):
+            return None
+    except (OverflowError, ValueError):
+        return None
+    return value
+
+
+def _usage_percent(used: int | float | None, total: int | float | None) -> float | None:
+    if used is None or total is None or used < 0 or total <= 0:
+        return None
+    try:
+        percent = 100.0 * float(used) / float(total)
+    except (OverflowError, ValueError, ZeroDivisionError):
+        return None
+    return percent if math.isfinite(percent) else None
 
 
 @dataclass
@@ -112,6 +135,8 @@ class NodeMeshState:
     process_rss_bytes: int | None = None
     process_virtual_bytes: int | None = None
     process_uptime_seconds: float | None = None
+    net_rx_rate: int | float | None = None
+    net_tx_rate: int | float | None = None
     usb_voltage: float | None = 5.0
     net_errors: int | None = None
     net_drops: int | None = None
@@ -136,6 +161,8 @@ class NodeMeshState:
             "process_rss_bytes": self.process_rss_bytes,
             "process_virtual_bytes": self.process_virtual_bytes,
             "process_uptime_seconds": self.process_uptime_seconds,
+            "net_rx_rate": self.net_rx_rate,
+            "net_tx_rate": self.net_tx_rate,
             "usb_voltage": round(self.usb_voltage, 2) if self.usb_voltage is not None else None,
             "net_errors": self.net_errors,
             "quality_reduced": self.quality_reduced,
@@ -256,6 +283,15 @@ class MeshIntelligence:
                         )
                     except Exception:
                         self_data = {}
+                    metrics_url = _node_api_url(node, "/agent/metrics")
+                    try:
+                        metrics = await loop.run_in_executor(
+                            None, lambda u=metrics_url, h=headers: _fetch(u, h)
+                        )
+                    except Exception:
+                        metrics = {}
+                    if not isinstance(metrics, dict):
+                        metrics = {}
                     memory = self_data.get("memory")
                     if not isinstance(memory, dict):
                         memory = {}
@@ -271,6 +307,15 @@ class MeshIntelligence:
                     ms.process_rss_bytes = memory.get("rss_bytes")
                     ms.process_virtual_bytes = memory.get("virtual_bytes")
                     ms.process_uptime_seconds = self_data.get("uptime_seconds")
+                    ms.cpu_pct = _numeric_metric(metrics.get("cpu_usage"))
+                    ram_used = _numeric_metric(metrics.get("ram_used"))
+                    ram_total = _numeric_metric(metrics.get("ram_total"))
+                    ms.mem_pct = _usage_percent(ram_used, ram_total)
+                    disk_used = _numeric_metric(metrics.get("disk_used"))
+                    disk_total = _numeric_metric(metrics.get("disk_total"))
+                    ms.storage_pct = _usage_percent(disk_used, disk_total)
+                    ms.net_rx_rate = _numeric_metric(metrics.get("net_rx_rate"))
+                    ms.net_tx_rate = _numeric_metric(metrics.get("net_tx_rate"))
                     ms.usb_voltage = None
                 else:
                     # Keep the legacy Python /node/status contract unchanged.
@@ -298,6 +343,8 @@ class MeshIntelligence:
                     ms.process_rss_bytes = None
                     ms.process_virtual_bytes = None
                     ms.process_uptime_seconds = None
+                    ms.net_rx_rate = None
+                    ms.net_tx_rate = None
 
                 ms.last_report = time.time()
 
