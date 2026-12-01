@@ -233,7 +233,7 @@ impl NodeCapabilities {
     pub fn best_capture(&self) -> Option<&CaptureCapability> {
         self.capture
             .iter()
-            .max_by_key(|capture| capture.max_width * capture.max_height)
+            .max_by_key(|capture| u64::from(capture.max_width) * u64::from(capture.max_height))
     }
 
     /// Best encoder for a codec, preferring hardware.
@@ -282,5 +282,38 @@ mod tests {
             caps.best_encoder(Codec::H264).unwrap().backend,
             EncoderBackend::Fake
         );
+    }
+
+    #[test]
+    fn best_capture_ranks_dimensions_without_u32_overflow() {
+        let mut caps = NodeCapabilities::fake("test-node");
+        caps.capture = vec![
+            CaptureCapability {
+                id: "wide".to_owned(),
+                name: "Wide".to_owned(),
+                kind: CaptureKind::Fake,
+                formats: Vec::new(),
+                max_width: u32::MAX,
+                max_height: 2,
+                compressed: false,
+                hdr: false,
+                has_audio: false,
+                max_fps: 60,
+            },
+            CaptureCapability {
+                id: "square".to_owned(),
+                name: "Square".to_owned(),
+                kind: CaptureKind::Fake,
+                formats: Vec::new(),
+                max_width: 65_536,
+                max_height: 65_536,
+                compressed: false,
+                hdr: false,
+                has_audio: false,
+                max_fps: 60,
+            },
+        ];
+
+        assert_eq!(caps.best_capture().expect("capture exists").id, "wide");
     }
 }
