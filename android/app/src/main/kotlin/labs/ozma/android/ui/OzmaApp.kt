@@ -252,6 +252,8 @@ fun OzmaApp(
                             selectedNode = node
                             selectedTab = OzmaDestination.KVM
                         },
+                        onOpenEnroll = { selectedTab = OzmaDestination.ENROLL },
+                        onOpenSettings = { selectedTab = OzmaDestination.SETTINGS },
                     )
                     OzmaDestination.KVM -> KvmConsoleScreen(
                         node = selectedNode,
@@ -295,6 +297,8 @@ fun OzmaApp(
 private fun FleetScreen(
     fleetClient: ControllerFleetClient?,
     onOpenKvm: (FleetNode) -> Unit,
+    onOpenEnroll: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var nodes by remember { mutableStateOf(DefaultSampleNodes) }
@@ -394,6 +398,53 @@ private fun FleetScreen(
                 }
                 Spacer(Modifier.width(6.dp))
                 Text("Refresh")
+            }
+        }
+
+        if (fleetClient == null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Enroll this device",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        "This device is not yet enrolled with an Ozma controller. Scan an enrollment QR code or configure your controller URL in Settings to manage your live fleet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(onClick = onOpenEnroll) {
+                            Icon(
+                                Icons.Default.QrCodeScanner,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Enroll QR")
+                        }
+                        OutlinedButton(onClick = onOpenSettings) {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Settings")
+                        }
+                    }
+                }
             }
         }
 
@@ -773,6 +824,15 @@ private fun KvmConsoleScreen(
     }
 
     DisposableEffect(node?.id) {
+        onDispose {
+            if (sessionHandle != 0L) {
+                OzmaNative.disconnectSessionSafe(sessionHandle)
+                sessionHandle = 0L
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
         onDispose {
             if (sessionHandle != 0L) {
                 OzmaNative.disconnectSessionSafe(sessionHandle)

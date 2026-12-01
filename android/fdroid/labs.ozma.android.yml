@@ -1,0 +1,45 @@
+Categories:
+  - System
+  - Connectivity
+License: AGPL-3.0-only
+AuthorName: Ozma Labs
+WebSite: https://ozma.dev
+SourceCode: https://github.com/ozma-labs/ozma
+IssueTracker: https://github.com/ozma-labs/ozma/issues
+Changelog: https://github.com/ozma-labs/ozma/releases
+
+AutoName: Ozma Mobile Console
+Summary: Encrypted WireGuard mesh KVM, fleet power control, and agent approvals.
+Description: |-
+  Ozma Mobile Console is the official Android companion for Ozma fleet controllers.
+
+  Features:
+  - Zero-Google-Play FOSS build with hardware-backed Android Keystore mTLS identity.
+  - QR and NFC onboarding into your WireGuard mesh with automatic day-15 certificate renewal.
+  - Low-latency hardware-decoded H.264/H.265 KVM console with Direct Touch, Trackpad, and View-Only modes plus a full HID macro toolbar (Ctrl+Alt+Del, F1-F12, Enter BIOS, clipboard sync).
+  - Fleet node monitoring and out-of-band power/RPA actions (power on/off, reset, USB boot).
+  - Real-time ozma-agent action approvals and native Display IR dashboard rendering.
+  - USB OTG hardware inspection for Milk-V Duo S, Raspberry Pi, PiKVM/NanoKVM gadgets, and USB-UART adapters.
+
+RepoType: git
+Repo: https://github.com/ozma-labs/ozma.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: android/app
+    gradle:
+      - foss
+    ndk: 27.2.12479018
+    prebuild:
+      - rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - cargo install cargo-ndk --locked
+      - pushd ../..
+      - cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o android/app/src/main/jniLibs build --release -p ozma-android-ffi --features jni
+      - popd
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

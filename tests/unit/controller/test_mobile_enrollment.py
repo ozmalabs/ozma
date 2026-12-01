@@ -1323,3 +1323,167 @@ class TestDisplayIrEndpoints:
         assert unauth_client.get("/api/v1/display/ir").status_code == 401
         assert unauth_client.get("/api/v1/nodes/n1/display-ir").status_code == 401
         assert unauth_client.post("/api/v1/display/ir/action", json={"action_id": "a1"}).status_code == 401
+
+
+class TestAndroidEndToEndLifecycle:
+    def test_full_android_lifecycle_end_to_end(self) -> None:
+        clock = FakeClock()
+        added_peers: list[str] = []
+        removed_peers: list[str] = []
+        mgr = MobileEnrollmentManager(
+            controller_endpoint="https://ctrl.example.com:8443",
+            now_fn=clock,
+            on_add_wg_peer=lambda dev: added_peers.append(dev.device_id),
+            on_remove_wg_peer=lambda dev: removed_peers.append(dev.device_id),
+        )
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        # 1. Generate ozma-enroll://v1/... QR
+        qr_resp = client.post(
+            "/api/v1/mobile/enrollment-tokens",
+            json={"user_id": "android-user-1"},
+        )
+        assert qr_resp.status_code == 201
+        qr_data = qr_resp.json()
+        qr_uri = qr_data["qr_uri"]
+        prefix = "ozma-enroll://v1/"
+        assert qr_uri.startswith(prefix)
+        token, ca_fp, endpoint = qr_uri[len(prefix) :].split("/", 2)
+        assert token == qr_data["token"]
+        assert ca_fp == mgr.ca.fingerprint
+        assert endpoint == "https://ctrl.example.com:8443"
+
+        # 2. POST /api/v1/mobile/enroll
+        _, csr_pem = _gen_p256_csr_pem(cn="pixel-9-e2e")
+        enroll_resp = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": token,
+                "wg_public_key": _gen_wg_pubkey(),
+                "csr_pem": csr_pem,
+                "device_name": "Pixel 9 Pro",
+                "platform": "android",
+                "key_backing_tier": "strongbox",
+            },
+        )
+        assert enroll_resp.status_code == 201
+        enrolled = enroll_resp.json()
+        device_id = enrolled["device_id"]
+        mesh_ip = enrolled["assigned_ip"]
+        cert_pem_v1 = enrolled["mtls_certificate_pem"]
+        cert_serial_v1 = enrolled["cert_serial"]
+        assert ipaddress.IPv4Address(mesh_ip) in MOBILE_WG_SUBNET
+        assert device_id in added_peers
+
+        # 3. GET /api/v1/display/ir + POST /api/v1/display/ir/action
+        ir_resp = client.get("/api/v1/display/ir")
+        assert ir_resp.status_code == 200
+        ir_scene = ir_resp.json()
+        assert ir_scene["viewport"]["width"] == 1080
+        assert len(ir_scene["nodes"]) >= 1
+
+        ir_act_resp = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": device_id, "action_id": "fleet-refresh"},
+        )
+        assert ir_act_resp.status_code == 200
+        assert ir_act_resp.json()["ok"] is True
+        assert ir_act_resp.json()["action_id"] == "fleet-refresh"
+
+        # 4. POST /api/v1/nodes/register-phone
+        reg_resp = client.post(
+            "/api/v1/nodes/register-phone",
+            json={"device_id": device_id, "mesh_ip": mesh_ip, "vendor": "Google"},
+        )
+        assert reg_resp.status_code == 200
+        reg_data = reg_resp.json()
+        assert reg_data["ok"] is True
+        assert reg_data["node_id"] == device_id
+        assert reg_data["mesh_ip"] == mesh_ip
+
+        # 5. POST phone-audio + POST phone-video + GET phone-status
+        pcm_bytes = b"\x01\x02" * 320
+        audio_resp = client.post(
+            f"/api/v1/nodes/{device_id}/phone-audio",
+            json={
+                "sample_rate_hz": 16000,
+                "channels": 1,
+                "pcm_base64": base64.b64encode(pcm_bytes).decode("ascii"),
+                "seq": 1,
+            },
+        )
+        assert audio_resp.status_code == 200
+        assert audio_resp.json()["frames_received"] == 1
+
+        h264_bytes = b"\x00\x00\x00\x01\x67" + b"\xab\xcd" * 32
+        video_resp = client.post(
+            f"/api/v1/nodes/{device_id}/phone-video",
+            json={
+                "width": 1920,
+                "height": 1080,
+                "codec": "h264",
+                "frame_base64": base64.b64encode(h264_bytes).decode("ascii"),
+                "seq": 1,
+            },
+        )
+        assert video_resp.status_code == 200
+        assert video_resp.json()["video_frames_received"] == 1
+
+        status_resp = client.get(f"/api/v1/nodes/{device_id}/phone-status")
+        assert status_resp.status_code == 200
+        phone_status = status_resp.json()
+        assert phone_status["frames_received"] == 1
+        assert phone_status["bytes_received"] == len(pcm_bytes)
+        assert phone_status["video_frames_received"] == 1
+        assert phone_status["video_bytes_received"] == len(h264_bytes)
+
+        # 6. POST /api/v1/agent/approvals + POST /api/v1/approvals/{id}/decide
+        enq_resp = client.post(
+            "/api/v1/agent/approvals",
+            json={
+                "agent_name": "ozma-agent-linux",
+                "action_summary": "Reboot node for kernel update",
+                "workstation": device_id,
+            },
+        )
+        assert enq_resp.status_code == 201
+        approval_id = enq_resp.json()["approval"]["id"]
+
+        decide_resp = client.post(
+            f"/api/v1/approvals/{approval_id}/decide",
+            json={"decision": "approve"},
+        )
+        assert decide_resp.status_code == 200
+        assert decide_resp.json()["approval"]["status"] == "approved"
+
+        # 7. POST /api/v1/mobile/renew (day-15 renewal)
+        clock.advance(15 * 86400)
+        renew_resp = client.post(
+            "/api/v1/mobile/renew",
+            headers={
+                "X-Client-Cert": base64.b64encode(cert_pem_v1.encode("utf-8")).decode("ascii"),
+            },
+            json={},
+        )
+        assert renew_resp.status_code == 200
+        renewed = renew_resp.json()
+        cert_pem_v2 = renewed["mtls_certificate_pem"]
+        assert renewed["cert_serial"] != cert_serial_v1
+        assert cert_serial_v1 in mgr.revoked_serials
+
+        # 8. DELETE /api/v1/mobile/devices/{id}
+        del_resp = client.delete(f"/api/v1/mobile/devices/{device_id}")
+        assert del_resp.status_code == 200
+        assert del_resp.json()["revoked"] is True
+        assert device_id in removed_peers
+
+        post_revoke_renew = client.post(
+            "/api/v1/mobile/renew",
+            headers={
+                "X-Client-Cert": base64.b64encode(cert_pem_v2.encode("utf-8")).decode("ascii"),
+            },
+            json={},
+        )
+        assert post_revoke_renew.status_code == 401
+        assert post_revoke_renew.json()["detail"]["code"] == "cert_revoked"
+
