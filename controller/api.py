@@ -7876,13 +7876,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Stream router endpoints ---
 
     @app.get("/api/v1/routes")
-    async def list_stream_routes() -> dict[str, Any]:
+    async def list_stream_routes(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not stream_router:
             return {"routes": []}
         return {"routes": stream_router.list_routes()}
 
     @app.post("/api/v1/routes")
-    async def create_stream_route(body: dict = {}) -> dict[str, Any]:
+    async def create_stream_route(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not stream_router:
             raise HTTPException(status_code=503, detail="Stream router not available")
         route = stream_router.create_route(body)
@@ -7891,7 +7893,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return route.to_dict()
 
     @app.delete("/api/v1/routes/{route_id}")
-    async def delete_stream_route(route_id: str) -> dict[str, Any]:
+    async def delete_stream_route(request: Request, route_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not stream_router:
             raise HTTPException(status_code=503, detail="Stream router not available")
         ok = stream_router.remove_route(route_id)
@@ -7900,14 +7903,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/routes/{route_id}/start")
-    async def start_stream_route(route_id: str) -> dict[str, Any]:
+    async def start_stream_route(request: Request, route_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not stream_router:
             raise HTTPException(status_code=503, detail="Stream router not available")
         ok = await stream_router.start_route(route_id)
         return {"ok": ok}
 
     @app.post("/api/v1/routes/{route_id}/stop")
-    async def stop_stream_route(route_id: str) -> dict[str, Any]:
+    async def stop_stream_route(request: Request, route_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not stream_router:
             raise HTTPException(status_code=503, detail="Stream router not available")
         ok = await stream_router.stop_route(route_id)

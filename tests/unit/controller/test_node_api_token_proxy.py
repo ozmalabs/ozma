@@ -3291,6 +3291,51 @@ def test_stream_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch)
         allowed = client.get(url, headers=read_headers)
         assert allowed.status_code != 403, (url, allowed.text)
 
+
+def test_stream_router_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        0,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    denied = client.get("/api/v1/routes", headers=write_headers)
+    assert denied.status_code == 403, denied.text
+    allowed = client.get("/api/v1/routes", headers=read_headers)
+    assert allowed.status_code != 403, allowed.text
+
+    for url, method in (
+        ("/api/v1/routes", "post"),
+        ("/api/v1/routes/route-1", "delete"),
+        ("/api/v1/routes/route-1/start", "post"),
+        ("/api/v1/routes/route-1/stop", "post"),
+    ):
+        denied = getattr(client, method)(url, headers=read_headers)
+        assert denied.status_code == 403, (method, url, denied.text)
+        allowed = getattr(client, method)(url, headers=write_headers)
+        assert allowed.status_code != 403, (method, url, allowed.text)
+
     offer = {"type": "offer", "sdp": "v=0"}
     denied = client.post(
         f"/api/v1/streams/{NODE_ID}/webrtc", json=offer, headers=read_headers

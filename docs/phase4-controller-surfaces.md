@@ -15,6 +15,10 @@ The controller's local broadcast/OBS routes are also scope-guarded: status,
 scene/source inventory use `SCOPE_READ`; scene changes, transitions, recording,
 streaming, and audio controls use `SCOPE_WRITE`.
 
+The controller's stream-router routes follow the same contract: route inventory
+uses `SCOPE_READ`; creating, deleting, starting, and stopping routes use
+`SCOPE_WRITE`.
+
 Controller agent tooling follows the same scope contract: `GET /api/v1/agent/tool-schema`
 and `GET /api/v1/vision/providers` require `SCOPE_READ`, while
 `POST /api/v1/agent/control` requires `SCOPE_WRITE`; pending-action approval and
