@@ -15,13 +15,14 @@
 //! to firmware/automatic control.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use crate::model::{FanReading, SensorReading};
 
 /// Default sysfs hwmon root.
 pub const DEFAULT_HWMON_ROOT: &str = "/sys/class/hwmon";
+const MAX_TEXT_BYTES: u64 = 4096;
 
 /// Errors raised by the hwmon backend.
 #[derive(Debug, thiserror::Error)]
@@ -286,18 +287,23 @@ fn numbered_name(name: &str, prefix: &str, suffix: &str) -> Option<u32> {
 }
 
 fn read_trimmed(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path)
-        .ok()
+    read_text(path)
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
 }
 
+fn read_text(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_TEXT_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn read_temperature(path: &Path) -> Option<f64> {
-    let millidegrees = std::fs::read_to_string(path)
-        .ok()?
-        .trim()
-        .parse::<i64>()
-        .ok()?;
+    let millidegrees = read_text(path)?.trim().parse::<i64>().ok()?;
     let temp_c = millidegrees as f64 / 1000.0;
     if (-40.0..=150.0).contains(&temp_c) {
         Some(temp_c)
@@ -307,11 +313,7 @@ fn read_temperature(path: &Path) -> Option<f64> {
 }
 
 fn read_rpm(path: &Path) -> Option<u32> {
-    let rpm = std::fs::read_to_string(path)
-        .ok()?
-        .trim()
-        .parse::<i64>()
-        .ok()?;
+    let rpm = read_text(path)?.trim().parse::<i64>().ok()?;
     if (0..=20_000).contains(&rpm) {
         u32::try_from(rpm).ok()
     } else {
@@ -320,11 +322,7 @@ fn read_rpm(path: &Path) -> Option<u32> {
 }
 
 fn read_duty_percent(path: &Path) -> Option<f64> {
-    let pwm = std::fs::read_to_string(path)
-        .ok()?
-        .trim()
-        .parse::<i64>()
-        .ok()?;
+    let pwm = read_text(path)?.trim().parse::<i64>().ok()?;
     if (0..=255).contains(&pwm) {
         Some(pwm as f64 / 255.0 * 100.0)
     } else {
@@ -967,5 +965,20 @@ mod tests {
             .expect("missing root is empty");
         assert!(absent.sensors.is_empty());
         assert!(absent.fans.is_empty());
+    }
+
+    #[test]
+    fn oversized_sensor_text_is_ignored() {
+        let root = TempRoot::new("oversized");
+        let chip = root.chip("hwmon0", Some("large"));
+        std::fs::write(
+            chip.join("temp1_input"),
+            vec![b'1'; MAX_TEXT_BYTES as usize + 1],
+        )
+        .expect("write oversized sensor");
+
+        let inv = inventory(&root.path);
+        assert_eq!(inv.sensors.len(), 1);
+        assert!(inv.read_sensors().expect("read sensors").is_empty());
     }
 }
