@@ -1,0 +1,28 @@
+[package]
+name = "ozma-android-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "C-ABI and Rust FFI bridge for the Ozma Android client."
+license = "AGPL-3.0-only"
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+default = []
+jni = ["dep:jni"]
+
+[dependencies]
+ozma-client-core = { path = "../ozma-client-core" }
+ozma-transport = { path = "../ozma-transport", default-features = false, features = ["quic"] }
+ozma-protocol = { path = "../ozma-protocol" }
+ozma-auth = { path = "../ozma-auth" }
+ozma-display-ir = { path = "../ozma-display-ir" }
+
+bytes = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+jni = { version = "0.21", optional = true }

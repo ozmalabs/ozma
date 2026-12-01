@@ -4325,6 +4325,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-android-ffi"
+version = "0.1.0"
+dependencies = [
+ "bytes 1.11.1",
+ "jni 0.21.1",
+ "ozma-auth",
+ "ozma-client-core",
+ "ozma-display-ir",
+ "ozma-protocol",
+ "ozma-transport",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "ozma-aperture"
 version = "0.1.0"
 dependencies = [
