@@ -2299,6 +2299,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             )
         return payload
 
+    def _is_typed_mesh_error(payload: Any) -> bool:
+        return (
+            isinstance(payload, dict)
+            and isinstance(payload.get("code"), str)
+            and payload["code"].startswith("mesh.")
+            and any(
+                isinstance(payload.get(field), str)
+                for field in ("error", "reason")
+            )
+        )
+
     @app.get("/api/v1/nodes/{node_id}/connect/status")
     async def node_connect_status(node_id: str) -> Any:
         """Read the node's own mesh identity, state, and capabilities."""
@@ -2313,6 +2324,56 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def node_connect_events(node_id: str) -> Any:
         """Read the node's bounded mesh event log."""
         return await _proxy_node_connect(node_id, "events")
+
+    @app.post("/api/v1/nodes/{node_id}/connect/rotate")
+    async def node_connect_rotate(request: Request, node_id: str) -> Any:
+        """Explicitly rotate the node's mesh key using its guarded route."""
+        _require_scope(request, SCOPE_WRITE)
+        max_body_bytes = 1024
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_body_bytes:
+                    raise HTTPException(413, "Connect rotate body exceeds 1024 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "Connect rotate Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "Connect rotate body exceeds 1024 bytes")
+            raw.extend(chunk)
+        try:
+            body = json.loads(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Connect rotate body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Connect rotate body must be a JSON object")
+        if set(body) - {"confirm", "grace_secs"}:
+            raise HTTPException(400, "Connect rotate body has unexpected fields")
+        if body.get("confirm") is not True:
+            raise HTTPException(400, 'Connect rotate requires {"confirm":true}')
+        grace_secs = body.get("grace_secs")
+        if grace_secs is not None and (
+            isinstance(grace_secs, bool)
+            or not isinstance(grace_secs, int)
+            or not 5 <= grace_secs <= 600
+        ):
+            raise HTTPException(400, "grace_secs must be an integer from 5 to 600")
+
+        status, payload = await _proxy_node_response(
+            node_id, "/api/v1/connect/rotate", method="POST", body=body, timeout=15.0
+        )
+        if status in (401, 403):
+            raise HTTPException(status_code=502, detail=_node_auth_error(status))
+        if status >= 400:
+            if _is_typed_unsupported(payload) or _is_typed_mesh_error(payload):
+                return JSONResponse(status_code=status, content=payload)
+            detail = payload.get("error") if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=502,
+                detail=detail or f"Node returned HTTP {status}",
+            )
+        return payload
 
     async def _proxy_node_raw(
         node_id: str, path: str, timeout: float = 10.0, method: str = "GET"

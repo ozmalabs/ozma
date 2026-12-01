@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import api as controller_api
 from api import build_app
 from auth import AuthConfig
 from scenarios import ScenarioManager
@@ -49,6 +50,9 @@ class _FakeNodeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 — http.server API
         self._handle("GET")
+
+    def do_POST(self) -> None:  # noqa: N802 — http.server API
+        self._handle("POST")
 
     def log_message(self, *args) -> None:
         pass
@@ -94,7 +98,14 @@ def _node(port: int, *, api_token: str = "") -> NodeInfo:
     )
 
 
-def _build_app(port: int, tmp_path: Path, *, global_token: str = ""):
+def _build_app(
+    port: int,
+    tmp_path: Path,
+    *,
+    global_token: str = "",
+    auth_enabled: bool = False,
+    mesh_ca=None,
+):
     state = AppState()
     state.node_api_token = global_token
     node = _node(port)
@@ -106,8 +117,9 @@ def _build_app(port: int, tmp_path: Path, *, global_token: str = ""):
         state,
         scenarios,
         streams=streams,
-        auth_config=AuthConfig(enabled=False),
+        auth_config=AuthConfig(enabled=auth_enabled),
         node_api_token=global_token,
+        mesh_ca=mesh_ca,
     )
     return app, state
 
@@ -251,6 +263,148 @@ def test_connect_proxy_maps_node_auth_failure_without_leaking_token(fake_node, t
     response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/connect/status")
 
     assert response.status_code == 502
+    assert TOKEN not in response.text
+
+
+def test_connect_rotate_forwards_confirmed_request_and_typed_result(fake_node, tmp_path):
+    result = {
+        "ok": True,
+        "capability": "mesh",
+        "rotation": {"key_id": 2, "fingerprint": "new-fingerprint"},
+    }
+    fake_node.responder = lambda _method, _record: (200, result, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/connect/rotate",
+        json={"confirm": True, "grace_secs": 60},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == result
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/api/v1/connect/rotate"
+    assert record["body"] == {"confirm": True, "grace_secs": 60}
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_connect_rotate_requires_write_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    url = f"/api/v1/nodes/{NODE_ID}/connect/rotate"
+    denied = client.post(
+        url,
+        json={"confirm": True},
+        headers={"Authorization": "Bearer read-token"},
+    )
+    allowed = client.post(
+        url,
+        json={"confirm": True},
+        headers={"Authorization": "Bearer write-token"},
+    )
+
+    assert denied.status_code == 403, denied.text
+    assert allowed.status_code == 200, allowed.text
+    assert len(fake_node.requests) == 1
+    assert fake_node.requests[0]["body"] == {"confirm": True}
+
+
+@pytest.mark.parametrize(
+    "body,expected_status",
+    [
+        (b"{", 400),
+        (b"[]", 400),
+        (b'{"grace_secs":60}', 400),
+        (b'{"confirm":false}', 400),
+        (b'{"confirm":1}', 400),
+        (b'{"confirm":true,"extra":1}', 400),
+        (b'{"confirm":true,"grace_secs":4}', 400),
+        (b'{"confirm":true,"grace_secs":601}', 400),
+        (b'{"confirm":true,"grace_secs":true}', 400),
+        (b'{"confirm":true}' + b" " * 1024, 413),
+    ],
+)
+def test_connect_rotate_rejects_invalid_request(fake_node, tmp_path, body, expected_status):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/connect/rotate",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
+
+
+@pytest.mark.parametrize(
+    "status,payload",
+    [
+        (
+            400,
+            {
+                "ok": False,
+                "code": "mesh.rotation-unconfirmed",
+                "reason": 'key rotation requires {"confirm":true}',
+            },
+        ),
+        (
+            409,
+            {
+                "ok": False,
+                "code": "mesh.not-running",
+                "reason": "mesh service is not running",
+            },
+        ),
+        (
+            501,
+            {
+                "ok": False,
+                "code": "mesh.rotation-unsupported",
+                "reason": "key rotation is unsupported",
+            },
+        ),
+    ],
+)
+def test_connect_rotate_preserves_typed_errors(
+    fake_node, tmp_path, status, payload
+):
+    fake_node.responder = lambda _method, _record: (
+        status,
+        payload,
+        "application/json",
+    )
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/connect/rotate", json={"confirm": True}
+    )
+
+    assert response.status_code == status, response.text
+    assert response.json() == payload
     assert TOKEN not in response.text
 
 
