@@ -4393,7 +4393,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Screen reader endpoints ---
 
     @app.post("/api/v1/screen/read")
-    async def read_screen(body: dict) -> dict[str, Any]:
+    async def read_screen(request: Request, body: dict) -> dict[str, Any]:
         """
         Read and understand what's on a node's screen.
 
@@ -4402,6 +4402,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         Body: { node_id: "...", use_ai: false }
         """
+        _require_scope(request, SCOPE_READ)
         from screen_reader import ScreenReader
         reader = ScreenReader()
         node_id = body.get("node_id", "")
@@ -4415,10 +4416,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return screen_state.to_dict()
 
     @app.post("/api/v1/screen/read-prompt")
-    async def read_screen_prompt(body: dict) -> dict[str, Any]:
+    async def read_screen_prompt(request: Request, body: dict) -> dict[str, Any]:
         """
         Read screen and return a structured prompt for AI agent consumption.
         """
+        _require_scope(request, SCOPE_READ)
         from screen_reader import ScreenReader
         reader = ScreenReader()
         node_id = body.get("node_id", "")
@@ -4432,8 +4434,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"prompt": screen_state.to_prompt(), "raw": screen_state.to_dict()}
 
     @app.post("/api/v1/screen/find-button")
-    async def find_button(body: dict) -> dict[str, Any]:
+    async def find_button(request: Request, body: dict) -> dict[str, Any]:
         """Find a button on screen by label. Returns click coordinates."""
+        _require_scope(request, SCOPE_READ)
         from screen_reader import ScreenReader
         reader = ScreenReader()
         node_id = body.get("node_id", "")
@@ -4449,8 +4452,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"found": False}
 
     @app.post("/api/v1/screen/vectors")
-    async def read_screen_vectors(body: dict) -> dict[str, Any]:
+    async def read_screen_vectors(request: Request, body: dict) -> dict[str, Any]:
         """Extract structural vectors (rectangles, lines) from screen."""
+        _require_scope(request, SCOPE_READ)
         from screen_reader import ScreenReader
         reader = ScreenReader()
         node_id = body.get("node_id", "")
@@ -5433,8 +5437,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result
 
     @app.post("/api/v1/paste/key")
-    async def paste_key(body: dict = {}) -> dict[str, Any]:
+    async def paste_key(request: Request, body: dict = {}) -> dict[str, Any]:
         """Send a single named key (enter, f1, esc, etc.)."""
+        _require_scope(request, SCOPE_WRITE)
         if not paste_typer:
             raise HTTPException(status_code=503, detail="Paste typing not available")
         ok = await paste_typer.type_key(
@@ -5445,22 +5450,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": ok}
 
     @app.get("/api/v1/paste/layouts")
-    async def paste_layouts() -> dict[str, Any]:
+    async def paste_layouts(request: Request) -> dict[str, Any]:
         """List available keyboard layouts for paste typing."""
+        _require_scope(request, SCOPE_READ)
         return {"layouts": PasteTyper.available_layouts()}
 
     # --- Keyboard management endpoints ---
 
     @app.get("/api/v1/keyboards")
-    async def list_keyboards() -> dict[str, Any]:
+    async def list_keyboards(request: Request) -> dict[str, Any]:
         """List detected programmable keyboards (VIA/QMK)."""
+        _require_scope(request, SCOPE_READ)
         if not kbd_mgr:
             return {"keyboards": []}
         return {"keyboards": kbd_mgr.list_keyboards()}
 
     @app.get("/api/v1/keyboards/{vid_pid}/via/version")
-    async def kbd_via_version(vid_pid: str) -> dict[str, Any]:
+    async def kbd_via_version(request: Request, vid_pid: str) -> dict[str, Any]:
         """Read VIA protocol version from a keyboard."""
+        _require_scope(request, SCOPE_READ)
         if not kbd_mgr:
             raise HTTPException(status_code=503, detail="Keyboard manager not available")
         ver = await kbd_mgr.via_get_protocol_version(vid_pid)
@@ -5469,8 +5477,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"via_version": list(ver)}
 
     @app.get("/api/v1/keyboards/{vid_pid}/via/layers")
-    async def kbd_via_layers(vid_pid: str) -> dict[str, Any]:
+    async def kbd_via_layers(request: Request, vid_pid: str) -> dict[str, Any]:
         """Read keymap layer count."""
+        _require_scope(request, SCOPE_READ)
         if not kbd_mgr:
             raise HTTPException(status_code=503, detail="Keyboard manager not available")
         count = await kbd_mgr.via_get_layer_count(vid_pid)

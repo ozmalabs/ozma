@@ -155,6 +155,56 @@ def _client(app):
     return TestClient(app)
 
 
+def test_screen_paste_and_keyboard_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_routes = [
+        ("/api/v1/screen/read", {"node_id": "missing"}),
+        ("/api/v1/screen/read-prompt", {"node_id": "missing"}),
+        ("/api/v1/screen/find-button", {"node_id": "missing", "label": "OK"}),
+        ("/api/v1/screen/vectors", {"node_id": "missing"}),
+        ("/api/v1/paste/layouts", None),
+        ("/api/v1/keyboards", None),
+        ("/api/v1/keyboards/abcd/via/version", None),
+        ("/api/v1/keyboards/abcd/via/layers", None),
+    ]
+    for path, body in read_routes:
+        response = client.post(path, json=body, headers={"Authorization": "Bearer read-token"}) if body is not None else client.get(path, headers={"Authorization": "Bearer read-token"})
+        assert response.status_code != 403, (path, response.text)
+        denied = client.post(path, json=body, headers={"Authorization": "Bearer write-token"}) if body is not None else client.get(path, headers={"Authorization": "Bearer write-token"})
+        assert denied.status_code == 403, (path, denied.text)
+
+    for token, expected in (("read-token", 403), ("write-token", 503)):
+        response = client.post(
+            "/api/v1/paste/key",
+            json={"key": "enter"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == expected, response.text
+
+
 def test_local_rgb_and_motion_routes_require_scopes(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

@@ -15,6 +15,9 @@ Local capture inventory, MJPEG, OCR, text, and resolution reads require
 `SCOPE_READ`; capture EDID changes require `SCOPE_WRITE`. These routes expose
 the configured capture manager only and preserve its unavailable-source errors.
 
+Controller screen-reader capture and programmable-keyboard/layout reads require
+`SCOPE_READ`; `/api/v1/paste/key` is a `SCOPE_WRITE` input mutation.
+
 The controller-local Bluetooth migration helpers are also scope-guarded:
 device discovery and pair-key listing/export require `SCOPE_READ`, while
 discovery actions, pairing, connection changes, key import, and pushing keys to
