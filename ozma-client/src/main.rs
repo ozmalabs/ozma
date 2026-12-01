@@ -25,15 +25,15 @@ use ozma_client::{
     ClientEvent, ControllerClient, ControllerNode, NativeClientConfig, NativeSessionClient,
     NodeApiClient, VideoAssembler, VideoFrame,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_client::{
     new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
     ConnectDeviceKeyStore, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
-    ConnectLoginRequest, ConnectServiceProofKey, ConnectSession,
-    SecretServiceConnectDeviceKeyStore, SecretServiceConnectSessionStore,
+    ConnectLoginRequest, ConnectServiceProofKey, ConnectSession, NativeConnectDeviceKeyStore,
+    NativeConnectSessionStore,
 };
 use ozma_decode::VideoDecoder as _;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_mesh::WgPrivateKey;
 use ozma_protocol::{
     ApiError, AudioSpec, ChannelKind, ClientId, ConsentRequirement, DisplayMode, InputEvent,
@@ -41,7 +41,7 @@ use ozma_protocol::{
     SessionState, TrackId, TrackKind, TrackSpec, TransportPreference,
 };
 use serde_json::json;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use zeroize::Zeroizing;
 
 #[derive(Debug, Parser)]
@@ -225,8 +225,8 @@ enum Command {
         input_latency: bool,
     },
 
-    /// Manage an Ozma Connect account using the native Linux CLI.
-    #[cfg(target_os = "linux")]
+    /// Manage an Ozma Connect account using the OS credential store.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     ConnectAccount {
         /// Private Connect API base URL; credentials are stored bound to this URL.
         #[arg(long, env = "OZMA_CONNECT_URL", value_name = "URL")]
@@ -237,7 +237,7 @@ enum Command {
     },
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[derive(Debug, Subcommand)]
 enum ConnectAccountCommand {
     /// Activate an invitation. Code and password are read from hidden prompts.
@@ -266,7 +266,7 @@ enum ConnectAccountCommand {
         #[arg(long)]
         new_registration: bool,
     },
-    /// Revoke the current account session and remove it from Secret Service.
+    /// Revoke the current account session and remove it from the OS credential store.
     Logout,
 }
 
@@ -373,7 +373,7 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
             )
             .await
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         Command::ConnectAccount {
             connect_url,
             command,
@@ -381,14 +381,14 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 async fn connect_account(
     service_url: &str,
     command: ConnectAccountCommand,
     json_output: bool,
 ) -> Result<(), ApiError> {
     let client = ConnectClient::new(service_url)?;
-    let sessions = SecretServiceConnectSessionStore;
+    let sessions = NativeConnectSessionStore;
     match command {
         ConnectAccountCommand::Redeem { email } => {
             let invitation_code = prompt_hidden("Invitation code: ")?;
@@ -468,7 +468,7 @@ async fn connect_account(
             new_registration,
         } => {
             let session = load_connect_session(&client, &sessions).await?;
-            let key_store = SecretServiceConnectDeviceKeyStore;
+            let key_store = NativeConnectDeviceKeyStore;
             let controller_id = uuid::Uuid::parse_str(&controller_id).map_err(|_| {
                 ApiError::new(codes::CLIENT_CONFIG, "Controller ID must be a UUID.")
             })?;
@@ -523,7 +523,7 @@ async fn connect_account(
                     .as_ref()
                     .map(ConnectServiceProofKey::public_key_base64)
                     .transpose()?,
-                platform: "linux".to_owned(),
+                platform: std::env::consts::OS.to_owned(),
                 client_version: env!("CARGO_PKG_VERSION").to_owned(),
             };
             let enrollment = client.enroll_device(&session, &request).await?;
@@ -583,7 +583,7 @@ async fn connect_account(
                 }
                 if proof_key.is_none() {
                     println!(
-                        "this key store does not support service proof; device is WireGuard-only"
+                        "this key store does not support service proof; the device is not eligible for service-session offers"
                     );
                 }
             }
@@ -595,23 +595,23 @@ async fn connect_account(
             client.logout(session).await?;
             sessions.delete(&account_id).map_err(|error| {
                 error.with_remediation(
-                    "Connect revoked the remote session, but the local credential remains in Secret Service. Retry logout or remove the `io.ozmalabs.ozma-connect.session` credential for this account.",
+                    "Connect revoked the remote session, but the local credential remains in the OS credential store. Retry logout or remove the `io.ozmalabs.ozma-connect.session` credential for this account.",
                 )
             })?;
             if json_output {
                 println!("{}", json!({"status":"logged_out"}));
             } else {
-                println!("Connect session revoked and removed from Secret Service.");
+                println!("Connect session revoked and removed from the OS credential store.");
             }
             Ok(())
         }
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 async fn load_connect_session(
     client: &ConnectClient,
-    sessions: &SecretServiceConnectSessionStore,
+    sessions: &NativeConnectSessionStore,
 ) -> Result<ConnectSession, ApiError> {
     let session = sessions
         .load_last_for_origin(client.base_url())?
@@ -632,7 +632,7 @@ async fn load_connect_session(
     Ok(session)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn prompt_hidden(prompt: &str) -> Result<Zeroizing<String>, ApiError> {
     rpassword::prompt_password(prompt)
         .map(Zeroizing::new)
@@ -645,7 +645,7 @@ fn prompt_hidden(prompt: &str) -> Result<Zeroizing<String>, ApiError> {
         })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn print_session_identity(account_id: &str, email: &str, plan: &str, json_output: bool) {
     if json_output {
         println!(

@@ -3,22 +3,22 @@
 //!
 //! Implementations must use an OS credential store. They must never fall back
 //! to config files, environment variables, shell arguments, or logs. The alpha
-//! Linux adapter uses the Secret Service and fails closed when the service or
-//! unlocked collection is unavailable. It does not use kernel keyutils or the
-//! keyring crate's mock store.
+//! adapter uses Linux Secret Service, macOS Keychain, or Windows Credential
+//! Manager, and fails closed when the platform store is unavailable. Linux
+//! does not use kernel keyutils, and no platform uses the keyring mock store.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ozma_mesh::WgPrivateKey;
 use ozma_protocol::ApiError;
 use ring::signature::{Ed25519KeyPair, KeyPair};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::codes;
 
 const SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.wireguard";
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 const SERVICE_PROOF_SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.service-proof";
 
 /// Per-device Ed25519 private key for a separate Connect service proof.
@@ -75,16 +75,16 @@ fn proof_key_error(operation: &'static str) -> ApiError {
     )
 }
 
-/// Linux client key storage backed only by the desktop Secret Service.
+/// Client key storage backed by the platform's native credential service.
 ///
-/// This requires an accessible, unlocked Secret Service implementation such as
-/// GNOME Keyring or KWallet. Calls are synchronous and should be made from a
-/// blocking worker when called by an async application.
-#[cfg(target_os = "linux")]
+/// Linux uses Secret Service, macOS uses Keychain, and Windows uses Credential
+/// Manager. Calls are synchronous and should be made from a blocking worker
+/// when called by an async application.
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SecretServiceConnectDeviceKeyStore;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl SecretServiceConnectDeviceKeyStore {
     fn registration_entry(
         account_id: &str,
@@ -215,7 +215,7 @@ impl SecretServiceConnectDeviceKeyStore {
 
 /// Versioned secret payload held inside the operating system credential store.
 /// It intentionally does not implement `Debug` because `private_key` is secret.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct KeyRecord {
     version: u8,
@@ -223,7 +223,7 @@ struct KeyRecord {
     private_key: String,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct ProofKeyRecord {
     version: u8,
@@ -231,14 +231,14 @@ struct ProofKeyRecord {
     private_key_pkcs8: String,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl Drop for ProofKeyRecord {
     fn drop(&mut self) {
         self.private_key_pkcs8.zeroize();
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl ProofKeyRecord {
     fn new(registration_id: &str, key: &ConnectServiceProofKey) -> Self {
         Self {
@@ -263,14 +263,14 @@ impl ProofKeyRecord {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl Drop for KeyRecord {
     fn drop(&mut self) {
         self.private_key.zeroize();
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl KeyRecord {
     fn new(registration_id: &str, key: &WgPrivateKey) -> Self {
         Self {
@@ -289,7 +289,7 @@ impl KeyRecord {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
     fn store_registration_key(
         &self,
@@ -445,7 +445,7 @@ impl ConnectDeviceKeyStore for SecretServiceConnectDeviceKeyStore {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl SecretServiceConnectDeviceKeyStore {
     fn clear_pending_registration(
         &self,
@@ -465,7 +465,7 @@ impl SecretServiceConnectDeviceKeyStore {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn validate_identifier(field: &'static str, value: &str) -> Result<(), ApiError> {
     if value.is_empty()
         || value.len() > 64
@@ -481,18 +481,31 @@ fn validate_identifier(field: &'static str, value: &str) -> Result<(), ApiError>
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn store_unavailable(operation: &'static str) -> ApiError {
     ApiError::new(
         codes::CLIENT_CONNECT_KEY_STORE,
-        format!("The Linux Secret Service could not {operation}."),
+        format!("The OS credential service could not {operation}."),
     )
-    .with_remediation(
-        "Unlock GNOME Keyring or KWallet and ensure a user D-Bus session is available.",
-    )
+    .with_remediation(store_remediation())
 }
 
 #[cfg(target_os = "linux")]
+fn store_remediation() -> &'static str {
+    "Unlock GNOME Keyring or KWallet and ensure a user D-Bus session is available."
+}
+
+#[cfg(target_os = "windows")]
+fn store_remediation() -> &'static str {
+    "Ensure the Windows user profile and Credential Manager are available."
+}
+
+#[cfg(target_os = "macos")]
+fn store_remediation() -> &'static str {
+    "Ensure the user's login Keychain is available and unlocked."
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn store_conflict() -> ApiError {
     ApiError::new(
         codes::CLIENT_CONNECT_KEY_STORE,
@@ -508,8 +521,8 @@ fn store_conflict() -> ApiError {
 /// returns its server-generated device ID, the caller binds the registration
 /// ID to that ID. Implementations must make `bind_registration` retry-safe and
 /// idempotent for the same pair; conflicting bindings must fail closed. A
-/// Secret Service store has no cross-entry transaction, so a crash can leave
-/// both the pending and bound credential until cleanup retries.
+/// Native credential stores have no cross-entry transaction, so a crash can
+/// leave both the pending and bound credential until cleanup retries.
 /// Implementations that report successful proof-key storage must move that
 /// key with `bind_registration`, remove it from `remove` and
 /// `remove_registration`, and preserve it on ambiguous enrollment failures.
@@ -519,7 +532,7 @@ fn store_conflict() -> ApiError {
 /// credential-store attributes. Enrollment must not begin unless
 /// `store_registration_key` has succeeded. Service-proof storage may be
 /// unsupported; in that case callers omit the proof public key and the device
-/// remains WireGuard-only.
+/// remains ineligible for service-session offers.
 pub trait ConnectDeviceKeyStore: Send + Sync {
     /// Persist a generated key using a caller-generated stable registration ID.
     fn store_registration_key(
@@ -570,7 +583,7 @@ pub trait ConnectDeviceKeyStore: Send + Sync {
     ) -> Result<Option<WgPrivateKey>, ApiError>;
 
     /// Return the account's latest pending registration ID after app restart.
-    /// The ID is not secret and is stored as a Secret Service locator so the
+    /// The ID is not secret and is stored as a credential-store locator so the
     /// caller can retry enrollment with the same key and idempotency identity.
     fn pending_registration_id(&self, account_id: &str) -> Result<Option<String>, ApiError>;
 

@@ -53,6 +53,16 @@ rpassword = "=7.3.1"
 # KWallet); do not enable keyring's mock or kernel-keyutils fallback stores.
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+rpassword = "=7.3.1"
+# Use the Windows Credential Manager backend; never enable the mock backend.
+keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rpassword = "=7.3.1"
+# Use the native macOS Keychain backend; never enable the mock backend.
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native"] }
+
 [dev-dependencies]
 axum = "0.7"
 ozma-display-definition = { path = "../ozma-display-definition" }

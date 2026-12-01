@@ -65,26 +65,25 @@ ambiguous, rerun with the same controller ID and device name so the stable
 registration ID and protected keys can be reused. `--new-registration` starts
 a separate enrollment only when no registration is pending; it refuses to
 replace a pending-registration locator. Resume the pending enrollment first.
-A device enrolled without a supported proof-key store remains usable for
-WireGuard, but cannot request a service-session offer. The current Linux CLI
-uses Secret Service, which supports the proof key.
+A device enrolled without a supported proof-key store remains enrolled but
+cannot request a service-session offer. The Linux, Windows, and macOS CLI use
+Secret Service, Windows Credential Manager, and macOS Keychain respectively;
+Windows and macOS still need platform CI and native-store acceptance.
 
-The API client accepts a caller-provided WireGuard public key. Both the
-non-tunnel `connect-account enroll` command and `LinuxConnectTunnel` persist
-their private WireGuard key and stable UUID v4 registration ID before
-enrollment, reuse them while provisioning is pending, and bind the ready device
-in Secret Service. Linux enrollment also creates a distinct Ed25519
-service-proof key, persists it in a separate Secret Service entry, and sends
-only its standard-base64 raw 32-byte public key as optional
-`service_proof_public_key`. This works through `connect-account enroll`
-without creating a tunnel or changing host routes. Retries reuse the stored
-proof key. A custom key store that does not support proof keys omits that
-field; the device remains enrolled but Connect will not issue it a service-
-session offer.
+The API client accepts a caller-provided WireGuard public key. The non-tunnel
+`connect-account enroll` command stores a distinct Ed25519 service-proof key
+in the platform credential manager and sends only its standard-base64 raw
+32-byte public key as optional `service_proof_public_key`. Linux uses Secret
+Service, Windows uses Credential Manager, and macOS uses Keychain. The proof
+key is never derived from or reused as a WireGuard key. Enrollment reuses the
+stable registration ID and stored proof key across retries without creating a
+tunnel or changing host routes. `LinuxConnectTunnel` shares the Linux
+protected-key behavior. A custom store without proof-key support omits that
+field; Connect will not offer it a service session.
 The key exposes signing only for a future domain-separated controller-adapter challenge;
-this client does not yet establish a DataChannel. Non-Linux protected key-store
-implementations are still needed before those platforms can enroll a
-service-access-capable device. It accepts only the configured controller
+this client does not yet establish a DataChannel. The Windows and macOS native
+stores still need platform CI and credential-store acceptance before those
+platforms are claimed alpha-supported. It accepts only the configured controller
 `10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
 and a resolved relay endpoint. It reports connected only after a recent kernel
 WireGuard handshake and HTTP 200 from the supplied controller `/health` URL.

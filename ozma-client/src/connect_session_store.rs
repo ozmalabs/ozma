@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Protected persistence for rotating Ozma Connect account sessions.
 //!
-//! This Linux adapter stores the session in the desktop Secret Service only.
+//! The adapter stores the session in the platform's native credential store.
 //! It has no file, environment-variable, or logging fallback. Because refresh
-//! tokens are single-use and the Secret Service has no transaction spanning a
-//! refresh request and this write, callers must serialize refresh operations
+//! tokens are single-use and the native credential store has no transaction
+//! spanning a refresh request and this write, callers must serialize refresh operations
 //! and immediately persist each successfully rotated session.
 
 use ozma_protocol::ApiError;
@@ -17,7 +17,9 @@ use crate::error::codes;
 const SECRET_SERVICE_NAME: &str = "io.ozmalabs.ozma-connect.session";
 const LAST_ACCOUNT_ENTRY: &str = "account:last-used";
 
-/// Linux account-session storage backed by the unlocked desktop Secret Service.
+/// Account-session storage backed by the platform's native credential service.
+/// Linux uses Secret Service; macOS uses Keychain; Windows uses Credential
+/// Manager. Unavailable stores produce an error rather than plaintext fallback.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SecretServiceConnectSessionStore;
 
@@ -121,16 +123,14 @@ impl SecretServiceConnectSessionStore {
             ));
         }
         match (record.access_token.take(), record.refresh_token.take()) {
-            (Some(access_token), Some(refresh_token)) => {
-                ConnectSession::from_persistence_parts(
-                    record.user.clone(),
-                    access_token,
-                    refresh_token,
-                    record.expires_in,
-                )
-                .map(Some)
-                .ok_or_else(|| store_unavailable("validate account session"))
-            }
+            (Some(access_token), Some(refresh_token)) => ConnectSession::from_persistence_parts(
+                record.user.clone(),
+                access_token,
+                refresh_token,
+                record.expires_in,
+            )
+            .map(Some)
+            .ok_or_else(|| store_unavailable("validate account session")),
             (access_token, refresh_token) => {
                 if let Some(mut access_token) = access_token {
                     access_token.zeroize();
@@ -208,9 +208,22 @@ fn validate_account_id(account_id: &str) -> Result<(), ApiError> {
 fn store_unavailable(operation: &'static str) -> ApiError {
     ApiError::new(
         codes::CLIENT_CONNECT_KEY_STORE,
-        format!("The Linux Secret Service could not {operation}."),
+        format!("The OS credential service could not {operation}."),
     )
-    .with_remediation(
-        "Unlock GNOME Keyring or KWallet and ensure a user D-Bus session is available.",
-    )
+    .with_remediation(store_remediation())
+}
+
+#[cfg(target_os = "linux")]
+fn store_remediation() -> &'static str {
+    "Unlock GNOME Keyring or KWallet and ensure a user D-Bus session is available."
+}
+
+#[cfg(target_os = "windows")]
+fn store_remediation() -> &'static str {
+    "Ensure the Windows user profile and Credential Manager are available."
+}
+
+#[cfg(target_os = "macos")]
+fn store_remediation() -> &'static str {
+    "Ensure the user's login Keychain is available and unlocked."
 }
