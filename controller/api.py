@@ -3904,7 +3904,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "profile": profile.to_dict()}
 
     @app.post("/api/v1/audio/room-correction/contribute")
-    async def contribute_mic_measurement(body: dict) -> dict[str, Any]:
+    async def contribute_mic_measurement(request: Request, body: dict) -> dict[str, Any]:
         """
         Forward a phone or USB mic measurement from the mobile app to Connect.
 
@@ -3922,6 +3922,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             snr_estimate: float,        // optional
         }
         """
+        _require_scope(request, SCOPE_WRITE)
         if not connect or not connect.authenticated:
             return {"ok": True, "accepted": False, "reason": "connect_not_available"}
 
@@ -3947,8 +3948,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "accepted": True}
 
     @app.post("/api/v1/audio/room-correction/apply")
-    async def apply_room_correction(body: dict) -> dict[str, Any]:
+    async def apply_room_correction(request: Request, body: dict) -> dict[str, Any]:
         """Apply a correction profile. Proxies to the node if node_id specified."""
+        _require_scope(request, SCOPE_WRITE)
         profile_id = body.get("profile_id", "")
         node_id = body.get("node_id", "")
         node = state.nodes.get(node_id) if node_id else None
@@ -3972,8 +3974,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "profile_id": profile_id}
 
     @app.post("/api/v1/audio/room-correction/remove")
-    async def remove_room_correction(body: dict = {}) -> dict[str, Any]:
+    async def remove_room_correction(request: Request, body: dict = {}) -> dict[str, Any]:
         """Remove the active room correction EQ."""
+        _require_scope(request, SCOPE_WRITE)
         node_id = body.get("node_id", "") if body else ""
         node = state.nodes.get(node_id) if node_id else None
         if node and node.api_port:
@@ -3986,8 +3989,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/audio/room-correction/play")
-    async def play_demo_track(body: dict) -> dict[str, Any]:
+    async def play_demo_track(request: Request, body: dict) -> dict[str, Any]:
         """Play a reference track through a node's speakers via pw-play."""
+        _require_scope(request, SCOPE_WRITE)
         node_id = body.get("node_id", "")
         track = body.get("track", "")
         sink = body.get("sink", "")
@@ -3997,8 +4001,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_to_audio_node(node, "/audio/play", {"track": track, "sink": sink})
 
     @app.post("/api/v1/audio/room-correction/stop")
-    async def stop_playback(body: dict) -> dict[str, Any]:
+    async def stop_playback(request: Request, body: dict) -> dict[str, Any]:
         """Stop any active pw-play on a node."""
+        _require_scope(request, SCOPE_WRITE)
         node_id = body.get("node_id", "")
         node = state.nodes.get(node_id) if node_id else None
         if not node or not node.api_port:
@@ -4071,30 +4076,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             )
 
     @app.get("/api/v1/audio/room-correction/profiles")
-    async def list_correction_profiles() -> dict[str, Any]:
+    async def list_correction_profiles(request: Request) -> dict[str, Any]:
         """List all stored room correction profiles."""
+        _require_scope(request, SCOPE_READ)
         if not room_correction:
             return {"profiles": []}
         return {"profiles": room_correction.list_profiles()}
 
     @app.get("/api/v1/audio/room-correction/status")
-    async def room_correction_status() -> dict[str, Any]:
+    async def room_correction_status(request: Request) -> dict[str, Any]:
         """Room correction status: available models, target curves, active profile."""
+        _require_scope(request, SCOPE_READ)
         if not room_correction:
             return {"available": False}
         return {"available": True, **room_correction.status()}
 
     @app.get("/api/v1/audio/room-correction/phone-models")
-    async def list_phone_models() -> dict[str, Any]:
+    async def list_phone_models(request: Request) -> dict[str, Any]:
         """List known phone mic models for compensation."""
+        _require_scope(request, SCOPE_READ)
         if not room_correction:
             return {"models": []}
         from room_correction import PHONE_MIC_CURVES
         return {"models": list(PHONE_MIC_CURVES.keys())}
 
     @app.post("/api/v1/audio/room-correction/detect-phone")
-    async def detect_phone(body: dict) -> dict[str, Any]:
+    async def detect_phone(request: Request, body: dict) -> dict[str, Any]:
         """Detect phone model from User-Agent string."""
+        _require_scope(request, SCOPE_READ)
         if not room_correction:
             raise HTTPException(status_code=503, detail="Room correction not available")
         ua = body.get("user_agent", "")
@@ -4105,7 +4114,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _sweep_processes: dict[str, Any] = {}
 
     @app.post("/api/v1/audio/room-correction/play-sweep")
-    async def play_sweep_for_phone(body: dict) -> dict[str, Any]:
+    async def play_sweep_for_phone(request: Request, body: dict) -> dict[str, Any]:
         """
         Play a log sweep through a speaker sink without recording.
         The phone IS the microphone — it calls this endpoint then starts
@@ -4117,6 +4126,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         Body: {node_id?, sink, duration?: 5}
         Returns: {ok, duration}
         """
+        _require_scope(request, SCOPE_WRITE)
         if not room_correction:
             raise HTTPException(status_code=503, detail="Room correction not available")
 
@@ -4167,12 +4177,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "duration": duration}
 
     @app.post("/api/v1/audio/room-correction/stop-sweep")
-    async def stop_sweep_playback(body: dict = {}) -> dict[str, Any]:
+    async def stop_sweep_playback(request: Request, body: dict = {}) -> dict[str, Any]:
         """
         Cancel an in-progress sweep playback started by play-sweep.
 
         Body: {node_id?}
         """
+        _require_scope(request, SCOPE_WRITE)
         node_id = (body or {}).get("node_id", "")
         proc = _sweep_processes.pop(node_id, None)
         if proc is not None:
@@ -4183,8 +4194,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.delete("/api/v1/audio/room-correction/profiles/{profile_id}")
-    async def delete_correction_profile(profile_id: str) -> dict[str, Any]:
+    async def delete_correction_profile(request: Request, profile_id: str) -> dict[str, Any]:
         """Delete a saved correction profile by ID."""
+        _require_scope(request, SCOPE_WRITE)
         if not room_correction:
             raise HTTPException(status_code=503, detail="Room correction not available")
         ok = room_correction.delete_profile(profile_id)

@@ -4145,6 +4145,14 @@ def test_room_correction_routes_enforce_read_and_write_scopes(
         ),
         ("/api/v1/audio/room-correction/profile?node_id=" + NODE_ID, None),
         ("/api/v1/audio/room-correction/measure", {"frequency_response": [[100, -1.0]]}),
+        ("/api/v1/audio/room-correction/contribute", {"raw_response": [[100, -1.0]]}),
+        ("/api/v1/audio/room-correction/apply", {"node_id": NODE_ID, "profile_id": "test"}),
+        ("/api/v1/audio/room-correction/remove", {"node_id": NODE_ID}),
+        ("/api/v1/audio/room-correction/play", {"node_id": NODE_ID, "track": "x"}),
+        ("/api/v1/audio/room-correction/stop", {"node_id": NODE_ID}),
+        ("/api/v1/audio/room-correction/play-sweep", {"sink": "sink"}),
+        ("/api/v1/audio/room-correction/stop-sweep", {}),
+        ("/api/v1/audio/room-correction/profiles/test", None),
     ]
     for path, body in write_routes:
         denied = (
@@ -4164,10 +4172,21 @@ def test_room_correction_routes_enforce_read_and_write_scopes(
         f"/api/v1/audio/room-correction/node-audio?node_id={NODE_ID}",
         "/api/v1/audio/room-correction/usb-mics?q=usb",
         f"/api/v1/audio/room-correction/profile?node_id={NODE_ID}",
+        "/api/v1/audio/room-correction/profiles",
+        "/api/v1/audio/room-correction/status",
+        "/api/v1/audio/room-correction/phone-models",
     ):
         denied = client.get(path, headers={"Authorization": "Bearer write-token"})
         assert denied.status_code == 403, (path, denied.text)
         allowed = client.get(path, headers=read_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+
+    for path, body in (
+        ("/api/v1/audio/room-correction/detect-phone", {"user_agent": "Pixel"}),
+    ):
+        denied = client.post(path, json=body, headers={"Authorization": "Bearer write-token"})
+        assert denied.status_code == 403, (path, denied.text)
+        allowed = client.post(path, json=body, headers=read_headers)
         assert allowed.status_code != 403, (path, allowed.text)
 
 
