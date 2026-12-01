@@ -53,17 +53,6 @@ fn parse_uptime_secs(text: &str) -> Option<u64> {
         .map(|value| value as u64)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_uptime_secs;
-
-    #[test]
-    fn parses_uptime_seconds() {
-        assert_eq!(parse_uptime_secs("123.5 456.7\n"), Some(123));
-        assert_eq!(parse_uptime_secs("not uptime"), None);
-    }
-}
-
 #[cfg(unix)]
 use prometheus::process_collector::ProcessCollector;
 use prometheus::{Encoder, IntGauge, Registry, TextEncoder};
@@ -113,4 +102,15 @@ pub async fn serve(addr: String, registry: Arc<Registry>) -> Result<()> {
     info!(addr, "metrics server listening");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_uptime_secs;
+
+    #[test]
+    fn parses_uptime_seconds() {
+        assert_eq!(parse_uptime_secs("123.5 456.7\n"), Some(123));
+        assert_eq!(parse_uptime_secs("not uptime"), None);
+    }
 }

@@ -186,6 +186,7 @@ impl RegistrationExtras {
 
     /// Resolve registration fields including explicitly configured camera and
     /// game-stream metadata. Values are advertised only when non-empty/non-zero.
+    #[allow(clippy::too_many_arguments)]
     pub fn resolve_with_metadata(
         seat_id: Option<&str>,
         served: Option<(&str, u16)>,

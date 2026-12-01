@@ -141,25 +141,6 @@ impl IdentityKeyPair {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn private_key_round_trip_requires_matching_public_half() {
-        let key = IdentityKeyPair::from_seed(&[7u8; 32]);
-        let private = key.private_key_bytes();
-        assert!(IdentityKeyPair::from_private_bytes(&private).is_ok());
-
-        let mut corrupted = private.to_vec();
-        corrupted[63] ^= 1;
-        assert!(matches!(
-            IdentityKeyPair::from_private_bytes(&corrupted),
-            Err(CryptoError::InvalidPublicKey)
-        ));
-    }
-}
-
 // ── Ephemeral keypair (X25519) ───────────────────────────────────────────────
 
 /// X25519 key-exchange keypair used for session establishment.
@@ -192,5 +173,24 @@ impl EphemeralKeyPair {
     pub fn dh(&self, peer_public: &[u8; 32]) -> [u8; 32] {
         let peer = X25519Public::from(*peer_public);
         self.secret.diffie_hellman(&peer).to_bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_key_round_trip_requires_matching_public_half() {
+        let key = IdentityKeyPair::from_seed(&[7u8; 32]);
+        let private = key.private_key_bytes();
+        assert!(IdentityKeyPair::from_private_bytes(&private).is_ok());
+
+        let mut corrupted = private.to_vec();
+        corrupted[63] ^= 1;
+        assert!(matches!(
+            IdentityKeyPair::from_private_bytes(&corrupted),
+            Err(CryptoError::InvalidPublicKey)
+        ));
     }
 }

@@ -19,6 +19,7 @@ use super::model::{SoftwareRecord, SoftwareScope, UpdateState};
 const SOURCE_NAME: &str = "microsoft_store";
 /// Stable owner name for externally managed Store packages.
 const MANAGED_BY: &str = "microsoft_store";
+#[cfg(any(windows, test))]
 const MAX_POWERSHELL_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// Errors produced while collecting or parsing Microsoft Store packages.
@@ -246,6 +247,7 @@ fn run_powershell(script: &str) -> Result<String, StoreError> {
     Ok(stdout)
 }
 
+#[cfg(any(windows, test))]
 fn bounded_powershell_output(bytes: &[u8]) -> Option<String> {
     (bytes.len() <= MAX_POWERSHELL_OUTPUT_BYTES)
         .then(|| String::from_utf8_lossy(bytes).into_owned())

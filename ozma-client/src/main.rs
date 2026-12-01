@@ -1395,6 +1395,17 @@ fn read_bounded_text(reader: impl Read, source: &str) -> Result<String, ApiError
     })
 }
 
+fn print_json(value: &impl serde::Serialize) -> Result<(), ApiError> {
+    let text = serde_json::to_string_pretty(value).map_err(|error| {
+        ApiError::new(
+            codes::CLIENT_CONFIG,
+            format!("Could not encode JSON output: {error}"),
+        )
+    })?;
+    println!("{text}");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1407,15 +1418,4 @@ mod tests {
         assert_eq!(error.code, codes::CLIENT_CONFIG);
         assert!(error.message.contains("exceeds"));
     }
-}
-
-fn print_json(value: &impl serde::Serialize) -> Result<(), ApiError> {
-    let text = serde_json::to_string_pretty(value).map_err(|error| {
-        ApiError::new(
-            codes::CLIENT_CONFIG,
-            format!("Could not encode JSON output: {error}"),
-        )
-    })?;
-    println!("{text}");
-    Ok(())
 }
