@@ -22,6 +22,10 @@ Controller device-metrics reads and queries (`GET /api/v1/metrics*` and
 Controller screen-reader capture and programmable-keyboard/layout reads require
 `SCOPE_READ`; `/api/v1/paste/key` is a `SCOPE_WRITE` input mutation.
 
+Controller terminal session listing requires `SCOPE_READ`; terminal creation,
+close, and resize require `SCOPE_WRITE`. The authenticated terminal WebSocket
+keeps its existing connection-level authentication.
+
 The controller-local Bluetooth migration helpers are also scope-guarded:
 device discovery and pair-key listing/export require `SCOPE_READ`, while
 discovery actions, pairing, connection changes, key import, and pushing keys to

@@ -8105,11 +8105,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     term_mgr = TerminalManager()
 
     @app.get("/api/v1/terminal/sessions")
-    async def list_terminal_sessions(node_id: str = "") -> dict[str, Any]:
+    async def list_terminal_sessions(request: Request, node_id: str = "") -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"sessions": term_mgr.list_sessions(node_id)}
 
     @app.post("/api/v1/terminal/create")
-    async def create_terminal(body: dict = {}) -> dict[str, Any]:
+    async def create_terminal(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         node_id = body.get("node_id", "")
         session_id = body.get("session_id", f"term-{node_id}-{int(time.time())}")
         rows = body.get("rows", 24)
@@ -8120,12 +8122,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return session.to_dict()
 
     @app.post("/api/v1/terminal/{session_id}/close")
-    async def close_terminal(session_id: str) -> dict[str, Any]:
+    async def close_terminal(request: Request, session_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         ok = await term_mgr.close_session(session_id)
         return {"ok": ok}
 
     @app.post("/api/v1/terminal/{session_id}/resize")
-    async def resize_terminal(session_id: str, body: dict = {}) -> dict[str, Any]:
+    async def resize_terminal(request: Request, session_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         ok = await term_mgr.resize(session_id, body.get("rows", 24), body.get("cols", 80))
         return {"ok": ok}
 

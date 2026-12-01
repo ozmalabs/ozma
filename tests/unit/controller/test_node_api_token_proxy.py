@@ -193,6 +193,47 @@ def test_routing_graph_reads_require_read_scope(fake_node, tmp_path, monkeypatch
         assert denied.status_code == 403, (path, denied.text)
 
 
+def test_terminal_http_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1,
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    listed = client.get("/api/v1/terminal/sessions", headers=read_headers)
+    assert listed.status_code == 200, listed.text
+    assert client.get("/api/v1/terminal/sessions", headers=write_headers).status_code == 403
+    for path, body in (
+        ("/api/v1/terminal/create", {"node_id": "missing"}),
+        ("/api/v1/terminal/missing/close", None),
+        ("/api/v1/terminal/missing/resize", {"rows": 24, "cols": 80}),
+    ):
+        denied = client.post(path, json=body, headers=read_headers) if body is not None else client.post(path, headers=read_headers)
+        assert denied.status_code == 403, (path, denied.text)
+        allowed = client.post(path, json=body, headers=write_headers) if body is not None else client.post(path, headers=write_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+
+
 def test_screen_paste_and_keyboard_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
