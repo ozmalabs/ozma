@@ -5920,14 +5920,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Device metrics ---
 
     @app.get("/api/v1/metrics")
-    async def list_metrics() -> dict[str, Any]:
+    async def list_metrics(request: Request) -> dict[str, Any]:
         """Get latest metrics for all sources."""
+        _require_scope(request, SCOPE_READ)
         if not metrics_collector:
             return {"sources": []}
         return {"sources": metrics_collector.get_all()}
 
     @app.get("/api/v1/metrics/{source_id}")
-    async def get_metrics(source_id: str) -> dict[str, Any]:
+    async def get_metrics(request: Request, source_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not metrics_collector:
             raise HTTPException(status_code=503, detail="Metrics not available")
         data = metrics_collector.get_device(source_id, include_history=True)
@@ -5936,11 +5938,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return data
 
     @app.post("/api/v1/metrics/{source_id}")
-    async def push_metrics(source_id: str, body: dict = {}) -> dict[str, Any]:
+    async def push_metrics(request: Request, source_id: str, body: dict = {}) -> dict[str, Any]:
         """Push arbitrary metrics from any source.
         Body: {"metrics": {"key": value}, "name": "...", "tags": {...},
                "definitions": {"key": {"unit": "°C", "warn_threshold": 80}}}
         """
+        _require_scope(request, SCOPE_WRITE)
         if not metrics_collector:
             raise HTTPException(status_code=503, detail="Metrics not available")
         metrics_data = body.get("metrics", {})
@@ -5955,16 +5958,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/metrics/query")
-    async def query_metrics(body: dict = {}) -> dict[str, Any]:
+    async def query_metrics(request: Request, body: dict = {}) -> dict[str, Any]:
         """Query metrics across sources.
         Body: {"queries": [{"source": "*", "key": "cpu_temp"}]}"""
+        _require_scope(request, SCOPE_WRITE)
         if not metrics_collector:
             return {"results": []}
         return {"results": metrics_collector.query(body.get("queries", []))}
 
     @app.get("/api/v1/metrics/{source_id}/{key}/history")
-    async def get_metric_history(source_id: str, key: str) -> dict[str, Any]:
+    async def get_metric_history(request: Request, source_id: str, key: str) -> dict[str, Any]:
         """Time-series history for a specific metric."""
+        _require_scope(request, SCOPE_READ)
         if not metrics_collector:
             return {"history": []}
         return {"source": source_id, "key": key,

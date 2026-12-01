@@ -2267,6 +2267,74 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
         assert allowed.status_code == 200
 
 
+def test_metrics_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_routes = [
+        ("GET", "/api/v1/metrics"),
+        ("GET", "/api/v1/metrics/source"),
+        ("GET", "/api/v1/metrics/source/cpu/history"),
+    ]
+    for method, path in read_routes:
+        kwargs = {"headers": {"Authorization": "Bearer read-token"}}
+        if method == "POST":
+            kwargs["json"] = {"queries": []}
+        allowed = getattr(client, method.lower())(path, **kwargs)
+        assert allowed.status_code != 403, (method, path, allowed.text)
+        denied_kwargs = {"headers": {"Authorization": "Bearer write-token"}}
+        if method == "POST":
+            denied_kwargs["json"] = {"queries": []}
+        denied = getattr(client, method.lower())(path, **denied_kwargs)
+        assert denied.status_code == 403, (method, path, denied.text)
+    query_body = {"queries": []}
+    query_read = client.post(
+        "/api/v1/metrics/query",
+        json=query_body,
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert query_read.status_code == 403
+    query_write = client.post(
+        "/api/v1/metrics/query",
+        json=query_body,
+        headers={"Authorization": "Bearer write-token"},
+    )
+    assert query_write.status_code != 403
+    allowed_push = client.post(
+        "/api/v1/metrics/source",
+        json={"metrics": {"cpu": 1}},
+        headers={"Authorization": "Bearer write-token"},
+    )
+    assert allowed_push.status_code != 403
+    denied_push = client.post(
+        "/api/v1/metrics/source",
+        json={"metrics": {"cpu": 1}},
+        headers={"Authorization": "Bearer read-token"},
+    )
+    assert denied_push.status_code == 403
+
+
 @pytest.mark.parametrize("method,url,body,node_path", PROXY_CASES)
 def test_proxy_omits_authorization_when_no_token_configured(
     fake_node, tmp_path, method, url, body, node_path
