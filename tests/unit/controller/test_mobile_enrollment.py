@@ -789,6 +789,126 @@ class TestAgentApprovalsAndPauseResume:
         unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
         assert unauth_client.get("/api/v1/agent/status").status_code == 401
         assert unauth_client.get("/api/v1/agent/approvals/pending").status_code == 401
+        assert unauth_client.post("/api/v1/agent/approvals", json={"action_summary": "test"}).status_code == 401
         assert unauth_client.post("/api/v1/agent/pause").status_code == 401
         assert unauth_client.post("/api/v1/agent/resume").status_code == 401
         assert unauth_client.post(f"/api/v1/agent/approvals/{item['id']}/deny").status_code == 401
+
+    def test_agent_approval_enqueue_endpoint(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        resp = client.post(
+            "/api/v1/agent/approvals",
+            json={
+                "agent_name": "ozma-agent-win",
+                "action_summary": "Install security update KB5034441",
+                "workstation": "ws-finance-01",
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["ok"] is True
+        approval = data["approval"]
+        assert approval["agent_name"] == "ozma-agent-win"
+        assert approval["action_summary"] == "Install security update KB5034441"
+        assert approval["workstation"] == "ws-finance-01"
+        assert approval["status"] == "pending"
+
+        pending = client.get("/api/v1/agent/approvals/pending").json()
+        assert pending["count"] == 1
+        assert pending["approvals"][0]["id"] == approval["id"]
+
+        bad = client.post(
+            "/api/v1/agent/approvals",
+            json={"agent_name": "ozma-agent", "action_summary": "   ", "workstation": "ws-1"},
+        )
+        assert bad.status_code == 400
+        assert bad.json()["detail"]["code"] == "invalid_approval"
+
+
+class TestDisplayIrEndpoints:
+    @staticmethod
+    def _collect_nodes(nodes: list[dict]) -> list[dict]:
+        flat: list[dict] = []
+        for node in nodes:
+            flat.append(node)
+            flat.extend(TestDisplayIrEndpoints._collect_nodes(node.get("children", [])))
+        return flat
+
+    def test_fleet_and_node_display_ir_scenes(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        # Register a phone node so fleet and node Display IR reflect real node state
+        reg = client.post(
+            "/api/v1/nodes/register-phone",
+            json={"device_id": "pixel-9-pro", "mesh_ip": "10.202.0.15", "vendor": "Google"},
+        )
+        assert reg.status_code == 200
+
+        fleet_resp = client.get("/api/v1/display/ir")
+        assert fleet_resp.status_code == 200
+        fleet_scene = fleet_resp.json()
+        assert fleet_scene["viewport"]["width"] == 1080
+        assert fleet_scene["viewport"]["height"] >= 420
+        assert len(fleet_scene["nodes"]) >= 2
+
+        flat_fleet = self._collect_nodes(fleet_scene["nodes"])
+        roles = {n["role"] for n in flat_fleet}
+        assert "card" in roles
+        assert "text" in roles
+        assert "button" in roles
+        assert all("source" in n and "bounds" in n for n in flat_fleet)
+        interactive_buttons = [n for n in flat_fleet if n["role"] == "button" and n.get("interactive")]
+        assert len(interactive_buttons) >= 2
+
+        node_resp = client.get("/api/v1/nodes/pixel-9-pro/display-ir")
+        assert node_resp.status_code == 200
+        node_scene = node_resp.json()
+        assert node_scene["node_id"] == "pixel-9-pro"
+        flat_node = self._collect_nodes(node_scene["nodes"])
+        assert any(n["role"] == "card" and "pixel-9-pro" in (n.get("label") or "") for n in flat_node)
+        assert any(n["role"] == "text" and n.get("value") == "online" for n in flat_node)
+        assert any(n["role"] == "button" and n.get("interactive") is True for n in flat_node)
+
+        # Unknown/whitespace node_id validation and generic node fallback
+        generic_resp = client.get("/api/v1/nodes/workstation-42/display-ir")
+        assert generic_resp.status_code == 200
+        assert generic_resp.json()["node_id"] == "workstation-42"
+
+        blank_resp = client.get("/api/v1/nodes/%20%20/display-ir")
+        assert blank_resp.status_code == 400
+        assert blank_resp.json()["detail"]["code"] == "invalid_node_id"
+
+    def test_display_ir_action_and_auth(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        act = client.post(
+            "/api/v1/display/ir/action",
+            json={"node_id": "pixel-9-pro", "action_id": "node-action-inspect-pixel-9-pro"},
+        )
+        assert act.status_code == 200
+        body = act.json()
+        assert body["ok"] is True
+        assert body["action_id"] == "node-action-inspect-pixel-9-pro"
+        assert body["node_id"] == "pixel-9-pro"
+        assert "recorded_at" in body
+
+        recorded = mgr.list_display_ir_actions()
+        assert len(recorded) == 1
+        assert recorded[0]["actor"] == "admin-1"
+        assert recorded[0]["action_id"] == "node-action-inspect-pixel-9-pro"
+
+        bad = client.post("/api/v1/display/ir/action", json={"node_id": "n1", "action_id": "  "})
+        assert bad.status_code == 400
+        assert bad.json()["detail"]["code"] == "invalid_action"
+
+        unauth_client = TestClient(_make_test_app(mgr, auth_ctx_factory=None))
+        assert unauth_client.get("/api/v1/display/ir").status_code == 401
+        assert unauth_client.get("/api/v1/nodes/n1/display-ir").status_code == 401
+        assert unauth_client.post("/api/v1/display/ir/action", json={"action_id": "a1"}).status_code == 401

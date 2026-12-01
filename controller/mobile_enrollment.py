@@ -664,6 +664,7 @@ class MobileEnrollmentManager:
         self._revoked_serials: set[str] = set()
         self._next_ip_offset = 2  # skip .0.0 (network) and .0.1 (controller gateway)
         self._agent_queue = AgentApprovalQueue(now_fn=self._now_fn)
+        self._display_ir_actions: list[dict[str, Any]] = []
 
     @property
     def agent_queue(self) -> AgentApprovalQueue:
@@ -1181,6 +1182,297 @@ class MobileEnrollmentManager:
         """Pause or resume agent execution."""
         return self._agent_queue.set_paused(paused, actor=actor)
 
+    @staticmethod
+    def _ir_node(
+        node_id: str,
+        *,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        role: str,
+        label: str | None = None,
+        value: str | None = None,
+        interactive: bool = False,
+        focused: bool = False,
+        children: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        node: dict[str, Any] = {
+            "id": node_id,
+            "bounds": {"x": x, "y": y, "width": width, "height": height},
+            "role": role,
+            "source": "composite",
+            "interactive": interactive,
+            "focused": focused,
+        }
+        if label is not None:
+            node["label"] = label
+        if value is not None:
+            node["value"] = value
+        if children:
+            node["children"] = children
+        return node
+
+    def build_fleet_display_ir(self) -> dict[str, Any]:
+        """Build a PhysicalScene Display IR payload for the fleet dashboard."""
+        with self._lock:
+            onboarded = list(self._onboarded_nodes.values())
+            phones = list(self._phone_nodes.values())
+        agent_status = self._agent_queue.status()
+        pending_count = int(agent_status.get("pending_count", 0))
+        paused = bool(agent_status.get("paused", False))
+        total_nodes = len(onboarded) + len(phones)
+
+        fleet_card = self._ir_node(
+            "fleet-summary-card",
+            x=0,
+            y=0,
+            width=1080,
+            height=220,
+            role="card",
+            label="Ozma Fleet Summary",
+            children=[
+                self._ir_node(
+                    "fleet-status-row",
+                    x=16,
+                    y=40,
+                    width=1048,
+                    height=44,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "fleet-status-badge",
+                            x=16,
+                            y=40,
+                            width=240,
+                            height=36,
+                            role="text",
+                            label="Controller Status",
+                            value="paused" if paused else "online",
+                        ),
+                        self._ir_node(
+                            "fleet-nodes-count",
+                            x=272,
+                            y=40,
+                            width=320,
+                            height=36,
+                            role="text",
+                            label="Registered Nodes",
+                            value=f"{total_nodes} ({len(onboarded)} onboarded, {len(phones)} mobile)",
+                        ),
+                        self._ir_node(
+                            "fleet-pending-approvals",
+                            x=608,
+                            y=40,
+                            width=260,
+                            height=36,
+                            role="text",
+                            label="Pending Approvals",
+                            value=str(pending_count),
+                        ),
+                    ],
+                ),
+                self._ir_node(
+                    "fleet-actions-row",
+                    x=16,
+                    y=104,
+                    width=1048,
+                    height=48,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "fleet-action-refresh",
+                            x=16,
+                            y=104,
+                            width=180,
+                            height=40,
+                            role="button",
+                            label="Refresh Fleet",
+                            interactive=True,
+                            focused=False,
+                        ),
+                        self._ir_node(
+                            "fleet-action-toggle-pause",
+                            x=212,
+                            y=104,
+                            width=200,
+                            height=40,
+                            role="button",
+                            label="Resume Agent" if paused else "Pause Agent",
+                            interactive=True,
+                            focused=True,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+        nodes: list[dict[str, Any]] = [fleet_card]
+        y_offset = 236
+        for item in onboarded:
+            nodes.append(
+                self._node_summary_card(
+                    node_id=item.node_id,
+                    title=f"Node {item.node_id}",
+                    status="online",
+                    detail=f"{item.machine_class} • {item.mesh_ip}",
+                    y=y_offset,
+                )
+            )
+            y_offset += 156
+        for phone in phones:
+            nodes.append(
+                self._node_summary_card(
+                    node_id=phone.device_id,
+                    title=f"Mobile {phone.device_id}",
+                    status="online",
+                    detail=f"{phone.vendor} • {phone.mesh_ip}",
+                    y=y_offset,
+                )
+            )
+            y_offset += 156
+
+        return {
+            "schema": "org.ozma.physical-scene/1",
+            "viewport": {"x": 0, "y": 0, "width": 1080, "height": max(420, y_offset + 24)},
+            "nodes": nodes,
+        }
+
+    def _node_summary_card(
+        self,
+        *,
+        node_id: str,
+        title: str,
+        status: str,
+        detail: str,
+        y: int,
+    ) -> dict[str, Any]:
+        return self._ir_node(
+            f"node-card-{node_id}",
+            x=0,
+            y=y,
+            width=1080,
+            height=140,
+            role="card",
+            label=title,
+            value=detail,
+            children=[
+                self._ir_node(
+                    f"node-status-{node_id}",
+                    x=16,
+                    y=y + 48,
+                    width=240,
+                    height=32,
+                    role="text",
+                    label="Status",
+                    value=status,
+                ),
+                self._ir_node(
+                    f"node-actions-{node_id}",
+                    x=16,
+                    y=y + 88,
+                    width=1048,
+                    height=40,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            f"node-action-inspect-{node_id}",
+                            x=16,
+                            y=y + 88,
+                            width=180,
+                            height=36,
+                            role="button",
+                            label="Inspect Node",
+                            interactive=True,
+                            focused=True,
+                        ),
+                        self._ir_node(
+                            f"node-action-kvm-{node_id}",
+                            x=212,
+                            y=y + 88,
+                            width=180,
+                            height=36,
+                            role="button",
+                            label="Open KVM",
+                            interactive=True,
+                            focused=False,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+    def build_node_display_ir(self, node_id: str) -> dict[str, Any]:
+        """Build a PhysicalScene Display IR payload for a specific node."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            onboarded = self._onboarded_nodes.get(cleaned_id)
+            phone = self._phone_nodes.get(cleaned_id)
+            device = self._devices.get(cleaned_id)
+
+        if onboarded is not None:
+            status = "online"
+            detail = f"{onboarded.machine_class} • {onboarded.mesh_ip}"
+        elif phone is not None:
+            status = "online"
+            detail = f"{phone.vendor} • {phone.mesh_ip}"
+        elif device is not None:
+            status = "revoked" if device.revoked else "enrolled"
+            detail = f"{device.platform} • {device.mesh_ip}"
+        else:
+            status = "ready"
+            detail = f"Controller node {cleaned_id}"
+
+        card = self._node_summary_card(
+            node_id=cleaned_id,
+            title=f"Node {cleaned_id}",
+            status=status,
+            detail=detail,
+            y=0,
+        )
+        return {
+            "schema": "org.ozma.physical-scene/1",
+            "node_id": cleaned_id,
+            "viewport": {"x": 0, "y": 0, "width": 1080, "height": 360},
+            "nodes": [card],
+        }
+
+    def record_display_ir_action(
+        self,
+        *,
+        action_id: str,
+        node_id: str = "",
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        """Record and acknowledge an interactive Display IR button action."""
+        cleaned_action = (action_id or "").strip()
+        if not cleaned_action:
+            raise MobileEnrollmentError("invalid_action", "action_id is required", 400)
+        cleaned_node = (node_id or "").strip()
+        recorded_at = _utc_now(self._now_fn).isoformat()
+        entry = {
+            "action_id": cleaned_action,
+            "node_id": cleaned_node,
+            "actor": actor,
+            "recorded_at": recorded_at,
+        }
+        with self._lock:
+            self._display_ir_actions.append(entry)
+        return {
+            "ok": True,
+            "action_id": cleaned_action,
+            "node_id": cleaned_node,
+            "recorded_at": recorded_at,
+        }
+
+    def list_display_ir_actions(self) -> list[dict[str, Any]]:
+        """Return recorded Display IR actions."""
+        with self._lock:
+            return [dict(item) for item in self._display_ir_actions]
+
 
 def _extract_client_cert_pem(request: Request) -> str:
     """Extract mTLS client certificate PEM from ASGI TLS extension or proxy header."""
@@ -1215,12 +1507,13 @@ def _is_admin(ctx: AuthContext) -> bool:
 
 
 def build_router(manager: MobileEnrollmentManager) -> APIRouter:
-    """Build the `/api/v1/mobile/*` and `/api/v1/nodes/*` FastAPI router."""
+    """Build `/api/v1/mobile/*`, `/api/v1/nodes/*`, `/api/v1/agent/*`, `/api/v1/approvals/*`, and `/api/v1/display/*` routes."""
     root = APIRouter()
     router = APIRouter(prefix="/api/v1/mobile", tags=["mobile"])
     nodes_router = APIRouter(prefix="/api/v1/nodes", tags=["nodes"])
     agent_router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
     approvals_router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
+    display_router = APIRouter(prefix="/api/v1/display", tags=["display"])
 
     @router.post("/enrollment-tokens", status_code=201)
     def create_enrollment_token(request: Request, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
@@ -1379,6 +1672,21 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
     def list_agent_pending_approvals(request: Request) -> dict[str, Any]:
         return _list_pending_approvals(request)
 
+    @agent_router.post("/approvals", status_code=201)
+    def enqueue_agent_approval_route(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            approval = manager.enqueue_agent_approval(
+                str(body.get("action_summary") or ""),
+                agent_name=str(body.get("agent_name") or "ozma-agent"),
+                workstation=str(body.get("workstation") or ""),
+                approval_id=body.get("approval_id"),
+                action_type=str(body.get("action_type") or ""),
+            )
+            return {"ok": True, "approval": approval}
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
     @agent_router.post("/approvals/{approval_id}/approve")
     def approve_agent_action(request: Request, approval_id: str) -> dict[str, Any]:
         return _decide_approval(request, approval_id, "approve")
@@ -1414,8 +1722,34 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
     ) -> dict[str, Any]:
         return _decide_approval(request, approval_id, str(body.get("decision") or ""))
 
+    @nodes_router.get("/{node_id}/display-ir")
+    def get_node_display_ir(request: Request, node_id: str) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.build_node_display_ir(node_id)
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @display_router.get("/ir")
+    def get_fleet_display_ir(request: Request) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        return manager.build_fleet_display_ir()
+
+    @display_router.post("/ir/action")
+    def post_display_ir_action(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        ctx = _require_auth_ctx(request)
+        try:
+            return manager.record_display_ir_action(
+                action_id=str(body.get("action_id") or ""),
+                node_id=str(body.get("node_id") or ""),
+                actor=ctx.user_id,
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
     root.include_router(router)
     root.include_router(nodes_router)
     root.include_router(agent_router)
     root.include_router(approvals_router)
+    root.include_router(display_router)
     return root

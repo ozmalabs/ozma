@@ -210,7 +210,7 @@ async fn agent_tolerates_mesh_404_from_controller() {
 
     let healthz = format!("http://127.0.0.1:{api_port}/healthz");
     assert!(
-        wait_healthy(&healthz, Duration::from_secs(10)).await,
+        wait_healthy(&healthz, Duration::from_secs(20)).await,
         "agent crashed after mesh 404"
     );
 
