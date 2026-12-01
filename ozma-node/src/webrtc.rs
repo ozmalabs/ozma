@@ -1907,7 +1907,8 @@ fn convert_to_bgra(
                 });
             }
             let mut bgra = Vec::with_capacity(expected / 3 * 4);
-            for pixel in data.chunks_exact(3) {
+            for idx in 0..(data.len() / 3) {
+                let pixel = &data[idx * 3..(idx + 1) * 3];
                 bgra.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xFF]);
             }
             bgra

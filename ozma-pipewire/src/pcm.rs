@@ -142,7 +142,8 @@ pub fn convert_to_s16(bytes: &[u8], format: SampleFormat) -> Result<Vec<i16>, Pi
         SampleFormat::S16Le => {
             let count = bytes.len() / 2;
             let mut out = Vec::with_capacity(count);
-            for chunk in bytes[..count * 2].chunks_exact(2) {
+            for idx in 0..count {
+                let chunk = &bytes[idx * 2..(idx + 1) * 2];
                 out.push(i16::from_le_bytes([chunk[0], chunk[1]]));
             }
             Ok(out)
@@ -150,7 +151,8 @@ pub fn convert_to_s16(bytes: &[u8], format: SampleFormat) -> Result<Vec<i16>, Pi
         SampleFormat::F32Le => {
             let count = bytes.len() / 4;
             let mut out = Vec::with_capacity(count);
-            for chunk in bytes[..count * 4].chunks_exact(4) {
+            for idx in 0..count {
+                let chunk = &bytes[idx * 4..(idx + 1) * 4];
                 let f = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 out.push(f32_to_i16(f));
             }

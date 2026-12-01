@@ -218,7 +218,8 @@ fn capture_rgb24(width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
 
         // Convert BGRA -> RGB24
         let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
-        for px in bgra.chunks_exact(4) {
+        for idx in 0..(bgra.len() / 4) {
+            let px = &bgra[idx * 4..(idx + 1) * 4];
             rgb.push(px[2]);
             rgb.push(px[1]);
             rgb.push(px[0]);

@@ -37,7 +37,8 @@ fn rgb_frame(format: FrameFormat, sequence: u64) -> Frame {
     let rgba = pattern(width, height, sequence as u32);
     // Drop the alpha byte to produce packed RGB24.
     let mut packed = Vec::with_capacity((width * height * 3) as usize);
-    for chunk in rgba.chunks_exact(4) {
+    for idx in 0..(rgba.len() / 4) {
+        let chunk = &rgba[idx * 4..(idx + 1) * 4];
         packed.extend_from_slice(&chunk[..3]);
     }
     Frame::with_data(format, pts, sequence, sequence == 0, packed).unwrap()

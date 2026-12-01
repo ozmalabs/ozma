@@ -586,7 +586,8 @@ fn into_media_frame(id: &str, raw: VideoFrame, format: FrameFormat) -> Result<Fr
 fn repack_rgbx(data: &[u8], width: u32, height: u32) -> Vec<u8> {
     let pixels = (width as usize).saturating_mul(height as usize);
     let mut out = Vec::with_capacity(pixels.saturating_mul(3));
-    for pixel in data.chunks_exact(4).take(pixels) {
+    for idx in 0..(data.len() / 4).min(pixels) {
+        let pixel = &data[idx * 4..(idx + 1) * 4];
         out.extend_from_slice(&pixel[..3]);
     }
     out

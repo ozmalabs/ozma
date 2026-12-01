@@ -728,9 +728,10 @@ fn validate_common(
 
 /// True when every pixel's RGB channels are zero. Alpha is ignored.
 pub(crate) fn bgra_is_all_black(pixels: &[u8]) -> bool {
-    pixels
-        .chunks_exact(4)
-        .all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0)
+    (0..(pixels.len() / 4)).all(|idx| {
+        let pixel = &pixels[idx * 4..(idx + 1) * 4];
+        pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0
+    })
 }
 
 impl MappedDmaBuf {

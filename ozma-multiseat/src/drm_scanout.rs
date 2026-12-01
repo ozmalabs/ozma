@@ -1683,7 +1683,8 @@ mod real {
                                 .unwrap_or(None);
                             let xrgb = DrmFourcc::Xrgb8888 as u32;
                             let supports_xrgb = formats.as_ref().is_some_and(|blob| {
-                                blob.chunks_exact(4).any(|chunk| {
+                                (0..(blob.len() / 4)).any(|idx| {
+                                    let chunk = &blob[idx * 4..(idx + 1) * 4];
                                     u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
                                         == xrgb
                                 })
@@ -1705,11 +1706,13 @@ mod real {
                                 let mut evidence = kernel_evidence(&card);
                                 evidence.push(format!(
                                     "WRITEBACK_PIXEL_FORMATS={:?}",
-                                    formats.as_ref().map(|blob| blob
-                                        .chunks_exact(4)
-                                        .map(|chunk| u32::from_le_bytes([
-                                            chunk[0], chunk[1], chunk[2], chunk[3]
-                                        ]))
+                                    formats.as_ref().map(|blob| (0..(blob.len() / 4))
+                                        .map(|idx| {
+                                            let chunk = &blob[idx * 4..(idx + 1) * 4];
+                                            u32::from_le_bytes([
+                                                chunk[0], chunk[1], chunk[2], chunk[3],
+                                            ])
+                                        })
                                         .collect::<Vec<_>>())
                                 ));
                                 verification_blocker =
@@ -3215,7 +3218,9 @@ mod real {
             if row_end > bytes.len() {
                 return false;
             }
-            for pixel in bytes[row_start..row_end].chunks_exact(4) {
+            let row = &bytes[row_start..row_end];
+            for idx in 0..(row.len() / 4) {
+                let pixel = &row[idx * 4..(idx + 1) * 4];
                 let value =
                     u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]) & 0x00ff_ffff;
                 if value != 0x00a5_a5a5 {
@@ -3735,7 +3740,9 @@ pub fn visible_rgb_checksum(bytes: &[u8], width: u32, height: u32, pitch: u32) -
         if row_end > bytes.len() {
             break;
         }
-        for pixel in bytes[row_start..row_end].chunks_exact(4) {
+        let row = &bytes[row_start..row_end];
+        for idx in 0..(row.len() / 4) {
+            let pixel = &row[idx * 4..(idx + 1) * 4];
             let value = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]) & 0x00ff_ffff;
             for byte in value.to_le_bytes() {
                 hash ^= u32::from(byte);

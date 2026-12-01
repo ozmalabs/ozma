@@ -530,7 +530,8 @@ fn decode_hex(text: &str) -> Option<Vec<u8>> {
     }
     let mut bytes = Vec::with_capacity(text.len() / 2);
     let raw = text.as_bytes();
-    for pair in raw.chunks_exact(2) {
+    for idx in 0..(raw.len() / 2) {
+        let pair = &raw[idx * 2..(idx + 1) * 2];
         let high = (pair[0] as char).to_digit(16)?;
         let low = (pair[1] as char).to_digit(16)?;
         bytes.push(((high << 4) | low) as u8);

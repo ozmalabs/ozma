@@ -212,8 +212,7 @@ fn capture_packetizer_is_sample_accurate_for_44100() {
 fn capture_short_isochronous_write_fails_without_counting_a_complete_packet() {
     let format = pcm(48_000, 2, Uac2SampleSize::S16);
     let endpoint = Uac2Endpoint::capture(max_packet(format)).unwrap();
-    let config = Uac2BridgeConfig::new("audio")
-        .with_capture(capture_plan(format));
+    let config = Uac2BridgeConfig::new("audio").with_capture(capture_plan(format));
     let mut bridge = Uac2Bridge::new(
         config,
         Uac2BridgeInputs {

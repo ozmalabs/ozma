@@ -651,15 +651,16 @@ fn decode_jpeg_rgb(jpeg: &[u8]) -> Result<DecodedRgbFrame, BiosBitmapError> {
         }
         jpeg_decoder::PixelFormat::L16 => {
             let mut out = Vec::with_capacity((pixels.len() / 2) * 3);
-            for chunk in pixels.chunks_exact(2) {
-                let l = chunk[0];
+            for idx in 0..(pixels.len() / 2) {
+                let l = pixels[idx * 2];
                 out.extend_from_slice(&[l, l, l]);
             }
             out
         }
         jpeg_decoder::PixelFormat::CMYK32 => {
             let mut out = Vec::with_capacity((pixels.len() / 4) * 3);
-            for cmyk in pixels.chunks_exact(4) {
+            for idx in 0..(pixels.len() / 4) {
+                let cmyk = &pixels[idx * 4..(idx + 1) * 4];
                 let c = u16::from(cmyk[0]);
                 let m = u16::from(cmyk[1]);
                 let y = u16::from(cmyk[2]);
@@ -1230,11 +1231,9 @@ mod tests {
         let h = 120u16;
         let blank = vec![0u8; usize::from(w) * usize::from(h) * 3];
         let blank_jpeg = encode_rgb_jpeg(w, h, &blank);
-        assert!(
-            detect_bios_bitmap_screen(&blank_jpeg, &[])
-                .unwrap()
-                .is_none()
-        );
+        assert!(detect_bios_bitmap_screen(&blank_jpeg, &[])
+            .unwrap()
+            .is_none());
 
         // Classic BIOS blue background (#0018A8) with white header/text bars.
         let mut blue_bios = vec![0u8; usize::from(w) * usize::from(h) * 3];
@@ -1319,11 +1318,9 @@ mod tests {
             min_coverage: 0.5,
             min_contrast: None,
         }];
-        assert!(
-            detect_bios_bitmap_screen(&uefi_jpeg, &miss)
-                .unwrap()
-                .is_none()
-        );
+        assert!(detect_bios_bitmap_screen(&uefi_jpeg, &miss)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

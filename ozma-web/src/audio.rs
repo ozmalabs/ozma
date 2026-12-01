@@ -266,9 +266,11 @@ impl Playback {
                 data.close();
                 return;
             }
-            let samples: Vec<f32> = raw
-                .chunks_exact(4)
-                .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            let samples: Vec<f32> = (0..(raw.len() / 4))
+                .map(|idx| {
+                    let bytes = &raw[idx * 4..(idx + 1) * 4];
+                    f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+                })
                 .collect();
             let samples = js_sys::Float32Array::from(samples.as_slice());
             if buffer
