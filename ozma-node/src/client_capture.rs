@@ -745,7 +745,8 @@ fn i420_to_nv12(frame: &DecodedVideoFrame) -> Result<Vec<u8>, MediaError> {
     let height = frame.height as usize;
     let chroma_width = width.div_ceil(2);
     let chroma_height = height.div_ceil(2);
-    let mut nv12 = Vec::with_capacity(width * height + chroma_width * chroma_height * 2);
+    let capacity = nv12_capacity(width, height)?;
+    let mut nv12 = Vec::with_capacity(capacity);
     nv12.extend_from_slice(&frame.yuv.y);
     for row in 0..chroma_height {
         for column in 0..chroma_width {
@@ -755,6 +756,20 @@ fn i420_to_nv12(frame: &DecodedVideoFrame) -> Result<Vec<u8>, MediaError> {
         }
     }
     Ok(nv12)
+}
+
+fn nv12_capacity(width: usize, height: usize) -> Result<usize, MediaError> {
+    let chroma_width = width.div_ceil(2);
+    let chroma_height = height.div_ceil(2);
+    width
+        .checked_mul(height)
+        .and_then(|luma| {
+            chroma_width
+                .checked_mul(chroma_height)
+                .and_then(|chroma| chroma.checked_mul(2))
+                .and_then(|chroma| luma.checked_add(chroma))
+        })
+        .ok_or_else(|| MediaError::InvalidFormat("NV12 frame size overflows usize".to_owned()))
 }
 
 /// The track id advertised by the camera channel descriptor.
@@ -770,6 +785,12 @@ pub fn rejected_code() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i420_to_nv12_rejects_combined_size_overflow() {
+        let error = nv12_capacity(usize::MAX, usize::MAX).expect_err("overflowing NV12 size");
+        assert!(error.to_string().contains("NV12 frame size"));
+    }
 
     #[tokio::test]
     async fn oversized_camera_units_are_rejected_without_panicking() {
