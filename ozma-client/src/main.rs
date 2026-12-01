@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -1349,12 +1350,13 @@ fn load_offer(input: &str) -> Result<SessionOffer, ApiError> {
     let text = if trimmed.starts_with('{') {
         trimmed.to_string()
     } else {
-        std::fs::read_to_string(input).map_err(|error| {
+        let file = std::fs::File::open(input).map_err(|error| {
             ApiError::new(
                 codes::CLIENT_CONFIG,
                 format!("Could not read the session offer '{input}': {error}"),
             )
-        })?
+        })?;
+        read_bounded_text(file, input)?
     };
     serde_json::from_str(&text).map_err(|error| {
         ApiError::new(
@@ -1362,6 +1364,49 @@ fn load_offer(input: &str) -> Result<SessionOffer, ApiError> {
             format!("The session offer is not valid JSON: {error}"),
         )
     })
+}
+
+const MAX_SESSION_OFFER_BYTES: u64 = 1024 * 1024;
+
+fn read_bounded_text(reader: impl Read, source: &str) -> Result<String, ApiError> {
+    let mut bytes = Vec::with_capacity(MAX_SESSION_OFFER_BYTES as usize);
+    reader
+        .take(MAX_SESSION_OFFER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            ApiError::new(
+                codes::CLIENT_CONFIG,
+                format!("Could not read the session offer '{source}': {error}"),
+            )
+        })?;
+    if bytes.len() as u64 > MAX_SESSION_OFFER_BYTES {
+        return Err(ApiError::new(
+            codes::CLIENT_CONFIG,
+            format!(
+                "The session offer '{source}' exceeds the {MAX_SESSION_OFFER_BYTES}-byte limit"
+            ),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| {
+        ApiError::new(
+            codes::CLIENT_CONFIG,
+            format!("The session offer '{source}' is not valid UTF-8: {error}"),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn session_offer_file_read_is_bounded() {
+        let body = vec![b'x'; MAX_SESSION_OFFER_BYTES as usize + 1];
+        let error = read_bounded_text(Cursor::new(body), "offer.json").unwrap_err();
+        assert_eq!(error.code, codes::CLIENT_CONFIG);
+        assert!(error.message.contains("exceeds"));
+    }
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<(), ApiError> {
