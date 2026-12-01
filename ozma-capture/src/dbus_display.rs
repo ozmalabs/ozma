@@ -1173,9 +1173,12 @@ impl Framebuffer {
         }
 
         let data = &body[HEADER..HEADER + array_len];
-        let mut pixels = Vec::with_capacity(row_bytes * height as usize);
+        let packed_len = row_bytes
+            .checked_mul(height as usize)
+            .ok_or_else(|| DBusError::oversized("Scanout packed framebuffer length overflows"))?;
+        let mut pixels = Vec::with_capacity(packed_len);
         if stride == row_bytes {
-            pixels.extend_from_slice(&data[..row_bytes * height as usize]);
+            pixels.extend_from_slice(&data[..packed_len]);
         } else {
             for row in 0..height as usize {
                 let start = row * stride;
