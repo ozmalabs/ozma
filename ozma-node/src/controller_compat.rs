@@ -90,7 +90,11 @@ use crate::multi_hls::{
     MultiConsoleHls, MultiConsoleHlsStatus,
 };
 use crate::multi_webrtc::{MultiConsoleWebrtc, MultiConsoleWebrtcStatus};
-use crate::rpa::{key_events, modifier_bit, named_key_usage, OcrControl, OcrError};
+use crate::rpa::{
+    detect_bios_bitmap_screen, find_bios_entry_marker, find_boot_device_keyword, is_bios_boot_tab,
+    is_bios_save_prompt, key_events, modifier_bit, named_key_usage, BiosBitmapError,
+    BiosBitmapMarker, BiosType, OcrControl, OcrError,
+};
 use crate::usb_uac2::{Uac2BridgeError, Uac2BridgeShared};
 use crate::video::{
     VideoCodec, VideoEncoding, VideoParams, VideoStatus, VideoStreams, ALIAS as VIDEO_ALIAS,
@@ -3554,7 +3558,7 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         surface: "/api/v1/rpa/script",
         capability: "rpa.script",
         supported: true,
-        reason: "Runs a bounded local RPA command subset: key, type, coordinate/text click, wait, and wait_for_text. Limits: 64 commands, 16 KiB, 1024 typed characters, and 60 seconds cumulative wait. Filesystem writes and BIOS automation are excluded.",
+        reason: "Runs a bounded local RPA command subset: key, type, click, click_text, click_element, wait, wait_for_text, wait_for_any_text, screenshot, ocr, and set_boot_usb. Limits: 64 commands, 16 KiB, 1024 typed characters, and 60 seconds cumulative wait. Filesystem writes are excluded.",
         python_reference: "node/rpa.py::NodeRPA.run_script (node/rpa.py:535-586; bounded subset)",
         path_prefix: "/api/v1/rpa/script",
         code: "rpa.script",
@@ -3564,10 +3568,20 @@ pub const RPA_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         surface: "/api/v1/rpa/enter_bios",
         capability: "rpa.enter_bios",
         supported: true,
-        reason: "Repeatedly sends a validated key for at most 60 seconds and uses Tesseract to confirm common BIOS setup text; bitmap BIOS OCR and boot-order changes are unsupported.",
-        python_reference: "node/rpa.py::NodeRPA.enter_bios (node/rpa.py:447-474; Tesseract-confirmed subset)",
+        reason: "Repeatedly sends a validated key for at most 60 seconds and confirms BIOS entry via Tesseract OCR with configurable bitmap/pixel/contrast marker fallback when OCR is unavailable or unmatched.",
+        python_reference: "node/rpa.py::NodeRPA.enter_bios (node/rpa.py:447-474; OCR + bitmap fallback)",
         path_prefix: "/api/v1/rpa/enter_bios",
         code: "rpa.enter_bios",
+        remediation: "",
+    },
+    ControllerSurface {
+        surface: "/api/v1/rpa/set_boot_usb",
+        capability: "rpa.set_boot_usb",
+        supported: true,
+        reason: "Navigates BIOS boot-order menus using HID key events and Tesseract OCR to prioritize USB/removable boot devices, returning typed 503 when input, capture, or OCR is unconfigured.",
+        python_reference: "node/rpa.py::NodeRPA.set_boot_usb (node/rpa.py:477-536)",
+        path_prefix: "/api/v1/rpa/set_boot_usb",
+        code: "rpa.set_boot_usb",
         remediation: "",
     },
     ControllerSurface {
@@ -3890,7 +3904,7 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         python_reference: "node/rpa.py (node/node.py:437-445)",
         path_prefix: "/api/v1/rpa",
         code: "rpa.unsupported",
-        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,click_element,script,enter_bios,wait_for_text,wait_for_any_text,screen,screenshot,ocr,scene} routes, or keep \
+        remediation: "Use the implemented /api/v1/rpa/{type,key,click,click_text,click_element,script,enter_bios,set_boot_usb,wait_for_text,wait_for_any_text,screen,screenshot,ocr,scene} routes, or keep \
                       the Python hardware node for script/BIOS automation; this node does not \
                       claim an RPA action ran.",
     },
@@ -4718,6 +4732,7 @@ pub fn rpa_router(state: ConnectionState) -> Router {
         .route("/api/v1/rpa/click_element", post(rpa_click_element))
         .route("/api/v1/rpa/script", post(rpa_script))
         .route("/api/v1/rpa/enter_bios", post(rpa_enter_bios))
+        .route("/api/v1/rpa/set_boot_usb", post(rpa_set_boot_usb))
         .route("/api/v1/rpa/wait_for_text", post(rpa_wait_for_text))
         .route("/api/v1/rpa/wait_for_any_text", post(rpa_wait_for_any_text))
         .route("/api/v1/rpa/screen", get(rpa_screen))
@@ -7252,6 +7267,40 @@ struct RpaEnterBiosRequest {
     mode: String,
     #[serde(default)]
     console: Option<String>,
+    #[serde(default = "default_true")]
+    bitmap_fallback: bool,
+    #[serde(default)]
+    markers: Vec<BiosBitmapMarker>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RpaSetBootUsbRequest {
+    #[serde(default = "default_rpa_wait_mode")]
+    bios_type: String,
+    #[serde(default)]
+    order: Option<Vec<String>>,
+    #[serde(default = "default_bios_timeout", alias = "timeout")]
+    timeout_secs: f64,
+    #[serde(default = "default_rpa_wait_mode")]
+    mode: String,
+    #[serde(default)]
+    console: Option<String>,
+}
+
+impl Default for RpaSetBootUsbRequest {
+    fn default() -> Self {
+        Self {
+            bios_type: default_rpa_wait_mode(),
+            order: None,
+            timeout_secs: default_bios_timeout(),
+            mode: default_rpa_wait_mode(),
+            console: None,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_bios_key() -> String {
@@ -8489,6 +8538,69 @@ async fn rpa_script(
                 )
                 .await
             }
+            "wait_for_any_text" => {
+                let request = match parse_rpa_script_wait_for_any_text(argument, &mut total_wait) {
+                    Ok(req) => req,
+                    Err((code, msg)) => {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            code,
+                            format!("line {}: {msg}", index + 1),
+                        );
+                    }
+                };
+                rpa_wait_for_any_text(State(state.clone()), Ok(Json(request))).await
+            }
+            "screenshot" => {
+                let console = match parse_rpa_script_console_arg(argument) {
+                    Ok(console) => console,
+                    Err(msg) => {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid-script-command",
+                            format!("line {}: {msg}", index + 1),
+                        );
+                    }
+                };
+                match capture_display_frame(&state, console.as_deref()).await {
+                    Ok(frame) => Json(serde_json::json!({
+                        "ok": true,
+                        "width": frame.format.width,
+                        "height": frame.format.height,
+                        "bytes": frame.jpeg.len(),
+                        "source_id": frame.source_id,
+                        "source_name": frame.source_name,
+                    }))
+                    .into_response(),
+                    Err(error) => snapshot_error_response(error),
+                }
+            }
+            "ocr" => {
+                let query = match parse_rpa_script_ocr(argument) {
+                    Ok(query) => query,
+                    Err(msg) => {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid-script-command",
+                            format!("line {}: {msg}", index + 1),
+                        );
+                    }
+                };
+                rpa_ocr(State(state.clone()), Query(query)).await
+            }
+            "set_boot_usb" => {
+                let request = match parse_rpa_script_set_boot_usb(argument) {
+                    Ok(req) => req,
+                    Err(msg) => {
+                        return compat_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid-script-command",
+                            format!("line {}: {msg}", index + 1),
+                        );
+                    }
+                };
+                rpa_set_boot_usb_request(state.clone(), request).await
+            }
             _ => {
                 return compat_error(
                     StatusCode::BAD_REQUEST,
@@ -8515,10 +8627,159 @@ async fn rpa_script(
             "click_text",
             "click_element",
             "wait",
-            "wait_for_text"
+            "wait_for_text",
+            "wait_for_any_text",
+            "screenshot",
+            "ocr",
+            "set_boot_usb"
         ],
     }))
     .into_response()
+}
+
+fn parse_rpa_script_wait_for_any_text(
+    argument: &str,
+    total_wait: &mut f64,
+) -> Result<RpaWaitForAnyTextRequest, (&'static str, String)> {
+    let tokens =
+        tokenize_rpa_script_args(argument).map_err(|msg| ("invalid-script-command", msg))?;
+    let mut timeout = 60.0f64;
+    let mut mode = default_rpa_wait_mode();
+    let mut console = None;
+    let mut texts = Vec::new();
+    for token in tokens {
+        if let Some((key, value)) = token.split_once('=') {
+            match key {
+                "timeout" => {
+                    timeout = value.trim().parse::<f64>().map_err(|_| {
+                        (
+                            "invalid-script-command",
+                            "timeout must be seconds".to_owned(),
+                        )
+                    })?;
+                    continue;
+                }
+                "mode" => {
+                    mode = value.trim().to_owned();
+                    continue;
+                }
+                "console" => {
+                    console = Some(value.trim().to_owned());
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        texts.push(token);
+    }
+    if texts.len() == 1 && texts[0].contains('|') {
+        texts = texts[0]
+            .split('|')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+    }
+    if texts.is_empty() || texts.len() > 32 {
+        return Err((
+            "invalid-script-command",
+            "wait_for_any_text requires 1 to 32 search texts".to_owned(),
+        ));
+    }
+    *total_wait += timeout;
+    if !timeout.is_finite() || !(0.0..=60.0).contains(&timeout) || *total_wait > 60.0 {
+        return Err((
+            "invalid-script-wait",
+            "wait_for_any_text timeout must be 0-60 seconds and total scripted wait must not exceed 60 seconds".to_owned(),
+        ));
+    }
+    Ok(RpaWaitForAnyTextRequest {
+        texts,
+        timeout,
+        interval: 1.0,
+        mode,
+        console,
+    })
+}
+
+fn parse_rpa_script_console_arg(argument: &str) -> Result<Option<String>, String> {
+    if argument.is_empty() {
+        return Ok(None);
+    }
+    let tokens = tokenize_rpa_script_args(argument)?;
+    for token in tokens {
+        if let Some(("console", value)) = token.split_once('=') {
+            return Ok(Some(value.trim().to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+fn parse_rpa_script_ocr(argument: &str) -> Result<RpaOcrQuery, String> {
+    let mut query = RpaOcrQuery {
+        console: None,
+        regions: false,
+    };
+    if argument.is_empty() {
+        return Ok(query);
+    }
+    for token in tokenize_rpa_script_args(argument)? {
+        if let Some((key, value)) = token.split_once('=') {
+            match key {
+                "console" => query.console = Some(value.trim().to_owned()),
+                "regions" => {
+                    query.regions = value
+                        .trim()
+                        .parse::<bool>()
+                        .map_err(|_| "ocr regions must be true or false".to_owned())?;
+                }
+                _ => return Err(format!("unsupported ocr argument {key:?}")),
+            }
+        } else {
+            return Err(format!("unsupported ocr argument {token:?}"));
+        }
+    }
+    Ok(query)
+}
+
+fn parse_rpa_script_set_boot_usb(argument: &str) -> Result<RpaSetBootUsbRequest, String> {
+    let mut request = RpaSetBootUsbRequest::default();
+    if argument.is_empty() {
+        return Ok(request);
+    }
+    let tokens = tokenize_rpa_script_args(argument)?;
+    for token in tokens {
+        if let Some((key, value)) = token.split_once('=') {
+            match key {
+                "bios_type" => request.bios_type = value.trim().to_owned(),
+                "timeout" | "timeout_secs" => {
+                    request.timeout_secs = value
+                        .trim()
+                        .parse::<f64>()
+                        .map_err(|_| "set_boot_usb timeout must be seconds".to_owned())?;
+                }
+                "order" => {
+                    let list: Vec<String> = value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                        .collect();
+                    if !list.is_empty() {
+                        request.order = Some(list);
+                    }
+                }
+                "mode" => request.mode = value.trim().to_owned(),
+                "console" => request.console = Some(value.trim().to_owned()),
+                _ => return Err(format!("unsupported set_boot_usb argument {key:?}")),
+            }
+        } else if request.bios_type == "auto" {
+            request.bios_type = token;
+        } else {
+            return Err(format!("unexpected set_boot_usb argument {token:?}"));
+        }
+    }
+    Ok(request)
 }
 
 async fn rpa_enter_bios(
@@ -8536,14 +8797,19 @@ async fn rpa_enter_bios(
             "timeout must be a finite number from 0 through 60 seconds",
         );
     }
-    if !matches!(request.mode.as_str(), "auto" | "gui") {
+    if !matches!(request.mode.as_str(), "auto" | "gui" | "bios" | "bitmap") {
         return compat_error(
             StatusCode::BAD_REQUEST,
             "unsupported-ocr-mode",
-            "Rust BIOS entry supports Tesseract modes `auto` and `gui`; bitmap BIOS mode is unavailable",
+            "BIOS entry supports modes `auto`, `gui`, `bios`, and `bitmap`",
         );
     }
-    if !state.ocr.is_available() {
+    let use_ocr = request.mode != "bitmap" && state.ocr.is_available();
+    let use_bitmap = request.mode == "bitmap" || (request.mode != "gui" && request.bitmap_fallback);
+    if request.mode == "gui" && !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+    if !use_ocr && !use_bitmap {
         return ocr_error_response(OcrError::Unavailable);
     }
     let key_request = RpaKeyRequest {
@@ -8575,21 +8841,14 @@ async fn rpa_enter_bios(
         if remaining.is_zero() {
             continue;
         }
-        let scan = tokio::time::timeout(remaining, async {
-            let frame = capture_display_frame(&state, request.console.as_deref())
-                .await
-                .map_err(snapshot_error_response)?;
-            let text = state
-                .ocr
-                .recognise(&frame.jpeg, frame.format.width, frame.format.height)
-                .await
-                .map_err(ocr_error_response)?;
-            Ok::<_, Response>((frame, text))
-        })
-        .await;
-        let (frame, text) = match scan {
-            Ok(Ok(result)) => result,
-            Ok(Err(response)) => return response,
+        let frame = match tokio::time::timeout(
+            remaining,
+            capture_display_frame(&state, request.console.as_deref()),
+        )
+        .await
+        {
+            Ok(Ok(frame)) => frame,
+            Ok(Err(error)) => return snapshot_error_response(error),
             Err(_) => {
                 return Json(serde_json::json!({
                     "ok": true,
@@ -8599,31 +8858,373 @@ async fn rpa_enter_bios(
                 .into_response()
             }
         };
-        let lower = text.to_lowercase();
-        let marker = if lower.contains("setup utility") {
-            Some("setup utility")
-        } else {
-            ["bios", "main", "boot"].into_iter().find(|marker| {
-                lower
-                    .split(|character: char| !character.is_ascii_alphanumeric())
-                    .any(|word| word == *marker)
-            })
-        };
-        if let Some(marker) = marker {
-            return Json(serde_json::json!({
-                "ok": true,
-                "entered": true,
-                "matched_marker": marker,
-                "text": text,
-                "width": frame.format.width,
-                "height": frame.format.height,
-                "source_id": frame.source_id,
-                "source_name": frame.source_name,
-                "elapsed_seconds": started.elapsed().as_secs_f64(),
-            }))
-            .into_response();
+
+        let mut ocr_text = String::new();
+        if use_ocr {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                continue;
+            }
+            match tokio::time::timeout(
+                remaining,
+                state
+                    .ocr
+                    .recognise(&frame.jpeg, frame.format.width, frame.format.height),
+            )
+            .await
+            {
+                Ok(Ok(text)) => {
+                    if let Some(marker) = find_bios_entry_marker(&text) {
+                        return Json(serde_json::json!({
+                            "ok": true,
+                            "entered": true,
+                            "detection": "ocr",
+                            "matched_marker": marker,
+                            "text": text,
+                            "width": frame.format.width,
+                            "height": frame.format.height,
+                            "source_id": frame.source_id,
+                            "source_name": frame.source_name,
+                            "elapsed_seconds": started.elapsed().as_secs_f64(),
+                        }))
+                        .into_response();
+                    }
+                    ocr_text = text;
+                }
+                Ok(Err(error)) => {
+                    if !use_bitmap {
+                        return ocr_error_response(error);
+                    }
+                }
+                Err(_) => {
+                    return Json(serde_json::json!({
+                        "ok": true,
+                        "entered": false,
+                        "elapsed_seconds": started.elapsed().as_secs_f64(),
+                    }))
+                    .into_response()
+                }
+            }
+        }
+
+        if use_bitmap {
+            match detect_bios_bitmap_screen(&frame.jpeg, &request.markers) {
+                Ok(Some(bitmap_match)) => {
+                    return Json(serde_json::json!({
+                        "ok": true,
+                        "entered": true,
+                        "detection": "bitmap",
+                        "matched_marker": bitmap_match.marker,
+                        "bitmap_confidence": bitmap_match.confidence,
+                        "text": ocr_text,
+                        "width": frame.format.width,
+                        "height": frame.format.height,
+                        "source_id": frame.source_id,
+                        "source_name": frame.source_name,
+                        "elapsed_seconds": started.elapsed().as_secs_f64(),
+                    }))
+                    .into_response();
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    return compat_error(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "bitmap-decode-failed",
+                        match error {
+                            BiosBitmapError::FrameTooLarge { .. }
+                            | BiosBitmapError::FrameTooManyPixels { .. }
+                            | BiosBitmapError::Decode(_) => error.to_string(),
+                        },
+                    );
+                }
+            }
         }
     }
+}
+
+async fn send_named_rpa_key(state: &ConnectionState, key: &str) -> Result<(), Response> {
+    let response = rpa_key(
+        State(state.clone()),
+        Ok(Json(RpaKeyRequest {
+            key: key.to_owned(),
+            ..RpaKeyRequest::default()
+        })),
+    )
+    .await;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(response)
+    }
+}
+
+async fn capture_and_ocr_for_bios(
+    state: &ConnectionState,
+    console: Option<&str>,
+    deadline: tokio::time::Instant,
+) -> Result<Option<(SnapshotFrame, String)>, Response> {
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return Ok(None);
+    }
+    let scan = tokio::time::timeout(remaining, async {
+        let frame = capture_display_frame(state, console)
+            .await
+            .map_err(snapshot_error_response)?;
+        let text = state
+            .ocr
+            .recognise(&frame.jpeg, frame.format.width, frame.format.height)
+            .await
+            .map_err(ocr_error_response)?;
+        Ok::<_, Response>((frame, text))
+    })
+    .await;
+    match scan {
+        Ok(Ok(pair)) => Ok(Some(pair)),
+        Ok(Err(response)) => Err(response),
+        Err(_) => Ok(None),
+    }
+}
+
+async fn rpa_set_boot_usb(
+    State(state): State<ConnectionState>,
+    body: axum::body::Bytes,
+) -> Response {
+    let request = if body.is_empty() {
+        RpaSetBootUsbRequest::default()
+    } else {
+        match serde_json::from_slice::<RpaSetBootUsbRequest>(&body) {
+            Ok(payload) => payload,
+            Err(error) => {
+                return compat_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid-json",
+                    format!("invalid JSON body: {error}"),
+                );
+            }
+        }
+    };
+    rpa_set_boot_usb_request(state, request).await
+}
+
+async fn rpa_set_boot_usb_request(
+    state: ConnectionState,
+    request: RpaSetBootUsbRequest,
+) -> Response {
+    let Some(bios_type) = BiosType::parse(&request.bios_type) else {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-bios-type",
+            format!(
+                "unsupported bios_type {:?}; expected auto, ami, phoenix, award, dell, hp, uefi, or ovmf",
+                request.bios_type
+            ),
+        );
+    };
+    if !request.timeout_secs.is_finite() || !(0.0..=120.0).contains(&request.timeout_secs) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-timeout",
+            "timeout_secs must be a finite number from 0 through 120 seconds",
+        );
+    }
+    if !matches!(request.mode.as_str(), "auto" | "gui" | "bios") {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "unsupported-ocr-mode",
+            "set_boot_usb supports OCR modes `auto`, `gui`, and `bios`",
+        );
+    }
+    let order: Vec<String> = match request.order {
+        Some(list) => {
+            let cleaned: Vec<String> = list
+                .into_iter()
+                .map(|item| item.trim().to_owned())
+                .filter(|item| !item.is_empty())
+                .collect();
+            if cleaned.is_empty() {
+                return compat_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid-boot-order",
+                    "order must contain at least one non-empty device keyword",
+                );
+            }
+            cleaned
+        }
+        None => vec!["USB".to_owned(), "Removable".to_owned()],
+    };
+
+    if let Err(response) = require_input_sink(&state) {
+        return response;
+    }
+    if !state.ocr.is_available() {
+        return ocr_error_response(OcrError::Unavailable);
+    }
+
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs_f64(request.timeout_secs);
+
+    let Some((mut frame, mut text)) =
+        (match capture_and_ocr_for_bios(&state, request.console.as_deref(), deadline).await {
+            Ok(pair) => pair,
+            Err(response) => return response,
+        })
+    else {
+        return Json(serde_json::json!({
+            "ok": true,
+            "configured": false,
+            "saved": false,
+            "timed_out": true,
+            "bios_type": bios_type.as_str(),
+            "order": order,
+            "elapsed_seconds": started.elapsed().as_secs_f64(),
+        }))
+        .into_response();
+    };
+
+    // Navigate up to 5 tabs right to locate the Boot tab.
+    for _ in 0..5 {
+        if is_bios_boot_tab(&text) {
+            break;
+        }
+        if let Err(response) = send_named_rpa_key(&state, "right").await {
+            return response;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200).min(remaining)).await;
+        match capture_and_ocr_for_bios(&state, request.console.as_deref(), deadline).await {
+            Ok(Some((next_frame, next_text))) => {
+                frame = next_frame;
+                text = next_text;
+            }
+            Ok(None) => break,
+            Err(response) => return response,
+        }
+    }
+
+    if !is_bios_boot_tab(&text)
+        && !text
+            .to_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == "boot")
+    {
+        return Json(serde_json::json!({
+            "ok": true,
+            "configured": false,
+            "saved": false,
+            "reason": "boot-tab-not-found",
+            "bios_type": bios_type.as_str(),
+            "order": order,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "elapsed_seconds": started.elapsed().as_secs_f64(),
+        }))
+        .into_response();
+    }
+
+    // Search up to 10 entries down for a matching USB/removable device and move it up.
+    let mut matched_device: Option<String> = None;
+    for _ in 0..10 {
+        if let Some(keyword) = find_boot_device_keyword(&text, &order) {
+            matched_device = Some(keyword.to_owned());
+            if let Err(response) = send_named_rpa_key(&state, "enter").await {
+                return response;
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if !remaining.is_zero() {
+                tokio::time::sleep(Duration::from_millis(150).min(remaining)).await;
+            }
+            let move_up = bios_type.move_up_key();
+            for _ in 0..5 {
+                if let Err(response) = send_named_rpa_key(&state, move_up).await {
+                    return response;
+                }
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100).min(remaining)).await;
+            }
+            break;
+        }
+        if let Err(response) = send_named_rpa_key(&state, "down").await {
+            return response;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(150).min(remaining)).await;
+        match capture_and_ocr_for_bios(&state, request.console.as_deref(), deadline).await {
+            Ok(Some((next_frame, next_text))) => {
+                frame = next_frame;
+                text = next_text;
+            }
+            Ok(None) => break,
+            Err(response) => return response,
+        }
+    }
+
+    if matched_device.is_none() {
+        return Json(serde_json::json!({
+            "ok": true,
+            "configured": false,
+            "saved": false,
+            "reason": "boot-device-not-found",
+            "bios_type": bios_type.as_str(),
+            "order": order,
+            "width": frame.format.width,
+            "height": frame.format.height,
+            "source_id": frame.source_id,
+            "source_name": frame.source_name,
+            "elapsed_seconds": started.elapsed().as_secs_f64(),
+        }))
+        .into_response();
+    }
+
+    // Save and exit: F10, then confirm if Save / Y/N / Yes prompt appears.
+    if let Err(response) = send_named_rpa_key(&state, "f10").await {
+        return response;
+    }
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if !remaining.is_zero() {
+        tokio::time::sleep(Duration::from_millis(300).min(remaining)).await;
+    }
+    let saved = match capture_and_ocr_for_bios(&state, request.console.as_deref(), deadline).await {
+        Ok(Some((next_frame, next_text))) => {
+            frame = next_frame;
+            if is_bios_save_prompt(&next_text) {
+                if let Err(response) = send_named_rpa_key(&state, "enter").await {
+                    return response;
+                }
+                true
+            } else {
+                false
+            }
+        }
+        Ok(None) => false,
+        Err(response) => return response,
+    };
+
+    Json(serde_json::json!({
+        "ok": true,
+        "configured": saved,
+        "saved": saved,
+        "bios_type": bios_type.as_str(),
+        "order": order,
+        "matched_device": matched_device,
+        "width": frame.format.width,
+        "height": frame.format.height,
+        "source_id": frame.source_id,
+        "source_name": frame.source_name,
+        "elapsed_seconds": started.elapsed().as_secs_f64(),
+    }))
+    .into_response()
 }
 
 async fn rpa_wait_for_text(
@@ -13760,6 +14361,7 @@ mod tests {
             ("/api/v1/rpa/click_element", "rpa.click_element"),
             ("/api/v1/rpa/script", "rpa.script"),
             ("/api/v1/rpa/enter_bios", "rpa.enter_bios"),
+            ("/api/v1/rpa/set_boot_usb", "rpa.set_boot_usb"),
             ("/api/v1/rpa/wait_for_text", "rpa.wait_for_text"),
             ("/api/v1/rpa/wait_for_any_text", "rpa.wait_for_any_text"),
             ("/api/v1/rpa/screen", "rpa.screen"),
@@ -13823,7 +14425,7 @@ mod tests {
 
         let app = compat_router(state.clone()).merge(public_router(state));
         for (uri, method, capability) in [
-            ("/api/v1/rpa/set_boot_usb", "POST", "rpa"),
+            ("/api/v1/rpa/unknown", "POST", "rpa"),
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),
             ("/backup/apps/restore", "POST", "backup"),
@@ -14460,6 +15062,174 @@ mod tests {
         assert!(body["text"].is_string());
         assert_eq!(body["width"], 320);
         assert_eq!(body["height"], 240);
+    }
+
+    #[tokio::test]
+    async fn rpa_set_boot_usb_returns_503_when_backends_unconfigured() {
+        // Without input sink -> 503 input-unavailable
+        let no_input = video_state(None).with_ocr(OcrControl::unavailable());
+        let (status, body) = post_json(
+            &rpa_router(no_input),
+            "/api/v1/rpa/set_boot_usb",
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["ok"], false);
+
+        // With input sink but without OCR -> 503 rpa.ocr-unavailable
+        let (base_no_ocr, _) = input_state(SINK_FAKE_RECORDING);
+        let no_ocr = base_no_ocr.with_ocr(OcrControl::unavailable());
+        let (status, body) = post_json(
+            &rpa_router(no_ocr),
+            "/api/v1/rpa/set_boot_usb",
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["code"], "rpa.ocr-unavailable");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rpa_set_boot_usb_navigates_bios_boot_order_and_saves() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("fake-tesseract");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\ncat >/dev/null\nprintf 'Boot\\nBoot Option Priorities\\nBoot Option #1: USB Flash Drive\\nSave configuration and exit? (Y/N)\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let (base, recording) = input_state(SINK_FAKE_RECORDING);
+        let state = base
+            .with_snapshot(Some(SnapshotControl::new(
+                CaptureRegistry::new().with(FakeCaptureProvider::new()),
+            )))
+            .with_ocr(OcrControl::with_program(program));
+
+        let (status, body) = post_json(
+            &rpa_router(state),
+            "/api/v1/rpa/set_boot_usb",
+            serde_json::json!({
+                "bios_type": "ami",
+                "order": ["USB", "Removable"],
+                "timeout_secs": 10.0,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["configured"], true);
+        assert_eq!(body["saved"], true);
+        assert_eq!(body["bios_type"], "ami");
+        assert_eq!(body["matched_device"], "USB");
+
+        let recorded = recording.take_events();
+        // Enter (0x28), 5x '+' (0x2E with shift), F10 (0x43), Enter (0x28)
+        let down_codes: Vec<u32> = recorded
+            .into_iter()
+            .filter_map(|ev| match ev {
+                InputEvent::Key {
+                    code, down: true, ..
+                } => Some(code),
+                _ => None,
+            })
+            .collect();
+        assert!(down_codes.contains(&0x28), "expected Enter key");
+        assert!(down_codes.contains(&0x43), "expected F10 save key");
+    }
+
+    #[tokio::test]
+    async fn rpa_enter_bios_uses_bitmap_fallback_when_ocr_unavailable() {
+        let (base, _recording) = input_state(SINK_FAKE_RECORDING);
+        // FakeCaptureProvider produces a test frame; configure a marker that matches its top-left pixel region
+        // or test both mismatch (timed out) and match with a custom min_contrast: 0.0 marker.
+        let state = base
+            .with_snapshot(Some(SnapshotControl::new(
+                CaptureRegistry::new().with(FakeCaptureProvider::new()),
+            )))
+            .with_ocr(OcrControl::unavailable());
+
+        let (status, body) = post_json(
+            &rpa_router(state.clone()),
+            "/api/v1/rpa/enter_bios",
+            serde_json::json!({
+                "key": "delete",
+                "timeout": 2.0,
+                "mode": "bitmap",
+                "markers": [{
+                    "name": "any-frame-contrast",
+                    "x": 0.0,
+                    "y": 0.0,
+                    "width": 1.0,
+                    "height": 1.0,
+                    "normalized": true,
+                    "min_contrast": 0.0
+                }]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["entered"], true);
+        assert_eq!(body["detection"], "bitmap");
+        assert_eq!(body["matched_marker"], "any-frame-contrast");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rpa_script_supports_wait_for_any_text_screenshot_ocr_and_set_boot_usb() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("fake-tesseract");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\ncat >/dev/null\nprintf 'Boot\\nBoot Option Priorities\\nUSB Storage\\nSave (Y/N)\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let (base, _recording) = input_state(SINK_FAKE_RECORDING);
+        let state = base
+            .with_snapshot(Some(SnapshotControl::new(
+                CaptureRegistry::new().with(FakeCaptureProvider::new()),
+            )))
+            .with_ocr(OcrControl::with_program(program));
+
+        let script = r#"
+            screenshot
+            ocr
+            wait_for_any_text "Missing" "USB Storage" timeout=2
+            set_boot_usb bios_type=ami timeout_secs=5
+        "#;
+        let (status, body) = post_json(
+            &rpa_router(state),
+            "/api/v1/rpa/script",
+            serde_json::json!({ "script": script }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["commands_executed"], 4);
+        let supported = body["supported_commands"].as_array().unwrap();
+        for cmd in [
+            "wait_for_text",
+            "wait_for_any_text",
+            "screenshot",
+            "ocr",
+            "set_boot_usb",
+        ] {
+            assert!(
+                supported.iter().any(|v| v == cmd),
+                "missing supported command {cmd}"
+            );
+        }
     }
 
     #[tokio::test]

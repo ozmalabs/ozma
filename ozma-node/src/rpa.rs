@@ -11,7 +11,7 @@
 //! tesseract wrote to stdout (trailing whitespace trimmed). Input, frame
 //! bytes, pixel count, and output are all bounded.
 
-use std::io;
+use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -509,6 +509,472 @@ pub fn key_events(usage: u8, modifier_bits: u8) -> Vec<ozma_protocol::input::Inp
     events
 }
 
+fn default_marker_tolerance() -> u8 {
+    32
+}
+
+fn default_marker_min_coverage() -> f32 {
+    0.4
+}
+
+/// Configurable visual/pixel/contrast marker for headless or bitmap BIOS detection.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BiosBitmapMarker {
+    /// Optional human-readable marker name reported in `matched_marker`.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Region left coordinate (pixels, or normalized `0.0..=1.0` when `normalized` is true).
+    #[serde(default)]
+    pub x: f32,
+    /// Region top coordinate (pixels, or normalized `0.0..=1.0` when `normalized` is true).
+    #[serde(default)]
+    pub y: f32,
+    /// Region width (`0.0` defaults to full remaining width).
+    #[serde(default)]
+    pub width: f32,
+    /// Region height (`0.0` defaults to full remaining height).
+    #[serde(default)]
+    pub height: f32,
+    /// Interpret `x`, `y`, `width`, `height` as `0.0..=1.0` fractions of frame dimensions.
+    #[serde(default)]
+    pub normalized: bool,
+    /// Optional target RGB color `[r, g, b]` to match within the region.
+    #[serde(default)]
+    pub rgb: Option<[u8; 3]>,
+    /// Per-channel tolerance for `rgb` matching (default `32`).
+    #[serde(default = "default_marker_tolerance")]
+    pub tolerance: u8,
+    /// Minimum fraction (`0.0..=1.0`) of sampled pixels matching `rgb` (default `0.4`).
+    #[serde(default = "default_marker_min_coverage")]
+    pub min_coverage: f32,
+    /// Optional minimum luma contrast (`max_luma - min_luma`, `0.0..=255.0`) in the region.
+    #[serde(default)]
+    pub min_contrast: Option<f32>,
+}
+
+/// Result of a bitmap BIOS screen marker or heuristic signature match.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct BiosBitmapMatch {
+    pub marker: String,
+    pub confidence: f32,
+    pub blue_coverage: f32,
+    pub edge_ratio: f32,
+    pub header_contrast: f32,
+}
+
+/// Errors produced when decoding a frame for bitmap BIOS detection.
+#[derive(Debug, thiserror::Error)]
+pub enum BiosBitmapError {
+    #[error("frame is {bytes} bytes; the bitmap limit is {limit} bytes")]
+    FrameTooLarge { bytes: usize, limit: usize },
+    #[error("frame is {width}x{height}; the bitmap pixel limit is {limit}")]
+    FrameTooManyPixels { width: u32, height: u32, limit: u64 },
+    #[error("invalid or unsupported JPEG frame: {0}")]
+    Decode(String),
+}
+
+struct DecodedRgbFrame {
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+}
+
+fn decode_jpeg_rgb(jpeg: &[u8]) -> Result<DecodedRgbFrame, BiosBitmapError> {
+    if jpeg.len() > MAX_OCR_FRAME_BYTES {
+        return Err(BiosBitmapError::FrameTooLarge {
+            bytes: jpeg.len(),
+            limit: MAX_OCR_FRAME_BYTES,
+        });
+    }
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(jpeg));
+    let pixels = decoder
+        .decode()
+        .map_err(|error| BiosBitmapError::Decode(error.to_string()))?;
+    let info = decoder
+        .info()
+        .ok_or_else(|| BiosBitmapError::Decode("missing JPEG frame info".to_owned()))?;
+    let width = u32::from(info.width);
+    let height = u32::from(info.height);
+    if width == 0 || height == 0 {
+        return Err(BiosBitmapError::Decode(
+            "JPEG frame has zero width or height".to_owned(),
+        ));
+    }
+    let pixel_count = u64::from(width) * u64::from(height);
+    if pixel_count > MAX_OCR_PIXELS {
+        return Err(BiosBitmapError::FrameTooManyPixels {
+            width,
+            height,
+            limit: MAX_OCR_PIXELS,
+        });
+    }
+    let rgb = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => pixels,
+        jpeg_decoder::PixelFormat::L8 => {
+            let mut out = Vec::with_capacity(pixels.len() * 3);
+            for l in pixels {
+                out.extend_from_slice(&[l, l, l]);
+            }
+            out
+        }
+        jpeg_decoder::PixelFormat::L16 => {
+            let mut out = Vec::with_capacity((pixels.len() / 2) * 3);
+            for chunk in pixels.chunks_exact(2) {
+                let l = chunk[0];
+                out.extend_from_slice(&[l, l, l]);
+            }
+            out
+        }
+        jpeg_decoder::PixelFormat::CMYK32 => {
+            let mut out = Vec::with_capacity((pixels.len() / 4) * 3);
+            for cmyk in pixels.chunks_exact(4) {
+                let c = u16::from(cmyk[0]);
+                let m = u16::from(cmyk[1]);
+                let y = u16::from(cmyk[2]);
+                let k = u16::from(cmyk[3]);
+                let r = (255 - ((c * (255 - k)) / 255 + k).min(255)) as u8;
+                let g = (255 - ((m * (255 - k)) / 255 + k).min(255)) as u8;
+                let b = (255 - ((y * (255 - k)) / 255 + k).min(255)) as u8;
+                out.extend_from_slice(&[r, g, b]);
+            }
+            out
+        }
+    };
+    if rgb.len() < (pixel_count as usize) * 3 {
+        return Err(BiosBitmapError::Decode(
+            "decoded pixel buffer shorter than dimensions".to_owned(),
+        ));
+    }
+    Ok(DecodedRgbFrame { width, height, rgb })
+}
+
+#[inline]
+fn rgb_luma(r: u8, g: u8, b: u8) -> f32 {
+    0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)
+}
+
+fn resolve_marker_rect(
+    marker: &BiosBitmapMarker,
+    width: u32,
+    height: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let wf = width as f32;
+    let hf = height as f32;
+    let (x, y, w, h) = if marker.normalized {
+        (
+            (marker.x.clamp(0.0, 1.0) * wf).round() as u32,
+            (marker.y.clamp(0.0, 1.0) * hf).round() as u32,
+            if marker.width <= 0.0 {
+                width
+            } else {
+                (marker.width.clamp(0.0, 1.0) * wf).round() as u32
+            },
+            if marker.height <= 0.0 {
+                height
+            } else {
+                (marker.height.clamp(0.0, 1.0) * hf).round() as u32
+            },
+        )
+    } else {
+        (
+            marker.x.max(0.0).round() as u32,
+            marker.y.max(0.0).round() as u32,
+            if marker.width <= 0.0 {
+                width
+            } else {
+                marker.width.max(0.0).round() as u32
+            },
+            if marker.height <= 0.0 {
+                height
+            } else {
+                marker.height.max(0.0).round() as u32
+            },
+        )
+    };
+    if x >= width || y >= height {
+        return None;
+    }
+    let rw = w.min(width - x);
+    let rh = h.min(height - y);
+    if rw == 0 || rh == 0 {
+        return None;
+    }
+    Some((x, y, rw, rh))
+}
+
+/// Detect a BIOS/UEFI screen from a captured JPEG using configurable pixel/contrast
+/// markers or built-in BIOS visual heuristics (classic BIOS blue UI or structured
+/// high-contrast header+body layout).
+pub fn detect_bios_bitmap_screen(
+    jpeg: &[u8],
+    markers: &[BiosBitmapMarker],
+) -> Result<Option<BiosBitmapMatch>, BiosBitmapError> {
+    let frame = decode_jpeg_rgb(jpeg)?;
+    let w = frame.width as usize;
+
+    if !markers.is_empty() {
+        for (idx, marker) in markers.iter().enumerate() {
+            if marker.rgb.is_none() && marker.min_contrast.is_none() {
+                continue;
+            }
+            let Some((rx, ry, rw, rh)) = resolve_marker_rect(marker, frame.width, frame.height)
+            else {
+                continue;
+            };
+            let stride = ((rw.max(rh) / 128).max(1)) as usize;
+            let mut total = 0usize;
+            let mut color_hits = 0usize;
+            let mut min_luma = f32::MAX;
+            let mut max_luma = f32::MIN;
+            let tol = i16::from(marker.tolerance);
+            for py in (ry as usize..(ry + rh) as usize).step_by(stride) {
+                for px in (rx as usize..(rx + rw) as usize).step_by(stride) {
+                    let offset = (py * w + px) * 3;
+                    let r = frame.rgb[offset];
+                    let g = frame.rgb[offset + 1];
+                    let b = frame.rgb[offset + 2];
+                    let luma = rgb_luma(r, g, b);
+                    min_luma = min_luma.min(luma);
+                    max_luma = max_luma.max(luma);
+                    if let Some([tr, tg, tb]) = marker.rgb {
+                        if (i16::from(r) - i16::from(tr)).abs() <= tol
+                            && (i16::from(g) - i16::from(tg)).abs() <= tol
+                            && (i16::from(b) - i16::from(tb)).abs() <= tol
+                        {
+                            color_hits += 1;
+                        }
+                    }
+                    total += 1;
+                }
+            }
+            if total == 0 {
+                continue;
+            }
+            let coverage = color_hits as f32 / total as f32;
+            let contrast = (max_luma - min_luma).max(0.0);
+            let rgb_ok = marker
+                .rgb
+                .is_none_or(|_| coverage >= marker.min_coverage.clamp(0.0, 1.0));
+            let contrast_ok = marker.min_contrast.is_none_or(|min_c| contrast >= min_c);
+            if rgb_ok && contrast_ok {
+                let name = marker
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| format!("bitmap:marker-{idx}"));
+                let confidence = if marker.rgb.is_some() {
+                    coverage.clamp(0.0, 1.0)
+                } else {
+                    (contrast / 255.0).clamp(0.0, 1.0)
+                };
+                return Ok(Some(BiosBitmapMatch {
+                    marker: name,
+                    confidence,
+                    blue_coverage: 0.0,
+                    edge_ratio: 0.0,
+                    header_contrast: contrast,
+                }));
+            }
+        }
+        return Ok(None);
+    }
+
+    let stride = ((frame.width.max(frame.height) / 160).max(1)) as usize;
+    let header_end = ((frame.height as usize) * 15 / 100).max(1);
+    let body_start = ((frame.height as usize) * 20 / 100).min(frame.height as usize);
+    let body_end = ((frame.height as usize) * 80 / 100).min(frame.height as usize);
+
+    let mut total = 0usize;
+    let mut blue_pixels = 0usize;
+    let mut bright_pixels = 0usize;
+    let mut edge_hits = 0usize;
+    let mut edge_total = 0usize;
+    let mut min_luma = f32::MAX;
+    let mut max_luma = f32::MIN;
+    let mut header_luma_sum = 0.0f64;
+    let mut header_count = 0usize;
+    let mut body_luma_sum = 0.0f64;
+    let mut body_count = 0usize;
+
+    for py in (0..frame.height as usize).step_by(stride) {
+        let mut prev_luma: Option<f32> = None;
+        for px in (0..w).step_by(stride) {
+            let offset = (py * w + px) * 3;
+            let r = frame.rgb[offset];
+            let g = frame.rgb[offset + 1];
+            let b = frame.rgb[offset + 2];
+            let luma = rgb_luma(r, g, b);
+            min_luma = min_luma.min(luma);
+            max_luma = max_luma.max(luma);
+            if b >= 70 && i16::from(b) > i16::from(r) + 25 && i16::from(b) > i16::from(g) + 10 {
+                blue_pixels += 1;
+            }
+            if luma >= 165.0 {
+                bright_pixels += 1;
+            }
+            if let Some(prev) = prev_luma {
+                edge_total += 1;
+                if (luma - prev).abs() >= 40.0 {
+                    edge_hits += 1;
+                }
+            }
+            prev_luma = Some(luma);
+            if py < header_end {
+                header_luma_sum += f64::from(luma);
+                header_count += 1;
+            } else if py >= body_start && py < body_end {
+                body_luma_sum += f64::from(luma);
+                body_count += 1;
+            }
+            total += 1;
+        }
+    }
+
+    if total == 0 {
+        return Ok(None);
+    }
+    let blue_coverage = blue_pixels as f32 / total as f32;
+    let bright_coverage = bright_pixels as f32 / total as f32;
+    let edge_ratio = if edge_total > 0 {
+        edge_hits as f32 / edge_total as f32
+    } else {
+        0.0
+    };
+    let luma_range = (max_luma - min_luma).max(0.0);
+    let header_contrast = if header_count > 0 && body_count > 0 {
+        ((header_luma_sum / header_count as f64) - (body_luma_sum / body_count as f64)).abs() as f32
+    } else {
+        0.0
+    };
+
+    if blue_coverage >= 0.20 && (bright_coverage >= 0.01 || edge_ratio >= 0.01) {
+        return Ok(Some(BiosBitmapMatch {
+            marker: "bitmap:classic-bios-blue".to_owned(),
+            confidence: (blue_coverage * 0.7 + edge_ratio.min(0.3)).clamp(0.0, 1.0),
+            blue_coverage,
+            edge_ratio,
+            header_contrast,
+        }));
+    }
+
+    if header_contrast >= 20.0 && edge_ratio >= 0.025 && luma_range >= 80.0 {
+        return Ok(Some(BiosBitmapMatch {
+            marker: "bitmap:bios-header-contrast".to_owned(),
+            confidence: ((header_contrast / 128.0) * 0.5 + edge_ratio.min(0.5)).clamp(0.0, 1.0),
+            blue_coverage,
+            edge_ratio,
+            header_contrast,
+        }));
+    }
+
+    Ok(None)
+}
+
+/// Supported BIOS/UEFI firmware flavours for boot-order navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BiosType {
+    #[default]
+    Auto,
+    Ami,
+    Phoenix,
+    Award,
+    Dell,
+    Hp,
+    Uefi,
+    Ovmf,
+}
+
+impl BiosType {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Self::Auto),
+            "ami" | "aptio" => Some(Self::Ami),
+            "phoenix" => Some(Self::Phoenix),
+            "award" => Some(Self::Award),
+            "dell" => Some(Self::Dell),
+            "hp" => Some(Self::Hp),
+            "uefi" => Some(Self::Uefi),
+            "ovmf" => Some(Self::Ovmf),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Ami => "ami",
+            Self::Phoenix => "phoenix",
+            Self::Award => "award",
+            Self::Dell => "dell",
+            Self::Hp => "hp",
+            Self::Uefi => "uefi",
+            Self::Ovmf => "ovmf",
+        }
+    }
+
+    pub fn move_up_key(self) -> &'static str {
+        match self {
+            Self::Phoenix | Self::Award => "f6",
+            _ => "+",
+        }
+    }
+}
+
+/// Match common BIOS setup text markers in OCR output.
+pub fn find_bios_entry_marker(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    for phrase in [
+        "setup utility",
+        "american megatrends",
+        "aptio",
+        "insyde",
+        "uefi",
+    ] {
+        if lower.contains(phrase) {
+            return Some(phrase);
+        }
+    }
+    ["bios", "main", "boot"].into_iter().find(|marker| {
+        lower
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .any(|word| word == *marker)
+    })
+}
+
+/// Whether OCR text indicates we are on the BIOS Boot tab.
+pub fn is_bios_boot_tab(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let has_boot = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w == "boot");
+    has_boot
+        && (lower.contains("boot option")
+            || lower.contains("boot priority")
+            || lower.contains("boot order")
+            || lower.contains("boot manager"))
+}
+
+/// Match any requested boot device keyword (e.g. `USB`, `Removable`) in OCR text.
+pub fn find_boot_device_keyword<'a>(text: &str, order: &'a [String]) -> Option<&'a str> {
+    let lower = text.to_lowercase();
+    order
+        .iter()
+        .find(|keyword| {
+            let trimmed = keyword.trim().to_lowercase();
+            !trimmed.is_empty() && lower.contains(&trimmed)
+        })
+        .map(String::as_str)
+}
+
+/// Whether OCR text shows a BIOS save-and-exit confirmation prompt.
+pub fn is_bios_save_prompt(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("save") || lower.contains("y/n") || lower.contains("yes")
+}
+
 fn find_executable(name: &str) -> Option<PathBuf> {
     let requested = Path::new(name);
     if requested.components().count() > 1 {
@@ -679,5 +1145,136 @@ mod tests {
         let wf = scene.to_wireframe(80, 24);
         assert!(wf.contains("[txt:File]"));
         assert!(wf.contains("[txt:OK]"));
+    }
+
+    fn encode_rgb_jpeg(width: u16, height: u16, rgb: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let encoder = jpeg_encoder::Encoder::new(&mut out, 95);
+        encoder
+            .encode(rgb, width, height, jpeg_encoder::ColorType::Rgb)
+            .expect("encode test jpeg");
+        out
+    }
+
+    #[test]
+    fn bitmap_bios_detector_recognises_classic_blue_and_rejects_blank_frames() {
+        let w = 160u16;
+        let h = 120u16;
+        let blank = vec![0u8; usize::from(w) * usize::from(h) * 3];
+        let blank_jpeg = encode_rgb_jpeg(w, h, &blank);
+        assert!(detect_bios_bitmap_screen(&blank_jpeg, &[])
+            .unwrap()
+            .is_none());
+
+        // Classic BIOS blue background (#0018A8) with white header/text bars.
+        let mut blue_bios = vec![0u8; usize::from(w) * usize::from(h) * 3];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let off = (y * w as usize + x) * 3;
+                if (12..20).contains(&y) && (20..140).contains(&x)
+                    || (y == 30 || y == 90) && (16..144).contains(&x)
+                {
+                    blue_bios[off] = 240;
+                    blue_bios[off + 1] = 240;
+                    blue_bios[off + 2] = 240;
+                } else {
+                    blue_bios[off] = 0;
+                    blue_bios[off + 1] = 24;
+                    blue_bios[off + 2] = 168;
+                }
+            }
+        }
+        let blue_jpeg = encode_rgb_jpeg(w, h, &blue_bios);
+        let matched = detect_bios_bitmap_screen(&blue_jpeg, &[])
+            .unwrap()
+            .expect("classic BIOS blue frame should match");
+        assert_eq!(matched.marker, "bitmap:classic-bios-blue");
+        assert!(matched.blue_coverage >= 0.20);
+    }
+
+    #[test]
+    fn bitmap_bios_detector_recognises_uefi_header_contrast_and_custom_markers() {
+        let w = 160u16;
+        let h = 120u16;
+        // Dark body with bright header bar and high-contrast menu rows (no blue).
+        let mut uefi = vec![20u8; usize::from(w) * usize::from(h) * 3];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let off = (y * w as usize + x) * 3;
+                if y < 18 {
+                    uefi[off] = 210;
+                    uefi[off + 1] = 210;
+                    uefi[off + 2] = 210;
+                } else if y % 12 == 0 && (10..150).contains(&x) && x % 4 < 2 {
+                    uefi[off] = 230;
+                    uefi[off + 1] = 230;
+                    uefi[off + 2] = 230;
+                }
+            }
+        }
+        let uefi_jpeg = encode_rgb_jpeg(w, h, &uefi);
+        let matched = detect_bios_bitmap_screen(&uefi_jpeg, &[])
+            .unwrap()
+            .expect("UEFI header+contrast frame should match");
+        assert_eq!(matched.marker, "bitmap:bios-header-contrast");
+
+        // Custom normalized marker targeting the bright header bar.
+        let custom = vec![BiosBitmapMarker {
+            name: Some("uefi-top-bar".to_owned()),
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 0.14,
+            normalized: true,
+            rgb: Some([210, 210, 210]),
+            tolerance: 25,
+            min_coverage: 0.8,
+            min_contrast: None,
+        }];
+        let custom_match = detect_bios_bitmap_screen(&uefi_jpeg, &custom)
+            .unwrap()
+            .expect("custom normalized marker should match");
+        assert_eq!(custom_match.marker, "uefi-top-bar");
+
+        // Non-matching custom marker should return None even if heuristics would match.
+        let miss = vec![BiosBitmapMarker {
+            name: Some("green-badge".to_owned()),
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 0.14,
+            normalized: true,
+            rgb: Some([0, 220, 0]),
+            tolerance: 20,
+            min_coverage: 0.5,
+            min_contrast: None,
+        }];
+        assert!(detect_bios_bitmap_screen(&uefi_jpeg, &miss)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn bios_helpers_parse_types_and_match_text_markers() {
+        assert_eq!(BiosType::parse("auto"), Some(BiosType::Auto));
+        assert_eq!(BiosType::parse("AMI"), Some(BiosType::Ami));
+        assert_eq!(BiosType::parse("phoenix").unwrap().move_up_key(), "f6");
+        assert_eq!(BiosType::parse("unknown"), None);
+
+        assert_eq!(
+            find_bios_entry_marker("Aptio Setup Utility - Copyright"),
+            Some("setup utility")
+        );
+        assert_eq!(find_bios_entry_marker("Main  Advanced  Boot"), Some("main"));
+        assert!(is_bios_boot_tab(
+            "Main  Boot  Security\nBoot Option Priorities"
+        ));
+        assert!(!is_bios_boot_tab("Main  Advanced  Security"));
+        let order = vec!["USB".to_owned(), "Removable".to_owned()];
+        assert_eq!(
+            find_boot_device_keyword("Boot Option #1: USB Flash Disk", &order),
+            Some("USB")
+        );
+        assert!(is_bios_save_prompt("Save configuration and exit? (Y/N)"));
     }
 }
