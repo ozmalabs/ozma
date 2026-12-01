@@ -1282,12 +1282,15 @@ async fn serve_file(manager: &MultiConsoleHls, console: u32, file: &str) -> Resp
 }
 
 fn valid_file_name(file: &str) -> bool {
+    // Keep the read below rooted in the console directory, including on
+    // platforms where a backslash is a path separator.
     !file.is_empty()
         && file != "."
         && file != ".."
         && !file.contains('/')
         && !file.contains('\\')
         && !file.contains('\0')
+        && !file.bytes().any(|byte| byte.is_ascii_control())
 }
 
 fn content_type(file: &str) -> &'static str {
@@ -1875,6 +1878,22 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[test]
+    fn hls_file_names_are_single_non_control_path_components() {
+        for file in ["", ".", "..", "../secret", r"..\secret", "stream\n.m3u8"] {
+            assert!(
+                !valid_file_name(file),
+                "unsafe HLS filename accepted: {file:?}"
+            );
+        }
+        for file in ["stream.m3u8", "seg_00001.ts"] {
+            assert!(
+                valid_file_name(file),
+                "valid HLS filename rejected: {file:?}"
+            );
         }
     }
 
