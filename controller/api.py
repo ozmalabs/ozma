@@ -1846,8 +1846,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             and isinstance(payload.get("error"), str)
         )
 
-    async def _proxy_node_usb_status(node_id: str, path: str) -> Any:
-        status, payload = await _proxy_node_response(node_id, path)
+    async def _proxy_node_usb_surface(
+        node_id: str, path: str, method: str = "GET", body: dict[str, Any] | None = None
+    ) -> Any:
+        status, payload = await _proxy_node_response(
+            node_id, path, method=method, body=body
+        )
         if status >= 400 and (
             _is_typed_unsupported(payload) or _is_typed_usb_error(payload)
         ):
@@ -1862,17 +1866,85 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             )
         return payload
 
+    async def _read_usb_media_start_body(request: Request) -> dict[str, Any]:
+        """Validate the controller-visible form of UsbMediaStartRequest."""
+        max_body_bytes = 16 * 1024
+        length_header = request.headers.get("content-length")
+        if length_header is not None:
+            try:
+                if int(length_header) > max_body_bytes:
+                    raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            except ValueError as exc:
+                raise HTTPException(400, "USB media Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            raw.extend(chunk)
+        try:
+            body = json.loads(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "USB media body must be valid JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "USB media body must be a JSON object")
+
+        allowed = {
+            "path", "function", "format", "read_only", "persist_path",
+            "persist_on_flush", "persist_on_stop", "reload",
+            "max_transfer_bytes", "timeout_ms",
+        }
+        if set(body) - allowed:
+            raise HTTPException(400, "USB media body contains unsupported fields")
+        path = body.get("path")
+        if not isinstance(path, str):
+            raise HTTPException(400, "USB media path must be a string")
+        trimmed_path = path.strip()
+        if not trimmed_path or "\0" in trimmed_path:
+            raise HTTPException(400, "USB media path must be non-empty and contain no NUL")
+        from pathlib import PurePosixPath
+
+        if not PurePosixPath(trimmed_path).is_absolute():
+            raise HTTPException(400, "USB media path must be absolute on the target node")
+
+        nullable_strings = {"function", "format", "persist_path"}
+        nullable_bools = {"read_only", "persist_on_flush", "persist_on_stop"}
+        for key in nullable_strings:
+            if key in body and body[key] is not None and not isinstance(body[key], str):
+                raise HTTPException(400, f"USB media field '{key}' must be a string or null")
+        for key in nullable_bools:
+            if key in body and body[key] is not None and type(body[key]) is not bool:
+                raise HTTPException(400, f"USB media field '{key}' must be a boolean or null")
+        if "reload" in body and type(body["reload"]) is not bool:
+            raise HTTPException(400, "USB media field 'reload' must be a boolean")
+        for key in ("max_transfer_bytes", "timeout_ms"):
+            value = body.get(key)
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 0 <= value <= (1 << 64) - 1
+            ):
+                raise HTTPException(400, f"USB media field '{key}' must be an unsigned integer")
+
+        persist_path = body.get("persist_path")
+        if body.get("read_only") is False and persist_path is not None:
+            trimmed_persist_path = persist_path.strip()
+            if not trimmed_persist_path or "\0" in trimmed_persist_path:
+                raise HTTPException(400, "USB persist_path must be non-empty and contain no NUL")
+            if not PurePosixPath(trimmed_persist_path).is_absolute():
+                raise HTTPException(400, "USB persist_path must be absolute on the target node")
+        return body
+
     @app.get("/api/v1/nodes/{node_id}/usb/media")
     async def node_usb_media_status(request: Request, node_id: str) -> Any:
         """Read bounded USB media-export state and transfer counters."""
         _require_scope(request, SCOPE_READ)
-        return await _proxy_node_usb_status(node_id, "/usb/media")
+        return await _proxy_node_usb_surface(node_id, "/usb/media")
 
     @app.get("/api/v1/nodes/{node_id}/usb/nbd")
     async def node_usb_nbd_status(request: Request, node_id: str) -> Any:
         """Read node-local NBD export status and counters."""
         _require_scope(request, SCOPE_READ)
-        return await _proxy_node_usb_status(node_id, "/usb/nbd")
+        return await _proxy_node_usb_surface(node_id, "/usb/nbd")
 
     @app.get("/api/v1/nodes/{node_id}/usb/hotplug")
     async def node_usb_hotplug(request: Request, node_id: str) -> Any:
@@ -1896,7 +1968,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             from urllib.parse import urlencode
 
             path = f"{path}?{urlencode(params)}"
-        return await _proxy_node_usb_status(node_id, path)
+        return await _proxy_node_usb_surface(node_id, path)
+
+    @app.post("/api/v1/nodes/{node_id}/usb/media/start")
+    async def node_usb_media_start(request: Request, node_id: str) -> Any:
+        """Configure media from a backing file already present on the node."""
+        _require_scope(request, SCOPE_WRITE)
+        body = await _read_usb_media_start_body(request)
+        return await _proxy_node_usb_surface(
+            node_id, "/usb/media/start", method="POST", body=body
+        )
+
+    @app.post("/api/v1/nodes/{node_id}/usb/media/stop")
+    async def node_usb_media_stop(request: Request, node_id: str) -> Any:
+        """Stop the node's current userspace media export."""
+        _require_scope(request, SCOPE_WRITE)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 16 * 1024:
+                raise HTTPException(413, "USB media request body exceeds 16384 bytes")
+            raw.extend(chunk)
+        if raw:
+            raise HTTPException(400, "USB media stop does not accept a request body")
+        return await _proxy_node_usb_surface(
+            node_id, "/usb/media/stop", method="POST", body={}
+        )
 
     async def _proxy_node(node_id: str, path: str, method: str = "GET", body: dict | None = None) -> dict:
         """Proxy a request to a node's HTTP API, requiring a success body."""

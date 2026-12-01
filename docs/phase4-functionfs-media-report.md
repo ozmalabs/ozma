@@ -176,7 +176,11 @@ The controller exposes `GET /api/v1/nodes/{node_id}/usb/media`,
 the registered node bearer token, and preserve typed USB errors. The hotplug
 proxy accepts only `since` in `0..=u64::MAX` and `limit` in `0..=64`; the node
 clamps the effective limit to its retained log capacity. No media or NBD
-controls are exposed through this controller slice.
+status proxy accepts `POST /api/v1/nodes/{node_id}/usb/media/start` and
+`POST /api/v1/nodes/{node_id}/usb/media/stop` with `SCOPE_WRITE`. Start accepts
+only the Rust `UsbMediaStartRequest` fields in a ≤16 KiB JSON object; `path`
+must identify an existing absolute file on the target node, which the
+controller does not upload. Attach/detach and NBD controls remain node-only.
 
 Start request fields: `path`, optional `function`, `format`
 (`raw`/`fat32`/`iso9660`), `read_only`, `persist_path`, `persist_on_flush`,

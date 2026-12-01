@@ -184,6 +184,12 @@ PROXY_CASES = [
     ),
     ("get", f"/api/v1/nodes/{NODE_ID}/usb", None, "/usb"),
     ("get", f"/api/v1/nodes/{NODE_ID}/usb/media", None, "/usb/media"),
+    (
+        "post",
+        f"/api/v1/nodes/{NODE_ID}/usb/media/start",
+        {"path": "/srv/images/disk.raw"},
+        "/usb/media/start",
+    ),
     ("get", f"/api/v1/nodes/{NODE_ID}/usb/nbd", None, "/usb/nbd"),
     (
         "get",
@@ -438,6 +444,185 @@ def test_usb_observability_preserves_typed_node_errors(
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
 
     response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/usb/{path}")
+
+    assert response.status_code == status, response.text
+    assert response.json() == expected
+    assert TOKEN not in response.text
+
+
+def test_usb_media_start_proxy_forwards_node_local_path_and_options(fake_node, tmp_path):
+    request_body = {
+        "path": " /srv/images/disk.raw ",
+        "function": "mass_storage.usb0",
+        "format": "raw",
+        "read_only": False,
+        "persist_path": "/srv/overlays/disk.cow",
+        "persist_on_flush": False,
+        "persist_on_stop": True,
+        "reload": False,
+        "max_transfer_bytes": 512,
+        "timeout_ms": 5000,
+    }
+    expected = {"ok": True, "state": "configured", "function": "usb0"}
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/start", json=request_body
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/usb/media/start"
+    assert record["body"] == request_body
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_usb_media_stop_proxy_forwards_without_body(fake_node, tmp_path):
+    expected = {"ok": True, "state": "stopped"}
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/stop"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/usb/media/stop"
+    assert record["body"] == {}
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_usb_media_start_stop_require_write_scope(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["read", "write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    start_url = f"/api/v1/nodes/{NODE_ID}/usb/media/start"
+    stop_url = f"/api/v1/nodes/{NODE_ID}/usb/media/stop"
+    start_body = {"path": "/srv/images/disk.raw"}
+    headers = {"Authorization": "Bearer read-token"}
+    denied_start = client.post(start_url, json=start_body, headers=headers)
+    denied_stop = client.post(stop_url, headers=headers)
+    writer_headers = {"Authorization": "Bearer write-token"}
+    allowed_start = client.post(start_url, json=start_body, headers=writer_headers)
+    allowed_stop = client.post(stop_url, headers=writer_headers)
+
+    assert denied_start.status_code == 403, denied_start.text
+    assert denied_stop.status_code == 403, denied_stop.text
+    assert allowed_start.status_code == 200, allowed_start.text
+    assert allowed_stop.status_code == 200, allowed_stop.text
+    assert [record["path"] for record in fake_node.requests] == [
+        "/usb/media/start",
+        "/usb/media/stop",
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload,expected_status",
+    [
+        (b"{", 400),
+        (b"[]", 400),
+        (b"{}", 400),
+        (b'{"path":null}', 400),
+        (b'{"path":"relative.raw"}', 400),
+        (b'{"path":"/srv/disk\\u0000.raw"}', 400),
+        (b'{"path":"/srv/disk.raw","other":1}', 400),
+        (b'{"path":"/srv/disk.raw","read_only":"false"}', 400),
+        (b'{"path":"/srv/disk.raw","max_transfer_bytes":true}', 400),
+        (b'{"path":"/srv/disk.raw","persist_path":4}', 400),
+        (b'{"path":"/srv/disk.raw","reload":null}', 400),
+        (b'{"path":"/srv/disk.raw","persist_path":"relative.cow","read_only":false}', 400),
+        (b'{"path":"/srv/disk.raw"}' + b" " * (16 * 1024), 413),
+    ],
+)
+def test_usb_media_start_proxy_rejects_invalid_body(
+    fake_node, tmp_path, payload, expected_status
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/start",
+        content=payload,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
+
+
+@pytest.mark.parametrize(
+    "body,expected_status",
+    [
+        (b'{"unexpected":true}', 400),
+        (b"x" * (16 * 1024 + 1), 413),
+    ],
+)
+def test_usb_media_stop_proxy_rejects_request_body(
+    fake_node, tmp_path, body, expected_status
+):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/usb/media/stop",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert fake_node.requests == []
+
+
+@pytest.mark.parametrize(
+    "path,status,code",
+    [
+        ("start", 400, "usb-invalid-media-path"),
+        ("stop", 409, "usb-media-not-running"),
+    ],
+)
+def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, status, code):
+    expected = {
+        "ok": False,
+        "code": code,
+        "error": "USB media operation is unavailable",
+        "remediation": "Check the node USB media state.",
+    }
+    fake_node.responder = lambda _method, _record: (status, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+    response = (
+        client.post(
+            f"/api/v1/nodes/{NODE_ID}/usb/media/start",
+            json={"path": "/srv/images/disk.raw"},
+        )
+        if path == "start"
+        else client.post(f"/api/v1/nodes/{NODE_ID}/usb/media/stop")
+    )
 
     assert response.status_code == status, response.text
     assert response.json() == expected
