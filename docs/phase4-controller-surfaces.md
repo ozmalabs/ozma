@@ -60,6 +60,10 @@ Controller control-surface inventory (`GET /api/v1/controls`) requires
 Wi-Fi audio status and KDE Connect device inventory require `SCOPE_READ`.
 KDE Connect ping, phone finding, and media actions require `SCOPE_WRITE`.
 
+Connect status remains an auth-exempt health document; feature checks require
+`SCOPE_READ`, and Connect login/logout require `SCOPE_WRITE`. Connect webhook
+listing/testing remains read/write scoped separately.
+
 ## Decisions
 
 | Surface | Controller consumer | Decision | Exact provider gap |

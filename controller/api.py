@@ -8045,7 +8045,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Ozma Connect endpoints ---
 
     @app.get("/api/v1/connect/status")
-    async def connect_status() -> dict[str, Any]:
+    async def connect_status(request: Request) -> dict[str, Any]:
         if not connect:
             status: dict[str, Any] = {"authenticated": False, "tier": "free"}
         else:
@@ -8067,7 +8067,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     })
 
     @app.get("/api/v1/connect/check/{feature_name}")
-    async def connect_feature_check(feature_name: str) -> dict[str, Any]:
+    async def connect_feature_check(request: Request, feature_name: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """Check whether a feature is allowed on the current tier.
 
         The OSS controller has no metering — all known features are allowed.
@@ -8079,14 +8080,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"allowed": True, "feature": feature_name, "tier": tier}
 
     @app.post("/api/v1/connect/login")
-    async def connect_login(body: dict = {}) -> dict[str, Any]:
+    async def connect_login(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not connect:
             raise HTTPException(status_code=503, detail="Connect not available")
         ok = await connect.login(body.get("email", ""), body.get("password", ""))
         return {"ok": ok, "tier": connect.tier}
 
     @app.post("/api/v1/connect/logout")
-    async def connect_logout() -> dict[str, Any]:
+    async def connect_logout(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if connect:
             connect.logout()
         return {"ok": True}

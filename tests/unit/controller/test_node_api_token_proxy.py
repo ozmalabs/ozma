@@ -230,6 +230,41 @@ def test_codec_inventory_and_resolution_require_read_scope(tmp_path, monkeypatch
         assert denied.status_code == 403, (path, denied.text)
 
 
+def test_connect_status_checks_and_auth_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    # Connect status is intentionally an auth-exempt health document.
+    for headers in (read_headers, write_headers):
+        assert client.get("/api/v1/connect/status", headers=headers).status_code == 200
+    path = "/api/v1/connect/check/basic"
+    assert client.get(path, headers=read_headers).status_code != 403
+    assert client.get(path, headers=write_headers).status_code == 403
+    for path, kwargs in (
+        ("/api/v1/connect/login", {"json": {}}),
+        ("/api/v1/connect/logout", {}),
+    ):
+        assert client.post(path, headers=read_headers, **kwargs).status_code == 403
+        assert client.post(path, headers=write_headers, **kwargs).status_code != 403
+
+
 def test_camera_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
