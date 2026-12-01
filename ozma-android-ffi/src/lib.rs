@@ -10,6 +10,8 @@
 pub mod display_ir;
 pub mod enrollment;
 pub mod input;
+#[cfg(feature = "jni")]
+pub mod jni_bridge;
 pub mod session;
 
 use std::ffi::{CStr, CString};
@@ -60,7 +62,7 @@ unsafe fn read_c_str(ptr: *const c_char) -> Result<String, String> {
         .map_err(|err| format!("invalid UTF-8 input: {err}"))
 }
 
-fn into_raw_json<T: Serialize>(result: Result<T, String>) -> *mut c_char {
+pub(crate) fn into_json_envelope<T: Serialize>(result: Result<T, String>) -> String {
     let envelope = match result {
         Ok(data) => FfiResponse {
             ok: true,
@@ -74,13 +76,41 @@ fn into_raw_json<T: Serialize>(result: Result<T, String>) -> *mut c_char {
         },
     };
 
-    let json = serde_json::to_string(&envelope)
-        .unwrap_or_else(|err| format!(r#"{{"ok":false,"error":"serialization failed: {err}"}}"#));
+    serde_json::to_string(&envelope)
+        .unwrap_or_else(|err| format!(r#"{{"ok":false,"error":"serialization failed: {err}"}}"#))
+}
 
+fn into_raw_json<T: Serialize>(result: Result<T, String>) -> *mut c_char {
+    let json = into_json_envelope(result);
     let sanitized = json.replace('\0', "");
     CString::new(sanitized)
         .expect("NUL bytes were stripped before CString::new")
         .into_raw()
+}
+
+pub(crate) fn parse_enrollment_uri_str(raw: &str) -> Result<EnrollmentUri, String> {
+    EnrollmentUri::parse(raw).map_err(|err| err.to_string())
+}
+
+pub(crate) fn translate_touch_str(
+    raw: &str,
+) -> Result<Vec<ozma_protocol::input::InputEvent>, String> {
+    let req: TranslateTouchRequest =
+        serde_json::from_str(raw).map_err(|err| format!("invalid touch request JSON: {err}"))?;
+    Ok(translate_touch_with_config(
+        req.mode,
+        req.target_width,
+        req.target_height,
+        req.trackpad_sensitivity,
+        req.display_id.map(DisplayId::new),
+        &req.event,
+    ))
+}
+
+pub(crate) fn project_display_ir_str(
+    raw: &str,
+) -> Result<display_ir::AndroidDisplayProjection, String> {
+    project_display_ir(raw).map_err(|err| err.to_string())
 }
 
 /// Parses and validates an `ozma-enroll://v1/...` URI.
@@ -93,7 +123,7 @@ fn into_raw_json<T: Serialize>(result: Result<T, String>) -> *mut c_char {
 pub unsafe extern "C" fn ozma_ffi_parse_enrollment_uri(uri: *const c_char) -> *mut c_char {
     let res = std::panic::catch_unwind(|| {
         let raw = unsafe { read_c_str(uri) }?;
-        EnrollmentUri::parse(&raw).map_err(|err| err.to_string())
+        parse_enrollment_uri_str(&raw)
     });
 
     match res {
@@ -112,17 +142,7 @@ pub unsafe extern "C" fn ozma_ffi_parse_enrollment_uri(uri: *const c_char) -> *m
 pub unsafe extern "C" fn ozma_ffi_translate_touch(request_json: *const c_char) -> *mut c_char {
     let res = std::panic::catch_unwind(|| {
         let raw = unsafe { read_c_str(request_json) }?;
-        let req: TranslateTouchRequest = serde_json::from_str(&raw)
-            .map_err(|err| format!("invalid touch request JSON: {err}"))?;
-        let events = translate_touch_with_config(
-            req.mode,
-            req.target_width,
-            req.target_height,
-            req.trackpad_sensitivity,
-            req.display_id.map(DisplayId::new),
-            &req.event,
-        );
-        Ok(events)
+        translate_touch_str(&raw)
     });
 
     match res {
@@ -144,7 +164,7 @@ pub unsafe extern "C" fn ozma_ffi_translate_touch(request_json: *const c_char) -
 pub unsafe extern "C" fn ozma_ffi_project_display_ir(scene_json: *const c_char) -> *mut c_char {
     let res = std::panic::catch_unwind(|| {
         let raw = unsafe { read_c_str(scene_json) }?;
-        project_display_ir(&raw).map_err(|err| err.to_string())
+        project_display_ir_str(&raw)
     });
 
     match res {
