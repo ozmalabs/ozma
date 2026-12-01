@@ -17,8 +17,9 @@
 //! * Received bytes go into a fixed-size raw ring and a separate bounded line
 //!   tracker. Both retained buffers and every read response are bounded, so a
 //!   noisy UART cannot grow memory without limit.
-//! * `POST /serial/write` accepts exactly one bounded `text` or `hex` payload
-//!   and writes those exact bytes. It never appends a newline or invents data.
+//! * `POST /serial/write` accepts exactly one bounded `text` or `hex` payload,
+//!   while the legacy `/serial/send` alias accepts bounded text. Both write
+//!   those exact bytes and never append a newline or invent data.
 //! * `GET /serial/stream` is an SSE stream over the same bounded buffer. It
 //!   ends on an idle timeout or a disconnected reader, and dropping the client
 //!   response only unsubscribes that client.
@@ -75,6 +76,8 @@ pub const STREAM_CHUNK_BYTES: usize = 8 * 1024;
 const STREAM_SIGNAL_CAPACITY: usize = 32;
 /// Reader scratch buffer size. This is independent of the retained buffer.
 const READ_CHUNK_BYTES: usize = 4096;
+/// Maximum encoded JSON body for the legacy serial `/send` alias.
+const MAX_LEGACY_SEND_BODY_BYTES: usize = MAX_WRITE_BYTES * 6 + 128;
 /// Legacy state parity retains no more than this many decoded serial lines.
 pub const MAX_RETAINED_LINES: usize = 1_000;
 /// An unterminated or maliciously long line cannot grow beyond this bound.
@@ -2234,6 +2237,12 @@ pub fn router(service: Option<SerialService>) -> Router {
         .route("/serial/status", get(status_handler))
         .route("/serial/state", get(legacy_state_handler))
         .route("/serial/write", post(write_handler))
+        .route(
+            "/serial/send",
+            post(legacy_send_handler).layer(axum::extract::DefaultBodyLimit::max(
+                MAX_LEGACY_SEND_BODY_BYTES,
+            )),
+        )
         .route("/serial/read", get(read_handler))
         .route("/serial/stream", get(stream_handler))
         .route(
@@ -2299,6 +2308,44 @@ async fn legacy_state_handler(State(state): State<SerialRouteState>) -> Response
             "line_overflows": service.buffered_line_overflows(),
         }),
     )
+}
+
+async fn legacy_send_handler(
+    State(state): State<SerialRouteState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(service) = state.service else {
+        return not_configured();
+    };
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(_) => return SerialError::InvalidPayload.into_response(),
+    };
+    let Some(object) = body.as_object() else {
+        return SerialError::InvalidPayload.into_response();
+    };
+    let text = match object.get("text") {
+        None => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(_) => {
+            return json_no_store(StatusCode::OK, json!({"ok": false}));
+        }
+    };
+
+    match tokio::task::spawn_blocking(move || {
+        service.write(SerialWriteRequest {
+            text: Some(text),
+            hex: None,
+        })
+    })
+    .await
+    {
+        Ok(Ok(_)) => json_no_store(StatusCode::OK, json!({"ok": true})),
+        Ok(Err(SerialError::NotConnected | SerialError::WriteFailed { .. })) | Err(_) => {
+            json_no_store(StatusCode::OK, json!({"ok": false}))
+        }
+        Ok(Err(error)) => error.into_response(),
+    }
 }
 
 async fn write_handler(
@@ -3432,6 +3479,7 @@ mod tests {
 
         for (method, uri) in [
             ("POST", "/serial/write"),
+            ("POST", "/serial/send"),
             ("GET", "/serial/read"),
             ("GET", "/serial/stream"),
             ("POST", "/serial/control"),
@@ -3466,6 +3514,36 @@ mod tests {
         assert_eq!(body["buffer_lines"], 2);
         assert_eq!(body["line_overflows"], 0);
         assert_eq!(body.as_object().unwrap().len(), 5);
+    }
+
+    #[tokio::test]
+    async fn legacy_send_writes_exact_text_and_returns_a_boolean() {
+        let mut config = test_config("/dev/fake-serial-send");
+        config.max_write_bytes = 4;
+        let factory = FakeFactory::new(vec![FakeSpec::ok(FakePortState::default())], None);
+        let service = SerialService::with_opener(config, factory.opener());
+        service.start().expect("fake serial provider starts");
+        let app = router(Some(service.clone()));
+
+        let (status, body) = post(&app, "/serial/send", json!({"text": "abc"})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body_json(&body), json!({"ok": true}));
+        assert_eq!(factory.port(0).unwrap().written, b"abc");
+
+        let (status, body) = post(&app, "/serial/send", json!({"text": "abcde"})).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body_json(&body)["code"], "serial.payload-too-large");
+        assert_eq!(factory.port(0).unwrap().written, b"abc");
+        service.stop();
+    }
+
+    #[tokio::test]
+    async fn legacy_send_does_not_claim_success_when_disconnected() {
+        let service = SerialService::fake(test_config("/dev/fake-serial-disconnected"), b"", false);
+        let app = router(Some(service));
+        let (status, body) = post(&app, "/serial/send", json!({"text": "x"})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body_json(&body), json!({"ok": false}));
     }
 
     #[tokio::test]

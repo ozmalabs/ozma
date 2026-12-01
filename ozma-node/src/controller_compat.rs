@@ -3835,7 +3835,7 @@ pub const BLUETOOTH_UNCONFIGURED_SURFACE: ControllerSurface = ControllerSurface 
 /// The routes are always mounted behind the bearer guard, but without the
 /// service they answer a typed 503 `serial.not-configured`. The residual
 /// `/serial/*` entry in [`CONTROLLER_ONLY_SURFACES`] describes historical
-/// buffer/send/text/setup sub-surfaces that remain typed 501s.
+/// buffer/text/setup sub-surfaces that remain typed 501s.
 pub const SERIAL_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
     ControllerSurface {
         surface: "/serial/status",
@@ -3856,6 +3856,16 @@ pub const SERIAL_IMPLEMENTED_SURFACES: &[ControllerSurface] = &[
         path_prefix: "/serial/state",
         code: "serial.state",
         remediation: "Start the node with --serial-device PATH; overlong lines are dropped and counted.",
+    },
+    ControllerSurface {
+        surface: "/serial/send",
+        capability: "serial.send",
+        supported: true,
+        reason: "Legacy text send alias writes exactly the supplied text, without a newline, and returns the Python-compatible ok boolean.",
+        python_reference: "node/serial_capture.py::NodeSerialCapture.send",
+        path_prefix: "/serial/send",
+        code: "serial.send",
+        remediation: "Start the node with --serial-device PATH; disconnected or failed writes return {ok:false}.",
     },
     ControllerSurface {
         surface: "/serial/write",
@@ -3944,13 +3954,13 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         surface: "/serial/*",
         capability: "serial",
         supported: false,
-        reason: "Serial status/state/write/read/stream/control are implemented opt-in with --serial-device; the historical buffer/send/text/setup sub-surfaces remain unsupported.",
+        reason: "Serial status/state/send/write/read/stream/control are implemented opt-in with --serial-device; the historical buffer/text/setup sub-surfaces remain unsupported.",
         python_reference: "node/serial_capture.py",
         path_prefix: "/serial",
         code: "serial.unsupported",
-        remediation: "Start the node with --serial-device PATH and use /serial/status|state, /serial/write, \
+        remediation: "Start the node with --serial-device PATH and use /serial/status|state|send|write, \
                       /serial/read, /serial/stream, or /serial/control (with --serial-control). Other \
-                      /serial/* sub-surfaces are typed 501s; no buffer or send result is fabricated.",
+                      /serial/* sub-surfaces are typed 501s; no buffer result is fabricated.",
     },
     ControllerSurface {
         surface: "/rgb/*",
@@ -14259,6 +14269,7 @@ mod tests {
         for capability in [
             "serial.status",
             "serial.state",
+            "serial.send",
             "serial.write",
             "serial.read",
             "serial.stream",
