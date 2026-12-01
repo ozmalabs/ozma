@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use ozma_input::{
     codes as input_codes, pointer_button_bit, AbsolutePoint, HeldInput, InputSink, SubmitReport,
 };
@@ -21,6 +22,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_KVM_ERROR_BODY_BYTES: usize = 16 * 1024;
 
 // ── Errors ───────────────────────────────────────────────────────────────────
 
@@ -449,7 +451,7 @@ impl ExternalKvmClient {
 
         let status: StatusCode = resp.status();
         if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
+            let body = bounded_error_body(resp).await;
             return Err(KvmBridgeError::HttpStatus {
                 endpoint: endpoint.to_owned(),
                 status: status.as_u16(),
@@ -458,6 +460,33 @@ impl ExternalKvmClient {
         }
 
         Ok(resp)
+    }
+}
+
+async fn bounded_error_body(response: reqwest::Response) -> String {
+    let mut bytes = Vec::with_capacity(MAX_KVM_ERROR_BODY_BYTES.min(4096));
+    let mut truncated = response
+        .content_length()
+        .is_some_and(|length| length > MAX_KVM_ERROR_BODY_BYTES as u64);
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            truncated = true;
+            break;
+        };
+        let remaining = MAX_KVM_ERROR_BODY_BYTES.saturating_sub(bytes.len());
+        if chunk.len() > remaining {
+            bytes.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    if truncated {
+        format!("{text} [response body truncated at {MAX_KVM_ERROR_BODY_BYTES} bytes]")
+    } else {
+        text.into_owned()
     }
 }
 
@@ -1181,10 +1210,11 @@ mod tests {
 
     #[tokio::test]
     async fn non_2xx_and_unreachable_return_typed_errors() {
+        let oversized_body = vec![b'x'; MAX_KVM_ERROR_BODY_BYTES + 1024];
         let (base_url, _requests) = spawn_mock_kvm_server(vec![MockResponse {
             status_line: "502 Bad Gateway",
             content_type: "text/plain",
-            body: b"upstream down".to_vec(),
+            body: oversized_body,
         }])
         .await;
 
@@ -1196,10 +1226,15 @@ mod tests {
         .unwrap();
 
         let status_err = client.fetch_snapshot().await.unwrap_err();
-        assert!(matches!(
-            status_err,
-            KvmBridgeError::HttpStatus { status: 502, .. }
-        ));
+        match &status_err {
+            KvmBridgeError::HttpStatus {
+                status: 502, body, ..
+            } => {
+                assert!(body.contains("response body truncated"));
+                assert!(body.len() < MAX_KVM_ERROR_BODY_BYTES + 128);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
         assert_eq!(status_err.code(), "kvm-bridge.http-status");
 
         // Bind and immediately drop a TcpListener so the port is guaranteed unused.
