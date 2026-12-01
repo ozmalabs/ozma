@@ -19,6 +19,7 @@ ozma-protocol = { path = "../ozma-protocol" }
 ozma-auth = { path = "../ozma-auth" }
 ozma-display-ir = { path = "../ozma-display-ir" }
 
+base64 = "0.22"
 bytes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

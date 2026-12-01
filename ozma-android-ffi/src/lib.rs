@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::display_ir::project_display_ir;
 use crate::enrollment::EnrollmentUri;
 use crate::input::{translate_touch_with_config, MobileTouchEvent, PointerMode};
+use crate::session::{global_registry, SessionSnapshot};
 
 /// JSON envelope returned by all C-ABI FFI functions.
 #[derive(Debug, Serialize, Deserialize)]
@@ -175,6 +176,58 @@ pub unsafe extern "C" fn ozma_ffi_project_display_ir(scene_json: *const c_char) 
     }
 }
 
+/// Returns the current [`SessionSnapshot`] for an active session handle.
+///
+/// # Safety
+///
+/// The returned pointer must be freed with [`ozma_ffi_free_string`].
+#[no_mangle]
+pub unsafe extern "C" fn ozma_ffi_session_snapshot(handle: u64) -> *mut c_char {
+    let res = std::panic::catch_unwind(|| global_registry().get_session_snapshot(handle));
+
+    match res {
+        Ok(inner) => into_raw_json(inner),
+        Err(_) => into_raw_json::<SessionSnapshot>(Err("unexpected panic in FFI".to_string())),
+    }
+}
+
+/// Disconnects and removes an active session handle.
+///
+/// # Safety
+///
+/// The returned pointer must be freed with [`ozma_ffi_free_string`].
+#[no_mangle]
+pub unsafe extern "C" fn ozma_ffi_disconnect_session(handle: u64) -> *mut c_char {
+    let res = std::panic::catch_unwind(|| Ok(global_registry().disconnect_session(handle)));
+
+    match res {
+        Ok(inner) => into_raw_json(inner),
+        Err(_) => into_raw_json::<bool>(Err("unexpected panic in FFI".to_string())),
+    }
+}
+
+/// Dispatches a JSON array of canonical `InputEvent`s on an active session.
+///
+/// # Safety
+///
+/// `events_json` must either be null or point to a valid NUL-terminated UTF-8
+/// C string. The returned pointer must be freed with [`ozma_ffi_free_string`].
+#[no_mangle]
+pub unsafe extern "C" fn ozma_ffi_send_input_events(
+    handle: u64,
+    events_json: *const c_char,
+) -> *mut c_char {
+    let res = std::panic::catch_unwind(|| {
+        let raw = unsafe { read_c_str(events_json) }?;
+        global_registry().send_input_events_json(handle, &raw)
+    });
+
+    match res {
+        Ok(inner) => into_raw_json(inner),
+        Err(_) => into_raw_json::<usize>(Err("unexpected panic in FFI".to_string())),
+    }
+}
+
 /// Frees a string previously returned by an `ozma_ffi_*` function.
 ///
 /// Passing a null pointer is a safe no-op.
@@ -221,6 +274,28 @@ mod tests {
             let v3 = take_and_free(ozma_ffi_project_display_ir(std::ptr::null()));
             assert_eq!(v3["ok"], false);
             assert!(v3["error"].as_str().unwrap().contains("null pointer"));
+
+            let v4 = take_and_free(ozma_ffi_send_input_events(1, std::ptr::null()));
+            assert_eq!(v4["ok"], false);
+            assert!(v4["error"].as_str().unwrap().contains("null pointer"));
+        }
+    }
+
+    #[test]
+    fn ffi_session_handle_errors_are_typed() {
+        unsafe {
+            let snap = take_and_free(ozma_ffi_session_snapshot(999_999));
+            assert_eq!(snap["ok"], false);
+            assert!(snap["error"].as_str().unwrap().contains("unknown session"));
+
+            let disc = take_and_free(ozma_ffi_disconnect_session(999_999));
+            assert_eq!(disc["ok"], true);
+            assert_eq!(disc["data"], false);
+
+            let events = CString::new(r#"[{"type":"release_all"}]"#).unwrap();
+            let sent = take_and_free(ozma_ffi_send_input_events(999_999, events.as_ptr()));
+            assert_eq!(sent["ok"], false);
+            assert!(sent["error"].as_str().unwrap().contains("unknown session"));
         }
     }
 
