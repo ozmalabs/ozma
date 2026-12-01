@@ -149,7 +149,10 @@ OZMA_AUDIO_TEST_DEVICE=default \
    preserved by ALSA. The bridge treats one ALSA read as one OUT packet (capped
    at the endpoint max packet) and writes each IN packet as one ALSA write.
    Sample-accurate packet sizes still hold on the USB side, but real xrun and
-   short-write behaviour under a host stall is untested.
+   short-write behaviour under a host stall is untested on hardware. Focused
+   fake-endpoint tests now verify that playback retains and retries short-write
+   suffixes in order, and that a short isochronous capture write fails without
+   incrementing complete-packet counters; they do not validate ALSA/UDC timing.
 3. **Format coverage.** The node path currently fixes the UAC2 model at
    2 playback / 1 capture channels, 48 kHz, S16. The adapters support
    S16/S24_3/S32 and 1–8 channels, but no node CLI selects them yet. PipeWire

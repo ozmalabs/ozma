@@ -94,6 +94,24 @@ fn capture_bridge(
     }
 }
 
+struct ShortInEndpoint {
+    endpoint: Uac2Endpoint,
+}
+
+impl Uac2EndpointIo for ShortInEndpoint {
+    fn endpoint(&self) -> Uac2Endpoint {
+        self.endpoint
+    }
+
+    fn read_packet(&mut self, _buffer: &mut [u8]) -> Result<usize, ozma_usb::UsbError> {
+        unreachable!("capture tests never read an IN endpoint")
+    }
+
+    fn write_packet(&mut self, data: &[u8]) -> Result<usize, ozma_usb::UsbError> {
+        Ok(data.len().saturating_sub(4))
+    }
+}
+
 #[test]
 fn playback_out_packets_reach_the_sink_and_only_then_report_running() {
     let format = pcm(48_000, 2, Uac2SampleSize::S16);
@@ -188,6 +206,30 @@ fn capture_packetizer_is_sample_accurate_for_44100() {
     assert_eq!(fixture.bridge.counters().capture_packets_out, 8_000);
     assert_eq!(fixture.bridge.counters().capture_frames_out, 44_100);
     assert_eq!(fixture.bridge.report().status, Uac2BridgeStatus::Running);
+}
+
+#[test]
+fn capture_short_isochronous_write_fails_without_counting_a_complete_packet() {
+    let format = pcm(48_000, 2, Uac2SampleSize::S16);
+    let endpoint = Uac2Endpoint::capture(max_packet(format)).unwrap();
+    let config = Uac2BridgeConfig::new("audio")
+        .with_capture(capture_plan(format));
+    let mut bridge = Uac2Bridge::new(
+        config,
+        Uac2BridgeInputs {
+            capture_endpoint: Some(Box::new(ShortInEndpoint { endpoint })),
+            capture_source: Some(Box::new(FakeUac2AudioSource::silence(format))),
+            ..Uac2BridgeInputs::default()
+        },
+    )
+    .unwrap();
+    bridge.start().unwrap();
+
+    let error = bridge.poll_capture().unwrap_err();
+    assert_eq!(error.kind(), "uac2-endpoint");
+    assert!(error.to_string().contains("short isochronous write"));
+    assert_eq!(bridge.counters().capture_packets_out, 0);
+    assert_eq!(bridge.counters().capture_bytes_out, 0);
 }
 
 #[test]
@@ -350,6 +392,14 @@ fn playback_ring_drops_oldest_frames_and_counts_backpressure() {
     partial.poll_playback().unwrap();
     assert_eq!(sink_handle.written_bytes(), 4);
     assert_eq!(partial.counters().sink_backpressure, 1);
+
+    // Empty USB intervals still give the sink another chance to accept the
+    // buffered PCM. Repeated one-frame writes must preserve order and not
+    // discard the unwritten suffix.
+    for _ in 0..5 {
+        partial.poll_playback().unwrap();
+    }
+    assert_eq!(sink_handle.written(), (0..24).collect::<Vec<u8>>());
 }
 
 #[test]
