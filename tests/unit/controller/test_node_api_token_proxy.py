@@ -3074,6 +3074,53 @@ async def test_node_video_stream_closes_upstream_when_consumer_cancels(
     assert client.response.closed and client.closed
 
 
+def test_node_display_mjpeg_forwards_query_auth_and_streams(tmp_path, monkeypatch):
+    import httpx
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "multipart/x-mixed-replace; boundary=frame"}
+        async def aiter_bytes(self):
+            yield b"jpeg-frame"
+        async def aclose(self):
+            self.closed = True
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.response = FakeResponse()
+        def build_request(self, method, url, headers):
+            self.request = (method, url, headers)
+            return self.request
+        async def send(self, _request, stream):
+            assert stream is True
+            return self.response
+        async def aclose(self):
+            self.closed = True
+
+    client = FakeClient()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
+    app, state = _build_app(43123, tmp_path, global_token=TOKEN)
+    state.nodes[NODE_ID].host = "2001:db8::44"
+    response = _client(app).get(
+        f"/api/v1/nodes/{NODE_ID}/display/mjpeg",
+        params={"fps": "15", "quality": "70", "console": "Console_1"},
+    )
+    assert response.status_code == 200
+    assert response.content == b"jpeg-frame"
+    method, url, headers = client.request
+    assert method == "GET"
+    assert url == "http://[2001:db8::44]:43123/display/mjpeg?fps=15&quality=70&console=Console_1"
+    assert headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize("query", [{"unknown": "1"}, {"fps": "fast"}, {"quality": "-1"}, {"console": "bad\nvalue"}])
+def test_node_display_mjpeg_rejects_invalid_query_without_upstream(fake_node, tmp_path, query):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/display/mjpeg", params=query)
+    assert response.status_code == 400
+    assert fake_node.requests == []
+
+
 def test_node_video_stream_requires_read_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

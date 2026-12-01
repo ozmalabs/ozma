@@ -5159,6 +5159,71 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             relay_video(), status_code=response.status_code, headers=headers
         )
 
+    @app.get("/api/v1/nodes/{node_id}/display/mjpeg")
+    async def node_display_mjpeg(request: Request, node_id: str) -> Any:
+        """Relay the node's legacy-compatible display MJPEG stream."""
+        _require_scope(request, SCOPE_READ)
+        node = state.nodes.get(node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        if not node.api_port:
+            raise HTTPException(status_code=503, detail="Node has no HTTP API")
+        from urllib.parse import urlencode
+        import httpx
+
+        allowed = {"fps", "quality", "console"}
+        if set(request.query_params) - allowed or any(
+            len(request.query_params.getlist(key)) != 1 for key in request.query_params
+        ):
+            raise HTTPException(status_code=400, detail="Invalid display MJPEG query parameters")
+        params = dict(request.query_params)
+        for key in ("fps", "quality"):
+            if key in params:
+                value = params[key].strip()
+                if not value.isascii() or not value.isdigit() or len(value) > 20 or int(value) > 18446744073709551615:
+                    raise HTTPException(status_code=400, detail=f"Invalid display MJPEG {key}")
+        if "console" in params and (
+            not params["console"]
+            or len(params["console"].encode("utf-8")) > 256
+            or any(ord(char) < 32 or ord(char) == 127 for char in params["console"])
+        ):
+            raise HTTPException(status_code=400, detail="Invalid display MJPEG console")
+        path = "/display/mjpeg"
+        if params:
+            path += "?" + urlencode(params)
+        client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
+        try:
+            upstream = client.build_request("GET", _registered_node_api_url(node, path), headers=_node_headers(node))
+            response = await client.send(upstream, stream=True)
+        except httpx.HTTPError as error:
+            await client.aclose()
+            raise HTTPException(status_code=502, detail=f"Node unreachable: {type(error).__name__}")
+        if response.status_code >= 400:
+            status = response.status_code
+            raw = await response.aread()
+            await response.aclose()
+            await client.aclose()
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = raw.decode("utf-8", "replace")
+            typed = isinstance(payload, dict) and isinstance(payload.get("code"), str) and payload["code"].startswith(("display.", "video."))
+            if typed or _is_typed_unsupported(payload):
+                return JSONResponse(status_code=status, content=payload)
+            raise HTTPException(status_code=502, detail=f"Node returned HTTP {status}")
+
+        headers = {"Content-Type": response.headers.get("content-type", "multipart/x-mixed-replace")}
+
+        async def relay_display_mjpeg():
+            try:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+            finally:
+                await response.aclose()
+                await client.aclose()
+
+        return StreamingResponse(relay_display_mjpeg(), status_code=response.status_code, headers=headers)
+
     def _is_typed_bus_error(payload: Any) -> bool:
         return (
             isinstance(payload, dict)
