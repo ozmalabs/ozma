@@ -1,0 +1,528 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Unit tests for Phase 0 Controller Mobile API (`/api/v1/mobile/*`)."""
+
+from __future__ import annotations
+
+import base64
+import ipaddress
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.x509.oid import NameOID
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+# Ensure controller/ is importable as top-level (matching controller runtime)
+_CONTROLLER_DIR = str(Path(__file__).resolve().parents[3] / "controller")
+if _CONTROLLER_DIR not in sys.path:
+    sys.path.insert(0, _CONTROLLER_DIR)
+
+from auth import ALL_SCOPES, SCOPE_READ, SCOPE_WRITE, AuthContext  # noqa: E402
+from mobile_enrollment import (  # noqa: E402
+    DEFAULT_CERT_LIFETIME_DAYS,
+    DEFAULT_MAX_DEVICES_PER_USER,
+    DEFAULT_TOKEN_TTL_SECONDS,
+    MOBILE_WG_SUBNET,
+    MobileClientCA,
+    MobileEnrollmentManager,
+    build_router,
+)
+
+
+def _gen_wg_pubkey() -> str:
+    return base64.b64encode(os.urandom(32)).decode("ascii")
+
+
+def _gen_p256_pubkey_pem() -> tuple[ec.EllipticCurvePrivateKey, str]:
+    priv = ec.generate_private_key(ec.SECP256R1())
+    pub_pem = priv.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    return priv, pub_pem
+
+
+def _gen_p256_csr_pem(cn: str = "mobile-device") -> tuple[ec.EllipticCurvePrivateKey, str]:
+    priv = ec.generate_private_key(ec.SECP256R1())
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
+        .sign(priv, hashes.SHA256())
+    )
+    return priv, csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+class FakeClock:
+    def __init__(self, start: float = 1_700_000_000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _make_test_app(
+    manager: MobileEnrollmentManager,
+    *,
+    auth_ctx_factory=None,
+) -> FastAPI:
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def inject_auth(request: Request, call_next):
+        if request.url.path not in {"/api/v1/mobile/enroll", "/api/v1/mobile/renew"}:
+            if auth_ctx_factory is not None:
+                ctx = auth_ctx_factory(request)
+                if ctx is not None:
+                    request.state.auth = ctx
+        return await call_next(request)
+
+    app.include_router(build_router(manager))
+    return app
+
+
+def _admin_ctx(_request: Request) -> AuthContext:
+    return AuthContext(
+        authenticated=True,
+        scopes=ALL_SCOPES,
+        source_ip="127.0.0.1",
+        auth_method="jwt",
+        user_id="admin-1",
+    )
+
+
+def _user_ctx(user_id: str) -> AuthContext:
+    return AuthContext(
+        authenticated=True,
+        scopes=[SCOPE_READ, SCOPE_WRITE],
+        source_ip="10.202.0.2",
+        auth_method="jwt",
+        user_id=user_id,
+    )
+
+
+class TestEnrollmentTokens:
+    def test_qr_token_format_entropy_and_ttl(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(
+            controller_endpoint="https://ctrl.example.com:8443",
+            now_fn=clock,
+        )
+        tok = mgr.create_enrollment_token(user_id="user-alice")
+        assert tok["qr_uri"].startswith(
+            f"ozma-enroll://v1/{tok['token']}/{mgr.ca.fingerprint}/https://ctrl.example.com:8443"
+        )
+        # 160-bit token_urlsafe(20) -> 27 URL-safe chars (20 raw bytes)
+        raw = base64.urlsafe_b64decode(tok["token"] + "==")
+        assert len(raw) == 20
+        assert tok["expires_at"] - tok["created_at"] == DEFAULT_TOKEN_TTL_SECONDS
+
+    def test_token_expires_after_10_minutes(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="user-alice")
+        clock.advance(DEFAULT_TOKEN_TTL_SECONDS + 1)
+
+        _, pub_pem = _gen_p256_pubkey_pem()
+        resp = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+            },
+        )
+        assert resp.status_code == 401
+        assert resp.json()["detail"]["code"] == "token_expired"
+
+    def test_token_is_single_use_and_atomic(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="user-alice")
+        _, pub_pem = _gen_p256_pubkey_pem()
+
+        r1 = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+            },
+        )
+        assert r1.status_code == 201
+
+        r2 = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+            },
+        )
+        assert r2.status_code == 401
+        assert r2.json()["detail"]["code"] == "token_already_used"
+
+    def test_concurrent_token_consumption_allows_exactly_one(self) -> None:
+        mgr = MobileEnrollmentManager()
+        tok = mgr.create_enrollment_token(user_id="user-race")
+
+        def attempt(_i: int) -> bool:
+            _, pub_pem = _gen_p256_pubkey_pem()
+            try:
+                mgr.enroll(
+                    token=tok["token"],
+                    wg_public_key=_gen_wg_pubkey(),
+                    mtls_public_key_pem=pub_pem,
+                )
+                return True
+            except Exception:
+                return False
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(attempt, range(8)))
+        assert sum(results) == 1
+
+
+class TestEnrollmentAndIPAllocation:
+    def test_enroll_allocates_10_202_ip_and_issues_30d_mtls_cert(self) -> None:
+        clock = FakeClock()
+        added_peers: list[str] = []
+        mgr = MobileEnrollmentManager(
+            now_fn=clock,
+            on_add_wg_peer=lambda dev: added_peers.append(dev.device_id),
+        )
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="user-1")
+        _, csr_pem = _gen_p256_csr_pem()
+        resp = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "csr_pem": csr_pem,
+                "device_name": "Pixel 9",
+                "platform": "android",
+                "key_backing_tier": "strongbox",
+                "key_attestation": {"chain": ["leaf", "intermediate"]},
+                "play_integrity_verdict": {"deviceRecognitionVerdict": ["MEETS_DEVICE_INTEGRITY"]},
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assigned = ipaddress.IPv4Address(data["assigned_ip"])
+        assert assigned in MOBILE_WG_SUBNET
+        assert assigned not in ipaddress.IPv4Network("10.200.0.0/16")
+        assert data["assigned_ip"] == "10.202.0.2"
+        assert data["attestation_verdict"] == "verified"
+        assert data["key_backing_tier"] == "strongbox"
+        assert data["device_id"] in added_peers
+        assert data["wireguard"]["assigned_ip"] == "10.202.0.2/32"
+
+        cert = x509.load_pem_x509_certificate(data["mtls_certificate_pem"].encode("utf-8"))
+        cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        assert cn == f"user-1:{data['device_id']}"
+        lifetime = (cert.not_valid_after_utc - cert.not_valid_before_utc).days
+        assert lifetime == DEFAULT_CERT_LIFETIME_DAYS
+
+    def test_enroll_rejects_invalid_keys(self) -> None:
+        mgr = MobileEnrollmentManager()
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok1 = mgr.create_enrollment_token(user_id="user-1")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        bad_wg = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok1["token"],
+                "wg_public_key": "not-valid-base64!!!",
+                "mtls_public_key_pem": pub_pem,
+            },
+        )
+        assert bad_wg.status_code == 400
+        assert bad_wg.json()["detail"]["code"] == "invalid_wg_key"
+
+        # Non-P-256 (RSA) mTLS key rejected
+        rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        rsa_pem = rsa_key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+        tok2 = mgr.create_enrollment_token(user_id="user-1")
+        bad_mtls = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok2["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": rsa_pem,
+            },
+        )
+        assert bad_mtls.status_code == 400
+        assert bad_mtls.json()["detail"]["code"] == "invalid_mtls_key"
+
+    def test_per_user_device_limit_default_10(self) -> None:
+        mgr = MobileEnrollmentManager()
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        enrolled_ids: list[str] = []
+        for i in range(DEFAULT_MAX_DEVICES_PER_USER):
+            tok = mgr.create_enrollment_token(user_id="user-limit")
+            _, pub_pem = _gen_p256_pubkey_pem()
+            resp = client.post(
+                "/api/v1/mobile/enroll",
+                json={
+                    "token": tok["token"],
+                    "wg_public_key": _gen_wg_pubkey(),
+                    "mtls_public_key_pem": pub_pem,
+                    "device_name": f"phone-{i}",
+                },
+            )
+            assert resp.status_code == 201
+            enrolled_ids.append(resp.json()["device_id"])
+
+        # 11th device must be rejected with 409
+        tok_11 = mgr.create_enrollment_token(user_id="user-limit")
+        _, pub_pem_11 = _gen_p256_pubkey_pem()
+        resp_11 = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok_11["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem_11,
+            },
+        )
+        assert resp_11.status_code == 409
+        assert resp_11.json()["detail"]["code"] == "device_limit_reached"
+
+        # Revoking one frees a slot
+        del_resp = client.delete(f"/api/v1/mobile/devices/{enrolled_ids[0]}")
+        assert del_resp.status_code == 200
+
+        tok_after = mgr.create_enrollment_token(user_id="user-limit")
+        _, pub_pem_after = _gen_p256_pubkey_pem()
+        resp_after = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok_after["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem_after,
+            },
+        )
+        assert resp_after.status_code == 201
+
+    def test_require_device_integrity_policy_toggle(self) -> None:
+        # Default False: unverified/software-backed succeeds with recorded verdict
+        mgr_permissive = MobileEnrollmentManager(require_device_integrity=False)
+        tok1 = mgr_permissive.create_enrollment_token(user_id="user-1")
+        _, pub1 = _gen_p256_pubkey_pem()
+        res1 = mgr_permissive.enroll(
+            token=tok1["token"],
+            wg_public_key=_gen_wg_pubkey(),
+            mtls_public_key_pem=pub1,
+            key_backing_tier="software",
+        )
+        assert res1["attestation_verdict"] == "unverified"
+
+        # Strict True: unverified or failed attestation rejected with 403
+        mgr_strict = MobileEnrollmentManager(require_device_integrity=True)
+        client = TestClient(_make_test_app(mgr_strict, auth_ctx_factory=_admin_ctx))
+
+        tok2 = mgr_strict.create_enrollment_token(user_id="user-1")
+        _, pub2 = _gen_p256_pubkey_pem()
+        r_fail = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok2["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub2,
+                "key_backing_tier": "software",
+            },
+        )
+        assert r_fail.status_code == 403
+        assert r_fail.json()["detail"]["code"] == "integrity_required"
+
+        # Verified hardware-backed + Play Integrity passes
+        tok3 = mgr_strict.create_enrollment_token(user_id="user-1")
+        _, pub3 = _gen_p256_pubkey_pem()
+        r_ok = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok3["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub3,
+                "platform": "android",
+                "key_backing_tier": "tee",
+                "key_attestation": {"chain": ["leaf"]},
+                "play_integrity_verdict": {"deviceRecognitionVerdict": ["MEETS_STRONG_INTEGRITY"]},
+            },
+        )
+        assert r_ok.status_code == 201
+        assert r_ok.json()["attestation_verdict"] == "verified"
+
+
+class TestRenewalAndRevocation:
+    def test_renew_requires_valid_mtls_and_issues_fresh_30d_cert(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        # Unauthenticated renew rejected
+        no_cert = client.post("/api/v1/mobile/renew", json={})
+        assert no_cert.status_code == 401
+        assert no_cert.json()["detail"]["code"] == "mtls_required"
+
+        # Untrusted CA cert rejected
+        other_ca = MobileClientCA(common_name="Rogue CA")
+        _, rogue_pub = _gen_p256_pubkey_pem()
+        rogue_key = serialization.load_pem_public_key(rogue_pub.encode("utf-8"))
+        rogue_cert_pem, _, _ = other_ca.issue_client_cert(
+            user_id="user-1",
+            device_id="dev-1",
+            public_key=rogue_key,
+        )
+        untrusted = client.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": base64.b64encode(rogue_cert_pem.encode("utf-8")).decode("ascii")},
+            json={},
+        )
+        assert untrusted.status_code == 401
+        assert untrusted.json()["detail"]["code"] == "invalid_client_cert"
+
+        # Enroll real device
+        tok = mgr.create_enrollment_token(user_id="user-1")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        enrolled = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+            },
+        ).json()
+        old_cert_pem = enrolled["mtls_certificate_pem"]
+        old_serial = enrolled["cert_serial"]
+
+        # Advance 15 days (day-15 renewal window) and renew
+        clock.advance(15 * 86400)
+        renewed = client.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": base64.b64encode(old_cert_pem.encode("utf-8")).decode("ascii")},
+            json={},
+        )
+        assert renewed.status_code == 200
+        r_data = renewed.json()
+        assert r_data["cert_serial"] != old_serial
+        assert r_data["last_seen"] == clock.now
+        assert old_serial in mgr.revoked_serials
+
+        # Old cert cannot be replayed
+        replay = client.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": base64.b64encode(old_cert_pem.encode("utf-8")).decode("ascii")},
+            json={},
+        )
+        assert replay.status_code == 401
+        assert replay.json()["detail"]["code"] == "cert_revoked"
+
+        # Expired new cert rejected
+        clock.advance(31 * 86400)
+        expired = client.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": base64.b64encode(r_data["mtls_certificate_pem"].encode("utf-8")).decode("ascii")},
+            json={},
+        )
+        assert expired.status_code == 401
+        assert expired.json()["detail"]["code"] == "cert_expired"
+
+    def test_delete_revokes_immediately_and_blocks_renew(self) -> None:
+        clock = FakeClock()
+        removed_peers: list[str] = []
+        dropped_devices: list[str] = []
+        mgr = MobileEnrollmentManager(
+            now_fn=clock,
+            on_remove_wg_peer=lambda dev: removed_peers.append(dev.device_id),
+            on_drop_sessions=lambda dev_id: dropped_devices.append(dev_id),
+        )
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        tok = mgr.create_enrollment_token(user_id="user-alice")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        enrolled = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": tok["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+            },
+        ).json()
+        dev_id = enrolled["device_id"]
+        mgr.register_session(dev_id, "relay-sess-1")
+        assert dev_id in mgr.wg_peers
+
+        del_resp = client.delete(f"/api/v1/mobile/devices/{dev_id}")
+        assert del_resp.status_code == 200
+        d_data = del_resp.json()
+        assert d_data["revoked"] is True
+        assert d_data["dropped_sessions"] == ["relay-sess-1"]
+        assert dev_id not in mgr.wg_peers
+        assert dev_id in removed_peers
+        assert dev_id in dropped_devices
+        assert enrolled["cert_serial"] in mgr.revoked_serials
+        assert mgr.active_sessions_for(dev_id) == set()
+
+        # Immediate block on renew
+        renew_resp = client.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": base64.b64encode(enrolled["mtls_certificate_pem"].encode("utf-8")).decode("ascii")},
+            json={},
+        )
+        assert renew_resp.status_code == 401
+        assert renew_resp.json()["detail"]["code"] == "cert_revoked"
+
+
+class TestDeviceManagementPermissions:
+    def test_list_get_delete_scoped_to_owner_or_admin(self) -> None:
+        mgr = MobileEnrollmentManager()
+        current_user = {"ctx": _admin_ctx(None)}  # type: ignore[arg-type]
+
+        app = _make_test_app(mgr, auth_ctx_factory=lambda _req: current_user["ctx"])
+        client = TestClient(app)
+
+        _, pub_a = _gen_p256_pubkey_pem()
+        tok_a = mgr.create_enrollment_token(user_id="alice")
+        dev_a = mgr.enroll(token=tok_a["token"], wg_public_key=_gen_wg_pubkey(), mtls_public_key_pem=pub_a)
+
+        _, pub_b = _gen_p256_pubkey_pem()
+        tok_b = mgr.create_enrollment_token(user_id="bob")
+        dev_b = mgr.enroll(token=tok_b["token"], wg_public_key=_gen_wg_pubkey(), mtls_public_key_pem=pub_b)
+
+        # Admin sees both
+        r_admin = client.get("/api/v1/mobile/devices")
+        assert r_admin.status_code == 200
+        assert r_admin.json()["count"] == 2
+
+        # Alice sees only Alice's device
+        current_user["ctx"] = _user_ctx("alice")
+        r_alice = client.get("/api/v1/mobile/devices")
+        assert r_alice.status_code == 200
+        assert r_alice.json()["count"] == 1
+        assert r_alice.json()["devices"][0]["device_id"] == dev_a["device_id"]
+
+        # Alice cannot read or delete Bob's device
+        assert client.get(f"/api/v1/mobile/devices/{dev_b['device_id']}").status_code == 403
+        assert client.delete(f"/api/v1/mobile/devices/{dev_b['device_id']}").status_code == 403
+
+        # Alice can read and delete her own device
+        assert client.get(f"/api/v1/mobile/devices/{dev_a['device_id']}").status_code == 200
+        assert client.delete(f"/api/v1/mobile/devices/{dev_a['device_id']}").status_code == 200
