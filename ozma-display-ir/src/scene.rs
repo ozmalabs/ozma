@@ -521,9 +521,15 @@ impl PhysicalScene {
                 .and_then(|a| a.get(node_idx))
                 .and_then(|v| v.as_array())
             {
-                for pair in attrs.chunks_exact(2) {
-                    let k = pair[0].as_u64().map(|i| str_at(i as usize)).unwrap_or("");
-                    let v = pair[1].as_u64().map(|i| str_at(i as usize)).unwrap_or("");
+                for idx in 0..(attrs.len() / 2) {
+                    let k = attrs[idx * 2]
+                        .as_u64()
+                        .map(|i| str_at(i as usize))
+                        .unwrap_or("");
+                    let v = attrs[idx * 2 + 1]
+                        .as_u64()
+                        .map(|i| str_at(i as usize))
+                        .unwrap_or("");
                     if k.eq_ignore_ascii_case("role") && !v.is_empty() {
                         aria_role = Some(v);
                     } else if matches!(
