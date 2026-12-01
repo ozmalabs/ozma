@@ -13,12 +13,53 @@
 //! Test fakes live in [`crate::fake`] and are never selected by production
 //! detection.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::MultiseatError;
+
+const MAX_XRANDR_STDOUT_BYTES: usize = 256 * 1024;
+const MAX_XRANDR_STDERR_BYTES: usize = 64 * 1024;
+
+fn run_xrandr(
+    program: &Path,
+    display: &str,
+) -> std::io::Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    let mut child = Command::new(program)
+        .arg("--listactivemonitors")
+        .env("DISPLAY", display)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let out_thread = thread::spawn(|| {
+        let mut bytes = Vec::new();
+        stdout
+            .take((MAX_XRANDR_STDOUT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        Ok::<_, std::io::Error>(bytes)
+    });
+    let err_thread = thread::spawn(|| {
+        let mut bytes = Vec::new();
+        stderr
+            .take((MAX_XRANDR_STDERR_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        Ok::<_, std::io::Error>(bytes)
+    });
+    let status = child.wait()?;
+    let stdout = out_thread
+        .join()
+        .map_err(|_| std::io::Error::other("xrandr stdout reader panicked"))??;
+    let stderr = err_thread
+        .join()
+        .map_err(|_| std::io::Error::other("xrandr stderr reader panicked"))??;
+    Ok((status, stdout, stderr))
+}
 
 /// One display output (physical monitor, X11 RandR monitor, or virtual head).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,11 +259,8 @@ impl XrandrDisplayBackend {
 
     /// Run `xrandr --listactivemonitors` and parse the active monitors.
     pub fn enumerate(&self) -> Result<Vec<DisplayOutput>, MultiseatError> {
-        let output = Command::new(&self.program)
-            .arg("--listactivemonitors")
-            .env("DISPLAY", &self.display)
-            .output()
-            .map_err(|error| {
+        let (status, stdout, stderr) =
+            run_xrandr(&self.program, &self.display).map_err(|error| {
                 MultiseatError::DisplayBackend(format!(
                     "failed to run {} for display {}: {error}",
                     self.program.display(),
@@ -230,8 +268,11 @@ impl XrandrDisplayBackend {
                 ))
             })?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = bounded_xrandr_stdout(stdout).map_err(|error| {
+            MultiseatError::DisplayBackend(format!("{error} for display {}", self.display))
+        })?;
+        if !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr);
             return Err(MultiseatError::DisplayBackend(format!(
                 "xrandr --listactivemonitors failed for display {}: {}",
                 self.display,
@@ -239,7 +280,7 @@ impl XrandrDisplayBackend {
             )));
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stdout = String::from_utf8_lossy(&stdout);
         parse_listactivemonitors(&stdout, &self.display)
     }
 }
@@ -374,9 +415,25 @@ fn truncate(value: &str, limit: usize) -> String {
     format!("{truncated}...")
 }
 
+fn bounded_xrandr_stdout(bytes: Vec<u8>) -> Result<Vec<u8>, MultiseatError> {
+    if bytes.len() > MAX_XRANDR_STDOUT_BYTES {
+        return Err(MultiseatError::DisplayBackend(format!(
+            "xrandr output exceeded {MAX_XRANDR_STDOUT_BYTES} bytes"
+        )));
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_xrandr_output_is_rejected() {
+        let error = bounded_xrandr_stdout(vec![b'x'; MAX_XRANDR_STDOUT_BYTES + 1])
+            .expect_err("oversized output");
+        assert!(error.to_string().contains("exceeded"));
+    }
 
     #[test]
     fn parses_two_active_monitors() {
