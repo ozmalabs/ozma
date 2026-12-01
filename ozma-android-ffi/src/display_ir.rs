@@ -2,7 +2,7 @@
 //! Projects `ozma-display-ir` [`PhysicalScene`] trees into a flat,
 //! Kotlin/Compose-friendly render list.
 
-use ozma_display_ir::scene::{NodeRole, PhysicalNode, PhysicalScene, Rect};
+use ozma_display_ir::scene::{NodeRole, PhysicalNode, PhysicalScene, Rect, MAX_SCENE_NODES};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -13,6 +13,8 @@ pub enum DisplayIrError {
     EmptyInput,
     #[error("failed to parse PhysicalScene JSON: {0}")]
     InvalidJson(#[from] serde_json::Error),
+    #[error("display IR contains too many nodes (maximum {MAX_SCENE_NODES})")]
+    TooManyNodes,
 }
 
 /// Flat, Kotlin-friendly representation of a single [`PhysicalNode`].
@@ -53,6 +55,9 @@ pub fn project_display_ir(scene_json: &str) -> Result<AndroidDisplayProjection, 
         return Err(DisplayIrError::EmptyInput);
     }
     let scene: PhysicalScene = serde_json::from_str(scene_json)?;
+    if scene.node_count() > MAX_SCENE_NODES {
+        return Err(DisplayIrError::TooManyNodes);
+    }
     Ok(project_physical_scene(&scene))
 }
 
@@ -174,6 +179,27 @@ mod tests {
         assert!(matches!(
             project_display_ir("{not-json"),
             Err(DisplayIrError::InvalidJson(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_scenes_over_the_node_limit() {
+        let nodes = (0..=MAX_SCENE_NODES)
+            .map(|index| {
+                PhysicalNode::leaf(
+                    format!("node-{index}"),
+                    Rect::new(0, 0, 1, 1),
+                    NodeRole::Text,
+                    NodeSource::Accessibility,
+                )
+            })
+            .collect();
+        let scene = PhysicalScene::new(Rect::new(0, 0, 1, 1), nodes);
+        let json = serde_json::to_string(&scene).unwrap();
+
+        assert!(matches!(
+            project_display_ir(&json),
+            Err(DisplayIrError::TooManyNodes)
         ));
     }
 }
