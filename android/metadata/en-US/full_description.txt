@@ -1,0 +1,9 @@
+Ozma Mobile Console is the official Android companion for Ozma fleet controllers.
+
+Features:
+- Zero-Google-Play FOSS build with hardware-backed Android Keystore mTLS identity.
+- QR and NFC onboarding into your WireGuard mesh with automatic day-15 certificate renewal.
+- Low-latency hardware-decoded H.264/H.265 KVM console with Direct Touch, Trackpad, and View-Only modes plus a full HID macro toolbar (Ctrl+Alt+Del, F1-F12, Enter BIOS, clipboard sync).
+- Fleet node monitoring and out-of-band power/RPA actions (power on/off, reset, USB boot).
+- Real-time ozma-agent action approvals and native Display IR dashboard rendering.
+- USB OTG hardware inspection for Milk-V Duo S, Raspberry Pi, PiKVM/NanoKVM gadgets, and USB-UART adapters.
