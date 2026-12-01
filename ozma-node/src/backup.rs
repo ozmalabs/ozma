@@ -2922,9 +2922,15 @@ async fn run_system(invocation: ResticInvocation) -> Result<ResticOutput, Backup
     let stdout_limit = invocation.max_stdout.min(MAX_STDOUT_BYTES);
     let wait = async { child.wait().await };
     let read = async {
-        let (stdout, stdout_truncated) = read_limited(stdout, stdout_limit).await?;
-        let (stderr, _) = read_limited(stderr, MAX_STDERR_BYTES).await?;
-        let status = wait.await?;
+        // Drain both pipes at once. Reading stdout to EOF before touching
+        // stderr lets a noisy child fill stderr's OS pipe and deadlock before
+        // it can exit, defeating the output bounds and timeout.
+        let stdout_read = read_limited(stdout, stdout_limit);
+        let stderr_read = read_limited(stderr, MAX_STDERR_BYTES);
+        let (stdout, stderr, status) = tokio::join!(stdout_read, stderr_read, wait);
+        let (stdout, stdout_truncated) = stdout?;
+        let (stderr, _) = stderr?;
+        let status = status?;
         Ok::<_, std::io::Error>((stdout, stdout_truncated, stderr, status))
     };
 
@@ -2979,6 +2985,29 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use tower::ServiceExt;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn system_runner_drains_stdout_and_stderr_concurrently() {
+        let output = run_system(ResticInvocation {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".to_owned(),
+                // This exceeds a typical pipe buffer. A sequential reader
+                // would block waiting for stdout EOF while this fills stderr.
+                "head -c 131072 /dev/zero >&2; printf ok".to_owned(),
+            ],
+            env: Vec::new(),
+            timeout: Duration::from_secs(3),
+            max_stdout: 16,
+        })
+        .await
+        .expect("noisy helper should complete");
+
+        assert_eq!(output.code, Some(0));
+        assert_eq!(output.stdout, "ok");
+        assert_eq!(output.stderr.len(), MAX_STDERR_BYTES);
+    }
 
     #[derive(Debug, Clone)]
     struct FakeResponse {
