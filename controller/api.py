@@ -5707,11 +5707,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Stream endpoints ---
 
     @app.get("/api/v1/streams")
-    async def list_streams() -> dict[str, Any]:
+    async def list_streams(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         return {"streams": streams.list_streams() if streams else []}
 
     @app.get("/api/v1/streams/{node_id:path}/mjpeg")
-    async def mjpeg_stream(node_id: str) -> StreamingResponse:
+    async def mjpeg_stream(request: Request, node_id: str) -> StreamingResponse:
+        _require_scope(request, SCOPE_READ)
         if not streams:
             raise HTTPException(status_code=404, detail="No streams available")
         frames = streams.mjpeg_frames(node_id)
@@ -5732,7 +5734,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
 
     @app.get("/api/v1/streams/{node_id:path}/hls/{filename:path}")
-    async def stream_hls_proxy(node_id: str, filename: str) -> Response:
+    async def stream_hls_proxy(request: Request, node_id: str, filename: str) -> Response:
+        _require_scope(request, SCOPE_READ)
         """Proxy HLS files (m3u8 + .ts segments) from a node's soft node.
 
         ``filename`` may be a plain file (the active console, served at
@@ -5815,7 +5818,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/streams/{node_id:path}/webrtc")
     async def stream_webrtc(
-        node_id: str, body: dict, console: str | None = None
+        request: Request, node_id: str, body: dict, console: str | None = None
     ) -> Response:
         """WebRTC signaling — proxy to the node's helper endpoint.
 
@@ -5823,6 +5826,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         per-console helper when the node runs ``--multi-console-webrtc``. With
         no selector the node keeps the historical active-console behavior.
         """
+        _require_scope(request, SCOPE_WRITE)
         path = "/webrtc/offer"
         if console not in (None, ""):
             from urllib.parse import quote
@@ -5832,7 +5836,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/streams/{node_id:path}/webrtc/candidate")
     async def stream_webrtc_candidate(
-        node_id: str, body: dict, console: str | None = None
+        request: Request, node_id: str, body: dict, console: str | None = None
     ) -> Response:
         """Forward one late/trickled remote ICE candidate to the node.
 
@@ -5841,6 +5845,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         embedded in the original offer. A per-console node routes by the
         session id, or by an explicit ``console``/``id``.
         """
+        _require_scope(request, SCOPE_WRITE)
         path = "/webrtc/candidate"
         if console not in (None, ""):
             from urllib.parse import quote
@@ -5871,7 +5876,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail=str(e))
 
     @app.get("/api/v1/streams/{node_id:path}/snapshot")
-    async def stream_snapshot(node_id: str, console: str | None = None) -> Response:
+    async def stream_snapshot(request: Request, node_id: str, console: str | None = None) -> Response:
         """Single JPEG frame from a node's display (proxy to soft node API).
 
         ``console`` is forwarded as ``?console=<N|label>`` so the controller can
@@ -5879,6 +5884,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         HLS/WebRTC source. Without it the node returns its active console,
         preserving the previous behavior.
         """
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -7129,7 +7135,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # `{node_id:path}` GET shadows `/codec` and `/stats` if it is registered
     # first, making those routes unreachable.
     @app.get("/api/v1/streams/{node_id:path}")
-    async def get_stream(node_id: str) -> dict[str, Any]:
+    async def get_stream(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         url = streams.stream_url(node_id) if streams else None
         if url is None:
             raise HTTPException(status_code=404, detail="No stream for this node")

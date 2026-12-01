@@ -2672,6 +2672,54 @@ def test_json_input_proxy_maps_node_401_to_clear_error(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+def test_stream_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+
+    for url in (
+        "/api/v1/streams",
+        f"/api/v1/streams/{NODE_ID}/snapshot",
+    ):
+        denied = client.get(url, headers=write_headers)
+        assert denied.status_code == 403, (url, denied.text)
+        allowed = client.get(url, headers=read_headers)
+        assert allowed.status_code != 403, (url, allowed.text)
+
+    offer = {"type": "offer", "sdp": "v=0"}
+    denied = client.post(
+        f"/api/v1/streams/{NODE_ID}/webrtc", json=offer, headers=read_headers
+    )
+    assert denied.status_code == 403, denied.text
+    allowed = client.post(
+        f"/api/v1/streams/{NODE_ID}/webrtc", json=offer, headers=write_headers
+    )
+    assert allowed.status_code != 403, allowed.text
+
+
 def test_token_never_appears_in_responses_or_logs(fake_node, tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
