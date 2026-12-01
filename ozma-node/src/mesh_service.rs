@@ -23,6 +23,7 @@
 //! typed prerequisite failure, never a fabricated tunnel.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -3177,6 +3178,8 @@ impl MeshService {
     }
 }
 
+const MAX_WIREGUARD_KEY_FILE_BYTES: usize = 4 * 1024;
+
 fn load_identity(config: &MeshServiceConfig) -> Result<(WgPrivateKey, MeshNode), MeshServiceError> {
     let path = config.key_file.as_ref().ok_or_else(|| {
         MeshServiceError::new(
@@ -3184,11 +3187,41 @@ fn load_identity(config: &MeshServiceConfig) -> Result<(WgPrivateKey, MeshNode),
             "no WireGuard private-key file is configured",
         )
     })?;
-    let encoded = std::fs::read_to_string(path).map_err(|error| {
+    let file = std::fs::File::open(path).map_err(|error| {
         MeshServiceError::new(
             "mesh.key-missing",
             format!(
                 "WireGuard private-key file {} is not readable: {error}",
+                path.display()
+            ),
+        )
+    })?;
+    let mut bytes = Vec::new();
+    file.take((MAX_WIREGUARD_KEY_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            MeshServiceError::new(
+                "mesh.key-missing",
+                format!(
+                    "WireGuard private-key file {} is not readable: {error}",
+                    path.display()
+                ),
+            )
+        })?;
+    if bytes.len() > MAX_WIREGUARD_KEY_FILE_BYTES {
+        return Err(MeshServiceError::new(
+            "mesh.key-invalid",
+            format!(
+                "WireGuard private-key file {} exceeds {MAX_WIREGUARD_KEY_FILE_BYTES} bytes",
+                path.display()
+            ),
+        ));
+    }
+    let encoded = String::from_utf8(bytes).map_err(|_| {
+        MeshServiceError::new(
+            "mesh.key-invalid",
+            format!(
+                "WireGuard private-key file {} is not valid UTF-8",
                 path.display()
             ),
         )
@@ -3831,6 +3864,26 @@ mod tests {
         ));
         std::fs::write(&path, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
         path
+    }
+
+    #[test]
+    fn load_identity_rejects_oversized_key_file() {
+        let path = std::env::temp_dir().join(format!(
+            "ozma-mesh-node-oversized-key-{}",
+            std::process::id()
+        ));
+        std::fs::write(&path, vec![b'A'; MAX_WIREGUARD_KEY_FILE_BYTES + 1]).unwrap();
+        let config = MeshServiceConfig {
+            key_file: Some(path.clone()),
+            ..MeshServiceConfig::default()
+        };
+        let error = match load_identity(&config) {
+            Ok(_) => panic!("oversized key unexpectedly loaded"),
+            Err(error) => error,
+        };
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(error.code, "mesh.key-invalid");
+        assert!(error.reason.contains("exceeds"));
     }
 
     #[tokio::test]
