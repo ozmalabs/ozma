@@ -425,7 +425,13 @@ pub fn eq_sink_name(profile_id: &str, sequence: u64) -> String {
 
 /// Build a process-unique EQ sink name for one application.
 pub fn next_eq_sink_name(profile_id: &str) -> String {
-    let sequence = EQ_SINK_SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1;
+    // `fetch_add` itself wraps at the atomic's integer boundary. Keep the
+    // subsequent one-based sequence conversion wrapping as well so an
+    // extremely long-lived process does not panic in a debug build after
+    // 2^64 allocations.
+    let sequence = EQ_SINK_SEQUENCE
+        .fetch_add(1, Ordering::Relaxed)
+        .wrapping_add(1);
     format!(
         "{}-{}",
         eq_sink_name(profile_id, sequence),
@@ -628,6 +634,11 @@ mod tests {
         let name = eq_sink_name("  spaced/id ", 2);
         validate_token("eq sink", &name).unwrap();
         assert!(!name.starts_with('-'));
+    }
+
+    #[test]
+    fn eq_sequence_conversion_wraps_after_u64_max() {
+        assert_eq!(u64::MAX.wrapping_add(1), 0);
     }
 
     #[test]
