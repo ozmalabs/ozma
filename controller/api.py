@@ -7916,45 +7916,52 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Guacamole endpoints ---
 
     @app.get("/api/v1/guacamole/status")
-    async def guacamole_status() -> dict[str, Any]:
+    async def guacamole_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not guac_mgr:
             return {"connected": False}
         return guac_mgr.status()
 
     @app.post("/api/v1/guacamole/deploy")
-    async def guacamole_deploy(body: dict = {}) -> dict[str, Any]:
+    async def guacamole_deploy(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not guac_mgr:
             raise HTTPException(status_code=503, detail="Guacamole manager not available")
         ok = await guac_mgr.deploy(body)
         return {"ok": ok}
 
     @app.post("/api/v1/guacamole/teardown")
-    async def guacamole_teardown() -> dict[str, Any]:
+    async def guacamole_teardown(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not guac_mgr:
             raise HTTPException(status_code=503, detail="Guacamole manager not available")
         ok = await guac_mgr.teardown()
         return {"ok": ok}
 
     @app.get("/api/v1/guacamole/deployment")
-    async def guacamole_deployment_status() -> dict[str, Any]:
+    async def guacamole_deployment_status(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not guac_mgr:
             return {"running": False}
         return await guac_mgr.deployment_status()
 
     @app.get("/api/v1/guacamole/connections")
-    async def guacamole_connections() -> dict[str, Any]:
+    async def guacamole_connections(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not guac_mgr:
             return {"connections": []}
         return {"connections": await guac_mgr.list_connections()}
 
     @app.get("/api/v1/guacamole/users")
-    async def guacamole_users() -> dict[str, Any]:
+    async def guacamole_users(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not guac_mgr:
             return {"users": []}
         return {"users": await guac_mgr.list_users()}
 
     @app.post("/api/v1/guacamole/users")
-    async def guacamole_create_user(body: dict = {}) -> dict[str, Any]:
+    async def guacamole_create_user(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not guac_mgr:
             raise HTTPException(status_code=503, detail="Guacamole manager not available")
         ok = await guac_mgr.create_user(

@@ -33,6 +33,9 @@ Provisioning inventory and status reads require controller `SCOPE_READ`; bay and
 profile changes, job creation/completion, and directory synchronization require
 `SCOPE_WRITE`.
 
+Guacamole status, deployment, connection, and user-list reads require
+`SCOPE_READ`; deployment/teardown and user creation require `SCOPE_WRITE`.
+
 Local capture inventory, MJPEG, OCR, text, and resolution reads require
 `SCOPE_READ`; capture EDID changes require `SCOPE_WRITE`. These routes expose
 the configured capture manager only and preserve its unavailable-source errors.

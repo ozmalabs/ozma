@@ -5408,6 +5408,47 @@ def test_provisioning_routes_require_matching_scopes(tmp_path, monkeypatch):
         assert client.post(path, json=body, headers=writer).status_code == 503
 
 
+def test_guacamole_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(0, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca)
+    client = _client(app)
+    reader = {"Authorization": "Bearer read-token"}
+    writer = {"Authorization": "Bearer write-token"}
+    for path in (
+        "/api/v1/guacamole/status",
+        "/api/v1/guacamole/deployment",
+        "/api/v1/guacamole/connections",
+        "/api/v1/guacamole/users",
+    ):
+        assert client.get(path, headers=reader).status_code == 200
+        assert client.get(path, headers=writer).status_code == 403
+    for method, path, body in (
+        ("post", "/api/v1/guacamole/deploy", {}),
+        ("post", "/api/v1/guacamole/teardown", None),
+        ("post", "/api/v1/guacamole/users", {"username": "u", "password": "p"}),
+    ):
+        call = getattr(client, method)
+        kwargs = {"headers": reader}
+        if body is not None:
+            kwargs["json"] = body
+        assert call(path, **kwargs).status_code == 403
+        kwargs["headers"] = writer
+        assert call(path, **kwargs).status_code == 503
+
+
 def test_description_widget_and_screen_routes_require_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
