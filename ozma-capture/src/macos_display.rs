@@ -180,6 +180,7 @@ fn read_capture_bmp_with_limit(path: &std::path::Path, limit: u64) -> std::io::R
 /// Parse an uncompressed 24-bit or 32-bit BMP into packed top-down RGB24.
 pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
     const MAX_DIMENSION: usize = 16_384;
+    const MAX_RGB_BYTES: usize = 64 * 1024 * 1024;
     if bmp.len() < 54 || &bmp[0..2] != b"BM" {
         return Err(MediaError::capture(MACOS_DEFAULT_ID, "invalid BMP header"));
     }
@@ -202,6 +203,16 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
         return Err(MediaError::capture(
             MACOS_DEFAULT_ID,
             format!("BMP geometry exceeds {MAX_DIMENSION}x{MAX_DIMENSION}"),
+        ));
+    }
+    let rgb_bytes = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(3))
+        .ok_or_else(|| MediaError::capture(MACOS_DEFAULT_ID, "BMP RGB output size overflows"))?;
+    if rgb_bytes > MAX_RGB_BYTES {
+        return Err(MediaError::capture(
+            MACOS_DEFAULT_ID,
+            format!("BMP RGB output exceeds {MAX_RGB_BYTES} bytes"),
         ));
     }
     let bytes_per_px = match bpp {
@@ -230,7 +241,7 @@ pub fn parse_bmp_rgb24(bmp: &[u8]) -> Result<(u32, u32, Vec<u8>), MediaError> {
         ));
     }
 
-    let mut rgb = Vec::with_capacity(width * height * 3);
+    let mut rgb = Vec::with_capacity(rgb_bytes);
     for y in 0..height {
         let src_y = if top_down { y } else { height - 1 - y };
         let row = &bmp[data_offset + src_y * row_stride
@@ -257,6 +268,19 @@ mod tests {
         bmp[22..26].copy_from_slice(&i32::MAX.to_le_bytes());
         bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
         assert!(parse_bmp_rgb24(&bmp).is_err());
+    }
+
+    #[test]
+    fn rejects_bmp_rgb_output_before_allocating() {
+        let mut bmp = vec![0u8; 54];
+        bmp[0..2].copy_from_slice(b"BM");
+        bmp[18..22].copy_from_slice(&16_384i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&16_384i32.to_le_bytes());
+        bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+        assert!(parse_bmp_rgb24(&bmp)
+            .expect_err("oversized RGB output must be rejected")
+            .to_string()
+            .contains("RGB output exceeds"));
     }
 
     #[test]
