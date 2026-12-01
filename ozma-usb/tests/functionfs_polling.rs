@@ -4,6 +4,8 @@
 //! These tests create pipes and FIFOs in temporary directories. They do not
 //! mount FunctionFS, open a UDC endpoint, or touch a USB device.
 
+#![cfg(unix)]
+
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;

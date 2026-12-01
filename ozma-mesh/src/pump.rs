@@ -304,11 +304,13 @@ impl TunProvider for SystemTunProvider {
     async fn open(&self, interface: &str) -> Result<Arc<dyn TunIo>, PumpError> {
         let name = interface.to_owned();
         let device = tokio::task::spawn_blocking(move || {
-            tun_rs::DeviceBuilder::new()
-                .name(name)
-                .packet_information(false)
-                .inherit_enable_state()
-                .build_async()
+            #[cfg_attr(not(unix), allow(unused_mut))]
+            let mut builder = tun_rs::DeviceBuilder::new().name(name);
+            #[cfg(unix)]
+            {
+                builder = builder.packet_information(false);
+            }
+            builder.inherit_enable_state().build_async()
         })
         .await
         .map_err(|error| PumpError::tun_open(format!("TUN open task failed: {error}")))?

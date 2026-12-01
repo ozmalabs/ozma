@@ -25,7 +25,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::fd::{BorrowedFd, RawFd};
+#[cfg(unix)]
+use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Mutex, OnceLock};
@@ -428,12 +429,13 @@ pub trait DrmLeaseHandle: Send {
     /// Leased plane object ids, when the kernel reports them.
     fn plane_ids(&self) -> &[u32];
     /// Lessee fd number while the lease is active.
-    fn fd(&self) -> Option<RawFd>;
+    fn fd(&self) -> Option<i32>;
     /// Borrowed lessee fd while the lease is active.
     ///
     /// This is the safe handle used by KMS operations that must run as the
     /// lessee (for example the opt-in scanout proof). It is `None` after
     /// revoke/drop.
+    #[cfg(unix)]
     fn as_fd(&self) -> Option<BorrowedFd<'_>> {
         None
     }
@@ -1008,15 +1010,16 @@ fn read_driver(sysfs_card: &Path) -> Option<String> {
 }
 
 fn map_io(path: &Path, error: io::Error) -> DrmLeaseError {
-    match error.raw_os_error() {
-        Some(libc::EACCES) | Some(libc::EPERM) => DrmLeaseError::NoPermission {
+    if error.kind() == io::ErrorKind::PermissionDenied {
+        DrmLeaseError::NoPermission {
             path: path.display().to_string(),
             source: error,
-        },
-        _ => DrmLeaseError::Io {
+        }
+    } else {
+        DrmLeaseError::Io {
             path: path.display().to_string(),
             source: error,
-        },
+        }
     }
 }
 

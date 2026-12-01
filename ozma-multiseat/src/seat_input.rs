@@ -782,6 +782,14 @@ pub use imp::WaylandSeatInputInjector;
 pub struct WaylandSeatInputInjector;
 
 #[cfg(not(unix))]
+impl WaylandSeatInputInjector {
+    /// Construct a non-Unix stub injector.
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[cfg(not(unix))]
 impl SeatInputInjector for WaylandSeatInputInjector {
     fn connect(
         &mut self,

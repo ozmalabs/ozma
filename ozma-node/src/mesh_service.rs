@@ -379,7 +379,16 @@ impl Default for MeshEnvironment {
 impl MeshEnvironment {
     pub fn detect() -> Self {
         Self {
-            is_root: unsafe { libc::geteuid() == 0 },
+            is_root: {
+                #[cfg(unix)]
+                {
+                    unsafe { libc::geteuid() == 0 }
+                }
+                #[cfg(not(unix))]
+                {
+                    false
+                }
+            },
             wg_binary: binary_on_path("wg"),
             userspace_wireguard: true,
             tun_available: std::path::Path::new(ozma_mesh::dataplane::TUN_DEVICE).exists(),

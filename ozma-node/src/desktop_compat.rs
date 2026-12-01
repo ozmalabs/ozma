@@ -381,6 +381,7 @@ impl CommandRunner for SystemCommandRunner {
             command.env(key, value);
         }
         if request.isolate_process_group {
+            #[cfg(unix)]
             command.process_group(0);
         }
         let mut child = command

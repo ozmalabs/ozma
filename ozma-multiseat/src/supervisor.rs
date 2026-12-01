@@ -539,6 +539,7 @@ impl ProcessSeatSupervisor {
     /// launcher with [`Self::with_display_launcher`].
     pub fn new(options: SupervisorOptions) -> Self {
         let display_launcher = display_launcher_for(&options);
+        #[cfg(target_os = "linux")]
         let wants_lease = !options.drm_leases.is_empty();
         let mut supervisor = Self::with_parts(
             options,

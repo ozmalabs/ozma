@@ -6,7 +6,7 @@
 //! testable with a deterministic in-memory backend and lets the node swap in
 //! the real session manager without rewriting routes.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod error;
 pub mod router;

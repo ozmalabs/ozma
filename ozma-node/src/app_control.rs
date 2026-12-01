@@ -127,6 +127,7 @@ impl ControlSignal {
         }
     }
 
+    #[cfg(unix)]
     fn number(self) -> libc::c_int {
         match self {
             Self::Term => libc::SIGTERM,
@@ -188,8 +189,17 @@ impl ProcBackend {
     pub fn host() -> Self {
         Self {
             proc_root: PathBuf::from("/proc"),
-            // SAFETY: geteuid is thread-safe and takes no pointers.
-            uid: unsafe { libc::geteuid() },
+            uid: {
+                #[cfg(unix)]
+                {
+                    // SAFETY: geteuid is thread-safe and takes no pointers.
+                    unsafe { libc::geteuid() }
+                }
+                #[cfg(not(unix))]
+                {
+                    0
+                }
+            },
         }
     }
 
@@ -228,18 +238,28 @@ impl ProcBackend {
         if pid == 0 || pid > MAX_PID {
             return Err(BackendError::NotFound);
         }
-        // SAFETY: kill takes plain integer arguments and does not retain any
-        // pointer. The exact pid and start time were checked by the caller.
-        let result = unsafe { libc::kill(pid as libc::pid_t, signal.number()) };
-        if result == 0 {
-            return Ok(());
+        #[cfg(unix)]
+        {
+            // SAFETY: kill takes plain integer arguments and does not retain any
+            // pointer. The exact pid and start time were checked by the caller.
+            let result = unsafe { libc::kill(pid as libc::pid_t, signal.number()) };
+            if result == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            Err(match error.raw_os_error() {
+                Some(libc::ESRCH) => BackendError::NotFound,
+                Some(libc::EPERM) => BackendError::Permission,
+                _ => BackendError::Io(error.to_string()),
+            })
         }
-        let error = io::Error::last_os_error();
-        Err(match error.raw_os_error() {
-            Some(libc::ESRCH) => BackendError::NotFound,
-            Some(libc::EPERM) => BackendError::Permission,
-            _ => BackendError::Io(error.to_string()),
-        })
+        #[cfg(not(unix))]
+        {
+            let _ = signal;
+            Err(BackendError::Io(
+                "process signals are not supported on this platform".to_owned(),
+            ))
+        }
     }
 }
 

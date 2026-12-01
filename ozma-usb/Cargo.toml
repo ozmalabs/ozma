@@ -9,6 +9,8 @@ license     = "AGPL-3.0-only"
 ozma-protocol = { path = "../ozma-protocol" }
 serde = { workspace = true }
 thiserror = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
 # Safe wrappers for `O_NONBLOCK`, `poll(2)`, and test pipes. The crate forbids
 # `unsafe`, so the raw fd layer lives in this audited dependency rather than in
 # an in-tree FFI shim.

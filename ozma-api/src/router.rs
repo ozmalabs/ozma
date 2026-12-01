@@ -587,6 +587,7 @@ fn local_actor() -> String {
 }
 
 #[cfg(not(unix))]
+#[allow(unsafe_code)]
 fn local_actor() -> String {
     #[cfg(windows)]
     {

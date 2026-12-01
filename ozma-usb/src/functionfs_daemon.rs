@@ -19,10 +19,14 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
+#[cfg(unix)]
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+#[cfg(unix)]
 use rustix::io::Errno;
 
 #[cfg(unix)]
@@ -742,12 +746,14 @@ impl FunctionFsEp0Io for FileEp0Io {
 #[derive(Debug)]
 pub struct PollingFileEp0Io {
     path: PathBuf,
+    #[cfg(unix)]
     file: File,
     timeout_ms: u64,
 }
 
 impl PollingFileEp0Io {
     /// Open `ep0` read/write and set `O_NONBLOCK`.
+    #[cfg(unix)]
     pub fn open(path: impl Into<PathBuf>, timeout_ms: u64) -> Result<Self, UsbError> {
         let path = path.into();
         let file = OpenOptions::new()
@@ -764,7 +770,15 @@ impl PollingFileEp0Io {
         Self::from_file(path, file, timeout_ms)
     }
 
+    /// Open `ep0` read/write and set `O_NONBLOCK` (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn open(path: impl Into<PathBuf>, timeout_ms: u64) -> Result<Self, UsbError> {
+        let _ = (path.into(), timeout_ms);
+        Err(UsbError::UnsupportedPlatform)
+    }
+
     /// Wrap an already-open `ep0` descriptor.
+    #[cfg(unix)]
     pub fn from_file(
         path: impl Into<PathBuf>,
         file: File,
@@ -792,6 +806,17 @@ impl PollingFileEp0Io {
         })
     }
 
+    /// Wrap an already-open `ep0` descriptor (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn from_file(
+        path: impl Into<PathBuf>,
+        file: File,
+        timeout_ms: u64,
+    ) -> Result<Self, UsbError> {
+        let _ = (path.into(), file, timeout_ms);
+        Err(UsbError::UnsupportedPlatform)
+    }
+
     /// Path backing this `ep0` handle.
     pub fn path(&self) -> &Path {
         &self.path
@@ -802,6 +827,7 @@ impl PollingFileEp0Io {
         self.timeout_ms
     }
 
+    #[cfg(unix)]
     fn wait_ready(
         &self,
         events: PollFlags,
@@ -838,6 +864,7 @@ impl PollingFileEp0Io {
         }
     }
 
+    #[cfg(unix)]
     fn read_deadline(&mut self, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, UsbError> {
         validate_endpoint_timeout(timeout_ms)?;
         let deadline = deadline_after(timeout_ms);
@@ -856,6 +883,12 @@ impl PollingFileEp0Io {
         }
     }
 
+    #[cfg(not(unix))]
+    fn read_deadline(&mut self, _buffer: &mut [u8], _timeout_ms: u64) -> Result<usize, UsbError> {
+        Err(UsbError::UnsupportedPlatform)
+    }
+
+    #[cfg(unix)]
     fn write_deadline(&mut self, data: &[u8], timeout_ms: u64) -> Result<(), UsbError> {
         validate_endpoint_timeout(timeout_ms)?;
         if data.len() > MAX_FUNCTIONFS_EP0_WRITE_BYTES {
@@ -901,6 +934,11 @@ impl PollingFileEp0Io {
             }
         }
         Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn write_deadline(&mut self, _data: &[u8], _timeout_ms: u64) -> Result<(), UsbError> {
+        Err(UsbError::UnsupportedPlatform)
     }
 }
 
@@ -1156,6 +1194,7 @@ impl FunctionFsEndpointIo for FileEndpointIo {
 pub struct PollingFileEndpointIo {
     endpoint: FunctionFsEndpoint,
     path: PathBuf,
+    #[cfg(unix)]
     file: File,
     default_timeout_ms: u64,
 }
@@ -1163,6 +1202,7 @@ pub struct PollingFileEndpointIo {
 impl PollingFileEndpointIo {
     /// Open one endpoint file, set `O_NONBLOCK`, and use `timeout_ms` for the
     /// [`FunctionFsEndpointIo`] methods.
+    #[cfg(unix)]
     pub fn open(
         endpoint: FunctionFsEndpoint,
         path: impl Into<PathBuf>,
@@ -1183,7 +1223,20 @@ impl PollingFileEndpointIo {
         Self::from_file(endpoint, path, file, timeout_ms)
     }
 
+    /// Open one endpoint file, set `O_NONBLOCK`, and use `timeout_ms` for the
+    /// [`FunctionFsEndpointIo`] methods (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn open(
+        endpoint: FunctionFsEndpoint,
+        path: impl Into<PathBuf>,
+        timeout_ms: u64,
+    ) -> Result<Self, UsbError> {
+        let _ = (endpoint, path.into(), timeout_ms);
+        Err(UsbError::UnsupportedPlatform)
+    }
+
     /// Wrap an already-open descriptor (for example one end of an OS pipe).
+    #[cfg(unix)]
     pub fn from_file(
         endpoint: FunctionFsEndpoint,
         path: impl Into<PathBuf>,
@@ -1205,6 +1258,18 @@ impl PollingFileEndpointIo {
         })
     }
 
+    /// Wrap an already-open descriptor (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn from_file(
+        endpoint: FunctionFsEndpoint,
+        path: impl Into<PathBuf>,
+        file: File,
+        timeout_ms: u64,
+    ) -> Result<Self, UsbError> {
+        let _ = (endpoint, path.into(), file, timeout_ms);
+        Err(UsbError::UnsupportedPlatform)
+    }
+
     /// Path backing this endpoint.
     pub fn path(&self) -> &Path {
         &self.path
@@ -1219,6 +1284,7 @@ impl PollingFileEndpointIo {
     ///
     /// A zero-length buffer returns `Ok(0)` without polling. A closed writer
     /// returns `Ok(0)` (EOF); the caller treats zero as an endpoint failure.
+    #[cfg(unix)]
     pub fn read_timeout(&mut self, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, UsbError> {
         validate_endpoint_timeout(timeout_ms)?;
         if buffer.len() > MAX_FUNCTIONFS_ENDPOINT_TRANSFER_BYTES {
@@ -1247,6 +1313,7 @@ impl PollingFileEndpointIo {
     /// Write every byte before `timeout_ms` elapses.
     ///
     /// Short writes are retried until the buffer drains or the deadline expires.
+    #[cfg(unix)]
     pub fn write_timeout(&mut self, data: &[u8], timeout_ms: u64) -> Result<usize, UsbError> {
         validate_endpoint_timeout(timeout_ms)?;
         if data.len() > MAX_FUNCTIONFS_ENDPOINT_TRANSFER_BYTES {
@@ -1285,6 +1352,7 @@ impl PollingFileEndpointIo {
     }
 
     /// Flush the endpoint before `timeout_ms` elapses.
+    #[cfg(unix)]
     pub fn flush_timeout(&mut self, timeout_ms: u64) -> Result<(), UsbError> {
         validate_endpoint_timeout(timeout_ms)?;
         self.file
@@ -1292,6 +1360,29 @@ impl PollingFileEndpointIo {
             .map_err(|source| endpoint_error(self.endpoint.address, "flush", source))
     }
 
+    /// Read up to `buffer.len()` bytes before `timeout_ms` elapses (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn read_timeout(
+        &mut self,
+        _buffer: &mut [u8],
+        _timeout_ms: u64,
+    ) -> Result<usize, UsbError> {
+        Err(UsbError::UnsupportedPlatform)
+    }
+
+    /// Write every byte before `timeout_ms` elapses (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn write_timeout(&mut self, _data: &[u8], _timeout_ms: u64) -> Result<usize, UsbError> {
+        Err(UsbError::UnsupportedPlatform)
+    }
+
+    /// Flush the endpoint before `timeout_ms` elapses (unsupported outside Unix).
+    #[cfg(not(unix))]
+    pub fn flush_timeout(&mut self, _timeout_ms: u64) -> Result<(), UsbError> {
+        Err(UsbError::UnsupportedPlatform)
+    }
+
+    #[cfg(unix)]
     fn wait_ready(
         &self,
         events: PollFlags,
@@ -1354,6 +1445,7 @@ impl FunctionFsEndpointIo for PollingFileEndpointIo {
     }
 }
 
+#[cfg(unix)]
 fn deadline_after(timeout_ms: u64) -> Instant {
     Instant::now() + Duration::from_millis(timeout_ms)
 }
@@ -1375,6 +1467,7 @@ fn endpoint_timeout(operation: &'static str, timeout_ms: u64) -> UsbError {
     }
 }
 
+#[cfg(unix)]
 fn io_error_from_errno(error: Errno) -> io::Error {
     io::Error::from(error)
 }

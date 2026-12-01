@@ -19,6 +19,7 @@ use std::fmt;
 use std::fs::OpenOptions;
 use std::io;
 use std::net::Ipv4Addr;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 #[cfg(test)]
@@ -200,11 +201,11 @@ impl FileOpener for SystemSysfs {
 
     fn write_secret(&self, path: &Path, contents: &str) -> io::Result<()> {
         use std::io::Write as _;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(path)?;
         file.write_all(contents.as_bytes())
     }
 
@@ -219,8 +220,15 @@ impl FileOpener for SystemSysfs {
 
 impl Sysfs for SystemSysfs {
     fn is_root(&self) -> bool {
-        // SAFETY: geteuid has no preconditions and does not mutate memory.
-        unsafe { libc::geteuid() == 0 }
+        #[cfg(unix)]
+        {
+            // SAFETY: geteuid has no preconditions and does not mutate memory.
+            unsafe { libc::geteuid() == 0 }
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
     }
 
     fn command_available(&self, program: &str) -> bool {

@@ -2355,6 +2355,7 @@ impl crate::drm_lease::DrmLeaseBackend for FakeDrmLeaseBackend {
         }
         state.next_lessee = state.next_lessee.saturating_add(1);
         let lessee_id = state.next_lessee.max(1);
+        #[cfg(unix)]
         let fd = if state.fd_enabled {
             nix::unistd::pipe().ok().map(|(read, _write)| read)
         } else {
@@ -2373,6 +2374,7 @@ impl crate::drm_lease::DrmLeaseBackend for FakeDrmLeaseBackend {
         Ok(Box::new(FakeDrmLeaseHandle {
             record,
             plane_ids,
+            #[cfg(unix)]
             fd,
             active: true,
             state: Arc::clone(&self.state),
@@ -2397,6 +2399,7 @@ impl crate::drm_lease::DrmLeaseBackend for FakeDrmLeaseBackend {
 struct FakeDrmLeaseHandle {
     record: FakeLeaseRecord,
     plane_ids: Vec<u32>,
+    #[cfg(unix)]
     fd: Option<std::os::fd::OwnedFd>,
     active: bool,
     state: Arc<Mutex<FakeDrmLeaseState>>,
@@ -2431,11 +2434,19 @@ impl crate::drm_lease::DrmLeaseHandle for FakeDrmLeaseHandle {
         &self.plane_ids
     }
 
-    fn fd(&self) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd;
-        self.fd.as_ref().map(AsRawFd::as_raw_fd)
+    fn fd(&self) -> Option<i32> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            self.fd.as_ref().map(AsRawFd::as_raw_fd)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
     }
 
+    #[cfg(unix)]
     fn as_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         use std::os::fd::AsFd;
         self.fd.as_ref().map(AsFd::as_fd)
@@ -2484,12 +2495,22 @@ impl crate::drm_lease::DrmLeaseHandle for FakeDrmLeaseHandle {
         state.revoked.push(self.record.lessee_id);
         drop(state);
         self.active = false;
-        self.fd = None;
+        #[cfg(unix)]
+        {
+            self.fd = None;
+        }
         Ok(())
     }
 
     fn is_active(&self) -> bool {
-        self.active && self.fd.is_some()
+        #[cfg(unix)]
+        {
+            self.active && self.fd.is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            self.active
+        }
     }
 }
 

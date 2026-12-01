@@ -29,6 +29,7 @@
 //! running a scan.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::Read;
@@ -1256,6 +1257,7 @@ fn sanitize_process_name(value: &str) -> String {
 }
 
 /// `statvfs` capacity for `path`, using `f_bfree` so `total = used + free`.
+#[cfg(unix)]
 fn statvfs_usage(path: &str) -> Option<RawUsage> {
     let path = CString::new(path).ok()?;
     let mut buffer: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -1271,6 +1273,11 @@ fn statvfs_usage(path: &str) -> Option<RawUsage> {
         total_bytes,
         free_bytes: free_bytes.min(total_bytes),
     })
+}
+
+#[cfg(not(unix))]
+fn statvfs_usage(_path: &str) -> Option<RawUsage> {
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -2394,23 +2401,27 @@ fn round2(value: f64) -> f64 {
 }
 
 fn page_size() -> u64 {
-    // SAFETY: sysconf is thread-safe and takes no pointers.
-    let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    if value > 0 {
-        value as u64
-    } else {
-        4096
+    #[cfg(unix)]
+    {
+        // SAFETY: sysconf is thread-safe and takes no pointers.
+        let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        if value > 0 {
+            return value as u64;
+        }
     }
+    4096
 }
 
 fn clock_ticks() -> u64 {
-    // SAFETY: sysconf is thread-safe and takes no pointers.
-    let value = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    if value > 0 {
-        value as u64
-    } else {
-        100
+    #[cfg(unix)]
+    {
+        // SAFETY: sysconf is thread-safe and takes no pointers.
+        let value = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        if value > 0 {
+            return value as u64;
+        }
     }
+    100
 }
 
 /// Find a systemd unit in a `/proc/self/cgroup` path.

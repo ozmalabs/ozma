@@ -7,6 +7,8 @@
 //! cross-checking the CRTC through a second card fd), tears everything down,
 //! and proves the same objects can be programmed again afterwards.
 
+#![cfg(target_os = "linux")]
+
 use std::fs::OpenOptions;
 use std::num::NonZeroU32;
 use std::os::fd::{AsFd, BorrowedFd};
