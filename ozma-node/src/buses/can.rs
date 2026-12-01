@@ -15,6 +15,7 @@
 //! node never runs `ip link set` and never restarts a CAN controller.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -52,6 +53,22 @@ pub const MAX_ISOTP_ST_MIN_MS: u8 = 50;
 pub const STATUS_TIMEOUT_MS: u64 = 2_000;
 /// Bounded `ip` stdout/stderr reads.
 const MAX_IP_OUTPUT_BYTES: usize = 128 * 1024;
+
+#[cfg(target_os = "linux")]
+fn bounded_ip_output(mut reader: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    reader
+        .by_ref()
+        .take(MAX_IP_OUTPUT_BYTES as u64 + 1)
+        .read_to_end(&mut output)?;
+    if output.len() > MAX_IP_OUTPUT_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("`ip` output exceeds {MAX_IP_OUTPUT_BYTES} bytes"),
+        ));
+    }
+    Ok(output)
+}
 /// SocketCAN capture read timeout; also bounds Drop/join latency.
 const CAPTURE_READ_TIMEOUT_MS: u64 = 100;
 
@@ -1194,10 +1211,9 @@ fn run_ip_status(iface: &str) -> Result<Vec<u8>, BusError> {
 
     let mut stdout = Vec::new();
     if let Some(pipe) = child.stdout.take() {
-        use std::io::Read as _;
-        let _ = pipe
-            .take(MAX_IP_OUTPUT_BYTES as u64)
-            .read_to_end(&mut stdout);
+        stdout = bounded_ip_output(pipe).map_err(|error| {
+            io_failed(format!("could not read `ip` output for {iface}: {error}"))
+        })?;
     }
     let mut stderr = Vec::new();
     if let Some(pipe) = child.stderr.take() {
@@ -1859,6 +1875,15 @@ fn error_response(error: BusError) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ip_status_output_rejects_oversized_payloads() {
+        let oversized = vec![b'x'; MAX_IP_OUTPUT_BYTES + 1];
+        let error = bounded_ip_output(oversized.as_slice()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(bounded_ip_output(vec![b'x'; MAX_IP_OUTPUT_BYTES].as_slice()).is_ok());
+    }
     use crate::buses::gpio::RealGpioBackend;
     use crate::buses::i2c::RealI2cBackend;
     use crate::buses::spi::RealSpiBackend;
