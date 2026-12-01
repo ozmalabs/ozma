@@ -6,4 +6,6 @@
     <string name="notification_channel_cert_name">Certificate Lifecycle</string>
     <string name="notification_channel_vpn_id">ozma_vpn_status</string>
     <string name="notification_channel_vpn_name">Ozma Mesh Tunnel</string>
+    <string name="notification_channel_approvals_id">ozma_approvals</string>
+    <string name="notification_channel_approvals_name">Agent Approvals</string>
 </resources>

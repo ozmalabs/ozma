@@ -1,8 +1,16 @@
 package labs.ozma.android.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.MediaCodec
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,9 +41,13 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Monitor
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomOutMap
@@ -80,9 +92,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,9 +112,16 @@ import labs.ozma.android.input.StickyModifierBits
 import labs.ozma.android.input.TouchAction
 import labs.ozma.android.media.KvmMediaPipeline
 import labs.ozma.android.media.VideoCodec
+import labs.ozma.android.network.ApprovalDecision
 import labs.ozma.android.network.ControllerFleetClient
 import labs.ozma.android.network.FleetNode
+import labs.ozma.android.network.MobileDeviceInfo
+import labs.ozma.android.network.MobileEnrollmentClient
+import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
+import labs.ozma.android.onboarding.NodeOnboardingFormat
+import labs.ozma.android.onboarding.OnboardingPayload
+import labs.ozma.android.onboarding.QrAndNfcOnboarding
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -112,21 +134,6 @@ enum class OzmaDestination(val label: String, val icon: ImageVector) {
     DEVICES("Devices", Icons.Default.Devices),
 }
 
-data class PendingApprovalUi(
-    val id: String,
-    val agentName: String,
-    val actionSummary: String,
-    val workstation: String,
-)
-
-data class EnrolledDeviceUi(
-    val id: String,
-    val name: String,
-    val assignedIp: String,
-    val backingTier: String,
-    val expiresInDays: Long,
-)
-
 private val DefaultSampleNodes = listOf(
     FleetNode("node-1", "lab-workstation-01", "10.200.0.10", "PiKVM / x86_64", true, "primary"),
     FleetNode("node-2", "rack-duo-s", "10.200.0.14", "Milk-V Duo S", true, null),
@@ -137,13 +144,30 @@ private val DefaultSampleNodes = listOf(
 @Composable
 fun OzmaApp(
     initialEnrollUri: String? = null,
+    initialTab: OzmaDestination? = null,
     onEnrollRequested: (String) -> Unit = {},
     fleetClient: ControllerFleetClient? = null,
+    mobileClient: MobileEnrollmentClient? = null,
+    enrollmentStatus: String? = null,
+    isEnrolling: Boolean = false,
 ) {
     var selectedTab by remember {
-        mutableStateOf(if (initialEnrollUri != null) OzmaDestination.ENROLL else OzmaDestination.FLEET)
+        mutableStateOf(
+            initialTab ?: if (initialEnrollUri != null) OzmaDestination.ENROLL else OzmaDestination.FLEET,
+        )
     }
     var selectedNode by remember { mutableStateOf<FleetNode?>(DefaultSampleNodes.first()) }
+
+    LaunchedEffect(initialEnrollUri) {
+        if (!initialEnrollUri.isNullOrBlank()) {
+            selectedTab = OzmaDestination.ENROLL
+        }
+    }
+    LaunchedEffect(initialTab) {
+        if (initialTab != null) {
+            selectedTab = initialTab
+        }
+    }
 
     MaterialTheme {
         Scaffold(
@@ -180,12 +204,15 @@ fun OzmaApp(
                         node = selectedNode,
                         fleetClient = fleetClient,
                     )
-                    OzmaDestination.APPROVALS -> ApprovalsScreen()
+                    OzmaDestination.APPROVALS -> ApprovalsScreen(fleetClient = fleetClient)
                     OzmaDestination.ENROLL -> EnrollQrScreen(
                         initialUri = initialEnrollUri.orEmpty(),
+                        enrollmentStatus = enrollmentStatus,
+                        isEnrolling = isEnrolling,
                         onEnrollRequested = onEnrollRequested,
+                        fleetClient = fleetClient,
                     )
-                    OzmaDestination.DEVICES -> DevicesScreen()
+                    OzmaDestination.DEVICES -> DevicesScreen(mobileClient = mobileClient)
                 }
             }
         }
@@ -1088,41 +1115,217 @@ private fun KvmConsoleScreen(
 }
 
 @Composable
-private fun ApprovalsScreen() {
-    var pending by remember {
-        mutableStateOf(
-            listOf(
-                PendingApprovalUi(
-                    id = "apr-1",
-                    agentName = "ozma-agent",
-                    actionSummary = "Run `systemctl restart nginx`",
-                    workstation = "lab-workstation-01",
-                ),
-            ),
-        )
+private fun ApprovalsScreen(fleetClient: ControllerFleetClient?) {
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<List<PendingApproval>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isMutating by remember { mutableStateOf(false) }
+    var agentPaused by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refreshApprovals() {
+        if (fleetClient == null) {
+            pending = emptyList()
+            statusMessage = "Controller not enrolled (offline)"
+            return
+        }
+        scope.launch {
+            isLoading = true
+            val result = withContext(Dispatchers.IO) { fleetClient.listPendingApprovals() }
+            result.fold(
+                onSuccess = { fetched ->
+                    pending = fetched
+                    statusMessage = if (fetched.isEmpty()) {
+                        "No pending approvals"
+                    } else {
+                        "${fetched.size} pending approval(s)"
+                    }
+                },
+                onFailure = { err ->
+                    statusMessage = "Refresh failed: ${err.message}"
+                },
+            )
+            isLoading = false
+        }
     }
 
-    LazyColumn(
+    fun submitDecision(item: PendingApproval, decision: ApprovalDecision) {
+        if (fleetClient == null) return
+        scope.launch {
+            isMutating = true
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.decideApproval(item.id, decision)
+            }
+            result.fold(
+                onSuccess = {
+                    pending = pending.filterNot { it.id == item.id }
+                    statusMessage = "${decision.wireValue} sent for ${item.id}"
+                },
+                onFailure = { err ->
+                    statusMessage = "Decision failed: ${err.message}"
+                },
+            )
+            isMutating = false
+        }
+    }
+
+    fun toggleAgentPaused() {
+        if (fleetClient == null) return
+        val targetPaused = !agentPaused
+        scope.launch {
+            isMutating = true
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.setAgentPaused(targetPaused)
+            }
+            result.fold(
+                onSuccess = {
+                    agentPaused = targetPaused
+                    statusMessage = if (targetPaused) "ozma-agent paused" else "ozma-agent resumed"
+                },
+                onFailure = { err ->
+                    statusMessage = "Agent toggle failed: ${err.message}"
+                },
+            )
+            isMutating = false
+        }
+    }
+
+    LaunchedEffect(fleetClient) {
+        refreshApprovals()
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(pending, key = { it.id }) { item ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Agent Approvals (${pending.size})", style = MaterialTheme.typography.titleMedium)
+                if (statusMessage != null) {
+                    Text(
+                        statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedButton(onClick = { refreshApprovals() }, enabled = !isLoading) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh approvals", modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("Refresh")
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("ozma-agent Execution", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (agentPaused) "Paused — new autonomous actions halted" else "Active — requesting approval for gated actions",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(
+                    onClick = { toggleAgentPaused() },
+                    enabled = fleetClient != null && !isMutating,
+                ) {
+                    Icon(
+                        if (agentPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = if (agentPaused) "Resume agent" else "Pause agent",
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (agentPaused) "Resume" else "Pause")
+                }
+            }
+        }
+
+        if (fleetClient == null) {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("${item.agentName} @ ${item.workstation}", style = MaterialTheme.typography.titleMedium)
-                    Text(item.actionSummary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { pending = pending.filterNot { it.id == item.id } }) {
-                            Text("Approve")
-                        }
-                        OutlinedButton(onClick = { pending = pending.filterNot { it.id == item.id } }) {
-                            Text("Always Allow")
-                        }
-                        OutlinedButton(onClick = { pending = pending.filterNot { it.id == item.id } }) {
-                            Text("Deny")
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Controller Not Enrolled", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Enroll this phone in the Enroll QR tab to receive live ozma-agent approval requests and control agent execution.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else if (pending.isEmpty() && !isLoading) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No Pending Approvals", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "All ozma-agent action requests have been resolved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(pending, key = { it.id }) { item ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                buildString {
+                                    append(item.agentName)
+                                    if (item.workstation.isNotBlank()) {
+                                        append(" @ ${item.workstation}")
+                                    }
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(item.actionSummary, style = MaterialTheme.typography.bodyMedium)
+                            if (!item.createdAt.isNullOrBlank()) {
+                                Text(
+                                    item.createdAt,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { submitDecision(item, ApprovalDecision.APPROVE) },
+                                    enabled = !isMutating,
+                                ) {
+                                    Text("Approve")
+                                }
+                                OutlinedButton(
+                                    onClick = { submitDecision(item, ApprovalDecision.ALWAYS_ALLOW) },
+                                    enabled = !isMutating,
+                                ) {
+                                    Text("Always Allow")
+                                }
+                                OutlinedButton(
+                                    onClick = { submitDecision(item, ApprovalDecision.DENY) },
+                                    enabled = !isMutating,
+                                ) {
+                                    Text("Deny")
+                                }
+                            }
                         }
                     }
                 }
@@ -1134,58 +1337,41 @@ private fun ApprovalsScreen() {
 @Composable
 private fun EnrollQrScreen(
     initialUri: String,
+    enrollmentStatus: String?,
+    isEnrolling: Boolean,
     onEnrollRequested: (String) -> Unit,
+    fleetClient: ControllerFleetClient?,
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
     var uriText by remember(initialUri) { mutableStateOf(initialUri) }
-    val parseResult = remember(uriText) {
-        if (uriText.isBlank()) null else OzmaNative.parseEnrollmentUriSafe(uriText.trim())
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Scan Controller QR or Paste Enrollment URI", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = uriText,
-            onValueChange = { uriText = it },
-            label = { Text("ozma-enroll://v1/<token>/<fingerprint>/<endpoint>") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        parseResult?.fold(
-            onSuccess = { parsed ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Endpoint: ${parsed.endpoint}")
-                        Text("Fingerprint: ${parsed.controllerFingerprint.take(16)}...")
-                    }
-                }
-                Button(onClick = { onEnrollRequested(uriText.trim()) }) {
-                    Text("Provision Keys & Enroll")
-                }
-            },
-            onFailure = { err ->
-                Text(
-                    "Invalid URI: ${err.message}",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun DevicesScreen() {
-    var devices by remember {
+    var showCameraPreview by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var isOnboardingNode by remember { mutableStateOf(false) }
+    var nodeOnboardStatus by remember { mutableStateOf<String?>(null) }
+    var hasCameraPermission by remember {
         mutableStateOf(
-            listOf(
-                EnrolledDeviceUi("dev-1", "This Phone (StrongBox)", "10.202.0.2/32", "strongbox", 28),
-            ),
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
         )
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasCameraPermission = granted
+        if (granted) {
+            showCameraPreview = true
+            cameraError = null
+        } else {
+            cameraError = "Camera permission denied; paste QR or tap NFC tag instead."
+        }
+    }
+
+    val classified = remember(uriText) {
+        if (uriText.isBlank()) null else QrAndNfcOnboarding.classifyAndParse(uriText.trim())
     }
 
     LazyColumn(
@@ -1194,16 +1380,505 @@ private fun DevicesScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(devices, key = { it.id }) { dev ->
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "QR / NFC Onboarding",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (showCameraPreview) {
+                            showCameraPreview = false
+                        } else if (hasCameraPermission) {
+                            showCameraPreview = true
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                ) {
+                    Icon(
+                        Icons.Default.QrCodeScanner,
+                        contentDescription = "Camera preview",
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (showCameraPreview) "Close Camera" else "Camera Preview")
+                }
+            }
+        }
+
+        if (showCameraPreview && hasCameraPermission) {
+            item {
+                CameraQrPreview(
+                    onCameraError = { cameraError = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                )
+            }
+        }
+
+        if (cameraError != null) {
+            item {
+                Text(
+                    cameraError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        item {
+            OutlinedTextField(
+                value = uriText,
+                onValueChange = { uriText = it },
+                label = { Text("ozma-enroll://v1/..., ozma-node-enroll://v1/..., or JSON token") },
+                trailingIcon = {
+                    IconButton(onClick = {
+                        val clipText = clipboard.getText()?.text
+                        if (!clipText.isNullOrBlank()) {
+                            uriText = clipText.trim()
+                        }
+                    }) {
+                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste payload")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            classified?.fold(
+                onSuccess = { payload ->
+                    when (payload) {
+                        is OnboardingPayload.PhoneEnrollment -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Phone Enrollment Payload", style = MaterialTheme.typography.titleSmall)
+                                        Text("Endpoint: ${payload.parsed.endpoint}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "Fingerprint: ${payload.parsed.controllerFingerprint.take(16)}...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = { onEnrollRequested(payload.rawUri) },
+                                    enabled = !isEnrolling,
+                                ) {
+                                    if (isEnrolling) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text("Enroll This Phone")
+                                }
+                            }
+                        }
+                        is OnboardingPayload.NodeOrDisplayStick -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            "Display Stick / Node Onboarding",
+                                            style = MaterialTheme.typography.titleSmall,
+                                        )
+                                        Text(
+                                            "Format: ${
+                                                if (payload.sourceFormat == NodeOnboardingFormat.NODE_ENROLL_URI) {
+                                                    "ozma-node-enroll URI"
+                                                } else {
+                                                    "JSON Onboarding Token"
+                                                }
+                                            }",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        if (!payload.nodeName.isNullOrBlank()) {
+                                            Text("Node: ${payload.nodeName}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (!payload.hardwareTarget.isNullOrBlank()) {
+                                            Text("Target: ${payload.hardwareTarget}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (!payload.endpoint.isNullOrBlank()) {
+                                            Text("Endpoint: ${payload.endpoint}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                                Button(
+                                    enabled = fleetClient != null && !isOnboardingNode,
+                                    onClick = {
+                                        scope.launch {
+                                            isOnboardingNode = true
+                                            nodeOnboardStatus = null
+                                            val result = withContext(Dispatchers.IO) {
+                                                fleetClient!!.onboardNodeOrDisplayStick(payload.rawPayload)
+                                            }
+                                            result.fold(
+                                                onSuccess = { resp ->
+                                                    val label = resp.name ?: resp.nodeId ?: "node"
+                                                    nodeOnboardStatus = "Onboarded $label (${resp.status})"
+                                                },
+                                                onFailure = { err ->
+                                                    nodeOnboardStatus = "Node onboarding failed: ${err.message}"
+                                                },
+                                            )
+                                            isOnboardingNode = false
+                                        }
+                                    },
+                                ) {
+                                    if (isOnboardingNode) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text("Onboard Display Stick / Node")
+                                }
+                                if (fleetClient == null) {
+                                    Text(
+                                        "Enroll this phone first before onboarding a Display Stick or SBC node.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    Text(
+                        "Invalid payload: ${err.message}",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+            )
+        }
+
+        val combinedStatus = nodeOnboardStatus ?: enrollmentStatus
+        if (!combinedStatus.isNullOrBlank()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        combinedStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraQrPreview(
+    onCameraError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember(context) { PreviewView(context) }
+
+    DisposableEffect(lifecycleOwner, previewView) {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        var boundProvider: ProcessCameraProvider? = null
+        val listener = Runnable {
+            try {
+                val provider = cameraProviderFuture.get()
+                boundProvider = provider
+                val preview = Preview.Builder().build().apply {
+                    setSurfaceProvider(previewView.surfaceProvider)
+                }
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                )
+            } catch (e: Exception) {
+                onCameraError("Camera preview unavailable: ${e.message}")
+            }
+        }
+        cameraProviderFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose {
+            runCatching { boundProvider?.unbindAll() }
+        }
+    }
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<List<MobileDeviceInfo>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isRevoking by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var deviceToRevoke by remember { mutableStateOf<MobileDeviceInfo?>(null) }
+
+    fun refreshDevices() {
+        if (mobileClient == null) {
+            devices = emptyList()
+            statusMessage = "Controller not enrolled (offline)"
+            return
+        }
+        scope.launch {
+            isLoading = true
+            val result = withContext(Dispatchers.IO) { mobileClient.listDevices() }
+            result.fold(
+                onSuccess = { fetched ->
+                    devices = fetched
+                    statusMessage = "Loaded ${fetched.size} device(s)"
+                },
+                onFailure = { err ->
+                    statusMessage = "Refresh failed: ${err.message}"
+                },
+            )
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(mobileClient) {
+        refreshDevices()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Enrolled Devices (${devices.size})", style = MaterialTheme.typography.titleMedium)
+                if (statusMessage != null) {
+                    Text(
+                        statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedButton(onClick = { refreshDevices() }, enabled = !isLoading) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh devices", modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("Refresh")
+            }
+        }
+
+        if (mobileClient == null) {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(dev.name, style = MaterialTheme.typography.titleMedium)
-                    Text("${dev.assignedIp} • ${dev.backingTier} • ${dev.expiresInDays}d left")
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { devices = devices.filterNot { it.id == dev.id } }) {
-                        Text("Revoke Device")
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No Active Enrollment", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Enroll this phone in the Enroll QR tab to inspect enrolled mobile devices and hardware attestation status.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else if (devices.isEmpty() && !isLoading) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No Enrolled Devices", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "No mobile devices are currently registered on this controller.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(devices, key = { it.id }) { dev ->
+                    DeviceCard(
+                        device = dev,
+                        isRevoking = isRevoking,
+                        onRequestRevoke = { deviceToRevoke = dev },
+                    )
+                }
+            }
+        }
+    }
+
+    val target = deviceToRevoke
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isRevoking) deviceToRevoke = null },
+            title = { Text("Revoke Device?") },
+            text = {
+                Text(
+                    "Revoke ${target.deviceName} (${target.assignedIp})? Its mTLS client certificate will be invalidated immediately.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isRevoking && mobileClient != null,
+                    onClick = {
+                        scope.launch {
+                            isRevoking = true
+                            val result = withContext(Dispatchers.IO) {
+                                mobileClient!!.revokeDevice(target.id)
+                            }
+                            result.fold(
+                                onSuccess = {
+                                    devices = devices.map {
+                                        if (it.id == target.id) it.copy(revoked = true) else it
+                                    }
+                                    statusMessage = "Revoked ${target.deviceName}"
+                                    deviceToRevoke = null
+                                },
+                                onFailure = { err ->
+                                    statusMessage = "Revoke failed: ${err.message}"
+                                    deviceToRevoke = null
+                                },
+                            )
+                            isRevoking = false
+                        }
+                    },
+                ) {
+                    Text("Revoke")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isRevoking,
+                    onClick = { deviceToRevoke = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DeviceCard(
+    device: MobileDeviceInfo,
+    isRevoking: Boolean,
+    onRequestRevoke: () -> Unit,
+) {
+    val tierUpper = device.keyBackingTier.uppercase()
+    val isHardwareBacked = device.keyBackingTier.equals("strongbox", ignoreCase = true) ||
+        device.keyBackingTier.equals("tee", ignoreCase = true)
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(device.deviceName, style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (device.revoked) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                ) {
+                    Text(
+                        if (device.revoked) "Revoked" else "Active",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (device.revoked) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (device.keyBackingTier.equals("strongbox", ignoreCase = true)) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(tierUpper, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(
+                            if (isHardwareBacked) "Hardware Attested" else "Software Key",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                buildString {
+                    append(device.assignedIp)
+                    if (device.enrolledAt.isNotBlank()) {
+                        append(" • Enrolled: ${device.enrolledAt}")
+                    }
+                    if (!device.lastSeenAt.isNullOrBlank()) {
+                        append(" • Last seen: ${device.lastSeenAt}")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            OutlinedButton(
+                onClick = onRequestRevoke,
+                enabled = !device.revoked && !isRevoking,
+            ) {
+                Text(if (device.revoked) "Revoked" else "Revoke")
             }
         }
     }
