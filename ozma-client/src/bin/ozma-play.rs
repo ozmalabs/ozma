@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,8 @@ use ozma_playback::{
 };
 use ozma_protocol::{ApiError, ChannelKind, SessionOffer};
 use tokio::time::timeout;
+
+const MAX_SESSION_OFFER_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Parser)]
 #[command(name = "ozma-play", about = "Play a live Ozma session")]
@@ -91,12 +94,7 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
         let text = if cli.offer.trim_start().starts_with('{') {
             cli.offer.clone()
         } else {
-            std::fs::read_to_string(&cli.offer).map_err(|error| {
-                api_error(
-                    ozma_client::codes::CLIENT_CONFIG,
-                    format!("cannot read offer '{}': {error}", cli.offer),
-                )
-            })?
+            read_offer_file(&cli.offer)?
         };
         serde_json::from_str(&text).map_err(|error| {
             api_error(
@@ -310,4 +308,53 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
         );
     }
     Ok(())
+}
+
+fn read_offer_file(path: &str) -> Result<String, ApiError> {
+    let file = std::fs::File::open(path).map_err(|error| {
+        api_error(
+            ozma_client::codes::CLIENT_CONFIG,
+            format!("cannot read offer '{path}': {error}"),
+        )
+    })?;
+    read_bounded_offer(file, path)
+}
+
+fn read_bounded_offer(mut reader: impl Read, path: &str) -> Result<String, ApiError> {
+    let mut bytes = Vec::with_capacity(MAX_SESSION_OFFER_BYTES as usize);
+    reader
+        .by_ref()
+        .take(MAX_SESSION_OFFER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            api_error(
+                ozma_client::codes::CLIENT_CONFIG,
+                format!("cannot read offer '{path}': {error}"),
+            )
+        })?;
+    if bytes.len() as u64 > MAX_SESSION_OFFER_BYTES {
+        return Err(api_error(
+            ozma_client::codes::CLIENT_CONFIG,
+            format!("offer '{path}' exceeds the {MAX_SESSION_OFFER_BYTES}-byte limit"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| {
+        api_error(
+            ozma_client::codes::CLIENT_CONFIG,
+            format!("offer '{path}' is not valid UTF-8"),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn offer_reader_rejects_oversized_input() {
+        let input = vec![b'{'; MAX_SESSION_OFFER_BYTES as usize + 1];
+        let error = read_bounded_offer(Cursor::new(input), "offer.json").unwrap_err();
+        assert!(error.message.contains("exceeds"));
+    }
 }
