@@ -1,8 +1,10 @@
 # Phase 4 — node RPA report
 
-Status: real RPA primitives, a bounded script subset, and Tesseract-confirmed
-BIOS setup entry are implemented in `ozma-node`; BIOS boot-order automation
-remains a typed 501. No OCR text, input event, or screenshot is fabricated.
+Status: real RPA primitives, a bounded script subset, Tesseract-confirmed BIOS
+setup entry with bitmap-screen fallback, and OCR-driven USB boot-order
+automation are implemented in `ozma-node`. Bitmap BIOS text regions remain
+unsupported by general screen reads and text waits. No OCR text, input event,
+or screenshot is fabricated.
 
 ## Summary
 
@@ -20,14 +22,15 @@ controller's `/api/v1/rpa/*` surface to them.
 | `GET /api/v1/rpa/screenshot` | Implemented | capture registry / console broker + JPEG encoder |
 | `POST /api/v1/rpa/screenshot` | Implemented | same as GET |
 | `POST /api/v1/rpa/ocr` | Implemented when `tesseract` is installed | captured frame + `tesseract` CLI |
-| `GET /api/v1/rpa/screen` | Implemented (Tesseract) | actual OCR text and frame metadata; `?regions=true` opts into measured TSV line boxes; bitmap BIOS OCR remains unsupported |
-| `POST /api/v1/rpa/click` | Implemented for coordinates | validated absolute pointer motion and button press/release through `SharedSink`; element targeting remains unsupported |
+| `GET /api/v1/rpa/screen` | Implemented (Tesseract) | actual OCR text and frame metadata; `?regions=true` opts into measured TSV line boxes; bitmap BIOS mode remains unsupported |
+| `POST /api/v1/rpa/click` | Implemented for coordinates | validated absolute pointer motion and button press/release through `SharedSink` |
 | `POST /api/v1/rpa/click_text` | Implemented (Tesseract) | matches a case-insensitive substring in measured line boxes and clicks the box center through `SharedSink` |
+| `POST /api/v1/rpa/click_element` | Implemented | matches a non-occluded scene element by id/label, or uses OCR line regions when no scene is available, then clicks its center through `SharedSink` |
 | `POST /api/v1/rpa/wait_for_text` | Implemented (Tesseract) | bounded case-insensitive polling of real captured frames; BIOS bitmap OCR mode remains unsupported |
 | `POST /api/v1/rpa/wait_for_any_text` | Implemented (Tesseract) | bounded candidate list; returns the first matching candidate in caller order and actual frame metadata |
-| `POST /api/v1/rpa/script` | Implemented (bounded subset) | accepts up to 64 local commands/16 KiB/1024 typed characters: `key`, `type`, `click`, `click_text`, `wait`, and `wait_for_text`; cumulative waits are capped at 60 s |
-| `POST /api/v1/rpa/enter_bios` | Implemented (Tesseract-confirmed subset) | repeats a validated key within a 60-second bound and succeeds only when Tesseract recognizes common setup markers |
-| `POST /api/v1/rpa/set_boot_usb` | Typed 501 | BIOS navigation not ported |
+| `POST /api/v1/rpa/script` | Implemented (bounded subset) | accepts up to 64 commands/16 KiB/1024 typed characters: `key`, `type`, `click`, `click_text`, `click_element`, `wait`, `wait_for_text`, `wait_for_any_text`, `screenshot`, `ocr`, and `set_boot_usb`; cumulative waits are capped at 60 s; filesystem writes are excluded |
+| `POST /api/v1/rpa/enter_bios` | Implemented (bounded detection) | repeats a validated key within a 60-second bound and confirms common setup markers with Tesseract or configured bitmap/pixel/contrast markers |
+| `POST /api/v1/rpa/set_boot_usb` | Implemented (OCR-driven) | navigates BIOS boot-order menus using HID key events and Tesseract; typed 503 when input, capture, or OCR is unavailable |
 
 The remaining sub-surfaces keep the existing stable 501 schema
 (`ok:false`, `code:"rpa.unsupported"`, `surface`, `capability`, `supported:false`,
@@ -46,8 +49,26 @@ The remaining sub-surfaces keep the existing stable 501 schema
   input sink's press/release click path.
 - `button` uses the normalized mouse codes `1` left (default), `2` right, `4`
   middle, `8` back, or `16` forward.
-- Text and element targeting still return the typed unsupported response; this
-  endpoint does not run OCR or infer a target.
+- This coordinate route does not infer a target. Use `click_text` for OCR text
+  matches or `/api/v1/rpa/click_element` for scene element id/label matching
+  (with OCR fallback when no scene is available).
+
+### Element click
+
+`POST /api/v1/rpa/click_element`
+
+```json
+{"id": "submit-btn"}
+{"label": "Submit Order", "role": "button", "button": "left"}
+```
+
+- Requires an input sink and a captured scene from a configured provider or a
+  pushed scene; when no scene is available, it can build a scene from Tesseract
+  line regions if OCR is configured.
+- Matches by id or case-insensitive label, with an optional role filter; the
+  target must be visible and non-occluded. It clicks the measured element
+  center. Missing selectors return 400, missing targets 404, and unavailable
+  scene/OCR or input backends return typed 503 errors.
 
 ### Wait for text
 
@@ -61,8 +82,8 @@ The remaining sub-surfaces keep the existing stable 501 schema
   Matching is case-insensitive and checks for a substring in OCR output.
 - `timeout` is bounded to 0–60 seconds; `interval` is bounded to 0.1–5 seconds.
   The controller proxy allows up to 65 seconds for the bounded node operation.
-- `auto` and `gui` use Tesseract. The Python bitmap BIOS reader is not ported;
-  `mode: "bios"` returns a typed 400 instead of claiming BIOS OCR support.
+- `auto` and `gui` use Tesseract. `mode: "bios"` remains unsupported here and
+  returns a typed 400; the bitmap marker fallback is specific to `enter_bios`.
 - Returns `found:false` on timeout and the actual OCR text and frame metadata
   when found. Missing Tesseract and capture/OCR failures stay typed errors.
 
@@ -74,8 +95,8 @@ The remaining sub-surfaces keep the existing stable 501 schema
   dimensions, and source identity. By default `text_regions` is empty to
   preserve the existing plain-text path; `regions=true` returns measured line
   boxes from Tesseract TSV output.
-- `mode=auto|gui` selects the Tesseract path. `mode=bios` is rejected because
-  the embedded bitmap font matcher is not ported.
+- `mode=auto|gui` selects the Tesseract path. `mode=bios` is rejected; bitmap
+  BIOS OCR and bitmap BIOS text regions are not provided by this route.
 - `?console=` selects an advertised console through the same snapshot broker.
 
 ## Implemented routes
@@ -175,9 +196,9 @@ The remaining sub-surfaces keep the existing stable 501 schema
   existing `/input/*`, `/power/*`, and `/codec` behaviour. They remain
   bearer-guarded.
 - `GET /api/v1/connection.controller_surfaces` now lists both:
-  - `RPA_IMPLEMENTED_SURFACES` with `supported:true` for `rpa.type`, `rpa.key`,
-    `rpa.click`, `rpa.wait_for_text`, `rpa.screen`, `rpa.screenshot`, and
-    `rpa.ocr`;
+  - `RPA_IMPLEMENTED_SURFACES` with `supported:true` for implemented RPA
+    endpoints, including `rpa.click_element`, `rpa.set_boot_usb`, and the
+    bounded `rpa.script` subset;
   - `CONTROLLER_ONLY_SURFACES` with `supported:false` for the remaining RPA
     fallback and the other controller-only surfaces.
 - The controller proxy passes typed RPA errors through and gives screen OCR a
@@ -209,23 +230,41 @@ Focused tests added:
   oversized-frame rejection.
 
 The controller proxy exposes both text wait endpoints and allows 65 seconds
-for either bounded 60-second operation. It also proxies `click_text` directly.
-The current worktree additions have not been tested.
+for either bounded 60-second operation. It also proxies `click_text`,
+`enter_bios`, `set_boot_usb`, and the bounded script route. The node's
+`click_element` route has no dedicated node-scoped controller API route yet;
+that action is available through the bounded script proxy or the node API.
+
+Focused controller compatibility tests in `ozma-node/src/controller_compat.rs`
+include `rpa_click_element_matches_by_id_and_label_and_handles_missing`,
+`rpa_click_element_returns_503_without_input_sink_or_scene`,
+`rpa_script_executes_click_element_against_scene_provider_and_input_sink`,
+`rpa_script_supports_wait_for_any_text_screenshot_ocr_and_set_boot_usb`,
+`rpa_set_boot_usb_navigates_bios_boot_order_and_saves`,
+`rpa_set_boot_usb_returns_503_when_backends_unconfigured`, and
+`rpa_enter_bios_uses_bitmap_fallback_when_ocr_unavailable`. These tests use
+fake capture/input/OCR backends; they do not establish live firmware
+compatibility.
 
 ## Remaining gaps
 
 - **Script engine:** only the bounded command subset is ported. Screenshot file
-  writes, BIOS automation, unknown commands, and arbitrary script execution
-  remain unsupported; scripts are capped at 64 commands and 16 KiB.
+  writes, unknown commands, and arbitrary script execution remain unsupported;
+  BIOS boot-order automation is available through the bounded `set_boot_usb`
+  command. Scripts are capped at 64 commands and 16 KiB, with 1024 typed
+  characters and 60 seconds cumulative wait.
 - **Text waits/click:** `wait_for_text` and `wait_for_any_text` poll Tesseract
   with hard timeout, input-size, and interval bounds. `click_text` uses TSV word
-  boxes merged into line regions; bitmap BIOS text boxes and element targeting
-  remain unavailable.
+  boxes merged into line regions. Bitmap BIOS mode remains unsupported for the
+  wait endpoints. `click_element` supports scene id/label matching and OCR
+  fallback; it does not provide general OS-wide element discovery.
 - **Screen read:** Tesseract text and optional measured TSV line boxes are
-  available. Bitmap/VGA-font BIOS OCR and BIOS text boxes remain unavailable.
-- **BIOS automation:** `enter_bios` only confirms common setup markers using
-  Tesseract; it cannot see bitmap BIOS screens. `set_boot_usb` remains an
-  unsupported heuristic navigation workflow.
+  available. Bitmap/VGA-font BIOS OCR and bitmap BIOS text boxes remain
+  unavailable for screen reads.
+- **BIOS automation:** `enter_bios` confirms common setup markers using
+  Tesseract and can fall back to configured bitmap/pixel/contrast markers.
+  `set_boot_usb` navigates BIOS boot-order menus with OCR/HID and is heuristic;
+  success depends on the firmware UI matching the supported navigation logic.
 - **OCR portability:** requires `tesseract` plus `eng` traineddata on the node.
   Nodes without it report `rpa.ocr-unavailable`.
 - **Registration capabilities:** the mDNS/registration capability list still
