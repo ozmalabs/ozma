@@ -101,14 +101,20 @@ impl FrameDecoder {
                     self.buffer[3],
                     self.buffer[4],
                 ]) as usize;
-                if length > self.max_payload {
+                if length > self.max_payload || length > usize::MAX - FRAME_HEADER_LEN {
                     return Err(ozma_transport::payload_too_large(
                         channel,
                         length,
                         self.max_payload,
                     ));
                 }
-                let end = FRAME_HEADER_LEN + length;
+                let end = FRAME_HEADER_LEN.checked_add(length).ok_or_else(|| {
+                    ozma_transport::payload_too_large(
+                        channel,
+                        length,
+                        self.max_payload.min(usize::MAX - FRAME_HEADER_LEN),
+                    )
+                })?;
                 if self.buffer.len() < end {
                     break;
                 }
@@ -132,14 +138,20 @@ impl FrameDecoder {
                     self.buffer[3],
                     self.buffer[4],
                 ]) as usize;
-                if length > self.max_payload {
+                if length > self.max_payload || length > usize::MAX - FRAME_HEADER_LEN {
                     return Err(ozma_transport::payload_too_large(
                         ChannelId::new(self.buffer[0]),
                         length,
                         self.max_payload,
                     ));
                 }
-                FRAME_HEADER_LEN + length
+                FRAME_HEADER_LEN.checked_add(length).ok_or_else(|| {
+                    ozma_transport::payload_too_large(
+                        ChannelId::new(self.buffer[0]),
+                        length,
+                        self.max_payload.min(usize::MAX - FRAME_HEADER_LEN),
+                    )
+                })?
             };
             let take = (target - self.buffer.len()).min(pending.len());
             self.buffer.extend_from_slice(&pending[..take]);
