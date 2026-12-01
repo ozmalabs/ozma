@@ -1217,6 +1217,7 @@ fn drm_status_name(state: drm::control::connector::State) -> String {
 mod real {
     use std::collections::BTreeMap;
     use std::fs;
+    use std::io::Read;
     use std::num::NonZeroU32;
     use std::os::fd::{AsFd, BorrowedFd};
     use std::path::Path;
@@ -1334,7 +1335,7 @@ mod real {
             card.path.display(),
             card.driver
         )];
-        if let Ok(release) = fs::read_to_string("/proc/sys/kernel/osrelease") {
+        if let Some(release) = bounded_kernel_text("/proc/sys/kernel/osrelease", 256) {
             evidence.push(format!("kernel {}", release.trim()));
         }
         for (label, path) in [
@@ -1347,11 +1348,23 @@ mod real {
                 "/sys/module/vkms/parameters/create_default_dev",
             ),
         ] {
-            if let Ok(value) = fs::read_to_string(path) {
+            if let Some(value) = bounded_kernel_text(path, 256) {
                 evidence.push(format!("{label}={}", value.trim()));
             }
         }
         evidence
+    }
+
+    pub(super) fn bounded_kernel_text(path: &str, limit: u64) -> Option<String> {
+        let file = fs::File::open(path).ok()?;
+        let mut bytes = Vec::new();
+        file.take(limit.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > limit {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
     }
 
     fn crc_blocker(card: &DrmCard) -> DrmScanoutVerificationBlocker {
@@ -3771,5 +3784,27 @@ fn pattern_pixel(x: u32, y: u32, width: u32, height: u32) -> u32 {
         (true, false) => 0x0000_ff00,
         (false, true) => 0x0000_00ff,
         (false, false) => 0x00ff_ffff,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::real::bounded_kernel_text;
+    use std::fs;
+
+    #[test]
+    fn bounded_kernel_text_rejects_oversized_and_invalid_input() {
+        let path =
+            std::env::temp_dir().join(format!("ozma-drm-scanout-text-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; 17]).unwrap();
+        assert!(bounded_kernel_text(path.to_str().unwrap(), 16).is_none());
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(bounded_kernel_text(path.to_str().unwrap(), 16).is_none());
+        fs::write(&path, b"vkms\n").unwrap();
+        assert_eq!(
+            bounded_kernel_text(path.to_str().unwrap(), 16).as_deref(),
+            Some("vkms\n")
+        );
+        let _ = fs::remove_file(path);
     }
 }
