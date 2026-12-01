@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use ozma_protocol::media::VideoFragmentHeader;
+use ozma_protocol::media::{VideoFragmentHeader, VIDEO_FRAGMENT_VERSION};
 use serde::{Deserialize, Serialize};
 
 /// A complete encoded video access unit.
@@ -159,12 +159,16 @@ impl VideoAssembler {
     ) -> Result<Option<VideoFrame>, VideoAssemblyError> {
         match self.push(datagram) {
             Ok(frame) => Ok(frame),
-            Err(VideoAssemblyError::InvalidFragment) => Ok(Some(VideoFrame {
-                track_id: 0,
-                sequence: 0,
-                keyframe: false,
-                data: datagram.to_vec(),
-            })),
+            Err(VideoAssemblyError::InvalidFragment)
+                if datagram.first().copied() != Some(VIDEO_FRAGMENT_VERSION) =>
+            {
+                Ok(Some(VideoFrame {
+                    track_id: 0,
+                    sequence: 0,
+                    keyframe: false,
+                    data: datagram.to_vec(),
+                }))
+            }
             Err(error) => Err(error),
         }
     }
@@ -235,6 +239,18 @@ mod tests {
         let mut assembler = VideoAssembler::default();
         assert_eq!(
             assembler.push(b"not a fragment").unwrap_err(),
+            VideoAssemblyError::InvalidFragment
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_current_version_instead_of_raw_fallback() {
+        let mut assembler = VideoAssembler::default();
+        let mut malformed = fragment(false, 1, 0, 1, b"payload");
+        malformed[13] = 0;
+        malformed[14] = 0;
+        assert_eq!(
+            assembler.push_or_complete(&malformed).unwrap_err(),
             VideoAssemblyError::InvalidFragment
         );
     }
