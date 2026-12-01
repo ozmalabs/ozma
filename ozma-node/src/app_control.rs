@@ -1182,7 +1182,7 @@ mod tests {
         fs::write(dir.join("stat"), line).expect("stat fixture");
         fs::write(
             dir.join("status"),
-            format!("Name:\todd\nUid:\t1000\t1000\t1000\t1000\n"),
+            "Name:\todd\nUid:\t1000\t1000\t1000\t1000\n",
         )
         .expect("status fixture");
     }

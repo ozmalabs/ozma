@@ -1326,8 +1326,8 @@ mod tests {
                 format!(
                     "{index}:Console_{index}:{w}x{h}:{}:dbus",
                     if *index == active { "primary" } else { "" },
-                    w = 1280 - (*index as u32 * 160),
-                    h = 800 - (*index as u32 * 100),
+                    w = 1280 - (*index * 160),
+                    h = 800 - (*index * 100),
                 )
             })
             .collect();

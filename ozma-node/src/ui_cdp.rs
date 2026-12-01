@@ -308,14 +308,14 @@ pub mod tests {
                         "method": "Page.loadEventFired",
                         "params": { "timestamp": 123.45 }
                     });
-                    ws.send(Message::Text(event.to_string().into()))
+                    ws.send(Message::Text(event.to_string()))
                         .await
                         .expect("send event");
                 }
 
                 let mut resp = response_payload;
                 resp["id"] = req["id"].clone();
-                ws.send(Message::Text(resp.to_string().into()))
+                ws.send(Message::Text(resp.to_string()))
                     .await
                     .expect("send response");
             }

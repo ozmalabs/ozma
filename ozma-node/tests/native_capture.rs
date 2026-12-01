@@ -410,12 +410,13 @@ async fn native_client_camera_and_microphone_reach_the_node() {
 
     let forced = timeout(STEP_TIMEOUT, async {
         loop {
-            let recording = recording.lock().expect("recording lock");
-            if let Some(index) = recording.frames.iter().position(|frame| frame.forced) {
-                let frame = &recording.frames[index];
-                return (index, frame.keyframe);
+            {
+                let recording = recording.lock().expect("recording lock");
+                if let Some(index) = recording.frames.iter().position(|frame| frame.forced) {
+                    let frame = &recording.frames[index];
+                    return (index, frame.keyframe);
+                }
             }
-            drop(recording);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })

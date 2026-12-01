@@ -18987,11 +18987,13 @@ mod tests {
             channels: 2,
             sample_size: Uac2SampleSize::S16,
         };
-        let mut counters = Uac2BridgeCounters::default();
-        counters.sink_bytes = 1_920;
-        counters.sink_frames = 480;
-        counters.capture_bytes_out = 1_920;
-        counters.capture_frames_out = 480;
+        let counters = Uac2BridgeCounters {
+            sink_bytes: 1_920,
+            sink_frames: 480,
+            capture_bytes_out: 1_920,
+            capture_frames_out: 480,
+            ..Default::default()
+        };
         let report = Uac2BridgeReport {
             status: Uac2BridgeStatus::Running,
             playback: Some(Uac2BridgeStreamReport {
@@ -20229,12 +20231,13 @@ mod tests {
         let read = control.media_step_test().unwrap().unwrap();
         assert_eq!(read.status, ScsiStatus::Good);
         assert_eq!(read.data_in_bytes, SCSI_SECTOR_BYTES);
-        let mut slot = lock(&control.media);
-        let runtime = slot.as_mut().unwrap();
-        let mut sector = vec![0u8; SCSI_SECTOR_BYTES];
-        runtime.runner.device_mut().read_at(0, &mut sector).unwrap();
-        assert_eq!(sector, payload);
-        drop(slot);
+        {
+            let mut slot = lock(&control.media);
+            let runtime = slot.as_mut().unwrap();
+            let mut sector = vec![0u8; SCSI_SECTOR_BYTES];
+            runtime.runner.device_mut().read_at(0, &mut sector).unwrap();
+            assert_eq!(sector, payload);
+        }
 
         // A second unflushed write must be committed by shutdown.
         let mut payload2 = vec![0xa5u8; SCSI_SECTOR_BYTES];

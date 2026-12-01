@@ -2548,7 +2548,7 @@ mod tests {
         assert_eq!(opens.len(), 2);
         assert!(opens
             .iter()
-            .all(|open| open.path == PathBuf::from("/dev/fake-serial")));
+            .all(|open| open.path == std::path::Path::new("/dev/fake-serial")));
         assert_eq!(status.bytes_in, 8, "lifetime counter survives reconnect");
         service.stop();
     }

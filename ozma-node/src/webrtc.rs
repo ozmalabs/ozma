@@ -2843,12 +2843,12 @@ for line in reader:
         assert_eq!(trickled.sdp, "v=0 b");
         assert_eq!(trickled.session.as_deref(), Some("abc123"));
 
-        assert!(matches!(
+        assert!(
             parse_answer_details("{\"type\":\"answer\",\"sdp\":\"v=0\",\"session\":\"  \"}")
                 .unwrap()
-                .session,
-            None
-        ));
+                .session
+                .is_none()
+        );
     }
 
     #[tokio::test]

@@ -5618,7 +5618,7 @@ mod tests {
 
         let row_size = if palette_size != 0 {
             if palette_size <= 2 {
-                (width + 7) / 8
+                width.div_ceil(8)
             } else {
                 width
             }
@@ -5779,7 +5779,7 @@ mod tests {
                         } else {
                             4
                         };
-                        let row_bytes = (tile_width * bits + 7) / 8;
+                        let row_bytes = (tile_width * bits).div_ceil(8);
                         for row in 0..tile_height {
                             let row_start = position;
                             position += row_bytes;
@@ -5966,7 +5966,7 @@ mod tests {
         let row_size = if palette.is_empty() {
             width * tpixel
         } else if palette.len() <= 2 {
-            (width + 7) / 8
+            width.div_ceil(8)
         } else {
             width
         };
@@ -7275,7 +7275,7 @@ mod tests {
                 "packed-palette tile should use sub-encoding 2..=16: {subencodings:?}"
             );
             assert!(
-                subencodings.iter().any(|sub| *sub == 128),
+                subencodings.contains(&128),
                 "128-colour tile should use plain RLE: {subencodings:?}"
             );
             assert!(
@@ -7398,7 +7398,7 @@ mod tests {
             "a raw tile should be present: {subencodings:?}"
         );
         assert!(
-            subencodings.iter().any(|sub| *sub == 0),
+            subencodings.contains(&0),
             "a solid tile reusing the background should be present: {subencodings:?}"
         );
         assert!(
@@ -7655,7 +7655,8 @@ mod tests {
             (10, 200, 200),
             (120, 120, 240),
         ];
-        let cases: Vec<(&str, Vec<(u8, u8, u8)>, u8)> = vec![
+        type TightCase = (&'static str, Vec<(u8, u8, u8)>, u8);
+        let cases: Vec<TightCase> = vec![
             ("copy", tight_copy_pixels(64, 32), 0),
             (
                 "palette2",

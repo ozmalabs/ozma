@@ -279,20 +279,6 @@ pub async fn capture_one_fake_packet() -> Option<EncodedAudio> {
 /// normal path owns it in the session task.
 pub type SharedAudioRuntime = Arc<tokio::sync::Mutex<AudioRuntime>>;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn fake_runtime_produces_opus_packets() {
-        let packet = capture_one_fake_packet().await.expect("fake audio packet");
-        assert!(!packet.data.is_empty());
-        assert!(packet.is_independent());
-        assert_eq!(packet.sample_rate, 48_000);
-        assert_eq!(packet.channels, 2);
-    }
-}
-
 /// A deterministic tone paced at the Opus 20 ms frame interval.
 ///
 /// `FakeAudioSource` is intentionally unpaced so unit tests run instantly. A
@@ -330,5 +316,19 @@ impl AudioSource for PacedFakeAudioSource {
 
     async fn stop(&mut self) -> Result<(), ozma_audio::AudioError> {
         self.inner.stop().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn fake_runtime_produces_opus_packets() {
+        let packet = capture_one_fake_packet().await.expect("fake audio packet");
+        assert!(!packet.data.is_empty());
+        assert!(packet.is_independent());
+        assert_eq!(packet.sample_rate, 48_000);
+        assert_eq!(packet.channels, 2);
     }
 }

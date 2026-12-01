@@ -2029,9 +2029,9 @@ mod tests {
         assert_eq!(list.count, MAX_DEVICES);
         assert_eq!(list.total, MAX_DEVICES + 10);
         assert!(list.truncated);
-        assert_eq!(list.devices[0].paired, true);
-        assert_eq!(list.devices[0].trusted, false);
-        assert_eq!(list.devices[0].connected, true);
+        assert!(list.devices[0].paired);
+        assert!(!list.devices[0].trusted);
+        assert!(list.devices[0].connected);
         assert_eq!(list.devices[0].rssi, Some(-61));
         assert_eq!(list.devices[0].icon.as_deref(), Some("input-gaming"));
     }

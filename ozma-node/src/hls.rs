@@ -5291,10 +5291,12 @@ mod tests {
         }
     }
 
+    type RecordedSpawn = (u32, u32, Vec<String>);
+
     #[derive(Default)]
     struct RecordingSpawner {
         writes: Arc<Mutex<Vec<Vec<u8>>>>,
-        spawns: Arc<Mutex<Vec<(u32, u32, Vec<String>)>>>,
+        spawns: Arc<Mutex<Vec<RecordedSpawn>>>,
         closed: Arc<AtomicBool>,
         closed_sinks: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
         fail_spawn: Option<String>,
@@ -7111,28 +7113,29 @@ mod tests {
         assert_eq!(writes.lock().unwrap()[0], access_units);
         assert_eq!(pipeline.config().input_pixel_format, PixelFormat::H264);
 
-        let spawns = spawns.lock().unwrap();
-        assert_eq!(spawns.len(), 1);
-        let argv = &spawns[0].2;
-        assert!(
-            argv.windows(2).any(|window| window == ["-f", "h264"]),
-            "compressed H.264 input must use the h264 demuxer: {argv:?}"
-        );
-        assert!(
-            argv.windows(2).any(|window| window == ["-c:v", "copy"]),
-            "matching encoder must stream-copy: {argv:?}"
-        );
-        assert!(
-            !argv.iter().any(|argument| argument == "rawvideo"),
-            "compressed input must not be fed as rawvideo: {argv:?}"
-        );
-        assert!(
-            !argv
-                .iter()
-                .any(|argument| argument == "libx264" || argument == "-force_key_frames"),
-            "copy mode must not emit encoder/GOP options: {argv:?}"
-        );
-        drop(spawns);
+        {
+            let spawns = spawns.lock().unwrap();
+            assert_eq!(spawns.len(), 1);
+            let argv = &spawns[0].2;
+            assert!(
+                argv.windows(2).any(|window| window == ["-f", "h264"]),
+                "compressed H.264 input must use the h264 demuxer: {argv:?}"
+            );
+            assert!(
+                argv.windows(2).any(|window| window == ["-c:v", "copy"]),
+                "matching encoder must stream-copy: {argv:?}"
+            );
+            assert!(
+                !argv.iter().any(|argument| argument == "rawvideo"),
+                "compressed input must not be fed as rawvideo: {argv:?}"
+            );
+            assert!(
+                !argv
+                    .iter()
+                    .any(|argument| argument == "libx264" || argument == "-force_key_frames"),
+                "copy mode must not emit encoder/GOP options: {argv:?}"
+            );
+        }
         pipeline.stop().await.expect("stop");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -7164,13 +7167,14 @@ mod tests {
         )
         .expect("H.264 copy starts without a VAAPI device");
 
-        let spawns = spawns.lock().unwrap();
-        let argv = &spawns[0].2;
-        assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
-        assert!(!argv
-            .windows(2)
-            .any(|window| window == ["-c:v", "h264_vaapi"]));
-        drop(spawns);
+        {
+            let spawns = spawns.lock().unwrap();
+            let argv = &spawns[0].2;
+            assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
+            assert!(!argv
+                .windows(2)
+                .any(|window| window == ["-c:v", "h264_vaapi"]));
+        }
         pipeline.stop().await.expect("stop");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -7201,15 +7205,16 @@ mod tests {
 
         wait_until(|| writes.lock().unwrap().len() == 1).await;
         assert_eq!(writes.lock().unwrap()[0], access_units);
-        let spawns = spawns.lock().unwrap();
-        let argv = &spawns[0].2;
-        assert!(argv.windows(2).any(|window| window == ["-f", "hevc"]));
-        assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
-        assert!(argv
-            .windows(2)
-            .any(|window| window == ["-bsf:v", "setts=pts=N:dts=N"]));
-        assert!(argv.windows(2).any(|window| window == ["-tag:v", "hvc1"]));
-        drop(spawns);
+        {
+            let spawns = spawns.lock().unwrap();
+            let argv = &spawns[0].2;
+            assert!(argv.windows(2).any(|window| window == ["-f", "hevc"]));
+            assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
+            assert!(argv
+                .windows(2)
+                .any(|window| window == ["-bsf:v", "setts=pts=N:dts=N"]));
+            assert!(argv.windows(2).any(|window| window == ["-tag:v", "hvc1"]));
+        }
         pipeline.stop().await.expect("stop");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -7240,22 +7245,23 @@ mod tests {
 
         wait_until(|| writes.lock().unwrap().len() == 1).await;
         assert_eq!(writes.lock().unwrap()[0], access_units);
-        let spawns = spawns.lock().unwrap();
-        let argv = &spawns[0].2;
-        assert!(argv.windows(2).any(|window| window == ["-f", "obu"]));
-        assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
-        assert!(argv
-            .windows(2)
-            .any(|window| window == ["-hls_segment_type", "fmp4"]));
-        assert!(argv
-            .windows(2)
-            .any(|window| { window[0] == "-hls_fmp4_init_filename" && window[1] == "init.mp4" }));
-        assert!(
-            argv.iter()
-                .any(|argument| argument.ends_with("seg_%05d.m4s")),
-            "AV1 copy must not write mpegts segments: {argv:?}"
-        );
-        drop(spawns);
+        {
+            let spawns = spawns.lock().unwrap();
+            let argv = &spawns[0].2;
+            assert!(argv.windows(2).any(|window| window == ["-f", "obu"]));
+            assert!(argv.windows(2).any(|window| window == ["-c:v", "copy"]));
+            assert!(argv
+                .windows(2)
+                .any(|window| window == ["-hls_segment_type", "fmp4"]));
+            assert!(argv
+                .windows(2)
+                .any(|window| { window[0] == "-hls_fmp4_init_filename" && window[1] == "init.mp4" }));
+            assert!(
+                argv.iter()
+                    .any(|argument| argument.ends_with("seg_%05d.m4s")),
+                "AV1 copy must not write mpegts segments: {argv:?}"
+            );
+        }
         pipeline.stop().await.expect("stop");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -7288,15 +7294,16 @@ mod tests {
         // The feeder still passes the compressed access unit through; ffmpeg
         // decodes and re-encodes it because the target codec differs.
         assert_eq!(writes.lock().unwrap()[0], access_units);
-        let spawns = spawns.lock().unwrap();
-        let argv = &spawns[0].2;
-        assert!(argv.windows(2).any(|window| window == ["-f", "h264"]));
-        assert!(argv.windows(2).any(|window| window == ["-c:v", "libx265"]));
-        assert!(
-            !argv.windows(2).any(|window| window == ["-c:v", "copy"]),
-            "mismatched encoder must not copy: {argv:?}"
-        );
-        drop(spawns);
+        {
+            let spawns = spawns.lock().unwrap();
+            let argv = &spawns[0].2;
+            assert!(argv.windows(2).any(|window| window == ["-f", "h264"]));
+            assert!(argv.windows(2).any(|window| window == ["-c:v", "libx265"]));
+            assert!(
+                !argv.windows(2).any(|window| window == ["-c:v", "copy"]),
+                "mismatched encoder must not copy: {argv:?}"
+            );
+        }
         pipeline.stop().await.expect("stop");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -7512,22 +7519,25 @@ mod tests {
             "a restart writes the same playlist path"
         );
 
-        let sinks = closed_sinks.lock().unwrap();
-        assert_eq!(sinks.len(), 2);
-        // The fake spawner has no OS child, so the observable stop signal is
-        // its sink close; `run_pipeline` calls `kill_child` on the real child
-        // immediately after closing that sink.
-        assert!(
-            sinks[0].load(Ordering::SeqCst),
-            "the old ffmpeg generation's stdin/child must be stopped first"
-        );
+        {
+            let sinks = closed_sinks.lock().unwrap();
+            assert_eq!(sinks.len(), 2);
+            // The fake spawner has no OS child, so the observable stop signal is
+            // its sink close; `run_pipeline` calls `kill_child` on the real child
+            // immediately after closing that sink.
+            assert!(
+                sinks[0].load(Ordering::SeqCst),
+                "the old ffmpeg generation's stdin/child must be stopped first"
+            );
+        }
 
-        let writes = writes.lock().unwrap();
-        assert_eq!(writes[0].len(), 640 * 480 * 3);
-        assert_eq!(writes[1].len(), 1280 * 800 * 3);
-        assert_eq!(writes[0][0], 0x11);
-        assert_eq!(writes[1][0], 0x22);
-        drop(writes);
+        {
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes[0].len(), 640 * 480 * 3);
+            assert_eq!(writes[1].len(), 1280 * 800 * 3);
+            assert_eq!(writes[0][0], 0x11);
+            assert_eq!(writes[1][0], 0x22);
+        }
 
         assert_eq!(pipeline.status().state(), HlsState::Stopped);
         pipeline.stop().await.expect("stop");

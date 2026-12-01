@@ -7214,7 +7214,7 @@ mod tests {
             runner.calls()[0].env,
             [("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())]
         );
-        assert_eq!(change.applied, true);
+        assert!(change.applied);
         assert_eq!(
             controls.status().last_wallpaper.as_ref().unwrap().tool,
             "swaybg"
@@ -7237,7 +7237,7 @@ mod tests {
         assert_eq!(status.layout.tool.as_deref(), Some("xrandr"));
         assert_eq!(status.clipboard.tool.as_deref(), Some("xclip"));
         assert_eq!(status.wallpaper.tool.as_deref(), Some("feh"));
-        assert_eq!(status.wallpaper_readback, false);
+        assert!(!status.wallpaper_readback);
         assert!(runner.calls().is_empty());
     }
 
@@ -8466,7 +8466,7 @@ mod tests {
             .iter()
             .any(|monitor| monitor.name == "ozma-test"));
 
-        let _ = controls.shutdown();
+        controls.shutdown();
     }
 
     const WLR_RANDR_JSON: &str = r#"[

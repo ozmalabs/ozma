@@ -3426,7 +3426,7 @@ async fn run() -> std::process::ExitCode {
         // and the configured HLS encoder, so GET/POST /codec and its error
         // details describe the stream this node can actually run.
         let envelope = platform::capture_envelope(&capabilities.capture);
-        let mut registry_caps: Vec<_> = detected.capabilities().iter().cloned().collect();
+        let mut registry_caps: Vec<_> = detected.capabilities().to_vec();
         let mut hdr_codec = None;
         if let Some(hls) = hls_config_for_capabilities.as_ref() {
             let hls_capability = platform::hls_encode_capability(hls, envelope);
@@ -4736,7 +4736,7 @@ fn open_capture_source(
 /// capture source is its QMP/VNC/D-Bus display, not a device path.
 fn capture_source_selection(config: &NodeConfig) -> Option<String> {
     (config.profile != NodeProfile::Vm)
-        .then(|| config.capture_device.as_deref())
+        .then_some(config.capture_device.as_deref())
         .flatten()
         .map(str::trim)
         .filter(|id| !id.is_empty())
