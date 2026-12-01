@@ -65,6 +65,12 @@ impl CronField {
                 if normalized >= min && normalized <= max {
                     allowed[(normalized - min) as usize] = true;
                 }
+                // Avoid overflowing when an otherwise valid step is larger
+                // than the remaining range (for example `*/4294967295`).
+                // Wrapping here could revisit earlier values indefinitely.
+                if end - cur < step {
+                    break;
+                }
                 cur += step;
             }
         }
@@ -97,6 +103,18 @@ impl CronField {
         }
         let idx = (value - self.min) as usize;
         self.allowed.get(idx).copied().unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_step_stops_at_the_end_of_the_field() {
+        let cron = CronExpr::parse("*/4294967295 * * * *").expect("valid cron");
+        assert!(cron.matches_parts(0, 0, 1, 1, 0));
+        assert!(!cron.matches_parts(1, 0, 1, 1, 0));
     }
 }
 
