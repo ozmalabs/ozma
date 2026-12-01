@@ -22,10 +22,13 @@ impl FrameSpec {
         if width < 2 || height < 2 {
             return Err(FrameError::InvalidGeometry { width, height });
         }
-        width
+        let bytes = width
             .checked_mul(height)
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(FrameError::InvalidGeometry { width, height })?;
+        if usize::try_from(bytes).ok().filter(|bytes| *bytes <= MAX_FRAME_BYTES).is_none() {
+            return Err(FrameError::InvalidGeometry { width, height });
+        }
         Ok(Self { width, height })
     }
 
@@ -34,6 +37,8 @@ impl FrameSpec {
         self.width as usize * self.height as usize * 4
     }
 }
+
+const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// A shared-memory frame could not be used.
 #[derive(Debug, Error)]
@@ -108,6 +113,11 @@ mod tests {
     fn zero_geometry_is_rejected() {
         assert!(FrameSpec::new(0, 10).is_err());
         assert!(FrameSpec::new(10, 0).is_err());
+    }
+
+    #[test]
+    fn oversized_geometry_is_rejected_before_reading() {
+        assert!(FrameSpec::new(16_384, 16_384).is_err());
     }
 
     #[test]
