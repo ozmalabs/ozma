@@ -502,6 +502,33 @@ impl ConnectRelayClient {
         &self,
         controller_url: &str,
     ) -> Result<Vec<Value>, ConnectRelayError> {
+        if !self.cfg.is_enabled() {
+            return Err(ConnectRelayError::NotConfigured);
+        }
+
+        let configured_origin = reqwest::Url::parse(&self.cfg.api_base).map_err(|error| {
+            ConnectRelayError::InvalidResponse {
+                endpoint: "/api/v1/mesh/peers".to_owned(),
+                reason: format!("configured Connect URL is invalid: {error}"),
+            }
+        })?;
+        let requested_origin = reqwest::Url::parse(controller_url).map_err(|error| {
+            ConnectRelayError::InvalidResponse {
+                endpoint: "/api/v1/mesh/peers".to_owned(),
+                reason: format!("controller URL is invalid: {error}"),
+            }
+        })?;
+        let same_origin = configured_origin.scheme() == requested_origin.scheme()
+            && configured_origin.host() == requested_origin.host()
+            && configured_origin.port_or_known_default()
+                == requested_origin.port_or_known_default();
+        if !same_origin {
+            return Err(ConnectRelayError::InvalidResponse {
+                endpoint: "/api/v1/mesh/peers".to_owned(),
+                reason: "controller URL origin does not match configured Connect origin".to_owned(),
+            });
+        }
+
         let endpoint = "/api/v1/mesh/peers";
         let url = format!("{}{}", controller_url.trim_end_matches('/'), endpoint);
 
@@ -938,6 +965,29 @@ mod tests {
             duplicate,
             ConnectRelayError::InvalidResponse { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn mesh_peer_fetch_does_not_leak_token_to_another_origin_or_run_disabled() {
+        let disabled = ConnectRelayClient::new(ConnectRelayConfig::default()).unwrap();
+        assert!(matches!(
+            disabled
+                .fetch_mesh_peers("https://connect.example.test")
+                .await,
+            Err(ConnectRelayError::NotConfigured)
+        ));
+
+        let client = ConnectRelayClient::new(ConnectRelayConfig {
+            api_base: "https://connect.example.test/api/v1".to_owned(),
+            token: "mesh-token".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+        let error = client
+            .fetch_mesh_peers("https://attacker.example.test/api/v1")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConnectRelayError::InvalidResponse { .. }));
     }
 
     #[test]
