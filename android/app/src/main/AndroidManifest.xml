@@ -55,6 +55,11 @@
         </activity>
 
         <service
+            android:name=".node.PhoneNodeService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <service
             android:name="com.wireguard.android.backend.GoBackend$VpnService"
             android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE">

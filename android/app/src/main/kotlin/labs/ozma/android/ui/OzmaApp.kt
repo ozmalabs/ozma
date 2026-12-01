@@ -60,6 +60,8 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomOutMap
@@ -80,6 +82,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -138,6 +141,9 @@ import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
 import labs.ozma.android.node.PhoneAudioCapture
 import labs.ozma.android.node.PhoneAudioUplinkQueue
+import labs.ozma.android.node.PhoneCameraAnalyzer
+import labs.ozma.android.node.PhoneNodeService
+import labs.ozma.android.node.PhoneVideoUplinkQueue
 import labs.ozma.android.node.buildPhoneNodeRegistrationPayload
 import labs.ozma.android.onboarding.NodeOnboardingFormat
 import labs.ozma.android.onboarding.OnboardingPayload
@@ -1899,6 +1905,25 @@ private fun DevicesScreen(
     var micCaptureStatus by remember { mutableStateOf<String?>(null) }
     var uplinkStatus by remember { mutableStateOf<String?>(null) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var keepAliveServiceEnabled by remember { mutableStateOf(PhoneNodeService.isRunning) }
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val videoUplinkQueue = remember { PhoneVideoUplinkQueue() }
+    val videoFrameCounter = remember { AtomicLong(0L) }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var isCameraCapturing by remember { mutableStateOf(false) }
+    var capturedVideoFrames by remember { mutableLongStateOf(0L) }
+    var videoSentFrames by remember { mutableLongStateOf(0L) }
+    var videoDroppedFrames by remember { mutableLongStateOf(0L) }
+    var videoQueuedFrames by remember { mutableIntStateOf(0) }
+    var cameraCaptureStatus by remember { mutableStateOf<String?>(null) }
+    var videoUplinkStatus by remember { mutableStateOf<String?>(null) }
+
     val activePhoneNodeId = remember(devices) {
         val activeDevice = devices.firstOrNull { !it.revoked }
         val fallbackModel = Build.MODEL
@@ -1996,6 +2021,125 @@ private fun DevicesScreen(
     DisposableEffect(audioCapture) {
         onDispose {
             audioCapture.stop()
+        }
+    }
+
+    fun startCameraCapture() {
+        if (isCameraCapturing) return
+        videoFrameCounter.set(0L)
+        videoUplinkQueue.reset()
+        capturedVideoFrames = 0L
+        videoSentFrames = 0L
+        videoDroppedFrames = 0L
+        videoQueuedFrames = 0
+        videoUplinkStatus = null
+        isCameraCapturing = true
+        cameraCaptureStatus = "Camera JPEG uplink active (5 fps max)"
+    }
+
+    fun stopCameraCapture() {
+        isCameraCapturing = false
+        videoUplinkQueue.clear()
+        videoQueuedFrames = 0
+        cameraCaptureStatus = "Camera uplink stopped ($capturedVideoFrames frames)"
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasCameraPermission = granted
+        if (granted) {
+            startCameraCapture()
+        } else {
+            cameraCaptureStatus = "Camera permission denied"
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraExecutor.shutdown()
+        }
+    }
+
+    DisposableEffect(isCameraCapturing, lifecycleOwner) {
+        if (!isCameraCapturing) {
+            onDispose { }
+        } else {
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+            var boundProvider: ProcessCameraProvider? = null
+            val mainExecutor = ContextCompat.getMainExecutor(context)
+            val listener = Runnable {
+                try {
+                    val provider = cameraProviderFuture.get()
+                    boundProvider = provider
+                    val imageAnalysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                        .apply {
+                            setAnalyzer(
+                                cameraExecutor,
+                                PhoneCameraAnalyzer(
+                                    uplinkQueue = videoUplinkQueue,
+                                    onFrameQueued = { _, _, _, _ ->
+                                        val count = videoFrameCounter.incrementAndGet()
+                                        val queued = videoUplinkQueue.queuedCount
+                                        val dropped = videoUplinkQueue.droppedCount
+                                        scope.launch {
+                                            capturedVideoFrames = count
+                                            videoQueuedFrames = queued
+                                            videoDroppedFrames = dropped
+                                        }
+                                    },
+                                ),
+                            )
+                        }
+                    provider.unbindAll()
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        imageAnalysis,
+                    )
+                } catch (e: Exception) {
+                    isCameraCapturing = false
+                    cameraCaptureStatus = "Camera capture failed: ${e.message}"
+                }
+            }
+            cameraProviderFuture.addListener(listener, mainExecutor)
+            onDispose {
+                runCatching { boundProvider?.unbindAll() }
+            }
+        }
+    }
+
+    LaunchedEffect(isCameraCapturing, fleetClient, activePhoneNodeId) {
+        if (!isCameraCapturing) return@LaunchedEffect
+        if (fleetClient == null) {
+            videoUplinkStatus = "Local camera capture only (enroll controller for video uplink)"
+            return@LaunchedEffect
+        }
+        videoUplinkStatus = "Connecting camera uplink to $activePhoneNodeId..."
+        while (isActive && isCameraCapturing) {
+            val frame = videoUplinkQueue.dequeue()
+            if (frame == null) {
+                delay(50)
+                continue
+            }
+            val payloadJson = videoUplinkQueue.buildUplinkPayloadJson(activePhoneNodeId, frame)
+            val result = withContext(Dispatchers.IO) {
+                fleetClient.pushPhoneVideoFrame(activePhoneNodeId, payloadJson)
+            }
+            videoQueuedFrames = videoUplinkQueue.queuedCount
+            result.fold(
+                onSuccess = {
+                    val sent = videoUplinkQueue.markSent()
+                    videoSentFrames = sent
+                    videoUplinkStatus = "Camera uplink active -> $activePhoneNodeId ($sent sent)"
+                },
+                onFailure = { err ->
+                    videoUplinkStatus = "Camera uplink error: ${err.message}"
+                    delay(150)
+                },
+            )
         }
     }
 
@@ -2243,6 +2387,91 @@ private fun DevicesScreen(
                             uplinkStatus.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isCameraCapturing) {
+                                    stopCameraCapture()
+                                } else if (hasCameraPermission) {
+                                    startCameraCapture()
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (isCameraCapturing) Icons.Default.VideocamOff else Icons.Default.Videocam,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isCameraCapturing -> "Stop Camera Uplink"
+                                    hasCameraPermission -> "Start Camera Uplink"
+                                    else -> "Grant Camera & Capture"
+                                },
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                "Camera: $capturedVideoFrames • Sent: $videoSentFrames • Q: $videoQueuedFrames • Drop: $videoDroppedFrames",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (!cameraCaptureStatus.isNullOrBlank()) {
+                        Text(
+                            cameraCaptureStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!videoUplinkStatus.isNullOrBlank()) {
+                        Text(
+                            videoUplinkStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Keep Alive Service", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (keepAliveServiceEnabled) {
+                                    "Foreground connected-device service active"
+                                } else {
+                                    "Keep phone node uplinks alive in background"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = keepAliveServiceEnabled,
+                            onCheckedChange = { enabled ->
+                                keepAliveServiceEnabled = enabled
+                                if (enabled) {
+                                    PhoneNodeService.start(context, activePhoneNodeId)
+                                } else {
+                                    PhoneNodeService.stop(context)
+                                }
+                            },
                         )
                     }
                 }
