@@ -144,7 +144,7 @@ expiry, Connect outage, and truthful path status without OS route changes.
   not prove device-key possession, consume a ticket, or establish a channel;
   UI must not report the service connected until these gateway gates pass.
 
-#### Service transport endpoint and DataChannel decision (not implemented)
+#### Service transport endpoint and DataChannel scope (selected; not implemented)
 
 - Do not treat the existing native `ozma-webrtc` helper as the endpoint for
   `ozma.controller.ui-api`. That helper runs with an Ozma node and serves node
@@ -155,11 +155,22 @@ expiry, Connect outage, and truthful path status without OS route changes.
   only an authorized client session to that controller adapter. The gateway
   must not be an open proxy, and FastAPI remains the authorization/control
   plane rather than forwarding service bytes.
-- Before implementing any DataChannel protocol, decide whether v1 exposes a
-  fixed typed controller RPC or a tightly allowlisted set of same-origin HTTP
-  resources. Define each operation/resource, method, authentication behavior,
-  and response semantics. Do not accept arbitrary client-supplied HTTP methods,
-  paths, URLs, hosts, ports, or redirect targets.
+- Use a fixed typed controller RPC for v1, optionally presented through a
+  deliberately small remote-control UI. The existing full React controller UI
+  depends on a broad REST surface, GraphQL, WebSockets, and media routes; a
+  same-origin proxy for that UI would expose too much for the first alpha.
+  Define a short operation allowlist and schemas before implementation. Start
+  with controller summary, node inventory/status, and explicitly scoped
+  node-session, power, and display actions. Every node ID and session ID must
+  be checked against the selected controller and target-side permissions.
+  GraphQL, arbitrary HTTP methods/paths, terminal/input WebSockets, service
+  proxy routes, and media streams stay out of v1.
+- Controller JWT authentication and its user scopes remain required at the
+  target. A Connect grant authorizes the transport only; it does not create a
+  controller user or replace controller login. The alpha deployment must keep
+  controller authentication enabled because the current disabled-auth mode
+  grants all scopes. Do not forward or reinterpret Connect bearer tokens as
+  controller credentials.
 - If DataChannel is selected, specify versioned framing, request IDs, ordered
   reliability, chunk/message/body bounds, concurrent request limits, rate and
   idle timeouts, and binary response handling. Bind admission to the existing
