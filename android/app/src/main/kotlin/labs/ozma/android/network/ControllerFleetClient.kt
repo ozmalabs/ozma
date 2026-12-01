@@ -76,11 +76,11 @@ class ControllerFleetClient(
         return executeRaw(req) { body -> parseNodesJson(body) }
     }
 
-    /** `POST /api/v1/nodes/{id}/power` */
+    /** `POST /api/v1/nodes/{id}/power/{action}` */
     fun powerAction(nodeId: String, action: PowerAction): Result<Unit> {
         val payload = buildPowerActionPayload(action)
         val req = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/api/v1/nodes/$nodeId/power")
+            .url("${baseUrl.trimEnd('/')}${powerActionPath(nodeId, action)}")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
         return executeRaw(req) { Unit }
@@ -141,6 +141,15 @@ class ControllerFleetClient(
             .post(body.toRequestBody(jsonMediaType))
             .build()
         return executeRaw(req) { raw -> parseNodeOnboardResponse(raw) }
+    }
+
+    /** `POST /api/v1/nodes/register-phone` */
+    fun registerPhoneNode(payloadJson: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}${registerPhoneNodePath()}")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { body -> body }
     }
 
     private fun <T> executeRaw(request: Request, mapper: (String) -> T): Result<T> {
@@ -235,6 +244,11 @@ class ControllerFleetClient(
                 )
             }
         }
+
+        internal fun powerActionPath(nodeId: String, action: PowerAction): String =
+            "/api/v1/nodes/$nodeId/power/${action.wireValue}"
+
+        internal fun registerPhoneNodePath(): String = "/api/v1/nodes/register-phone"
 
         fun buildPowerActionPayload(action: PowerAction): String =
             JSONObject().put("action", action.wireValue).toString()

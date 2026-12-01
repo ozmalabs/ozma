@@ -8,11 +8,13 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.media.MediaCodec
+import android.os.Build
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -87,6 +89,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,13 +128,16 @@ import labs.ozma.android.network.MobileDeviceInfo
 import labs.ozma.android.network.MobileEnrollmentClient
 import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
+import labs.ozma.android.node.buildPhoneNodeRegistrationPayload
 import labs.ozma.android.onboarding.NodeOnboardingFormat
 import labs.ozma.android.onboarding.OnboardingPayload
 import labs.ozma.android.onboarding.QrAndNfcOnboarding
+import labs.ozma.android.onboarding.QrImageAnalyzer
 import labs.ozma.android.usb.EnumeratedUsbDevice
 import labs.ozma.android.usb.UsbOtgProvisioner
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 enum class OzmaDestination(val label: String, val icon: ImageVector) {
@@ -220,7 +226,10 @@ fun OzmaApp(
                         onEnrollRequested = onEnrollRequested,
                         fleetClient = fleetClient,
                     )
-                    OzmaDestination.DEVICES -> DevicesScreen(mobileClient = mobileClient)
+                    OzmaDestination.DEVICES -> DevicesScreen(
+                        mobileClient = mobileClient,
+                        fleetClient = fleetClient,
+                    )
                 }
             }
         }
@@ -1423,6 +1432,11 @@ private fun EnrollQrScreen(
         if (showCameraPreview && hasCameraPermission) {
             item {
                 CameraQrPreview(
+                    onQrDetected = { decoded ->
+                        uriText = decoded
+                        showCameraPreview = false
+                        cameraError = null
+                    },
                     onCameraError = { cameraError = it },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1597,16 +1611,28 @@ private fun EnrollQrScreen(
 
 @Composable
 private fun CameraQrPreview(
+    onQrDetected: (String) -> Unit,
     onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember(context) { PreviewView(context) }
+    val latestOnQrDetected by rememberUpdatedState(onQrDetected)
+    val latestOnCameraError by rememberUpdatedState(onCameraError)
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            analysisExecutor.shutdown()
+        }
+    }
 
     DisposableEffect(lifecycleOwner, previewView) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         var boundProvider: ProcessCameraProvider? = null
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        var delivered = false
         val listener = Runnable {
             try {
                 val provider = cameraProviderFuture.get()
@@ -1614,17 +1640,34 @@ private fun CameraQrPreview(
                 val preview = Preview.Builder().build().apply {
                     setSurfaceProvider(previewView.surfaceProvider)
                 }
+                val imageAnalysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .apply {
+                        setAnalyzer(
+                            analysisExecutor,
+                            QrImageAnalyzer { decoded ->
+                                mainExecutor.execute {
+                                    if (!delivered) {
+                                        delivered = true
+                                        latestOnQrDetected(decoded)
+                                    }
+                                }
+                            },
+                        )
+                    }
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
+                    imageAnalysis,
                 )
             } catch (e: Exception) {
-                onCameraError("Camera preview unavailable: ${e.message}")
+                latestOnCameraError("Camera preview unavailable: ${e.message}")
             }
         }
-        cameraProviderFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        cameraProviderFuture.addListener(listener, mainExecutor)
         onDispose {
             runCatching { boundProvider?.unbindAll() }
         }
@@ -1637,7 +1680,10 @@ private fun CameraQrPreview(
 }
 
 @Composable
-private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
+private fun DevicesScreen(
+    mobileClient: MobileEnrollmentClient?,
+    fleetClient: ControllerFleetClient?,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val usbProvisioner = remember(context) { UsbOtgProvisioner(context) }
@@ -1649,6 +1695,12 @@ private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
     var isRevoking by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var deviceToRevoke by remember { mutableStateOf<MobileDeviceInfo?>(null) }
+
+    var cameraNodeEnabled by remember { mutableStateOf(true) }
+    var micNodeEnabled by remember { mutableStateOf(true) }
+    var uac2NodeEnabled by remember { mutableStateOf(false) }
+    var isRegisteringPhoneNode by remember { mutableStateOf(false) }
+    var phoneNodeStatus by remember { mutableStateOf<String?>(null) }
 
     fun scanUsbHardware() {
         if (!usbProvisioner.isUsbHostSupported()) {
@@ -1741,6 +1793,104 @@ private fun DevicesScreen(mobileClient: MobileEnrollmentClient?) {
                     }
                 },
             )
+        }
+
+        item(key = "phone-as-node") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Phone as Ozma Node", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Register this phone on the controller mesh with optional camera, microphone, or USB UAC2 audio ports.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = cameraNodeEnabled,
+                            onClick = { cameraNodeEnabled = !cameraNodeEnabled },
+                            label = { Text("Camera") },
+                        )
+                        FilterChip(
+                            selected = micNodeEnabled,
+                            onClick = { micNodeEnabled = !micNodeEnabled },
+                            label = { Text("Microphone") },
+                        )
+                        FilterChip(
+                            selected = uac2NodeEnabled,
+                            onClick = { uac2NodeEnabled = !uac2NodeEnabled },
+                            label = { Text("USB UAC2") },
+                        )
+                    }
+                    Button(
+                        enabled = fleetClient != null && !isRegisteringPhoneNode,
+                        onClick = {
+                            scope.launch {
+                                isRegisteringPhoneNode = true
+                                phoneNodeStatus = null
+                                val activeDevice = devices.firstOrNull { !it.revoked }
+                                val fallbackModel = Build.MODEL
+                                    .lowercase()
+                                    .replace(Regex("[^a-z0-9]+"), "-")
+                                    .trim('-')
+                                    .ifEmpty { "android" }
+                                val deviceId = activeDevice?.id?.takeIf { it.isNotBlank() }
+                                    ?: "phone-$fallbackModel"
+                                val meshIp = activeDevice?.assignedIp
+                                    ?.substringBefore('/')
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: "10.202.0.2"
+                                val payloadJson = buildPhoneNodeRegistrationPayload(
+                                    deviceId = deviceId,
+                                    meshIp = meshIp,
+                                    cameraEnabled = cameraNodeEnabled,
+                                    micEnabled = micNodeEnabled,
+                                    uac2Enabled = uac2NodeEnabled,
+                                )
+                                val result = withContext(Dispatchers.IO) {
+                                    fleetClient!!.registerPhoneNode(payloadJson)
+                                }
+                                result.fold(
+                                    onSuccess = {
+                                        phoneNodeStatus = "Registered phone node $deviceId ($meshIp)"
+                                    },
+                                    onFailure = { err ->
+                                        phoneNodeStatus = "Phone node registration failed: ${err.message}"
+                                    },
+                                )
+                                isRegisteringPhoneNode = false
+                            }
+                        },
+                    ) {
+                        if (isRegisteringPhoneNode) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("Register Phone as Node")
+                    }
+                    if (fleetClient == null) {
+                        Text(
+                            "Enroll this phone first to register it as a controller node.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!phoneNodeStatus.isNullOrBlank()) {
+                        Text(
+                            phoneNodeStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
         }
 
         item(key = "enrolled-devices-header") {

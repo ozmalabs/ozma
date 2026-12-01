@@ -113,6 +113,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
 
+    // ZXing core (Apache-2.0) for FOSS-compatible QR decoding
+    implementation("com.google.zxing:core:3.5.3")
+
     // WorkManager for day-15 certificate renewal & expiry alerts
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
@@ -128,5 +131,6 @@ dependencies {
     // JVM unit testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
