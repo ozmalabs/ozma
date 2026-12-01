@@ -25,7 +25,8 @@ impl VMDisplayOutput {
             vnc_port: 0,
             dbus_console: 0,
             ivshmem_path: String::new(),
-            resolution: (1920, 1080),
+            // Unknown until a discovery source reports measured geometry.
+            resolution: (0, 0),
             capture_source_id: String::new(),
         }
     }

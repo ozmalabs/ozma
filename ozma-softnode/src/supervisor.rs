@@ -1705,13 +1705,15 @@ impl VmDisplayTopology {
     }
 }
 
-/// Automatically derive a [`VmDisplayTopology`] from QMP/libvirt/Proxmox
-/// discovery metadata when `--display-output` is omitted by the operator.
+/// Derive a [`VmDisplayTopology`] only from display metadata with known
+/// geometry when `--display-output` is omitted by the operator. A VNC port,
+/// libvirt domain, or QMP socket does not prove the guest's display dimensions.
 pub fn discover_vm_displays(vm: &VMInfo) -> VmDisplayTopology {
     if !vm.displays.is_empty() {
         let heads = vm
             .displays
             .iter()
+            .filter(|display| display.resolution.0 > 0 && display.resolution.1 > 0)
             .enumerate()
             .map(|(pos, display)| {
                 let label = if display.capture_source_id.trim().is_empty() {
@@ -1729,45 +1731,14 @@ pub fn discover_vm_displays(vm: &VMInfo) -> VmDisplayTopology {
                 VmDisplayHead {
                     index: display.index,
                     label,
-                    width: display.resolution.0.max(1),
-                    height: display.resolution.1.max(1),
+                    width: display.resolution.0,
+                    height: display.resolution.1,
                     primary: pos == 0,
                     source,
                 }
             })
             .collect();
         return VmDisplayTopology { heads };
-    }
-
-    if vm.vnc_port > 0 {
-        return VmDisplayTopology {
-            heads: vec![VmDisplayHead {
-                index: 0,
-                label: "Console_0".to_owned(),
-                width: 1920,
-                height: 1080,
-                primary: true,
-                source: Some("vnc".to_owned()),
-            }],
-        };
-    }
-
-    if vm.libvirt_domain.is_some() && !vm.has_gpu_passthrough {
-        let source = if vm.qmp_path.trim().is_empty() {
-            "dbus"
-        } else {
-            "qmp"
-        };
-        return VmDisplayTopology {
-            heads: vec![VmDisplayHead {
-                index: 0,
-                label: "Console_0".to_owned(),
-                width: 1920,
-                height: 1080,
-                primary: true,
-                source: Some(source.to_owned()),
-            }],
-        };
     }
 
     VmDisplayTopology::default()
@@ -3614,7 +3585,7 @@ mod tests {
     }
 
     #[test]
-    fn discover_vm_displays_derives_from_explicit_consoles_vnc_and_libvirt() {
+    fn discover_vm_displays_requires_measured_geometry() {
         use crate::vm_info::VMDisplayOutput;
 
         // 1. Explicit consoles populated by discovery.
@@ -3625,7 +3596,9 @@ mod tests {
         let mut d1 = VMDisplayOutput::new(1);
         d1.source_type = "vnc".to_owned();
         d1.resolution = (1280, 720);
-        explicit.displays = vec![d0, d1];
+        let unknown = VMDisplayOutput::new(2);
+        assert_eq!(unknown.resolution, (0, 0));
+        explicit.displays = vec![d0, d1, unknown];
         let topo = discover_vm_displays(&explicit);
         assert_eq!(
             topo.to_cli_specs(),
@@ -3635,23 +3608,20 @@ mod tests {
             ]
         );
 
-        // 2. VNC port discovered without explicit displays.
+        // A VNC port does not reveal guest geometry.
         let mut vnc_vm = vm("vm-vnc", "/run/ozma/vnc.qmp");
         vnc_vm.vnc_port = 5901;
-        assert_eq!(
-            discover_vm_displays(&vnc_vm).to_cli_specs(),
-            vec!["0:Console_0:1920x1080:primary:vnc"]
-        );
+        assert!(discover_vm_displays(&vnc_vm).is_empty());
 
-        // 3. Libvirt domain with QMP socket and no GPU passthrough.
+        // A domain and QMP socket do not prove a display size either.
         let mut libvirt_vm = vm("vm-libvirt", "/run/ozma/libvirt.qmp");
         libvirt_vm.libvirt_domain = Some("win11".to_owned());
-        assert_eq!(
-            discover_vm_displays(&libvirt_vm).to_cli_specs(),
-            vec!["0:Console_0:1920x1080:primary:qmp"]
-        );
+        assert!(discover_vm_displays(&libvirt_vm).is_empty());
 
-        // 4. GPU passthrough VM without explicit displays stays empty.
+        let qmp_vm = vm("vm-qmp-only", "/run/ozma/qmp-only.qmp");
+        assert!(discover_vm_displays(&qmp_vm).is_empty());
+
+        // GPU passthrough VM without measured displays also stays empty.
         let mut gpu_vm = vm("vm-gpu", "/run/ozma/gpu.qmp");
         gpu_vm.libvirt_domain = Some("gpu-win11".to_owned());
         gpu_vm.has_gpu_passthrough = true;
@@ -3659,7 +3629,7 @@ mod tests {
     }
 
     #[test]
-    fn build_child_argv_and_node_spec_wire_multivm_usb_and_auto_displays() {
+    fn build_child_argv_and_node_spec_wire_multivm_usb_and_explicit_displays() {
         let mut allocator = UdcAllocator::with_configfs_root(
             ["dummy_udc.0", "dummy_udc.1"],
             Some(PathBuf::from("/sys/kernel/config/usb_gadget")),
@@ -3721,7 +3691,7 @@ mod tests {
         assert_eq!(flag_count(&spec_a.args, "--usb-gadget"), 1);
         assert_eq!(flag_count(&spec_b.args, "--usb-gadget"), 1);
 
-        // vm-a uses explicit --display-output; vm-b derives from VNC discovery.
+        // vm-a uses an explicit --display-output; vm-b gets no invented geometry.
         assert_eq!(
             spec_a.display_outputs,
             vec!["0:Custom_0:2560x1440:primary:dbus"]
@@ -3730,14 +3700,8 @@ mod tests {
             value_after(&spec_a.args, "--display-output"),
             Some("0:Custom_0:2560x1440:primary:dbus")
         );
-        assert_eq!(
-            spec_b.display_outputs,
-            vec!["0:Console_0:1920x1080:primary:vnc"]
-        );
-        assert_eq!(
-            value_after(&spec_b.args, "--display-output"),
-            Some("0:Console_0:1920x1080:primary:vnc")
-        );
+        assert!(spec_b.display_outputs.is_empty());
+        assert_eq!(value_after(&spec_b.args, "--display-output"), None);
     }
 
     #[test]
