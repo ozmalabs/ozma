@@ -535,6 +535,9 @@ fn record_bytes(values: &[Value<'_>]) -> Result<Vec<u8>, OutputError> {
 }
 
 fn frame_with_limit(values: &[Value<'_>], limit: usize) -> Result<Vec<u8>, OutputError> {
+    if !valid_shape(Value::List(values)) {
+        return Err(OutputError::RecordTooLarge);
+    }
     let mut out = vec![RECORD_MAGIC, RENCODEPLUS, 0, 0, 0, 0, 0, 0];
     encode(Value::List(values), &mut out);
     let len = out.len() - 8;
@@ -543,6 +546,19 @@ fn frame_with_limit(values: &[Value<'_>], limit: usize) -> Result<Vec<u8>, Outpu
     }
     out[4..8].copy_from_slice(&(len as u32).to_be_bytes());
     Ok(out)
+}
+
+/// Rencodeplus uses the low tag ranges to carry collection lengths directly.
+/// Narrowing a larger collection to `u8` would otherwise wrap and produce a
+/// valid-looking record with a different shape than the value we encoded.
+fn valid_shape(value: Value<'_>) -> bool {
+    match value {
+        Value::Map(entries) => {
+            entries.len() <= 24 && entries.iter().all(|(_, value)| valid_shape(*value))
+        }
+        Value::List(items) => items.len() <= 63 && items.iter().copied().all(valid_shape),
+        Value::Int(_) | Value::Text(_) | Value::Bytes(_) => true,
+    }
 }
 
 fn encode(value: Value<'_>, out: &mut Vec<u8>) {
@@ -581,6 +597,25 @@ fn sized(data: &[u8], marker: u8, out: &mut Vec<u8>) {
 mod tests {
     use super::*;
     use crate::scene::{ImagePlacement, SceneCommit};
+
+    #[test]
+    fn rejects_collection_lengths_that_do_not_fit_rencode_tags() {
+        let list = vec![Value::Int(1); 64];
+        assert_eq!(
+            frame_with_limit(&list, MAX_RECORD),
+            Err(OutputError::RecordTooLarge)
+        );
+
+        let keys: Vec<String> = (0..25).map(|index| format!("k{index}")).collect();
+        let map: Vec<(&str, Value<'_>)> = keys
+            .iter()
+            .map(|key| (key.as_str(), Value::Int(1)))
+            .collect();
+        assert_eq!(
+            frame_with_limit(&[Value::Map(&map)], MAX_RECORD),
+            Err(OutputError::RecordTooLarge)
+        );
+    }
 
     #[test]
     fn emits_create_and_draw_then_only_move_for_placement_change() {
