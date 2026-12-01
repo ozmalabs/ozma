@@ -6,6 +6,9 @@
 use anyhow::Result;
 use axum::{routing::get, Router};
 use serde::Serialize;
+use std::io::Read;
+
+const MAX_PROC_UPTIME_BYTES: u64 = 256;
 
 /// Point-in-time system metrics snapshot pushed to Connect.
 #[allow(dead_code)]
@@ -21,14 +24,18 @@ pub struct SystemMetrics {
 #[allow(dead_code)]
 pub fn collect() -> SystemMetrics {
     // Best-effort: read from /proc; return zeros if unavailable.
-    let uptime_secs = std::fs::read_to_string("/proc/uptime")
+    let uptime_secs = std::fs::File::open("/proc/uptime")
         .ok()
-        .and_then(|s| {
-            s.split_whitespace()
-                .next()
-                .and_then(|v| v.parse::<f64>().ok())
+        .and_then(|file| {
+            let mut bytes = Vec::new();
+            file.take(MAX_PROC_UPTIME_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            (bytes.len() as u64 <= MAX_PROC_UPTIME_BYTES)
+                .then(|| String::from_utf8(bytes).ok())
+                .flatten()
         })
-        .map(|f| f as u64)
+        .and_then(|text| parse_uptime_secs(&text))
         .unwrap_or(0);
 
     SystemMetrics {
@@ -36,6 +43,24 @@ pub fn collect() -> SystemMetrics {
         mem_used_bytes: 0,
         mem_total_bytes: 0,
         uptime_secs,
+    }
+}
+
+fn parse_uptime_secs(text: &str) -> Option<u64> {
+    text.split_whitespace()
+        .next()
+        .and_then(|value| value.parse::<f64>().ok())
+        .map(|value| value as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_uptime_secs;
+
+    #[test]
+    fn parses_uptime_seconds() {
+        assert_eq!(parse_uptime_secs("123.5 456.7\n"), Some(123));
+        assert_eq!(parse_uptime_secs("not uptime"), None);
     }
 }
 
