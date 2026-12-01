@@ -25,6 +25,7 @@
 //! real grab/uinput work; [`EvdevGrabBackend`] remains the model/test seam.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::MultiseatError;
 use crate::input::InputGroup;
 use crate::input_isolation::INPUT_ISOLATION_ROUTER_NAME;
+
+const SYSFS_DEVICE_NAME_MAX_BYTES: u64 = 4 * 1024;
 
 /// Default `xinput` program name.
 pub const XINPUT_PROGRAM: &str = "xinput";
@@ -256,7 +259,7 @@ impl DeviceNameResolver for SysfsDeviceNameResolver {
         }
 
         let path = self.root.join(file_name).join("device").join("name");
-        match std::fs::read_to_string(&path) {
+        match read_bounded_sysfs_name(&path) {
             Ok(name) => {
                 let name = name.trim();
                 Ok((!name.is_empty()).then(|| name.to_owned()))
@@ -265,6 +268,21 @@ impl DeviceNameResolver for SysfsDeviceNameResolver {
             Err(error) => Err(MultiseatError::io(&path, error)),
         }
     }
+}
+
+fn read_bounded_sysfs_name(path: &std::path::Path) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(SYSFS_DEVICE_NAME_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > SYSFS_DEVICE_NAME_MAX_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "sysfs device name exceeds the configured size limit",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 /// One device from `xinput list`.
@@ -1247,5 +1265,22 @@ mod tests {
         assert!(matches!(error, MultiseatError::InputRouting(_)));
         let error = InputTarget::new("host-seat-0", "HDMI-1", "").expect_err("screen");
         assert!(matches!(error, MultiseatError::InputRouting(_)));
+    }
+
+    #[test]
+    fn sysfs_device_name_rejects_oversized_input() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("event0/device");
+        std::fs::create_dir_all(&path).expect("device dir");
+        std::fs::write(
+            path.join("name"),
+            vec![b'x'; SYSFS_DEVICE_NAME_MAX_BYTES as usize + 1],
+        )
+        .expect("name");
+        let resolver = SysfsDeviceNameResolver::new(root.path());
+        let error = resolver
+            .device_name("/dev/input/event0")
+            .expect_err("oversized name");
+        assert!(matches!(error, MultiseatError::Io { .. }));
     }
 }
