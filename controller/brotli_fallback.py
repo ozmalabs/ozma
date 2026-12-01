@@ -309,14 +309,73 @@ def decompress(data: Any) -> bytes:
 
 
 class Decompressor:
-    """Minimal ``brotli.Decompressor`` wrapper backed by :func:`decompress`."""
+    """Streaming ``brotli.Decompressor`` wrapper backed by ``libbrotlidec``."""
 
     def __init__(self) -> None:
+        libs = _load_ctypes_libraries()
+        if libs is None:
+            raise BrotliError("system libbrotlidec is not available")
+        _, decoder = libs
+        state = decoder.BrotliDecoderCreateInstance(None, None, None)
+        if not state:
+            raise BrotliError("failed to allocate Brotli decoder")
+        self._decoder = decoder
+        self._state = state
         self._finished = False
+        self._total_out = 0
+
+    def __del__(self) -> None:
+        state = getattr(self, "_state", None)
+        decoder = getattr(self, "_decoder", None)
+        if state and decoder is not None:
+            decoder.BrotliDecoderDestroyInstance(state)
+            self._state = None
 
     def process(self, data: bytes | bytearray | memoryview) -> bytes:
-        self._finished = True
-        return decompress(data)
+        if self._finished:
+            raise BrotliError("Brotli stream already finished")
+        if self._state is None:
+            raise BrotliError("Brotli decoder is closed")
+        payload = _as_bytes(data)
+        source = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
+        available_in = ctypes.c_size_t(len(payload))
+        next_in = ctypes.cast(source, _U8P) if payload else _U8P()
+        buffer = (ctypes.c_uint8 * _DECODE_CHUNK)()
+        chunks: list[bytes] = []
+
+        while True:
+            available_out = ctypes.c_size_t(_DECODE_CHUNK)
+            next_out = ctypes.cast(buffer, _U8P)
+            total_out = ctypes.c_size_t(0)
+            result = self._decoder.BrotliDecoderDecompressStream(
+                self._state,
+                ctypes.byref(available_in),
+                ctypes.byref(next_in),
+                ctypes.byref(available_out),
+                ctypes.byref(next_out),
+                ctypes.byref(total_out),
+            )
+            produced = _DECODE_CHUNK - int(available_out.value)
+            if produced:
+                self._total_out += produced
+                if self._total_out > MAX_DECOMPRESSED_BYTES:
+                    raise BrotliError(
+                        f"decompressed data exceeds {MAX_DECOMPRESSED_BYTES} bytes"
+                    )
+                chunks.append(ctypes.string_at(buffer, produced))
+
+            if result == _RESULT_SUCCESS:
+                self._finished = True
+                if int(available_in.value) != 0:
+                    raise BrotliError("Brotli data has trailing bytes")
+                return b"".join(chunks)
+            if result == _RESULT_NEEDS_MORE_OUTPUT:
+                if produced == 0:
+                    raise BrotliError("Brotli decoder made no progress")
+                continue
+            if result == _RESULT_NEEDS_MORE_INPUT:
+                return b"".join(chunks)
+            raise BrotliError("Brotli data is invalid")
 
     def is_finished(self) -> bool:
         return self._finished
