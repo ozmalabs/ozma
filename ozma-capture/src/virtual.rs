@@ -36,6 +36,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -67,6 +68,7 @@ pub const DEFAULT_CARD_LABEL_PREFIX: &str = "Ozma Virtual";
 pub const DEFAULT_DEVICE_NUMBER_START: u16 = 10;
 /// Upper bound applied to the ffmpeg `-r` argument.
 pub const MAX_FPS: u32 = 240;
+const MAX_VIRTUAL_SYSFS_NAME_BYTES: u64 = 4 * 1024;
 
 /// Configuration for one [`VirtualCapture`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -907,7 +909,7 @@ impl VirtualCaptureProvider {
                 continue;
             };
 
-            let name = match fs::read_to_string(entry.path().join("name")) {
+            let name = match read_virtual_sysfs_name(&entry.path().join("name")) {
                 Ok(name) => name.trim().to_owned(),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(sysfs_error(&entry.path().join("name"), error)),
@@ -956,6 +958,21 @@ impl VirtualCaptureProvider {
             .with_device_probe(move |path| (probe)(path))
             .with_privilege_prefix(self.privilege_prefix.clone())
     }
+}
+
+fn read_virtual_sysfs_name(path: &Path) -> std::io::Result<String> {
+    let file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_VIRTUAL_SYSFS_NAME_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_VIRTUAL_SYSFS_NAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "virtual capture sysfs name exceeds 4 KiB",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 impl CaptureProvider for VirtualCaptureProvider {
@@ -1754,6 +1771,20 @@ mod tests {
             Arc::new(FakeRunner::new()),
         );
         assert!(missing.enumerate().unwrap().is_empty());
+    }
+
+    #[test]
+    fn virtual_sysfs_name_rejects_oversized_input() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("name");
+        std::fs::write(
+            &path,
+            vec![b'x'; (MAX_VIRTUAL_SYSFS_NAME_BYTES + 1) as usize],
+        )
+        .unwrap();
+
+        let error = read_virtual_sysfs_name(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     #[tokio::test]
