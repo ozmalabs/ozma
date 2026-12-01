@@ -1,0 +1,107 @@
+name: Android CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "android/**"
+      - "ozma-android-ffi/**"
+      - "ozma-client-core/**"
+      - "ozma-protocol/**"
+      - "ozma-transport/**"
+      - "ozma-display-ir/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "ozma-android-ffi/**"
+      - "ozma-client-core/**"
+      - "ozma-protocol/**"
+      - "ozma-transport/**"
+      - "ozma-display-ir/**"
+      - ".github/workflows/android.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-ffi:
+    name: Rust FFI & JNI Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run ozma-android-ffi tests (with JNI)
+        run: cargo test -p ozma-android-ffi --features jni
+
+      - name: Run clippy on ozma-android-ffi
+        run: cargo clippy -p ozma-android-ffi --all-targets --features jni --no-deps -- -D warnings
+
+      - name: Check rustfmt on ozma-android-ffi
+        run: cargo fmt -p ozma-android-ffi -- --check
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build Android JNI libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME || env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          if [ -z "${ANDROID_NDK_HOME}" ] || [ ! -d "${ANDROID_NDK_HOME}" ]; then
+            yes | sdkmanager "ndk;27.2.12479018"
+            export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          fi
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -o android/app/src/main/jniLibs \
+            build --release -p ozma-android-ffi --features jni
+
+      - name: Upload jniLibs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jniLibs
+          path: android/app/src/main/jniLibs
+          if-no-files-found: error
+
+  android-gradle:
+    name: Android Gradle Build & Lint
+    needs: rust-ffi
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Download jniLibs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: jniLibs
+          path: android/app/src/main/jniLibs
+
+      - name: Run Gradle unit tests, lint, and builds
+        working-directory: android
+        run: gradle testFossDebugUnitTest testPlayDebugUnitTest lintFossDebug assembleFossDebug bundlePlayDebug
