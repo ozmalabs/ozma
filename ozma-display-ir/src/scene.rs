@@ -758,8 +758,13 @@ fn draw_node_on_grid(
 ) {
     let vw = viewport.width.max(1) as f32;
     let vh = viewport.height.max(1) as f32;
-    let mut gx = (((node.bounds.x - viewport.x).max(0) as f32 / vw) * cols as f32).floor() as usize;
-    let gy = (((node.bounds.y - viewport.y).max(0) as f32 / vh) * rows as f32).floor() as usize;
+    // Coordinates originate in browser snapshots and can span the full i32
+    // range. Widen before subtracting so an off-screen node cannot panic in
+    // debug builds (or wrap into the visible grid in release builds).
+    let dx = i64::from(node.bounds.x) - i64::from(viewport.x);
+    let dy = i64::from(node.bounds.y) - i64::from(viewport.y);
+    let mut gx = ((dx.max(0) as f32 / vw) * cols as f32).floor() as usize;
+    let gy = ((dy.max(0) as f32 / vh) * rows as f32).floor() as usize;
     if gy >= rows || gx >= cols {
         return;
     }
@@ -997,6 +1002,23 @@ mod tests {
         assert_eq!(hints["available"], true);
         assert_eq!(hints["controls"].as_array().unwrap().len(), 2);
         assert_eq!(scene.to_region_hints().len(), 2);
+    }
+
+    #[test]
+    fn wireframe_handles_extreme_coordinate_differences() {
+        let scene = PhysicalScene::new(
+            Rect::new(i32::MIN, i32::MIN, 100, 100),
+            vec![PhysicalNode::leaf(
+                "offscreen",
+                Rect::new(i32::MAX, i32::MAX, 10, 10),
+                NodeRole::Button,
+                NodeSource::Ocr,
+            )],
+        );
+
+        // The coordinate delta exceeds i32::MAX but should simply place the
+        // node outside the compact projection rather than panic.
+        assert!(!scene.to_wireframe(16, 6).contains("btn:offscreen"));
     }
 
     #[test]
