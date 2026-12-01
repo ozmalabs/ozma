@@ -16,6 +16,8 @@ use serde_json::json;
 use crate::error;
 
 pub(crate) const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Bound controller/node JSON responses before buffering them in memory.
+pub(crate) const MAX_JSON_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Normalise a controller or node base URL.
 ///
@@ -109,11 +111,33 @@ pub(crate) async fn send_json<T: DeserializeOwned>(
     request: RequestBuilder,
     surface: &str,
 ) -> Result<T, ApiError> {
-    let response = request.send().await.map_err(error::transport_error)?;
+    let mut response = request.send().await.map_err(error::transport_error)?;
     let status = response.status();
-    let bytes = response.bytes().await.map_err(|error| {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_JSON_RESPONSE_BYTES as u64)
+    {
+        return Err(error::controller(format!(
+            "The {surface} response exceeds the {MAX_JSON_RESPONSE_BYTES}-byte limit"
+        )));
+    }
+    let mut bytes = Vec::with_capacity(
+        response
+            .content_length()
+            .and_then(|length| usize::try_from(length).ok())
+            .unwrap_or(0)
+            .min(MAX_JSON_RESPONSE_BYTES),
+    );
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
         error::controller(format!("Could not read the {surface} response: {error}"))
-    })?;
+    })? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_JSON_RESPONSE_BYTES {
+            return Err(error::controller(format!(
+                "The {surface} response exceeds the {MAX_JSON_RESPONSE_BYTES}-byte limit"
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     if !status.is_success() {
         return Err(error::http_response_error(status, &bytes));
     }
@@ -129,7 +153,33 @@ pub(crate) async fn send_json<T: DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
+    use std::future::IntoFuture;
+
     use super::*;
+
+    #[tokio::test]
+    async fn send_json_rejects_oversized_content_length() {
+        let app = axum::Router::new().route(
+            "/large",
+            axum::routing::get(|| async {
+                (
+                    axum::http::StatusCode::OK,
+                    "x".repeat(MAX_JSON_RESPONSE_BYTES + 1),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(axum::serve(listener, app).into_future());
+
+        let client = Client::new();
+        let error =
+            send_json::<serde_json::Value>(client.get(format!("http://{address}/large")), "test")
+                .await
+                .expect_err("oversized response must be rejected");
+        assert!(error.to_string().contains("exceeds"));
+        server.abort();
+    }
 
     #[test]
     fn base_urls_are_normalised() {
