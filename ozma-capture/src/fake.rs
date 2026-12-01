@@ -195,6 +195,9 @@ struct BlocksCapture {
 
 /// Width/height, in pixels, of one synthetic color block.
 const BLOCK_PIXELS: usize = 32;
+/// Keep compressed development frames bounded even when the requested
+/// geometry is not representable as an uncompressed payload.
+const MAX_BLOCKS_COMPRESSED_PAYLOAD_BYTES: usize = 1024 * 1024;
 
 impl BlocksCapture {
     fn new(format: FrameFormat, fps: u32, frame_limit: Option<u64>) -> Self {
@@ -203,7 +206,9 @@ impl BlocksCapture {
             .pixel_format
             .nominal_len(format.width, format.height)
             .unwrap_or_else(|| {
-                ((u64::from(format.width) * u64::from(format.height)) / 64).max(64) as usize
+                ((u64::from(format.width) * u64::from(format.height)) / 64)
+                    .max(64)
+                    .min(MAX_BLOCKS_COMPRESSED_PAYLOAD_BYTES as u64) as usize
             });
         Self {
             id: "fake-capture".to_owned(),
@@ -408,6 +413,17 @@ mod tests {
                 < a.data().len() / 8,
             "mosaic payload must not be a compressible ramp"
         );
+    }
+
+    #[test]
+    fn blocks_compressed_payload_is_bounded_for_huge_geometry() {
+        let source = BlocksCapture::new(
+            FrameFormat::new(PixelFormat::Mjpeg, u32::MAX, u32::MAX),
+            30,
+            Some(1),
+        );
+
+        assert_eq!(source.payload_len, MAX_BLOCKS_COMPRESSED_PAYLOAD_BYTES);
     }
 
     #[tokio::test]
