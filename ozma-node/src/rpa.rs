@@ -673,7 +673,13 @@ fn decode_jpeg_rgb(jpeg: &[u8]) -> Result<DecodedRgbFrame, BiosBitmapError> {
             out
         }
     };
-    if rgb.len() < (pixel_count as usize) * 3 {
+    let expected_rgb_bytes = usize::try_from(pixel_count)
+        .ok()
+        .and_then(|pixels| pixels.checked_mul(3))
+        .ok_or_else(|| {
+            BiosBitmapError::Decode("decoded dimensions exceed addressable RGB storage".to_owned())
+        })?;
+    if rgb.len() < expected_rgb_bytes {
         return Err(BiosBitmapError::Decode(
             "decoded pixel buffer shorter than dimensions".to_owned(),
         ));
