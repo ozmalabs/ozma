@@ -62,6 +62,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
+use std::io::Read as _;
 use std::io::Write as _;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -549,10 +550,25 @@ impl VncPassword {
                 });
             }
         }
-        let bytes = std::fs::read(path).map_err(|source| VncPasswordError::Read {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let mut bytes = Vec::with_capacity(MAX_VNC_PASSWORD_FILE_BYTES as usize);
+        std::fs::File::open(path)
+            .map_err(|source| VncPasswordError::Read {
+                path: path.to_path_buf(),
+                source,
+            })?
+            .take(MAX_VNC_PASSWORD_FILE_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|source| VncPasswordError::Read {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        if bytes.len() as u64 > MAX_VNC_PASSWORD_FILE_BYTES {
+            return Err(VncPasswordError::TooLongAt {
+                path: path.to_path_buf(),
+                len: bytes.len(),
+                max: MAX_VNC_PASSWORD_BYTES,
+            });
+        }
         let bytes = strip_one_newline(&bytes);
         Self::from_bytes(bytes).map_err(|error| match error {
             VncPasswordError::Empty => VncPasswordError::EmptyAt {
