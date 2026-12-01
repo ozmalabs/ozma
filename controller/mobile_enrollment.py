@@ -27,7 +27,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 try:  # controller modules are imported top-level in the app
     from auth import SCOPE_ADMIN, AuthContext
@@ -45,6 +45,10 @@ MAX_PHONE_AUDIO_FRAME_BYTES = 65536
 MIN_PHONE_AUDIO_SAMPLE_RATE_HZ = 8000
 MAX_PHONE_AUDIO_SAMPLE_RATE_HZ = 192000
 VALID_PHONE_AUDIO_CHANNELS = frozenset({1, 2})
+MAX_PHONE_VIDEO_FRAME_BYTES = 524288
+MIN_PHONE_VIDEO_DIMENSION = 1
+MAX_PHONE_VIDEO_DIMENSION = 4096
+VALID_PHONE_VIDEO_CODECS = frozenset({"jpeg", "h264", "h265"})
 
 
 class MobileEnrollmentError(Exception):
@@ -325,6 +329,14 @@ class PhoneNode:
     bytes_received: int = 0
     last_seq: int | None = None
     last_audio_at: float | None = None
+    video_frames_received: int = 0
+    video_bytes_received: int = 0
+    last_video_seq: int | None = None
+    last_video_at: float | None = None
+    last_video_width: int | None = None
+    last_video_height: int | None = None
+    last_video_codec: str | None = None
+    last_video_frame: bytes | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -341,6 +353,13 @@ class PhoneNode:
             "bytes_received": self.bytes_received,
             "last_seq": self.last_seq,
             "last_audio_at": self.last_audio_at,
+            "video_frames_received": self.video_frames_received,
+            "video_bytes_received": self.video_bytes_received,
+            "last_video_seq": self.last_video_seq,
+            "last_video_at": self.last_video_at,
+            "last_video_width": self.last_video_width,
+            "last_video_height": self.last_video_height,
+            "last_video_codec": self.last_video_codec,
         }
 
 
@@ -1144,6 +1163,18 @@ class MobileEnrollmentManager:
                 bytes_received=existing.bytes_received if existing is not None else 0,
                 last_seq=existing.last_seq if existing is not None else None,
                 last_audio_at=existing.last_audio_at if existing is not None else None,
+                video_frames_received=(
+                    existing.video_frames_received if existing is not None else 0
+                ),
+                video_bytes_received=(
+                    existing.video_bytes_received if existing is not None else 0
+                ),
+                last_video_seq=existing.last_video_seq if existing is not None else None,
+                last_video_at=existing.last_video_at if existing is not None else None,
+                last_video_width=existing.last_video_width if existing is not None else None,
+                last_video_height=existing.last_video_height if existing is not None else None,
+                last_video_codec=existing.last_video_codec if existing is not None else None,
+                last_video_frame=existing.last_video_frame if existing is not None else None,
             )
             self._phone_nodes[cleaned_id] = record
 
@@ -1157,6 +1188,48 @@ class MobileEnrollmentManager:
             "registered_at": record.registered_at,
             "updated_at": record.updated_at,
         }
+
+    @staticmethod
+    def _decode_bounded_base64_payload(
+        payload_b64: Any,
+        *,
+        field_name: str,
+        max_bytes: int,
+        invalid_code: str,
+        too_large_code: str,
+    ) -> bytes:
+        """Validate and decode a non-empty bounded base64 frame payload."""
+        if not isinstance(payload_b64, str) or not payload_b64.strip():
+            raise MobileEnrollmentError(invalid_code, f"{field_name} is required", 400)
+
+        cleaned_b64 = payload_b64.strip()
+        if len(cleaned_b64) > max_bytes * 2:
+            raise MobileEnrollmentError(
+                too_large_code,
+                f"{field_name} exceeds maximum frame size ({max_bytes} bytes)",
+                400,
+            )
+
+        try:
+            decoded = base64.b64decode(cleaned_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise MobileEnrollmentError(
+                invalid_code, f"invalid base64 {field_name}: {exc}", 400
+            ) from exc
+
+        if not decoded:
+            raise MobileEnrollmentError(
+                invalid_code, f"{field_name} decoded to empty payload", 400
+            )
+
+        if len(decoded) > max_bytes:
+            raise MobileEnrollmentError(
+                too_large_code,
+                f"decoded frame exceeds {max_bytes} bytes",
+                400,
+            )
+
+        return decoded
 
     def ingest_phone_audio(
         self,
@@ -1197,35 +1270,13 @@ class MobileEnrollmentManager:
         if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool) or seq < 0):
             raise MobileEnrollmentError("invalid_seq", "seq must be a non-negative integer", 400)
 
-        if not isinstance(pcm_base64, str) or not pcm_base64.strip():
-            raise MobileEnrollmentError("invalid_audio_payload", "pcm_base64 is required", 400)
-
-        cleaned_b64 = pcm_base64.strip()
-        if len(cleaned_b64) > MAX_PHONE_AUDIO_FRAME_BYTES * 2:
-            raise MobileEnrollmentError(
-                "audio_payload_too_large",
-                f"pcm_base64 exceeds maximum frame size ({MAX_PHONE_AUDIO_FRAME_BYTES} bytes)",
-                400,
-            )
-
-        try:
-            pcm_bytes = base64.b64decode(cleaned_b64, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise MobileEnrollmentError(
-                "invalid_audio_payload", f"invalid base64 pcm_base64: {exc}", 400
-            ) from exc
-
-        if not pcm_bytes:
-            raise MobileEnrollmentError(
-                "invalid_audio_payload", "pcm_base64 decoded to empty payload", 400
-            )
-
-        if len(pcm_bytes) > MAX_PHONE_AUDIO_FRAME_BYTES:
-            raise MobileEnrollmentError(
-                "audio_payload_too_large",
-                f"decoded audio frame exceeds {MAX_PHONE_AUDIO_FRAME_BYTES} bytes",
-                400,
-            )
+        pcm_bytes = self._decode_bounded_base64_payload(
+            pcm_base64,
+            field_name="pcm_base64",
+            max_bytes=MAX_PHONE_AUDIO_FRAME_BYTES,
+            invalid_code="invalid_audio_payload",
+            too_large_code="audio_payload_too_large",
+        )
 
         now = self._now_fn()
         with self._lock:
@@ -1267,6 +1318,109 @@ class MobileEnrollmentManager:
             data = phone.to_dict()
 
         return {"ok": True, **data}
+
+    def ingest_phone_video(
+        self,
+        node_id: str,
+        *,
+        width: Any,
+        height: Any,
+        codec: Any,
+        frame_base64: Any,
+        seq: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and record a bounded Phone-as-Node video/camera uplink frame."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        for dim_name, dim_val in (("width", width), ("height", height)):
+            if (
+                not isinstance(dim_val, int)
+                or isinstance(dim_val, bool)
+                or dim_val < MIN_PHONE_VIDEO_DIMENSION
+                or dim_val > MAX_PHONE_VIDEO_DIMENSION
+            ):
+                raise MobileEnrollmentError(
+                    "invalid_video_dimensions",
+                    (
+                        f"{dim_name} must be an integer between "
+                        f"{MIN_PHONE_VIDEO_DIMENSION} and {MAX_PHONE_VIDEO_DIMENSION}"
+                    ),
+                    400,
+                )
+
+        if not isinstance(codec, str) or codec.strip().lower() not in VALID_PHONE_VIDEO_CODECS:
+            raise MobileEnrollmentError(
+                "invalid_video_codec",
+                "codec must be one of: jpeg, h264, h265",
+                400,
+            )
+        normalized_codec = codec.strip().lower()
+
+        if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool) or seq < 0):
+            raise MobileEnrollmentError("invalid_seq", "seq must be a non-negative integer", 400)
+
+        frame_bytes = self._decode_bounded_base64_payload(
+            frame_base64,
+            field_name="frame_base64",
+            max_bytes=MAX_PHONE_VIDEO_FRAME_BYTES,
+            invalid_code="invalid_video_payload",
+            too_large_code="video_payload_too_large",
+        )
+
+        now = self._now_fn()
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            phone.video_frames_received += 1
+            phone.video_bytes_received += len(frame_bytes)
+            if seq is not None:
+                phone.last_video_seq = seq
+            phone.last_video_at = now
+            phone.last_video_width = width
+            phone.last_video_height = height
+            phone.last_video_codec = normalized_codec
+            phone.last_video_frame = frame_bytes
+            phone.updated_at = now
+            video_frames_received = phone.video_frames_received
+            video_bytes_received = phone.video_bytes_received
+            last_video_seq = phone.last_video_seq
+
+        return {
+            "ok": True,
+            "node_id": cleaned_id,
+            "video_frames_received": video_frames_received,
+            "video_bytes_received": video_bytes_received,
+            "last_video_seq": last_video_seq,
+        }
+
+    def get_phone_video_latest(self, node_id: str) -> tuple[bytes, str]:
+        """Return the latest video frame bytes and media type for a PhoneNode."""
+        cleaned_id = (node_id or "").strip()
+        if not cleaned_id:
+            raise MobileEnrollmentError("invalid_node_id", "node_id is required", 400)
+
+        with self._lock:
+            phone = self._phone_nodes.get(cleaned_id)
+            if phone is None:
+                raise MobileEnrollmentError(
+                    "phone_node_not_found", f"phone node {cleaned_id} not found", 404
+                )
+            if phone.last_video_frame is None:
+                raise MobileEnrollmentError(
+                    "video_frame_not_found",
+                    f"no video frame received yet for phone node {cleaned_id}",
+                    404,
+                )
+            frame_bytes = phone.last_video_frame
+            codec = phone.last_video_codec
+
+        media_type = "image/jpeg" if codec == "jpeg" else "application/octet-stream"
+        return frame_bytes, media_type
 
     def enqueue_agent_approval(
         self,
@@ -1802,6 +1956,34 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
             return manager.get_phone_status(node_id)
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
+
+    @nodes_router.post("/{node_id}/phone-video")
+    def post_phone_video(
+        request: Request,
+        node_id: str,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        _require_auth_ctx(request)
+        try:
+            return manager.ingest_phone_video(
+                node_id,
+                width=body.get("width"),
+                height=body.get("height"),
+                codec=body.get("codec"),
+                frame_base64=body.get("frame_base64"),
+                seq=body.get("seq"),
+            )
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+
+    @nodes_router.get("/{node_id}/phone-video/latest")
+    def get_phone_video_latest(request: Request, node_id: str) -> Response:
+        _require_auth_ctx(request)
+        try:
+            frame_bytes, media_type = manager.get_phone_video_latest(node_id)
+        except MobileEnrollmentError as err:
+            raise _http_error(err) from err
+        return Response(content=frame_bytes, media_type=media_type)
 
     def _list_pending_approvals(request: Request) -> dict[str, Any]:
         _require_auth_ctx(request)
