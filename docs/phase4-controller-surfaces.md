@@ -15,6 +15,7 @@ results.
 
 | Surface | Controller consumer | Decision | Exact provider gap |
 |---|---|---|---|
+| `GET /api/v1/nodes`, `/api/v1/nodes/{id}`, and `/api/v1/seats` | Controller fleet inventory and seat grouping | **Implemented (read-scoped)** | Fleet/node discovery and persisted seat grouping require controller `SCOPE_READ`; registration and heartbeat remain exempt telemetry paths. Responses never include node bearer tokens. |
 | `/api/v1/rpa/type` | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/type`) | **Implemented** | Uses the same `SharedSink` and keyboard-layout mapping as `/input/type`. Replies 503 `input-unavailable` when no sink is configured. |
 | `/api/v1/rpa/key` | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/key`) | **Implemented** | Named keys, printable characters, the Python node's integer `modifier` bitmask, `modifiers` names, and the `keys` hotkey form all dispatch HID events through the sink. |
 | `/api/v1/rpa/click` (coordinate) | `controller/api.py::_node_rpa_proxy` (`/api/v1/nodes/{id}/rpa/click`) | **Implemented** | Pixel coordinates are scaled using known display dimensions and sent through the validated mouse input sink; element targeting is not inferred. |

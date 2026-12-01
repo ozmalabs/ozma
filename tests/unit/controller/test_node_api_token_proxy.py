@@ -561,6 +561,48 @@ def test_node_seat_metadata_reads_require_read_scope(
     assert allowed.status_code == 200, allowed.text
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/v1/nodes",
+        f"/api/v1/nodes/{NODE_ID}",
+        "/api/v1/seats",
+    ],
+)
+def test_fleet_inventory_reads_require_read_scope(
+    fake_node, tmp_path, monkeypatch, url
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        fake_node.server_address[1],
+        tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    client = _client(app)
+    denied = client.get(url, headers={"Authorization": "Bearer write-token"})
+    allowed = client.get(url, headers={"Authorization": "Bearer read-token"})
+
+    assert denied.status_code == 403, denied.text
+    assert allowed.status_code == 200, allowed.text
+
+
 def test_node_activation_requires_write_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

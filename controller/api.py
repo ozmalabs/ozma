@@ -1162,7 +1162,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.get("/api/v1/nodes")
-    async def list_nodes() -> dict[str, Any]:
+    async def list_nodes(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         active = state.active_node_id
         nodes = []
         for n in state.nodes.values():
@@ -1182,7 +1183,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         }
 
     @app.get("/api/v1/nodes/{node_id}")
-    async def get_node(node_id: str) -> dict[str, Any]:
+    async def get_node(request: Request, node_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
@@ -1197,7 +1199,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return d
 
     @app.get("/api/v1/seats")
-    async def list_seats() -> dict[str, Any]:
+    async def list_seats(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """Read-only seat groups derived from registered nodes.
 
         Grouping prefers an explicit ``seat_id``/``parent_node_id`` and falls
