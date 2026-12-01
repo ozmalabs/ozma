@@ -832,11 +832,18 @@ step; **Gap** = no Rust path.
 
 **P1 — required before claiming Phase 4 complete, but not all block the overlap**
 
-- **Controller VNC OCR garbling.** `POST /api/v1/screen/read` returns 200 with
-  the correct 1280x800 frame transport, but `controller/screen_reader.py`
-  selects its bitmap terminal decoder and returns garbage on the anti-aliased
-  VGA console; `tesseract` reads the same frame correctly. Fix screen-type/OCR
-  selection (controller-side, not RFB). `testbench._capture_results` inherits it.
+- **Controller VNC OCR garbling — resolved for auto mode.** Large frames prefer
+  Tesseract over bitmap OCR in `controller/screen_reader.py`; regression
+  coverage is in
+  `tests/unit/controller/test_screen_ocr.py::test_large_terminal_frame_prefers_tesseract_over_bitmap`.
+  Live VNC evidence later in
+  [`phase4-live-cutover-report.md`](phase4-live-cutover-report.md) records
+  readable Alpine console text at 1280x800 (`ocr_method=tesseract`, confidence
+  0.82). This depends on Tesseract being installed and available; OCR quality
+  still depends on the captured frame and should be validated for other guests
+  and display modes. Explicit bitmap OCR remains available and may be unsuitable
+  for anti-aliased text. `testbench._capture_results` uses the same controller
+  OCR path.
 - **Native WebRTC.** The worker is still Python (`scripts/webrtc/`), invoked as
   a helper; the demo now wires it and survives modesets, but fit can pick the
   transient boot head, geometry is not reported, and audio is unvalidated.
