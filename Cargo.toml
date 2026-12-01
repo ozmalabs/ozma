@@ -45,6 +45,7 @@ members = [
     "ozma-display-ir",
     "ozma-fonts",
     "ozma-target",
+    "ozma-android-ffi",
 ]
 
 [workspace.dependencies]
