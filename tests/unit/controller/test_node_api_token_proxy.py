@@ -155,6 +155,81 @@ def _client(app):
     return TestClient(app)
 
 
+def test_camera_routes_require_matching_scopes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-token"
+            else None
+        ),
+    )
+    app, _ = _build_app(
+        1, tmp_path, global_token=TOKEN, auth_enabled=True, mesh_ca=mesh_ca
+    )
+    client = _client(app)
+    read_headers = {"Authorization": "Bearer read-token"}
+    write_headers = {"Authorization": "Bearer write-token"}
+    for path in ("/api/v1/cameras", "/api/v1/cameras/access-log"):
+        allowed = client.get(path, headers=read_headers)
+        denied = client.get(path, headers=write_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+    read_denied = client.post("/api/v1/cameras", json={}, headers=read_headers)
+    write_allowed = client.post("/api/v1/cameras", json={}, headers=write_headers)
+    assert read_denied.status_code == 403, read_denied.text
+    assert write_allowed.status_code != 403, write_allowed.text
+    for path in (
+        "/api/v1/cameras/demo/snapshot",
+        "/api/v1/cameras/demo/advise",
+    ):
+        allowed = client.get(path, headers=read_headers) if path.endswith("snapshot") else client.post(path, json={}, headers=read_headers)
+        denied = client.get(path, headers=write_headers) if path.endswith("snapshot") else client.post(path, json={}, headers=write_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+    write_denied = client.post(
+        "/api/v1/cameras/demo/start", headers=read_headers
+    )
+    write_allowed = client.post(
+        "/api/v1/cameras/demo/start", headers=write_headers
+    )
+    assert write_denied.status_code == 403, write_denied.text
+    assert write_allowed.status_code != 403, write_allowed.text
+    for path in ("/api/v1/cameras/whip", "/api/v1/cameras/whip/demo"):
+        allowed = client.get(path, headers=read_headers)
+        denied = client.get(path, headers=write_headers)
+        assert allowed.status_code != 403, (path, allowed.text)
+        assert denied.status_code == 403, (path, denied.text)
+    offer_denied = client.post(
+        "/api/v1/cameras/whip",
+        content="v=0",
+        headers={**read_headers, "content-type": "application/sdp"},
+    )
+    offer_allowed = client.post(
+        "/api/v1/cameras/whip",
+        content="v=0",
+        headers={**write_headers, "content-type": "application/sdp"},
+    )
+    assert offer_denied.status_code == 403, offer_denied.text
+    assert offer_allowed.status_code != 403, offer_allowed.text
+    for method, path in (
+        ("patch", "/api/v1/cameras/whip/demo"),
+        ("delete", "/api/v1/cameras/whip/demo"),
+    ):
+        denied = getattr(client, method)(path, headers=read_headers)
+        allowed = getattr(client, method)(path, headers=write_headers)
+        assert denied.status_code == 403, (path, denied.text)
+        assert allowed.status_code != 403, (path, allowed.text)
+
+
 def test_recording_and_network_health_routes_require_matching_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

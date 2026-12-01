@@ -7171,7 +7171,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Camera endpoints ---
 
     @app.get("/api/v1/cameras")
-    async def list_cameras() -> dict[str, Any]:
+    async def list_cameras(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not camera_mgr:
             return {"cameras": []}
         return {
@@ -7181,6 +7182,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.get("/api/v1/cameras/{camera_id}")
     async def get_camera(request: Request, camera_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         # Route /cameras/whip is a WHIP session list — forward to that handler
         if camera_id == "whip":
             if not mobile_cam:
@@ -7195,7 +7197,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return cam.to_dict()
 
     @app.post("/api/v1/cameras")
-    async def add_camera(body: dict = {}) -> dict[str, Any]:
+    async def add_camera(request: Request, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         cam = camera_mgr.add_camera(body)
@@ -7204,7 +7207,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return cam.to_dict()
 
     @app.put("/api/v1/cameras/{camera_id}")
-    async def update_camera(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def update_camera(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         ok = camera_mgr.update_camera(camera_id, body)
@@ -7213,7 +7217,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.delete("/api/v1/cameras/{camera_id}")
-    async def delete_camera(camera_id: str) -> dict[str, Any]:
+    async def delete_camera(request: Request, camera_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         ok = camera_mgr.remove_camera(camera_id)
@@ -7222,7 +7227,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/cameras/{camera_id}/privacy/acknowledge")
-    async def acknowledge_camera_privacy(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def acknowledge_camera_privacy(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """Acknowledge the privacy notice for a camera. Required before enabling."""
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
@@ -7237,7 +7243,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         }
 
     @app.post("/api/v1/cameras/{camera_id}/privacy/level")
-    async def set_camera_privacy_level(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def set_camera_privacy_level(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         level = body.get("level", "disabled")
@@ -7249,7 +7256,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "level": level}
 
     @app.post("/api/v1/cameras/{camera_id}/privacy/zones")
-    async def add_privacy_zone(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def add_privacy_zone(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         from camera_manager import PrivacyZone
@@ -7264,7 +7272,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/cameras/{camera_id}/start")
-    async def start_camera_capture(camera_id: str) -> dict[str, Any]:
+    async def start_camera_capture(request: Request, camera_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         ok = await camera_mgr.start_capture(camera_id)
@@ -7273,7 +7282,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.post("/api/v1/cameras/{camera_id}/stop")
-    async def stop_camera_capture(camera_id: str) -> dict[str, Any]:
+    async def stop_camera_capture(request: Request, camera_id: str) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         ok = await camera_mgr.stop_capture(camera_id)
@@ -7282,7 +7292,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.get("/api/v1/cameras/{camera_id}/snapshot")
-    async def camera_snapshot(camera_id: str) -> Any:
+    async def camera_snapshot(request: Request, camera_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
         if not camera_mgr:
             raise HTTPException(status_code=503, detail="Cameras not available")
         from fastapi.responses import Response
@@ -7292,13 +7303,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return Response(content=data, media_type="image/jpeg")
 
     @app.get("/api/v1/cameras/access-log")
-    async def camera_access_log(camera_id: str = "", limit: int = 100) -> dict[str, Any]:
+    async def camera_access_log(request: Request, camera_id: str = "", limit: int = 100) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         if not camera_mgr:
             return {"entries": []}
         return {"entries": camera_mgr.get_access_log(camera_id or None, limit)}
 
     @app.post("/api/v1/cameras/{camera_id}/advise")
-    async def advise_camera(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def advise_camera(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
         """
         Snapshot the camera and return AI-generated name/zone/trigger advice.
 
@@ -7341,7 +7354,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return result
 
     @app.post("/api/v1/cameras/{camera_id}/apply-advice")
-    async def apply_camera_advice(camera_id: str, body: dict = {}) -> dict[str, Any]:
+    async def apply_camera_advice(request: Request, camera_id: str, body: dict = {}) -> dict[str, Any]:
+        _require_scope(request, SCOPE_WRITE)
         """
         Apply a chosen advice profile to the camera.
 
@@ -7447,6 +7461,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
           Location: /api/v1/cameras/whip/{session_id}
           Body: SDP answer text
         """
+        _require_scope(request, SCOPE_WRITE)
         if not mobile_cam:
             raise HTTPException(status_code=503, detail="Mobile camera ingest not available")
 
@@ -7489,6 +7504,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         Returns: 204 No Content
         """
+        _require_scope(request, SCOPE_WRITE)
         if not mobile_cam:
             raise HTTPException(status_code=503, detail="Mobile camera ingest not available")
 
@@ -7506,8 +7522,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return Response(status_code=204)
 
     @app.delete("/api/v1/cameras/whip/{session_id}")
-    async def whip_delete(session_id: str) -> dict[str, Any]:
+    async def whip_delete(request: Request, session_id: str) -> dict[str, Any]:
         """Teardown a WHIP session."""
+        _require_scope(request, SCOPE_WRITE)
         if not mobile_cam:
             raise HTTPException(status_code=503, detail="Mobile camera ingest not available")
         session = await mobile_cam.get_session(session_id)
@@ -7517,15 +7534,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True}
 
     @app.get("/api/v1/cameras/whip")
-    async def whip_list() -> dict[str, Any]:
+    async def whip_list(request: Request) -> dict[str, Any]:
         """List active WHIP (mobile camera) sessions."""
+        _require_scope(request, SCOPE_READ)
         if not mobile_cam:
             return {"sessions": []}
         return {"sessions": await mobile_cam.list_sessions()}
 
     @app.get("/api/v1/cameras/whip/{session_id}")
-    async def whip_get(session_id: str) -> dict[str, Any]:
+    async def whip_get(request: Request, session_id: str) -> dict[str, Any]:
         """Get stats/status for a WHIP session."""
+        _require_scope(request, SCOPE_READ)
         if not mobile_cam:
             raise HTTPException(status_code=503, detail="Mobile camera ingest not available")
         session = await mobile_cam.get_session(session_id)

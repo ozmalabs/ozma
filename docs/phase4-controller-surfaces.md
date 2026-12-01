@@ -22,6 +22,10 @@ Controller device-metrics reads and queries (`GET /api/v1/metrics*` and
 Controller screen-reader capture and programmable-keyboard/layout reads require
 `SCOPE_READ`; `/api/v1/paste/key` is a `SCOPE_WRITE` input mutation.
 
+Camera inventory, snapshots, access logs, and advice reads require `SCOPE_READ`;
+camera creation, privacy/capture controls, advice application, and WHIP ingest
+mutations require `SCOPE_WRITE`.
+
 Controller terminal session listing requires `SCOPE_READ`; terminal creation,
 close, and resize require `SCOPE_WRITE`. The authenticated terminal WebSocket
 keeps its existing connection-level authentication.
