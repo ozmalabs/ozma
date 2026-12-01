@@ -17,7 +17,7 @@
 
 use std::fmt;
 use std::fs::OpenOptions;
-use std::io;
+use std::io::{self, Read};
 use std::net::Ipv4Addr;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -43,6 +43,22 @@ pub const DEFAULT_NAT_TABLE: &str = "ozma_mesh";
 pub const TUN_DEVICE: &str = "/dev/net/tun";
 /// IPv4 forwarding sysctl.
 pub const IPV4_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
+const MAX_SYSFS_TEXT_BYTES: usize = 4096;
+
+fn read_bounded_text(mut reader: impl Read) -> io::Result<String> {
+    let mut bytes = Vec::with_capacity(MAX_SYSFS_TEXT_BYTES + 1);
+    reader
+        .by_ref()
+        .take((MAX_SYSFS_TEXT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_SYSFS_TEXT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("sysfs text exceeds {MAX_SYSFS_TEXT_BYTES} bytes"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
 /// Smallest MTU accepted for an IPv4 mesh interface.
 pub const MIN_MTU: u16 = 68;
 /// Largest accepted MTU.
@@ -192,7 +208,7 @@ impl FileOpener for SystemSysfs {
     }
 
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
-        std::fs::read_to_string(path)
+        read_bounded_text(std::fs::File::open(path)?)
     }
 
     fn write(&self, path: &Path, contents: &str) -> io::Result<()> {
@@ -1855,6 +1871,16 @@ mod tests {
         // Nothing applied: stop must not invoke the runner at all.
         dataplane.stop().unwrap();
         assert_eq!(dataplane.status().state, DataplaneState::Stopped);
+    }
+
+    #[test]
+    fn sysfs_text_reader_rejects_oversized_and_invalid_input() {
+        let oversized =
+            read_bounded_text(std::io::Cursor::new(vec![b'x'; MAX_SYSFS_TEXT_BYTES + 1]));
+        assert_eq!(oversized.unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+        let invalid = read_bounded_text(std::io::Cursor::new(vec![0xff]));
+        assert_eq!(invalid.unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 
     /// Live kernel test. Ignored by default and additionally gated by
