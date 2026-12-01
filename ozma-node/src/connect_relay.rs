@@ -274,6 +274,36 @@ async fn bounded_response_bytes(
     Ok(bytes)
 }
 
+/// Read an error body without allowing a remote endpoint to force an
+/// unbounded allocation. Error responses are retained for diagnostics, so
+/// mark the returned text when the body had to be clipped.
+async fn bounded_error_body(response: reqwest::Response) -> String {
+    let mut bytes = Vec::with_capacity(MAX_CONNECT_RESPONSE_BYTES.min(4096));
+    let mut truncated = response
+        .content_length()
+        .is_some_and(|length| length > MAX_CONNECT_RESPONSE_BYTES as u64);
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            truncated = true;
+            break;
+        };
+        let remaining = MAX_CONNECT_RESPONSE_BYTES.saturating_sub(bytes.len());
+        if chunk.len() > remaining {
+            bytes.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    if truncated {
+        format!("{text} [response body truncated at {MAX_CONNECT_RESPONSE_BYTES} bytes]")
+    } else {
+        text.into_owned()
+    }
+}
+
 // ── Relay config rendering & setup ───────────────────────────────────────────
 
 /// Render a `wg-quick` INI configuration for the given [`RelayParams`].
@@ -431,7 +461,7 @@ impl ConnectRelayClient {
 
         let status = resp.status();
         if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
+            let text = bounded_error_body(resp).await;
             return Err(ConnectRelayError::HttpStatus {
                 endpoint: endpoint.to_owned(),
                 status: status.as_u16(),
@@ -486,7 +516,7 @@ impl ConnectRelayClient {
 
         let http_status = resp.status();
         if !http_status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
+            let text = bounded_error_body(resp).await;
             return Err(ConnectRelayError::HttpStatus {
                 endpoint: endpoint.to_owned(),
                 status: http_status.as_u16(),
@@ -524,7 +554,7 @@ impl ConnectRelayClient {
 
         let http_status = resp.status();
         if !http_status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
+            let text = bounded_error_body(resp).await;
             return Err(ConnectRelayError::HttpStatus {
                 endpoint: endpoint.to_owned(),
                 status: http_status.as_u16(),
@@ -585,7 +615,7 @@ impl ConnectRelayClient {
 
         let http_status = resp.status();
         if !http_status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
+            let text = bounded_error_body(resp).await;
             return Err(ConnectRelayError::HttpStatus {
                 endpoint: endpoint.to_owned(),
                 status: http_status.as_u16(),
@@ -923,6 +953,27 @@ mod tests {
         let error = client.register_once().await.unwrap_err();
         assert!(matches!(error, ConnectRelayError::InvalidResponse { .. }));
         assert!(error.to_string().contains("limit"));
+    }
+
+    #[tokio::test]
+    async fn register_error_body_is_bounded_and_marked_truncated() {
+        let body = Box::leak(
+            format!("error:{}", "x".repeat(MAX_CONNECT_RESPONSE_BYTES + 1024)).into_boxed_str(),
+        );
+        let (base_url, _requests) =
+            spawn_mock_connect_server(vec![("500 Internal Server Error", body)]).await;
+        let cfg = ConnectRelayConfig {
+            api_base: base_url,
+            token: "test-connect-token".to_owned(),
+            machine_id: "node-test-large-error".to_owned(),
+            ..Default::default()
+        };
+        let client = ConnectRelayClient::new(cfg).unwrap();
+
+        let error = client.register_once().await.unwrap_err();
+        let rendered = error.to_string();
+        assert!(rendered.contains("response body truncated"));
+        assert!(rendered.len() < MAX_CONNECT_RESPONSE_BYTES + 256);
     }
 
     #[tokio::test]
