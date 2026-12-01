@@ -9,6 +9,8 @@
 //! 4. serve the versioned node API;
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
+use std::fs::File;
+use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -1855,7 +1857,7 @@ fn default_hostname() -> String {
 
 fn default_hw() -> String {
     // Best-effort: read /proc/device-tree/model (Raspberry Pi etc.)
-    if let Ok(model) = std::fs::read_to_string("/proc/device-tree/model") {
+    if let Ok(model) = read_bounded_text(std::path::Path::new("/proc/device-tree/model"), 4096) {
         let model = model.trim_end_matches('\0').trim();
         if !model.is_empty() {
             return model
@@ -1867,6 +1869,20 @@ fn default_hw() -> String {
         }
     }
     std::env::consts::ARCH.to_string()
+}
+
+fn read_bounded_text(path: &std::path::Path, limit: u64) -> std::io::Result<String> {
+    let file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "text file exceeds the configured limit",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "text is not UTF-8"))
 }
 
 /// Resolve the HLS pixel-format flags into one target.
@@ -5805,6 +5821,18 @@ pub fn node_id_for(name: &str) -> NodeId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_text_reader_rejects_oversized_and_invalid_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model");
+        std::fs::write(&path, vec![b'x'; 9]).unwrap();
+        assert!(read_bounded_text(&path, 8).is_err());
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(read_bounded_text(&path, 8).is_err());
+        std::fs::write(&path, b"Raspberry Pi\0").unwrap();
+        assert_eq!(read_bounded_text(&path, 32).unwrap(), "Raspberry Pi\0");
+    }
 
     fn parse_args<I, T>(itr: I) -> Box<Args>
     where
