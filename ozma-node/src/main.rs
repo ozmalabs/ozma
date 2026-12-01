@@ -124,8 +124,9 @@ pub struct Args {
     #[arg(long, env = "OZMA_PROFILE", value_enum, default_value_t = NodeProfile::Hardware)]
     pub profile: NodeProfile,
 
-    /// Opt in to Linux AT-SPI2 accessibility capture for `/ui/hints` and
-    /// `/ui/scene`. Desktop-only; `/ui/hints` is public and returns accessible labels.
+    /// Opt in to native accessibility capture for `/ui/hints` and `/ui/scene`:
+    /// Linux AT-SPI2, Windows UI Automation, or macOS Accessibility (AX).
+    /// Desktop-only; `/ui/hints` is public and returns accessible labels.
     #[arg(
         long,
         env = "OZMA_UI_ACCESSIBILITY",
@@ -2017,9 +2018,9 @@ async fn run() -> std::process::ExitCode {
         error!("UI scene providers require --profile desktop");
         std::process::exit(2);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     if args.ui_accessibility {
-        error!("--ui-accessibility is currently implemented only on Linux");
+        error!("--ui-accessibility is supported only on Linux, Windows, and macOS");
         std::process::exit(2);
     }
     if args.ui_cdp_endpoint.is_none()
