@@ -106,16 +106,6 @@ async fn scrape(
         .unwrap()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::MAX_METRICS_RESPONSE_BYTES;
-
-    #[test]
-    fn metrics_response_limit_is_explicit_and_nonzero() {
-        assert_eq!(MAX_METRICS_RESPONSE_BYTES, 1024 * 1024);
-    }
-}
-
 /// Start the metrics scrape server and block until it exits.
 pub async fn serve(addr: String, registry: Arc<Registry>) -> Result<()> {
     let app = Router::new()
@@ -130,7 +120,12 @@ pub async fn serve(addr: String, registry: Arc<Registry>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_uptime_secs;
+    use super::{parse_uptime_secs, MAX_METRICS_RESPONSE_BYTES};
+
+    #[test]
+    fn metrics_response_limit_is_explicit_and_nonzero() {
+        assert_eq!(MAX_METRICS_RESPONSE_BYTES, 1024 * 1024);
+    }
 
     #[test]
     fn parses_uptime_seconds() {

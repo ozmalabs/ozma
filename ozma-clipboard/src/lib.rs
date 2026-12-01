@@ -308,7 +308,6 @@ async fn wl_copy(text: &str) -> Result<(), String> {
         .args(wl_copy_args())
         .stdin(std::process::Stdio::piped())
         .spawn()
-        .await
         .map_err(|e| e.to_string())?;
     let mut stdin = child
         .stdin
