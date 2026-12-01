@@ -132,8 +132,8 @@ impl WebRtcAudioBackend {
 /// Which helper implementation serves the WebRTC stream.
 ///
 /// The backend is selected explicitly by the operator; it is never inferred
-/// from a missing binary. The native helper is video-only and never claims
-/// audio capture.
+/// from a missing binary. Both helpers can carry audio when a source is
+/// configured; status reports configuration intent, not successful capture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WebRtcBackend {
@@ -857,6 +857,11 @@ impl HelperSpawner for SystemHelperSpawner {
 
         let stream = connect_with_timeout(&mut child, config)?;
         if config.turn_server.is_some() {
+            if let Err(error) = verify_helper_peer_pid(&stream, pid, &config.socket_path) {
+                let _ = child.start_kill();
+                let _ = child.wait();
+                return Err(error);
+            }
             if let Err(error) = configure_ice_v1(&stream, config) {
                 let _ = child.start_kill();
                 let _ = child.wait();
@@ -920,6 +925,11 @@ fn configure_ice_v1(
         WebRtcError::InvalidConfig("TURN password is missing from ICE configuration".to_owned())
     })?;
 
+    stream
+        .set_read_timeout(Some(config.startup_timeout))
+        .and_then(|()| stream.set_write_timeout(Some(config.startup_timeout)))
+        .map_err(|error| WebRtcError::Io(format!("could not bound ICE handoff: {error}")))?;
+
     let request = ConfigureIce {
         message_type: "configure-ice",
         version: 1,
@@ -930,10 +940,6 @@ fn configure_ice_v1(
     let mut message = serde_json::to_vec(&request).map_err(|_| {
         WebRtcError::HelperError("could not encode protected ICE configuration".to_owned())
     })?;
-    stream
-        .set_read_timeout(Some(config.startup_timeout))
-        .and_then(|()| stream.set_write_timeout(Some(config.startup_timeout)))
-        .map_err(|error| WebRtcError::Io(format!("could not bound ICE handoff: {error}")))?;
     let sent = stream
         .write_all(&message)
         .and_then(|()| stream.write_all(b"\n"));
@@ -979,6 +985,61 @@ fn configure_ice_v1(
         ));
     }
     Ok(())
+}
+
+/// Authenticate the local helper before sending it TURN credentials. The
+/// socket path alone is not an identity: another process can win a bind race
+/// in a shared temporary directory. Linux peer credentials bind the accepted
+/// stream to the PID returned by `Command::spawn`.
+#[cfg(target_os = "linux")]
+fn verify_helper_peer_pid(
+    stream: &std::os::unix::net::UnixStream,
+    expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    use std::os::fd::AsRawFd;
+
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `credentials` is writable storage of the size supplied in
+    // `length`; the connected Unix socket remains alive for the call.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "could not authenticate WebRTC helper peer credentials".to_owned(),
+        });
+    }
+    // SAFETY: getsockopt succeeded and returned exactly a `ucred`.
+    let credentials = unsafe { credentials.assume_init() };
+    if credentials.pid < 0 || Some(credentials.pid as u32) != expected_pid {
+        return Err(WebRtcError::Connect {
+            path: path.to_owned(),
+            message: "WebRTC signaling socket is not owned by the spawned helper".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn verify_helper_peer_pid(
+    _stream: &std::os::unix::net::UnixStream,
+    _expected_pid: Option<u32>,
+    path: &std::path::Path,
+) -> Result<(), WebRtcError> {
+    Err(WebRtcError::Connect {
+        path: path.to_owned(),
+        message: "protected TURN handoff requires helper peer-PID authentication on this platform"
+            .to_owned(),
+    })
 }
 
 #[cfg(unix)]

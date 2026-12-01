@@ -1622,13 +1622,13 @@ pub struct Args {
     #[arg(long, env = "OZMA_WEBRTC_HELPER", value_name = "PATH")]
     pub webrtc_helper: Option<std::path::PathBuf>,
 
-    /// Use the native Rust `ozma-webrtc-native` helper (video-only).
+    /// Use the native Rust `ozma-webrtc-native` helper.
     ///
     /// Without `--webrtc-helper`, the binary is looked up next to `ozma-node`
     /// and then on `PATH`; it is never substituted for a configured Python
     /// helper. Any `--webrtc-helper-script` is ignored for this backend.
-    /// Native audio is not implemented, so `/api/v1/connection` reports
-    /// `webrtc_audio_configured=false` even if an audio source is supplied.
+    /// When `--webrtc-audio-source` is supplied, the native helper captures
+    /// Opus audio. Connection status reports configuration intent only.
     #[arg(long, env = "OZMA_WEBRTC_NATIVE")]
     pub webrtc_native: bool,
 
@@ -4057,8 +4057,8 @@ async fn run() -> std::process::ExitCode {
                  helper (`--webrtc-helper` or the opt-in native `--webrtc-native`). POST /codec \
                  validates an override and, when HLS is running, restarts the pipeline with the \
                  mapped encoder; with HLS off it is stored with pending_restart. Still not \
-                 implemented: live D-Bus/VNC validation in CI, per-VM provisioning \
-                 (ozma-softnode supervisor), and WebRTC audio (native is video-only). Do not treat \
+                 implemented: live D-Bus/VNC validation in CI and per-VM provisioning \
+                 (ozma-softnode supervisor). Do not treat \
                  WebRTC as functional without a configured helper."
             );
         }

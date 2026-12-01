@@ -188,6 +188,20 @@ New node coverage:
 
 ## 5. Live evidence
 
+### Current status correction (2026-12-01)
+
+The node status integration gap described below was subsequently closed. Both
+backends now report `webrtc_audio_configured` and `webrtc_audio_source` as
+configuration intent when a source is configured; the native helper supports
+Opus. This status does not assert that the monitor opened, audio was captured,
+or the peer negotiated an audio track. The corresponding node and controller
+status coverage is present in `native_status_never_claims_audio` (historical
+test name) and `connection_reports_native_backend_audio_intent`.
+
+The installer and CLI descriptions have also been updated to advertise native
+Opus support. The live multi-console/browser and forced-relay acceptance gaps
+below remain open.
+
 ### 5.1 Node + native helper + GStreamer peer, 640x480
 
 Node (deterministic fake capture source, explicitly selected native backend):
@@ -392,10 +406,9 @@ the default source.
 
 ## 7. Remaining gaps
 
-1. **Node status still reports native as video-only.** The helper streams Opus
-   when a source is configured, but `ozma-node`'s backend capability/status
-   contract and its tests still say video-only. This pass deliberately did not
-   widen that contract; only the helper changed.
+1. **Closed: node status reports native audio configuration intent.** See the
+   current status correction above. Live proof of captured and negotiated
+   audio remains separate from configuration status.
 2. **`--multi-console-webrtc` was not exercised live with two D-Bus consoles**
    on this host. The manager clones the backend and derives per-console
    socket/shm paths; only config/status unit tests and two independent helper
