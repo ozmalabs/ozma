@@ -139,6 +139,14 @@ def _require_font(key: str) -> tuple[Path, dict[str, Any]]:
             f"{key}: {entry['basename']} not installed "
             f"({entry.get('skip_reason', 'absent')})"
         )
+    expected_sha256 = entry.get("expected", {}).get("sha256")
+    if expected_sha256:
+        actual_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual_sha256 != expected_sha256:
+            pytest.skip(
+                f"{key}: installed {entry['basename']} differs from the golden "
+                "font file; metadata is version-specific"
+            )
     return path, entry
 
 

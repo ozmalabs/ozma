@@ -6,6 +6,7 @@
 
 use ozma_mesh::error::{MeshError, Result};
 use ozma_mesh::{MeshManager, MeshNode};
+use std::net::SocketAddr;
 
 /// Two ephemeral loopback ports.  If these happen to be in use the test will
 /// fail with a bind error; pick different values if that occurs.
@@ -18,15 +19,21 @@ const IP_B: &str = "10.200.2.1";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-/// Build a `MeshNode` whose `mesh_ip` is overridden to `127.0.0.1` so that
-/// UDP packets actually reach the loopback socket.
-fn loopback_peer(id: &str, pubkey: ozma_mesh::WgPublicKey, port: u16) -> MeshNode {
-    MeshNode {
+/// Build a peer with a valid overlay address and a separate loopback UDP
+/// endpoint for this userspace-only integration test.
+fn loopback_peer(
+    id: &str,
+    pubkey: ozma_mesh::WgPublicKey,
+    mesh_ip: &str,
+    port: u16,
+) -> (MeshNode, SocketAddr) {
+    let node = MeshNode {
         id: id.into(),
         wg_pubkey: pubkey,
-        mesh_ip: "127.0.0.1".into(), // loopback so packets arrive
+        mesh_ip: mesh_ip.into(),
         wg_port: port,
-    }
+    };
+    (node, SocketAddr::from(([127, 0, 0, 1], port)))
 }
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -48,12 +55,10 @@ async fn two_managers_handshake() -> Result<()> {
     let mgr_b = MeshManager::new(node_b, sk_b).await?;
 
     // ── Cross-register peers (loopback endpoints) ─────────────────────────
-    mgr_a
-        .add_peer(loopback_peer("node-b", pubkey_b.clone(), PORT_B))
-        .await?;
-    mgr_b
-        .add_peer(loopback_peer("node-a", pubkey_a.clone(), PORT_A))
-        .await?;
+    let (peer_b, endpoint_b) = loopback_peer("node-b", pubkey_b.clone(), IP_B, PORT_B);
+    mgr_a.add_peer_with_endpoint(peer_b, endpoint_b).await?;
+    let (peer_a, endpoint_a) = loopback_peer("node-a", pubkey_a.clone(), IP_A, PORT_A);
+    mgr_b.add_peer_with_endpoint(peer_a, endpoint_a).await?;
 
     // ── Start receive loops ───────────────────────────────────────────────
     mgr_a.start().await?;

@@ -178,6 +178,9 @@ def _index_payload(*manifests: dict, **extra) -> dict:
 
 def test_existing_retro_gauges_manifest_loads_and_preserves_unknown_fields():
     raw = json.loads(RETRO_MANIFEST.read_text(encoding="utf-8"))
+    # Exercise preservation of a forward-compatible field without requiring
+    # the checked-in legacy manifest to contain this Connect-specific value.
+    raw["ozma_connect_url"] = "https://ozma.sh/widgets/retro-gauges"
     entry = AssetPackEntry.from_manifest(raw)
 
     assert entry.id == "retro-gauges"
