@@ -120,6 +120,7 @@ const EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT: i32 = 0x3447;
 const EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT: i32 = 0x3448;
 const EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT: i32 = 0x3449;
 const EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT: i32 = 0x344A;
+const MAX_EGL_QUERY_ITEMS: usize = 4096;
 
 /// EGL error codes that this importer reports verbatim in typed errors.
 const EGL_SUCCESS: i32 = 0x3000;
@@ -1133,12 +1134,19 @@ unsafe fn query_formats(api: &Api, display: *mut c_void) -> Vec<i32> {
     {
         return Vec::new();
     }
-    let mut formats = vec![0i32; count as usize];
+    let Some(count_usize) = egl_query_count(count) else {
+        return Vec::new();
+    };
+    let mut formats = vec![0i32; count_usize];
     if (api.egl_query_dma_buf_formats)(display, count, formats.as_mut_ptr(), &mut count) != EGL_TRUE
     {
         return Vec::new();
     }
-    formats.truncate(count.max(0) as usize);
+    formats.truncate(
+        usize::try_from(count.max(0))
+            .unwrap_or(0)
+            .min(formats.len()),
+    );
     formats
 }
 
@@ -1163,7 +1171,10 @@ unsafe fn query_modifiers(api: &Api, display: *mut c_void, format: i32) -> Vec<u
     {
         return Vec::new();
     }
-    let mut modifiers = vec![0u64; count as usize];
+    let Some(count_usize) = egl_query_count(count) else {
+        return Vec::new();
+    };
+    let mut modifiers = vec![0u64; count_usize];
     if (api.egl_query_dma_buf_modifiers)(
         display,
         format,
@@ -1175,8 +1186,31 @@ unsafe fn query_modifiers(api: &Api, display: *mut c_void, format: i32) -> Vec<u
     {
         return Vec::new();
     }
-    modifiers.truncate(count.max(0) as usize);
+    modifiers.truncate(
+        usize::try_from(count.max(0))
+            .unwrap_or(0)
+            .min(modifiers.len()),
+    );
     modifiers
+}
+
+fn egl_query_count(count: i32) -> Option<usize> {
+    usize::try_from(count)
+        .ok()
+        .filter(|count| *count <= MAX_EGL_QUERY_ITEMS)
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::egl_query_count;
+
+    #[test]
+    fn rejects_invalid_or_unbounded_egl_query_counts() {
+        assert_eq!(egl_query_count(-1), None);
+        assert_eq!(egl_query_count(0), Some(0));
+        assert_eq!(egl_query_count(4096), Some(4096));
+        assert_eq!(egl_query_count(4097), None);
+    }
 }
 
 /// One DMA-BUF plane handed to EGL.
