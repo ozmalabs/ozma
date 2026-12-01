@@ -55,8 +55,9 @@ pub use connect::{
     new_connect_registration_id, ConnectClient, ConnectClientBuilder, ConnectController,
     ConnectControllerProvisioningState, ConnectDevice, ConnectDeviceEnrollmentRequest,
     ConnectDeviceEnrollmentResponse, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
-    ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
-    ConnectUser,
+    ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectServiceId,
+    ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
+    ConnectServiceSessionTicket, ConnectSession, ConnectUser,
 };
 pub use connect_key_store::ConnectDeviceKeyStore;
 #[cfg(target_os = "linux")]

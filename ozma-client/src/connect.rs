@@ -275,6 +275,117 @@ pub struct ConnectDeviceEnrollmentResponse {
     pub config: ConnectRemoteAccessConfig,
 }
 
+/// The sole service enabled by Connect's v1 authorization-offer contract.
+/// This identifies an application service; it is not a host or network route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectServiceId {
+    #[serde(rename = "ozma.controller.ui-api")]
+    ControllerUiApi,
+}
+
+/// Request for a short-lived authorization offer from
+/// `POST /api/v1/service-sessions`. The nonce must be fresh for every request.
+#[derive(Serialize)]
+pub struct ConnectServiceSessionRequest {
+    contract_version: u8,
+    device_id: String,
+    controller_id: String,
+    service_id: ConnectServiceId,
+    client_nonce: String,
+}
+
+impl fmt::Debug for ConnectServiceSessionRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectServiceSessionRequest")
+            .field("contract_version", &self.contract_version)
+            .field("device_id", &self.device_id)
+            .field("controller_id", &self.controller_id)
+            .field("service_id", &self.service_id)
+            .field("client_nonce", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl ConnectServiceSessionRequest {
+    /// Construct a v1 request from a fresh 32-byte nonce.
+    pub fn new(device_id: Uuid, controller_id: Uuid, client_nonce: [u8; 32]) -> Self {
+        let client_nonce = client_nonce
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Self {
+            contract_version: 1,
+            device_id: device_id.to_string(),
+            controller_id: controller_id.to_string(),
+            service_id: ConnectServiceId::ControllerUiApi,
+            client_nonce,
+        }
+    }
+}
+
+/// Opaque short-lived ticket returned by Connect. It is redacted from Debug
+/// output and zeroized when dropped. No data channel is established by it.
+pub struct ConnectServiceSessionTicket(String);
+
+impl ConnectServiceSessionTicket {
+    /// Borrow the opaque ticket for a future gateway protocol.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for ConnectServiceSessionTicket {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+impl Drop for ConnectServiceSessionTicket {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl<'de> Deserialize<'de> for ConnectServiceSessionTicket {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let ticket = String::deserialize(deserializer)?;
+        if ticket.is_empty() {
+            return Err(serde::de::Error::custom("ticket must not be empty"));
+        }
+        Ok(Self(ticket))
+    }
+}
+
+/// Authorization offer returned by Connect. It records an offer only: the
+/// gateway does not yet consume the ticket and this response does not mean a
+/// service channel is connected.
+#[derive(Debug, Deserialize)]
+pub struct ConnectServiceSessionOffer {
+    pub contract_version: u8,
+    pub session_id: String,
+    pub device_id: String,
+    pub controller_id: String,
+    pub service_id: ConnectServiceId,
+    pub client_public_key: String,
+    pub audience: ConnectServiceSessionAudience,
+    pub ticket: ConnectServiceSessionTicket,
+    /// RFC 3339 timestamp returned by Connect.
+    pub issued_at: String,
+    /// RFC 3339 expiry timestamp returned by Connect (five minutes after issue).
+    pub expires_at: String,
+}
+
+/// Fixed audience for the future service gateway ticket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum ConnectServiceSessionAudience {
+    #[serde(rename = "ozma-service-gateway-v1")]
+    ServiceGatewayV1,
+}
+
 /// Builder for [`ConnectClient`].
 #[derive(Clone, Debug)]
 pub struct ConnectClientBuilder {
@@ -483,6 +594,43 @@ impl ConnectClient {
             "Connect device config",
         )
         .await
+    }
+
+    /// Request a short-lived authorization offer for the fixed v1 controller
+    /// UI API service. This endpoint does not establish a channel or prove that
+    /// a gateway consumed the returned ticket.
+    pub async fn create_service_session_offer(
+        &self,
+        session: &ConnectSession,
+        request: &ConnectServiceSessionRequest,
+    ) -> Result<ConnectServiceSessionOffer, ApiError> {
+        let url = http::join_url(&self.base_url, "/api/v1/service-sessions")?;
+        let offer: ConnectServiceSessionOffer = self
+            .send_json(
+                self.authorized(Method::POST, url, session).json(request),
+                "Connect service-session authorization offer",
+            )
+            .await?;
+        if offer.contract_version != 1 {
+            return Err(error::connect(
+                "Connect returned an unsupported service-session contract version",
+            )
+            .with_details(json!({"contract_version": offer.contract_version})));
+        }
+        let response_ids_are_uuids = Uuid::parse_str(&offer.session_id).is_ok()
+            && Uuid::parse_str(&offer.device_id).is_ok()
+            && Uuid::parse_str(&offer.controller_id).is_ok();
+        if !response_ids_are_uuids
+            || offer.device_id != request.device_id
+            || offer.controller_id != request.controller_id
+            || offer.service_id != ConnectServiceId::ControllerUiApi
+            || offer.client_public_key.is_empty()
+        {
+            return Err(error::connect(
+                "Connect returned a service-session offer that does not match the request",
+            ));
+        }
+        Ok(offer)
     }
 
     fn authorized(
