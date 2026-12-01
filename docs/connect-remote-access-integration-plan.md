@@ -190,11 +190,32 @@ route changes.
   controller authentication enabled because the current disabled-auth mode
   grants all scopes. Do not forward or reinterpret Connect bearer tokens as
   controller credentials.
-- Specify versioned DataChannel framing, request IDs, ordered reliability,
-  chunk/message/body bounds, concurrent request limits, rate and idle timeouts,
-  and binary response handling. Bind admission to the Ed25519 proof challenge
-  and exact service tuple; keep controller-side authorization active after
-  transport admission.
+- **Proposed DataChannel RPC v1 framing (contract only; not implemented):** use
+  one ordered, reliable DataChannel and UTF-8 JSON messages. Every message is a
+  strict object with `version: 1`, `id` (a UUID string), and `type` (`request`,
+  `response`, or `error`). A request additionally contains `operation` and
+  `payload`; v1 operations are exactly `controller.summary`, `nodes.list`, and
+  `nodes.get_status`, with payload fields matching the existing
+  `/api/v1/remote-control` request model (`node_id` only for
+  `nodes.get_status`). A response echoes `id` and `operation` and carries the
+  existing typed `result`; an error echoes `id` and carries a bounded stable
+  error `code` and safe `message`. Reject unknown fields, versions, operations,
+  and malformed IDs; never accept URLs, paths, host/port, or transport
+  candidates inside RPC messages.
+- **Proposed resource limits:** maximum 64 KiB encoded message, 16 in-flight
+  requests, 30-second request deadline, 60-second idle timeout, and 30 requests
+  per second with a burst of 60 per session. Reject oversized frames before
+  JSON parsing, close on repeated protocol violations, and close on channel
+  loss. V1 has no chunking, binary payloads, streaming responses, or arbitrary
+  method calls; any display/media feature needs a separately reviewed contract.
+- The adapter must bind the channel to the admitted grant's exact device,
+  controller, and service tuple, but must still call the existing target RPC
+  under a real controller JWT so target-side scopes and node permissions are
+  checked on every request. That JWT login/credential flow remains unresolved;
+  do not ship a channel adapter that substitutes a Connect token or silently
+  bypasses controller auth. Bind admission to the Ed25519 proof challenge and
+  exact service tuple; keep target-side authorization active after transport
+  admission.
 - Reuse of the current node media helper is only a transport prototype option
   for a node service with an explicit node service ID. It does not satisfy the
   controller UI/API service gate or change the direct-target/controller-adapter boundary.
