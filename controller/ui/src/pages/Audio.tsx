@@ -338,32 +338,35 @@ function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
 }
 
 function windowsExecutableApplicationId(input: string): { applicationId?: string; error?: string } {
-  const path = input.trim().replaceAll('/', '\\')
+  const path = input.trim().replaceAll('/', '\\').toLowerCase()
   if (!path) return { error: 'Enter a full Windows executable path.' }
   if (/\p{Cc}/u.test(path)) return { error: 'The executable path cannot contain control characters.' }
   if (new TextEncoder().encode(path).length > 508) {
     return { error: 'The path is too long for a stable executable identity (maximum 508 UTF-8 bytes).' }
   }
+  if (!path.endsWith('.exe')) return { error: 'The full executable path must end in .exe.' }
 
   let components: string[]
   if (/^[a-zA-Z]:\\/.test(path)) {
     components = path.slice(3).split('\\')
   } else if (path.startsWith('\\\\')) {
     components = path.slice(2).split('\\')
-    if (
-      components.length < 3
-      || components.slice(0, 2).some((component) => !component || component === '.' || component === '..')
-    ) {
+    if (components.length < 3) {
       return { error: 'Use a full UNC path including server, share, and executable.' }
     }
-    components = components.slice(2)
   } else {
     return { error: 'Use an absolute drive path (for example C:\\Apps\\Player\\player.exe) or full UNC path.' }
   }
-  if (components.length === 0 || components.some((component) => !component || component === '.' || component === '..')) {
-    return { error: 'The path must identify a full file path without empty, . or .. components.' }
+  if (components.length === 0 || components.some((component) =>
+    !component
+    || component === '.'
+    || component === '..'
+    || /[<>:"|?*]/.test(component)
+    || /[. ]$/.test(component)
+  )) {
+    return { error: 'The path must use valid Windows components without empty, . or .. parts, invalid characters, or trailing dots/spaces.' }
   }
-  return { applicationId: `exe:${path.toLowerCase()}` }
+  return { applicationId: `exe:${path}` }
 }
 
 async function windowsAudioJson<T>(path: string, init?: RequestInit): Promise<T> {
