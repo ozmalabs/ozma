@@ -231,7 +231,9 @@ Windows runtime behavior has not yet been qualified.
   session selector as separate invocation fields. Widget actions report
   accepted, unsupported, rejected, or lookup-failure outcomes to the app API
   and remote widget window. Acceptance is explicitly not confirmation that
-  playback changed. Legacy widget action IDs retain their existing behavior.
+  playback changed. Controller integration tests cover remote transport and
+  seek dispatch, required session selection, and invalid seek rejection.
+  Legacy widget action IDs retain their existing behavior.
 - GSMTC media-session inventory now reports whether a session exposes artwork.
   The Audio page fetches supported JPEG, PNG, or WebP thumbnails separately via
   an authenticated read-scope controller/node API, so image bytes do not grow

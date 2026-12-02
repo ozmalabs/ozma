@@ -595,3 +595,139 @@ def test_extended_widget_representations_and_reference_apps(tmp_path: Path) -> N
         for child in node.get("children", [])
     }
     assert "sankey" in audio_roles
+
+
+def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
+    tmp_path: Path,
+) -> None:
+    class _Controls:
+        def __init__(self) -> None:
+            self.actions: list[tuple[str, str, Any, dict[str, Any]]] = []
+
+        async def _execute_action(
+            self, action: str, target: str, value: Any, **kwargs: Any
+        ) -> dict[str, Any]:
+            self.actions.append((action, target, value, kwargs))
+            return {"ok": True, "outcome": "accepted", "result": {"accepted": True}}
+
+    controls = _Controls()
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    registry.create_app(
+        app_id="media-control-test",
+        name="Media control test",
+        widgets_ir={
+            "nodes": [
+                {
+                    "id": "transport-play",
+                    "role": "button",
+                    "label": "Play",
+                    "action_id": "transport-play-action",
+                    "control_action": {
+                        "action": "media.play",
+                        "target": "node-a",
+                        "session": "app:player.example",
+                    },
+                },
+                {
+                    "id": "transport-seek",
+                    "role": "slider",
+                    "label": "Seek",
+                    "action_id": "transport-seek-action",
+                    "control_action": {
+                        "action": "media.seek",
+                        "target": "node-a",
+                        "session": "app:player.example",
+                    },
+                },
+            ]
+        },
+    )
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry, controls=controls))
+    client = TestClient(app)
+    assert client.get(
+        "/api/v1/apps/media-control-test/remote-display-ir", params={"frame_seq": 1}
+    ).status_code == 200
+
+    play = client.post(
+        "/api/v1/apps/media-control-test/remote-display-ir/action",
+        json={
+            "frame_seq": 1,
+            "node_id": "transport-play",
+            "action_id": "transport-play-action",
+        },
+    )
+    assert play.status_code == 200
+    assert play.json()["control_result"] == {"accepted": True, "outcome": "accepted"}
+
+    seek = client.post(
+        "/api/v1/apps/media-control-test/remote-display-ir/action",
+        json={
+            "frame_seq": 2,
+            "node_id": "transport-seek",
+            "action_id": "transport-seek-action",
+            "value": 0.75,
+        },
+    )
+    assert seek.status_code == 200
+    assert controls.actions == [
+        ("media.play", "node-a", "app:player.example", {"session": "app:player.example"}),
+        ("media.seek", "node-a", 0.75, {"session": "app:player.example"}),
+    ]
+
+
+def test_remote_media_widget_rejects_missing_session_and_invalid_seek(tmp_path: Path) -> None:
+    class _Controls:
+        async def _execute_action(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("invalid media widget action must not dispatch")
+
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    registry.create_app(
+        app_id="media-control-invalid-test",
+        name="Invalid media control test",
+        widgets_ir={
+            "nodes": [
+                {
+                    "id": "play-without-session",
+                    "role": "button",
+                    "action_id": "play-without-session-action",
+                    "control_action": {"action": "media.play", "target": "node-a"},
+                },
+                {
+                    "id": "seek",
+                    "role": "slider",
+                    "action_id": "seek-action",
+                    "control_action": {
+                        "action": "media.seek",
+                        "target": "node-a",
+                        "session": "app:player.example",
+                    },
+                },
+            ]
+        },
+    )
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry, controls=_Controls()))
+    client = TestClient(app)
+    assert client.get(
+        "/api/v1/apps/media-control-invalid-test/remote-display-ir",
+        params={"frame_seq": 1},
+    ).status_code == 200
+
+    missing_session = client.post(
+        "/api/v1/apps/media-control-invalid-test/remote-display-ir/action",
+        json={
+            "frame_seq": 1,
+            "node_id": "play-without-session",
+            "action_id": "play-without-session-action",
+        },
+    )
+    assert missing_session.status_code == 422
+    assert missing_session.json()["detail"]["code"] == "ozma_app.media_session_required"
+
+    invalid_seek = client.post(
+        "/api/v1/apps/media-control-invalid-test/remote-display-ir/action",
+        json={"frame_seq": 1, "node_id": "seek", "action_id": "seek-action", "value": 1.5},
+    )
+    assert invalid_seek.status_code == 422
+    assert invalid_seek.json()["detail"]["code"] == "ozma_app.invalid_media_seek_value"
