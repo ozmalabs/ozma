@@ -877,7 +877,7 @@ pub fn polling_transport_factory(
             .endpoints
             .iter()
             .position(|endpoint| endpoint.address == target.address)
-            .map(|index| index as u8 + 1)
+            .and_then(endpoint_number)
             .ok_or_else(|| UsbError::InvalidFunctionFsState {
                 reason: format!(
                     "endpoint 0x{:02x} is not declared by FunctionFS {}",
@@ -898,6 +898,10 @@ pub fn polling_transport_factory(
             )?) as BoxedMassStorageTransport,
         )
     }))
+}
+
+fn endpoint_number(index: usize) -> Option<u8> {
+    u8::try_from(index.checked_add(1)?).ok()
 }
 
 /// Descriptors for one daemon, exposed for callers that build the core
@@ -925,6 +929,13 @@ mod tests {
     };
     use crate::mass_storage_loop::MassStorageBulkTransport;
     use crate::overlay::OverlayConfig;
+
+    #[test]
+    fn endpoint_numbers_reject_indices_that_do_not_fit_functionfs_paths() {
+        assert_eq!(endpoint_number(0), Some(1));
+        assert_eq!(endpoint_number(254), Some(255));
+        assert_eq!(endpoint_number(255), None);
+    }
 
     #[derive(Clone, Default)]
     struct SharedTransport {
