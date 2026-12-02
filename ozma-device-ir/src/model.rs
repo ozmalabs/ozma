@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 pub const IR_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceSpec {
     pub ir_version: u32,
     pub id: String,
@@ -19,6 +20,7 @@ pub struct DeviceSpec {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Provenance {
     pub source: String,
     #[serde(default)]
@@ -28,6 +30,7 @@ pub struct Provenance {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SourceRef {
     pub locator: String,
     #[serde(default)]
@@ -51,7 +54,7 @@ pub struct BusBinding {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Bus {
     I2c {
         address: u16,
@@ -103,6 +106,7 @@ pub enum Parity {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Program {
     pub init: Vec<Step>,
     pub sample: Vec<Step>,
@@ -111,7 +115,7 @@ pub struct Program {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
     Write {
         bus: String,
@@ -196,6 +200,7 @@ pub enum Step {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct CanFilter {
     pub id: u32,
     pub mask: u32,
@@ -203,7 +208,7 @@ pub struct CanFilter {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(tag = "fn", rename_all = "snake_case")]
+#[serde(tag = "fn", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Expr {
     Const {
         value: i64,
@@ -297,6 +302,7 @@ pub enum CrcAlgorithm {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Output {
     pub id: String,
     pub kind: OutputKind,
@@ -321,6 +327,7 @@ pub enum OutputKind {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ProgramLimits {
     pub max_steps: u32,
     pub max_total_delay_ms: u32,

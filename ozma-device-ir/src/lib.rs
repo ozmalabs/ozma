@@ -5,10 +5,15 @@
 //! describes bounded operations which a later executor maps onto Ozma's
 //! allowlisted bus backends.
 
+mod artifact;
 mod execute;
 mod model;
 mod validate;
 
+pub use artifact::{
+    compile, decode_artifact, ArtifactError, CompiledArtifact, DEVICE_ARTIFACT_VERSION,
+    DEVICE_RUNTIME_ABI,
+};
 pub use execute::{
     execute_control, execute_init, execute_sample, BusAction, DeviceInstance, DeviceIo,
     ExecutionError, ExecutionResult, Value,

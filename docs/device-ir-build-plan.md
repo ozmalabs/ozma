@@ -107,7 +107,7 @@ execution. The backend adapter to the node's concrete allowlisted bus traits
 and node-binary integration are still outstanding; the current fake backend is
 the contract test, not a production hardware connection.
 
-### 3. Compiler and distribution integration
+### 3. Compiler and distribution integration — artifact core in progress
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -116,6 +116,13 @@ trusted device-definition format.
 
 **Exit:** a packaged artifact runs through the same runtime path as built-in
 providers and rejects malformed, incompatible, or overprivileged artifacts.
+
+**Core delivered:** a deterministic versioned JSON package carries the
+validated device spec, device ID, runtime ABI, and BLAKE3 payload digest.
+Decoding revalidates the spec and rejects ABI/version mismatches and tampering.
+This is a packaged IR artifact, not yet lowered bytecode or embedded in
+`ozma-node`; build-time embedding, registry integration, and production bus
+adapters remain outstanding.
 
 ### 4. Datasheet-to-IR acceptance proof
 
