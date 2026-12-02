@@ -34,6 +34,13 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 5 have discovery/control spikes. These are implementation milestones only;
 Windows runtime behavior has not yet been qualified.
 
+- Hosted Windows MSVC CI run `46929470372` passed the Windows agent/node
+  checks, node test-target compilation, the focused session-notification and
+  endpoint-loopback helper tests, `ozma-audio` and `ozma-agent` tests, and the
+  Windows release artifact build. This is hosted software build/test evidence;
+  it does not qualify Core Audio behavior on representative physical devices,
+  driver signing/installation, or endpoint hot-plug and sleep/resume behavior.
+  The hardware and driver release gates below remain open.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
