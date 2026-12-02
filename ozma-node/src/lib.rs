@@ -80,6 +80,8 @@ pub mod windows_media;
 #[cfg(windows)]
 pub mod windows_process_loopback;
 #[cfg(windows)]
+pub mod windows_endpoint_loopback;
+#[cfg(windows)]
 pub mod windows_process_session_targets;
 #[cfg(windows)]
 pub mod windows_process_mute_lease;

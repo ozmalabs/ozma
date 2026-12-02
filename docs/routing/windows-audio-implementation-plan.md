@@ -208,6 +208,18 @@ Windows runtime behavior has not yet been qualified.
   checks Windows build 20348 as its minimum supported build. It is an isolated
   capture path that does not implement graph routing. It has not yet been
   validated on a Windows host.
+- A separate bounded WASAPI endpoint-loopback primitive can capture one
+  explicitly resolved active render endpoint in shared mode. It accepts either
+  the graph's stable `windows.wasapi:` endpoint ID or its raw MMDevice ID,
+  validates known PCM/IEEE-float formats (and a concrete matching channel mask
+  for extensible multichannel formats), caps the queue at eight packets and
+  each packet at 8192 frames/1 MiB, and carries silent flags plus capture QPC
+  positions. It drops on backpressure, detects endpoint invalidation through
+  WASAPI errors, and joins on cancellation. Endpoint loopback includes every
+  stream using that endpoint and cannot isolate an app; it is not connected to
+  route APIs and does not realize a route. A virtual render endpoint driver is
+  still required for apps to select an Ozma-controlled source, and Windows
+  runtime behavior remains unvalidated.
 - A separate Windows WASAPI render consumer now accepts those bounded capture
   chunks for an explicitly selected endpoint. It negotiates shared-mode format
   conversion against that endpoint's mix format and bounds render-buffer waits
