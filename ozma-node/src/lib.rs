@@ -69,6 +69,8 @@ pub mod webrtc;
 pub mod windows_audio;
 #[cfg(windows)]
 pub mod windows_media;
+#[cfg(windows)]
+pub mod windows_process_loopback;
 
 pub use backend::SessionBackend;
 pub use client_capture::{ClientCaptureHub, ClientCaptureSource};
