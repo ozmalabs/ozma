@@ -485,6 +485,9 @@ impl VirtualNodeManager {
             .audio
             .validate()
             .map_err(|error| anyhow::anyhow!("{error}"))?;
+        if self.options.audio.input_enabled && !self.options.provision {
+            anyhow::bail!("--provision-audio-input requires --provision");
+        }
         self.options
             .child
             .validate()
@@ -1019,6 +1022,28 @@ impl ManagerInner {
         }
     }
 
+    /// Create the dedicated guest microphone source before libvirt XML is
+    /// defined, so QEMU can resolve the exact source as it opens audio input.
+    async fn ensure_audio_input_source(&self, vm_name: &str) -> Option<String> {
+        if !self.options.audio.input_enabled {
+            return None;
+        }
+        let provisioner = self.audio_provisioner.as_ref()?;
+        match provisioner.ensure_input(vm_name).await {
+            Ok(sink) => {
+                info!(
+                    "VM {}: guest microphone source {} is ready",
+                    vm_name, sink.monitor_target
+                );
+                Some(sink.monitor_target)
+            }
+            Err(error) => {
+                warn!("VM {}: guest microphone source provisioning failed: {}; guest audio input omitted", vm_name, error);
+                None
+            }
+        }
+    }
+
     /// Release evdev devices and the sink (if this process created it) for a
     /// stopped or removed VM.
     async fn release_vm_resources(&self, vm_name: &str) {
@@ -1074,6 +1099,7 @@ impl ManagerInner {
         let hints = ProvisionHints {
             evdev: self.ensure_evdev(&vm.name),
             pulse_sink: self.ensure_audio_sink(&vm.name).await.map(|sink| sink.name),
+            pulse_input_source: self.ensure_audio_input_source(&vm.name).await,
         };
 
         match self.vm_provisioner.ensure_with_hints(vm, &hints).await {
@@ -1086,7 +1112,16 @@ impl ManagerInner {
                 qmp_input_socket: Some(provisioned.qmp_input_socket.display().to_string()),
                 evdev: hints.evdev.clone(),
             },
-            Err(error) => ProvisionOutcome::Failed(error),
+            Err(error) => {
+                if hints.pulse_input_source.is_some() {
+                    if let Some(audio) = &self.audio_provisioner {
+                        if let Err(cleanup_error) = audio.release_input(&vm.name).await {
+                            warn!("VM {}: could not roll back guest microphone source after provisioning failure: {}", vm.name, cleanup_error);
+                        }
+                    }
+                }
+                ProvisionOutcome::Failed(error)
+            }
         }
     }
 
@@ -2417,6 +2452,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_vm_definition_rolls_back_only_input_sink() {
+        let launcher = Arc::new(FakeNodeLauncher::new());
+        let vm_provisioner = Arc::new(FakeVmProvisioner::new(FakeOutcome::Failed));
+        let audio = Arc::new(FakeAudioSinkProvisioner::new("ozma-"));
+        let mgr = manager_with_device_provisioners(
+            ManagerOptions {
+                provision: true,
+                audio: AudioProvisionConfig {
+                    enabled: true,
+                    input_enabled: true,
+                    backend: AudioBackend::PipeWire,
+                    ..AudioProvisionConfig::default()
+                },
+                ..options(true)
+            },
+            Arc::clone(&launcher),
+            Arc::clone(&vm_provisioner),
+            None,
+            Some(Arc::clone(&audio)),
+        );
+
+        mgr.inner.reconcile(vec![vm("vm-a", "")]).await;
+
+        assert_eq!(
+            vm_provisioner.hints()[0].pulse_input_source.as_deref(),
+            Some("ozma-mic-vm-a.monitor")
+        );
+        assert_eq!(audio.released(), vec!["vm-a:input"]);
+        assert!(launcher.spawns().is_empty());
+    }
+
+    #[tokio::test]
     async fn evdev_hints_flow_into_provisioning_and_are_released_on_removal() {
         let launcher = Arc::new(FakeNodeLauncher::new());
         let provisioner = Arc::new(FakeVmProvisioner::new(FakeOutcome::Ready));
@@ -2487,6 +2554,7 @@ mod tests {
                 provision: true,
                 audio: AudioProvisionConfig {
                     enabled: true,
+                    input_enabled: true,
                     backend: AudioBackend::PipeWire,
                     ..AudioProvisionConfig::default()
                 },
@@ -2502,6 +2570,10 @@ mod tests {
         assert!(
             audio.ensured().contains(&"vm-a".to_owned()),
             "sink must be created during reconcile"
+        );
+        assert_eq!(
+            provisioner.hints()[0].pulse_input_source.as_deref(),
+            Some("ozma-mic-vm-a.monitor")
         );
         assert!(
             launcher.spawns().is_empty(),

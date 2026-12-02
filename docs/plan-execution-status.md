@@ -405,3 +405,31 @@ OZMA_TEST_CAPTURE_DEVICE=/dev/video0 \
   the active HLS and controller-compat listeners are in `hls.rs`, `multi_hls.rs`,
   and `controller_compat.rs`.
 - `v4l` pulls `v4l2-sys-mit`, which needs libclang at build time.
+
+## Per-VM guest audio input source binding
+
+The bounded provisioning slice adds opt-in `--provision-audio-input` and
+`--audio-input-prefix`. Before defining a VM's inactive libvirt XML, the
+supervisor creates/reuses a distinct managed null sink and binds its exact
+`.monitor` source as QEMU's PulseAudio input. The existing playback sink and
+`PULSE_SINK` remain independent. Ownership and rollback use the existing state
+file; a failed XML definition releases only the newly owned input sink.
+
+Focused unit coverage uses fake audio-router and libvirt seams. No live QEMU
+microphone capture or physical microphone routing has been demonstrated; the
+null-sink monitor needs an external route to deliver non-silent samples. See
+[`phase4-vm-audio-input-report.md`](phase4-vm-audio-input-report.md).
+
+## Per-VM guest audio input source binding
+
+The bounded provisioning slice adds opt-in `--provision-audio-input` and
+`--audio-input-prefix`. Before defining a VM's inactive libvirt XML, the
+supervisor creates/reuses a distinct managed null sink and binds its exact
+`.monitor` source as QEMU's PulseAudio input. The existing playback sink and
+`PULSE_SINK` remain independent. Ownership and rollback use the existing state
+file; a failed XML definition releases only the newly owned input sink.
+
+Focused unit coverage uses fake audio-router and libvirt seams. No live QEMU
+microphone capture or physical microphone routing has been demonstrated; the
+null-sink monitor needs an external route to deliver non-silent samples. See
+[`phase4-vm-audio-input-report.md`](phase4-vm-audio-input-report.md).

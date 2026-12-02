@@ -47,6 +47,8 @@ use ozma_audio::{
 
 /// Default per-VM sink prefix, matching the Python soft node.
 pub const DEFAULT_AUDIO_SINK_PREFIX: &str = "ozma-";
+/// Default prefix for dedicated guest microphone input sinks.
+pub const DEFAULT_AUDIO_INPUT_PREFIX: &str = "ozma-mic-";
 const MAX_AUDIO_STATE_BYTES: u64 = 1 << 20;
 
 /// Audio backend selected by the operator.
@@ -89,6 +91,10 @@ pub struct AudioProvisionConfig {
     pub backend: AudioBackend,
     /// Sink name prefix. The full name is `<prefix><vm>`.
     pub sink_prefix: String,
+    /// Whether to create a separate null sink whose monitor is QEMU's input.
+    pub input_enabled: bool,
+    /// Prefix used for dedicated guest microphone input sinks.
+    pub input_prefix: String,
     /// Directory used by the router for reference tracks.
     pub track_root: Option<PathBuf>,
     /// JSON file that records sink ownership across supervisor restarts.
@@ -101,6 +107,8 @@ impl Default for AudioProvisionConfig {
             enabled: false,
             backend: AudioBackend::None,
             sink_prefix: DEFAULT_AUDIO_SINK_PREFIX.to_owned(),
+            input_enabled: false,
+            input_prefix: DEFAULT_AUDIO_INPUT_PREFIX.to_owned(),
             track_root: None,
             state_path: default_state_path(),
         }
@@ -126,6 +134,12 @@ impl AudioProvisionConfig {
             });
         }
         validate_sink_prefix(&self.sink_prefix)?;
+        validate_sink_prefix(&self.input_prefix)?;
+        if self.input_enabled && !self.enabled {
+            return Err(AudioProvisionError::InvalidConfig {
+                detail: "--provision-audio-input requires --provision-audio".to_owned(),
+            });
+        }
         if let Some(root) = &self.track_root {
             if root.as_os_str().is_empty() {
                 return Err(AudioProvisionError::InvalidConfig {
@@ -158,6 +172,11 @@ impl AudioProvisionConfig {
     /// Full sink name for a VM.
     pub fn sink_name(&self, vm_name: &str) -> String {
         format!("{}{}", self.sink_prefix, vm_name)
+    }
+
+    /// Full dedicated input sink name for a VM.
+    pub fn input_name(&self, vm_name: &str) -> String {
+        format!("{}{}", self.input_prefix, vm_name)
     }
 }
 
@@ -224,9 +243,15 @@ pub trait AudioSinkProvisioner: Send + Sync {
     /// Create or reuse the VM's sink.
     async fn ensure(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError>;
 
+    /// Create or reuse the dedicated input sink for QEMU's guest microphone.
+    async fn ensure_input(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError>;
+
     /// Remove the sink only if this provisioner created it. An unknown or
     /// externally-owned sink is a no-op.
     async fn release(&self, vm_name: &str) -> Result<(), AudioProvisionError>;
+
+    /// Roll back only the dedicated input sink after failed libvirt provisioning.
+    async fn release_input(&self, vm_name: &str) -> Result<(), AudioProvisionError>;
 }
 
 /// Version of the on-disk audio provisioning state schema.
@@ -493,6 +518,59 @@ impl RouterAudioProvisioner {
 #[async_trait]
 impl AudioSinkProvisioner for RouterAudioProvisioner {
     async fn ensure(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError> {
+        self.ensure_named(vm_name, self.config.sink_name(vm_name))
+            .await
+    }
+
+    async fn ensure_input(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError> {
+        if !self.config.input_enabled {
+            return Err(AudioProvisionError::Disabled);
+        }
+        self.ensure_named(vm_name, self.config.input_name(vm_name))
+            .await
+    }
+    async fn release(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
+        let owned = self.state.owned_sinks(vm_name);
+        for sink in owned {
+            self.router
+                .remove_sink(&sink)
+                .await
+                .map_err(|error| AudioProvisionError::router(vm_name, error))?;
+            if let Err(error) = self.state.forget(vm_name, &sink) {
+                warn!("VM {}: removed audio sink {} but could not persist its release to {}: {}; continuing", vm_name, sink, self.state.state_path().display(), error);
+            }
+        }
+        Ok(())
+    }
+    async fn release_input(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
+        if !self.config.input_enabled {
+            return Ok(());
+        }
+        self.release_named(vm_name, &self.config.input_name(vm_name))
+            .await
+    }
+}
+
+impl RouterAudioProvisioner {
+    async fn release_named(&self, vm_name: &str, sink: &str) -> Result<(), AudioProvisionError> {
+        if !self.state.is_owned(vm_name, sink) {
+            return Ok(());
+        }
+        self.router
+            .remove_sink(sink)
+            .await
+            .map_err(|error| AudioProvisionError::router(vm_name, error))?;
+        if let Err(error) = self.state.forget(vm_name, sink) {
+            warn!("VM {}: removed audio sink {} but could not persist its release to {}: {}; continuing", vm_name, sink, self.state.state_path().display(), error);
+        }
+        Ok(())
+    }
+
+    async fn ensure_named(
+        &self,
+        vm_name: &str,
+        name: String,
+    ) -> Result<ProvisionedSink, AudioProvisionError> {
         if !self.config.enabled {
             return Err(AudioProvisionError::Disabled);
         }
@@ -500,7 +578,6 @@ impl AudioSinkProvisioner for RouterAudioProvisioner {
             return Err(AudioProvisionError::NoBackend);
         }
 
-        let name = self.config.sink_name(vm_name);
         let spec = AudioSinkSpec::new(name.clone(), format!("Ozma-{vm_name}"))
             .and_then(|spec| spec.with_channels(DEFAULT_SINK_CHANNELS))
             .and_then(|spec| spec.with_rate(DEFAULT_SINK_RATE))
@@ -541,27 +618,6 @@ impl AudioSinkProvisioner for RouterAudioProvisioner {
             monitor_target: state.monitor_target,
             created: state.created,
         })
-    }
-
-    async fn release(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
-        let owned = self.state.owned_sinks(vm_name);
-        for sink in owned {
-            self.router
-                .remove_sink(&sink)
-                .await
-                .map_err(|error| AudioProvisionError::router(vm_name, error))?;
-            if let Err(error) = self.state.forget(vm_name, &sink) {
-                warn!(
-                    "VM {}: removed audio sink {} but could not persist its \
-                     release to {}: {}; continuing",
-                    vm_name,
-                    sink,
-                    self.state.state_path().display(),
-                    error
-                );
-            }
-        }
-        Ok(())
     }
 }
 
@@ -643,6 +699,33 @@ impl FakeAudioSinkProvisioner {
 #[async_trait]
 impl AudioSinkProvisioner for FakeAudioSinkProvisioner {
     async fn ensure(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError> {
+        self.make_sink(vm_name, &self.prefix)
+    }
+
+    async fn ensure_input(&self, vm_name: &str) -> Result<ProvisionedSink, AudioProvisionError> {
+        self.make_sink(vm_name, "ozma-mic-")
+    }
+    async fn release(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
+        self.released.lock().unwrap().push(vm_name.to_owned());
+        Ok(())
+    }
+
+    async fn release_input(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
+        self.released
+            .lock()
+            .unwrap()
+            .push(format!("{vm_name}:input"));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl FakeAudioSinkProvisioner {
+    fn make_sink(
+        &self,
+        vm_name: &str,
+        prefix: &str,
+    ) -> Result<ProvisionedSink, AudioProvisionError> {
         self.ensured.lock().unwrap().push(vm_name.to_owned());
         if self.fail.load(Ordering::SeqCst) {
             return Err(AudioProvisionError::Router {
@@ -651,17 +734,12 @@ impl AudioSinkProvisioner for FakeAudioSinkProvisioner {
             });
         }
 
-        let name = format!("{}{}", self.prefix, vm_name);
+        let name = format!("{prefix}{vm_name}");
         Ok(ProvisionedSink {
             monitor_target: format!("{name}.monitor"),
             name,
             created: self.created.load(Ordering::SeqCst),
         })
-    }
-
-    async fn release(&self, vm_name: &str) -> Result<(), AudioProvisionError> {
-        self.released.lock().unwrap().push(vm_name.to_owned());
-        Ok(())
     }
 }
 
@@ -830,6 +908,18 @@ mod tests {
     }
 
     #[test]
+    fn input_requires_audio_provisioning() {
+        let config = AudioProvisionConfig {
+            input_enabled: true,
+            ..AudioProvisionConfig::default()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(AudioProvisionError::InvalidConfig { .. })
+        ));
+    }
+
+    #[test]
     fn validate_rejects_empty_state_path() {
         let config = AudioProvisionConfig {
             state_path: PathBuf::new(),
@@ -868,6 +958,27 @@ mod tests {
         assert_eq!(state.sinks[0].sink, "ozma-vm-a");
         assert!(state.sinks[0].created);
         assert!(!state.sinks[0].created_at.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dedicated_input_sink_is_distinct_and_released_with_playback_sink() {
+        let dir = tempdir().unwrap();
+        let path = state_path(&dir);
+        let router = Arc::new(FakeRouter::default());
+        let mut config = config_at(&path);
+        config.input_enabled = true;
+        let provisioner = RouterAudioProvisioner::new(router.clone(), config);
+
+        let playback = provisioner.ensure("vm-a").await.unwrap();
+        let input = provisioner.ensure_input("vm-a").await.unwrap();
+        assert_eq!(playback.name, "ozma-vm-a");
+        assert_eq!(input.name, "ozma-mic-vm-a");
+        assert_eq!(input.monitor_target, "ozma-mic-vm-a.monitor");
+        assert_eq!(read_state(&path).sinks.len(), 2);
+
+        provisioner.release("vm-a").await.unwrap();
+        assert_eq!(router.removed(), vec!["ozma-vm-a", "ozma-mic-vm-a"]);
+        assert!(read_state(&path).sinks.is_empty());
     }
 
     #[tokio::test]

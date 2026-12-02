@@ -62,6 +62,8 @@ pub struct ProvisionConfig {
     pub xdg_runtime_dir: Option<String>,
     /// `PULSE_SINK` value injected into QEMU's environment, when configured.
     pub pulse_sink: Option<String>,
+    /// Exact PulseAudio source name for QEMU guest microphone input.
+    pub pulse_input_source: Option<String>,
     /// evdev keyboard path. Ignored unless `evdev_mouse` is also set.
     pub evdev_keyboard: Option<PathBuf>,
     /// evdev mouse path. Ignored unless `evdev_keyboard` is also set.
@@ -80,6 +82,7 @@ impl Default for ProvisionConfig {
             pulse_server: None,
             xdg_runtime_dir: None,
             pulse_sink: None,
+            pulse_input_source: None,
             evdev_keyboard: None,
             evdev_mouse: None,
             evdev: EvdevProvisionConfig::default(),
@@ -107,6 +110,10 @@ impl ProvisionConfig {
         if let Some(value) = &self.pulse_sink {
             validate_text("pulse_sink", value)?;
         }
+        if let Some(value) = &self.pulse_input_source {
+            validate_text("pulse_input_source", value)?;
+            validate_pulse_source_name(value)?;
+        }
         if self.evdev.enabled {
             self.evdev
                 .validate()
@@ -129,6 +136,8 @@ pub struct ProvisionHints {
     pub evdev: Option<EvdevPaths>,
     /// Per-VM sink name that QEMU should route its PulseAudio stream to.
     pub pulse_sink: Option<String>,
+    /// Dedicated sink monitor source for guest microphone capture.
+    pub pulse_input_source: Option<String>,
 }
 
 /// Result of ensuring the QMP/display plumbing for one VM.
@@ -407,6 +416,11 @@ impl LibvirtProvisioner {
                 config.pulse_sink = Some(sink.to_owned());
             }
         }
+        if let Some(source) = hints.pulse_input_source.as_deref().map(str::trim) {
+            if !source.is_empty() {
+                config.pulse_input_source = Some(source.to_owned());
+            }
+        }
         config
     }
 }
@@ -617,7 +631,7 @@ pub fn inject_ozma_commandline(
     }
 
     if has_pulse_audio(config) {
-        document = replace_audio_none_with_pulseaudio(&document);
+        document = configure_pulseaudio_audio(&document, config);
     }
 
     validate_document(&document, domain)?;
@@ -763,7 +777,81 @@ fn sibling_paths(qmp: &Path) -> (PathBuf, PathBuf) {
     )
 }
 
-fn replace_audio_none_with_pulseaudio(xml: &str) -> String {
+fn configure_pulseaudio_audio(xml: &str, config: &ProvisionConfig) -> String {
+    if let Some(source) = non_empty(config.pulse_input_source.as_deref()) {
+        let input = format!("<input name='{}'/>", xml_escape(source));
+        let empty_audio = [
+            "<audio id='1' type='none'/>",
+            "<audio id=\"1\" type=\"none\"/>",
+        ];
+        for empty in empty_audio {
+            if xml.contains(empty) {
+                return xml.replace(
+                    empty,
+                    &format!("<audio id='1' type='pulseaudio'>{input}</audio>"),
+                );
+            }
+        }
+        let pulseaudio = [
+            "<audio id='1' type='pulseaudio'/>",
+            "<audio id=\"1\" type=\"pulseaudio\"/>",
+        ];
+        for audio in pulseaudio {
+            if xml.contains(audio) {
+                return xml.replace(
+                    audio,
+                    &format!("<audio id='1' type='pulseaudio'>{input}</audio>"),
+                );
+            }
+        }
+        for prefix in [
+            "<audio id='1' type='pulseaudio'",
+            "<audio id=\"1\" type=\"pulseaudio\"",
+        ] {
+            if let Some(start) = xml.find(prefix) {
+                if let Some(relative_end) = xml[start..].find('>') {
+                    let open_end = start + relative_end + 1;
+                    if let Some(close_relative) = xml[open_end..].find("</audio>") {
+                        let close_start = open_end + close_relative;
+                        let contents = &xml[open_end..close_start];
+                        if contents.contains(&input) {
+                            return xml.to_owned();
+                        }
+                        let updated_contents = if let Some(input_start) = contents.find("<input") {
+                            if let Some(input_end) = contents[input_start..].find("/>") {
+                                let mut replacement = contents.to_owned();
+                                replacement.replace_range(
+                                    input_start..input_start + input_end + 2,
+                                    &input,
+                                );
+                                replacement
+                            } else if let Some(input_close) =
+                                contents[input_start..].find("</input>")
+                            {
+                                let end = input_start + input_close + "</input>".len();
+                                let mut replacement = contents.to_owned();
+                                replacement.replace_range(input_start..end, &input);
+                                replacement
+                            } else {
+                                format!("{input}{contents}")
+                            }
+                        } else if let Some(output_start) = contents.find("<output") {
+                            format!(
+                                "{}{input}{}",
+                                &contents[..output_start],
+                                &contents[output_start..]
+                            )
+                        } else {
+                            format!("{contents}{input}")
+                        };
+                        let mut updated = xml.to_owned();
+                        updated.replace_range(open_end..close_start, &updated_contents);
+                        return updated;
+                    }
+                }
+            }
+        }
+    }
     let mut updated = xml.replace(
         "<audio id='1' type='none'/>",
         "<audio id='1' type='pulseaudio'/>",
@@ -778,10 +866,24 @@ fn replace_audio_none_with_pulseaudio(xml: &str) -> String {
 fn has_pulse_audio(config: &ProvisionConfig) -> bool {
     non_empty(config.pulse_server.as_deref()).is_some()
         || non_empty(config.pulse_sink.as_deref()).is_some()
+        || non_empty(config.pulse_input_source.as_deref()).is_some()
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn validate_pulse_source_name(source: &str) -> Result<(), ProvisionError> {
+    if source.chars().all(|character| {
+        character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-' | ':')
+    }) {
+        Ok(())
+    } else {
+        Err(ProvisionError::InvalidConfig {
+            detail: "pulse_input_source must contain only letters, digits, `.`, `_`, `-`, or `:`"
+                .to_owned(),
+        })
+    }
 }
 
 fn validate_domain(domain: &str) -> Result<(), ProvisionError> {
@@ -1137,6 +1239,49 @@ mod tests {
     }
 
     #[test]
+    fn inject_binds_exact_input_monitor_without_changing_playback_sink() {
+        let mut config = config();
+        config.pulse_sink = Some("ozma-vm-a".to_owned());
+        config.pulse_input_source = Some("ozma-mic-vm-a.monitor".to_owned());
+        let once = inject_ozma_commandline(DOMAIN_KVM, &config, "vm-a").unwrap();
+        let twice = inject_ozma_commandline(&once, &config, "vm-a").unwrap();
+
+        assert_eq!(once, twice);
+        assert!(once.contains(
+            "<audio id='1' type='pulseaudio'><input name='ozma-mic-vm-a.monitor'/></audio>"
+        ));
+        assert!(
+            once.contains("<qemu:env name='PULSE_SINK' value='ozma-vm-a'/>")
+                || once.contains("PULSE_SINK")
+        );
+    }
+
+    #[test]
+    fn inject_updates_existing_audio_input_and_preserves_output() {
+        let xml = DOMAIN_KVM.replace(
+            "<audio id='1' type='none'/>",
+            "<audio id='1' type='pulseaudio'><input name='old-source'/><output name='speaker-sink'/></audio>",
+        );
+        let mut config = config();
+        config.pulse_input_source = Some("ozma-mic-vm-a.monitor".to_owned());
+        let result = inject_ozma_commandline(&xml, &config, "vm-a").unwrap();
+        assert!(result.contains(
+            "<input name='ozma-mic-vm-a.monitor'/><output name='speaker-sink'/></audio>"
+        ));
+        assert!(!result.contains("old-source"));
+    }
+
+    #[test]
+    fn pulse_input_source_rejects_malformed_names() {
+        let mut config = config();
+        config.pulse_input_source = Some("mic source';<bad>".to_owned());
+        assert!(matches!(
+            config.validate(),
+            Err(ProvisionError::InvalidConfig { .. })
+        ));
+    }
+
+    #[test]
     fn inject_adds_evdev_only_when_both_paths_are_set() {
         let mut one = config();
         one.evdev_keyboard = Some(PathBuf::from("/dev/input/event5"));
@@ -1286,6 +1431,7 @@ mod tests {
                 mouse: PathBuf::from("/dev/input/event102"),
             }),
             pulse_sink: Some("ozma-vm-a".to_owned()),
+            pulse_input_source: Some("ozma-mic-vm-a.monitor".to_owned()),
         };
 
         provisioner
@@ -1299,7 +1445,9 @@ mod tests {
         assert!(stdin.contains("input-linux,id=ozma-kbd,evdev=/dev/input/event101"));
         assert!(stdin.contains("input-linux,id=ozma-mouse,evdev=/dev/input/event102,grab_all=on"));
         assert!(stdin.contains("<qemu:env name='PULSE_SINK' value='ozma-vm-a'/>"));
-        assert!(stdin.contains("<audio id='1' type='pulseaudio'/>"));
+        assert!(stdin.contains(
+            "<audio id='1' type='pulseaudio'><input name='ozma-mic-vm-a.monitor'/></audio>"
+        ));
     }
 
     #[tokio::test]

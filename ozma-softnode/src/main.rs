@@ -598,6 +598,13 @@ struct Args {
     #[arg(long)]
     provision_audio: bool,
 
+    /// Create a dedicated per-VM source and bind it as the guest microphone input
+    ///
+    /// Requires --provision-audio and --provision. The source is the monitor of
+    /// a separate managed null sink, leaving the playback sink unchanged.
+    #[arg(long)]
+    provision_audio_input: bool,
+
     /// Audio backend for per-VM sinks
     #[arg(long, value_enum, default_value_t = audio_provisioning::AudioBackend::None)]
     audio_backend: audio_provisioning::AudioBackend,
@@ -605,6 +612,10 @@ struct Args {
     /// Prefix for per-VM audio sink names (`<prefix><vm>`)
     #[arg(long, default_value = audio_provisioning::DEFAULT_AUDIO_SINK_PREFIX)]
     audio_sink_prefix: String,
+
+    /// Prefix for dedicated per-VM guest microphone sinks
+    #[arg(long, default_value = audio_provisioning::DEFAULT_AUDIO_INPUT_PREFIX)]
+    audio_input_prefix: String,
 
     /// Directory containing reference tracks for the per-VM audio router
     #[arg(long, value_name = "PATH")]
@@ -712,8 +723,10 @@ async fn main() -> anyhow::Result<()> {
 
     let audio = AudioProvisionConfig {
         enabled: args.provision_audio,
+        input_enabled: args.provision_audio_input,
         backend: args.audio_backend,
         sink_prefix: args.audio_sink_prefix,
+        input_prefix: args.audio_input_prefix,
         track_root: args.audio_track_root.clone(),
         state_path: args
             .audio_state_file
@@ -1109,6 +1122,9 @@ mod tests {
             "pulseaudio",
             "--audio-sink-prefix",
             "ozma-vm-",
+            "--provision-audio-input",
+            "--audio-input-prefix",
+            "ozma-guest-mic-",
             "--audio-track-root",
             "/srv/tracks",
             "--audio-state-file",
@@ -1124,6 +1140,8 @@ mod tests {
             audio_provisioning::AudioBackend::PulseAudio
         );
         assert_eq!(args.audio_sink_prefix, "ozma-vm-");
+        assert!(args.provision_audio_input);
+        assert_eq!(args.audio_input_prefix, "ozma-guest-mic-");
         assert_eq!(args.audio_track_root, Some(PathBuf::from("/srv/tracks")));
         assert_eq!(
             args.audio_state_file,
