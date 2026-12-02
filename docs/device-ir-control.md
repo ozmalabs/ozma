@@ -41,3 +41,16 @@ including explicit I²C/SPI/UART mappings and GPIO, ADC, PWM, CAN, and supported
 1-Wire operations. The daemon control-service CLI currently exposes explicit
 logical I²C mappings; use the standalone runner for SPI and UART artifacts that
 need additional logical device or serial-service mappings.
+
+## GPIO power compatibility backend
+
+`ozma-node --power-provider device-ir --power-device-ir-artifact
+power-for-this-node.artifact.json` selects the generic GPIO power adapter
+without requiring an expansion I²C bus. The artifact supplies the actual
+`power_relay`, `reset_relay`, and `power_led` chip/line bindings. Each line must
+also appear in the node's exact `--gpio-allow CHIP:LINE:output` or
+`--gpio-allow CHIP:LINE:input` list with matching direction. The example
+[`gpio-power.template.device.json`](../examples/device/gpio-power.template.device.json)
+contains placeholder pins and must be edited for the node before compilation.
+The adapter runs only declared controls and does not open GPIO devices outside
+the shared allowlisted `DeviceIrRuntime` path.

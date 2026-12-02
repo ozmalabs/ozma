@@ -116,7 +116,7 @@ pub struct ProviderSelection {
     pub audio: String,
     /// Virtual display backend (`fake`, `evdi`, ...).
     pub display: String,
-    /// Power backend (`none`, `qmp`, `libvirt`).
+    /// Power backend (`none`, `qmp`, `libvirt`, `device-ir`).
     pub power: String,
 }
 
@@ -245,6 +245,8 @@ pub enum PowerProvider {
     Qmp,
     /// libvirt/virsh domain power control.
     Libvirt,
+    /// Operator-configured GPIO Device IR controls.
+    DeviceIr,
 }
 
 impl PowerProvider {
@@ -253,6 +255,7 @@ impl PowerProvider {
         match self {
             Self::Qmp => "qmp",
             Self::Libvirt => "libvirt",
+            Self::DeviceIr => "device-ir",
         }
     }
 }
@@ -1118,8 +1121,9 @@ fn resolve_power(config: &NodeConfig) -> Result<Option<PowerProvider>, String> {
                 }
                 Ok(Some(PowerProvider::Libvirt))
             }
+            "device-ir" => Ok(Some(PowerProvider::DeviceIr)),
             other => Err(format!(
-                "unknown power provider {other:?}; expected none, qmp, or libvirt"
+                "unknown power provider {other:?}; expected none, qmp, libvirt, or device-ir"
             )),
         };
     }
@@ -2468,6 +2472,17 @@ mod tests {
         assert_eq!(resolved.capture, None);
         assert_eq!(resolved.power, Some(PowerProvider::Libvirt));
         assert_eq!(resolved.libvirt_uri, None);
+    }
+
+    #[test]
+    fn explicit_device_ir_power_is_available_for_hardware_profile() {
+        let mut config = test_config(NodeProfile::Hardware);
+        config.provider_overrides.power = Some("device-ir".into());
+        config.providers.power = "device-ir".into();
+        assert_eq!(
+            config.vm_providers().unwrap().power,
+            Some(PowerProvider::DeviceIr)
+        );
     }
 
     #[test]

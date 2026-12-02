@@ -2,6 +2,9 @@
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+const MIN_GPIO_PULSE_MS: u32 = 1;
+const MAX_GPIO_PULSE_MS: u32 = 5_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     pub path: String,
@@ -961,6 +964,7 @@ fn walk_steps(
             | Step::UartWrite { bus, .. }
             | Step::UartRead { bus, .. }
             | Step::GpioSet { bus, .. }
+            | Step::GpioPulse { bus, .. }
             | Step::GpioRead { bus, .. }
             | Step::AdcRead { bus, .. }
             | Step::PwmSet { bus, .. } => Some(bus.as_str()),
@@ -993,7 +997,7 @@ fn walk_steps(
                             Step::UartWrite { .. } | Step::UartRead { .. },
                             Bus::Uart { .. }
                         ) | (
-                            Step::GpioSet { .. } | Step::GpioRead { .. },
+                            Step::GpioSet { .. } | Step::GpioPulse { .. } | Step::GpioRead { .. },
                             Bus::Gpio { .. }
                         ) | (Step::AdcRead { .. }, Bus::Adc { .. })
                             | (Step::PwmSet { .. }, Bus::Pwm { .. })
@@ -1174,8 +1178,22 @@ fn walk_steps(
                 });
             }
         }
-        if let Step::Delay { milliseconds } = step {
+        match step {
+            Step::Delay { milliseconds } => {
             *delay = delay.saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
+        }
+            Step::GpioPulse { duration_ms, .. } => {
+                if !(MIN_GPIO_PULSE_MS..=MAX_GPIO_PULSE_MS).contains(duration_ms) {
+                    errors.push(Diagnostic {
+                        path: format!("{p}.duration_ms"),
+                        message: format!(
+                            "GPIO pulse duration must be in {MIN_GPIO_PULSE_MS}..={MAX_GPIO_PULSE_MS} milliseconds"
+                        ),
+                    });
+                }
+                *delay = delay.saturating_add(u64::from(*duration_ms).saturating_mul(multiplier));
+            }
+            _ => {}
         }
         if let Step::Repeat {
             count: n,

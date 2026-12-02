@@ -42,6 +42,10 @@ pub enum BusAction {
         timeout_ms: u32,
     },
     GpioSet(bool),
+    GpioPulse {
+        value: bool,
+        duration_ms: u32,
+    },
     GpioRead,
     AdcRead {
         samples: u16,
@@ -486,6 +490,20 @@ impl<I: DeviceIo> Runtime<'_, I> {
                 )?,
                 Step::GpioSet { bus, value } => {
                     self.perform(bus, BusAction::GpioSet(*value), &p)?;
+                }
+                Step::GpioPulse {
+                    bus,
+                    value,
+                    duration_ms,
+                } => {
+                    self.perform(
+                        bus,
+                        BusAction::GpioPulse {
+                            value: *value,
+                            duration_ms: *duration_ms,
+                        },
+                        &p,
+                    )?;
                 }
                 Step::GpioRead { bus, into } => self.capture(bus, BusAction::GpioRead, into, &p)?,
                 Step::AdcRead { bus, samples, into } => {

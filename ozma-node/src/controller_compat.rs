@@ -7959,6 +7959,10 @@ async fn power_action(
             .stop()
             .await
             .map(|_| ozma_power::PowerOutcome::accepted()),
+        PowerAction::Cycle => backend
+            .cycle()
+            .await
+            .map(|_| ozma_power::PowerOutcome::accepted()),
     };
 
     match result {
@@ -13655,6 +13659,10 @@ mod tests {
         async fn stop(&mut self) -> Result<(), PowerError> {
             self.record("force-off")
         }
+
+        async fn cycle(&mut self) -> Result<(), PowerError> {
+            self.record("cycle")
+        }
     }
 
     /// A backend whose QMP connection has closed underneath it, as it does
@@ -17641,6 +17649,7 @@ mod tests {
             ("/power/resume", "resume"),
             ("/power/force-off", "force-off"),
             ("/power/stop", "force-off"),
+            ("/power/cycle", "cycle"),
         ] {
             let app = power_router(vm_state(Some(FakePower::running().shared())));
             let response = app
@@ -17677,6 +17686,7 @@ mod tests {
             ("/power/force_off", "force-off"),
             ("/power/stop", "force-off"),
             ("/power/destroy", "force-off"),
+            ("/power/cycle", "cycle"),
         ] {
             let (power, calls) = FakePower::running().shared_recording();
             let app = power_router(vm_state(Some(power)));

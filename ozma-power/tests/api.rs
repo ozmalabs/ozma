@@ -149,6 +149,7 @@ fn action_names_match_the_python_http_surface() {
         (PowerAction::Pause, "pause"),
         (PowerAction::Resume, "resume"),
         (PowerAction::Stop, "force-off"),
+        (PowerAction::Cycle, "cycle"),
     ];
 
     for (action, name) in expected {
@@ -160,7 +161,7 @@ fn action_names_match_the_python_http_surface() {
         assert_eq!(decoded, action);
     }
 
-    assert_eq!(PowerAction::ALL.len(), 6);
+    assert_eq!(PowerAction::ALL.len(), 7);
 }
 
 #[test]
@@ -181,6 +182,7 @@ fn action_parsing_accepts_canonical_names_and_aliases() {
         ("force_off", PowerAction::Stop),
         ("stop", PowerAction::Stop),
         ("destroy", PowerAction::Stop),
+        ("cycle", PowerAction::Cycle),
         (" ON ", PowerAction::Start),
     ];
 
@@ -194,9 +196,11 @@ fn action_parsing_accepts_canonical_names_and_aliases() {
 
     let error = PowerAction::from_str("explode").unwrap_err();
     assert!(matches!(error, PowerError::InvalidState(_)));
-    assert!(error
+    assert!(
+        error
         .to_string()
-        .contains("on, off, reset, pause, resume, force-off"));
+            .contains("on, off, reset, pause, resume, force-off, cycle")
+    );
 }
 
 struct DummyBackend {

@@ -152,7 +152,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `usb_storage.py` | `ozma-usb` mass storage + NBD | **Partial** | Node mass-storage LUN and NBD export are wired; no directory→FAT32 synthesis/sync in the node, no live gadget validation. |
 | `usb_emulation.py` | none | **Gap** | Descriptor cloning/passthrough/emulation modes are not ported. |
 | `usb_pd.py` | none | **Gap** | USB Power Delivery/I²C controller support is not ported. |
-| `power.py` | `ozma-power` | **Partial** | QMP/libvirt power exists. The Python hardware node also drives GPIO power/reset pins; that GPIO path is not in `ozma-power`. |
+| `power.py` | `ozma-power` + generic Device IR | **Partial** | QMP/libvirt remain the VM backends. Hardware GPIO power/reset now runs through an operator-bound control-only Device IR artifact and exact `--gpio-allow` lines; pause/resume remain unsupported and no live GPIO hardware validation is claimed. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
 | `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40, LIS3DH, and ADXL345 fill declared address-map entries that had no Python sampling path. No I²C scanning or live hardware validation is claimed. |
 | `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off and breathe/chase/wave output through the declarative WS2812B-Mini-V6 Device IR profile and shared allowlisted SPI runtime, with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`. Other WS2812 revisions and SK6812 are not claimed; live LED hardware validation remains outstanding. See [`device-ir-ws2812-acceptance.md`](device-ir-ws2812-acceptance.md). |
@@ -775,10 +775,10 @@ step; **Gap** = no Rust path.
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
 | `node.py` — hardware node | `ozma-node --profile hardware` | Partial | **Partial** | Core registration/HID/capture/HLS/USB/health/connection routes remain. Rust `/video` MJPEG/encoded streaming and node-scoped controller proxies are implemented; this does not match the legacy Python README's V4L2-info description. Typed `supported:false` 501s remain for unsupported RPA/serial/RGB/current sub-surfaces, while bounded RGB/current providers and their controller read/write subsets are advertised in `/api/v1/connection.controller_surfaces`. Sensor/PD/phone/self-management gaps remain. |
-| `power.py` | `ozma-power` | Partial | **Partial** | QMP/libvirt only; GPIO power/reset pins still Python-only. |
+| `power.py` | `ozma-power` + generic Device IR | Partial | **Partial** | QMP/libvirt remain VM backends; GPIO relay power/reset/status are driven by an operator-bound IR artifact through the exact GPIO allowlist and `/power/*` adapter. Pause/resume are typed unsupported. Live GPIO validation remains open. |
 | `usb_audio.py` | `ozma-usb` UAC2 + `ozma-audio` | Partial | **Partial (software bridge)** | Node bridge reports `configured/running/stopped` and requires observed PCM; ALSA/PipeWire adapters exist. Real UDC/host enumeration, isochronous stalls, hotplug, and non-S16 node selection unproven. |
 | `usb_storage.py`, `usb_emulation.py`, `usb_pd.py` | `ozma-usb` | Partial/Gap | **Partial/Gap** | SCSI/FunctionFS/overlay path implemented at library+route level; emulation/PD/dummy_hcd and a wired USB/IP kernel data path remain absent. |
-| `rpa.py`, `serial_capture.py`, `rgb_leds.py`, `current_sensor.py`, `expansion_sensors.py`, `phone_endpoint.py`, `self_management.py` | `ozma-node` bounded providers and typed routes | Gap | **Partial (Device IR sensor subset)** | RPA/serial/RGB/current retain their documented bounded/typed behavior; expansion sensors expose explicitly configured SHT31, BME280, INA226, SCD40, and LIS3DH Device IR artifacts with no scan, and the controller provides scoped read-through for sensor routes, while other sensor families, phone, and self-management remain unsupported. |
+| `rpa.py`, `serial_capture.py`, `rgb_leds.py`, `current_sensor.py`, `expansion_sensors.py`, `phone_endpoint.py`, `self_management.py` | `ozma-node` bounded providers and typed routes | Gap | **Partial (Device IR sensor subset)** | RPA/serial/RGB/current retain their documented bounded/typed behavior; INA219 current/history and explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 Device IR sensors are available without scanning, and the controller provides scoped read-through for sensor routes. Other sensor families, phone, and self-management remain unsupported. |
 | `hw_detect.py` | partial platform detection | Partial | **Partial** | Profile/capability detection only; no full board matrix. |
 | `prometheus_metrics.py`, `connect_client.py` | node metrics / mesh | Partial/Gap | **Partial** | Same flat metrics; mesh service now exists but no dataplane. |
 | `node/usb_hid_rs/`, `node/usb_hid_udp/` standalone crates | — | Decision | **Decision outstanding** | Directories still present, outside the workspace; delete/archive with `node/`. |
@@ -1455,6 +1455,18 @@ LIS3DH, but the Python sampler never implemented it; this is newly enabled
 support. Transcript and provider mocks cover the chosen mode, scaling and
 allowlist. No live hardware validation was performed; frozen-tree cutover
 remains **NO-GO** for the other gates listed above.
+
+### GPIO power Device IR follow-up (2026-12-02)
+
+The hardware power/reset path now uses the generic GPIO Device IR runtime via
+an operator-supplied artifact; no board GPIO line numbers are embedded in the
+binary. The adapter preserves `/power/state` and `/power/{action}`, translates
+the declared power-on/off/reset/force-off/cycle controls, maps the power LED
+input to running/shutoff status, and reports pause/resume as unsupported. The
+artifact initializes relay outputs low and uses bounded restoring GPIO pulses
+under exact `--gpio-allow CHIP:LINE:input|output` checks. Transcript and mock
+provider coverage passed; no live GPIO hardware test is claimed. Frozen-tree
+cutover remains **NO-GO** for the other gates listed above.
 
 The embedded ADXL345 definition now executes through the generic Device IR
 sensor provider at address `0x53` (ALT ADDRESS low). It validates `DEVID`,

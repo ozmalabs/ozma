@@ -356,6 +356,13 @@ pub enum Step {
         bus: String,
         value: bool,
     },
+    /// Drive an allowlisted GPIO output for a bounded pulse, restoring its
+    /// prior value when the pulse completes.
+    GpioPulse {
+        bus: String,
+        value: bool,
+        duration_ms: u32,
+    },
     GpioRead {
         bus: String,
         into: String,

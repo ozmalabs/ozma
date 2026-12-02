@@ -1,0 +1,52 @@
+{
+  "ir_version": 1,
+  "id": "gpio-power-template",
+  "name": "Operator-bound GPIO power and reset controls",
+  "provenance": {
+    "source": "node/power.py and operator-provided relay/LED wiring",
+    "revision": "Ozma GPIO power IR profile",
+    "references": [
+      {"locator": "node/power.py: active-high power/reset relay outputs, active-high power LED input, 200 ms presses, 5000 ms force-off hold, 2000 ms cycle wait", "confidence": "inferred"},
+      {"locator": "The `gpiochip0:0` entries are placeholders only; replace every GPIO chip and line with operator-selected pins before compiling or running", "confidence": "inferred"}
+    ]
+  },
+  "buses": [
+    {"id": "power_relay", "kind": "gpio", "chip": "gpiochip0", "line": 0},
+    {"id": "reset_relay", "kind": "gpio", "chip": "gpiochip0", "line": 0},
+    {"id": "power_led", "kind": "gpio", "chip": "gpiochip0", "line": 0}
+  ],
+  "program": {
+    "init": [
+      {"op": "gpio_set", "bus": "power_relay", "value": false},
+      {"op": "gpio_set", "bus": "reset_relay", "value": false}
+    ],
+    "sample": [
+      {"op": "gpio_read", "bus": "power_led", "into": "powered_raw"},
+      {"op": "emit", "output": "powered", "value": {"fn": "var", "name": "powered_raw"}}
+    ],
+    "controls": {
+      "power_on": [{"op": "gpio_pulse", "bus": "power_relay", "value": true, "duration_ms": 200}],
+      "power_off": [{"op": "gpio_pulse", "bus": "power_relay", "value": true, "duration_ms": 200}],
+      "reset": [{"op": "gpio_pulse", "bus": "reset_relay", "value": true, "duration_ms": 200}],
+      "force_off": [{"op": "gpio_pulse", "bus": "power_relay", "value": true, "duration_ms": 5000}],
+      "cycle": [
+        {"op": "gpio_pulse", "bus": "power_relay", "value": true, "duration_ms": 5000},
+        {"op": "delay", "milliseconds": 2000},
+        {"op": "gpio_pulse", "bus": "power_relay", "value": true, "duration_ms": 200}
+      ]
+    }
+  },
+  "outputs": [
+    {"id": "powered", "kind": "binary_sensor", "unit": "boolean", "decimal_places": 0, "range": null, "provenance": {"source": "operator-provided target power LED wiring", "references": [{"locator": "The configured power LED line is read as Boolean; the legacy power controller treats HIGH as powered", "confidence": "inferred"}]}}
+  ],
+  "evidence": [
+    {"target": "/program/init", "references": [{"locator": "Drive both active-high relay outputs low before accepting any command, matching PowerController.start", "confidence": "inferred"}]},
+    {"target": "/program/sample", "references": [{"locator": "Read the operator-bound power LED line; HIGH means target powered in node/power.py", "confidence": "inferred"}]},
+    {"target": "/program/controls/power_on", "references": [{"locator": "node/power.py PULSE_SHORT = 0.2 seconds", "confidence": "inferred"}]},
+    {"target": "/program/controls/power_off", "references": [{"locator": "node/power.py power_off is the same 200 ms electrical press as power_on", "confidence": "inferred"}]},
+    {"target": "/program/controls/reset", "references": [{"locator": "node/power.py reset pulse is 200 ms", "confidence": "inferred"}]},
+    {"target": "/program/controls/force_off", "references": [{"locator": "node/power.py force-off pulse is 5000 ms", "confidence": "inferred"}]},
+    {"target": "/program/controls/cycle", "references": [{"locator": "node/power.py power_cycle performs force-off, waits 2000 ms, then powers on", "confidence": "inferred"}]}
+  ],
+  "limits": {"max_steps": 32, "max_total_delay_ms": 15000, "max_transfer_bytes": 1, "max_repeat_count": 1, "max_variables": 4}
+}

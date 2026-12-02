@@ -24,7 +24,7 @@ use ozma_audio::{
     TokioCommandRunner,
 };
 use ozma_input::SinkKind;
-use ozma_power::{LibvirtPower, PowerBackend, QmpPower, UnavailablePower};
+use ozma_power::{LibvirtPower, PowerBackend, PowerError, QmpPower, UnavailablePower};
 use ozma_protocol::NodeId;
 use ozma_qmp::SharedQmpClient;
 use ozma_thermal::ThermalStatus;
@@ -198,9 +198,13 @@ pub struct Args {
     #[arg(long, default_value = "")]
     pub display_provider: String,
 
-    /// Override the profile's power provider (e.g. `none`, `qmp`, `libvirt`).
+    /// Override the profile's power provider (`none`, `qmp`, `libvirt`, `device-ir`).
     #[arg(long, default_value = "")]
     pub power_provider: String,
+
+    /// Operator-configured Device IR GPIO power artifact; requires exact GPIO allowlist entries.
+    #[arg(long, env = "OZMA_POWER_DEVICE_IR_ARTIFACT", value_name = "PATH")]
+    pub power_device_ir_artifact: Option<std::path::PathBuf>,
 
     /// QEMU control QMP Unix socket (vm capture and power).
     #[arg(long, env = "OZMA_QMP_SOCKET", value_name = "PATH")]
@@ -2155,6 +2159,23 @@ async fn run() -> std::process::ExitCode {
         },
         None => None,
     };
+    let power_device_ir_artifact = match args.power_device_ir_artifact.as_deref() {
+        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Ok(artifact) => Some(artifact),
+            Err(error) => {
+                error!(error = %error, "power Device IR artifact rejected");
+                return std::process::ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+    if let Err(error) = validate_power_device_ir_options(
+        &args.power_provider,
+        power_device_ir_artifact.is_some(),
+    ) {
+        error!(error = %error, "invalid Device IR power configuration");
+        return std::process::ExitCode::FAILURE;
+    }
     let wants_external_device_ir = args.expansion_sensor_type.eq_ignore_ascii_case("device-ir");
     if wants_external_device_ir && external_device_ir.is_none() {
         error!("--device-ir-artifact is required when --expansion-sensor-type device-ir is selected");
@@ -3063,17 +3084,6 @@ async fn run() -> std::process::ExitCode {
             "VNC server was requested but no capture source or usable bind was available; \
              no VNC listener is advertised"
         );
-    }
-
-    let mut power = build_power(&vm_providers, shared_qmp.clone()).await;
-    if power.is_none() {
-        if let Some(client) = kvm_client.as_ref().filter(|c| c.supports_atx()) {
-            power = Some(shared_power(ExternalKvmPower::new((**client).clone())));
-            info!(
-                kind = ?client.config().kind,
-                "External KVM ATX power backend ready"
-            );
-        }
     }
 
     // Audio routing controls an existing PipeWire/PulseAudio graph. `none`
@@ -4125,6 +4135,22 @@ async fn run() -> std::process::ExitCode {
             std::process::exit(2);
         }
     };
+    let mut power = build_power(
+        &vm_providers,
+        shared_qmp.clone(),
+        power_device_ir_artifact.as_ref(),
+        bus_state.clone(),
+    )
+    .await;
+    if power.is_none() {
+        if let Some(client) = kvm_client.as_ref().filter(|c| c.supports_atx()) {
+            power = Some(shared_power(ExternalKvmPower::new((**client).clone())));
+            info!(
+                kind = ?client.config().kind,
+                "External KVM ATX power backend ready"
+            );
+        }
+    }
     let bus_status = bus_state.status();
     let buses_configured = bus_status.onewire.configured
         || bus_status.i2c.configured
@@ -5297,6 +5323,24 @@ fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>,
     Ok(maps)
 }
 
+fn validate_power_device_ir_options(
+    power_provider: &str,
+    artifact_configured: bool,
+) -> Result<(), String> {
+    match (
+        power_provider.trim().eq_ignore_ascii_case("device-ir"),
+        artifact_configured,
+    ) {
+        (true, false) => {
+            Err("--power-provider device-ir requires --power-device-ir-artifact".into())
+        }
+        (false, true) => {
+            Err("--power-device-ir-artifact requires --power-provider device-ir".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Default HLS output directory, with a filesystem-safe node name.
 fn default_hls_dir(name: &str) -> std::path::PathBuf {
     let safe: String = name
@@ -5684,6 +5728,8 @@ fn set_capability(args: &mut Args, config: &mut NodeConfig, capability: &str, en
 async fn build_power(
     vm: &VmProviderConfig,
     shared: Option<SharedQmpClient>,
+    device_ir_artifact: Option<&ozma_device_ir::CompiledArtifact>,
+    bus_state: ozma_node::buses::BusState,
 ) -> Option<controller_compat::SharedPower> {
     match vm.power {
         None => None,
@@ -5743,6 +5789,21 @@ async fn build_power(
                         "libvirt power backend unavailable; /power/* will report the retained error"
                     );
                     Some(shared_power(UnavailablePower::new("libvirt", &error)))
+                }
+            }
+        }
+        Some(PowerProvider::DeviceIr) => {
+            let Some(artifact) = device_ir_artifact else {
+                return None;
+            };
+            match ozma_node::device_ir_power::DeviceIrPower::new(artifact, bus_state) {
+                Ok(power) => Some(shared_power(power)),
+                Err(reason) => {
+                    let error = PowerError::InvalidConfig {
+                        field: "power_device_ir_artifact",
+                        reason,
+                    };
+                    Some(shared_power(UnavailablePower::new("device-ir", &error)))
                 }
             }
         }
@@ -7450,5 +7511,24 @@ mod tests {
         }
 
         assert!(try_parse_args(["ozma-node", "--kvm-kind", "unknown"]).is_err());
+    }
+
+    #[test]
+    fn gpio_device_ir_power_cli_does_not_require_expansion_i2c() {
+        let parsed = parse_args([
+            "ozma-node",
+            "--power-provider",
+            "device-ir",
+            "--power-device-ir-artifact",
+            "/etc/ozma/power.json",
+        ]);
+        assert!(parsed.expansion_sensor_i2c_bus.is_none());
+        assert!(validate_power_device_ir_options(
+            &parsed.power_provider,
+            parsed.power_device_ir_artifact.is_some()
+        )
+        .is_ok());
+        assert!(validate_power_device_ir_options("device-ir", false).is_err());
+        assert!(validate_power_device_ir_options("none", true).is_err());
     }
 }

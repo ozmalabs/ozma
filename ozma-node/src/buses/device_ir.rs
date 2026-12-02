@@ -4,14 +4,14 @@
 //! the device definition names only a logical bus binding.
 
 use super::can::{CanAcceptanceFilter, CanSendRequest, MAX_CLASSIC_DATA_BYTES, MAX_FD_DATA_BYTES};
-use super::gpio::{self, GpioSetRequest};
+use super::gpio::{self, GpioPulseRequest, GpioSetRequest};
 use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
 use super::pwm::PwmSetRequest;
 use super::spi::SpiTransferRequest;
-use super::{encode_hex, parse_hex_bytes, BusState};
+use super::{BusState, encode_hex, parse_hex_bytes};
 use crate::serial::{SerialParity, SerialService, SerialWriteRequest};
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use ozma_device_ir::{
     Bus, BusAction, BusBinding, CompiledArtifact, DeviceInstance, DeviceIo, ExecutionError,
     ExecutionResult, Parity, Value,
@@ -504,6 +504,21 @@ impl BusStateIo {
                     .map_err(|error| error.to_string())?;
                 Ok(None)
             }
+            BusAction::GpioPulse { value, duration_ms } => {
+                self.state
+                    .gpio_set(
+                        chip,
+                        &line,
+                        GpioSetRequest {
+                            value: u8::from(value),
+                            pulse: Some(GpioPulseRequest {
+                                duration_ms: u64::from(duration_ms),
+                            }),
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                Ok(None)
+            }
             BusAction::GpioRead => {
                 if self.state.config().gpio.direction(chip, line_number)
                     != Some(gpio::GpioDirection::Input)
@@ -795,7 +810,7 @@ fn read_message(length: usize, ten_bit: bool) -> I2cRdwrMessageRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError};
+    use crate::buses::{BusConfig, BusError, can, gpio, i2c, spi};
     use std::collections::VecDeque;
     use std::fs;
     use std::path::Path;
@@ -937,12 +952,20 @@ mod tests {
 
         fn pulse(
             &self,
-            _: &str,
-            _: u32,
-            _: u8,
-            _: Duration,
+            chip: &str,
+            line: u32,
+            value: u8,
+            duration: Duration,
         ) -> Result<gpio::GpioPulseOutcome, BusError> {
-            unreachable!("device IR GPIO adapter does not use pulses")
+            self.calls.lock().unwrap().push(format!(
+                "pulse:{chip}:{line}:{value}:{}",
+                duration.as_millis()
+            ));
+            Ok(gpio::GpioPulseOutcome {
+                previous: self.value,
+                pulsed: value,
+                restored: self.value,
+            })
         }
     }
 
@@ -1164,9 +1187,22 @@ mod tests {
         );
         io.perform(&gpio_binding("gpiochip0", 4), BusAction::GpioSet(false))
             .unwrap();
+        io.perform(
+            &gpio_binding("gpiochip0", 4),
+            BusAction::GpioPulse {
+                value: true,
+                duration_ms: 200,
+            },
+        )
+        .unwrap();
         assert_eq!(
             calls.lock().unwrap().as_slice(),
-            ["info:gpiochip0:3", "get:gpiochip0:3", "set:gpiochip0:4:0"]
+            [
+                "info:gpiochip0:3",
+                "get:gpiochip0:3",
+                "set:gpiochip0:4:0",
+                "pulse:gpiochip0:4:1:200"
+            ]
         );
     }
 
@@ -1187,7 +1223,13 @@ mod tests {
             BTreeMap::new(),
         );
         let error = io
-            .perform(&gpio_binding("gpiochip0", 99), BusAction::GpioRead)
+            .perform(
+                &gpio_binding("gpiochip0", 3),
+                BusAction::GpioPulse {
+                    value: true,
+                    duration_ms: 200,
+                },
+            )
             .unwrap_err();
         assert!(error.contains("not allowlisted"));
         assert!(calls.lock().unwrap().is_empty());

@@ -29,6 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             PowerAction::Pause => power.pause().await?,
             PowerAction::Resume => power.resume().await?,
             PowerAction::Stop => power.stop().await?,
+            PowerAction::Cycle => power.cycle().await?,
         }
         println!("{action} requested");
     }

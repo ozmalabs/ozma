@@ -21,6 +21,7 @@ use crate::error::PowerError;
 /// | [`PowerAction::Pause`] | `pause` | `suspend` |
 /// | [`PowerAction::Resume`] | `resume` | — |
 /// | [`PowerAction::Stop`] | `force-off` | `stop`, `destroy`, `force_off` |
+/// | [`PowerAction::Cycle`] | `cycle` | — |
 ///
 /// [`PowerAction::Start`] calls [`crate::PowerBackend::cont`] (resume or start);
 /// [`PowerAction::Resume`] calls [`crate::PowerBackend::resume`] (QMP `cont`,
@@ -48,17 +49,21 @@ pub enum PowerAction {
     /// Force the VM off (`force-off`).
     #[serde(rename = "force-off")]
     Stop,
+    /// Power-cycle a physical target (`cycle`).
+    #[serde(rename = "cycle")]
+    Cycle,
 }
 
 impl PowerAction {
     /// Every action, in HTTP-surface order.
-    pub const ALL: [PowerAction; 6] = [
+    pub const ALL: [PowerAction; 7] = [
         PowerAction::Start,
         PowerAction::Shutdown,
         PowerAction::Reset,
         PowerAction::Pause,
         PowerAction::Resume,
         PowerAction::Stop,
+        PowerAction::Cycle,
     ];
 
     /// Canonical HTTP name.
@@ -70,6 +75,7 @@ impl PowerAction {
             Self::Pause => "pause",
             Self::Resume => "resume",
             Self::Stop => "force-off",
+            Self::Cycle => "cycle",
         }
     }
 }
@@ -91,8 +97,9 @@ impl FromStr for PowerAction {
             "pause" | "suspend" => Ok(Self::Pause),
             "resume" => Ok(Self::Resume),
             "force-off" | "force_off" | "stop" | "destroy" => Ok(Self::Stop),
+            "cycle" => Ok(Self::Cycle),
             _ => Err(PowerError::InvalidState(format!(
-                "unknown power action {value:?}; expected one of: on, off, reset, pause, resume, force-off"
+                "unknown power action {value:?}; expected one of: on, off, reset, pause, resume, force-off, cycle"
             ))),
         }
     }

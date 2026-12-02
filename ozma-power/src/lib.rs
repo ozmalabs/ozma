@@ -65,7 +65,7 @@ use async_trait::async_trait;
 
 pub use action::PowerAction;
 pub use error::PowerError;
-pub use libvirt::{LibvirtPower, DEFAULT_LIBVIRT_URI};
+pub use libvirt::{DEFAULT_LIBVIRT_URI, LibvirtPower};
 pub use qmp::QmpPower;
 pub use runner::{CommandOutput, CommandRunner, TokioCommandRunner};
 pub use state::{PowerOutcome, PowerState, PowerStatus};
@@ -133,4 +133,12 @@ pub trait PowerBackend: Send + Sync {
     /// without letting the guest flush. It is distinct from
     /// [`PowerBackend::system_powerdown`], which only requests ACPI shutdown.
     async fn stop(&mut self) -> Result<(), PowerError>;
+
+    /// Power-cycle a physical target when the backend can express it.
+    ///
+    /// VM backends do not implement a hardware relay cycle and keep the
+    /// default explicit unsupported result.
+    async fn cycle(&mut self) -> Result<(), PowerError> {
+        Err(PowerError::Unsupported("cycle".to_string()))
+    }
 }

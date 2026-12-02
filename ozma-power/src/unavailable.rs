@@ -88,4 +88,8 @@ impl PowerBackend for UnavailablePower {
     async fn stop(&mut self) -> Result<(), PowerError> {
         Err(self.error())
     }
+
+    async fn cycle(&mut self) -> Result<(), PowerError> {
+        Err(self.error())
+    }
 }

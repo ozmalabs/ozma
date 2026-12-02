@@ -207,8 +207,9 @@ transfer sizes; the runtime repeats the structural guards. `ozma-node` embeds
 the artifact and routes RGB frame bytes through `DeviceRunner` and the exact
 operator `--spi-allow` path. `rgb.rs` keeps only frame/effect generation.
 The serialized IR operations incremented the device runtime ABI to 3. The
-generic sampling-interval field added for SCD40 increments the current ABI to
-4; the node build recompiles all embedded definitions for the active ABI.
+generic sampling-interval field added for SCD40 incremented it to 4; the
+bounded restoring GPIO pulse operation increments it to 5. The node build
+recompiles all embedded definitions for the active ABI.
 
 The artifact follows Worldsemi WS2812B-Mini-V6 timing at 6.4 MHz: 0xC0 encodes
 zero, 0xF0 encodes one, and 225 zero bytes provide a 281.25 µs reset. This
@@ -419,6 +420,24 @@ identity rejection, and sequential reads; the generic provider verifies the
 exact `--i2c-allow 1:0x53` requirement. See
 [`docs/device-ir-adxl345-acceptance.md`](device-ir-adxl345-acceptance.md).
 This newly enables a declared sensor and has no live hardware validation.
+
+**GPIO power/reset compatibility:**
+[`examples/device/gpio-power.template.device.json`](../examples/device/gpio-power.template.device.json)
+defines a control-only power profile over generic GPIO IR operations. Its
+`gpiochip0:0` bindings are placeholders that must be replaced with the node's
+actual line bindings before compiling; the node accepts the resulting artifact
+only with exact `--gpio-allow CHIP:LINE:input|output` entries. Initialization
+drives both relay outputs low, status reads the configured power LED input,
+and declared controls provide 200 ms power/reset presses, a 5000 ms force-off
+hold, and a force-off / 2000 ms wait / power-on cycle. `DeviceIrPower` adapts
+those declared controls to the existing `/power/state` and `/power/{action}`
+compatibility API, with pause/resume returning explicit unsupported results.
+No board pin numbers are embedded in the node binary. The generic bounded
+restoring `gpio_pulse` step uses the same output-direction and allowlist checks
+as the `/buses/gpio` surface; transcript tests cover the operation, the power
+provider tests cover controls and state conversion, and no live GPIO hardware
+validation is claimed. The standalone runner and generic node control routes
+remain available for other bus kinds.
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
