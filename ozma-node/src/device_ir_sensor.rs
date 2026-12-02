@@ -42,6 +42,76 @@ pub struct DeviceIrSensor {
 }
 
 impl DeviceIrSensor {
+    /// Parse and validate typed parameters for one artifact-declared startup
+    /// control. Values use JSON integers, booleans, and byte arrays.
+    pub fn parse_startup_control_params(
+        artifact: &CompiledArtifact,
+        control: &str,
+        params_json: &str,
+    ) -> Result<BTreeMap<String, IrValue>, String> {
+        const MAX_STARTUP_PARAMS_BYTES: usize = 16 * 1024;
+        if params_json.len() > MAX_STARTUP_PARAMS_BYTES {
+            return Err(format!(
+                "--device-ir-startup-params exceeds {MAX_STARTUP_PARAMS_BYTES} bytes"
+            ));
+        }
+        let json: Value = serde_json::from_str(params_json)
+            .map_err(|error| format!("--device-ir-startup-params is not valid JSON: {error}"))?;
+        let object = json
+            .as_object()
+            .ok_or_else(|| "--device-ir-startup-params must be a JSON object".to_owned())?;
+        let declaration = artifact
+            .spec
+            .program
+            .controls
+            .get(control)
+            .ok_or_else(|| {
+                format!(
+                    "device IR artifact `{}` has no control `{control}`",
+                    artifact.device_id
+                )
+            })?;
+
+        let mut params = BTreeMap::new();
+        for (name, value) in object {
+            let parameter = declaration
+                .parameters()
+                .get(name)
+                .ok_or_else(|| format!("unknown parameter `{name}` for startup control `{control}`"))?;
+            let value = match parameter.ty {
+                ozma_device_ir::ParameterType::Integer => value
+                    .as_i64()
+                    .map(IrValue::Integer)
+                    .ok_or_else(|| {
+                        format!("startup parameter `{name}` must be a signed JSON integer")
+                    })?,
+                ozma_device_ir::ParameterType::Boolean => value
+                    .as_bool()
+                    .map(IrValue::Boolean)
+                    .ok_or_else(|| format!("startup parameter `{name}` must be a JSON boolean"))?,
+                ozma_device_ir::ParameterType::Bytes => {
+                    let bytes = value.as_array().ok_or_else(|| {
+                        format!("startup parameter `{name}` must be a JSON array of bytes")
+                    })?;
+                    let bytes = bytes
+                        .iter()
+                        .map(|byte| {
+                            byte.as_u64()
+                                .and_then(|byte| u8::try_from(byte).ok())
+                                .ok_or_else(|| {
+                                    format!("startup parameter `{name}` contains a non-byte value")
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    IrValue::Bytes(bytes)
+                }
+            };
+            params.insert(name.clone(), value);
+        }
+        validate_startup_control_params(artifact, control, &params)?;
+        Ok(params)
+    }
+
     /// Bind a single-ADC artifact to an explicitly selected IIO channel.
     /// The channel must also be present in BusState's exact IIO allowlist.
     pub fn on_iio_channel(
@@ -198,6 +268,7 @@ impl DeviceIrSensor {
         control: String,
         params: BTreeMap<String, IrValue>,
     ) -> Result<Self, String> {
+        validate_startup_control_params(artifact, &control, &params)?;
         let mut sensor = Self::on_i2c_bus(artifact, bus_state, bus_number)?;
         sensor.set_startup_control(control, params);
         Ok(sensor)
@@ -211,6 +282,7 @@ impl DeviceIrSensor {
         control: String,
         params: BTreeMap<String, IrValue>,
     ) -> Result<Self, String> {
+        validate_startup_control_params(artifact, &control, &params)?;
         let mut sensor = Self::on_i2c_bus_with_address(artifact, bus_state, bus_number, address)?;
         sensor.set_startup_control(control, params);
         Ok(sensor)
@@ -495,6 +567,57 @@ fn validate_onewire_steps(
                 validate_onewire_steps(steps, expected_bus, expected_rom, seen_read)?;
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_startup_control_params(
+    artifact: &CompiledArtifact,
+    control: &str,
+    params: &BTreeMap<String, IrValue>,
+) -> Result<(), String> {
+    let declaration = artifact
+        .spec
+        .program
+        .controls
+        .get(control)
+        .ok_or_else(|| {
+            format!(
+                "device IR artifact `{}` has no control `{control}`",
+                artifact.device_id
+            )
+        })?;
+    for (name, value) in params {
+        let parameter = declaration
+            .parameters()
+            .get(name)
+            .ok_or_else(|| format!("unknown parameter `{name}` for startup control `{control}`"))?;
+        let type_matches = matches!(
+            (&parameter.ty, value),
+            (ozma_device_ir::ParameterType::Integer, IrValue::Integer(_))
+                | (ozma_device_ir::ParameterType::Boolean, IrValue::Boolean(_))
+                | (ozma_device_ir::ParameterType::Bytes, IrValue::Bytes(_))
+        );
+        if !type_matches {
+            return Err(format!("startup parameter `{name}` has the wrong type"));
+        }
+        if let IrValue::Integer(value) = value {
+            if parameter.min.is_some_and(|min| *value < min)
+                || parameter.max.is_some_and(|max| *value > max)
+            {
+                return Err(format!("startup parameter `{name}` is outside its declared range"));
+            }
+        }
+        if let IrValue::Bytes(value) = value {
+            if parameter.max_bytes.is_some_and(|max| value.len() > max as usize) {
+                return Err(format!("startup parameter `{name}` exceeds its declared byte length"));
+            }
+        }
+    }
+    for (name, parameter) in declaration.parameters() {
+        if parameter.required && !params.contains_key(name) {
+            return Err(format!("required startup parameter `{name}` is missing"));
         }
     }
     Ok(())
@@ -1079,6 +1202,63 @@ mod tests {
         assert_eq!(latest["values"]["voltage_v"].as_f64(), Some(11.98));
         assert_eq!(latest["values"]["power_mw"].as_f64(), Some(119_800.0));
         assert_eq!(sensor.history_json().len(), 1);
+
+        let denied_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x40".to_owned()])
+            .unwrap();
+        let denied_state = BusState::with_backends(
+            denied_config,
+            Arc::new(Ina226ProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
+            &artifact,
+            denied_state,
+            1,
+            0x41,
+            "configure".into(),
+            BTreeMap::from([("shunt_microohms".into(), IrValue::Integer(2_000))]),
+        ) {
+            Ok(_) => panic!("startup controls must not bypass I²C allowlists"),
+            Err(error) => error,
+        };
+        assert!(error.contains("not allowlisted"));
+        assert!(error.contains("--i2c-allow 1:0x41"));
+    }
+
+    #[test]
+    fn startup_control_json_is_typed_bounded_and_artifact_scoped() {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/ina226.device.json"
+        ))
+        .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let params = DeviceIrSensor::parse_startup_control_params(
+            &artifact,
+            "configure",
+            r#"{"shunt_microohms":2000}"#,
+        )
+        .unwrap();
+        assert_eq!(params.get("shunt_microohms"), Some(&IrValue::Integer(2_000)));
+
+        for (json, expected) in [
+            (r#"{"unknown":1}"#, "unknown parameter"),
+            (r#"{"shunt_microohms":1.5}"#, "signed JSON integer"),
+            (r#"{"shunt_microohms":50}"#, "outside its declared range"),
+            (r#"{"shunt_microohms":2000"#, "not valid JSON"),
+        ] {
+            let error = DeviceIrSensor::parse_startup_control_params(&artifact, "configure", json)
+                .unwrap_err();
+            assert!(error.contains(expected), "{json}: {error}");
+        }
+        assert!(DeviceIrSensor::parse_startup_control_params(&artifact, "missing", "{}")
+            .unwrap_err()
+            .contains("has no control"));
+        assert!(DeviceIrSensor::parse_startup_control_params(&artifact, "configure", "{}")
+            .unwrap_err()
+            .contains("required startup parameter"));
     }
 
     fn si_crc8(bytes: &[u8]) -> u8 {

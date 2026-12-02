@@ -174,7 +174,13 @@ output and CLI tests. The node accepts a bounded external artifact through
 `--expansion-sensor-type device-ir`. It revalidates ABI/digest and runs the
 artifact through the same sensor lifecycle and output publication as the
 embedded Si7021. I²C artifacts require an explicit bus and exact address
-allowlist. A
+allowlist. An external I²C sensor may also name one artifact-declared startup
+control with `--device-ir-startup-control NAME` and supply its typed inputs as
+a JSON object with `--device-ir-startup-params JSON` (integer, boolean, or
+byte-array values). The node validates the control name, parameter names,
+types, required values, and declared bounds before building the sensor; the
+control runs after IR initialization and before its first sample. The generic
+sensor adapter still enforces the exact I²C allowlist. A
 1-Wire temperature artifact instead uses `--onewire --device-ir-onewire-rom-id
 XX-XXXXXXXXXXXX`; it must declare a single 1-Wire
 binding and use exactly that ROM in its temperature reads. The existing

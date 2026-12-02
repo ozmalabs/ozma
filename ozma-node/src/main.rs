@@ -943,6 +943,16 @@ pub struct Args {
     #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
     pub device_ir_artifact: Option<PathBuf>,
 
+    /// Optional control to run once after initialization and before the first
+    /// sample of an external I²C Device IR sensor.
+    #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_CONTROL")]
+    pub device_ir_startup_control: Option<String>,
+
+    /// JSON object of typed control inputs (integer, boolean, or byte-array)
+    /// for --device-ir-startup-control; for example '{"shunt_microohms":2000}'.
+    #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_PARAMS", value_name = "JSON")]
+    pub device_ir_startup_params: Option<String>,
+
     /// Bind an external artifact's logical I²C IDs to physical buses (ID:BUS).
     /// Required for control-only artifacts; sensor mode may use its expansion bus.
     #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
@@ -2707,6 +2717,21 @@ async fn run() -> std::process::ExitCode {
              source; never use it outside development/validation."
         );
     }
+    let external_device_ir_startup = match validate_device_ir_startup_options(
+        wants_external_device_ir,
+        args.expansion_sensor_i2c_bus.is_some(),
+        args.device_ir_onewire_rom_id.is_some(),
+        args.device_ir_iio_map.is_some(),
+        external_device_ir.as_ref(),
+        args.device_ir_startup_control.as_deref(),
+        args.device_ir_startup_params.as_deref(),
+    ) {
+        Ok(startup) => startup,
+        Err(error) => {
+            error!(error = %error, "invalid Device IR startup control configuration");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
 
     // Say exactly which desktop capture transport was selected. Portal consent
     // may appear later, and an X11 display is configuration, not a probe.
@@ -4586,12 +4611,21 @@ async fn run() -> std::process::ExitCode {
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
                         .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                            let sensor = match external_device_ir_startup.as_ref() {
+                                Some((control, params)) => ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_startup_control(
+                                    artifact,
+                                    bus_state.clone(),
+                                    bus,
+                                    control.clone(),
+                                    params.clone(),
+                                ),
+                                None => ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                    artifact,
+                                    bus_state.clone(),
+                                    bus,
+                                ),
+                            };
+                            sensor.map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
                         "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, lis3dh, adxl345, stusb4500, or device-ir"
@@ -5650,6 +5684,94 @@ async fn run() -> std::process::ExitCode {
 
     info!("Ozma node shutting down");
     std::process::ExitCode::SUCCESS
+}
+
+fn validate_device_ir_startup_options(
+    external_device_ir_selected: bool,
+    i2c_binding_selected: bool,
+    onewire_binding_selected: bool,
+    iio_binding_selected: bool,
+    artifact: Option<&ozma_device_ir::CompiledArtifact>,
+    control: Option<&str>,
+    params_json: Option<&str>,
+) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+    if control.is_none() && params_json.is_none() {
+        return Ok(None);
+    }
+    if !external_device_ir_selected {
+        return Err("--device-ir-startup-control/--device-ir-startup-params require --expansion-sensor-type device-ir".into());
+    }
+    if !i2c_binding_selected || onewire_binding_selected || iio_binding_selected {
+        return Err("Device IR startup controls are supported only for an external I²C sensor binding".into());
+    }
+    let control = control
+        .map(str::trim)
+        .filter(|control| !control.is_empty())
+        .ok_or_else(|| "--device-ir-startup-params requires --device-ir-startup-control".to_owned())?;
+    let artifact = artifact
+        .ok_or_else(|| "--device-ir-startup-control requires --device-ir-artifact".to_owned())?;
+    let params = ozma_node::device_ir_sensor::DeviceIrSensor::parse_startup_control_params(
+        artifact,
+        control,
+        params_json.unwrap_or("{}"),
+    )?;
+    Ok(Some((control.to_owned(), params)))
+}
+
+#[cfg(test)]
+mod device_ir_startup_option_tests {
+    use super::*;
+
+    fn artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/ina226.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn startup_control_requires_external_i2c_binding_and_control_name() {
+        let artifact = artifact();
+        assert_eq!(
+            validate_device_ir_startup_options(false, false, false, false, None, None, None)
+                .unwrap(),
+            None
+        );
+        assert!(validate_device_ir_startup_options(
+            true,
+            true,
+            false,
+            false,
+            Some(&artifact),
+            None,
+            Some("{}")
+        )
+        .unwrap_err()
+        .contains("requires --device-ir-startup-control"));
+        assert!(validate_device_ir_startup_options(
+            true,
+            false,
+            false,
+            false,
+            Some(&artifact),
+            Some("configure"),
+            None
+        )
+        .unwrap_err()
+        .contains("only for an external I²C sensor"));
+        assert!(validate_device_ir_startup_options(
+            true,
+            true,
+            false,
+            false,
+            Some(&artifact),
+            Some("configure"),
+            Some(r#"{"shunt_microohms":2000}"#)
+        )
+        .unwrap()
+        .is_some());
+    }
 }
 
 fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>, String> {
@@ -8066,6 +8188,35 @@ mod tests {
         );
         assert_eq!(parsed.onewire.as_deref(), Some("true"));
         assert!(parsed.expansion_sensor_i2c_bus.is_none());
+    }
+
+    #[test]
+    fn device_ir_startup_control_cli_is_optional_and_parses_json() {
+        let defaults = parse_args(["ozma-node"]);
+        assert!(defaults.device_ir_startup_control.is_none());
+        assert!(defaults.device_ir_startup_params.is_none());
+
+        let parsed = parse_args([
+            "ozma-node",
+            "--expansion-sensor-type",
+            "device-ir",
+            "--device-ir-artifact",
+            "/tmp/ina226.artifact.json",
+            "--expansion-sensor-i2c-bus",
+            "1",
+            "--device-ir-startup-control",
+            "configure",
+            "--device-ir-startup-params",
+            r#"{"shunt_microohms":2000}"#,
+        ]);
+        assert_eq!(
+            parsed.device_ir_startup_control.as_deref(),
+            Some("configure")
+        );
+        assert_eq!(
+            parsed.device_ir_startup_params.as_deref(),
+            Some(r#"{"shunt_microohms":2000}"#)
+        );
     }
 
     #[test]
