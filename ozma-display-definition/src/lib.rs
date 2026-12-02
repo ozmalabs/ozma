@@ -401,8 +401,17 @@ impl DisplayDefinitionDocument {
 
         let patch: json_patch::Patch = serde_json::from_slice(patch_json)?;
         let mut patched = self.raw.clone();
-        json_patch::patch(&mut patched, &patch.0)
-            .map_err(|error| DefinitionError::InvalidPatch(error.to_string()))?;
+        for operation in &patch.0 {
+            json_patch::patch(&mut patched, std::slice::from_ref(operation))
+                .map_err(|error| DefinitionError::InvalidPatch(error.to_string()))?;
+            let size = serde_json::to_vec(&patched)?.len();
+            if size > MAX_DEFINITION_BYTES {
+                return Err(DefinitionError::DocumentTooLarge {
+                    size,
+                    limit: MAX_DEFINITION_BYTES,
+                });
+            }
+        }
 
         let patched_json = serde_json::to_vec(&patched)?;
         Self::parse(&patched_json)

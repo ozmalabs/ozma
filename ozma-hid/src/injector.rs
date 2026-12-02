@@ -179,8 +179,7 @@ impl HidInjector {
         layout: Layout,
         rate: f64,
     ) -> Result<PasteResult, InjectorError> {
-        let rate = rate.clamp(5.0, 100.0);
-        let delay = std::time::Duration::from_secs_f64(1.0 / rate);
+        let delay = typing_delay(rate);
 
         let mut chars_sent = 0u32;
         let mut chars_skipped = 0u32;
@@ -205,6 +204,18 @@ impl HidInjector {
     }
 }
 
+/// Convert an externally supplied typing rate into a finite, bounded delay.
+/// NaN would otherwise pass through `f64::clamp` and make
+/// `Duration::from_secs_f64` panic.
+fn typing_delay(rate: f64) -> std::time::Duration {
+    let rate = if rate.is_nan() {
+        30.0
+    } else {
+        rate.clamp(5.0, 100.0)
+    };
+    std::time::Duration::from_secs_f64(1.0 / rate)
+}
+
 /// Result of a paste-as-typing operation.
 #[derive(Debug, Clone)]
 pub struct PasteResult {
@@ -215,6 +226,25 @@ pub struct PasteResult {
 /// Build the platform-appropriate injector.
 pub fn build_injector() -> Result<HidInjector, InjectorError> {
     HidInjector::new()
+}
+
+#[cfg(test)]
+mod typing_tests {
+    use super::typing_delay;
+    use std::time::Duration;
+
+    #[test]
+    fn non_finite_typing_rate_is_safe() {
+        assert_eq!(typing_delay(f64::NAN), Duration::from_secs_f64(1.0 / 30.0));
+        assert_eq!(
+            typing_delay(f64::INFINITY),
+            Duration::from_secs_f64(1.0 / 100.0)
+        );
+        assert_eq!(
+            typing_delay(f64::NEG_INFINITY),
+            Duration::from_secs_f64(1.0 / 5.0)
+        );
+    }
 }
 
 // ── HID usage ID → enigo Key ─────────────────────────────────────────────────

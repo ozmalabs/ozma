@@ -98,10 +98,13 @@ impl SessionState {
             &mut self.hid_replay
         };
 
+        // Authenticate before advancing the replay window.  Otherwise an
+        // unauthenticated packet can consume a counter and prevent the real
+        // packet from being accepted (a trivial replay-window DoS).
+        let plaintext = decrypt_packet(&self.recv_key, &self.nonce_seed, packet)?;
         if !window.check_and_advance(counter) {
             return None;
         }
-
-        decrypt_packet(&self.recv_key, &self.nonce_seed, packet)
+        Some(plaintext)
     }
 }
