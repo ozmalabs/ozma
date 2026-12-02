@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -91,6 +91,7 @@ impl Drop for RelayWorkers {
 #[derive(Default)]
 pub struct WindowsProcessRelayManager {
     routes: Mutex<HashMap<String, RelayRecord>>,
+    start_gate: Mutex<()>,
     next_id: AtomicU64,
 }
 
@@ -115,7 +116,9 @@ impl WindowsProcessRelayManager {
             .strip_prefix("exe:")
             .is_some_and(|path| !path.trim().is_empty())
         {
-            return Err("verified relay requires an exe:<full image path> application identity".to_owned());
+            return Err(
+                "verified relay requires an exe:<full image path> application identity".to_owned(),
+            );
         }
         self.start_inner(target_process_id, endpoint_id, Some(application_id))
     }
@@ -136,40 +139,93 @@ impl WindowsProcessRelayManager {
             return Err("endpoint_id is invalid".to_owned());
         }
 
-        let mut routes = self
-            .routes
+        // Starts are serialized independently from the registry, so slow OS
+        // initialization never blocks list/stop. The reservation itself counts
+        // toward PID and concurrency limits and is visible as starting.
+        let _start = self
+            .start_gate
             .lock()
-            .map_err(|_| "process relay registry lock poisoned".to_owned())?;
-        routes.retain(|_, record| {
-            record
-                .status
-                .lock()
-                .map(|status| status.status != "stopped" && status.status != "failed")
-                .unwrap_or(false)
-        });
-        if routes.len() >= MAX_RETAINED_RELAYS {
-            return Err(format!(
-                "process relay registry is full (limit {MAX_RETAINED_RELAYS})"
-            ));
-        }
-        if routes.values().any(|record| {
-            record
-                .status
-                .lock()
-                .is_ok_and(|status| status.target_process_id == target_process_id)
-        }) {
-            return Err("a process relay for this PID is already active".to_owned());
-        }
-        if routes.len() >= MAX_ACTIVE_RELAYS {
-            return Err(format!(
-                "active process relay limit reached ({MAX_ACTIVE_RELAYS})"
-            ));
-        }
-
+            .map_err(|_| "process relay start lock poisoned".to_owned())?;
         let route_id = format!(
             "windows-process-relay-{}",
             self.next_id.fetch_add(1, Ordering::Relaxed) + 1
         );
+        let initial_status = WindowsProcessRelayStatus {
+            route_id: route_id.clone(),
+            target_process_id,
+            endpoint_id: endpoint_id.clone(),
+            experimental: true,
+            applies_routes: false,
+            duplicate_prevention_guaranteed: false,
+            status: "experimental_starting".to_owned(),
+            input_packets_received: 0,
+            input_frames_received: 0,
+            silent_packets_received: 0,
+            source_sessions_initial: 0,
+            source_sessions_tracked: 0,
+            rendered_frames: 0,
+            dropped_frames: 0,
+            source_session_poll_interval_ms: 500,
+            detail: Some("Reserving process and initializing relay workers.".to_owned()),
+            error: None,
+        };
+        let status = Arc::new(Mutex::new(initial_status));
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let mut retired = Vec::new();
+        {
+            let mut routes = self
+                .routes
+                .lock()
+                .map_err(|_| "process relay registry lock poisoned".to_owned())?;
+            let terminal_ids = routes
+                .iter()
+                .filter_map(|(id, record)| {
+                    record
+                        .status
+                        .lock()
+                        .ok()
+                        .filter(|status| {
+                            status.status == "stopped" || status.status == "failed"
+                        })
+                        .map(|_| id.clone())
+                })
+                .collect::<Vec<_>>();
+            for id in terminal_ids {
+                if let Some(record) = routes.remove(&id) {
+                    retired.push(record);
+                }
+            }
+            if routes.len() >= MAX_RETAINED_RELAYS {
+                return Err(format!(
+                    "process relay registry is full (limit {MAX_RETAINED_RELAYS})"
+                ));
+            }
+            if routes.values().any(|record| {
+                record
+                    .status
+                    .lock()
+                    .is_ok_and(|status| status.target_process_id == target_process_id)
+            }) {
+                return Err("a process relay for this PID is already active".to_owned());
+            }
+            if routes.len() >= MAX_ACTIVE_RELAYS {
+                return Err(format!(
+                    "active process relay limit reached ({MAX_ACTIVE_RELAYS})"
+                ));
+            }
+            routes.insert(
+                route_id.clone(),
+                RelayRecord {
+                    status: Arc::clone(&status),
+                    stop: stop_tx.clone(),
+                    worker: None,
+                },
+            );
+        }
+        // A terminal supervisor may still be joining after publishing status;
+        // drop it outside the registry lock.
+        drop(retired);
+
         let mut capture = match expected_application_id {
             Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
                 target_process_id,
@@ -177,21 +233,50 @@ impl WindowsProcessRelayManager {
             ),
             None => WindowsProcessLoopbackCapture::start(target_process_id),
         }
-        .map_err(|error| format!("process-loopback capture startup failed: {error}"))?;
+        .map_err(|error| {
+            self.remove_starting_record(&route_id);
+            format!("process-loopback capture startup failed: {error}")
+        })?;
+        if stop_was_requested(&stop_rx) {
+            capture.stop();
+            self.remove_starting_record(&route_id);
+            return Err("process relay startup was cancelled".to_owned());
+        }
+
         let mute_lease = match WindowsProcessMuteLease::acquire(target_process_id) {
             Ok(lease) => lease,
             Err(error) => {
                 capture.stop();
+                self.remove_starting_record(&route_id);
                 return Err(format!("source-session mute lease startup failed: {error}"));
             }
         };
         let source_sessions_initial = mute_lease.info.initial_session_count as u64;
         let source_sessions_tracked = mute_lease.tracked_session_count() as u64;
+        if let Ok(mut current) = status.lock() {
+            current.source_sessions_initial = source_sessions_initial;
+            current.source_sessions_tracked = source_sessions_tracked;
+            current.detail =
+                Some("Capture and mute lease started; initializing renderer.".to_owned());
+        }
+        if stop_was_requested(&stop_rx) {
+            capture.stop();
+            let restore = mute_lease.restore();
+            self.remove_starting_record(&route_id);
+            return Err(match restore {
+                Ok(()) => "process relay startup was cancelled".to_owned(),
+                Err(error) => format!(
+                    "process relay startup was cancelled; source restore failed: {error}"
+                ),
+            });
+        }
+
         let chunks = match capture.take_chunks() {
             Ok(chunks) => chunks,
             Err(error) => {
                 capture.stop();
                 let restore = mute_lease.restore();
+                self.remove_starting_record(&route_id);
                 return Err(match restore {
                     Ok(()) => format!("could not connect capture chunks to render: {error}"),
                     Err(restore_error) => format!(
@@ -201,7 +286,7 @@ impl WindowsProcessRelayManager {
             }
         };
         let renderer = match WindowsWasapiRenderConsumer::start(
-            endpoint_id.clone(),
+            endpoint_id,
             capture.format.clone(),
             chunks,
         ) {
@@ -209,6 +294,7 @@ impl WindowsProcessRelayManager {
             Err(error) => {
                 capture.stop();
                 let restore = mute_lease.restore();
+                self.remove_starting_record(&route_id);
                 return Err(match restore {
                     Ok(()) => format!("WASAPI render startup failed: {error}"),
                     Err(restore_error) => format!(
@@ -217,28 +303,25 @@ impl WindowsProcessRelayManager {
                 });
             }
         };
+        if stop_was_requested(&stop_rx) {
+            renderer.stop();
+            capture.stop();
+            let restore = mute_lease.restore();
+            self.remove_starting_record(&route_id);
+            return Err(match restore {
+                Ok(()) => "process relay startup was cancelled".to_owned(),
+                Err(error) => format!(
+                    "process relay startup was cancelled; source restore failed: {error}"
+                ),
+            });
+        }
 
-        let initial_status = WindowsProcessRelayStatus {
-            route_id: route_id.clone(),
-            target_process_id,
-            endpoint_id,
-            experimental: true,
-            applies_routes: false,
-            duplicate_prevention_guaranteed: false,
-            status: "experimental_starting".to_owned(),
-            input_packets_received: 0,
-            input_frames_received: 0,
-            silent_packets_received: 0,
-            source_sessions_initial,
-            source_sessions_tracked,
-            rendered_frames: 0,
-            dropped_frames: 0,
-            source_session_poll_interval_ms: 500,
-            detail: Some("Workers started; waiting for rendered audio frames. Signal behavior is not qualified.".to_owned()),
-            error: None,
-        };
-        let status = Arc::new(Mutex::new(initial_status.clone()));
-        let (stop_tx, stop_rx) = mpsc::channel();
+        if let Ok(mut current) = status.lock() {
+            current.detail = Some(
+                "Workers started; waiting for rendered audio frames. Signal behavior is not qualified."
+                    .to_owned(),
+            );
+        }
         let worker_status = Arc::clone(&status);
         let workers = RelayWorkers {
             renderer: Some(renderer),
@@ -246,18 +329,47 @@ impl WindowsProcessRelayManager {
             mute_lease: Some(mute_lease),
         };
         let worker = thread::Builder::new()
-            .name(format!("ozma-process-relay-{}", target_process_id))
-            .spawn(move || supervise_relay(target_process_id, workers, stop_rx, worker_status))
-            .map_err(|error| format!("could not start relay supervisor: {error}"))?;
-        routes.insert(
-            route_id,
-            RelayRecord {
-                status,
-                stop: stop_tx,
-                worker: Some(worker),
-            },
-        );
-        Ok(initial_status)
+            .name(format!("ozma-process-relay-{target_process_id}"))
+            .spawn(move || supervise_relay(target_process_id, workers, stop_rx, worker_status));
+        let worker = match worker {
+            Ok(worker) => worker,
+            Err(error) => {
+                // The failed spawn drops its closure and RelayWorkers, whose
+                // Drop stops renderer/capture and best-effort restores mute.
+                self.remove_starting_record(&route_id);
+                return Err(format!("could not start relay supervisor: {error}"));
+            }
+        };
+        let mut worker = Some(worker);
+        let attached = match self.routes.lock() {
+            Ok(mut routes) => routes.get_mut(&route_id).is_some_and(|record| {
+                record.worker = worker.take();
+                true
+            }),
+            Err(_) => false,
+        };
+        if !attached {
+            let _ = stop_tx.send(());
+            // Never detach an already-running supervisor if the reservation
+            // unexpectedly disappeared or the registry became poisoned.
+            if let Some(worker) = worker {
+                let _ = worker.join();
+            }
+            return Err("process relay reservation disappeared during startup".to_owned());
+        }
+        status
+            .lock()
+            .map(|current| current.clone())
+            .map_err(|_| "process relay status lock poisoned".to_owned())
+    }
+
+    fn remove_starting_record(&self, route_id: &str) {
+        let removed = self
+            .routes
+            .lock()
+            .ok()
+            .and_then(|mut routes| routes.remove(route_id));
+        drop(removed);
     }
 
     pub fn list(&self) -> Result<Vec<WindowsProcessRelayStatus>, String> {
@@ -295,6 +407,10 @@ impl WindowsProcessRelayManager {
             .map(|value| value.clone())
             .map_err(|_| "process relay status lock poisoned".to_owned())
     }
+}
+
+fn stop_was_requested(stop: &Receiver<()>) -> bool {
+    matches!(stop.try_recv(), Ok(()) | Err(TryRecvError::Disconnected))
 }
 
 fn supervise_relay(

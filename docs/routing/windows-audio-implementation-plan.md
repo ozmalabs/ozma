@@ -174,7 +174,14 @@ Windows runtime behavior has not yet been qualified.
   graph route. The PID is not persisted. Dropping the manager signals and joins
   remaining relay supervisors so graceful node shutdown waits for renderer,
   capture, and best-effort mute restoration; abrupt process termination still
-  cannot guarantee OS-level restoration.
+  cannot guarantee OS-level restoration. Starts are serialized by a separate
+  gate and publish a bounded `experimental_starting` reservation before slow
+  worker initialization, leaving list/stop responsive and counting reservations
+  against PID and active-relay limits. Stop during initialization queues
+  cancellation; startup checks it between stages and either cleans up/restores
+  before removing the reservation or hands the queued signal to the supervisor.
+  A stop response received before worker startup may therefore still report the
+  starting state while cancellation cleanup is underway.
 - The relay starts capture, then mutes matching sessions, then starts rendering.
   Its UI labels the relay experimental and states that the nominal 500 ms
   session polling interval can allow duplicate audio. Whether source mute also
