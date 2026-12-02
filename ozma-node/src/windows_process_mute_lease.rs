@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -200,7 +200,7 @@ impl Drop for WorkerLease {
 fn mute_worker(
     target_pid: u32,
     commands: Receiver<Command>,
-    startup: Sender<Result<ProcessMuteLeaseInfo, String>>,
+    startup: SyncSender<Result<ProcessMuteLeaseInfo, String>>,
 ) -> Result<(), String> {
     let _com = match ComGuard::initialize() {
         Ok(guard) => guard,

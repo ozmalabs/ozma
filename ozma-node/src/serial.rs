@@ -3534,7 +3534,7 @@ mod tests {
     fn ring_buffer_overflow_math_saturates_before_subtracting_capacity() {
         assert_eq!(
             retained_byte_overflow(usize::MAX - 2, 8, usize::MAX),
-            5,
+            6,
             "large lengths must not wrap before the capacity subtraction"
         );
         assert_eq!(

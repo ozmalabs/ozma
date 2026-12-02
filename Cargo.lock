@@ -4938,6 +4938,7 @@ dependencies = [
  "ozma-qmp",
  "ozma-rtsp",
  "ozma-session",
+ "ozma-sync",
  "ozma-thermal",
  "ozma-transport",
  "ozma-usb",

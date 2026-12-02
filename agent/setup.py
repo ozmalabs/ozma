@@ -12,7 +12,6 @@ setup(
     packages=find_packages(),
     py_modules=["cli", "ozma_desktop_agent", "ozma_agent",
                 "connect_client", "prometheus_metrics", "service", "tray"],
-    packages=find_packages(),
     install_requires=[
         "aiohttp>=3.8",
         "zeroconf>=0.132",

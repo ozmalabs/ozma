@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::UdpSocket;
+use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,7 +20,9 @@ use ozma_mesh::{
     FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
     ZtnaRule,
 };
-use ozma_sync::{BackupChunkStore, SnapshotFileEntry, SnapshotManifest};
+use ozma_sync::{
+    BackupChunkStore, SnapshotFileEntry, SnapshotManifest, StorageIndex, SystemIndexKind,
+};
 use serde::{Deserialize, Serialize};
 
 // ── Pillar 1: Unified Trigger -> Condition -> Action Fabric ──────────────────
@@ -79,11 +82,10 @@ impl TriggerCondition {
             }
         }
         if let Some(ref substr) = self.title_contains {
-            if !event
-                .title
-                .as_ref()
-                .is_some_and(|t| t.to_ascii_lowercase().contains(&substr.to_ascii_lowercase()))
-            {
+            if !event.title.as_ref().is_some_and(|t| {
+                t.to_ascii_lowercase()
+                    .contains(&substr.to_ascii_lowercase())
+            }) {
                 return false;
             }
         }
@@ -371,11 +373,20 @@ pub struct PointerStepResult {
     pub y: f64,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClipboardEntry {
+    pub source_node: String,
+    pub format: String,
+    pub content: String,
+    pub pinned: bool,
+}
+
 #[derive(Default)]
 pub struct PeripheralMeshState {
     screens: HashMap<String, (f64, f64)>,
     edges: HashMap<(String, EdgeDirection), String>,
     usb_locks: HashMap<String, Option<String>>,
+    clipboard: Vec<ClipboardEntry>,
 }
 
 impl PeripheralMeshState {
@@ -458,11 +469,30 @@ impl PeripheralMeshState {
             .ok_or_else(|| format!("unknown usb device `{bus_id}`"))?;
         if let Some(ref owner) = slot {
             if owner != client_node {
-                return Err(format!("usb device `{bus_id}` already attached to `{owner}`"));
+                return Err(format!(
+                    "usb device `{bus_id}` already attached to `{owner}`"
+                ));
             }
         }
         *slot = Some(client_node.to_owned());
         Ok(())
+    }
+
+    pub fn push_clipboard(&mut self, entry: ClipboardEntry) {
+        self.clipboard
+            .retain(|c| !(c.format == entry.format && c.content == entry.content));
+        self.clipboard.insert(0, entry);
+        self.clipboard.truncate(100);
+    }
+
+    #[must_use]
+    pub fn query_clipboard(&self, query: &str, pinned_only: bool) -> Vec<ClipboardEntry> {
+        let q = query.trim().to_ascii_lowercase();
+        self.clipboard
+            .iter()
+            .filter(|c| (!pinned_only || c.pinned) && (q.is_empty() || c.content.to_ascii_lowercase().contains(&q)))
+            .cloned()
+            .collect()
     }
 }
 
@@ -612,6 +642,19 @@ pub struct FleetComplianceReq {
     pub posture: DevicePosture,
 }
 
+#[derive(Deserialize)]
+pub struct ClipboardQuery {
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub pinned_only: bool,
+}
+
+#[derive(Deserialize)]
+pub struct StorageAnalyzeReq {
+    pub root_path: String,
+}
+
 /// Build the `/api/v1/node/parity/*` Axum router for `ozma-node`.
 pub fn parity_router() -> Router {
     let state = NodeParityState::default();
@@ -621,19 +664,40 @@ pub fn parity_router() -> Router {
         .route("/api/v1/node/parity/triggers/dispatch", post(api_dispatch))
         .route("/api/v1/node/parity/spatial/cooling", post(api_cooling))
         .route("/api/v1/node/parity/spatial/snap", post(api_spatial_snap))
-        .route("/api/v1/node/parity/spatial/ambilight", post(api_spatial_ambilight))
-        .route("/api/v1/node/parity/spatial/brightness", post(api_spatial_brightness))
+        .route(
+            "/api/v1/node/parity/spatial/ambilight",
+            post(api_spatial_ambilight),
+        )
+        .route(
+            "/api/v1/node/parity/spatial/brightness",
+            post(api_spatial_brightness),
+        )
         .route("/api/v1/node/parity/audio/crosspoint", post(api_crosspoint))
         .route("/api/v1/node/parity/peripheral/screen", post(api_screen))
         .route("/api/v1/node/parity/peripheral/edge", post(api_edge))
         .route("/api/v1/node/parity/peripheral/pointer", post(api_pointer))
-        .route("/api/v1/node/parity/peripheral/usb/publish", post(api_usb_publish))
-        .route("/api/v1/node/parity/peripheral/usb/attach", post(api_usb_attach))
+        .route(
+            "/api/v1/node/parity/peripheral/usb/publish",
+            post(api_usb_publish),
+        )
+        .route(
+            "/api/v1/node/parity/peripheral/usb/attach",
+            post(api_usb_attach),
+        )
         .route("/api/v1/node/parity/ztna/evaluate", post(api_ztna_eval))
-        .route("/api/v1/node/parity/fleet/compliance", post(api_fleet_compliance))
+        .route(
+            "/api/v1/node/parity/fleet/compliance",
+            post(api_fleet_compliance),
+        )
         .route("/api/v1/node/parity/net/health", post(api_net_health))
-        .route("/api/v1/node/parity/backup/snapshot", post(api_backup_snapshot))
-        .route("/api/v1/node/parity/backup/restore", post(api_backup_restore))
+        .route(
+            "/api/v1/node/parity/backup/snapshot",
+            post(api_backup_snapshot),
+        )
+        .route(
+            "/api/v1/node/parity/backup/restore",
+            post(api_backup_restore),
+        )
         .with_state(state)
 }
 
@@ -696,10 +760,7 @@ async fn api_screen(
     StatusCode::OK
 }
 
-async fn api_edge(
-    State(state): State<NodeParityState>,
-    Json(req): Json<EdgeReq>,
-) -> StatusCode {
+async fn api_edge(State(state): State<NodeParityState>, Json(req): Json<EdgeReq>) -> StatusCode {
     if let Ok(mut guard) = state.mesh.lock() {
         guard.link_edge(&req.from_node, req.edge, &req.to_node);
     }
@@ -731,8 +792,13 @@ async fn api_usb_attach(
     let client = req.client_node.unwrap_or_default();
     let mut guard = state.mesh.lock().expect("mesh mutex");
     match guard.attach_usb(&req.bus_id, &client) {
-        Ok(()) => Ok(Json(serde_json::json!({ "attached": true, "bus_id": req.bus_id, "client_node": client }))),
-        Err(msg) => Err((StatusCode::CONFLICT, Json(serde_json::json!({ "error": msg })))),
+        Ok(()) => Ok(Json(
+            serde_json::json!({ "attached": true, "bus_id": req.bus_id, "client_node": client }),
+        )),
+        Err(msg) => Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": msg })),
+        )),
     }
 }
 
@@ -835,7 +901,12 @@ async fn api_backup_snapshot(
             &req.files,
         )
         .map(Json)
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))))
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+        })
 }
 
 async fn api_backup_restore(
@@ -846,7 +917,12 @@ async fn api_backup_restore(
     guard
         .restore_file(&req.entry)
         .map(|bytes| Json(serde_json::json!({ "bytes": bytes })))
-        .map_err(|e| (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": e.to_string() }))))
+        .map_err(|e| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -939,7 +1015,9 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/node/parity/spatial/cooling")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"points":[[30,20],[80,100]],"temps_c":[55]}"#))
+                    .body(Body::from(
+                        r#"{"points":[[30,20],[80,100]],"temps_c":[55]}"#,
+                    ))
                     .unwrap(),
             )
             .await

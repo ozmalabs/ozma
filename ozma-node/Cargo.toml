@@ -61,6 +61,7 @@ ozma-client-core = { path = "../ozma-client-core" }
 ozma-mesh     = { path = "../ozma-mesh" }
 # Read-only persisted multiseat plan/status for `--multiseat`.
 ozma-multiseat = { path = "../ozma-multiseat" }
+# Deduplicated snapshot backup, placeholder VFS, and storage index.
 ozma-sync      = { path = "../ozma-sync" }
 
 # HTTP API

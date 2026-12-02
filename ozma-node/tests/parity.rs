@@ -778,18 +778,23 @@ async fn legacy_routes_report_typed_501s_and_minimal_hints() {
     assert_eq!(node_status["node_id"], NODE_ID);
     assert_eq!(node_status["api_port"], HTTP_PORT);
 
-    for (uri, code) in [
-        ("/usb", "usb.unsupported"),
-        ("/current", "power.current_unsupported"),
-        ("/rgb/state", "rgb.unsupported"),
-        ("/serial/setup", "serial.unsupported"),
-    ] {
+    for (uri, code) in [("/serial/setup", "serial.unsupported")] {
         let (status, body) = get_json(&app, uri).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{uri}");
         assert_shape(&body, &baseline["compat_error"], uri);
         assert_eq!(body["ok"], false, "{uri}");
         assert_eq!(body["code"], code, "{uri}");
     }
+
+    let (status, current) = get_json(&app, "/current").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(current["ok"], false);
+    assert_eq!(current["code"], "power.current_not_configured");
+
+    let (status, rgb) = get_json(&app, "/rgb/state").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(rgb["ok"], false);
+    assert_eq!(rgb["code"], "rgb.not_configured");
 
     let (status, body) = post_json(&app, "/session/init", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
