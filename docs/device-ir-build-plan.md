@@ -90,7 +90,7 @@ capability declarations; and provenance. The validator rejects invalid bus
 references and operation/bus combinations, invalid protocol values, missing
 output evidence, excessive expanded steps/delay, and over-deep expressions.
 
-### 2. Bounded execution engine — core in progress
+### 2. Bounded execution engine — core and I²C/SPI node adapter delivered
 
 Implement a runtime that interprets or lowers the validated IR against Ozma bus
 traits. Start with the operations needed by the selected proof device, while
@@ -108,11 +108,18 @@ expressions, output emission, and transcript-based tests are in
 `ozma-device-ir`. Calibration values can persist from initialization to
 sampling. Static type and dataflow checks reject undefined variables,
 incompatible expression operations, and output type mismatches before
-execution. The backend adapter to the node's concrete allowlisted bus traits
-and node-binary integration are still outstanding; the current fake backend is
-the contract test, not a production hardware connection.
+execution. The node adapter in `ozma-node/src/buses/device_ir.rs` maps logical
+I²C and SPI bindings to operator-configured bus numbers/device paths and
+delegates every operation to `BusState`, preserving its allowlists.
+`DeviceRunner` owns a persistent `DeviceInstance` and exposes
+initialize/sample/control/value APIs. Fake-backend tests cover exact I²C
+combined transactions, SPI full-duplex clock bytes, allowlist rejection, and
+initialization requirements. The runner is not yet instantiated by a configured
+node device lifecycle, scheduled for sampling, or connected to capability
+publication. CAN, UART, GPIO, ADC, PWM, and 1-Wire remain model-only.
 
-### 3. Compiler and distribution integration — embedded artifact in progress
+### 3. Compiler and distribution integration — embedded and CLI artifact paths
+delivered; runtime loading remains in progress
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -128,8 +135,16 @@ Decoding revalidates the spec and rejects ABI/version mismatches and tampering.
 `ozma-node/build.rs` compiles the Si7021 definition into that artifact,
 `device_registry` embeds it in the binary, and startup verifies the catalog.
 This remains a validated packaged IR interpreted by the shared engine, not
-native code or lowered bytecode. Production bus adapters and executing the
-embedded program on actual node bus backends remain outstanding.
+native code or lowered bytecode. `ozma-device-compile` now provides a standalone
+spec-to-artifact path (`cargo run -p ozma-device-ir --bin
+ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
+output and CLI tests. The node still embeds the Si7021 artifact at build time;
+it does not dynamically load generated artifacts, and the runner is not yet
+connected to configured node instances or output publication.
+
+**Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
+`6e21da2` added the persistent node runner and I²C/SPI adapters. Both are pushed
+to `origin/main`.
 
 ### 4. Datasheet-to-IR acceptance proof — complete
 
