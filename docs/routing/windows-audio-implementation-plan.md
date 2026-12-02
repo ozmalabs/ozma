@@ -275,6 +275,14 @@ Windows runtime behavior has not yet been qualified.
   continue to show metadata and controls without an image. Compilation and
   bounded-response checks do not qualify GSMTC thumbnail behavior on a live
   Windows host; that runtime gate remains open.
+- The Audio page associates a media session with a live audio stream or saved
+  application Plumb only when Windows provides the same application ID on
+  both objects. It labels a saved-only match separately from a live stream
+  and shows when no identity match is available. This avoids guessing that an
+  AUMID belongs to a process based only on a display name; mapping between
+  package/AUMID identities and executable-path identities remains an open
+  capability gap. This is UI correlation, not proof that Ozma controls the
+  player's audio route.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
