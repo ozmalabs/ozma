@@ -1205,15 +1205,18 @@ Per tree:
   argv; libvirt PCI/power metadata; real UDC/UAC2, PD/emulation, HID gadget;
   Hyper-V, VBAN, v4l2loopback `capture_device`; `softnode/install/install.sh`
   still present; `tests/conftest.py`, 28 test files, CI/build/dev references.
-- **`node/` — not ready.** Closed: hardware core routes, typed 501s, real RPA
-  subset, `/video`, desktop controls, real `dummy_hcd` mass-storage/FunctionFS/
-  USB-IP data path, serial status/read/write/stream and opt-in DTR/RTS control,
-  plus bounded RGB/current providers and explicit-address SHT31 sensors.
-  Outstanding: real providers for backup/UI-windows, remaining legacy serial
-  and RPA element click/bitmap BIOS OCR/boot-order
-  automation, sensors/phone/self-management,
-  PD/emulation, GPIO power, board matrix, HID gadget hardware, `node/usb_hid_*`
-  crates, CI/tests.
+- **`node/` — not ready.** Closed: hardware core routes, typed 501s, the bounded
+  RPA subset (including element click), `/video`, desktop controls, serial
+  status/read/write/stream with opt-in DTR/RTS/break/dial control, bounded
+  WS2812/SK6812 RGB effects and INA219 current/history providers, and explicit-
+  address SHT31 sensors. The node also exposes a partial hardware-inventory
+  baseline and scoped controller proxies for the implemented current/RGB/sensor
+  surfaces; wallpaper has a bounded Linux desktop provider. Outstanding: real
+  providers for backup/UI-windows, remaining RPA bitmap BIOS OCR/boot-order and
+  unrestricted script behavior, serial setup/runtime reconfiguration, non-SHT31
+  sensors/phone/self-management, live sensor/RGB hardware validation,
+  PD/emulation, GPIO power, board matrix, HID gadget hardware,
+  `node/usb_hid_*` crates, and CI/tests.
 - **`agent/` — not ready.** Closed: desktop geometry/clipboard/wallpaper,
   `seat_id` + read-only seat report + packaging, per-seat Xorg/libinput and
   EVIOCGRAB/uinput isolation, DRM lease handoff, Rust-default installer.
