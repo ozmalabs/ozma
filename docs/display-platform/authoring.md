@@ -67,6 +67,31 @@ selector, but cannot replace the declared action or target. Selectors may be
 `app:<application_id>` or a current backend session ID; the latter is transient.
 Widgets without `control_action` retain their existing remote action behavior.
 
+The same descriptor supports `audio.endpoint.volume`, `audio.endpoint.mute`,
+`audio.endpoint.toggle_mute`, and the corresponding `audio.stream.*` actions.
+These require a registered node ID in `target` and an explicit current
+`endpoint_id` or `stream_id` in `selector`. Volume sliders send a separate
+normalized invocation value in `0..1`; mute can declare a boolean `muted`
+value, while `toggle_mute` reads the current state before toggling. The widget
+invocation cannot replace the configured target or object selector. Stale IDs
+and unsupported per-object capabilities return errors to the widget caller.
+These controls set endpoint or session volume/mute; they do not apply saved
+routes or change the Windows default device.
+
+```json
+{
+  "id": "output-volume",
+  "role": "slider",
+  "label": "Headphones volume",
+  "value": 0.8,
+  "control_action": {
+    "action": "audio.endpoint.volume",
+    "target": "windows-node-id",
+    "selector": "<current endpoint_id>"
+  }
+}
+```
+
 ## Free community packs in the alpha editor
 
 Ozma can browse an explicitly configured local clone of the public

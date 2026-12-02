@@ -439,6 +439,7 @@ class MidiSurface(ControlSurface):
                     target=b.get("target", ""),
                     value=b.get("value"),
                     session=b.get("session"),
+                    selector=b.get("selector"),
                     to_target=self._make_transform(b.get("to_target")),
                     from_target=self._make_transform(b.get("from_target")),
                 )

@@ -4,6 +4,8 @@ interface ControlBinding {
   action: string
   target: string | null
   value: any
+  session?: string | null
+  selector?: string | null
 }
 
 interface Control {

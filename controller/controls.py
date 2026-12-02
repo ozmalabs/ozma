@@ -55,6 +55,7 @@ class ControlBinding:
     target: str = ""     # Scenario ID, PW node name, or "@active" (follows active node)
     value: Any = None    # Fixed value for buttons (e.g. scenario_id, +1/-1)
     session: str | None = None  # GSMTC selector for media.seek, separate from continuous value
+    selector: str | None = None  # Explicit endpoint/session selector for Core Audio controls
     to_target: Callable[[Any], Any] | None = None     # e.g. MIDI 0-127 → float 0-1
     from_target: Callable[[Any], Any] | None = None   # e.g. float 0-1 → MIDI 0-127
 
@@ -138,6 +139,7 @@ class ControlSurface:
                     "binding": c.binding.action if c.binding else None,
                     "target": c.binding.target if c.binding else None,
                     "session": c.binding.session if c.binding else None,
+                    "selector": c.binding.selector if c.binding else None,
                 }
                 for name, c in self.controls.items()
             },
@@ -243,7 +245,11 @@ class ControlManager:
 
         async with self._action_lock:
             await self._execute_action(
-                binding.action, binding.target, action_value, session=binding.session
+                binding.action,
+                binding.target,
+                action_value,
+                session=binding.session,
+                selector=binding.selector,
             )
 
     async def _start_rust_driver_reader(self) -> None:
@@ -335,7 +341,8 @@ class ControlManager:
         value: Any,
         *,
         session: str | None = None,
-    ) -> None:
+        selector: str | None = None,
+    ) -> Any:
         """Execute an ozma action."""
         match action:
             case "scenario.activate":
@@ -378,6 +385,21 @@ class ControlManager:
                     if pw_node:
                         new_vol = max(0.0, min(1.5, pw_node.volume + float(value)))
                         await self._audio.set_volume(node_name, new_vol)
+
+            case (
+                "audio.endpoint.volume"
+                | "audio.endpoint.mute"
+                | "audio.endpoint.toggle_mute"
+                | "audio.stream.volume"
+                | "audio.stream.mute"
+                | "audio.stream.toggle_mute"
+            ):
+                return await self._proxy_audio_object_control(
+                    target,
+                    selector,
+                    action,
+                    value,
+                )
 
             case (
                 "media.play"
@@ -451,6 +473,160 @@ class ControlManager:
 
             case _:
                 log.debug("Unknown action: %s", action)
+
+    async def _proxy_audio_object_control(
+        self,
+        target: str,
+        selector: str | None,
+        action: str,
+        value: Any,
+    ) -> dict[str, Any]:
+        """Set a current endpoint/session control through the node audio API."""
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        is_endpoint = action.startswith("audio.endpoint.")
+        object_kind = "endpoint" if is_endpoint else "stream"
+        object_id = "endpoint_id" if is_endpoint else "stream_id"
+        max_selector_length = 2048 if is_endpoint else 8192
+        try:
+            selector_bytes = len(selector.encode("utf-8")) if isinstance(selector, str) else 0
+        except UnicodeEncodeError:
+            selector_bytes = max_selector_length + 1
+        if (
+            not isinstance(selector, str)
+            or not selector.strip()
+            or selector_bytes > max_selector_length
+            or any(unicodedata.category(char) == "Cc" for char in selector)
+        ):
+            log.warning("%s requires a valid %s selector", action, object_kind)
+            return {"ok": False, "status_code": 422, "code": "audio-selector-invalid", "detail": f"{action} requires a valid {object_kind} selector"}
+
+        request_body: dict[str, Any] = {object_id: selector}
+        if action.endswith(".volume"):
+            try:
+                normalized_value = float(value)
+            except (TypeError, ValueError, OverflowError):
+                normalized_value = math.nan
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(normalized_value)
+                or not 0.0 <= normalized_value <= 1.0
+            ):
+                log.warning("%s requires a finite normalized volume in 0..1", action)
+                return {"ok": False, "status_code": 422, "code": "audio-volume-invalid", "detail": f"{action} requires a normalized volume in 0..1"}
+            request_body["volume"] = normalized_value
+        elif action.endswith(".mute"):
+            if not isinstance(value, bool):
+                log.warning("%s requires an explicit boolean mute value", action)
+                return {"ok": False, "status_code": 422, "code": "audio-mute-invalid", "detail": f"{action} requires an explicit boolean mute value"}
+            request_body["muted"] = value
+
+        if target == "@active":
+            node = self._state.get_active_node()
+        else:
+            node = next(
+                (
+                    candidate
+                    for candidate in self._state.nodes.values()
+                    if candidate.id == target
+                    or candidate.id.split(".", 1)[0] == target
+                    or candidate.audio_sink == target
+                ),
+                None,
+            )
+        if not node or not node.api_port:
+            log.warning("%s target node %r is unavailable or has no API port", action, target)
+            return {"ok": False, "status_code": 503, "code": "audio-node-unavailable", "detail": f"{action} target node is unavailable or has no API port"}
+
+        host = node.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        base_url = f"http://{host}:{node.api_port}"
+        headers = node_api_headers_for_state(node, self._state)
+        path = f"/audio/{'endpoints' if is_endpoint else 'streams'}/controls"
+        query = urllib.parse.urlencode({object_id: selector})
+
+        def request_json(method: str, body: bytes | None = None) -> tuple[int, dict[str, Any]]:
+            request_headers = dict(headers)
+            if body is not None:
+                request_headers["Content-Type"] = "application/json"
+            request = urllib.request.Request(
+                f"{base_url}{path}?{query}" if method == "GET" else f"{base_url}{path}",
+                data=body,
+                headers=request_headers,
+                method=method,
+            )
+            try:
+                response = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                payload = response.read(64 * 1024)
+                try:
+                    decoded = json.loads(payload) if payload else {}
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    decoded = {}
+                return response.code, decoded if isinstance(decoded, dict) else {}
+
+        try:
+            loop = asyncio.get_running_loop()
+            if action.endswith(".toggle_mute"):
+                status, current = await loop.run_in_executor(None, request_json, "GET")
+                if status != 200 or current.get("ok") is not True or not isinstance(current.get("muted"), bool):
+                    log.warning("%s → %s mute state unavailable (HTTP %d)", action, node.id, status)
+                    return {
+                        "ok": False,
+                        "status_code": 501 if status == 501 else (status if 400 <= status <= 599 else 502),
+                        "supported": status != 501,
+                        "code": str(current.get("code") or "audio-mute-state-unavailable")[:96],
+                        "detail": str(current.get("error") or f"{action} mute state unavailable for the selected object"),
+                    }
+                request_body["muted"] = not current["muted"]
+            status, result = await loop.run_in_executor(
+                None,
+                request_json,
+                "POST",
+                json.dumps(request_body).encode("utf-8"),
+            )
+        except Exception as error:
+            log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
+            return {"ok": False, "status_code": 502, "code": "audio-control-request-failed", "detail": f"{action} request failed"}
+
+        if status == 501 or result.get("code") in {
+            "audio-endpoint-controls-unsupported",
+            "audio-stream-controls-unsupported",
+        }:
+            log.info("%s → %s unsupported by the audio backend", action, node.id)
+        elif (
+            200 <= status < 300
+            and result.get("ok") is True
+            and result.get("accepted", True) is not False
+        ):
+            log.info("%s accepted by %s", action, node.id)
+        else:
+            code = str(result.get("code") or "unknown")[:96]
+            log.warning("%s → %s failed (HTTP %d, %s)", action, node.id, status, code)
+        if (
+            200 <= status < 300
+            and result.get("ok") is True
+            and result.get("accepted", True) is not False
+        ):
+            return {
+                "ok": True,
+                "supported": True,
+                "accepted": result.get("accepted", True),
+                "result": result,
+            }
+        return {
+            "ok": False,
+            "status_code": 501 if status == 501 else (status if 400 <= status <= 599 else 502),
+            "supported": status != 501,
+            "code": str(result.get("code") or "audio-control-rejected")[:96],
+            "detail": str(result.get("error") or result.get("message") or f"{action} was not accepted"),
+        }
 
     async def _cycle_scenario(self, delta: int) -> None:
         """Cycle through scenarios by delta (+1 = next, -1 = prev)."""

@@ -10,9 +10,14 @@ type IrNode = {
   value?: unknown
   action_id?: string
   control_action?: {
-    action: 'media.play' | 'media.pause' | 'media.toggle_play_pause' | 'media.next' | 'media.previous' | 'media.seek'
+    action:
+      | 'media.play' | 'media.pause' | 'media.toggle_play_pause' | 'media.next' | 'media.previous' | 'media.seek'
+      | 'audio.endpoint.volume' | 'audio.endpoint.mute' | 'audio.endpoint.toggle_mute'
+      | 'audio.stream.volume' | 'audio.stream.mute' | 'audio.stream.toggle_mute'
     target: string
     session?: string
+    selector?: string
+    muted?: boolean
   }
   interactive?: boolean
   children?: IrNode[]
@@ -159,12 +164,20 @@ export default function RemoteAppWindowPage() {
         node_id: node.id,
         action_id: node.action_id || node.id,
         params: node.params ?? {},
-        ...(controlAction ? { session: controlAction.session } : {}),
+        ...(controlAction?.session ? { session: controlAction.session } : {}),
         ...(value === undefined ? {} : { value }),
       }),
     })
     if (!response.ok) {
-      setActionError(`Action failed (${response.status})`)
+      let message = `Action failed (${response.status})`
+      try {
+        const body = await response.json() as { detail?: string | { message?: string } }
+        if (typeof body.detail === 'string') message = body.detail
+        else if (body.detail?.message) message = body.detail.message
+      } catch {
+        // Keep the status fallback when the response is not JSON.
+      }
+      setActionError(message)
       return
     }
     const result = await response.json() as { next_frame?: Frame }
@@ -197,11 +210,13 @@ function RemoteWidget({ node, interactive, onAction }: { node: IrNode; interacti
     ? Math.max(0, Math.min(1, node.value))
     : 0
   const [seekValue, setSeekValue] = useState(initialSeek)
+  const isVolumeControl = controlAction?.action === 'audio.endpoint.volume'
+    || controlAction?.action === 'audio.stream.volume'
   const role = (node.role || node.kind || 'text').toLowerCase()
   const children = node.children ?? []
   const label = node.label || String(node.value ?? '') || node.id
   const shell = 'rounded-lg border border-zinc-800 bg-zinc-900 p-4'
-  if (controlAction?.action === 'media.seek') {
+  if (controlAction?.action === 'media.seek' || isVolumeControl) {
     return (
       <label className={`${shell} block`}>
         <span className="mb-2 block text-sm font-medium">{label}</span>

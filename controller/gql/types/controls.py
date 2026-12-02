@@ -27,6 +27,7 @@ class ControlBindingType:
     target: str | None = None
     value: Any = None
     session: str | None = None
+    selector: str | None = None
 
 
 @strawberry.type

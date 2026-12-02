@@ -155,6 +155,15 @@ Windows runtime behavior has not yet been qualified.
   choosing a deterministic match; literal GSMTC `session_id` values remain
   supported but are transient. They can target `@active` or a registered node
   ID. Command support remains per-session and is reported by Windows.
+- ControlManager and opt-in remote widget descriptors also expose
+  `audio.endpoint.volume`, `audio.endpoint.mute`,
+  `audio.endpoint.toggle_mute`, and matching `audio.stream.*` actions through
+  the existing node Core Audio control APIs. Actions require an explicit node
+  target and endpoint/session selector; volume is normalized to `0..1`, mute
+  requires a boolean, and toggle reads current state before writing. Unsupported
+  or stale object controls return their per-object errors to widget callers.
+  These actions change volume/mute only. Route matrix edits remain saved intent
+  and do not apply routing or change Windows defaults.
 - PipeWire/PulseAudio nodes now expose the common `AudioGraph` contract using
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored

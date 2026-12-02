@@ -9374,6 +9374,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         value = body.get("value", 1)
         target = body.get("target", "")
         session = body.get("session")
+        selector = body.get("selector")
         if session is not None and (
             not isinstance(session, str)
             or not session
@@ -9384,8 +9385,40 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 status_code=422,
                 detail="session must be a non-empty selector of at most 1024 characters without control characters",
             )
-        await controls._execute_action(action, target, value, session=session)
-        return {"ok": True, "action": action}
+        if selector is not None and (
+            not isinstance(selector, str)
+            or not selector
+            or len(selector) > 8192
+            or any(unicodedata.category(char) == "Cc" for char in selector)
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="selector must be a non-empty selector of at most 8192 characters without control characters",
+            )
+        outcome = await controls._execute_action(
+            action,
+            target,
+            value,
+            session=session,
+            selector=selector,
+        )
+        if isinstance(outcome, dict) and outcome.get("ok") is False:
+            status_code = outcome.get("status_code", 502)
+            if not isinstance(status_code, int) or not 400 <= status_code <= 599:
+                status_code = 502
+            return JSONResponse(
+                status_code=status_code,
+                content={
+                    "ok": False,
+                    "action": action,
+                    "code": outcome.get("code", "audio-control-failed"),
+                    "error": outcome.get("detail", "Audio control was not accepted"),
+                },
+            )
+        result = {"ok": True, "action": action}
+        if isinstance(outcome, dict):
+            result["result"] = outcome.get("result", outcome)
+        return result
 
     @app.get("/api/v1/controls/triggers")
     async def list_trigger_rules(request: Request) -> dict[str, Any]:

@@ -250,6 +250,37 @@ surfaces:
   #         session: "app:<application_id>"
   #         to_target: midi_to_float
 
+  # ── Windows endpoint/session Core Audio controls ────────────────────────
+  # Select a registered node in `target` and the exact current endpoint_id or
+  # stream_id in `selector`. Endpoint/session IDs are runtime selectors and
+  # may become stale after device/app restart. The node reports unsupported
+  # controls per object; no routing or default-device changes are implied.
+  # core_audio:
+  #   type: midi
+  #   device: "USB MIDI Controller"
+  #   controls:
+  #     "control_change:1:17":
+  #       binding:
+  #         action: audio.endpoint.volume
+  #         target: "windows-node-id"
+  #         selector: "<current endpoint_id>"
+  #         to_target: midi_to_float
+  #     mute_endpoint:
+  #       type: button
+  #       note: 40
+  #       binding:
+  #         action: audio.endpoint.toggle_mute
+  #         target: "windows-node-id"
+  #         selector: "<current endpoint_id>"
+  #     mute_app_session:
+  #       type: button
+  #       note: 41
+  #       binding:
+  #         action: audio.stream.mute
+  #         target: "windows-node-id"
+  #         selector: "<current stream_id>"
+  #         value: true
+
   # ── Razer Tartarus / macro keypad ────────────────────────────────────────
   # tartarus:
   #   type: evdev

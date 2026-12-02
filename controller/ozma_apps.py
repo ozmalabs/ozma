@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 try:
     from system_widgets import (
@@ -91,7 +91,7 @@ class OzmaAppError(ValueError):
 
 
 class WidgetControlAction(BaseModel):
-    """Explicit opt-in to the controller's existing media control actions."""
+    """Explicit opt-in to a bounded set of existing audio control actions."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -102,9 +102,17 @@ class WidgetControlAction(BaseModel):
         "media.next",
         "media.previous",
         "media.seek",
+        "audio.endpoint.volume",
+        "audio.endpoint.mute",
+        "audio.endpoint.toggle_mute",
+        "audio.stream.volume",
+        "audio.stream.mute",
+        "audio.stream.toggle_mute",
     ]
     target: str = Field(min_length=1, max_length=128)
     session: str | None = Field(default=None, min_length=1, max_length=1024)
+    selector: str | None = Field(default=None, min_length=1, max_length=8192)
+    muted: bool | None = None
 
     @field_validator("target", "session")
     @classmethod
@@ -115,6 +123,20 @@ class WidgetControlAction(BaseModel):
         ):
             raise ValueError("must be non-empty and must not contain control characters")
         return value
+
+    @model_validator(mode="after")
+    def validate_action_fields(self) -> "WidgetControlAction":
+        if self.action.startswith("media."):
+            if self.selector is not None or self.muted is not None:
+                raise ValueError("media actions use session, not selector or muted")
+        else:
+            if self.session is not None:
+                raise ValueError("Core Audio actions use selector, not session")
+            if self.selector is None:
+                raise ValueError("Core Audio actions require an explicit selector")
+            if self.muted is not None and not self.action.endswith(".mute"):
+                raise ValueError("muted is only valid for an explicit mute action")
+        return self
 
 
 @dataclass
@@ -1250,55 +1272,112 @@ def build_ozma_apps_router(
                 node_id=payload.node_id,
                 action_id=payload.action_id,
             )
+            audio_control_outcome: dict[str, Any] | None = None
             if descriptor is not None:
                 if controls is None:
                     raise OzmaAppError(
-                        "media widget controls are unavailable",
+                        "widget audio controls are unavailable",
                         status_code=503,
                         code="ozma_app.control_unavailable",
                     )
-                session = payload.session or descriptor.session
-                if session is None:
-                    raise OzmaAppError(
-                        "a media session selector is required for this widget action",
-                        status_code=422,
-                        code="ozma_app.media_session_required",
-                    )
-                if descriptor.action == "media.seek":
-                    value = payload.value
-                    try:
-                        normalized_value = float(value)
-                    except (TypeError, ValueError, OverflowError):
-                        normalized_value = math.nan
-                    if (
-                        not isinstance(value, (int, float))
-                        or isinstance(value, bool)
-                        or not math.isfinite(normalized_value)
-                        or not 0.0 <= normalized_value <= 1.0
-                    ):
+                if descriptor.action.startswith("media."):
+                    session = payload.session or descriptor.session
+                    if session is None:
                         raise OzmaAppError(
-                            "media.seek requires an invocation value in the normalized range 0..1",
+                            "a media session selector is required for this widget action",
                             status_code=422,
-                            code="ozma_app.invalid_media_seek_value",
+                            code="ozma_app.media_session_required",
                         )
-                    action_value: Any = normalized_value
+                    if descriptor.action == "media.seek":
+                        value = payload.value
+                        try:
+                            normalized_value = float(value)
+                        except (TypeError, ValueError, OverflowError):
+                            normalized_value = math.nan
+                        if (
+                            not isinstance(value, (int, float))
+                            or isinstance(value, bool)
+                            or not math.isfinite(normalized_value)
+                            or not 0.0 <= normalized_value <= 1.0
+                        ):
+                            raise OzmaAppError(
+                                "media.seek requires an invocation value in the normalized range 0..1",
+                                status_code=422,
+                                code="ozma_app.invalid_media_seek_value",
+                            )
+                        action_value: Any = normalized_value
+                    else:
+                        # ControlManager's media command contract takes its
+                        # session selector as the action value.
+                        action_value = session
+                    await controls._execute_action(
+                        descriptor.action,
+                        descriptor.target,
+                        action_value,
+                        session=session,
+                    )
                 else:
-                    # ControlManager's media command contract takes its
-                    # session selector as the action value.
-                    action_value = session
-                await controls._execute_action(
-                    descriptor.action,
-                    descriptor.target,
-                    action_value,
-                    session=session,
-                )
-            return registry.handle_remote_display_action(
+                    # Endpoint/stream selectors are trusted only from the
+                    # server-owned widget descriptor, never invocation text.
+                    selector = descriptor.selector
+                    if selector is None:
+                        raise OzmaAppError(
+                            "a Core Audio object selector is required for this widget action",
+                            status_code=422,
+                            code="ozma_app.audio_selector_required",
+                        )
+                    action_value = payload.value
+                    if descriptor.action.endswith(".volume"):
+                        try:
+                            normalized_value = float(action_value)
+                        except (TypeError, ValueError, OverflowError):
+                            normalized_value = math.nan
+                        if (
+                            not isinstance(action_value, (int, float))
+                            or isinstance(action_value, bool)
+                            or not math.isfinite(normalized_value)
+                            or not 0.0 <= normalized_value <= 1.0
+                        ):
+                            raise OzmaAppError(
+                                "audio volume actions require an invocation value in the normalized range 0..1",
+                                status_code=422,
+                                code="ozma_app.invalid_audio_volume_value",
+                            )
+                        action_value = normalized_value
+                    elif descriptor.action.endswith(".mute"):
+                        if action_value is None:
+                            action_value = descriptor.muted
+                        if not isinstance(action_value, bool):
+                            raise OzmaAppError(
+                                "audio mute actions require an explicit boolean value",
+                                status_code=422,
+                                code="ozma_app.invalid_audio_mute_value",
+                            )
+                    outcome = await controls._execute_action(
+                        descriptor.action,
+                        descriptor.target,
+                        action_value,
+                        selector=selector,
+                    )
+                    if isinstance(outcome, dict) and outcome.get("ok") is False:
+                        raise OzmaAppError(
+                            str(outcome.get("detail") or "Audio control was not accepted"),
+                            status_code=int(outcome.get("status_code") or 502),
+                            code=str(outcome.get("code") or "ozma_app.audio_control_failed"),
+                        )
+                    if isinstance(outcome, dict):
+                        audio_control_outcome = outcome
+            response = registry.handle_remote_display_action(
                 app_id,
                 frame_seq=payload.frame_seq,
                 node_id=payload.node_id,
                 action_id=payload.action_id,
                 params=payload.params,
             )
+            if audio_control_outcome is not None:
+                response["control_result"] = audio_control_outcome.get("result", audio_control_outcome)
+                response["optimistic_state"]["status"] = "accepted"
+            return response
         except OzmaAppError as err:
             raise _http_err(err) from err
 
