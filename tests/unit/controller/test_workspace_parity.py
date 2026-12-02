@@ -18,7 +18,10 @@ from display_importers.registry import import_source  # noqa: E402
 from workspace_parity import (  # noqa: E402
     MAGIC_MIRROR_REGIONS,
     build_workspace_parity_router,
+    compute_cru_timing,
     compute_wallpaper_span_crops,
+    decode_dtd_bytes,
+    encode_dtd_bytes,
     evaluate_window_rules,
     resolve_zones,
     snap_point_to_zone,
@@ -129,3 +132,66 @@ def test_workspace_parity_rest_api() -> None:
     )
     assert split_resp.status_code == 200
     assert len(split_resp.json()["virtual_monitors"]) == 4
+
+    cru_resp = client.post(
+        "/api/v1/display/workspace/cru/timing",
+        json={"h_active": 2560, "v_active": 1440, "refresh_hz": 144.0, "standard": "cvt_rb"},
+    )
+    assert cru_resp.status_code == 200
+    assert cru_resp.json()["h_total"] == 2720
+    assert len(cru_resp.json()["dtd_hex"]) == 36
+
+    hw_resp = client.post(
+        "/api/v1/display/workspace/monitors/hardware-apply",
+        json={
+            "profile": {
+                "taskbars": [{"monitor_id": "DP-1", "position": "bottom", "enabled": True}],
+                "titlebar_buttons": [{"kind": "move_next_monitor", "enabled": True}],
+                "monitor_fading": {"enabled": True, "dim_inactive_monitors": True, "dim_opacity": 0.4},
+                "hardware_configs": [{"monitor_id": "DP-1", "width": 2560, "height": 1440, "refresh_hz": 144.0}],
+            }
+        },
+    )
+    assert hw_resp.status_code == 200
+    assert hw_resp.json()["applied"] is True
+
+
+def test_cru_edid_bin_inf_and_displayfusion_reg_import() -> None:
+    timing = compute_cru_timing(1920, 1080, refresh_hz=120.0, standard="cvt_rb")
+    dtd = encode_dtd_bytes(timing)
+    decoded = decode_dtd_bytes(dtd)
+    assert decoded["h_active"] == 1920
+    assert decoded["v_active"] == 1080
+
+    # Build a valid 128-byte EDID block with 1 DTD + monitor name descriptor
+    edid = bytearray(128)
+    edid[0:8] = b"\x00\xff\xff\xff\xff\xff\xff\x00"
+    edid[8:10] = (0x3F4D).to_bytes(2, "big")  # OZM
+    edid[10:12] = (0x1234).to_bytes(2, "little")
+    edid[54:72] = dtd
+    edid[72:77] = b"\x00\x00\x00\xfc\x00"
+    edid[77:90] = b"OzmaMonitor\n "
+    edid[127] = (256 - (sum(edid[:127]) % 256)) % 256
+
+    cru_res = import_source("ozma.bin", bytes(edid), format="cru")
+    assert cru_res.format == "cru"
+    assert cru_res.extensions["cru"]["checksum_valid"] is True
+    assert cru_res.extensions["cru"]["detailed_timings"][0]["h_active"] == 1920
+
+    hex_bytes = ",".join(f"{b:02X}" for b in edid)
+    inf_text = f'[Version]\nSignature="$Windows NT$"\n[EDID.AddReg]\nHKR,EDID_OVERRIDE,"0",0x01,{hex_bytes}\n'
+    inf_res = import_source("ozma_override.inf", inf_text.encode("utf-8"), format="cru")
+    assert inf_res.extensions["source_kind"] == "edid_inf"
+    assert inf_res.extensions["cru"]["detailed_timings"][0]["v_active"] == 1080
+
+    reg_text = (
+        "Windows Registry Editor Version 5.00\n"
+        "[HKEY_CURRENT_USER\\Software\\Binary Fortress Software\\DisplayFusion]\n"
+        '"MonitorFadingEnabled"="1"\n'
+        '"MouseWrap"="1"\n'
+        '"HotKeyMoveNext"="Ctrl+Alt+Right"\n'
+    )
+    df_reg = import_source("df_backup.reg", reg_text.encode("utf-8"), format="displayfusion")
+    assert df_reg.extensions["displayfusion"]["monitor_fading"]["enabled"] is True
+    assert df_reg.extensions["displayfusion"]["mouse_management"]["wrap_edges"] is True
+    assert len(df_reg.extensions["displayfusion"]["hotkeys"]) == 1

@@ -58,6 +58,20 @@ WINDOW_RULE_ACTIONS = frozenset(
     }
 )
 
+TASKBAR_POSITIONS = frozenset({"top", "bottom", "left", "right"})
+TITLEBAR_BUTTON_KINDS = frozenset(
+    {
+        "move_next_monitor",
+        "move_prev_monitor",
+        "span_all_monitors",
+        "always_on_top",
+        "roll_up",
+        "opacity_toggle",
+        "snap_to_zone",
+    }
+)
+TIMING_STANDARDS = frozenset({"cvt", "cvt_rb", "cvt_rb2", "gtf", "exact", "manual"})
+
 
 class WorkspaceParityError(ValueError):
     """Raised when a zone, monitor split, or rule specification is invalid."""
@@ -403,6 +417,167 @@ def evaluate_window_rules(
     return matched
 
 
+def compute_cru_timing(
+    h_active: int,
+    v_active: int,
+    refresh_hz: float = 60.0,
+    standard: str = "cvt_rb",
+) -> dict[str, Any]:
+    """Compute CRU (Custom Resolution Utility) detailed timing parameters."""
+    std = str(standard).strip().lower()
+    if std not in TIMING_STANDARDS:
+        raise WorkspaceParityError(f"unknown timing standard `{standard}`")
+    ha = max(64, int(h_active))
+    va = max(64, int(v_active))
+    hz = max(1.0, _finite(refresh_hz, "refresh_hz"))
+
+    if std in {"cvt_rb", "cvt_rb2"}:
+        h_front_porch, h_sync_width, h_back_porch = (48, 32, 80) if std == "cvt_rb" else (8, 32, 40)
+        v_front_porch, v_sync_width = 3, 5
+        v_blank = max(14, math.ceil(460.0e-6 * va * hz))
+        v_back_porch = max(1, v_blank - v_front_porch - v_sync_width)
+        h_sync_pos, v_sync_pos = True, False
+    elif std == "exact":
+        h_front_porch, h_sync_width, h_back_porch = 16, 32, 48
+        v_front_porch, v_sync_width, v_back_porch = 2, 4, 8
+        h_sync_pos, v_sync_pos = True, True
+    else:
+        # CVT / GTF classic blanking
+        h_front_porch = max(16, ((ha // 32) // 8) * 8)
+        h_sync_width = max(32, ((ha // 10) // 8) * 8)
+        h_back_porch = h_front_porch + h_sync_width
+        v_front_porch, v_sync_width, v_back_porch = 3, 6, max(12, int(va * 0.03))
+        h_sync_pos, v_sync_pos = False, True
+
+    h_total = ha + h_front_porch + h_sync_width + h_back_porch
+    v_total = va + v_front_porch + v_sync_width + v_back_porch
+    raw_pclk_khz = round((h_total * v_total * hz) / 1000.0)
+    step = 1 if std in {"cvt_rb2", "exact"} else 250
+    pixel_clock_khz = max(250, (raw_pclk_khz // step) * step)
+    effective_hz = round((pixel_clock_khz * 1000.0) / (h_total * v_total), 3)
+
+    timing = {
+        "h_active": ha,
+        "h_front_porch": h_front_porch,
+        "h_sync_width": h_sync_width,
+        "h_back_porch": h_back_porch,
+        "h_total": h_total,
+        "v_active": va,
+        "v_front_porch": v_front_porch,
+        "v_sync_width": v_sync_width,
+        "v_back_porch": v_back_porch,
+        "v_total": v_total,
+        "pixel_clock_khz": pixel_clock_khz,
+        "refresh_hz": effective_hz,
+        "h_sync_positive": h_sync_pos,
+        "v_sync_positive": v_sync_pos,
+        "interlaced": False,
+        "timing_standard": std,
+    }
+    timing["dtd_hex"] = encode_dtd_bytes(timing).hex()
+    return timing
+
+
+def encode_dtd_bytes(timing: Mapping[str, Any]) -> bytes:
+    """Encode a 18-byte VESA EDID Detailed Timing Descriptor (DTD)."""
+    pclk_10khz = max(1, min(65535, int(round(float(timing["pixel_clock_khz"]) / 10.0))))
+    ha = int(timing["h_active"])
+    hb = int(timing["h_front_porch"]) + int(timing["h_sync_width"]) + int(timing["h_back_porch"])
+    va = int(timing["v_active"])
+    vb = int(timing["v_front_porch"]) + int(timing["v_sync_width"]) + int(timing["v_back_porch"])
+    hfp = int(timing["h_front_porch"])
+    hsw = int(timing["h_sync_width"])
+    vfp = int(timing["v_front_porch"])
+    vsw = int(timing["v_sync_width"])
+
+    buf = bytearray(18)
+    buf[0] = pclk_10khz & 0xFF
+    buf[1] = (pclk_10khz >> 8) & 0xFF
+    buf[2] = ha & 0xFF
+    buf[3] = hb & 0xFF
+    buf[4] = ((ha >> 8) & 0x0F) << 4 | ((hb >> 8) & 0x0F)
+    buf[5] = va & 0xFF
+    buf[6] = vb & 0xFF
+    buf[7] = ((va >> 8) & 0x0F) << 4 | ((vb >> 8) & 0x0F)
+    buf[8] = hfp & 0xFF
+    buf[9] = hsw & 0xFF
+    buf[10] = ((vfp & 0x0F) << 4) | (vsw & 0x0F)
+    buf[11] = (
+        (((hfp >> 8) & 0x03) << 6)
+        | (((hsw >> 8) & 0x03) << 4)
+        | (((vfp >> 4) & 0x03) << 2)
+        | ((vsw >> 4) & 0x03)
+    )
+    buf[12] = 0x58
+    buf[13] = 0x2C
+    buf[14] = 0x00
+    buf[15] = 0x00
+    buf[16] = 0x00
+    flags = 0x18  # digital separate sync
+    if timing.get("v_sync_positive"):
+        flags |= 0x04
+    if timing.get("h_sync_positive"):
+        flags |= 0x02
+    buf[17] = flags
+    return bytes(buf)
+
+
+def decode_dtd_bytes(dtd: bytes) -> dict[str, Any]:
+    """Decode an 18-byte VESA EDID Detailed Timing Descriptor (DTD)."""
+    if len(dtd) < 18:
+        raise WorkspaceParityError("DTD must be at least 18 bytes")
+    pclk_10khz = dtd[0] | (dtd[1] << 8)
+    ha = dtd[2] | ((dtd[4] & 0xF0) << 4)
+    hb = dtd[3] | ((dtd[4] & 0x0F) << 8)
+    va = dtd[5] | ((dtd[7] & 0xF0) << 4)
+    vb = dtd[6] | ((dtd[7] & 0x0F) << 8)
+    hfp = dtd[8] | (((dtd[11] >> 6) & 0x03) << 8)
+    hsw = dtd[9] | (((dtd[11] >> 4) & 0x03) << 8)
+    vfp = ((dtd[10] >> 4) & 0x0F) | (((dtd[11] >> 2) & 0x03) << 4)
+    vsw = (dtd[10] & 0x0F) | ((dtd[11] & 0x03) << 4)
+    h_total = ha + hb
+    v_total = va + vb
+    refresh_hz = round((pclk_10khz * 10_000.0) / max(1, h_total * v_total), 3)
+    return {
+        "pixel_clock_khz": pclk_10khz * 10,
+        "h_active": ha,
+        "h_blank": hb,
+        "h_front_porch": hfp,
+        "h_sync_width": hsw,
+        "h_back_porch": max(0, hb - hfp - hsw),
+        "v_active": va,
+        "v_blank": vb,
+        "v_front_porch": vfp,
+        "v_sync_width": vsw,
+        "v_back_porch": max(0, vb - vfp - vsw),
+        "refresh_hz": refresh_hz,
+        "h_sync_positive": bool(dtd[17] & 0x02),
+        "v_sync_positive": bool(dtd[17] & 0x04),
+    }
+
+
+def validate_displayfusion_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate and normalize a full DisplayFusion-parity desktop/hardware profile."""
+    for tb in profile.get("taskbars") or []:
+        pos = str(tb.get("position") or "bottom").lower()
+        if pos not in TASKBAR_POSITIONS:
+            raise WorkspaceParityError(f"unknown taskbar position `{pos}`")
+    for btn in profile.get("titlebar_buttons") or []:
+        kind = str(btn.get("kind") or "")
+        if kind not in TITLEBAR_BUTTON_KINDS:
+            raise WorkspaceParityError(f"unknown titlebar button `{kind}`")
+    fading = profile.get("monitor_fading")
+    if isinstance(fading, Mapping) and "dim_opacity" in fading:
+        op = _finite(fading["dim_opacity"], "dim_opacity")
+        if op < 0.0 or op > 1.0:
+            raise WorkspaceParityError("`dim_opacity` must be between 0.0 and 1.0")
+    for hw in profile.get("hardware_configs") or []:
+        if int(hw.get("width", 0)) < 64 or int(hw.get("height", 0)) < 64:
+            raise WorkspaceParityError("hardware monitor mode width/height must be >= 64")
+        _finite(hw.get("refresh_hz", 60.0), "refresh_hz")
+    return dict(profile)
+
+
 class _ZonesResolveRequest(BaseModel):
     layout: dict[str, Any] = Field(default_factory=dict)
     viewport_w: float = 1920.0
@@ -428,8 +603,19 @@ class _RulesEvaluateRequest(BaseModel):
     title: str = ""
 
 
+class _CruTimingRequest(BaseModel):
+    h_active: int
+    v_active: int
+    refresh_hz: float = 60.0
+    standard: str = "cvt_rb"
+
+
+class _MonitorProfileApplyRequest(BaseModel):
+    profile: dict[str, Any] = Field(default_factory=dict)
+
+
 def build_workspace_parity_router() -> APIRouter:
-    """Build FastAPI router for FancyZones, DisplayFusion, and MagicMirror² parity."""
+    """Build FastAPI router for FancyZones, DisplayFusion, MagicMirror², and CRU parity."""
     router = APIRouter(prefix="/api/v1/display/workspace", tags=["display-workspace"])
 
     @router.get("/capabilities")
@@ -439,6 +625,9 @@ def build_workspace_parity_router() -> APIRouter:
             "magic_mirror_regions": list(MAGIC_MIRROR_REGIONS),
             "wallpaper_span_modes": sorted(WALLPAPER_SPAN_MODES),
             "window_rule_actions": sorted(WINDOW_RULE_ACTIONS),
+            "taskbar_positions": sorted(TASKBAR_POSITIONS),
+            "titlebar_button_kinds": sorted(TITLEBAR_BUTTON_KINDS),
+            "timing_standards": sorted(TIMING_STANDARDS),
         }
 
     @router.post("/zones/resolve")
@@ -482,5 +671,26 @@ def build_workspace_parity_router() -> APIRouter:
         except WorkspaceParityError as err:
             raise HTTPException(status_code=422, detail=str(err)) from err
         return {"matched": matched}
+
+    @router.post("/cru/timing")
+    def api_cru_timing(payload: _CruTimingRequest = Body(...)) -> dict[str, Any]:
+        try:
+            timing = compute_cru_timing(
+                payload.h_active,
+                payload.v_active,
+                refresh_hz=payload.refresh_hz,
+                standard=payload.standard,
+            )
+        except WorkspaceParityError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from err
+        return timing
+
+    @router.post("/monitors/hardware-apply")
+    def api_hardware_apply(payload: _MonitorProfileApplyRequest = Body(...)) -> dict[str, Any]:
+        try:
+            validated = validate_displayfusion_profile(payload.profile)
+        except WorkspaceParityError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from err
+        return {"applied": True, "profile": validated}
 
     return router

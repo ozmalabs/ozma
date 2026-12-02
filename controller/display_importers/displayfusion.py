@@ -29,7 +29,7 @@ class DisplayFusionImporter(BaseImporter):
 
     def can_import(self, filename: str, raw: bytes) -> bool:
         lower = filename.lower()
-        if "displayfusion" in lower:
+        if "displayfusion" in lower or (lower.endswith(".reg") and b"DisplayFusion" in raw):
             return True
         if not lower.endswith(".json"):
             return False
@@ -41,17 +41,46 @@ class DisplayFusionImporter(BaseImporter):
             "monitor_splits" in doc or "monitors" in doc or "wallpaper_span_mode" in doc
         ) and ("displayfusion" in json.dumps(doc).lower() or "taskbar_enabled" in json.dumps(doc).lower())
 
+    def _parse_reg_or_ini(self, text: str) -> dict[str, Any]:
+        import re
+
+        doc: dict[str, Any] = {
+            "name": "DisplayFusion Registry Import",
+            "monitors": [],
+            "hotkeys": [],
+            "monitor_fading": {"enabled": False, "dim_inactive_monitors": False, "dim_opacity": 0.5},
+            "mouse_management": {"lock_cursor_to_monitor": False, "sticky_edges_px": 0.0, "wrap_edges": False},
+        }
+        for line in text.splitlines():
+            m = re.match(r'^"([^"]+)"\s*=\s*"([^"]*)"', line.strip())
+            if not m:
+                continue
+            key, val = m.group(1), m.group(2)
+            kl = key.lower()
+            if "monitorfading" in kl and val in {"1", "true", "True"}:
+                doc["monitor_fading"]["enabled"] = True
+                doc["monitor_fading"]["dim_inactive_monitors"] = True
+            elif "mousewrap" in kl and val in {"1", "true", "True"}:
+                doc["mouse_management"]["wrap_edges"] = True
+            elif "hotkey" in kl and val:
+                doc["hotkeys"].append({"id": key, "accelerator": val, "action": "move_to_monitor"})
+        return doc
+
     def parse(self, name: str, raw: bytes, context: Any = None) -> ImportResult:
-        _ = (name, context)
+        _ = context
         data = bytes(raw)
         if len(data) > MAX_SOURCE_BYTES:
             raise DisplayImportError("DisplayFusion config exceeds 1 MiB")
-        try:
-            doc = json.loads(data.decode("utf-8"))
-        except Exception as exc:
-            raise DisplayImportError(f"Invalid DisplayFusion JSON: {exc}") from exc
-        if not isinstance(doc, dict):
-            raise DisplayImportError("DisplayFusion root must be an object")
+        text = data.decode("utf-8", errors="replace")
+        if name.lower().endswith((".reg", ".ini")) or text.lstrip().startswith("Windows Registry Editor"):
+            doc = self._parse_reg_or_ini(text)
+        else:
+            try:
+                doc = json.loads(text)
+            except Exception as exc:
+                raise DisplayImportError(f"Invalid DisplayFusion JSON: {exc}") from exc
+            if not isinstance(doc, dict):
+                raise DisplayImportError("DisplayFusion root must be an object")
 
         from workspace_parity import compute_wallpaper_span_crops, split_monitor
 
@@ -122,6 +151,14 @@ class DisplayFusionImporter(BaseImporter):
                     "wallpaper_span_mode": span_mode,
                     "wallpaper_crops": wallpaper_crops,
                     "window_rules": rules,
+                    "taskbars": doc.get("taskbars") or [],
+                    "titlebar_buttons": doc.get("titlebar_buttons") or [],
+                    "monitor_fading": doc.get("monitor_fading"),
+                    "mouse_management": doc.get("mouse_management"),
+                    "hotkeys": doc.get("hotkeys") or [],
+                    "desktop_icon_profiles": doc.get("desktop_icon_profiles") or [],
+                    "screensavers": doc.get("screensavers") or [],
+                    "hardware_configs": doc.get("hardware_configs") or [],
                 },
                 "executable": False,
             },

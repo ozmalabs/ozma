@@ -18,6 +18,7 @@ _CANDIDATE_CLASSES: tuple[tuple[str, str], ...] = (
     ("wallpaper_engine", "WallpaperEngineImporter"),
     ("fancyzones", "FancyZonesImporter"),
     ("displayfusion", "DisplayFusionImporter"),
+    ("cru", "CruImporter"),
     ("home_assistant", "HomeAssistantImporter"),
     ("magicmirror", "MagicMirrorImporter"),
     ("grafana", "GrafanaImporter"),

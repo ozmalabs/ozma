@@ -504,3 +504,280 @@ impl PageGroupSpec {
         self.pages.get(self.active_index).map(String::as_str)
     }
 }
+
+/// DisplayFusion per-monitor taskbar edge position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskbarPosition {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// DisplayFusion per-monitor taskbar configuration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskbarSpec {
+    pub monitor_id: String,
+    pub enabled: bool,
+    pub position: TaskbarPosition,
+    #[serde(default)]
+    pub auto_hide: bool,
+    #[serde(default = "default_true")]
+    pub show_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_tray: bool,
+    #[serde(default)]
+    pub pinned_apps: Vec<String>,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// DisplayFusion native window titlebar button action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitlebarButtonKind {
+    MoveNextMonitor,
+    MovePrevMonitor,
+    SpanAllMonitors,
+    AlwaysOnTop,
+    RollUp,
+    OpacityToggle,
+    SnapToZone,
+}
+
+/// DisplayFusion titlebar button entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitlebarButtonSpec {
+    pub kind: TitlebarButtonKind,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
+}
+
+/// DisplayFusion monitor fading / dimming configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonitorFadingSpec {
+    pub enabled: bool,
+    pub dim_inactive_monitors: bool,
+    pub dim_opacity: f64,
+    #[serde(default = "default_true")]
+    pub exclude_active_window: bool,
+}
+
+/// DisplayFusion mouse locking / sticky-edge / wrap configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MouseManagementSpec {
+    #[serde(default)]
+    pub lock_cursor_to_monitor: bool,
+    #[serde(default)]
+    pub sticky_edges_px: f64,
+    #[serde(default)]
+    pub wrap_edges: bool,
+}
+
+/// Global hotkey binding for DisplayFusion / FancyZones actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotkeyBinding {
+    pub id: String,
+    pub accelerator: String,
+    pub action: WindowRuleAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+}
+
+/// Saved desktop icon coordinate on a monitor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopIconSlot {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// DisplayFusion desktop icon layout profile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopIconProfile {
+    pub id: String,
+    pub name: String,
+    pub monitor_id: String,
+    #[serde(default)]
+    pub icons: Vec<DesktopIconSlot>,
+}
+
+/// DisplayFusion per-monitor screensaver configuration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreensaverMonitorSpec {
+    pub monitor_id: String,
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_url: Option<String>,
+}
+
+/// DisplayFusion / OS hardware display mode & bezel configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonitorHardwareConfig {
+    pub monitor_id: String,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: f64,
+    #[serde(default = "default_bit_depth")]
+    pub bit_depth: u8,
+    #[serde(default)]
+    pub rotation_deg: u16,
+    #[serde(default = "default_scale_pct")]
+    pub scale_percent: u16,
+    #[serde(default)]
+    pub hdr_enabled: bool,
+    #[serde(default)]
+    pub vrr_enabled: bool,
+    #[serde(default)]
+    pub bezel_px: u16,
+    #[serde(default)]
+    pub primary: bool,
+}
+
+const fn default_bit_depth() -> u8 {
+    8
+}
+const fn default_scale_pct() -> u16 {
+    100
+}
+
+/// CRU (Custom Resolution Utility) timing calculation standard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimingStandard {
+    Cvt,
+    CvtRb,
+    CvtRb2,
+    Gtf,
+    Exact,
+    Manual,
+}
+
+/// CRU Detailed Timing Descriptor (DTD) parameters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailedTimingSpec {
+    pub h_active: u32,
+    pub h_front_porch: u32,
+    pub h_sync_width: u32,
+    pub h_back_porch: u32,
+    pub v_active: u32,
+    pub v_front_porch: u32,
+    pub v_sync_width: u32,
+    pub v_back_porch: u32,
+    pub pixel_clock_khz: u64,
+    pub h_sync_positive: bool,
+    pub v_sync_positive: bool,
+    #[serde(default)]
+    pub interlaced: bool,
+    pub timing_standard: TimingStandard,
+}
+
+impl DetailedTimingSpec {
+    /// Total horizontal pixels (active + blanking).
+    #[must_use]
+    pub const fn h_total(&self) -> u32 {
+        self.h_active + self.h_front_porch + self.h_sync_width + self.h_back_porch
+    }
+
+    /// Total vertical lines (active + blanking).
+    #[must_use]
+    pub const fn v_total(&self) -> u32 {
+        self.v_active + self.v_front_porch + self.v_sync_width + self.v_back_porch
+    }
+
+    /// Effective vertical refresh rate in Hz.
+    #[must_use]
+    pub fn refresh_hz(&self) -> f64 {
+        let total = u64::from(self.h_total()) * u64::from(self.v_total());
+        if total == 0 {
+            return 0.0;
+        }
+        (self.pixel_clock_khz as f64 * 1000.0) / total as f64
+    }
+}
+
+/// Compute a VESA CVT-RB (Reduced Blanking) detailed timing for `(h_active, v_active, refresh_hz)`.
+#[must_use]
+pub fn compute_cvt_rb_timing(h_active: u32, v_active: u32, refresh_hz: f64) -> DetailedTimingSpec {
+    let ha = h_active.max(64);
+    let va = v_active.max(64);
+    let hz = refresh_hz.max(1.0);
+    let h_front_porch = 48_u32;
+    let h_sync_width = 32_u32;
+    let h_back_porch = 80_u32; // total H blank = 160 px (CVT-RB)
+    let h_total = ha + h_front_porch + h_sync_width + h_back_porch;
+
+    let v_front_porch = 3_u32;
+    let v_sync_width = 5_u32;
+    // Standard ~460us vertical blanking floor
+    let v_blank_lines = ((460.0e-6 * va as f64 * hz).ceil() as u32).max(14);
+    let v_back_porch = v_blank_lines.saturating_sub(v_front_porch + v_sync_width);
+    let v_total = va + v_front_porch + v_sync_width + v_back_porch;
+
+    let raw_pclk_khz = (f64::from(h_total) * f64::from(v_total) * hz / 1000.0).round() as u64;
+    // Align to 250 kHz step per CVT-RB
+    let pixel_clock_khz = (raw_pclk_khz / 250) * 250;
+
+    DetailedTimingSpec {
+        h_active: ha,
+        h_front_porch,
+        h_sync_width,
+        h_back_porch,
+        v_active: va,
+        v_front_porch,
+        v_sync_width,
+        v_back_porch,
+        pixel_clock_khz: pixel_clock_khz.max(250),
+        h_sync_positive: true,
+        v_sync_positive: false,
+        interlaced: false,
+        timing_standard: TimingStandard::CvtRb,
+    }
+}
+
+/// CRU FreeSync / VRR range limits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreeSyncRangeSpec {
+    pub min_hz: u16,
+    pub max_hz: u16,
+    #[serde(default)]
+    pub lfc_supported: bool,
+}
+
+/// CRU CTA-861 HDR static metadata block.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HdrStaticMetadataSpec {
+    pub eotf_pq: bool,
+    pub max_luminance_nits: f64,
+    pub min_luminance_nits: f64,
+    pub max_fall_nits: f64,
+}
+
+/// Full CRU (Custom Resolution Utility) EDID profile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CruEdidProfile {
+    pub vendor_id: String,
+    pub product_code: u16,
+    pub monitor_name: String,
+    #[serde(default)]
+    pub detailed_timings: Vec<DetailedTimingSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freesync_range: Option<FreeSyncRangeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr_metadata: Option<HdrStaticMetadataSpec>,
+    #[serde(default = "default_audio_channels")]
+    pub audio_channels: u8,
+    #[serde(default)]
+    pub max_tmds_clock_mhz: u16,
+}
+
+const fn default_audio_channels() -> u8 {
+    2
+}
