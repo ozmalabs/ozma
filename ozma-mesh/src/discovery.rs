@@ -68,6 +68,10 @@ pub const MAX_CAPABILITIES: usize = 16;
 pub const MAX_CAPABILITY_BYTES: usize = 64;
 /// Records split across packets are merged for this long.
 const PENDING_MERGE_WINDOW: Duration = Duration::from_secs(2);
+/// Maximum number of partially assembled mDNS advertisements retained while
+/// records arrive across packets. An unauthenticated sender can choose
+/// arbitrary instance names, so this cache must remain bounded.
+const MAX_PENDING_ADVERTISEMENTS: usize = 512;
 /// Socket read timeout used by [`MdnsBrowser::poll`].
 const BROWSER_READ_TIMEOUT: Duration = Duration::from_millis(250);
 
@@ -1101,6 +1105,20 @@ impl MdnsBrowser {
         });
     }
 
+    fn trim_pending(&mut self) {
+        while self.pending.len() > MAX_PENDING_ADVERTISEMENTS {
+            let oldest = self
+                .pending
+                .iter()
+                .min_by_key(|(_, pending)| pending.updated)
+                .map(|(instance, _)| instance.clone());
+            let Some(oldest) = oldest else {
+                break;
+            };
+            self.pending.remove(&oldest);
+        }
+    }
+
     /// Parse and merge one mDNS response packet. Exposed for tests.
     pub fn absorb_packet(
         &mut self,
@@ -1162,6 +1180,8 @@ impl MdnsBrowser {
                 RData::A(_) | RData::Other => {}
             }
         }
+
+        self.trim_pending();
 
         let mut advertisements = Vec::new();
         for instance in touched {
@@ -1469,6 +1489,22 @@ mod tests {
     use super::*;
     use crate::discovery_auth::ClusterSigningKey;
     use crate::node::MeshNode;
+
+    #[test]
+    fn pending_advertisements_are_bounded() {
+        let mut browser = MdnsBrowser::new(Duration::from_secs(1)).unwrap();
+        for index in 0..(MAX_PENDING_ADVERTISEMENTS + 32) {
+            browser.pending.insert(
+                format!("instance-{index}"),
+                PendingAdvertisement {
+                    updated: Some(Instant::now()),
+                    ..PendingAdvertisement::default()
+                },
+            );
+        }
+        browser.trim_pending();
+        assert_eq!(browser.pending.len(), MAX_PENDING_ADVERTISEMENTS);
+    }
 
     fn key(seed: u8) -> (MeshNode, String) {
         let (mut node, _private) = MeshNode::generate(format!("node-{seed}"), "10.200.1.1", 0);
