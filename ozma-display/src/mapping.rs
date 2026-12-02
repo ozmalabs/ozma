@@ -72,8 +72,10 @@ pub struct RelativeDelta {
 /// it. Rotation swaps the axes at 90°/270°.
 pub fn logical_size(mode: &DisplayMode, rotation: Rotation, scale_percent: u16) -> (u32, u32) {
     let scale = u64::from(scale_percent.max(1));
-    let width = (u64::from(mode.width) * 100 / scale) as u32;
-    let height = (u64::from(mode.height) * 100 / scale) as u32;
+    // Keep the public u32 geometry from wrapping when an untrusted mode
+    // advertises dimensions larger than the representable scaled result.
+    let width = (u64::from(mode.width) * 100 / scale).min(u64::from(u32::MAX)) as u32;
+    let height = (u64::from(mode.height) * 100 / scale).min(u64::from(u32::MAX)) as u32;
     if rotation.swaps_axes() {
         (height, width)
     } else {
@@ -322,6 +324,12 @@ mod tests {
         assert_eq!(logical_size(&mode, Rotation::Deg90, 100), (1080, 1920));
         assert_eq!(logical_size(&mode, Rotation::Deg270, 100), (1080, 1920));
         assert_eq!(logical_size(&mode, Rotation::Deg180, 100), (1920, 1080));
+    }
+
+    #[test]
+    fn logical_size_saturates_unrepresentable_dimensions() {
+        let mode = DisplayMode::new(u32::MAX, u32::MAX, 60);
+        assert_eq!(logical_size(&mode, Rotation::Deg0, 1), (u32::MAX, u32::MAX));
     }
 
     #[test]
