@@ -76,6 +76,10 @@ Windows runtime behavior has not yet been qualified.
   relay remains experimental, and `applies_routes` and
   `duplicate_prevention_guaranteed` remain false. Do not infer automatic route
   realization or a no-duplicate guarantee from the relay being available.
+  The Windows MSVC workflow also runs the pure resolver test for saved input
+  ordering and unique active process IDs, in addition to compiling Windows
+  test targets. This validates route selection logic on Windows, not live
+  capture, rendering, or device behavior.
 - `ozma-audio` now has a preallocated multi-source PCM synchronizer. It maps
   capture QPC positions to a shared sample-frame clock, bounds per-source
   packet and sample queues, zero-fills and counts underruns, drops/counts late
