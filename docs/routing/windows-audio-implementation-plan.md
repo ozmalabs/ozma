@@ -48,9 +48,10 @@ Windows runtime behavior has not yet been qualified.
 - Where an endpoint topology exposes `IAudioChannelConfig`, an authenticated
   endpoint API can set the native speaker mask with `SetChannelConfig` and
   returns the Windows readback. Endpoints without that interface remain
-  read-only. The Audio page labels this as a native Windows endpoint operation;
-  driver acceptance and actual speaker behavior still require Windows hardware
-  qualification.
+  read-only. The Audio page offers named Windows speaker-mask presets and a
+  custom mask, previews the selected speaker positions, and displays the OS
+  readback. Driver acceptance and actual speaker behavior still require Windows
+  hardware qualification.
 - The Audio page has a Windows Core Audio panel backed by the common graph
   snapshot. It shows endpoints, sessions, media controls, default policy/status,
   and stored route intent while clearly indicating that routes are not applied.

@@ -47,6 +47,43 @@ interface WindowsNativeChannelConfiguration {
   unknown_bits?: number
 }
 
+const WINDOWS_SPEAKER_PRESETS = [
+  { id: 'stereo', label: 'Stereo (SPEAKER_STEREO) · 0x3', mask: 0x0003 },
+  { id: 'quad', label: 'Quad (SPEAKER_QUAD) · 0x33', mask: 0x0033 },
+  { id: '5.1', label: '5.1 (SPEAKER_5POINT1) · 0x3f', mask: 0x003f },
+  { id: '5.1-side', label: '5.1 side (SPEAKER_5POINT1_SURROUND) · 0x60f', mask: 0x060f },
+  { id: '7.1', label: '7.1 (SPEAKER_7POINT1) · 0x63f', mask: 0x063f },
+] as const
+
+const WINDOWS_SPEAKER_BITS = [
+  [0x00001, 'Front left'],
+  [0x00002, 'Front right'],
+  [0x00004, 'Front center'],
+  [0x00008, 'Low frequency'],
+  [0x00010, 'Back left'],
+  [0x00020, 'Back right'],
+  [0x00040, 'Front left of center'],
+  [0x00080, 'Front right of center'],
+  [0x00100, 'Back center'],
+  [0x00200, 'Side left'],
+  [0x00400, 'Side right'],
+  [0x00800, 'Top center'],
+  [0x01000, 'Top front left'],
+  [0x02000, 'Top front center'],
+  [0x04000, 'Top front right'],
+  [0x08000, 'Top back left'],
+  [0x10000, 'Top back center'],
+  [0x20000, 'Top back right'],
+] as const
+
+function speakerNamesForMask(mask: number): string[] {
+  return WINDOWS_SPEAKER_BITS.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name)
+}
+
+function speakerPresetForMask(mask: number): string {
+  return WINDOWS_SPEAKER_PRESETS.find((preset) => preset.mask === mask)?.id ?? 'custom'
+}
+
 interface WindowsStream {
   id: string
   application_id: string
@@ -267,9 +304,13 @@ function WindowsNativeChannelConfigurationControls({
   const [draftMask, setDraftMask] = useState(
     initialConfiguration ? `0x${initialConfiguration.channel_mask.toString(16)}` : ''
   )
+  const [draftPreset, setDraftPreset] = useState(
+    initialConfiguration ? speakerPresetForMask(initialConfiguration.channel_mask) : 'custom'
+  )
   const [didRead, setDidRead] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [readbackNotice, setReadbackNotice] = useState<string | null>(null)
 
   const read = useCallback(async () => {
     setDidRead(true)
@@ -281,6 +322,8 @@ function WindowsNativeChannelConfigurationControls({
       }>(`/audio/endpoints/native-channel-configuration?${query}`)
       setConfiguration(data.native_configuration)
       setDraftMask(`0x${data.native_configuration.channel_mask.toString(16)}`)
+      setDraftPreset(speakerPresetForMask(data.native_configuration.channel_mask))
+      setReadbackNotice(null)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read native speaker layout')
@@ -315,6 +358,10 @@ function WindowsNativeChannelConfigurationControls({
       })
       setConfiguration(data.native_configuration)
       setDraftMask(`0x${data.native_configuration.channel_mask.toString(16)}`)
+      setDraftPreset(speakerPresetForMask(data.native_configuration.channel_mask))
+      setReadbackNotice(data.native_configuration.channel_mask === channelMask
+        ? `Windows read back the requested mask 0x${channelMask.toString(16)}.`
+        : `Windows read back 0x${data.native_configuration.channel_mask.toString(16)} instead of 0x${channelMask.toString(16)}; the displayed layout reflects the driver readback.`)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not set native speaker layout')
@@ -322,6 +369,13 @@ function WindowsNativeChannelConfigurationControls({
       setBusy(false)
     }
   }
+
+  const previewMask = draftMask.trim().replace(/^0x/i, '')
+  const previewMaskValue = /^[0-9a-fA-F]{1,8}$/.test(previewMask)
+    ? Number.parseInt(previewMask, 16)
+    : 0
+  const previewMaskValid = previewMaskValue > 0 && previewMaskValue <= 0x3ffff
+  const previewSpeakers = previewMaskValid ? speakerNamesForMask(previewMaskValue) : []
 
   return (
     <div className="mt-3 border-t border-white/5 pt-3 space-y-2">
@@ -341,33 +395,61 @@ function WindowsNativeChannelConfigurationControls({
             Read from Windows
           </button>
           <p className="text-xs text-oz-muted">
-            Writes the speaker mask through this endpoint driver’s IAudioChannelConfig interface and reads back the result. This changes the native Windows endpoint setting; the driver may reject unsupported layouts.
+            Writes the speaker mask through this endpoint driver’s IAudioChannelConfig interface and reads back the result. This changes the native Windows endpoint setting; Windows or the driver may reject unsupported layouts.
           </p>
           {configuration && (
             <p className="text-xs text-oz-muted">
-              Current mask: 0x{configuration.channel_mask.toString(16)}
-              {configuration.speakers.length ? ` · ${configuration.speakers.join(', ')}` : ''}
+              Current Windows layout: 0x{configuration.channel_mask.toString(16)}
+              {configuration.speakers.length ? ` · ${configuration.speakers.map((name) => name.replaceAll('_', ' ')).join(', ')}` : ''}
             </p>
           )}
           <div className="flex items-center gap-2">
-            <label htmlFor={`native-layout-${endpointId}`} className="text-xs text-oz-muted">Speaker mask</label>
+            <label htmlFor={`native-layout-preset-${endpointId}`} className="text-xs text-oz-muted">Windows speaker layout</label>
+            <select
+              id={`native-layout-preset-${endpointId}`}
+              value={draftPreset}
+              disabled={busy}
+              onChange={(event) => {
+                const presetId = event.target.value
+                setDraftPreset(presetId)
+                const preset = WINDOWS_SPEAKER_PRESETS.find((item) => item.id === presetId)
+                if (preset) setDraftMask(`0x${preset.mask.toString(16)}`)
+                setReadbackNotice(null)
+              }}
+              className="max-w-xs rounded bg-white/10 px-2 py-1 text-xs text-oz-text"
+            >
+              {WINDOWS_SPEAKER_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.label}</option>
+              ))}
+              <option value="custom">Custom mask</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor={`native-layout-${endpointId}`} className="text-xs text-oz-muted">Custom mask</label>
             <input
               id={`native-layout-${endpointId}`}
               value={draftMask}
-              onChange={(event) => setDraftMask(event.target.value)}
+              disabled={busy || draftPreset !== 'custom'}
+              onChange={(event) => {
+                setDraftMask(event.target.value)
+                setDraftPreset('custom')
+                setReadbackNotice(null)
+              }}
               placeholder="0x3f"
-              className="w-28 rounded bg-white/10 px-2 py-1 text-xs text-oz-text"
+              className="w-28 rounded bg-white/10 px-2 py-1 text-xs text-oz-text disabled:opacity-50"
               spellCheck={false}
             />
+            <span className="text-xs text-oz-muted">{previewSpeakers.length ? previewSpeakers.join(', ') : 'No recognized positions'}</span>
             <button
               onClick={() => void apply()}
-              disabled={busy || !draftMask.trim()}
+              disabled={busy || !draftMask.trim() || (draftPreset === 'custom' && !previewMaskValid)}
               className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
             >
               Apply native layout
             </button>
           </div>
           {busy && <p className="text-xs text-oz-muted">Reading or applying…</p>}
+          {readbackNotice && <p className="text-xs text-oz-muted">{readbackNotice}</p>}
           {error && <p className="text-xs text-red-300">{error}</p>}
         </>
       )}
