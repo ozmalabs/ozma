@@ -108,13 +108,16 @@ class WidgetControlAction(BaseModel):
         "audio.stream.volume",
         "audio.stream.mute",
         "audio.stream.toggle_mute",
+        "audio.route.gain",
+        "audio.route.mute",
+        "audio.route.toggle_mute",
     ]
     target: str = Field(min_length=1, max_length=128)
     session: str | None = Field(default=None, min_length=1, max_length=1024)
     selector: str | None = Field(default=None, min_length=1, max_length=8192)
     muted: bool | None = None
 
-    @field_validator("target", "session")
+    @field_validator("target", "session", "selector")
     @classmethod
     def reject_control_characters(cls, value: str | None) -> str | None:
         if value is not None and (
@@ -136,6 +139,13 @@ class WidgetControlAction(BaseModel):
                 raise ValueError("Core Audio actions require an explicit selector")
             if self.muted is not None and not self.action.endswith(".mute"):
                 raise ValueError("muted is only valid for an explicit mute action")
+            if self.action.startswith("audio.route."):
+                try:
+                    selector_bytes = len(self.selector.encode("utf-8"))
+                except UnicodeEncodeError as error:
+                    raise ValueError("route selector must be valid UTF-8") from error
+                if selector_bytes > 128:
+                    raise ValueError("saved route selector must be at most 128 UTF-8 bytes")
         return self
 
 
@@ -1317,17 +1327,17 @@ def build_ozma_apps_router(
                         session=session,
                     )
                 else:
-                    # Endpoint/stream selectors are trusted only from the
+                    # Endpoint/stream/route selectors are trusted only from the
                     # server-owned widget descriptor, never invocation text.
                     selector = descriptor.selector
                     if selector is None:
                         raise OzmaAppError(
-                            "a Core Audio object selector is required for this widget action",
+                            "an audio object selector is required for this widget action",
                             status_code=422,
                             code="ozma_app.audio_selector_required",
                         )
                     action_value = payload.value
-                    if descriptor.action.endswith(".volume"):
+                    if descriptor.action.endswith(".volume") or descriptor.action.endswith(".gain"):
                         try:
                             normalized_value = float(action_value)
                         except (TypeError, ValueError, OverflowError):
@@ -1339,7 +1349,7 @@ def build_ozma_apps_router(
                             or not 0.0 <= normalized_value <= 1.0
                         ):
                             raise OzmaAppError(
-                                "audio volume actions require an invocation value in the normalized range 0..1",
+                                "audio volume/gain actions require an invocation value in the normalized range 0..1",
                                 status_code=422,
                                 code="ozma_app.invalid_audio_volume_value",
                             )

@@ -11152,8 +11152,8 @@ async fn audio_intent_put(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AudioSavedRouteControlsRequest {
-    gain_millidb: i32,
-    muted: bool,
+    gain_millidb: Option<i32>,
+    muted: Option<bool>,
 }
 
 /// Persist bounded gain/mute controls and atomically update any live
@@ -11175,7 +11175,14 @@ async fn audio_saved_route_controls_post(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
-    if !(-60_000..=12_000).contains(&payload.gain_millidb) {
+    if payload.gain_millidb.is_none() && payload.muted.is_none() {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-route-controls-empty",
+            "at least one of gain_millidb or muted must be supplied",
+        );
+    }
+    if payload.gain_millidb.is_some_and(|gain| !(-60_000..=12_000).contains(&gain)) {
         return compat_error(
             StatusCode::BAD_REQUEST,
             "audio-route-gain-invalid",
@@ -11216,16 +11223,18 @@ async fn audio_saved_route_controls_post(
         );
     };
     let saved_route_id = route.id.clone();
-    route.gain_millidb = payload.gain_millidb;
-    route.muted = payload.muted;
+    let gain_millidb = payload.gain_millidb.unwrap_or(route.gain_millidb);
+    let muted = payload.muted.unwrap_or(route.muted);
+    route.gain_millidb = gain_millidb;
+    route.muted = muted;
     #[cfg(windows)]
     let mut controls_persisted = false;
     #[cfg(windows)]
     let live_outputs_updated = if let Some(manager) = control.process_relay_manager().cloned() {
         match manager.update_saved_route_controls_with_persist(
             &saved_route_id,
-            payload.gain_millidb,
-            payload.muted,
+            gain_millidb,
+            muted,
             || {
                 store
                     .save(&document)
@@ -11242,8 +11251,8 @@ async fn audio_saved_route_controls_post(
                         Json(serde_json::json!({
                             "ok": true,
                             "route_id": saved_route_id,
-                            "gain_millidb": payload.gain_millidb,
-                            "muted": payload.muted,
+                            "gain_millidb": gain_millidb,
+                            "muted": muted,
                             "experimental": true,
                             "applies_routes": false,
                             "live_outputs_updated": 0,
@@ -11283,8 +11292,8 @@ async fn audio_saved_route_controls_post(
     Json(serde_json::json!({
         "ok": true,
         "route_id": saved_route_id,
-        "gain_millidb": payload.gain_millidb,
-        "muted": payload.muted,
+        "gain_millidb": gain_millidb,
+        "muted": muted,
         "experimental": true,
         "applies_routes": false,
         "live_outputs_updated": live_outputs_updated,

@@ -45,6 +45,18 @@ if TYPE_CHECKING:
 log = logging.getLogger("ozma.controls")
 
 
+def _normalized_route_gain_millidb(value: Any) -> int:
+    """Map normalized fader position to the saved route's -60..+12 dB range."""
+    try:
+        normalized = float(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError("route gain must be numeric") from error
+    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not math.isfinite(normalized) or not 0.0 <= normalized <= 1.0):
+        raise ValueError("route gain must be normalized to 0..1")
+    return round(-60000 + normalized * 72000)
+
+
 # ── Value types ──────────────────────────────────────────────────────────────
 
 @dataclass
@@ -393,7 +405,12 @@ class ControlManager:
                 | "audio.stream.volume"
                 | "audio.stream.mute"
                 | "audio.stream.toggle_mute"
+                | "audio.route.gain"
+                | "audio.route.mute"
+                | "audio.route.toggle_mute"
             ):
+                if action.startswith("audio.route."):
+                    return await self._proxy_saved_route_control(target, selector, action, value)
                 return await self._proxy_audio_object_control(
                     target,
                     selector,
@@ -473,6 +490,88 @@ class ControlManager:
 
             case _:
                 log.debug("Unknown action: %s", action)
+
+    async def _proxy_saved_route_control(
+        self, target: str, selector: str | None, action: str, value: Any
+    ) -> dict[str, Any]:
+        """Persist gain/mute for one saved route; this does not apply routing."""
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        try:
+            selector_bytes = len(selector.encode("utf-8")) if isinstance(selector, str) else 0
+        except UnicodeEncodeError:
+            selector_bytes = 129
+        if (not isinstance(selector, str) or not selector.strip() or selector_bytes > 128
+                or any(unicodedata.category(char) == "Cc" for char in selector)):
+            return {"ok": False, "status_code": 422, "code": "audio-route-selector-invalid", "detail": "saved route actions require an explicit route ID selector"}
+        if action == "audio.route.gain":
+            try:
+                gain_millidb = _normalized_route_gain_millidb(value)
+            except ValueError:
+                return {"ok": False, "status_code": 422, "code": "audio-route-gain-invalid", "detail": "route gain requires a normalized value in 0..1"}
+            body = {"gain_millidb": gain_millidb}
+        elif action == "audio.route.mute":
+            if not isinstance(value, bool):
+                return {"ok": False, "status_code": 422, "code": "audio-route-mute-invalid", "detail": "route mute requires an explicit boolean"}
+            body = {"muted": value}
+        elif action == "audio.route.toggle_mute":
+            body = None
+        else:
+            return {"ok": False, "status_code": 422, "code": "audio-route-action-invalid", "detail": "unsupported saved route control"}
+
+        node = self._state.get_active_node() if target == "@active" else next(
+            (candidate for candidate in self._state.nodes.values()
+             if candidate.id == target or candidate.id.split(".", 1)[0] == target),
+            None,
+        )
+        if not node or not node.api_port:
+            return {"ok": False, "status_code": 503, "code": "audio-node-unavailable", "detail": "saved route target node is unavailable"}
+        host = f"[{node.host}]" if ":" in node.host and not node.host.startswith("[") else node.host
+        base_url = f"http://{host}:{node.api_port}"
+        headers = node_api_headers_for_state(node, self._state)
+        path = "/audio/routing-intent"
+        route_path = f"/audio/routing-intent/{urllib.parse.quote(selector, safe='')}/controls"
+
+        def request_json(method: str, url_path: str, payload: dict[str, Any] | None = None):
+            request_headers = dict(headers)
+            data = None
+            if payload is not None:
+                request_headers["Content-Type"] = "application/json"
+                data = json.dumps(payload).encode("utf-8")
+            request = urllib.request.Request(base_url + url_path, data=data, headers=request_headers, method=method)
+            try:
+                response = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                raw = response.read(64 * 1024)
+                try:
+                    decoded = json.loads(raw) if raw else {}
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    decoded = {}
+                return response.code, decoded if isinstance(decoded, dict) else {}
+
+        try:
+            loop = asyncio.get_running_loop()
+            if action == "audio.route.toggle_mute":
+                status, current = await loop.run_in_executor(None, request_json, "GET", path)
+                document = current.get("document") if isinstance(current, dict) else None
+                routes = document.get("routes") if isinstance(document, dict) else None
+                matches = [route for route in routes if isinstance(route, dict) and route.get("id") == selector] if isinstance(routes, list) else []
+                if status != 200 or current.get("ok") is not True or len(matches) != 1 or not isinstance(matches[0].get("muted"), bool):
+                    return {"ok": False, "status_code": status if 400 <= status <= 599 else 409, "code": str(current.get("code") or "audio-route-stale"), "detail": "saved route is missing, ambiguous, or unreadable"}
+                body = {"muted": not matches[0]["muted"]}
+            status, result = await loop.run_in_executor(None, request_json, "POST", route_path, body)
+        except Exception as error:
+            log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
+            return {"ok": False, "status_code": 502, "code": "audio-route-control-request-failed", "detail": "saved route control request failed"}
+        if 200 <= status < 300 and result.get("ok") is True:
+            return {"ok": True, "supported": True, "experimental": True, "applies_routes": False, "result": result}
+        return {"ok": False, "status_code": status if 400 <= status <= 599 else 502,
+                "supported": status != 501, "code": str(result.get("code") or "audio-route-control-failed")[:96],
+                "detail": str(result.get("detail") or result.get("error") or "saved route control was not accepted")[:512]}
 
     async def _proxy_audio_object_control(
         self,

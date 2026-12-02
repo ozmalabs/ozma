@@ -78,6 +78,30 @@ and unsupported per-object capabilities return errors to the widget caller.
 These controls set endpoint or session volume/mute; they do not apply saved
 routes or change the Windows default device.
 
+Saved route controls are also available as `audio.route.gain`,
+`audio.route.mute`, and `audio.route.toggle_mute`. Their `selector` is the
+stable saved route ID, while `target` is the registered node ID (or `@active`
+for control-surface bindings). Gain sliders use normalized `0..1`, mapped
+linearly to `-60 dB..+12 dB` and persisted as millidecibels. Explicit mute
+requires a boolean; toggle reads the current saved route document before
+writing its inverse. These actions persist saved intent only: responses remain
+`experimental: true` and `applies_routes: false`. Stale/ambiguous routes,
+unsupported storage, and live relay conflicts are returned as errors or
+reported in the result; they do not claim that routing changed.
+
+```json
+{
+  "id": "music-route-gain",
+  "role": "slider",
+  "label": "Music to headphones",
+  "control_action": {
+    "action": "audio.route.gain",
+    "target": "windows-node-id",
+    "selector": "music-to-headphones"
+  }
+}
+```
+
 ```json
 {
   "id": "output-volume",

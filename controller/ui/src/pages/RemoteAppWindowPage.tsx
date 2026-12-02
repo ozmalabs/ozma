@@ -14,6 +14,7 @@ type IrNode = {
       | 'media.play' | 'media.pause' | 'media.toggle_play_pause' | 'media.next' | 'media.previous' | 'media.seek'
       | 'audio.endpoint.volume' | 'audio.endpoint.mute' | 'audio.endpoint.toggle_mute'
       | 'audio.stream.volume' | 'audio.stream.mute' | 'audio.stream.toggle_mute'
+      | 'audio.route.gain' | 'audio.route.mute' | 'audio.route.toggle_mute'
     target: string
     session?: string
     selector?: string
@@ -212,6 +213,7 @@ function RemoteWidget({ node, interactive, onAction }: { node: IrNode; interacti
   const [seekValue, setSeekValue] = useState(initialSeek)
   const isVolumeControl = controlAction?.action === 'audio.endpoint.volume'
     || controlAction?.action === 'audio.stream.volume'
+    || controlAction?.action === 'audio.route.gain'
   const role = (node.role || node.kind || 'text').toLowerCase()
   const children = node.children ?? []
   const label = node.label || String(node.value ?? '') || node.id
@@ -233,6 +235,9 @@ function RemoteWidget({ node, interactive, onAction }: { node: IrNode; interacti
           onPointerUp={(event) => onAction(node, Number(event.currentTarget.value))}
           onKeyUp={(event) => onAction(node, Number(event.currentTarget.value))}
         />
+        {controlAction?.action === 'audio.route.gain' && (
+          <span className="mt-1 block text-xs text-zinc-500">Normalized route gain: 0–1 maps to −60 to +12 dB</span>
+        )}
       </label>
     )
   }

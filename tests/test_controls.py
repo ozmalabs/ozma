@@ -7,6 +7,7 @@ Uses mock ScenarioManager and AudioRouter.
 """
 
 import asyncio
+import json
 import sys
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,6 +16,7 @@ sys.path.insert(0, "controller")
 
 from controls import (
     ControlManager, ControlSurface, Control, ControlBinding, DisplayControl,
+    _normalized_route_gain_millidb,
 )
 
 
@@ -92,6 +94,49 @@ class MockAudioRouter:
 
 
 class TestControlManager(unittest.TestCase):
+    def test_saved_route_gain_normalization(self):
+        self.assertEqual(_normalized_route_gain_millidb(0), -60000)
+        self.assertEqual(_normalized_route_gain_millidb(0.5), -24000)
+        self.assertEqual(_normalized_route_gain_millidb(1), 12000)
+        for value in (-0.01, 1.01, True, float("nan"), "0.5"):
+            with self.assertRaises(ValueError):
+                _normalized_route_gain_millidb(value)
+
+    def test_saved_route_control_uses_explicit_route_id_and_partial_post(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"experimental":true,"applies_routes":false}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={"Authorization": "Bearer token"}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._proxy_saved_route_control(
+                "node1", "route /one", "audio.route.gain", 0.5
+            ))
+        self.assertTrue(result["ok"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:1234/audio/routing-intent/route%20%2Fone/controls")
+        self.assertEqual(json.loads(request.data), {"gain_millidb": -24000})
+
+    def test_saved_route_toggle_rejects_stale_route_without_post(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"document":{"routes":[]}}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._proxy_saved_route_control(
+                "node1", "stale-route", "audio.route.toggle_mute", None
+            ))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status_code"], 409)
+        urlopen.assert_called_once()
+
 
     def setUp(self):
         self.state = MockAppState()

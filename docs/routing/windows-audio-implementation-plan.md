@@ -312,6 +312,12 @@ Windows runtime behavior has not yet been qualified.
   sharing one endpoint renderer must use identical controls; incompatible live
   updates are rejected. These settings affect only the experimental relay and
   do not claim that a saved Windows route is applied.
+- Ozma ControlManager and remote widgets expose saved-route gain/mute actions
+  with a stable saved route ID selector. Normalized fader values `0..1` map to
+  `-60..+12 dB`; mute toggles read the persisted intent before writing. The
+  node control API accepts partial gain or mute updates to avoid overwriting
+  the other field. These actions still report `experimental: true` and
+  `applies_routes: false`, including when they also update an active relay.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `would_update_controls`,
