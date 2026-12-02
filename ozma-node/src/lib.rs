@@ -41,6 +41,7 @@ pub mod multi_hls;
 pub mod multi_webrtc;
 pub mod platform;
 pub mod registration;
+pub mod rgb;
 pub mod rpa;
 pub mod rtsp_runtime;
 pub mod scene_replay;

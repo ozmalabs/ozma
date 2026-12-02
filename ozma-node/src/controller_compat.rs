@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -93,6 +93,7 @@ use crate::multi_hls::{
     MultiConsoleHls, MultiConsoleHlsStatus,
 };
 use crate::multi_webrtc::{MultiConsoleWebrtc, MultiConsoleWebrtcStatus};
+use crate::rgb::RgbController;
 use crate::rpa::{
     detect_bios_bitmap_screen, find_bios_entry_marker, find_boot_device_keyword, is_bios_boot_tab,
     is_bios_save_prompt, key_events, modifier_bit, named_key_usage, BiosBitmapError,
@@ -4270,13 +4271,12 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
     ControllerSurface {
         surface: "/rgb/*",
         capability: "rgb",
-        supported: false,
-        reason: "This node has no WS2812/SPI LED output driver.",
+        supported: true,
+        reason: "Opt-in WS2812/SK6812 SPI output supports solid/off colors; animated effects remain unsupported.",
         python_reference: "node/rgb_leds.py",
         path_prefix: "/rgb",
-        code: "rgb.unsupported",
-        remediation: "Configure RGB lighting on the host that owns the SPI/LED controller; this \
-                      node does not claim an effect was applied.",
+        code: "rgb.partial",
+        remediation: "Start the node with --rgb-led-count for solid/off output; animated effects remain typed unsupported.",
     },
     ControllerSurface {
         surface: "/current",
@@ -4402,6 +4402,8 @@ pub struct ConnectionState {
     /// Opt-in INA219 current/voltage sensor. `None` keeps `/current/*` typed
     /// unavailable and never opens an I²C device.
     pub current_sensor: Option<Arc<CurrentSensor>>,
+    /// Opt-in WS2812/SK6812 SPI output. `None` keeps `/rgb/*` typed unavailable.
+    pub rgb: Option<Arc<RgbController>>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
     /// nothing and every `/buses/*` route answers a typed 503
     /// `bus.not-configured`.
@@ -4506,6 +4508,7 @@ impl ConnectionState {
             bluetooth: None,
             serial: None,
             current_sensor: None,
+            rgb: None,
             buses: crate::buses::BusState::default(),
             scene_provider: None,
             browser_scene: None,
@@ -4526,6 +4529,12 @@ impl ConnectionState {
     /// Attach an explicitly configured current sensor provider.
     pub fn with_current_sensor(mut self, sensor: Option<Arc<CurrentSensor>>) -> Self {
         self.current_sensor = sensor;
+        self
+    }
+
+    /// Attach an explicitly configured RGB controller.
+    pub fn with_rgb(mut self, rgb: Option<Arc<RgbController>>) -> Self {
+        self.rgb = rgb;
         self
     }
 
@@ -5216,6 +5225,17 @@ struct BluetoothPowerRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct RgbSetRequest {
+    color: [u8; 3],
+    #[serde(default = "default_rgb_effect")]
+    effect: String,
+}
+
+fn default_rgb_effect() -> String {
+    "solid".to_owned()
+}
+
+#[derive(Debug, Deserialize)]
 struct BluetoothTrustRequest {
     #[serde(default)]
     address: String,
@@ -5342,10 +5362,21 @@ async fn bluetooth_a2dp_set_handler(
 /// error, and remediation instead of a success-shaped no-op.
 pub fn legacy_router(state: ConnectionState) -> Router {
     Router::new()
-        .route("/rgb/state", get(legacy_stub))
-        .route("/rgb/effect", get(legacy_stub).post(legacy_stub))
-        .route("/rgb/set", post(legacy_stub))
-        .route("/rgb/off", post(legacy_stub))
+        .route("/rgb/state", get(rgb_state_handler))
+        .route(
+            "/rgb/effect",
+            get(rgb_effect_unsupported)
+                .post(rgb_set_handler)
+                .layer(DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/rgb/set",
+            post(rgb_set_handler).layer(DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route(
+            "/rgb/off",
+            post(rgb_off_handler).layer(DefaultBodyLimit::max(8 * 1024)),
+        )
         .route("/current", get(current_handler))
         .route("/current/history", get(current_history_handler))
         .route("/session/init", post(legacy_stub))
@@ -5353,6 +5384,91 @@ pub fn legacy_router(state: ConnectionState) -> Router {
         .route("/api/v1/rpa/*rest", get(legacy_stub).post(legacy_stub))
         .route("/backup/*rest", get(legacy_stub).post(legacy_stub))
         .with_state(state)
+}
+
+async fn rgb_state_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(rgb) = state.rgb else {
+        return rgb_unavailable_response();
+    };
+    Json(rgb.state()).into_response()
+}
+
+async fn rgb_set_handler(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<RgbSetRequest>, JsonRejection>,
+) -> Response {
+    let Some(rgb) = state.rgb else {
+        return rgb_unavailable_response();
+    };
+    let Json(request) = match payload {
+        Ok(request) => request,
+        Err(error) => return json_rejection(error),
+    };
+    match request.effect.as_str() {
+        "solid" => match rgb.set_solid(request.color) {
+            Ok(state) => Json(state).into_response(),
+            Err(error) => {
+                rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
+            }
+        },
+        "off" => match rgb.off() {
+            Ok(state) => Json(state).into_response(),
+            Err(error) => {
+                rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
+            }
+        },
+        _ => rgb_error_response(
+            StatusCode::NOT_IMPLEMENTED,
+            "rgb.effect_unsupported",
+            "Only solid and off RGB effects are implemented; animated effects remain unavailable.",
+        ),
+    }
+}
+
+async fn rgb_off_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(rgb) = state.rgb else {
+        return rgb_unavailable_response();
+    };
+    match rgb.off() {
+        Ok(state) => Json(state).into_response(),
+        Err(error) => {
+            rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
+        }
+    }
+}
+
+async fn rgb_effect_unsupported(State(_state): State<ConnectionState>) -> Response {
+    rgb_error_response(
+        StatusCode::NOT_IMPLEMENTED,
+        "rgb.effect_unsupported",
+        "Animated RGB effects are not implemented by the Rust node.",
+    )
+}
+
+fn rgb_unavailable_response() -> Response {
+    rgb_error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "rgb.not_configured",
+        "RGB output is not configured; supply --rgb-led-count.",
+    )
+}
+
+fn rgb_error_response(
+    status: StatusCode,
+    code: &'static str,
+    error: impl Into<String>,
+) -> Response {
+    (
+        status,
+        Json(serde_json::json!({
+            "ok": false,
+            "supported": true,
+            "available": false,
+            "code": code,
+            "error": error.into(),
+        })),
+    )
+        .into_response()
 }
 
 async fn current_handler(State(state): State<ConnectionState>) -> Response {
@@ -15292,11 +15408,6 @@ mod tests {
 
         for (uri, method, expected) in [
             ("/usb", "GET", "usb.unsupported"),
-            ("/rgb/state", "GET", "rgb.unsupported"),
-            ("/rgb/effect", "POST", "rgb.unsupported"),
-            ("/rgb/off", "POST", "rgb.unsupported"),
-            ("/current", "GET", "power.current_unsupported"),
-            ("/current/history", "GET", "power.current_unsupported"),
             ("/session/init", "POST", "session.init_unsupported"),
             ("/serial/setup", "POST", "serial.unsupported"),
             ("/backup/apps", "GET", "backup.unsupported"),
@@ -15434,11 +15545,14 @@ mod tests {
             ("/api/v1/rpa/*", "rpa"),
             ("/backup/*", "backup"),
             ("/serial/*", "serial"),
-            ("/rgb/*", "rgb"),
             ("/current", "current"),
             ("/bluetooth/*", "bluetooth"),
         ];
-        assert_eq!(advertised.len(), implemented.len() + unsupported.len());
+        let partial = [("/rgb/*", "rgb")];
+        assert_eq!(
+            advertised.len(),
+            implemented.len() + partial.len() + unsupported.len()
+        );
         for (surface, capability) in implemented {
             let entry = advertised
                 .iter()
@@ -15455,6 +15569,14 @@ mod tests {
                     || reference.contains("agent/")
                     || reference.contains("controller/")
             );
+        }
+        for (surface, capability) in partial {
+            let entry = advertised
+                .iter()
+                .find(|entry| entry["capability"] == capability)
+                .unwrap_or_else(|| panic!("missing advertised capability {capability}"));
+            assert_eq!(entry["surface"], surface);
+            assert_eq!(entry["supported"], true);
         }
         for (surface, capability) in unsupported {
             let entry = advertised
@@ -15480,8 +15602,6 @@ mod tests {
             ("/backup/apps", "GET", "backup"),
             ("/backup/config", "GET", "backup"),
             ("/backup/apps/restore", "POST", "backup"),
-            ("/rgb/state", "GET", "rgb"),
-            ("/current", "GET", "current"),
         ] {
             let request = Request::builder()
                 .method(method)
@@ -16846,6 +16966,62 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["interval_ms"], 1_000);
         assert_eq!(body["samples"].as_array().unwrap().len(), 1);
+    }
+
+    struct FakeRgbWriter(Arc<Mutex<Vec<Vec<u8>>>>);
+
+    impl crate::rgb::RgbWriter for FakeRgbWriter {
+        fn write(&self, bytes: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().push(bytes.to_vec());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn rgb_routes_support_solid_off_and_typed_animation_gap() {
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let (status, body) = get_json(&legacy_router(state), "/rgb/state").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "rgb.not_configured");
+
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let rgb = Arc::new(
+            crate::rgb::RgbController::new(2, Arc::new(FakeRgbWriter(writes.clone()))).unwrap(),
+        );
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let app = legacy_router(state.with_rgb(Some(rgb)));
+        let (status, body) = post_json(
+            &app,
+            "/rgb/set",
+            serde_json::json!({
+                "color": [1, 2, 3], "effect": "solid"
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["color"], serde_json::json!([1, 2, 3]));
+        let (status, _) = post_json(
+            &app,
+            "/rgb/set",
+            serde_json::json!({
+                "color": [1, 2, 3], "effect": "breathe"
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/rgb/off")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(writes.lock().unwrap().len(), 2);
     }
 
     async fn post_json(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
