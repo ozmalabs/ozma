@@ -21,12 +21,19 @@ fields are `null` and `device_type` is `unknown`. `telemetry_source` identifies
 the result as `linux_typec_sysfs`; an unconfigured or missing port reports
 `available: false` and an explanatory `error`.
 
+The controller exposes the same document at
+`GET /api/v1/nodes/{id}/pd/state`. It requires `SCOPE_READ`, forwards the
+registered per-node bearer token, and preserves nullable status fields without
+exposing node credentials.
+
 ## Scope and evidence
 
 Focused Rust coverage exercises explicit port selection, role parsing,
 disconnect reset, absent port, invalid port/root, and rejected symlinked
-attributes. The route is mounted on the bearer-protected compatibility router.
-No live Type-C hardware run is claimed.
+attributes. Node route and controller proxy tests cover nullable status,
+read-scope enforcement, and per-node bearer forwarding. The node route is
+mounted on the bearer-protected compatibility router. No live Type-C hardware
+run is claimed.
 
 This is a typed adapter for a kernel OS ABI, not a chip driver or a general
 sysfs path-reading mechanism. STUSB4500 I²C telemetry remains the separate

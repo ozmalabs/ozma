@@ -3255,6 +3255,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_WRITE)
         return await _proxy_node(node_id, f"/power/{action}", method="POST")
 
+    @app.get("/api/v1/nodes/{node_id}/pd/state")
+    async def node_pd_state(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/pd/state")
+
     @app.get("/api/v1/nodes/{node_id}/current")
     async def node_current(request: Request, node_id: str) -> Any:
         _require_scope(request, SCOPE_READ)
