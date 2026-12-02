@@ -14,6 +14,7 @@ In Ozma, an "app" is not a siloed binary—it is a declarative composition of:
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import time
@@ -45,6 +46,7 @@ try:
         STANDARD_SET_HINTS,
         compile_app_for_native_set,
         compile_remote_display_ir_frame,
+        negotiate_display_capabilities,
     )
 except ImportError:
     from .native_ui_sets import (
@@ -52,6 +54,7 @@ except ImportError:
         STANDARD_SET_HINTS,
         compile_app_for_native_set,
         compile_remote_display_ir_frame,
+        negotiate_display_capabilities,
     )
 
 APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -92,6 +95,7 @@ class FabricBinding:
     source_endpoint: str
     action_endpoint: str = ""
     refresh_ms: int = 5000
+    stream_topic: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -180,11 +184,13 @@ def _reference_apps() -> list[OzmaAppDefinition]:
                     source_endpoint="/api/v1/storage/index/roots/{root_id}/treemap",
                     action_endpoint="/api/v1/storage/index/roots/{root_id}/scan",
                     refresh_ms=10000,
+                    stream_topic="storage.index.treemap",
                 ),
                 FabricBinding(
                     binding_id="top-files",
                     capability="storage.index.top_files",
                     source_endpoint="/api/v1/storage/index/roots/{root_id}/top-files",
+                    stream_topic="storage.index.top_files",
                 ),
                 FabricBinding(
                     binding_id="extensions",
@@ -234,12 +240,14 @@ def _reference_apps() -> list[OzmaAppDefinition]:
                     source_endpoint="/api/v1/audio/nodes",
                     action_endpoint="/api/v1/audio/routes",
                     refresh_ms=2000,
+                    stream_topic="audio.nodes.telemetry",
                 ),
                 FabricBinding(
                     binding_id="room-eq",
                     capability="audio.room_eq",
                     source_endpoint="/api/v1/audio/eq",
                     action_endpoint="/api/v1/audio/eq",
+                    stream_topic="audio.room_eq.updates",
                 ),
             ],
             widgets_ir=_ir_scene(
@@ -320,17 +328,20 @@ def _reference_apps() -> list[OzmaAppDefinition]:
                     source_endpoint="/api/v1/nodes/{node_id}/display-ir",
                     action_endpoint="/api/v1/display/ir/action",
                     refresh_ms=1000,
+                    stream_topic="doorbell.display_ir.frames",
                 ),
                 FabricBinding(
                     binding_id="doorbell-video-in",
                     capability="phone.video_uplink",
                     source_endpoint="/api/v1/nodes/{node_id}/phone-video-uplink/latest",
+                    stream_topic="phone.video_uplink.stream",
                 ),
                 FabricBinding(
                     binding_id="doorbell-audio-out",
                     capability="phone.audio_downlink",
                     source_endpoint="/api/v1/nodes/{node_id}/phone-audio-downlink/latest",
                     action_endpoint="/api/v1/nodes/{node_id}/phone-audio-downlink",
+                    stream_topic="phone.audio_downlink.stream",
                 ),
             ],
             widgets_ir=_ir_scene(
@@ -390,6 +401,7 @@ class OzmaAppRegistry:
         self._apps: dict[str, OzmaAppDefinition] = {
             app.app_id: app for app in _reference_apps()
         }
+        self._ir_frame_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         if self._state_path is not None and self._state_path.exists():
             self._load_state()
 
@@ -541,6 +553,7 @@ class OzmaAppRegistry:
         delivery_methods: list[str] | None = None,
         fabric_bindings: list[dict[str, Any]] | None = None,
         widgets_ir: dict[str, Any] | None = None,
+        set_hints: dict[str, dict[str, Any]] | None = None,
     ) -> OzmaAppDefinition:
         existing = self.get_app(app_id)
         if existing.origin == "reference":
@@ -567,6 +580,8 @@ class OzmaAppRegistry:
             existing.fabric_bindings = [FabricBinding(**b) for b in fabric_bindings]
         if widgets_ir is not None:
             existing.widgets_ir = dict(widgets_ir)
+        if set_hints is not None:
+            existing.set_hints = {k: dict(v) for k, v in set_hints.items()}
         existing.updated_at = self._now()
         self._save_state()
         return existing
@@ -615,13 +630,79 @@ class OzmaAppRegistry:
         *,
         frame_seq: int = 1,
         overlay_mode: str | None = None,
+        base_seq: int | None = None,
     ) -> dict[str, Any]:
         app = self.get_app(app_id)
-        return compile_remote_display_ir_frame(
-            app.to_dict(),
+        app_dict = app.to_dict()
+        base_nodes: list[dict[str, Any]] | None = None
+        if base_seq is not None:
+            base_nodes = self._ir_frame_cache.get((app_id, base_seq))
+        frame = compile_remote_display_ir_frame(
+            app_dict,
             frame_seq=frame_seq,
             overlay_mode=overlay_mode,
+            base_seq=base_seq if base_nodes is not None else None,
+            base_nodes=base_nodes,
         )
+        current_nodes = copy.deepcopy((app_dict.get("widgets_ir") or {}).get("nodes", []))
+        self._ir_frame_cache[(app_id, frame_seq)] = current_nodes
+        return frame
+
+    def handle_remote_display_action(
+        self,
+        app_id: str,
+        *,
+        frame_seq: int = 1,
+        node_id: str,
+        action_id: str,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        app = self.get_app(app_id)
+        if not app.interactive or app.category == "dashboard":
+            raise OzmaAppError(
+                f"app '{app_id}' is non-interactive and rejects remote display actions",
+                status_code=400,
+                code="ozma_app.non_interactive",
+            )
+        optimistic_state = {
+            "node_id": node_id,
+            "action_id": action_id,
+            "params": dict(params or {}),
+            "applied_at": self._now(),
+            "status": "applied",
+        }
+        next_seq = frame_seq + 1
+        base_seq = frame_seq if (app_id, frame_seq) in self._ir_frame_cache else None
+        next_frame = self.remote_display_ir(
+            app_id,
+            frame_seq=next_seq,
+            base_seq=base_seq,
+        )
+        return {
+            "ok": True,
+            "app_id": app_id,
+            "action_id": action_id,
+            "optimistic_state": optimistic_state,
+            "next_frame": next_frame,
+        }
+
+    def negotiate_app(self, app_id: str, capabilities: dict[str, Any]) -> dict[str, Any]:
+        app = self.get_app(app_id)
+        try:
+            negotiated = negotiate_display_capabilities(app.to_dict(), capabilities)
+        except ValueError as err:
+            raise OzmaAppError(str(err), status_code=400, code="ozma_app.invalid_capabilities") from err
+        adapted_app = negotiated["adapted_app"]
+        native_set = negotiated["native_set"]
+        return {
+            "app_id": app_id,
+            "native_set": native_set,
+            "effective_interactive": negotiated["effective_interactive"],
+            "viewport": negotiated["viewport"],
+            "hints": negotiated["hints"],
+            "native_ui": compile_app_for_native_set(adapted_app, native_set),
+            "remote_display_ir": compile_remote_display_ir_frame(adapted_app),
+        }
 
     def export_system_widget(self, app_id: str, *, target: str, output_dir: str) -> dict[str, Any]:
         if target not in SYSTEM_WIDGET_TARGETS:
@@ -713,6 +794,23 @@ class _UpdateAppRequest(BaseModel):
     delivery_methods: list[str] | None = None
     fabric_bindings: list[dict[str, Any]] | None = None
     widgets_ir: dict[str, Any] | None = None
+    set_hints: dict[str, dict[str, Any]] | None = None
+
+
+class _RemoteDisplayActionRequest(BaseModel):
+    frame_seq: int = Field(1, ge=1)
+    node_id: str = Field(..., min_length=1, max_length=128)
+    action_id: str = Field(..., min_length=1, max_length=128)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class DisplayCapabilities(BaseModel):
+    native_set: str = Field("remote-display-ir", min_length=1, max_length=64)
+    width: int = Field(1080, ge=1)
+    height: int = Field(1920, ge=1)
+    dpi: int = Field(96, ge=1)
+    input: list[str] = Field(default_factory=lambda: ["touch", "pointer", "keyboard"])
+    color_scheme: str = Field("dark", min_length=1, max_length=32)
 
 
 class _InstallConnectAppRequest(BaseModel):
@@ -846,13 +944,41 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
         app_id: str,
         frame_seq: int = Query(1, ge=1),
         overlay_mode: str | None = Query(None),
+        base_seq: int | None = Query(None, ge=1),
     ) -> dict[str, Any]:
         try:
             return registry.remote_display_ir(
                 app_id,
                 frame_seq=frame_seq,
                 overlay_mode=overlay_mode,
+                base_seq=base_seq,
             )
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/{app_id}/remote-display-ir/action")
+    def post_remote_display_action(
+        app_id: str,
+        payload: _RemoteDisplayActionRequest = Body(...),
+    ) -> dict[str, Any]:
+        try:
+            return registry.handle_remote_display_action(
+                app_id,
+                frame_seq=payload.frame_seq,
+                node_id=payload.node_id,
+                action_id=payload.action_id,
+                params=payload.params,
+            )
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/{app_id}/negotiate")
+    def negotiate_app_display(
+        app_id: str,
+        payload: DisplayCapabilities = Body(...),
+    ) -> dict[str, Any]:
+        try:
+            return registry.negotiate_app(app_id, payload.model_dump())
         except OzmaAppError as err:
             raise _http_err(err) from err
 

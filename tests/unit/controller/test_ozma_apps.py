@@ -15,6 +15,13 @@ if _CONTROLLER_DIR not in sys.path:
     sys.path.insert(0, _CONTROLLER_DIR)
 
 from connect import OzmaConnect  # noqa: E402
+from native_ui_sets import (  # noqa: E402
+    apply_ir_patch,
+    bind_ir_nodes,
+    compile_app_for_native_set,
+    diff_ir_nodes,
+    eval_binding_template,
+)
 from ozma_apps import OzmaAppRegistry, build_ozma_apps_router  # noqa: E402
 
 
@@ -298,3 +305,210 @@ def test_full_app_native_sets_standard_and_per_app_hints_and_remote_display_ir(
     assert frame["hints"]["z_index"] == 12
     assert frame["viewport"]["width"] == 1280
     assert len(frame["nodes"]) == 1
+
+
+def test_remote_display_ir_v2_delta_patch_and_reconstruction(tmp_path: Path) -> None:
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry))
+    client = TestClient(app)
+
+    created = client.post(
+        "/api/v1/apps",
+        json={
+            "app_id": "delta-probe",
+            "name": "Delta Probe",
+            "category": "interactive",
+            "widgets_ir": {
+                "schema": "org.ozma.physical-scene/1",
+                "viewport": {"x": 0, "y": 0, "width": 800, "height": 600},
+                "nodes": [
+                    {"id": "n-status", "role": "text", "label": "Status", "value": "Idle"},
+                    {"id": "n-old", "role": "text", "label": "Old", "value": "1"},
+                ],
+            },
+        },
+    )
+    assert created.status_code == 201
+
+    # Frame 1: keyframe cached on registry
+    kf_resp = client.get("/api/v1/apps/delta-probe/remote-display-ir", params={"frame_seq": 1})
+    assert kf_resp.status_code == 200
+    kf = kf_resp.json()
+    assert kf["frame_type"] == "keyframe"
+    base_nodes = kf["nodes"]
+    assert len(base_nodes) == 2
+
+    # Update nodes: replace n-status, remove n-old, insert n-new
+    updated_nodes = [
+        {"id": "n-status", "role": "text", "label": "Status", "value": "Running"},
+        {"id": "n-new", "role": "metric", "label": "Throughput", "value": "42 MB/s"},
+    ]
+    upd_resp = client.put(
+        "/api/v1/apps/delta-probe",
+        json={
+            "widgets_ir": {
+                "schema": "org.ozma.physical-scene/1",
+                "viewport": {"x": 0, "y": 0, "width": 800, "height": 600},
+                "nodes": updated_nodes,
+            }
+        },
+    )
+    assert upd_resp.status_code == 200
+
+    # Frame 2 with base_seq=1 emits a real delta patch
+    delta_resp = client.get(
+        "/api/v1/apps/delta-probe/remote-display-ir",
+        params={"frame_seq": 2, "base_seq": 1},
+    )
+    assert delta_resp.status_code == 200
+    delta = delta_resp.json()
+    assert delta["frame_type"] == "delta"
+    assert delta["base_seq"] == 1
+    assert "nodes" not in delta
+    ops = {op["op"] for op in delta["patch"]}
+    assert ops == {"replace", "remove", "insert"}
+
+    reconstructed = apply_ir_patch(base_nodes, delta["patch"])
+    assert reconstructed == updated_nodes
+    assert diff_ir_nodes(reconstructed, updated_nodes) == []
+
+
+def test_data_binding_expressions_and_stream_topics(tmp_path: Path) -> None:
+    ctx = {"disk": {"used_bytes": 1536, "free_bytes": 1073741824}, "host": {"name": "nas-01"}}
+    assert eval_binding_template("Used: ${disk.used_bytes | formatBytes}", ctx) == "Used: 1.5 KB"
+    assert eval_binding_template("Free: ${disk.free_bytes | formatBytes}", ctx) == "Free: 1.0 GB"
+    assert eval_binding_template("Host: ${host.name | upper}", ctx) == "Host: NAS-01"
+
+    nodes = [
+        {
+            "id": "root",
+            "role": "card",
+            "label": "${host.name | upper}",
+            "children": [
+                {"id": "used", "role": "metric", "label": "Used", "value": "${disk.used_bytes | formatBytes}"},
+            ],
+        }
+    ]
+    bound = bind_ir_nodes(nodes, ctx)
+    assert bound[0]["label"] == "NAS-01"
+    assert bound[0]["children"][0]["value"] == "1.5 KB"
+    # Input nodes were not mutated
+    assert nodes[0]["label"] == "${host.name | upper}"
+
+    # Verify FabricBinding.stream_topic on reference apps
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    for app_id in ("audio-mixer", "video-doorbell", "disk-analyzer"):
+        app_def = registry.get_app(app_id)
+        assert any(b.stream_topic for b in app_def.fabric_bindings), f"{app_id} missing stream_topic"
+
+
+def test_remote_display_action_and_capability_negotiation(tmp_path: Path) -> None:
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry))
+    client = TestClient(app)
+
+    # Seed frame_seq=1 cache for audio-mixer
+    assert client.get("/api/v1/apps/audio-mixer/remote-display-ir", params={"frame_seq": 1}).status_code == 200
+
+    # Interactive action succeeds and returns optimistic_state + next_frame
+    act_resp = client.post(
+        "/api/v1/apps/audio-mixer/remote-display-ir/action",
+        json={
+            "frame_seq": 1,
+            "node_id": "mixer-mute-btn",
+            "action_id": "audio-mute-master",
+            "params": {"muted": True},
+        },
+    )
+    assert act_resp.status_code == 200
+    act_body = act_resp.json()
+    assert act_body["ok"] is True
+    assert act_body["app_id"] == "audio-mixer"
+    assert act_body["action_id"] == "audio-mute-master"
+    assert act_body["optimistic_state"]["node_id"] == "mixer-mute-btn"
+    assert act_body["optimistic_state"]["params"] == {"muted": True}
+    assert act_body["next_frame"]["frame_seq"] == 2
+    assert act_body["next_frame"]["frame_type"] == "delta"
+
+    # Non-interactive dashboard rejects actions with 400
+    dash_act = client.post(
+        "/api/v1/apps/system-dashboard/remote-display-ir/action",
+        json={
+            "frame_seq": 1,
+            "node_id": "dash-fleet-health",
+            "action_id": "noop",
+            "params": {},
+        },
+    )
+    assert dash_act.status_code == 400
+
+    # Capability negotiation: input=["none"] adapts interactive app to non-interactive mode
+    neg_resp = client.post(
+        "/api/v1/apps/audio-mixer/negotiate",
+        json={
+            "native_set": "winui-adaptive",
+            "width": 640,
+            "height": 480,
+            "dpi": 144,
+            "input": ["none"],
+            "color_scheme": "light",
+        },
+    )
+    assert neg_resp.status_code == 200
+    neg = neg_resp.json()
+    assert neg["effective_interactive"] is False
+    assert neg["viewport"]["width"] == 640
+    assert neg["viewport"]["height"] == 480
+    assert neg["hints"]["color_scheme"] == "light"
+    assert neg["hints"]["dpi"] == 144
+    assert neg["remote_display_ir"]["interactive"] is False
+    assert neg["remote_display_ir"]["viewport"]["width"] == 640
+    assert neg["native_ui"]["hints"]["color_scheme"] == "light"
+    buttons = [e for e in neg["native_ui"]["elements"] if e["type"] == "Button"]
+    assert buttons and all(b["enabled"] is False for b in buttons)
+
+
+def test_a11y_and_shortcut_propagation_across_native_sets() -> None:
+    app_dict = {
+        "app_id": "a11y-app",
+        "name": "A11y App",
+        "category": "interactive",
+        "interactive": True,
+        "fabric_bindings": [],
+        "widgets_ir": {
+            "viewport": {"x": 0, "y": 0, "width": 1080, "height": 1920},
+            "nodes": [
+                {
+                    "id": "save-btn",
+                    "role": "button",
+                    "label": "Save",
+                    "action_id": "save",
+                    "a11y_role": "button",
+                    "a11y_label": "Save configuration",
+                    "shortcut": "Ctrl+S",
+                }
+            ],
+        },
+    }
+
+    kde = compile_app_for_native_set(app_dict, "kde-kirigami")
+    assert "Save configuration" in kde["main_qml"]
+    assert "Ctrl+S" in kde["main_qml"]
+    assert '"button"' in kde["main_qml"]
+
+    gnome = compile_app_for_native_set(app_dict, "gnome-libadwaita")
+    assert gnome["controls"][0]["a11y_role"] == "button"
+    assert gnome["controls"][0]["a11y_label"] == "Save configuration"
+    assert gnome["controls"][0]["shortcut"] == "Ctrl+S"
+
+    winui = compile_app_for_native_set(app_dict, "winui-adaptive")
+    assert winui["elements"][0]["a11y_role"] == "button"
+    assert winui["elements"][0]["a11y_label"] == "Save configuration"
+    assert winui["elements"][0]["shortcut"] == "Ctrl+S"
+
+    swiftui = compile_app_for_native_set(app_dict, "swiftui-widgetkit")
+    assert swiftui["views"][0]["a11y_role"] == "button"
+    assert swiftui["views"][0]["a11y_label"] == "Save configuration"
+    assert swiftui["views"][0]["shortcut"] == "Ctrl+S"
