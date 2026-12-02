@@ -30,6 +30,7 @@ use std::time::Duration;
 use bytes::Bytes;
 #[cfg(target_os = "linux")]
 use ozma_audio::PipeWireCapture;
+#[cfg(target_os = "linux")]
 use ozma_audio::{AlsaCapture, AlsaCaptureConfig};
 use ozma_audio::{AudioEncoder, AudioSource, EncoderConfig, OpusEncoder};
 use ozma_capture::CaptureRegistry;
@@ -75,8 +76,8 @@ pub struct ClientCaptureOptions {
     /// `Some("default")` opens the first available source;
     /// `Some("pipewire:...")` or `Some("/dev/video0")` opens that device.
     pub camera: Option<String>,
-    /// Microphone source. `None` disables audio; `Some("default")` opens the
-    /// system default, and any other value is treated as an ALSA device id.
+    /// Microphone source. `None` disables audio; on Linux, `Some("default")`
+    /// opens the system default, and any other value is treated as an ALSA device id.
     pub mic: Option<String>,
     /// Requested camera width in pixels. Used for encoder rate control; the
     /// capture device chooses the actual geometry it can deliver.
@@ -651,6 +652,7 @@ async fn build_camera_encoder(
     Ok(Box::new(encoder))
 }
 
+#[cfg(target_os = "linux")]
 async fn open_audio(
     device: &str,
 ) -> Result<(Box<dyn AudioSource>, Box<dyn AudioEncoder>), ApiError> {
@@ -681,6 +683,17 @@ async fn open_audio(
     Ok((source, Box::new(encoder)))
 }
 
+#[cfg(not(target_os = "linux"))]
+async fn open_audio(
+    _device: &str,
+) -> Result<(Box<dyn AudioSource>, Box<dyn AudioEncoder>), ApiError> {
+    Err(ApiError::new(
+        ozma_audio::audio_codes::AUDIO_UNAVAILABLE,
+        "Native microphone capture is currently supported only on Linux",
+    )
+    .with_remediation("Run the native client on Linux to capture a microphone."))
+}
+
 #[cfg(target_os = "linux")]
 async fn open_default_audio() -> Result<Box<dyn AudioSource>, ApiError> {
     match PipeWireCapture::default_source().await {
@@ -696,13 +709,6 @@ async fn open_default_audio() -> Result<Box<dyn AudioSource>, ApiError> {
             ))
         }
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn open_default_audio() -> Result<Box<dyn AudioSource>, ApiError> {
-    Ok(Box::new(
-        AlsaCapture::open(AlsaCaptureConfig::default()).map_err(|error| error.to_api_error())?,
-    ))
 }
 
 /// The error used when audio is requested without a negotiated mic channel.
