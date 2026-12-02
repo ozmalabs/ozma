@@ -89,6 +89,12 @@ Windows runtime behavior has not yet been qualified.
   reference, and unspecified Microsoft/lab charges remain open items. No
   vendor was contacted and no driver purchase or implementation decision was
   made.
+- The Windows Audio page now links directly to `ms-settings:apps-volume` and
+  explains that Windows Volume Mixer can assign output devices per app. This
+  gives users a built-in, user-mediated recovery path after default or device
+  changes; Ozma does not read or write that per-app preference. Microsoft
+  documents the [Volume Mixer Settings URI](https://learn.microsoft.com/windows/apps/develop/launch/launch-settings-app)
+  and [per-app output selection](https://support.microsoft.com/en-au/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).
 - Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
   must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
   carry output PCM format, master gain/mute, and bounded input refs with gain,
