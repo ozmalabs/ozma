@@ -14975,6 +14975,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_audio_fabric_router())
 
+    # Unified Remote, Input, Camera & Peripheral Mesh (/api/v1/peripheral-mesh/*)
+    try:
+        from peripheral_mesh import (
+            build_peripheral_mesh_router as _build_peripheral_mesh_router,
+        )
+    except ImportError:
+        from .peripheral_mesh import (
+            build_peripheral_mesh_router as _build_peripheral_mesh_router,
+        )
+    app.include_router(_build_peripheral_mesh_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
