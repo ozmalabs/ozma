@@ -1,0 +1,137 @@
+# Ozma Device IR: Build Plan
+
+## Goal
+
+Let an engineer or LLM use a device datasheet to create a new, reviewable Ozma
+device definition that the Ozma toolchain can validate, compile, package, and
+run without handwritten per-device Rust or C++. The language covers devices
+attached through supported buses and peripherals, including I²C, SPI, CAN,
+UART, GPIO, ADC, and PWM. Sensors, LEDs, actuators, and other device classes
+are capabilities layered over that common execution model.
+
+ESPHome is a workflow reference, not the implementation target. ESPHome
+validates YAML and generates configuration code for pre-existing components;
+an Ozma device definition must be able to describe a previously unsupported
+device's behavior.
+
+## Design constraints
+
+- Datasheet-derived definitions must be declarative, typed, deterministic, and
+  bounded. No arbitrary native code escape hatch in the compilable profile.
+- Model bus operations, device state and sequencing, decoding, validation,
+  calibration/conversion, and exported capabilities in one versioned format.
+- Keep bus-specific transaction primitives explicit. Do not pretend CAN frames,
+  I²C register reads, SPI chip-select transactions, and GPIO edges are the same
+  operation.
+- Make safety limits part of validation and execution: operation sizes, rates,
+  retries, deadlines, resource budgets, and permitted bus actions.
+- Preserve source provenance and uncertainty down to fields and expressions so
+  datasheet evidence and inferred behavior are reviewable.
+- Support partial imports from register-map or hardware-description formats;
+  imported data may remain incomplete until behavior is specified.
+- Compile definitions into artifacts usable by the normal Ozma distribution
+  binary. Generated artifacts must declare runtime/IR ABI compatibility.
+
+## Checkpoints
+
+### 0. Repository and runtime inventory — complete
+
+Map the current build and distribution path, bus APIs, device providers,
+capability surfaces, safety controls, and existing IR conventions. Select the
+first unsupported datasheet device and a deterministic test harness.
+
+**Exit:** architecture decision record identifies compiler/runtime boundary,
+artifact format, supported initial operations, candidate device, and known
+limits. Existing in-progress work in the checkout is preserved and excluded
+from scoped commits.
+
+**Inventory result:** implement a new workspace crate, tentatively
+`ozma-device-ir`, following the separation and schema/testing pattern of
+`ozma-display-ir`. Do not use `ozma-component`: that is the Controller-side
+plugin system, not a hardware device runtime. Ozma already has bounded,
+allowlisted backend seams for I²C, SPI, CAN, GPIO, IIO/ADC, PWM, 1-Wire, and
+serial. The IR executor should target explicit bus traits and never open
+arbitrary host devices itself. The current distribution is a statically linked
+Rust node binary; start with build-time compiled/embedded IR artifacts and a
+runtime registry. A separately loadable artifact format can follow once trust,
+signing, and ABI policy are defined.
+
+The first proof target is the Silicon Labs Si7021, which is absent from the
+repository and has a public datasheet. It provides a compact command-driven
+I²C protocol with conversion waits, CRC, bit masking, and derived temperature
+and humidity outputs. Use a deterministic fake-bus transcript simulator as
+the authoritative oracle; `i2c-stub` cannot model dynamic command responses.
+Live `i2c-stub`/`vcan` smoke tests may supplement transcript checks. CAN
+message layouts and timed LED waveforms remain explicit requirements for later
+bus families.
+
+### 1. IR v1 and validation
+
+Define a versioned canonical representation, machine-readable schema, typed
+expression model, provenance model, and static validation rules. Include
+generic device metadata and bus-specific operation vocabularies, then capability
+declarations for sensors, digital/analog I/O, LED outputs, and actuators.
+
+**Exit:** examples validate; invalid/unbounded programs are rejected with
+source-located diagnostics; unsupported constructs are reported rather than
+silently discarded.
+
+### 2. Bounded execution engine
+
+Implement a runtime that interprets or lowers the validated IR against Ozma bus
+traits. Start with the operations needed by the selected proof device, while
+keeping other bus operation families explicit in the model. Add deterministic
+virtual bus implementations and trace capture/replay.
+
+**Exit:** execution is bounded and capability-scoped; virtual traces prove exact
+transaction order, bytes, deadlines, and failure behavior.
+
+### 3. Compiler and distribution integration
+
+Compile IR into a versioned artifact (or generated static registration data if
+that is the safer initial target), verify hashes/ABI/permissions, and load it
+through the standard Ozma distribution path. Keep arbitrary code outside the
+trusted device-definition format.
+
+**Exit:** a packaged artifact runs through the same runtime path as built-in
+providers and rejects malformed, incompatible, or overprivileged artifacts.
+
+### 4. Datasheet-to-IR acceptance proof
+
+Choose an unsupported device with a complete public datasheet. Have an LLM
+produce an IR definition from only the datasheet and the IR specification.
+Validate and compile it without device-specific source code. Execute it against
+a virtual device or captured trace, including identity, nominal data, boundary
+values, and fault cases. Record the prompt inputs, generated IR, compiler
+diagnostics, expected/observed traces, and human review findings.
+
+**Exit:** the generated IR compiles into the distribution artifact and passes
+the device protocol acceptance vectors without handwritten per-device logic.
+If the test fails because the IR cannot express behavior, extend the language;
+do not patch a device-specific runtime branch.
+
+### 5. Existing-driver migration and format ingestion
+
+Express SHT31 and BME280, then representative LED, ADC, and CAN devices using
+the same IR/runtime. Add importers for useful register and bus-description
+sources such as DDSL, CMSIS-SVD, DeviceTree bindings, and protocol schemas where
+they provide meaningful input. Keep importer provenance and semantic loss
+reports.
+
+**Exit:** migrated providers use shared execution primitives; imported partial
+definitions remain explicitly partial until completed and validated.
+
+## First proof selection
+
+Select the first unsupported target after the inventory checkpoint. Prefer a
+device whose datasheet exercises a protocol pattern absent from current Ozma
+providers, while remaining deterministic to simulate. The acceptance target
+should establish the generation path, not maximize bus coverage in the first
+implementation.
+
+## Delivery discipline
+
+Each checkpoint is a small scoped commit, reviewed for unrelated working-tree
+changes, and pushed before starting the next checkpoint. Update this plan with
+the commit and evidence at each exit. Do not include pre-existing dirty files
+in these commits.
