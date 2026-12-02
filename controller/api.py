@@ -14942,6 +14942,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_hardware_parity_router())
 
+    # Unified Trigger -> Condition -> Action Fabric (/api/v1/trigger-fabric/*)
+    try:
+        from trigger_fabric import (
+            build_trigger_fabric_router as _build_trigger_fabric_router,
+        )
+    except ImportError:
+        from .trigger_fabric import (
+            build_trigger_fabric_router as _build_trigger_fabric_router,
+        )
+    app.include_router(_build_trigger_fabric_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
