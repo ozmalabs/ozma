@@ -36,6 +36,37 @@ Practical rules:
 5. Keep the wire projection small. The wire definition is limited to 1 MiB;
    full source, previews, and large assets belong in the pack.
 
+### Media control actions in Ozma Apps
+
+Remote Ozma App widgets can opt in to the controller's existing media action
+path with a node-level `control_action` descriptor. The controller accepts only
+`media.play`, `media.pause`, `media.toggle_play_pause`, `media.next`,
+`media.previous`, and `media.seek`; the descriptor supplies the target and an
+optional default session selector. For example:
+
+```json
+{
+  "id": "seek",
+  "role": "slider",
+  "label": "Playback position",
+  "value": 0.25,
+  "control_action": {
+    "action": "media.seek",
+    "target": "@active",
+    "session": "app:com.example.player"
+  }
+}
+```
+
+The remote display UI renders `media.seek` as a normalized slider and sends its
+current value separately from the session selector. Seek values must be numeric
+and within `0..1`; static `params` and the node's displayed `value` are not used
+as the seek request. Transport buttons use their declared session selector and
+dispatch through `ControlManager`. A caller may supply an invocation `session`
+selector, but cannot replace the declared action or target. Selectors may be
+`app:<application_id>` or a current backend session ID; the latter is transient.
+Widgets without `control_action` retain their existing remote action behavior.
+
 ## Free community packs in the alpha editor
 
 Ozma can browse an explicitly configured local clone of the public

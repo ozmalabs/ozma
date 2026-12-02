@@ -15071,7 +15071,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         else _OzmaAppRegistry(connect_client=connect)
     )
     app.state.app_registry = _app_registry
-    app.include_router(_build_ozma_apps_router(_app_registry))
+    app.include_router(_build_ozma_apps_router(_app_registry, controls=controls))
 
     # Display Shaders and Modifiers (/api/v1/display/effects/*)
     try:

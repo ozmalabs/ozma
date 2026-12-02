@@ -9,6 +9,11 @@ type IrNode = {
   label?: string
   value?: unknown
   action_id?: string
+  control_action?: {
+    action: 'media.play' | 'media.pause' | 'media.toggle_play_pause' | 'media.next' | 'media.previous' | 'media.seek'
+    target: string
+    session?: string
+  }
   interactive?: boolean
   children?: IrNode[]
   bounds?: { x: number; y: number; width: number; height: number }
@@ -142,9 +147,10 @@ export default function RemoteAppWindowPage() {
     }
   }, [appId, frame, screenDetailsReady, windowId, winNode])
 
-  async function invoke(node: IrNode) {
+  async function invoke(node: IrNode, value?: number) {
     if (!frame) return
     setActionError('')
+    const controlAction = node.control_action
     const response = await apiFetch(`/api/v1/apps/${encodeURIComponent(appId)}/remote-display-ir/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -153,6 +159,8 @@ export default function RemoteAppWindowPage() {
         node_id: node.id,
         action_id: node.action_id || node.id,
         params: node.params ?? {},
+        ...(controlAction ? { session: controlAction.session } : {}),
+        ...(value === undefined ? {} : { value }),
       }),
     })
     if (!response.ok) {
@@ -183,12 +191,37 @@ export default function RemoteAppWindowPage() {
   )
 }
 
-function RemoteWidget({ node, interactive, onAction }: { node: IrNode; interactive: boolean; onAction: (node: IrNode) => void }) {
+function RemoteWidget({ node, interactive, onAction }: { node: IrNode; interactive: boolean; onAction: (node: IrNode, value?: number) => void }) {
+  const controlAction = node.control_action
+  const initialSeek = typeof node.value === 'number' && Number.isFinite(node.value)
+    ? Math.max(0, Math.min(1, node.value))
+    : 0
+  const [seekValue, setSeekValue] = useState(initialSeek)
   const role = (node.role || node.kind || 'text').toLowerCase()
   const children = node.children ?? []
   const label = node.label || String(node.value ?? '') || node.id
   const shell = 'rounded-lg border border-zinc-800 bg-zinc-900 p-4'
-  if (role === 'button' || role === 'action' || node.action_id) {
+  if (controlAction?.action === 'media.seek') {
+    return (
+      <label className={`${shell} block`}>
+        <span className="mb-2 block text-sm font-medium">{label}</span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={seekValue}
+          disabled={!interactive || node.interactive === false}
+          aria-label={label}
+          className="w-full accent-emerald-500 disabled:opacity-60"
+          onChange={(event) => setSeekValue(Number(event.currentTarget.value))}
+          onPointerUp={(event) => onAction(node, Number(event.currentTarget.value))}
+          onKeyUp={(event) => onAction(node, Number(event.currentTarget.value))}
+        />
+      </label>
+    )
+  }
+  if (controlAction || role === 'button' || role === 'action' || node.action_id) {
     return <button type="button" disabled={!interactive || node.interactive === false} onClick={() => onAction(node)} className={`${shell} w-full text-left font-medium enabled:hover:border-emerald-500 disabled:opacity-60`}>{label}</button>
   }
   if (role === 'heading' || role === 'title') {

@@ -16,14 +16,16 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 try:
     from system_widgets import (
@@ -86,6 +88,33 @@ class OzmaAppError(ValueError):
         self.message = message
         self.status_code = status_code
         self.code = code
+
+
+class WidgetControlAction(BaseModel):
+    """Explicit opt-in to the controller's existing media control actions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal[
+        "media.play",
+        "media.pause",
+        "media.toggle_play_pause",
+        "media.next",
+        "media.previous",
+        "media.seek",
+    ]
+    target: str = Field(min_length=1, max_length=128)
+    session: str | None = Field(default=None, min_length=1, max_length=1024)
+
+    @field_validator("target", "session")
+    @classmethod
+    def reject_control_characters(cls, value: str | None) -> str | None:
+        if value is not None and (
+            not value.strip()
+            or any(unicodedata.category(char) == "Cc" for char in value)
+        ):
+            raise ValueError("must be non-empty and must not contain control characters")
+        return value
 
 
 @dataclass
@@ -856,6 +885,58 @@ class OzmaAppRegistry:
             "next_frame": next_frame,
         }
 
+    def declared_control_action(
+        self, app_id: str, *, node_id: str, action_id: str
+    ) -> WidgetControlAction | None:
+        """Resolve only a control action explicitly declared on this widget."""
+        app = self.get_app(app_id)
+        if not app.interactive or app.category == "dashboard":
+            raise OzmaAppError(
+                f"app '{app_id}' is non-interactive and rejects remote display actions",
+                status_code=400,
+                code="ozma_app.non_interactive",
+            )
+        matches: list[dict[str, Any]] = []
+
+        def visit(nodes: Any) -> None:
+            if not isinstance(nodes, list):
+                return
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                if str(node.get("id") or "") == node_id:
+                    matches.append(node)
+                visit(node.get("children"))
+
+        visit((app.widgets_ir or {}).get("nodes"))
+        if not matches:
+            return None
+        if len(matches) != 1:
+            raise OzmaAppError(
+                "widget node ID is ambiguous",
+                status_code=400,
+                code="ozma_app.ambiguous_control_widget",
+            )
+        node = matches[0]
+        raw_descriptor = node.get("control_action")
+        if raw_descriptor is None:
+            return None
+        expected_action_id = str(node.get("action_id") or node_id)
+        if action_id != expected_action_id:
+            raise OzmaAppError(
+                "action ID does not match the declared widget action",
+                status_code=400,
+                code="ozma_app.control_action_mismatch",
+            )
+        try:
+            return WidgetControlAction.model_validate(raw_descriptor)
+        except Exception as err:
+            raise OzmaAppError(
+                "widget control_action descriptor is invalid",
+                status_code=400,
+                code="ozma_app.invalid_control_action",
+            ) from err
+
     def negotiate_app(self, app_id: str, capabilities: dict[str, Any]) -> dict[str, Any]:
         app = self.get_app(app_id)
         try:
@@ -976,6 +1057,20 @@ class _RemoteDisplayActionRequest(BaseModel):
     node_id: str = Field(..., min_length=1, max_length=128)
     action_id: str = Field(..., min_length=1, max_length=128)
     params: dict[str, Any] = Field(default_factory=dict)
+    # Dynamic value for an explicitly declared media.seek widget action.
+    # Static widget params are never interpreted as a seek position.
+    value: Any = None
+    session: str | None = Field(default=None, min_length=1, max_length=1024)
+
+    @field_validator("session")
+    @classmethod
+    def validate_session_selector(cls, value: str | None) -> str | None:
+        if value is not None and (
+            not value.strip()
+            or any(unicodedata.category(char) == "Cc" for char in value)
+        ):
+            raise ValueError("session must be non-empty and must not contain control characters")
+        return value
 
 
 class _RemoteWindowPlacementRequest(BaseModel):
@@ -1014,7 +1109,10 @@ def _http_err(err: OzmaAppError) -> HTTPException:
     )
 
 
-def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
+def build_ozma_apps_router(
+    registry: OzmaAppRegistry,
+    controls: Any | None = None,
+) -> APIRouter:
     """Build FastAPI router for Ozma Apps (`/api/v1/apps/*`)."""
     router = APIRouter(prefix="/api/v1/apps", tags=["apps"])
 
@@ -1142,11 +1240,58 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
             raise _http_err(err) from err
 
     @router.post("/{app_id}/remote-display-ir/action")
-    def post_remote_display_action(
+    async def post_remote_display_action(
         app_id: str,
         payload: _RemoteDisplayActionRequest = Body(...),
     ) -> dict[str, Any]:
         try:
+            descriptor = registry.declared_control_action(
+                app_id,
+                node_id=payload.node_id,
+                action_id=payload.action_id,
+            )
+            if descriptor is not None:
+                if controls is None:
+                    raise OzmaAppError(
+                        "media widget controls are unavailable",
+                        status_code=503,
+                        code="ozma_app.control_unavailable",
+                    )
+                session = payload.session or descriptor.session
+                if session is None:
+                    raise OzmaAppError(
+                        "a media session selector is required for this widget action",
+                        status_code=422,
+                        code="ozma_app.media_session_required",
+                    )
+                if descriptor.action == "media.seek":
+                    value = payload.value
+                    try:
+                        normalized_value = float(value)
+                    except (TypeError, ValueError, OverflowError):
+                        normalized_value = math.nan
+                    if (
+                        not isinstance(value, (int, float))
+                        or isinstance(value, bool)
+                        or not math.isfinite(normalized_value)
+                        or not 0.0 <= normalized_value <= 1.0
+                    ):
+                        raise OzmaAppError(
+                            "media.seek requires an invocation value in the normalized range 0..1",
+                            status_code=422,
+                            code="ozma_app.invalid_media_seek_value",
+                        )
+                    action_value: Any = normalized_value
+                else:
+                    # ControlManager's media command contract takes its
+                    # session selector as the action value.
+                    action_value = session
+                await controls._execute_action(
+                    descriptor.action,
+                    descriptor.target,
+                    action_value,
+                    session=session,
+                )
             return registry.handle_remote_display_action(
                 app_id,
                 frame_seq=payload.frame_seq,

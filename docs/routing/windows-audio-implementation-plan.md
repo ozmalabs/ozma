@@ -66,7 +66,11 @@ Windows runtime behavior has not yet been qualified.
   maps the normalized value to that range, and reports accepted, unsupported,
   or rejected outcomes without logging session IDs. Bindings must not set fixed
   `value` for this action. Acceptance still does not confirm playback moved;
-  widget integrations remain a separate follow-up.
+  remote Ozma App widgets can opt in through a node-level `control_action`
+  descriptor. Only the declared `media.*` action and target are dispatched
+  through `ControlManager`; seek widgets send normalized slider value and
+  session selector as separate invocation fields. Legacy widget action IDs
+  retain their existing behavior.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
