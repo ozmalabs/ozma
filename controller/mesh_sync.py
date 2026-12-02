@@ -38,6 +38,17 @@ DEFAULT_CHUNK_SIZE = 256 * 1024  # 256 KiB
 MAX_CHUNK_SIZE = 4 * 1024 * 1024
 MAX_FILE_SIZE_BYTES = 128 * 1024 * 1024
 MERKLE_BUCKET_COUNT = 16
+DEFAULT_LARGE_REF_THRESHOLD = 1024 * 1024  # 1 MiB
+
+LARGE_REF_EXTENSIONS = frozenset(
+    {".safetensors", ".gguf", ".iso", ".qcow2", ".img", ".parquet", ".tar.zst"}
+)
+BUILD_ARTIFACT_DIRS = frozenset({"target", "node_modules", "__pycache__"})
+BUILD_ARTIFACT_EXTS = frozenset({".pyc", ".o"})
+
+_GIT_LFS_SPEC = "version https://git-lfs.github.com/spec/v1"
+_GIT_LFS_OID_RE = re.compile(r"^oid\s+(sha256:[0-9a-f]{64})\s*$", re.MULTILINE)
+_GIT_LFS_SIZE_RE = re.compile(r"^size\s+(\d+)\s*$", re.MULTILINE)
 
 DEFAULT_HOME_EXCLUDES = [
     ".cache/**",
@@ -105,9 +116,96 @@ class FileEntryState:
     vclock: dict[str, int] = field(default_factory=dict)
     materialized: bool = True
     source_peers: list[str] = field(default_factory=list)
+    file_class: str = "hot_workspace"
+    public_urls: list[str] = field(default_factory=list)
+    lfs_oid: str = ""
+    git_remote: str = ""
+    git_head: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass
+class SemanticClassification:
+    file_class: str
+    public_urls: list[str] = field(default_factory=list)
+    lfs_oid: str = ""
+    git_remote: str = ""
+    git_head: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class PublicHashRegistry:
+    """Registry mapping known content SHA-256 hashes to public mirror URLs."""
+
+    def __init__(self) -> None:
+        self._entries: dict[str, dict[str, Any]] = {}
+
+    @staticmethod
+    def _normalize_sha256(sha256: str) -> str:
+        clean = (sha256 or "").strip().lower()
+        if not BLOCK_HASH_RE.fullmatch(clean):
+            raise MeshSyncError("invalid sha256 hash", code="mesh_sync.invalid_hash")
+        return clean
+
+    def register(
+        self,
+        sha256: str,
+        urls: list[str],
+        *,
+        label: str = "",
+        size: int = 0,
+    ) -> dict[str, Any]:
+        clean_hash = self._normalize_sha256(sha256)
+        clean_urls = [u.strip() for u in urls if isinstance(u, str) and u.strip()]
+        if not clean_urls:
+            raise MeshSyncError("at least one public URL is required", code="mesh_sync.invalid_urls")
+        existing = self._entries.get(clean_hash)
+        merged_urls = list(
+            dict.fromkeys([*(existing["urls"] if existing else []), *clean_urls])
+        )
+        record = {
+            "sha256": clean_hash,
+            "urls": merged_urls,
+            "label": (label or (existing["label"] if existing else "")).strip(),
+            "size": int(size) if size else (int(existing["size"]) if existing else 0),
+        }
+        self._entries[clean_hash] = record
+        return dict(record)
+
+    def lookup(self, sha256: str) -> list[str]:
+        clean = (sha256 or "").strip().lower()
+        rec = self._entries.get(clean)
+        return list(rec["urls"]) if rec else []
+
+    def get(self, sha256: str) -> dict[str, Any] | None:
+        clean = (sha256 or "").strip().lower()
+        rec = self._entries.get(clean)
+        return dict(rec) if rec else None
+
+    def list_entries(self) -> list[dict[str, Any]]:
+        return [dict(rec) for rec in self._entries.values()]
+
+    def remove(self, sha256: str) -> bool:
+        clean = (sha256 or "").strip().lower()
+        return self._entries.pop(clean, None) is not None
+
+    def to_dict(self) -> dict[str, dict[str, Any]]:
+        return {k: dict(v) for k, v in self._entries.items()}
+
+    def load_dict(self, data: dict[str, Any]) -> None:
+        self._entries.clear()
+        for sha, rec in data.items():
+            if isinstance(rec, dict) and rec.get("urls"):
+                self.register(
+                    sha,
+                    list(rec.get("urls", [])),
+                    label=str(rec.get("label", "")),
+                    size=int(rec.get("size", 0)),
+                )
 
 
 @dataclass
@@ -136,6 +234,8 @@ class SyncFolderConfig:
     preserve_permissions: bool = True
     is_home_sync: bool = False
     materialize_on_sync: bool = True
+    semantic_auto_policy: bool = False
+    large_ref_threshold: int = DEFAULT_LARGE_REF_THRESHOLD
     enabled: bool = True
     created_at: float = field(default_factory=time.time)
     last_sync_at: float | None = None
@@ -150,6 +250,7 @@ class SyncFolderConfig:
 PeerFetchJsonFn = Callable[[str, str], Awaitable[dict[str, Any]]]
 PeerFetchIndexFn = Callable[[str, str, list[str] | None], Awaitable[dict[str, Any]]]
 PeerFetchBlockFn = Callable[[str, str, str], Awaitable[bytes]]
+PublicFetchBytesFn = Callable[[list[str], str], Awaitable[bytes]]
 
 
 def _validate_folder_root(raw_path: str) -> Path:
@@ -197,6 +298,147 @@ def _is_excluded(rel_path: str, excludes: list[str]) -> bool:
         if fnmatch.fnmatch(rel_path, clean) or fnmatch.fnmatch(name, clean):
             return True
     return False
+
+
+def _parse_git_config_remote(text: str) -> str:
+    """Extract remote URL (preferring 'origin') from a .git/config file."""
+    current_remote: str | None = None
+    remotes: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            header = line[1:-1].strip()
+            m = re.match(r'^remote\s+"([^"]+)"$', header)
+            current_remote = m.group(1) if m else None
+            continue
+        if current_remote is not None and "=" in line:
+            key, val = line.split("=", 1)
+            if key.strip().lower() == "url" and current_remote not in remotes:
+                remotes[current_remote] = val.strip()
+    if "origin" in remotes:
+        return remotes["origin"]
+    return next(iter(remotes.values()), "")
+
+
+def _parse_git_dir_metadata(git_dir: Path) -> tuple[str, str]:
+    """Read (git_remote, git_head) from a .git directory if present."""
+    git_remote = ""
+    git_head = ""
+    head_file = git_dir / "HEAD"
+    if head_file.is_file():
+        try:
+            git_head = head_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            pass
+    cfg_file = git_dir / "config"
+    if cfg_file.is_file():
+        try:
+            git_remote = _parse_git_config_remote(
+                cfg_file.read_text(encoding="utf-8", errors="replace")
+            )
+        except OSError:
+            pass
+    return git_remote, git_head
+
+
+def _parse_git_lfs_pointer(raw: bytes) -> str | None:
+    """Return 'sha256:...' OID if `raw` is a valid Git LFS pointer, else None."""
+    if len(raw) > 4096:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if _GIT_LFS_SPEC not in text.splitlines():
+        return None
+    oid_match = _GIT_LFS_OID_RE.search(text)
+    size_match = _GIT_LFS_SIZE_RE.search(text)
+    if oid_match and size_match:
+        return oid_match.group(1)
+    return None
+
+
+def classify_file(
+    rel_path: str,
+    *,
+    size: int = 0,
+    sha256: str = "",
+    content: bytes | None = None,
+    path: Path | None = None,
+    root: Path | None = None,
+    public_registry: PublicHashRegistry | None = None,
+    large_ref_threshold: int = DEFAULT_LARGE_REF_THRESHOLD,
+) -> SemanticClassification:
+    """Classify a file into a semantic sync category."""
+    posix = PurePosixPath(rel_path)
+    parts = posix.parts
+
+    # 1. Git repository metadata (.git/HEAD, .git/config, .git/...)
+    if ".git" in parts:
+        git_remote = ""
+        git_head = ""
+        git_idx = parts.index(".git")
+        if root is not None:
+            git_dir = root.joinpath(*parts[: git_idx + 1])
+            git_remote, git_head = _parse_git_dir_metadata(git_dir)
+        elif path is not None:
+            # Fallback if root wasn't passed: walk up to .git
+            for parent in [path, *path.parents]:
+                if parent.name == ".git" and parent.is_dir():
+                    git_remote, git_head = _parse_git_dir_metadata(parent)
+                    break
+        if not git_head and posix.name == "HEAD" and content is not None:
+            git_head = content.decode("utf-8", errors="replace").strip()
+        if not git_remote and posix.name == "config" and content is not None:
+            git_remote = _parse_git_config_remote(content.decode("utf-8", errors="replace"))
+        return SemanticClassification(
+            file_class="git_repo",
+            git_remote=git_remote,
+            git_head=git_head,
+        )
+
+    # 2. Git LFS pointer
+    probe = content
+    if probe is None and path is not None and size <= 4096:
+        try:
+            probe = path.read_bytes()
+        except OSError:
+            probe = None
+    if probe is not None:
+        lfs_oid = _parse_git_lfs_pointer(probe)
+        if lfs_oid is not None:
+            return SemanticClassification(file_class="git_lfs_pointer", lfs_oid=lfs_oid)
+
+    # 3. Public known-hash asset
+    if public_registry is not None and sha256:
+        urls = public_registry.lookup(sha256)
+        if urls:
+            return SemanticClassification(file_class="public_hash_asset", public_urls=urls)
+
+    # 4. Build artifacts
+    name_lower = posix.name.lower()
+    if any(part in BUILD_ARTIFACT_DIRS for part in parts[:-1]) or any(
+        name_lower.endswith(ext) for ext in BUILD_ARTIFACT_EXTS
+    ):
+        return SemanticClassification(file_class="build_artifact")
+
+    # 5. Large binary reference files
+    rel_lower = rel_path.lower()
+    if any(rel_lower.endswith(ext) for ext in LARGE_REF_EXTENSIONS) or size >= large_ref_threshold:
+        return SemanticClassification(file_class="large_reference")
+
+    # 6. Default: hot workspace
+    return SemanticClassification(file_class="hot_workspace")
+
+
+def _should_materialize_entry(folder: SyncFolderConfig, entry: FileEntryState) -> bool:
+    if not folder.materialize_on_sync:
+        return False
+    if folder.semantic_auto_policy and entry.file_class in ("large_reference", "public_hash_asset"):
+        return False
+    return True
 
 
 def _fastcdc_cut(
@@ -335,6 +577,8 @@ class MeshSyncManager:
         peer_fetch_merkle: PeerFetchJsonFn | None = None,
         peer_fetch_index: PeerFetchIndexFn | None = None,
         peer_fetch_block: PeerFetchBlockFn | None = None,
+        public_fetch_bytes: PublicFetchBytesFn | None = None,
+        public_hash_registry: PublicHashRegistry | None = None,
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self.node_id = node_id
@@ -343,6 +587,10 @@ class MeshSyncManager:
         self._peer_fetch_merkle = peer_fetch_merkle
         self._peer_fetch_index = peer_fetch_index
         self._peer_fetch_block = peer_fetch_block
+        self._public_fetch_bytes = public_fetch_bytes
+        self.public_hashes = (
+            public_hash_registry if public_hash_registry is not None else PublicHashRegistry()
+        )
         self._now = now_fn
         self._folders: dict[str, SyncFolderConfig] = {}
         self._indices: dict[str, dict[str, FileEntryState]] = {}
@@ -364,6 +612,7 @@ class MeshSyncManager:
             "conflicts": {
                 fid: [c.to_dict() for c in items] for fid, items in self._conflicts.items()
             },
+            "public_hashes": self.public_hashes.to_dict(),
         }
         tmp = self._state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -378,6 +627,29 @@ class MeshSyncManager:
             self._indices[fid] = {rp: FileEntryState(**e) for rp, e in entries.items()}
         for fid, items in raw.get("conflicts", {}).items():
             self._conflicts[fid] = [MeshSyncConflict(**c) for c in items]
+        if isinstance(raw.get("public_hashes"), dict):
+            self.public_hashes.load_dict(raw["public_hashes"])
+
+    def register_public_hash(
+        self,
+        sha256: str,
+        urls: list[str],
+        *,
+        label: str = "",
+        size: int = 0,
+    ) -> dict[str, Any]:
+        record = self.public_hashes.register(sha256, urls, label=label, size=size)
+        clean_hash = record["sha256"]
+        for entries in self._indices.values():
+            for entry in entries.values():
+                if not entry.deleted and entry.sha256 == clean_hash:
+                    entry.file_class = "public_hash_asset"
+                    entry.public_urls = list(record["urls"])
+        self._save_state()
+        return record
+
+    def list_public_hashes(self) -> list[dict[str, Any]]:
+        return self.public_hashes.list_entries()
 
     def list_folders(self) -> list[dict[str, Any]]:
         return [f.to_dict() for f in self._folders.values()]
@@ -404,6 +676,8 @@ class MeshSyncManager:
         preserve_permissions: bool = True,
         is_home_sync: bool = False,
         materialize_on_sync: bool = True,
+        semantic_auto_policy: bool = False,
+        large_ref_threshold: int = DEFAULT_LARGE_REF_THRESHOLD,
     ) -> SyncFolderConfig:
         if not FOLDER_ID_RE.fullmatch(folder_id or ""):
             raise MeshSyncError("invalid folder_id", code="mesh_sync.invalid_id")
@@ -430,6 +704,8 @@ class MeshSyncManager:
             preserve_permissions=preserve_permissions,
             is_home_sync=is_home_sync,
             materialize_on_sync=materialize_on_sync,
+            semantic_auto_policy=semantic_auto_policy,
+            large_ref_threshold=max(1, int(large_ref_threshold)),
             created_at=self._now(),
         )
         self._folders[folder_id] = cfg
@@ -447,6 +723,8 @@ class MeshSyncManager:
         peers: list[str] | None = None,
         extra_excludes: list[str] | None = None,
         materialize_on_sync: bool = True,
+        semantic_auto_policy: bool = False,
+        large_ref_threshold: int = DEFAULT_LARGE_REF_THRESHOLD,
     ) -> SyncFolderConfig:
         target = home_path or str(Path.home())
         excludes = list(DEFAULT_HOME_EXCLUDES) + list(extra_excludes or [])
@@ -459,6 +737,8 @@ class MeshSyncManager:
             preserve_permissions=True,
             is_home_sync=True,
             materialize_on_sync=materialize_on_sync,
+            semantic_auto_policy=semantic_auto_policy,
+            large_ref_threshold=large_ref_threshold,
         )
 
     def delete_folder(self, folder_id: str) -> dict[str, Any]:
@@ -505,6 +785,10 @@ class MeshSyncManager:
                 and prev.sha256 != ""
                 and all(b in blocks_store for b in prev.blocks)
             ):
+                reg_urls = self.public_hashes.lookup(prev.sha256)
+                if reg_urls:
+                    prev.file_class = "public_hash_asset"
+                    prev.public_urls = reg_urls
                 if prev.mode != mode:
                     new_vc = _entry_vclock(prev)
                     new_vc[self.node_id] = new_vc.get(self.node_id, 0) + 1
@@ -523,11 +807,25 @@ class MeshSyncManager:
                         vclock=new_vc,
                         materialized=True,
                         source_peers=[],
+                        file_class=prev.file_class,
+                        public_urls=list(prev.public_urls),
+                        lfs_oid=prev.lfs_oid,
+                        git_remote=prev.git_remote,
+                        git_head=prev.git_head,
                     )
                 continue
 
             sha256, file_blocks, chunk_map = _chunk_file(path, folder.chunk_size)
             blocks_store.update(chunk_map)
+            sem = classify_file(
+                rel,
+                size=stat.st_size,
+                sha256=sha256,
+                path=path,
+                root=root,
+                public_registry=self.public_hashes,
+                large_ref_threshold=folder.large_ref_threshold,
+            )
             if prev is None:
                 vclock = {self.node_id: 1}
                 index[rel] = FileEntryState(
@@ -545,6 +843,11 @@ class MeshSyncManager:
                     vclock=vclock,
                     materialized=True,
                     source_peers=[],
+                    file_class=sem.file_class,
+                    public_urls=list(sem.public_urls),
+                    lfs_oid=sem.lfs_oid,
+                    git_remote=sem.git_remote,
+                    git_head=sem.git_head,
                 )
             elif prev.deleted or not prev.materialized or prev.sha256 != sha256 or prev.mode != mode:
                 new_vc = _entry_vclock(prev)
@@ -564,13 +867,23 @@ class MeshSyncManager:
                     vclock=new_vc,
                     materialized=True,
                     source_peers=[],
+                    file_class=sem.file_class,
+                    public_urls=list(sem.public_urls),
+                    lfs_oid=sem.lfs_oid,
+                    git_remote=sem.git_remote,
+                    git_head=sem.git_head,
                 )
             else:
-                # File content/mode identical, refresh stat-cache metadata
+                # File content/mode identical, refresh stat-cache & semantic metadata
                 prev.mtime = stat.st_mtime
                 prev.mtime_ns = mtime_ns
                 prev.inode = inode
                 prev.size = stat.st_size
+                prev.file_class = sem.file_class
+                prev.public_urls = list(sem.public_urls)
+                prev.lfs_oid = sem.lfs_oid
+                prev.git_remote = sem.git_remote
+                prev.git_head = sem.git_head
 
         # Record deletion tombstones for materialized files previously tracked and now absent.
         # Non-materialized placeholder entries have 0 local blocks on disk and are preserved.
@@ -750,7 +1063,20 @@ class MeshSyncManager:
             vclock=vc,
             materialized=True,
             source_peers=[],
+            file_class=entry.file_class,
+            public_urls=list(entry.public_urls),
+            lfs_oid=entry.lfs_oid,
+            git_remote=entry.git_remote,
+            git_head=entry.git_head,
         )
+
+    def _enrich_remote_entry(self, remote: FileEntryState) -> FileEntryState:
+        if not remote.deleted and remote.sha256:
+            reg_urls = self.public_hashes.lookup(remote.sha256)
+            if reg_urls:
+                remote.file_class = "public_hash_asset"
+                remote.public_urls = list(dict.fromkeys([*remote.public_urls, *reg_urls]))
+        return remote
 
     def _apply_remote_entry(
         self,
@@ -816,7 +1142,7 @@ class MeshSyncManager:
                         )
                     )
                     return 0, 0, 1
-                if not local.deleted and not folder.materialize_on_sync:
+                if not local.deleted and not _should_materialize_entry(folder, remote):
                     # Even in non-materialized mode, record concurrent conflict metadata
                     conflict_rel = f"{clean_rel}.ozma-conflict-{remote_node}-{int(self._now())}"
                     self._conflicts.setdefault(folder.folder_id, []).append(
@@ -833,7 +1159,7 @@ class MeshSyncManager:
                     return 0, 0, 1
 
         # Either local is None, local.deleted, or cmp == "before"
-        if not folder.materialize_on_sync:
+        if not _should_materialize_entry(folder, remote):
             target = root / clean_rel
             if target.exists() and target.is_file():
                 target.unlink()
@@ -859,6 +1185,11 @@ class MeshSyncManager:
                 vclock=remote_vc,
                 materialized=False,
                 source_peers=merged_sources,
+                file_class=remote.file_class,
+                public_urls=list(remote.public_urls),
+                lfs_oid=remote.lfs_oid,
+                git_remote=remote.git_remote,
+                git_head=remote.git_head,
             )
             return 1, 0, 0
 
@@ -892,13 +1223,13 @@ class MeshSyncManager:
             clean_rel = _validate_rel_path(rel)
             if _is_excluded(clean_rel, folder.excludes):
                 continue
-            remote = FileEntryState(**remote_raw)
+            remote = self._enrich_remote_entry(FileEntryState(**remote_raw))
             local = local_index.get(clean_rel)
 
             assembled: bytes | None = None
             needs_bytes = (
                 not remote.deleted
-                and folder.materialize_on_sync
+                and _should_materialize_entry(folder, remote)
                 and self._should_fetch_content(local, remote)
             )
             if needs_bytes:
@@ -990,7 +1321,7 @@ class MeshSyncManager:
                 clean_rel = _validate_rel_path(rel)
                 if _is_excluded(clean_rel, folder.excludes):
                     continue
-                remote = FileEntryState(**remote_raw)
+                remote = self._enrich_remote_entry(FileEntryState(**remote_raw))
                 if not remote.deleted:
                     for bhash in remote.blocks:
                         owners = block_owners.setdefault(bhash, [])
@@ -1027,7 +1358,7 @@ class MeshSyncManager:
                 assembled: bytes | None = None
                 needs_bytes = (
                     not remote.deleted
-                    and folder.materialize_on_sync
+                    and _should_materialize_entry(folder, remote)
                     and self._should_fetch_content(local, remote)
                 )
                 if needs_bytes:
@@ -1103,6 +1434,38 @@ class MeshSyncManager:
         target = root / clean_rel
         if entry.materialized and target.exists() and target.is_file():
             return target.read_bytes()
+
+        # Public known-hash asset resolution: fetch from public mirrors first with 0 peer block fetches
+        public_urls = list(
+            dict.fromkeys([*entry.public_urls, *self.public_hashes.lookup(entry.sha256)])
+        )
+        if (
+            self._public_fetch_bytes is not None
+            and public_urls
+            and (entry.file_class == "public_hash_asset" or bool(self.public_hashes.lookup(entry.sha256)))
+        ):
+            try:
+                public_bytes = await self._public_fetch_bytes(public_urls, entry.sha256)
+            except MeshSyncError:
+                raise
+            except Exception:  # noqa: BLE001
+                # Mirror unavailable/transient error -> fall back to mesh peers
+                public_bytes = None
+            if public_bytes is not None:
+                if entry.sha256 and hashlib.sha256(public_bytes).hexdigest() != entry.sha256:
+                    raise MeshSyncError(
+                        f"public mirror hash mismatch for '{clean_rel}'",
+                        status_code=502,
+                        code="mesh_sync.public_hash_mismatch",
+                    )
+                if hydrate:
+                    index[clean_rel] = self._write_materialized_file(
+                        folder, target, public_bytes, entry
+                    )
+                    _, _, chunk_map = _chunk_file(target, folder.chunk_size)
+                    self._blocks.setdefault(folder_id, {}).update(chunk_map)
+                    self._save_state()
+                return public_bytes
 
         if self._peer_fetch_block is None:
             raise MeshSyncError(
@@ -1242,6 +1605,8 @@ class _CreateSyncFolderRequest(BaseModel):
     preserve_permissions: bool = True
     is_home_sync: bool = False
     materialize_on_sync: bool = True
+    semantic_auto_policy: bool = False
+    large_ref_threshold: int = Field(DEFAULT_LARGE_REF_THRESHOLD, ge=1)
 
 
 class _CreateHomeSyncRequest(BaseModel):
@@ -1250,6 +1615,15 @@ class _CreateHomeSyncRequest(BaseModel):
     peers: list[str] = Field(default_factory=list)
     extra_excludes: list[str] = Field(default_factory=list)
     materialize_on_sync: bool = True
+    semantic_auto_policy: bool = False
+    large_ref_threshold: int = Field(DEFAULT_LARGE_REF_THRESHOLD, ge=1)
+
+
+class _RegisterPublicHashRequest(BaseModel):
+    sha256: str = Field(..., min_length=64, max_length=64)
+    urls: list[str] = Field(..., min_length=1)
+    label: str = Field("", max_length=256)
+    size: int = Field(0, ge=0)
 
 
 class _SyncPeerRequest(BaseModel):
@@ -1292,6 +1666,8 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
                 preserve_permissions=payload.preserve_permissions,
                 is_home_sync=payload.is_home_sync,
                 materialize_on_sync=payload.materialize_on_sync,
+                semantic_auto_policy=payload.semantic_auto_policy,
+                large_ref_threshold=payload.large_ref_threshold,
             ).to_dict()
         except MeshSyncError as err:
             raise _http_err(err) from err
@@ -1305,6 +1681,8 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
                 peers=payload.peers,
                 extra_excludes=payload.extra_excludes,
                 materialize_on_sync=payload.materialize_on_sync,
+                semantic_auto_policy=payload.semantic_auto_policy,
+                large_ref_threshold=payload.large_ref_threshold,
             ).to_dict()
         except MeshSyncError as err:
             raise _http_err(err) from err
@@ -1395,5 +1773,23 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
             return {"folder_id": folder_id, "conflicts": manager.list_conflicts(folder_id)}
         except MeshSyncError as err:
             raise _http_err(err) from err
+
+    @router.post("/public-hashes", status_code=201)
+    def register_public_hash(payload: _RegisterPublicHashRequest = Body(...)) -> dict[str, Any]:
+        try:
+            record = manager.register_public_hash(
+                payload.sha256,
+                payload.urls,
+                label=payload.label,
+                size=payload.size,
+            )
+            return {"ok": True, **record}
+        except MeshSyncError as err:
+            raise _http_err(err) from err
+
+    @router.get("/public-hashes")
+    def list_public_hashes() -> dict[str, Any]:
+        entries = manager.list_public_hashes()
+        return {"entries": entries, "count": len(entries)}
 
     return router
