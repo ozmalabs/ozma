@@ -24,7 +24,7 @@ provider is selected.
 
 | Candidate | Relevant capabilities | License and distribution | Assessment |
 |---|---|---|---|
-| **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README lists Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The [25.7.14 release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14) is labeled “Signed” and names SignPath.io and the SignPath Foundation. The repository README also warns that the beta requires test signing. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the exact release package before redistribution. Neither the release label nor the certificate note proves Microsoft Hardware Dev Center signing, retail-mode Code Integrity acceptance, Windows certification, or a clean install with normal security settings. | **Evaluation only; hold integration/distribution.** Reconsider only after exact package signature inspection and clean retail-mode installation. |
+| **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README claims Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The inspected `25.7.14` package contains an AMD64 SYS and an INF decorated for `NTamd64.10.0...22000`; it does not substantiate the broader README platform claims. The [release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14) is labeled “Signed” and names SignPath.io and the SignPath Foundation, while the README warns that the beta requires test signing. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the exact release package before redistribution. Neither the release label nor the certificate note proves Microsoft Hardware Dev Center signing, retail-mode Code Integrity acceptance, Windows certification, or a clean install with normal security settings. | **Evaluation only; hold integration/distribution.** Reconsider only after exact package signature inspection and clean retail-mode installation. |
 | **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
 | **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
 | **Scream** | Sysvad-derived virtual network sound card that publishes playback as a network PCM stream. | MS-PL. Its installation guidance says newer Windows 10 systems may reject the driver and Windows 11 installation requires disabling Secure Boot and enabling test-signing. | **Reject for retail Ozma distribution.** It is oriented around network audio and its documented Windows 11 install path is unsuitable for users. |
@@ -60,6 +60,39 @@ page](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.1
 labels the release “Signed” and attributes signing to SignPath.io with a
 SignPath Foundation certificate.
 
+#### 25.7.14 published asset inspection — 2026-12-02
+
+The [release page](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14)
+points to [commit `191d307`](https://github.com/VirtualDrivers/Virtual-Audio-Driver/commit/191d307). Its [GitHub release API metadata](https://api.github.com/repos/VirtualDrivers/Virtual-Audio-Driver/releases/tags/25.7.14)
+lists one uploaded binary asset (in addition to GitHub-generated source archives),
+[`Virtual.Audio.Driver.Signed.-.25.7.14.zip`](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip),
+size 50,999 bytes, with GitHub's SHA-256 digest
+`dd10560994de65a7e587fb8b93c0d7e9838292d9c3566a0976c2786d727292bd`. A local
+download produced the same archive hash. The ZIP contains these three files
+(SHA-256 hashes are of the extracted file bytes):
+
+| Archive path | Size | SHA-256 | What inspection established |
+|---|---:|---|---|
+| `Virtual Audio Driver/VirtualAudioDriver.sys` | 74,552 bytes | `646317270884b1052219a1f97c9d455f07dc7ff92beaecf9b79bcbbb855dde7a` | PE32+ AMD64 (`Machine=0x8664`); the PE security directory is non-empty and contains a PKCS#7 Authenticode structure. The embedded certificate set names SignPath Foundation, GlobalSign GCC R45 CodeSigning CA 2020, and GlobalSign Code Signing Root R45. |
+| `Virtual Audio Driver/virtualaudiodriver.cat` | 14,122 bytes | `f741cf334fadc0d3d6532b40500375d940dc39be3e0d7c4b9701818ed848f9dd` | DER-encoded PKCS#7 SignedData; its embedded certificate set names the same SignPath Foundation and GlobalSign certificates. |
+| `Virtual Audio Driver/VirtualAudioDriver.inf` | 14,822 bytes | `6f6cc136628ce881de12156a96e70b3b27a991cc52561d79d2f6e7d13df8233e` | UTF-16LE INF declares `DriverVer = 05/16/2025,4.57.21.655`, `CatalogFile = VirtualAudioDriver.cat`, and `NTamd64.10.0...22000`. No ARM64-decorated model section was found in this INF. |
+
+These are artifact inventory and hash observations, not signature-verification
+results. OpenSSL could enumerate certificates embedded in the PKCS#7
+structures, but the available environment had neither Windows SignTool nor
+`osslsigncode`; a generic OpenSSL CMS verification attempt returned a parse
+error, so no cryptographic signature-validity conclusion is drawn. Certificate
+presence does not establish certificate-chain trust, timestamp validity,
+revocation status, catalog membership of the INF/SYS, or Windows Code Integrity
+acceptance. The INF's `CatalogFile` directive identifies the
+catalog filename but does not prove that the catalog covers these exact files.
+
+The inspected SYS is AMD64 and the INF selects an `NTamd64` Windows
+build-22000 section. This package evidence does not substantiate the README's
+Windows 10 1903+ or ARM64 compatibility claims. No driver was installed and no
+Windows host was available, so retail-mode trust, actual catalog membership,
+supported OS matrix, and clean installation remain open validation items.
+
 Those public statements do **not** establish Microsoft Hardware Dev Center
 signing, retail Windows kernel trust, WHQL/WHCP certification, or successful
 installation with Secure Boot and normal Code Integrity settings. The signing
@@ -94,14 +127,16 @@ Boot changes, or driver-signature enforcement changes.
   would be modified, linked, or redistributed.
 - [ ] Confirm the release license covers source modifications and binary
   redistribution in Ozma, including attribution and notice requirements.
+- [x] Retrieved the official `25.7.14` release ZIP and confirmed its local
+  SHA-256 matches the GitHub release API digest; inventoried and hashed the
+  extracted SYS/CAT/INF files listed above.
 - [ ] Inspect Authenticode signatures on all driver binaries and the catalog.
   Record signer, certificate chain, timestamp, revocation state, and signature
   verification result.
-- [ ] For Virtual-Audio-Driver `25.7.14`, inspect the actual release assets and
-  extracted package; verify the `.sys` signature and catalog signature/chain,
-  confirm the INF is covered by the signed catalog, and record hashes for the
-  exact files examined. Do not substitute the SignPath release note for this
-  inspection.
+- [ ] On Windows, verify the exact `.sys` signature and catalog signature/chain
+  with kernel policy, confirm the INF is covered by the signed catalog, and
+  record signer, timestamp, revocation, and trust results. Do not substitute
+  the SignPath release note or embedded certificate list for this check.
 - [ ] Confirm whether the package bears a Microsoft Hardware Dev Center
   signature suitable for current retail Windows and the intended deployment
   path; do not infer this from an installer signature or GitHub release text.
