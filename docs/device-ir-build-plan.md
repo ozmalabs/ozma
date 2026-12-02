@@ -303,6 +303,13 @@ control lifecycle. This proof does not use an established, independently
 authored simulator model; see [`docs/device-ir-pca9685-acceptance.md`](device-ir-pca9685-acceptance.md).
 Commit `b69b0b2`.
 
+**ADC and CAN examples:** [`examples/device/adc-input.device.json`](../examples/device/adc-input.device.json)
+demonstrates bounded, averaged raw IIO input while marking hardware-specific
+scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
+demonstrates bounded classic-CAN receive and signal decoding for an explicitly
+inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
+Both compiler/interpreter transcript tests pass.
+
 **BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
 is a full compilable external I²C sensor definition and is accepted through
 the compiler/artifact path. The node can load it with the generic I²C sensor
@@ -311,11 +318,10 @@ and vector coverage are documented above. Commit `afc8c36`.
 
 ## First proof selection
 
-Select the first unsupported target after the inventory checkpoint. Prefer a
-device whose datasheet exercises a protocol pattern absent from current Ozma
-providers, while remaining deterministic to simulate. The acceptance target
-should establish the generation path, not maximize bus coverage in the first
-implementation.
+**Satisfied:** Si7021 is the datasheet-generated unsupported-device proof. Its
+compiled IR executes against Renode's independently authored Si70xx model,
+with transcript vectors covering CRC faults and exact request sequencing. The
+separate BME280 proof records the current independent-model calibration limit.
 
 ## Delivery discipline
 
