@@ -78,14 +78,42 @@ download produced the same archive hash. The ZIP contains these three files
 | `Virtual Audio Driver/VirtualAudioDriver.inf` | 14,822 bytes | `6f6cc136628ce881de12156a96e70b3b27a991cc52561d79d2f6e7d13df8233e` | UTF-16LE INF declares `DriverVer = 05/16/2025,4.57.21.655`, `CatalogFile = VirtualAudioDriver.cat`, and `NTamd64.10.0...22000`. No ARM64-decorated model section was found in this INF. |
 
 These are artifact inventory and hash observations, not signature-verification
-results. OpenSSL could enumerate certificates embedded in the PKCS#7
-structures, but the available environment had neither Windows SignTool nor
-`osslsigncode`; a generic OpenSSL CMS verification attempt returned a parse
-error, so no cryptographic signature-validity conclusion is drawn. Certificate
-presence does not establish certificate-chain trust, timestamp validity,
-revocation status, catalog membership of the INF/SYS, or Windows Code Integrity
-acceptance. The INF's `CatalogFile` directive identifies the
-catalog filename but does not prove that the catalog covers these exact files.
+results. A follow-up inspection on 2026-12-02 used only tools already installed
+on the audit host (curl, unzip, sha256sum, Python's standard library, `file`,
+and OpenSSL 4.1.0):
+
+- `curl -L --fail --silent --show-error https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip -o /tmp/Virtual.Audio.Driver.Signed.-.25.7.14.zip`
+  followed by `sha256sum` reproduced the published archive digest above.
+- `sha256sum /tmp/Virtual.Audio.Driver.Signed.-.25.7.14.zip` returned
+  `dd10560994de65a7e587fb8b93c0d7e9838292d9c3566a0976c2786d727292bd`.
+  `unzip -l /tmp/Virtual.Audio.Driver.Signed.-.25.7.14.zip` confirmed the
+  SYS/CAT/INF package contents. `file` identified the
+  CAT as DER-encoded PKCS#7 SignedData and the SYS as PE32+ x86-64.
+- A short Python standard-library PE-header reader extracted the SYS
+  `WIN_CERTIFICATE` payload using the PE security directory. Its length is
+  12,088 bytes, revision `0x0200`, type `0x0002`; `file` identifies the
+  extracted payload as DER-encoded PKCS#7 SignedData.
+- `openssl pkcs7 -inform DER -in '/tmp/vad-25.7.14/Virtual Audio Driver/virtualaudiodriver.cat' -print_certs`
+  and the same command on the extracted SYS signature enumerated three
+  embedded certificates: SignPath Foundation, GlobalSign GCC R45 CodeSigning
+  CA 2020, and GlobalSign Code Signing Root R45. This lists certificate
+  material; it does not verify the package signature or establish chain trust.
+- `openssl cms -verify -inform DER -in '/tmp/vad-25.7.14/Virtual Audio Driver/virtualaudiodriver.cat' -noverify -out /tmp/verified-content.bin`
+  and the same command with `/tmp/vad-25.7.14/sys-signature.der` as input
+  failed with an ASN.1 parse error at
+  `CMS_EncapsulatedContentInfo.eContent` (`wrong tag`). Thus no
+  cryptographic signature-validity result was obtained, even without chain
+  verification. `openssl asn1parse` can walk the catalog's ASN.1 structure,
+  but that is not a signature check.
+
+`signtool`, `inf2cat`, and `osslsigncode` were not installed. No available tool
+on this host verified that the INF/SYS hashes are members of this catalog.
+Catalog membership, certificate-chain trust, timestamp validity, revocation
+status, and Windows Code Integrity acceptance therefore remain unresolved.
+The INF's `CatalogFile` directive identifies a catalog filename but does not
+prove that the catalog covers these exact files. A Windows host with the
+Windows SDK signing tools is still required to verify the exact package and
+its catalog relationship under kernel policy.
 
 The inspected SYS is AMD64 and the INF selects an `NTamd64` Windows
 build-22000 section. This package evidence does not substantiate the README's
