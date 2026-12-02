@@ -19,24 +19,11 @@
 //! [`PipeWireCaptureProvider`](crate::pipewire::PipeWireCaptureProvider) path as
 //! `pipewire:node:<id>`.
 //!
-//! ## Why the fd is held instead of connected
-//!
-//! The portal's fd is the permission-bearing PipeWire remote connection. This
-//! crate's PipeWire backend has no fd-connect API (it connects to the session
-//! daemon by name), so the adapter cannot honestly pass the fd into that path.
-//! It therefore:
-//!
-//! * keeps the fd (and the portal D-Bus connection/session) alive for the
-//!   lifetime of the capture source (so the portal session/permission is not
-//!   revoked while frames are read), and
-//! * opens the returned node id through the normal session PipeWire
-//!   connection.
-//!
-//! On compositors that only permit the portal fd this open fails with the
-//! underlying typed PipeWire error; it is never reported as a successful
-//! screen-cast. [`PortalCaptureConfig::require_pipewire_fd`] defaults to `true`
-//! so a portal response without a remote fd is a typed `unsupported` capability
-//! rather than a silent node-id-only claim.
+//! The portal's fd is the permission-bearing PipeWire remote connection. The
+//! adapter transfers it to the PipeWire source, which connects directly to
+//! that remote rather than reopening the session graph by name. The portal
+//! D-Bus connection remains alive for the source lifetime. A response without
+//! a remote fd is a typed `unsupported` capability by default.
 //!
 //! ## Testability and scope
 //!
@@ -61,7 +48,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError};
-use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
+use ozma_protocol::{ApiError, CaptureCapability, CaptureKind, codes};
 use zbus::export::futures_util::StreamExt;
 use zbus::zvariant::{Array, Dict, ObjectPath, OwnedObjectPath, OwnedValue, Structure, Value};
 
@@ -805,11 +792,7 @@ impl PortalError {
             Self::RequestFailed { .. } => (codes::CAPTURE_UNAVAILABLE, true),
         };
         let api = ApiError::new(code, self.to_string());
-        if retryable {
-            api.retryable()
-        } else {
-            api
-        }
+        if retryable { api.retryable() } else { api }
     }
 }
 
@@ -1704,6 +1687,13 @@ impl PortalSession {
             .is_some()
     }
 
+    fn take_fd(&self) -> Option<OwnedFd> {
+        self.fd
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+    }
+
     fn release(&self) {
         let _ = self
             .fd
@@ -1888,8 +1878,6 @@ impl CaptureProvider for PortalCaptureProvider {
             fps: self.config.pipewire.fps,
             ..self.config.pipewire.clone()
         };
-        // Reuse the existing PipeWire provider exactly: the portal contributes
-        // selection/permission, not a second media path.
         let provider = PipeWireCaptureProvider::with_options(options);
         let inner_capability = CaptureCapability {
             id: format!("pipewire:node:{node_id}"),
@@ -1903,7 +1891,11 @@ impl CaptureProvider for PortalCaptureProvider {
             hdr: false,
             has_audio: false,
         };
-        let inner = provider.open(&inner_capability)?;
+        let inner = match self.session.take_fd() {
+            Some(fd) => provider.open_with_fd(&inner_capability, fd)?,
+            None if !self.config.require_pipewire_fd => provider.open(&inner_capability)?,
+            None => return Err(self.fd_error()),
+        };
         Ok(Box::new(PortalCaptureSource {
             id: self.config.id.clone(),
             inner,
@@ -2369,11 +2361,13 @@ mod tests {
         let stream = client(transport).request_stream().await.unwrap();
         assert_eq!(stream.node_id().unwrap(), 42);
         assert!(stream.pipewire_fd.is_none());
-        assert!(stream
-            .pipewire_fd_error
-            .as_deref()
-            .unwrap()
-            .contains("UnknownMethod"));
+        assert!(
+            stream
+                .pipewire_fd_error
+                .as_deref()
+                .unwrap()
+                .contains("UnknownMethod")
+        );
 
         let provider = PortalCaptureProvider::new(PortalCaptureConfig::default(), stream);
         let error = provider.enumerate().unwrap_err();
@@ -2430,6 +2424,39 @@ mod tests {
         assert_eq!(
             provider.open(&capability).err().unwrap().code,
             codes::NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn provider_transfers_portal_fd_to_pipewire_once() {
+        let stream = PortalStream {
+            session_handle: "/s".to_owned(),
+            streams: vec![PortalStreamInfo {
+                node_id: 42,
+                position: None,
+                size: None,
+                source_type: None,
+                mapping_id: None,
+            }],
+            pipewire_fd: Some(fake_fd()),
+            pipewire_fd_error: None,
+            restore_token: None,
+            keepalive: None,
+        };
+        let mut config = PortalCaptureConfig::default();
+        config.pipewire.startup_timeout = Duration::from_millis(250);
+        config.pipewire.stop_timeout = Duration::from_millis(250);
+        let provider = PortalCaptureProvider::new(config, stream);
+        let capability = provider.capability().unwrap();
+
+        // /dev/null is deliberately not a PipeWire remote. The bounded,
+        // typed failure proves the supplied fd reached connect_fd; it must
+        // not be silently retried through the session graph.
+        assert!(provider.open(&capability).is_err());
+        assert!(!provider.has_pipewire_fd());
+        assert_eq!(
+            provider.open(&capability).err().unwrap().code,
+            codes::UNSUPPORTED
         );
     }
 

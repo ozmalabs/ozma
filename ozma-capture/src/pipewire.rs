@@ -33,15 +33,15 @@
 //!
 //! This module contains no `unsafe` code.
 
-use std::{sync::Arc, time::Duration};
+use std::{os::fd::OwnedFd, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError, PixelFormat};
 use ozma_pipewire::{
-    probe_video_sources_blocking, PipeWireError, PipeWireVideoSource, StreamTarget,
-    VideoCaptureConfig, VideoFrame, VideoNode, VideoPixelFormat, VideoProbeConfig,
+    PipeWireError, PipeWireVideoSource, StreamTarget, VideoCaptureConfig, VideoFrame, VideoNode,
+    VideoPixelFormat, VideoProbeConfig, probe_video_sources_blocking,
 };
-use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
+use ozma_protocol::{ApiError, CaptureCapability, CaptureKind, codes};
 use tracing::debug;
 
 use crate::provider::CaptureProvider;
@@ -159,6 +159,29 @@ impl PipeWireCaptureProvider {
     /// The provider's defaults.
     pub fn options(&self) -> &PipeWireOptions {
         &self.options
+    }
+
+    /// Open the selected PipeWire source over an already-open remote fd.
+    ///
+    /// Used by permission-scoped sources such as XDG Desktop Portal. The fd
+    /// is transferred to PipeWire and is not duplicated by this provider.
+    pub fn open_with_fd(
+        &self,
+        capability: &CaptureCapability,
+        remote_fd: OwnedFd,
+    ) -> Result<Box<dyn CaptureSource>, ApiError> {
+        if capability.kind != CaptureKind::PipeWire {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("PipeWire source `{}` is not available.", capability.id),
+            ));
+        }
+        let target = target_for_capability(&capability.id, &self.options)?;
+        let config = video_capture_config(target, &self.options, &capability.id);
+        let source =
+            PipeWireVideoSource::connect_fd(config, remote_fd).map_err(map_pipewire_error)?;
+        let adapter = PipeWireCaptureSource::new(capability.id.clone(), source)?;
+        Ok(Box::new(adapter))
     }
 }
 
@@ -331,9 +354,20 @@ fn default_open(
     options: PipeWireOptions,
 ) -> Result<Box<dyn CaptureSource>, ApiError> {
     let target = target_for_capability(&capability.id, &options)?;
-    let config = VideoCaptureConfig {
+    let config = video_capture_config(target, &options, &capability.id);
+    let source = PipeWireVideoSource::open_blocking(config).map_err(map_pipewire_error)?;
+    let adapter = PipeWireCaptureSource::new(capability.id, source)?;
+    Ok(Box::new(adapter))
+}
+
+fn video_capture_config(
+    target: StreamTarget,
+    options: &PipeWireOptions,
+    id: &str,
+) -> VideoCaptureConfig {
+    VideoCaptureConfig {
         target,
-        stream_name: stream_name_for(&capability.id),
+        stream_name: stream_name_for(id),
         remote: options.remote.clone(),
         width: options.width,
         height: options.height,
@@ -341,10 +375,7 @@ fn default_open(
         queue_capacity: options.queue_capacity,
         startup_timeout: options.startup_timeout,
         stop_timeout: options.stop_timeout,
-    };
-    let source = PipeWireVideoSource::open_blocking(config).map_err(map_pipewire_error)?;
-    let adapter = PipeWireCaptureSource::new(capability.id, source)?;
-    Ok(Box::new(adapter))
+    }
 }
 
 fn stream_name_for(id: &str) -> String {
@@ -397,11 +428,7 @@ pub fn map_pipewire_error(error: PipeWireError) -> ApiError {
     let api = ApiError::new(code, error.to_string())
         .with_details(error.code().to_owned())
         .with_remediation(error.remediation());
-    if retryable {
-        api.retryable()
-    } else {
-        api
-    }
+    if retryable { api.retryable() } else { api }
 }
 
 /// A [`CaptureSource`] backed by a native PipeWire video stream.
