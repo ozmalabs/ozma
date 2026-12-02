@@ -13,6 +13,10 @@ use tracing::debug;
 use crate::fastcdc::{chunk_bytes, ChunkParams};
 use crate::hash::{blake3_hex, compress_block, decompress_block};
 use crate::merkle::{MerkleEntry, MerkleIndex};
+use crate::semantic::{
+    classify_file, FileClass, GitRepoInfo, PublicHashRegistry, SemanticMetadata,
+    DEFAULT_LARGE_REF_THRESHOLD,
+};
 use crate::vclock::{OrderingRelation, VectorClock};
 use crate::SyncError;
 
@@ -80,6 +84,14 @@ pub struct FileEntry {
     pub source_peers: Vec<String>,
     /// Optional remote URI reference for non-materialized files.
     pub remote_ref: Option<String>,
+    /// Semantic classification of this file.
+    pub file_class: FileClass,
+    /// Public mirror URLs for known-hash assets (e.g. HuggingFace/Nix/CAS).
+    pub public_urls: Vec<String>,
+    /// Git LFS SHA-256 object ID if this file is a Git LFS pointer.
+    pub lfs_oid: Option<String>,
+    /// Git remote URL if this file belongs to a Git repository.
+    pub git_remote: Option<String>,
 }
 
 impl FileEntry {
@@ -138,6 +150,45 @@ pub trait BlockFetcher {
     ) -> Result<Vec<u8>, SyncError>;
 }
 
+/// Trait for fetching verified raw file payloads from public CAS/mirror URLs.
+pub trait PublicMirrorFetcher {
+    /// Fetches raw bytes for a known-hash asset from `urls` and verifies against `expected_blake3`.
+    fn fetch_public(&self, urls: &[String], expected_blake3: &str) -> Result<Vec<u8>, SyncError>;
+}
+
+/// Default no-op [`PublicMirrorFetcher`] used when no public mirror client is configured.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoopMirrorFetcher;
+
+impl PublicMirrorFetcher for NoopMirrorFetcher {
+    fn fetch_public(&self, _urls: &[String], expected_blake3: &str) -> Result<Vec<u8>, SyncError> {
+        Err(SyncError::MissingBlock(expected_blake3.to_string()))
+    }
+}
+
+/// Per-folder synchronization and semantic hydration policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderConfig {
+    /// When `true`, all files in this folder sync as non-materialized (`materialized = false`).
+    pub virtual_mode: bool,
+    /// When `true`, [`FileClass::PublicHashAsset`] and [`FileClass::LargeReference`] auto-sync
+    /// as non-materialized (`materialized = false`, 0 local blocks) while [`FileClass::HotWorkspace`]
+    /// materializes eagerly.
+    pub semantic_auto_policy: bool,
+    /// Size threshold in bytes at or above which files are classified as [`FileClass::LargeReference`].
+    pub large_ref_threshold: u64,
+}
+
+impl Default for FolderConfig {
+    fn default() -> Self {
+        Self {
+            virtual_mode: false,
+            semantic_auto_policy: false,
+            large_ref_threshold: DEFAULT_LARGE_REF_THRESHOLD,
+        }
+    }
+}
+
 impl BlockFetcher for SyncEngine {
     fn fetch_block(
         &mut self,
@@ -168,7 +219,7 @@ impl BlockFetcher for &SyncEngine {
 
 #[derive(Debug, Clone, Default)]
 struct FolderState {
-    virtual_mode: bool,
+    config: FolderConfig,
     entries: BTreeMap<String, FileEntry>,
 }
 
@@ -181,6 +232,7 @@ pub struct SyncEngine {
     compression_level: i32,
     folders: BTreeMap<String, FolderState>,
     blocks: HashMap<String, Vec<u8>>,
+    public_registry: PublicHashRegistry,
 }
 
 impl SyncEngine {
@@ -193,13 +245,40 @@ impl SyncEngine {
             compression_level: 3,
             folders: BTreeMap::new(),
             blocks: HashMap::new(),
+            public_registry: PublicHashRegistry::new(),
         }
     }
 
     /// Registers a folder with `virtual_mode` (`true` = non-materialized on-demand sync).
     pub fn register_folder(&mut self, folder_id: impl Into<String>, virtual_mode: bool) {
         let folder = self.folders.entry(folder_id.into()).or_default();
-        folder.virtual_mode = virtual_mode;
+        folder.config.virtual_mode = virtual_mode;
+    }
+
+    /// Registers or updates a folder with a full [`FolderConfig`].
+    pub fn configure_folder(&mut self, folder_id: impl Into<String>, config: FolderConfig) {
+        let folder = self.folders.entry(folder_id.into()).or_default();
+        folder.config = config;
+    }
+
+    /// Returns the [`FolderConfig`] for `folder_id`, if registered.
+    pub fn folder_config(&self, folder_id: &str) -> Option<&FolderConfig> {
+        self.folders.get(folder_id).map(|f| &f.config)
+    }
+
+    /// Replaces the engine's [`PublicHashRegistry`].
+    pub fn set_public_registry(&mut self, registry: PublicHashRegistry) {
+        self.public_registry = registry;
+    }
+
+    /// Returns a read-only reference to the engine's [`PublicHashRegistry`].
+    pub fn public_registry(&self) -> &PublicHashRegistry {
+        &self.public_registry
+    }
+
+    /// Returns a mutable reference to the engine's [`PublicHashRegistry`].
+    pub fn public_registry_mut(&mut self) -> &mut PublicHashRegistry {
+        &mut self.public_registry
     }
 
     /// Returns this engine's peer identifier.
@@ -228,13 +307,23 @@ impl SyncEngine {
                 .insert(folder_id.to_string(), FolderState::default());
         }
 
+        let git_repo = GitRepoInfo::from_repo_root(root);
+        let large_ref_threshold = self.folders[folder_id].config.large_ref_threshold;
+
         let mut disk_files = Vec::new();
         collect_files(root, root, &mut disk_files)?;
         disk_files.sort();
 
         let mut summary = ScanSummary::default();
         let mut seen_paths = HashSet::new();
-        let mut newly_added: Vec<(String, u64, Vec<String>, String, StatCache)> = Vec::new();
+        let mut newly_added: Vec<(
+            String,
+            u64,
+            Vec<String>,
+            String,
+            StatCache,
+            SemanticMetadata,
+        )> = Vec::new();
 
         for rel_path in disk_files {
             seen_paths.insert(rel_path.clone());
@@ -251,6 +340,15 @@ impl SyncEngine {
 
             let raw = fs::read(&full_path)?;
             let (blocks, blake3) = self.ingest_bytes(&raw)?;
+            let semantic = classify_file(
+                &rel_path,
+                raw.len() as u64,
+                &raw,
+                Some(&blake3),
+                large_ref_threshold,
+                &self.public_registry,
+                git_repo.as_ref(),
+            );
             summary.rechunked += 1;
 
             let folder_entries = &mut self
@@ -270,9 +368,13 @@ impl SyncEngine {
                 if !existing.source_peers.contains(&self.peer_id) {
                     existing.source_peers.push(self.peer_id.clone());
                 }
+                existing.file_class = semantic.file_class;
+                existing.public_urls = semantic.public_urls;
+                existing.lfs_oid = semantic.lfs_oid;
+                existing.git_remote = semantic.git_remote;
                 existing.vclock.increment(&self.peer_id);
             } else {
-                newly_added.push((rel_path, raw.len() as u64, blocks, blake3, stat));
+                newly_added.push((rel_path, raw.len() as u64, blocks, blake3, stat, semantic));
             }
         }
 
@@ -300,7 +402,7 @@ impl SyncEngine {
         }
 
         let mut matched_old_paths = HashSet::new();
-        for (new_path, size, blocks, blake3, stat) in newly_added {
+        for (new_path, size, blocks, blake3, stat, semantic) in newly_added {
             let fp = (size, blocks.clone());
             let matched_old = fingerprint_map
                 .get_mut(&fp)
@@ -329,6 +431,10 @@ impl SyncEngine {
                     materialized: true,
                     source_peers: vec![self.peer_id.clone()],
                     remote_ref: None,
+                    file_class: semantic.file_class,
+                    public_urls: semantic.public_urls,
+                    lfs_oid: semantic.lfs_oid,
+                    git_remote: semantic.git_remote,
                 },
             );
         }
@@ -364,6 +470,26 @@ impl SyncEngine {
         block_fetcher: &mut F,
         hydrate: bool,
     ) -> Result<Vec<u8>, SyncError> {
+        self.read_file_with_mirrors(
+            folder_id,
+            rel_path,
+            block_fetcher,
+            &NoopMirrorFetcher,
+            hydrate,
+        )
+    }
+
+    /// Reads a file's verified raw bytes, resolving [`FileClass::PublicHashAsset`] entries
+    /// from `mirror_fetcher` (verifying BLAKE3!) with zero peer block fetches when available,
+    /// falling back to `block_fetcher` if the mirror is unavailable.
+    pub fn read_file_with_mirrors<F: BlockFetcher, M: PublicMirrorFetcher>(
+        &mut self,
+        folder_id: &str,
+        rel_path: &str,
+        block_fetcher: &mut F,
+        mirror_fetcher: &M,
+        hydrate: bool,
+    ) -> Result<Vec<u8>, SyncError> {
         let entry = self
             .folders
             .get(folder_id)
@@ -375,6 +501,36 @@ impl SyncEngine {
 
         if entry.deleted {
             return Err(SyncError::UnknownPath(rel_path.to_string()));
+        }
+
+        if !entry.materialized
+            && entry.file_class == FileClass::PublicHashAsset
+            && !entry.public_urls.is_empty()
+        {
+            match mirror_fetcher.fetch_public(&entry.public_urls, &entry.blake3) {
+                Ok(raw) => {
+                    let actual = blake3_hex(&raw);
+                    if actual != entry.blake3 {
+                        return Err(SyncError::HashMismatch {
+                            expected: entry.blake3,
+                            actual,
+                        });
+                    }
+                    if hydrate {
+                        let _ = self.ingest_bytes(&raw)?;
+                        if let Some(folder) = self.folders.get_mut(folder_id) {
+                            if let Some(e) = folder.entries.get_mut(rel_path) {
+                                e.materialized = true;
+                            }
+                        }
+                    }
+                    return Ok(raw);
+                }
+                Err(e @ SyncError::HashMismatch { .. }) => return Err(e),
+                Err(_) => {
+                    // Fall back to peer block fetching when public mirror is unavailable.
+                }
+            }
         }
 
         let mut out = Vec::with_capacity(entry.size as usize);
@@ -496,7 +652,7 @@ impl SyncEngine {
             return Ok(Vec::new());
         }
 
-        let virtual_mode = self.folders[folder_id].virtual_mode;
+        let folder_config = self.folders[folder_id].config.clone();
         let mut actions = Vec::new();
         let remote_dirty_paths: Vec<String> = remote_folder
             .entries
@@ -518,7 +674,7 @@ impl SyncEngine {
                         folder_id,
                         remote,
                         remote_entry,
-                        virtual_mode,
+                        &folder_config,
                         None,
                     )?;
                     self.folders
@@ -541,7 +697,7 @@ impl SyncEngine {
                             folder_id,
                             remote,
                             remote_entry,
-                            virtual_mode,
+                            &folder_config,
                             Some(&local_entry.vclock),
                         )?;
                         self.folders
@@ -562,7 +718,7 @@ impl SyncEngine {
                                 folder_id,
                                 remote,
                                 remote_entry,
-                                virtual_mode,
+                                &folder_config,
                                 None,
                             )?;
                             (accepted_remote, local_entry)
@@ -571,7 +727,7 @@ impl SyncEngine {
                                 folder_id,
                                 remote,
                                 remote_entry,
-                                virtual_mode,
+                                &folder_config,
                                 None,
                             )?;
                             (local_entry, accepted_remote)
@@ -614,7 +770,7 @@ impl SyncEngine {
         folder_id: &str,
         remote: &Self,
         remote_entry: &FileEntry,
-        virtual_mode: bool,
+        config: &FolderConfig,
         merge_clock: Option<&VectorClock>,
     ) -> Result<FileEntry, SyncError> {
         let mut accepted = remote_entry.clone();
@@ -633,7 +789,15 @@ impl SyncEngine {
             ));
         }
 
-        if virtual_mode || accepted.deleted {
+        let defer_materialization = config.virtual_mode
+            || accepted.deleted
+            || (config.semantic_auto_policy
+                && matches!(
+                    accepted.file_class,
+                    FileClass::PublicHashAsset | FileClass::LargeReference
+                ));
+
+        if defer_materialization {
             accepted.materialized = false;
         } else {
             self.pull_blocks_from(remote, &accepted.blocks)?;
@@ -646,11 +810,9 @@ impl SyncEngine {
     fn ingest_bytes(&mut self, raw: &[u8]) -> Result<(Vec<String>, String), SyncError> {
         let chunks = chunk_bytes(raw, self.chunk_params);
         let mut block_hashes = Vec::with_capacity(chunks.len());
-        let mut content_hasher = blake3::Hasher::new();
 
         for chunk in chunks {
             let hex = blake3_hex(chunk);
-            content_hasher.update(hex.as_bytes());
             if !self.blocks.contains_key(&hex) {
                 let compressed = compress_block(chunk, self.compression_level)?;
                 self.blocks.insert(hex.clone(), compressed);
@@ -658,7 +820,7 @@ impl SyncEngine {
             block_hashes.push(hex);
         }
 
-        let content_hash = content_hasher.finalize().to_hex().to_string();
+        let content_hash = blake3_hex(raw);
         Ok((block_hashes, content_hash))
     }
 

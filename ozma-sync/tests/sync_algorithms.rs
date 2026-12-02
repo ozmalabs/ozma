@@ -2,8 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ozma_sync::{
-    blake3_hex, chunk_bytes, compress_block, decompress_block, ChunkParams, MerkleEntry,
-    MerkleIndex, OrderingRelation, ReconcileAction, SyncEngine, SyncError, VectorClock,
+    blake3_hex, chunk_bytes, classify_file, compress_block, decompress_block,
+    parse_git_lfs_pointer, BlockFetcher, ChunkParams, FileClass, FolderConfig, GitRepoInfo,
+    MerkleEntry, MerkleIndex, OrderingRelation, PublicHashRegistry, PublicMirrorFetcher,
+    ReconcileAction, SyncEngine, SyncError, VectorClock,
 };
 
 struct TempDir {
@@ -267,4 +269,272 @@ fn non_materialized_virtual_file_on_demand_read_and_dehydrate() {
     assert_eq!(evicted, peer_a.block_count());
     assert_eq!(peer_b.block_count(), 0);
     assert!(!peer_b.entries("home").unwrap()["movie.bin"].materialized);
+}
+
+struct CountingBlockFetcher<'a> {
+    inner: &'a SyncEngine,
+    fetch_count: usize,
+}
+
+impl BlockFetcher for CountingBlockFetcher<'_> {
+    fn fetch_block(
+        &mut self,
+        block_hash: &str,
+        source_peers: &[String],
+        remote_ref: Option<&str>,
+    ) -> Result<Vec<u8>, SyncError> {
+        self.fetch_count += 1;
+        let mut engine_ref = self.inner;
+        engine_ref.fetch_block(block_hash, source_peers, remote_ref)
+    }
+}
+
+struct StaticMirrorFetcher {
+    payload: Vec<u8>,
+}
+
+impl PublicMirrorFetcher for StaticMirrorFetcher {
+    fn fetch_public(&self, urls: &[String], _expected_blake3: &str) -> Result<Vec<u8>, SyncError> {
+        assert!(!urls.is_empty(), "expected non-empty public URLs");
+        Ok(self.payload.clone())
+    }
+}
+
+#[test]
+fn semantic_classification_git_lfs_gguf_and_hot_workspace() {
+    let dir = TempDir::new("semantic-classify");
+    fs::create_dir_all(dir.path().join(".git")).expect("mkdir .git");
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").expect("write HEAD");
+    fs::write(
+        dir.path().join(".git/config"),
+        "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://github.com/ozma-project/ozma.git\n",
+    )
+    .expect("write config");
+
+    let git_info = GitRepoInfo::from_repo_root(dir.path()).expect("git repo detected");
+    assert_eq!(git_info.head.as_deref(), Some("refs/heads/main"));
+    assert_eq!(
+        git_info.remote_url.as_deref(),
+        Some("https://github.com/ozma-project/ozma.git")
+    );
+
+    let lfs_bytes = b"version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 1073741824\n";
+    let lfs_ptr = parse_git_lfs_pointer(lfs_bytes).expect("valid lfs pointer");
+    assert_eq!(
+        lfs_ptr.oid_sha256,
+        "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393"
+    );
+    assert_eq!(lfs_ptr.size, 1_073_741_824);
+
+    let registry = PublicHashRegistry::new();
+    let threshold = 64 * 1024 * 1024;
+
+    let git_meta = classify_file(
+        ".git/HEAD",
+        23,
+        b"ref: refs/heads/main\n",
+        None,
+        threshold,
+        &registry,
+        Some(&git_info),
+    );
+    assert_eq!(git_meta.file_class, FileClass::GitRepoMetadata);
+    assert_eq!(
+        git_meta.git_remote.as_deref(),
+        Some("https://github.com/ozma-project/ozma.git")
+    );
+
+    let lfs_meta = classify_file(
+        "weights/model.bin",
+        lfs_bytes.len() as u64,
+        lfs_bytes,
+        None,
+        threshold,
+        &registry,
+        Some(&git_info),
+    );
+    assert_eq!(lfs_meta.file_class, FileClass::GitLfsPointer);
+    assert_eq!(
+        lfs_meta.lfs_oid.as_deref(),
+        Some("4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393")
+    );
+
+    let gguf_meta = classify_file(
+        "models/llama-3-8b.gguf",
+        1024,
+        b"GGUF...",
+        None,
+        threshold,
+        &registry,
+        Some(&git_info),
+    );
+    assert_eq!(gguf_meta.file_class, FileClass::LargeReference);
+
+    let hot_meta = classify_file(
+        "src/main.rs",
+        64,
+        b"fn main() {}\n",
+        None,
+        threshold,
+        &registry,
+        Some(&git_info),
+    );
+    assert_eq!(hot_meta.file_class, FileClass::HotWorkspace);
+    assert_eq!(
+        hot_meta.git_remote.as_deref(),
+        Some("https://github.com/ozma-project/ozma.git")
+    );
+}
+
+#[test]
+fn semantic_auto_policy_keeps_large_ref_and_public_asset_non_materialized() {
+    let dir = TempDir::new("semantic-auto-policy");
+    fs::create_dir_all(dir.path().join("notes")).expect("mkdir notes");
+    fs::create_dir_all(dir.path().join("models")).expect("mkdir models");
+    fs::create_dir_all(dir.path().join("assets")).expect("mkdir assets");
+
+    let hot_payload = deterministic_bytes(2048, 0xaaaa_bbbb_cccc_dddd);
+    let gguf_payload = deterministic_bytes(8192, 0x1234_4321_5678_8765);
+    let public_payload = deterministic_bytes(6144, 0xfeed_face_cafe_babe);
+    let public_blake3 = blake3_hex(&public_payload);
+
+    fs::write(dir.path().join("notes/todo.md"), &hot_payload).expect("write todo.md");
+    fs::write(dir.path().join("models/weights.gguf"), &gguf_payload).expect("write weights.gguf");
+    fs::write(dir.path().join("assets/public.dat"), &public_payload).expect("write public.dat");
+
+    let params = ChunkParams {
+        min_size: 256,
+        avg_size: 1024,
+        max_size: 4096,
+    };
+
+    let mut registry = PublicHashRegistry::new();
+    registry.register(
+        &public_blake3,
+        ["https://huggingface.co/ozma/demo/resolve/main/public.dat"],
+    );
+
+    let mut peer_a = SyncEngine::new("peer-a", params, 16);
+    peer_a.set_public_registry(registry.clone());
+    peer_a.scan_dir("home", dir.path()).expect("peer-a scan");
+
+    let hot_blocks = peer_a.entries("home").unwrap()["notes/todo.md"]
+        .blocks
+        .len();
+    assert!(hot_blocks > 0);
+
+    let mut peer_b = SyncEngine::new("peer-b", params, 16);
+    peer_b.set_public_registry(registry);
+    peer_b.configure_folder(
+        "home",
+        FolderConfig {
+            virtual_mode: false,
+            semantic_auto_policy: true,
+            large_ref_threshold: 64 * 1024 * 1024,
+        },
+    );
+
+    peer_b
+        .reconcile_with_peer("home", &peer_a)
+        .expect("reconcile semantic");
+
+    let entries_b = peer_b.entries("home").unwrap();
+    assert!(entries_b["notes/todo.md"].materialized);
+    assert_eq!(
+        entries_b["notes/todo.md"].file_class,
+        FileClass::HotWorkspace
+    );
+
+    assert!(!entries_b["models/weights.gguf"].materialized);
+    assert_eq!(
+        entries_b["models/weights.gguf"].file_class,
+        FileClass::LargeReference
+    );
+
+    assert!(!entries_b["assets/public.dat"].materialized);
+    assert_eq!(
+        entries_b["assets/public.dat"].file_class,
+        FileClass::PublicHashAsset
+    );
+    assert_eq!(
+        entries_b["assets/public.dat"].public_urls,
+        vec!["https://huggingface.co/ozma/demo/resolve/main/public.dat".to_string()]
+    );
+
+    // Only the hot workspace file's blocks were materialized on peer_b.
+    assert_eq!(peer_b.block_count(), hot_blocks);
+}
+
+#[test]
+fn public_hash_asset_reads_from_mirror_with_zero_peer_fetches_and_rejects_tamper() {
+    let dir = TempDir::new("public-mirror-fetch");
+    fs::create_dir_all(dir.path().join("assets")).expect("mkdir assets");
+    let public_payload = deterministic_bytes(10 * 1024, 0x0102_0304_0506_0708);
+    let public_blake3 = blake3_hex(&public_payload);
+    fs::write(dir.path().join("assets/model.bin"), &public_payload).expect("write model.bin");
+
+    let params = ChunkParams {
+        min_size: 256,
+        avg_size: 1024,
+        max_size: 4096,
+    };
+
+    let mut registry = PublicHashRegistry::new();
+    registry.register(&public_blake3, ["https://cas.example.org/blake3/model.bin"]);
+
+    let mut peer_a = SyncEngine::new("peer-a", params, 16);
+    peer_a.set_public_registry(registry.clone());
+    peer_a.scan_dir("home", dir.path()).expect("peer-a scan");
+
+    let mut peer_b = SyncEngine::new("peer-b", params, 16);
+    peer_b.set_public_registry(registry);
+    peer_b.configure_folder(
+        "home",
+        FolderConfig {
+            virtual_mode: false,
+            semantic_auto_policy: true,
+            large_ref_threshold: 64 * 1024 * 1024,
+        },
+    );
+    peer_b
+        .reconcile_with_peer("home", &peer_a)
+        .expect("reconcile");
+    assert_eq!(peer_b.block_count(), 0);
+
+    let mut counting_peer = CountingBlockFetcher {
+        inner: &peer_a,
+        fetch_count: 0,
+    };
+    let good_mirror = StaticMirrorFetcher {
+        payload: public_payload.clone(),
+    };
+
+    let fetched = peer_b
+        .read_file_with_mirrors(
+            "home",
+            "assets/model.bin",
+            &mut counting_peer,
+            &good_mirror,
+            false,
+        )
+        .expect("fetch from public mirror");
+    assert_eq!(fetched, public_payload);
+    assert_eq!(counting_peer.fetch_count, 0);
+    assert_eq!(peer_b.block_count(), 0);
+
+    // Tampered mirror payload must be rejected with HashMismatch and zero peer fetches.
+    let mut tampered = public_payload;
+    tampered[0] ^= 0xff;
+    let bad_mirror = StaticMirrorFetcher { payload: tampered };
+    let err = peer_b
+        .read_file_with_mirrors(
+            "home",
+            "assets/model.bin",
+            &mut counting_peer,
+            &bad_mirror,
+            false,
+        )
+        .expect_err("must reject tampered mirror payload");
+    assert!(matches!(err, SyncError::HashMismatch { .. }));
+    assert_eq!(counting_peer.fetch_count, 0);
 }

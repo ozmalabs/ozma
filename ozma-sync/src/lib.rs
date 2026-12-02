@@ -7,17 +7,26 @@
 //! - [`merkle`]: Deterministic Merkle bucket index diffing (`O(k log N)`).
 //! - [`engine`]: Local stat-cache fast-path, rename/move detection, virtual/non-materialized files,
 //!   and peer reconciliation.
+//! - [`semantic`]: Semantic file classification, Git/Git-LFS inspection, and public-hash CAS registry.
 
 pub mod engine;
 pub mod fastcdc;
 pub mod hash;
 pub mod merkle;
+pub mod semantic;
 pub mod vclock;
 
-pub use engine::{BlockFetcher, FileEntry, ReconcileAction, ScanSummary, StatCache, SyncEngine};
+pub use engine::{
+    BlockFetcher, FileEntry, FolderConfig, NoopMirrorFetcher, PublicMirrorFetcher, ReconcileAction,
+    ScanSummary, StatCache, SyncEngine,
+};
 pub use fastcdc::{chunk_bytes, ChunkParams};
 pub use hash::{blake3_hex, compress_block, decompress_block};
 pub use merkle::{MerkleEntry, MerkleIndex};
+pub use semantic::{
+    classify_file, parse_git_lfs_pointer, FileClass, GitLfsPointer, GitRepoInfo,
+    PublicHashRegistry, SemanticMetadata, DEFAULT_LARGE_REF_THRESHOLD,
+};
 pub use vclock::{OrderingRelation, VectorClock};
 
 use thiserror::Error;
