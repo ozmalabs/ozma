@@ -809,6 +809,34 @@ mod tests {
     }
 
     #[test]
+    fn pmsa003_artifact_uses_generic_uart_sensor_provider() {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!("../../examples/device/pmsa003.device.json")).unwrap();
+        let artifact = ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let service = uart_test_service(9_600);
+        let injector = service.clone();
+        let sensor = DeviceIrSensor::on_uart_service(
+            &artifact,
+            BusState::new(BusConfig::new()).unwrap(),
+            "uart0",
+            service,
+        ).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(15));
+            injector.push_rx_for_test(&[
+                0x42, 0x4d, 0x00, 0x1c, 0x00, 0x11, 0x00, 0x22,
+                0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66,
+                0x00, 0x0a, 0x00, 0x09, 0x00, 0x08, 0x00, 0x07,
+                0x00, 0x06, 0x00, 0x05, 0x00, 0x00, 0x02, 0x3d,
+            ]);
+        });
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["pm2_5_atmospheric"], 85.0);
+        assert_eq!(latest["values"]["particles_gt_0_3um_per_0_1l"], 10.0);
+        assert_eq!(latest["units"]["pm2_5_atmospheric"], "ug/m3");
+    }
+
+    #[test]
     fn uart_device_ir_sensor_rejects_wrong_binding_or_serial_line_settings() {
         let artifact = uart_artifact(20);
         let error = DeviceIrSensor::on_uart_service(

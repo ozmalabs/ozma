@@ -1,0 +1,1222 @@
+{
+  "ir_version": 1,
+  "id": "pmsa003",
+  "name": "Plantower PMSA003 particulate matter sensor",
+  "provenance": {
+    "source": "https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2024/10/PMSA003-series-data-manual_English_V2.5.pdf",
+    "revision": "PMSA003 Series Data Manual, English V2.5 (2016)",
+    "references": [
+      {
+        "locator": "Appendix I: default UART 9600 baud, no parity, one stop bit; active mode sends a 32-byte frame",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "Appendix I: fixed header 42 4D; 2-byte length 00 1C; checksum is sum of bytes 0 through 29",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "Appendix II: default active mode and passive-mode command protocol",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "Circuit Attentions: 5 V fan supply, 3.3 V data pin level; stable data after wakeup requires 30 seconds",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "uart0",
+      "kind": "uart",
+      "interface": "uart0",
+      "baud": 9600,
+      "data_bits": 8,
+      "parity": "none",
+      "stop_bits": 1
+    }
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {
+        "op": "uart_read_frame",
+        "bus": "uart0",
+        "sync_prefix": [
+          66,
+          77,
+          0,
+          28
+        ],
+        "frame_length": 32,
+        "max_scan_bytes": 64,
+        "timeout_ms": 5000,
+        "into": "frame"
+      },
+      {
+        "op": "let",
+        "name": "checksum_expected",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "binary",
+              "op": "add",
+              "left": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "bytes_int",
+                  "value": {
+                    "fn": "var",
+                    "name": "frame"
+                  },
+                  "offset": 0,
+                  "width": 1,
+                  "endian": "big",
+                  "signed": false
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 1,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 2,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              },
+              "right": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 3,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 4,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 5,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 6,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              }
+            },
+            "right": {
+              "fn": "binary",
+              "op": "add",
+              "left": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 7,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 8,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 9,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 10,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              },
+              "right": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 11,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 12,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 13,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 14,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              }
+            }
+          },
+          "right": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "binary",
+              "op": "add",
+              "left": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "bytes_int",
+                  "value": {
+                    "fn": "var",
+                    "name": "frame"
+                  },
+                  "offset": 15,
+                  "width": 1,
+                  "endian": "big",
+                  "signed": false
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 16,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 17,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              },
+              "right": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 18,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 19,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 20,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 21,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              }
+            },
+            "right": {
+              "fn": "binary",
+              "op": "add",
+              "left": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 22,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 23,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 24,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 25,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              },
+              "right": {
+                "fn": "binary",
+                "op": "add",
+                "left": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 26,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 27,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                },
+                "right": {
+                  "fn": "binary",
+                  "op": "add",
+                  "left": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 28,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  },
+                  "right": {
+                    "fn": "bytes_int",
+                    "value": {
+                      "fn": "var",
+                      "name": "frame"
+                    },
+                    "offset": 29,
+                    "width": 1,
+                    "endian": "big",
+                    "signed": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "checksum_actual",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 30,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "var",
+            "name": "checksum_expected"
+          },
+          "right": {
+            "fn": "var",
+            "name": "checksum_actual"
+          }
+        },
+        "code": "pmsa003_checksum_mismatch"
+      },
+      {
+        "op": "let",
+        "name": "pm1_0_cf1_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 4,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm1_0_cf1",
+        "value": {
+          "fn": "var",
+          "name": "pm1_0_cf1_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "pm2_5_cf1_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 6,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm2_5_cf1",
+        "value": {
+          "fn": "var",
+          "name": "pm2_5_cf1_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "pm10_cf1_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 8,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm10_cf1",
+        "value": {
+          "fn": "var",
+          "name": "pm10_cf1_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "pm1_0_atmospheric_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 10,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm1_0_atmospheric",
+        "value": {
+          "fn": "var",
+          "name": "pm1_0_atmospheric_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "pm2_5_atmospheric_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 12,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm2_5_atmospheric",
+        "value": {
+          "fn": "var",
+          "name": "pm2_5_atmospheric_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "pm10_atmospheric_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 14,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pm10_atmospheric",
+        "value": {
+          "fn": "var",
+          "name": "pm10_atmospheric_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_0_3um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 16,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_0_3um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_0_3um_per_0_1l_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_0_5um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 18,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_0_5um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_0_5um_per_0_1l_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_1_0um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 20,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_1_0um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_1_0um_per_0_1l_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_2_5um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 22,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_2_5um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_2_5um_per_0_1l_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_5_0um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 24,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_5_0um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_5_0um_per_0_1l_raw"
+        }
+      },
+      {
+        "op": "let",
+        "name": "particles_gt_10um_per_0_1l_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "frame"
+          },
+          "offset": 26,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "particles_gt_10um_per_0_1l",
+        "value": {
+          "fn": "var",
+          "name": "particles_gt_10um_per_0_1l_raw"
+        }
+      }
+    ],
+    "controls": {}
+  },
+  "evidence": [
+    {
+      "target": "/program/sample/0",
+      "references": [
+        {
+          "locator": "Appendix I: sync bytes, frame length, active stream and 32-byte size",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/1",
+      "references": [
+        {
+          "locator": "Appendix I: checksum is the sum from start byte through Data13 low byte (offsets 0..29)",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/4",
+      "references": [
+        {
+          "locator": "Appendix I: first six values are 16-bit big-endian PM concentrations in ug/m3, offsets 4..15",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/16",
+      "references": [
+        {
+          "locator": "Appendix I: Data7..Data12 are 16-bit big-endian counts per 0.1 L, offsets 16..27",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/physical",
+      "references": [
+        {
+          "locator": "Physical Size drawing: 38.0 x 35.0 x 11.8 mm; Appendix pin definition, pins 1-10",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/electrical",
+      "references": [
+        {
+          "locator": "Technical Index: 5.0 V typical, 4.5-5.5 V supply; 3.3 V interface level",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/thermal",
+      "references": [
+        {
+          "locator": "Technical Index: working temperature -10 to +60 C; storage -40 to +80 C",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/power",
+      "references": [
+        {
+          "locator": "Technical Index: active current <=100 mA; standby current <=200 uA",
+          "confidence": "datasheet"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "pm1_0_cf1",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM1.0, CF=1 concentration; bytes 4\u20135",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pm2_5_cf1",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM2.5, CF=1 concentration; bytes 6\u20137",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pm10_cf1",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM10, CF=1 concentration; bytes 8\u20139",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pm1_0_atmospheric",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM1.0 atmospheric concentration; bytes 10\u201311",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pm2_5_atmospheric",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM2.5 atmospheric concentration; bytes 12\u201313",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pm10_atmospheric",
+      "kind": "sensor",
+      "unit": "ug/m3",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: PM10 atmospheric concentration; bytes 14\u201315",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_0_3um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >0.3 um; bytes 16\u201317",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_0_5um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >0.5 um; bytes 18\u201319",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_1_0um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >1.0 um; bytes 20\u201321",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_2_5um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >2.5 um; bytes 22\u201323",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_5_0um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >5.0 um; bytes 24\u201325",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "particles_gt_10um_per_0_1l",
+      "kind": "sensor",
+      "unit": "particles/0.1L",
+      "decimal_places": 0,
+      "provenance": {
+        "source": "Plantower PMSA003 Series Data Manual, English V2.5",
+        "references": [
+          {
+            "locator": "Appendix I, bytes/field: Particles >10 um; bytes 26\u201327",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    }
+  ],
+  "limits": {
+    "max_steps": 32,
+    "max_total_delay_ms": 0,
+    "max_transfer_bytes": 96,
+    "max_repeat_count": 1,
+    "max_variables": 16,
+    "minimum_sampling_interval_ms": 200
+  },
+  "planning": {
+    "physical": {
+      "package": "PMSA003 module",
+      "dimensions_mm": {
+        "length": {
+          "min": 38.0,
+          "typical": null,
+          "max": 38.0
+        },
+        "width": {
+          "min": 35.0,
+          "typical": null,
+          "max": 35.0
+        },
+        "height": {
+          "min": 11.8,
+          "typical": null,
+          "max": 11.8
+        }
+      },
+      "terminal_pitch_mm": null,
+      "mounting": "Module connector; mating connector family is unspecified",
+      "pinout": [
+        {
+          "number": "1",
+          "name": "VCC",
+          "function": "Positive power, 5 V",
+          "position": null
+        },
+        {
+          "number": "2",
+          "name": "VCC",
+          "function": "Positive power, 5 V",
+          "position": null
+        },
+        {
+          "number": "3",
+          "name": "GND",
+          "function": "Ground",
+          "position": null
+        },
+        {
+          "number": "4",
+          "name": "GND",
+          "function": "Ground",
+          "position": null
+        },
+        {
+          "number": "5",
+          "name": "RESET",
+          "function": "Active-low reset, 3.3 V TTL",
+          "position": null
+        },
+        {
+          "number": "6",
+          "name": "NC",
+          "function": "No connect",
+          "position": null
+        },
+        {
+          "number": "7",
+          "name": "RX",
+          "function": "UART receive, 3.3 V TTL",
+          "position": null
+        },
+        {
+          "number": "8",
+          "name": "NC",
+          "function": "No connect",
+          "position": null
+        },
+        {
+          "number": "9",
+          "name": "TX",
+          "function": "UART transmit, 3.3 V TTL",
+          "position": null
+        },
+        {
+          "number": "10",
+          "name": "SET",
+          "function": "3.3 V TTL; high/floating is normal, low sleeps",
+          "position": null
+        }
+      ],
+      "layout_notes": [
+        "Module connector pin assignments only; no host-board connector or pin mapping is implied."
+      ]
+    },
+    "electrical": {
+      "supply_voltage_v": {
+        "min": 4.5,
+        "typical": 5.0,
+        "max": 5.5
+      },
+      "logic_high_min_vdd_ratio": null,
+      "logic_low_max_vdd_ratio": null,
+      "interfaces": [
+        "UART, 3.3 V TTL signal level"
+      ],
+      "max_bus_frequency_hz": null
+    },
+    "thermal": {
+      "operating_temperature_c": [
+        {
+          "variant": "PMSA003",
+          "range": {
+            "min": -10.0,
+            "typical": null,
+            "max": 60.0
+          }
+        }
+      ],
+      "storage_temperature_c": {
+        "min": -40.0,
+        "typical": null,
+        "max": 80.0
+      },
+      "max_reflow_temperature_c": null,
+      "junction_to_ambient_c_per_w": null,
+      "notes": []
+    },
+    "power": {
+      "current_profiles": [
+        {
+          "mode": "active",
+          "unit": "mA",
+          "typical": null,
+          "max": 100.0,
+          "condition": "Active mode"
+        },
+        {
+          "mode": "standby",
+          "unit": "uA",
+          "typical": null,
+          "max": 200.0,
+          "condition": "Standby mode"
+        }
+      ],
+      "notes": [
+        "The module fan requires a 5 V supply."
+      ]
+    }
+  }
+}

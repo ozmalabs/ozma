@@ -156,6 +156,13 @@ classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations;
 exposes the persistent generic runtime API; `723dcff` adds a bounded 1-Wire
 temperature read.
 
+`pmsa003.device.json` demonstrates a UART sensor defined entirely in Device
+IR: bounded frame resynchronization, additive checksum assertion, and
+big-endian field extraction all run through the generic operator-bound serial
+service. It remains an external artifact selected with the generic UART map;
+it does not add model-specific node code or a live hardware claim. See
+[`device-ir-pmsa003-acceptance.md`](device-ir-pmsa003-acceptance.md).
+
 `uart_read_frame` adds generic fixed-prefix UART resynchronization with a
 bounded scan, exact frame capture, deadline, and overlap-safe prefix matching
 (runtime ABI 7). Its scan plus frame length count against transfer resources
