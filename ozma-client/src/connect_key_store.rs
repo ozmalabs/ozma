@@ -63,47 +63,33 @@ impl ConnectServiceProofKey {
             .map_err(|_| proof_key_error("sign service proof transcript"))
     }
 
-    /// Prove possession of this enrolled key for a one-time service-session
-    /// challenge. This binds the signature to the Connect offer tuple and
-    /// challenge, but not to a particular DataChannel or DTLS transport.
-    pub fn sign_admission_challenge(
+    /// Sign the canonical v2 channel transcript after verifying the adapter
+    /// signature with the key pinned in this Connect offer.
+    pub fn sign_channel_transcript(
         &self,
         offer: &ConnectServiceSessionOffer,
-        challenge: [u8; 32],
-    ) -> Result<String, ApiError> {
-        if offer.contract_version != 1
+        transcript: &[u8],
+    ) -> Result<[u8; 64], ApiError> {
+        if offer.contract_version != 2
             || offer.service_id != ConnectServiceId::ControllerUiApi
-            || offer.audience != ConnectServiceSessionAudience::ControllerServiceV1
+            || offer.audience != ConnectServiceSessionAudience::ControllerServiceV2
         {
             return Err(crate::error::connect(
                 "Connect service-session offer is not valid for admission proof",
             ));
         }
 
-        let session_id = parse_offer_uuid("session_id", &offer.session_id)?;
-        let device_id = parse_offer_uuid("device_id", &offer.device_id)?;
-        let controller_id = parse_offer_uuid("controller_id", &offer.controller_id)?;
+        let _ = parse_offer_uuid("session_id", &offer.session_id)?;
+        let _ = parse_offer_uuid("device_id", &offer.device_id)?;
+        let _ = parse_offer_uuid("controller_id", &offer.controller_id)?;
+        let _ = parse_offer_uuid("adapter_id", &offer.adapter_id)?;
         if offer.service_proof_public_key != self.public_key_base64()? {
             return Err(crate::error::connect(
                 "Connect service-session offer does not match the stored proof key",
             ));
         }
 
-        let service_id = b"ozma.controller.ui-api";
-        let service_id_len = u16::try_from(service_id.len()).map_err(|_| {
-            crate::error::connect("Connect service identifier is too long for admission proof")
-        })?;
-        let mut transcript = Vec::with_capacity(128);
-        transcript.extend_from_slice(b"ozma-controller-service-admission-v1\0");
-        transcript.extend_from_slice(session_id.as_bytes());
-        transcript.extend_from_slice(device_id.as_bytes());
-        transcript.extend_from_slice(controller_id.as_bytes());
-        transcript.extend_from_slice(&service_id_len.to_be_bytes());
-        transcript.extend_from_slice(service_id);
-        transcript.extend_from_slice(&challenge);
-
-        self.sign(&transcript)
-            .map(|signature| BASE64.encode(signature))
+        self.sign(transcript)
     }
 }
 

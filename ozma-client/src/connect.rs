@@ -10,6 +10,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use base64::Engine;
 use ozma_protocol::ApiError;
 use reqwest::{Client, Method, RequestBuilder, Response};
 use serde::{Deserialize, Serialize};
@@ -325,7 +326,7 @@ pub struct ConnectServiceSessionRequest {
     client_nonce: String,
     #[serde(skip)]
     client_nonce_bytes: [u8; 32],
-    /// Local expectation only; the v1 request body does not include this key.
+    /// Local expectation only; the v2 request body does not include this key.
     #[serde(skip)]
     expected_service_proof_public_key: String,
 }
@@ -348,7 +349,7 @@ impl fmt::Debug for ConnectServiceSessionRequest {
 }
 
 impl ConnectServiceSessionRequest {
-    /// Construct a v1 request from a fresh 32-byte nonce.
+    /// Construct a v2 request from a fresh 32-byte nonce.
     pub fn new(
         device_id: Uuid,
         controller_id: Uuid,
@@ -361,7 +362,7 @@ impl ConnectServiceSessionRequest {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         Self {
-            contract_version: 1,
+            contract_version: 2,
             device_id: device_id.to_string(),
             controller_id: controller_id.to_string(),
             service_id: ConnectServiceId::ControllerUiApi,
@@ -426,6 +427,8 @@ pub struct ConnectServiceSessionOffer {
     pub controller_id: String,
     pub service_id: ConnectServiceId,
     pub service_proof_public_key: String,
+    pub adapter_id: String,
+    pub adapter_channel_signing_public_key: String,
     pub audience: ConnectServiceSessionAudience,
     pub ticket: ConnectServiceSessionTicket,
     /// RFC 3339 timestamp returned by Connect.
@@ -490,8 +493,8 @@ const MAX_CONNECT_SIGNAL_WAIT_SECONDS: u8 = 15;
 /// Fixed audience for a ticket presented to the controller-side service adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum ConnectServiceSessionAudience {
-    #[serde(rename = "ozma-controller-service-v1")]
-    ControllerServiceV1,
+    #[serde(rename = "ozma-controller-service-v2")]
+    ControllerServiceV2,
 }
 
 /// Builder for [`ConnectClient`].
@@ -719,7 +722,7 @@ impl ConnectClient {
                 "Connect service-session authorization offer",
             )
             .await?;
-        if offer.contract_version != 1 {
+        if offer.contract_version != 2 {
             return Err(error::connect(
                 "Connect returned an unsupported service-session contract version",
             )
@@ -727,8 +730,13 @@ impl ConnectClient {
         }
         let response_ids_are_uuids = Uuid::parse_str(&offer.session_id).is_ok()
             && Uuid::parse_str(&offer.device_id).is_ok()
-            && Uuid::parse_str(&offer.controller_id).is_ok();
+            && Uuid::parse_str(&offer.controller_id).is_ok()
+            && Uuid::parse_str(&offer.adapter_id).is_ok();
+        let adapter_key_valid = base64::engine::general_purpose::STANDARD
+            .decode(&offer.adapter_channel_signing_public_key)
+            .is_ok_and(|key| key.len() == 32);
         if !response_ids_are_uuids
+            || !adapter_key_valid
             || offer.device_id != request.device_id
             || offer.controller_id != request.controller_id
             || offer.service_id != ConnectServiceId::ControllerUiApi
