@@ -22,6 +22,7 @@ import json
 import logging
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any, Literal
 
@@ -9228,14 +9229,29 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/controls/action")
     async def trigger_control_action(request: Request, body: dict = {}) -> dict[str, Any]:
-        """Trigger a control action (e.g., scenario.next, audio.mute)."""
+        """Trigger a control action (e.g., scenario.next, audio.mute, media.seek).
+
+        `session` is a separate optional selector for media actions; `value`
+        remains the dynamic action value (normalized 0..1 for `media.seek`).
+        """
         _require_scope(request, SCOPE_WRITE)
         if not controls:
             raise HTTPException(status_code=503, detail="Controls not available")
         action = body.get("action", "")
         value = body.get("value", 1)
         target = body.get("target", "")
-        await controls._execute_action(action, target, value)
+        session = body.get("session")
+        if session is not None and (
+            not isinstance(session, str)
+            or not session
+            or len(session) > 1024
+            or any(unicodedata.category(char) == "Cc" for char in session)
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="session must be a non-empty selector of at most 1024 characters without control characters",
+            )
+        await controls._execute_action(action, target, value, session=session)
         return {"ok": True, "action": action}
 
     @app.get("/api/v1/controls/triggers")
