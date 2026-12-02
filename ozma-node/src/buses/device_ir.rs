@@ -4,7 +4,9 @@
 //! the device definition names only a logical bus binding.
 
 use super::can::{CanAcceptanceFilter, CanSendRequest, MAX_CLASSIC_DATA_BYTES};
+use super::gpio::{self, GpioSetRequest};
 use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
+use super::pwm::PwmSetRequest;
 use super::spi::SpiTransferRequest;
 use super::{encode_hex, parse_hex_bytes, BusState};
 use ozma_device_ir::{
@@ -20,6 +22,7 @@ const MAX_IR_CAN_DATA_BYTES: usize = MAX_CLASSIC_DATA_BYTES;
 /// Bound one blocking receive operation from a device program.
 const MAX_IR_CAN_RECEIVE_TIMEOUT_MS: u32 = 10_000;
 const CAN_RECEIVE_POLL_MS: u64 = 5;
+const NSEC_PER_SEC: u64 = 1_000_000_000;
 
 #[derive(Clone)]
 pub struct BusStateIo {
@@ -273,6 +276,163 @@ impl BusStateIo {
             _ => Err("CAN adapter does not support this operation kind".into()),
         }
     }
+
+    fn gpio_transaction(
+        &self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let Bus::Gpio { chip, line } = &binding.bus else {
+            return Err("GPIO adapter received a non-GPIO binding".into());
+        };
+        let line_number = *line;
+        let line = line.to_string();
+        match action {
+            BusAction::GpioSet(value) => {
+                self.state
+                    .gpio_set(
+                        chip,
+                        &line,
+                        GpioSetRequest {
+                            value: u8::from(value),
+                            pulse: None,
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                Ok(None)
+            }
+            BusAction::GpioRead => {
+                if self.state.config().gpio.direction(chip, line_number)
+                    != Some(gpio::GpioDirection::Input)
+                {
+                    return Err(
+                        "GPIO line is not allowlisted as an input; output lines are write-only"
+                            .into(),
+                    );
+                }
+                let detail = self
+                    .state
+                    .gpio_detail(chip, &line)
+                    .map_err(|error| error.to_string())?;
+                let value = detail.value.ok_or_else(|| {
+                    "GPIO read is only available for an allowlisted input line".to_owned()
+                })?;
+                Ok(Some(Value::Boolean(value != 0)))
+            }
+            _ => Err("GPIO adapter does not support this operation kind".into()),
+        }
+    }
+
+    fn adc_transaction(
+        &self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let Bus::Adc {
+            device,
+            channel,
+            max_samples_per_second,
+        } = &binding.bus
+        else {
+            return Err("ADC adapter received a non-ADC binding".into());
+        };
+        let BusAction::AdcRead { samples } = action else {
+            return Err("ADC adapter does not support this operation kind".into());
+        };
+        if samples == 0 {
+            return Err("ADC sample count must be positive".into());
+        }
+        if u32::from(samples) > *max_samples_per_second {
+            return Err(format!(
+                "ADC sample count {samples} exceeds binding limit of {max_samples_per_second} samples per second"
+            ));
+        }
+
+        // IIO's allowlisted channel API performs one bounded sysfs read. Read
+        // the requested number of samples and return their integer average so
+        // the IR's integer value model remains deterministic.
+        let mut total = 0i128;
+        for _ in 0..samples {
+            let reading = self
+                .state
+                .iio_channel(device, channel)
+                .map_err(|error| error.to_string())?;
+            let value = reading
+                .raw
+                .or_else(|| {
+                    reading.processed.and_then(|value| {
+                        value
+                            .is_finite()
+                            .then_some(value.round())
+                            .and_then(|value| {
+                                (value >= i64::MIN as f64 && value <= i64::MAX as f64)
+                                    .then_some(value as i64)
+                            })
+                    })
+                })
+                .ok_or_else(|| {
+                    format!("ADC channel {device}:{channel} did not return an integer reading")
+                })?;
+            total = total
+                .checked_add(i128::from(value))
+                .ok_or_else(|| "ADC sample sum overflowed".to_owned())?;
+        }
+        let average = total / i128::from(samples);
+        let average =
+            i64::try_from(average).map_err(|_| "ADC average is out of range".to_owned())?;
+        Ok(Some(Value::Integer(average)))
+    }
+
+    fn pwm_transaction(
+        &self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let Bus::Pwm {
+            device,
+            channel,
+            max_hz,
+        } = &binding.bus
+        else {
+            return Err("PWM adapter received a non-PWM binding".into());
+        };
+        let BusAction::PwmSet {
+            frequency_hz,
+            duty_permille,
+        } = action
+        else {
+            return Err("PWM adapter does not support this operation kind".into());
+        };
+        if frequency_hz == 0 {
+            return Err("PWM frequency must be positive".into());
+        }
+        if frequency_hz > *max_hz {
+            return Err(format!(
+                "PWM frequency {frequency_hz} Hz exceeds binding limit of {max_hz} Hz"
+            ));
+        }
+        if duty_permille > 1000 {
+            return Err("PWM duty must be between 0 and 1000 permille".into());
+        }
+        let period_ns = NSEC_PER_SEC / u64::from(frequency_hz);
+        if period_ns == 0 {
+            return Err("PWM frequency is too high to represent as nanoseconds".into());
+        }
+        let duty_ns = period_ns * u64::from(duty_permille) / 1000;
+        self.state
+            .pwm_set(
+                device,
+                channel,
+                PwmSetRequest {
+                    period_ns: Some(period_ns),
+                    duty_ns: Some(duty_ns),
+                    enable: Some(true),
+                    polarity: None,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(None)
+    }
 }
 
 /// A configured, persistent device-program instance backed by Ozma's bus
@@ -338,6 +498,9 @@ impl DeviceIo for BusStateIo {
             Bus::I2c { .. } => self.i2c_transaction(binding, action),
             Bus::Spi { .. } => self.spi_transaction(binding, action),
             Bus::Can { .. } => self.can_transaction(binding, action),
+            Bus::Gpio { .. } => self.gpio_transaction(binding, action),
+            Bus::Adc { .. } => self.adc_transaction(binding, action),
+            Bus::Pwm { .. } => self.pwm_transaction(binding, action),
             _ => Err(format!(
                 "no Ozma device IR adapter is available for {:?}",
                 binding.bus
@@ -377,8 +540,10 @@ mod tests {
     use super::*;
     use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError};
     use std::collections::VecDeque;
+    use std::fs;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
+    use tempfile::TempDir;
 
     #[derive(Clone)]
     struct FakeCan {
@@ -469,6 +634,99 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct FakeGpio {
+        calls: Arc<Mutex<Vec<String>>>,
+        value: u8,
+    }
+
+    impl gpio::GpioBackend for FakeGpio {
+        fn info(&self, chip: &str, line: u32) -> Result<gpio::GpioLineInfo, BusError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("info:{chip}:{line}"));
+            Ok(gpio::GpioLineInfo {
+                chip: chip.to_owned(),
+                line,
+                device: format!("/dev/{chip}"),
+                available: true,
+                kernel_direction: Some(gpio::GpioDirection::Input),
+                kernel_name: None,
+                consumer: None,
+                kernel: false,
+                active_low: false,
+                open_drain: false,
+                open_source: false,
+                bias: None,
+            })
+        }
+
+        fn get(&self, chip: &str, line: u32) -> Result<u8, BusError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("get:{chip}:{line}"));
+            Ok(self.value)
+        }
+
+        fn set(&self, chip: &str, line: u32, value: u8) -> Result<gpio::GpioSetOutcome, BusError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("set:{chip}:{line}:{value}"));
+            Ok(gpio::GpioSetOutcome { value })
+        }
+
+        fn pulse(
+            &self,
+            _: &str,
+            _: u32,
+            _: u8,
+            _: Duration,
+        ) -> Result<gpio::GpioPulseOutcome, BusError> {
+            unreachable!("device IR GPIO adapter does not use pulses")
+        }
+    }
+
+    fn state_with_gpio(config: BusConfig, fake: FakeGpio) -> BusState {
+        BusState::with_all_backends(
+            config,
+            Arc::new(FakeI2c {
+                expected: vec![],
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(FakeSpi {
+                expected: None,
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(fake),
+            Arc::new(can::RealCanBackend::default()),
+        )
+        .unwrap()
+    }
+
+    fn state_with_config(config: BusConfig) -> BusState {
+        BusState::with_all_backends(
+            config,
+            Arc::new(FakeI2c {
+                expected: vec![],
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(FakeSpi {
+                expected: None,
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(gpio::RealGpioBackend::default()),
+            Arc::new(can::RealCanBackend::default()),
+        )
+        .unwrap()
+    }
+
     fn test_binding(address: u16) -> BusBinding {
         BusBinding {
             id: "i2c".into(),
@@ -542,8 +800,215 @@ mod tests {
         let error = io
             .perform(&test_binding(0x41), BusAction::Read { length: 1 })
             .unwrap_err();
-        assert!(error.contains("not allowlisted"));
+        assert!(error.contains("not allowlisted"), "unexpected rejection: {error}");
         assert_eq!(*calls.lock().unwrap(), 0);
+    }
+
+    fn gpio_binding(chip: &str, line: u32) -> BusBinding {
+        BusBinding {
+            id: "gpio".into(),
+            bus: Bus::Gpio {
+                chip: chip.into(),
+                line,
+            },
+        }
+    }
+
+    #[test]
+    fn gpio_actions_use_allowlisted_backend_and_return_input_value() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let config = BusConfig::new()
+            .with_gpio_allow(&["gpiochip0:3:input".into(), "gpiochip0:4:output".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(
+            state_with_gpio(
+                config,
+                FakeGpio {
+                    calls: Arc::clone(&calls),
+                    value: 1,
+                },
+            ),
+            BTreeMap::new(),
+        );
+        assert_eq!(
+            io.perform(&gpio_binding("gpiochip0", 3), BusAction::GpioRead)
+                .unwrap(),
+            Some(Value::Boolean(true))
+        );
+        io.perform(&gpio_binding("gpiochip0", 4), BusAction::GpioSet(false))
+            .unwrap();
+        assert_eq!(
+            calls.lock().unwrap().as_slice(),
+            ["info:gpiochip0:3", "get:gpiochip0:3", "set:gpiochip0:4:0"]
+        );
+    }
+
+    #[test]
+    fn gpio_disallowed_action_is_rejected_before_fake_backend_touch() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let config = BusConfig::new()
+            .with_gpio_allow(&["gpiochip0:3:input".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(
+            state_with_gpio(
+                config,
+                FakeGpio {
+                    calls: Arc::clone(&calls),
+                    value: 0,
+                },
+            ),
+            BTreeMap::new(),
+        );
+        let error = io
+            .perform(&gpio_binding("gpiochip0", 99), BusAction::GpioRead)
+            .unwrap_err();
+        assert!(error.contains("not allowlisted"));
+        assert!(calls.lock().unwrap().is_empty());
+    }
+
+    fn adc_binding(device: &str, channel: &str, max_samples_per_second: u32) -> BusBinding {
+        BusBinding {
+            id: "adc".into(),
+            bus: Bus::Adc {
+                device: device.into(),
+                channel: channel.into(),
+                max_samples_per_second,
+            },
+        }
+    }
+
+    #[test]
+    fn adc_reads_allowlisted_raw_samples_and_bounds_count() {
+        let temp = TempDir::new().unwrap();
+        let device = temp.path().join("iio:device0");
+        fs::create_dir(&device).unwrap();
+        fs::write(device.join("in_voltage0_raw"), "123\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage0".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        assert_eq!(
+            io.perform(
+                &adc_binding("iio:device0", "voltage0", 2),
+                BusAction::AdcRead { samples: 2 },
+            )
+            .unwrap(),
+            Some(Value::Integer(123))
+        );
+        let error = io
+            .perform(
+                &adc_binding("iio:device0", "voltage0", 1),
+                BusAction::AdcRead { samples: 2 },
+            )
+            .unwrap_err();
+        assert!(error.contains("exceeds binding limit"));
+    }
+
+    #[test]
+    fn adc_disallowed_channel_is_rejected_before_sysfs_read() {
+        let temp = TempDir::new().unwrap();
+        let device = temp.path().join("iio:device0");
+        fs::create_dir(&device).unwrap();
+        fs::write(device.join("in_voltage0_raw"), "123\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage0".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        let error = io
+            .perform(
+                &adc_binding("iio:device0", "voltage1", 1),
+                BusAction::AdcRead { samples: 1 },
+            )
+            .unwrap_err();
+        assert!(error.contains("not allowlisted"));
+    }
+
+    fn pwm_binding(device: &str, channel: &str, max_hz: u32) -> BusBinding {
+        BusBinding {
+            id: "pwm".into(),
+            bus: Bus::Pwm {
+                device: device.into(),
+                channel: channel.into(),
+                max_hz,
+            },
+        }
+    }
+
+    #[test]
+    fn pwm_writes_allowlisted_channel_and_validates_bounds() {
+        let temp = TempDir::new().unwrap();
+        let channel = temp.path().join("pwmchip0/pwm0");
+        fs::create_dir_all(&channel).unwrap();
+        fs::write(channel.join("period"), "1000000\n").unwrap();
+        fs::write(channel.join("duty_cycle"), "0\n").unwrap();
+        fs::write(channel.join("enable"), "0\n").unwrap();
+        let config = BusConfig::new()
+            .with_pwm_root(temp.path())
+            .unwrap()
+            .with_pwm_allow(&["pwmchip0:0".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        io.perform(
+            &pwm_binding("pwmchip0", "0", 2_000),
+            BusAction::PwmSet {
+                frequency_hz: 1_000,
+                duty_permille: 250,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(channel.join("period")).unwrap().trim(),
+            "1000000"
+        );
+        assert_eq!(
+            fs::read_to_string(channel.join("duty_cycle"))
+                .unwrap()
+                .trim(),
+            "250000"
+        );
+        assert_eq!(
+            fs::read_to_string(channel.join("enable")).unwrap().trim(),
+            "1"
+        );
+        let error = io
+            .perform(
+                &pwm_binding("pwmchip0", "0", 100),
+                BusAction::PwmSet {
+                    frequency_hz: 101,
+                    duty_permille: 1001,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("exceeds binding limit"));
+    }
+
+    #[test]
+    fn pwm_disallowed_channel_is_rejected_before_sysfs_write() {
+        let temp = TempDir::new().unwrap();
+        let chip = temp.path().join("pwmchip0");
+        fs::create_dir_all(&chip).unwrap();
+        fs::write(chip.join("export"), "").unwrap();
+        let config = BusConfig::new()
+            .with_pwm_root(temp.path())
+            .unwrap()
+            .with_pwm_allow(&["pwmchip0:0".into()])
+            .unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        let error = io
+            .perform(
+                &pwm_binding("pwmchip0", "1", 1_000),
+                BusAction::PwmSet {
+                    frequency_hz: 1_000,
+                    duty_permille: 500,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("not allowlisted"));
+        assert_eq!(fs::read_to_string(chip.join("export")).unwrap(), "");
     }
 
     #[test]
