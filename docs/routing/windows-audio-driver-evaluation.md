@@ -422,10 +422,11 @@ its timestamp is 2011-02-01. The JSON artifact
 `windows-audio-driver-package-audit-vas-public` records the exact INF, SYS,
 and catalog hashes and command results. The first workflow job was marked
 failed because it also tested the x86 catalog against the INF/SYS; those files
-are absent from that catalog. The workflow has been corrected to test the
-AMD64 catalog and membership only. Its rerun
-[46977033716](https://github.com/ozmalabs/ozma/actions/runs/46977033716) was
-queued at the time of this update.
+are absent from that catalog. The corrected x64-only job succeeded in
+[run 46977033716](https://github.com/ozmalabs/ozma/actions/runs/46977033716/job/143807315837).
+The overall workflow remains failed because the VAD 25.7.23 and 25.7.14 jobs
+reject their respective packages under `/kp`, matching the existing audit
+findings; the VAS x64 job itself passed.
 
 This is a positive `/kp` result for these exact publicly downloadable x64
 files, not proof of current Windows retail Code Integrity loading or
