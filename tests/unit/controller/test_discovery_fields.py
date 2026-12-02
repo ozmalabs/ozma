@@ -13,6 +13,8 @@ import pytest
 from config import Config
 from discovery import (
     DiscoveryService,
+    _mesh_quic_fingerprint_from_txt,
+    _mesh_quic_port_from_txt,
     _mesh_transports_from_txt,
     _protocol_from_txt,
     _seat_id_from_txt,
@@ -84,6 +86,22 @@ class TestTxtFieldHelpers:
         assert _mesh_transports_from_txt({}) == ["wg"]
         assert _mesh_transports_from_txt({"mesh_transports": ""}) == ["wg"]
 
+    def test_mesh_quic_endpoint_defaults_legacy_and_parses_the_pin(self):
+        assert _mesh_quic_port_from_txt({}) is None
+        assert _mesh_quic_port_from_txt({"mesh_quic_port": "51821"}) == 51821
+        assert _mesh_quic_port_from_txt({"mesh_quic_port": "0"}) is None
+        assert _mesh_quic_port_from_txt({"mesh_quic_port": "not-a-port"}) is None
+        fingerprint = "AB" * 32
+        assert (
+            _mesh_quic_fingerprint_from_txt({"mesh_quic_fingerprint": fingerprint})
+            == fingerprint.lower()
+        )
+        assert _mesh_quic_fingerprint_from_txt({}) is None
+        assert (
+            _mesh_quic_fingerprint_from_txt({"mesh_quic_fingerprint": "deadbeef"})
+            is None
+        )
+
     def test_vm_ip_prefers_the_python_mdns_key_then_the_direct_alias(self):
         assert _vm_guest_ip_from_txt({"vm_ip": "10.0.0.42"}) == "10.0.0.42"
         assert _vm_guest_ip_from_txt({"vm_guest_ip": "10.0.0.43"}) == "10.0.0.43"
@@ -137,6 +155,34 @@ class TestDiscoveryRegistration:
         )
         assert legacy.mesh_transports == ["wg"]
         assert legacy.to_dict()["mesh_transports"] == ["wg"]
+
+    async def test_mesh_quic_endpoint_is_stored_and_legacy_defaults_to_none(self, monkeypatch):
+        fingerprint = "ab" * 32
+        node = await _resolve(
+            monkeypatch,
+            "quic-node._ozma._udp.local.",
+            {
+                "proto": "1",
+                "role": "compute",
+                "hw": "soft",
+                "mesh_transports": "wg,quic",
+                "mesh_quic_port": "51821",
+                "mesh_quic_fingerprint": fingerprint,
+            },
+        )
+        assert node.mesh_quic_port == 51821
+        assert node.mesh_quic_fingerprint == fingerprint
+        assert node.to_dict()["mesh_quic_port"] == 51821
+        assert node.to_dict()["mesh_quic_fingerprint"] == fingerprint
+
+        legacy = await _resolve(
+            monkeypatch,
+            "legacy-quic._ozma._udp.local.",
+            {"proto": "1", "role": "compute", "hw": "soft"},
+        )
+        assert legacy.mesh_quic_port is None
+        assert legacy.mesh_quic_fingerprint is None
+        assert "mesh_quic_fingerprint" not in legacy.to_dict()
 
     async def test_python_soft_node_still_parses_vm_ip_without_seat_id(self, monkeypatch):
         node = await _resolve(

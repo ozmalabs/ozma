@@ -52,10 +52,22 @@ use crate::discovery::{
 use crate::discovery_auth::{ClusterSigningKey, DEFAULT_REFRESH_INTERVAL};
 use crate::error::{MeshError, Result};
 use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
+#[cfg(feature = "quic")]
+use crate::quic_tunnel::{
+    MeshQuicConfig, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
+};
+
+/// Placeholder so the constructor signature is stable when the crate is built
+/// without the `quic` feature. It carries no identity and activates nothing.
+#[cfg(not(feature = "quic"))]
+#[derive(Clone, Debug, Default)]
+pub struct MeshQuicConfig;
 use crate::rotation::{validate_grace, KeyRotation, RotationSchedule, RotationStatus};
+#[cfg(feature = "quic")]
+use crate::transport::{compiled_transports, TunnelDescriptor};
 use crate::transport::{
-    compiled_transports, format_transport_list, MeshTransport, MeshTransportGuard,
-    MeshTransportPreference,
+    format_transport_list, parse_certificate_fingerprint, MeshLink, MeshLinkStats, MeshTransport,
+    MeshTransportGuard, MeshTransportPreference,
 };
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
@@ -79,13 +91,13 @@ fn wireguard_buffer_len(plaintext_len: usize) -> Result<usize> {
         .ok_or_else(|| MeshError::TunnelError("WireGuard packet size overflows usize".to_owned()))
 }
 
-/// The peer link table carries the WireGuard dataplane today. A QUIC selection
-/// is honest about the missing listener instead of silently falling back.
+/// The peer link table carries both transports. WireGuard peers get a
+/// boringtun tunnel; QUIC peers get an authenticated [`MeshLink`].
 fn ensure_wireguard_link(transport: MeshTransport, peer_id: &str) -> Result<()> {
     if transport != MeshTransport::WireGuard {
         return Err(MeshError::TransportUnavailable(format!(
-            "peer {peer_id} selected the {transport} mesh transport, but no QUIC mesh \
-             listener is configured on this node"
+            "peer {peer_id} selected the {transport} mesh transport, but this manager \
+             has no QUIC transport configured"
         )));
     }
     Ok(())
@@ -190,8 +202,12 @@ pub(crate) struct PeerState {
     /// used to infer the endpoint when an explicit candidate is configured.
     endpoint: SocketAddr,
     /// boringtun userspace WireGuard tunnel for this peer, using the current
-    /// local private key.
-    tunnel: Box<dyn PeerTunnel>,
+    /// local private key. `None` for QUIC-transport peers.
+    tunnel: Option<Box<dyn PeerTunnel>>,
+    /// Outbound authenticated QUIC link (this node dialled the peer).
+    quic_outbound: Option<Arc<dyn MeshLink>>,
+    /// Inbound authenticated QUIC link (the peer dialled this node).
+    quic_inbound: Option<Arc<dyn MeshLink>>,
     /// Old-key tunnel kept only for the bounded rotation grace window so
     /// in-flight handshakes can complete.
     grace_tunnel: Option<Box<dyn PeerTunnel>>,
@@ -201,6 +217,45 @@ pub(crate) struct PeerState {
     origin: PeerOrigin,
     /// Capabilities advertised by a discovered peer.
     capabilities: Vec<String>,
+}
+
+impl PeerState {
+    fn quic_link(&self) -> Option<&Arc<dyn MeshLink>> {
+        self.quic_outbound
+            .as_ref()
+            .filter(|link| link.is_established())
+            .or_else(|| {
+                self.quic_inbound
+                    .as_ref()
+                    .filter(|link| link.is_established())
+            })
+    }
+
+    /// Aggregate counters across both directions of the QUIC relationship.
+    fn quic_stats(&self) -> Option<MeshLinkStats> {
+        let links: Vec<&Arc<dyn MeshLink>> =
+            [self.quic_outbound.as_ref(), self.quic_inbound.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter(|link| link.is_established())
+                .collect();
+        let mut links = links.into_iter();
+        let mut stats = links.next()?.stats();
+        for link in links {
+            let other = link.stats();
+            stats.established = true;
+            stats.tx_bytes = stats.tx_bytes.saturating_add(other.tx_bytes);
+            stats.rx_bytes = stats.rx_bytes.saturating_add(other.rx_bytes);
+            stats.tx_packets = stats.tx_packets.saturating_add(other.tx_packets);
+            stats.rx_packets = stats.rx_packets.saturating_add(other.rx_packets);
+            stats.loss = stats.loss.max(other.loss);
+            stats.rtt_ms = match (stats.rtt_ms, other.rtt_ms) {
+                (Some(current), Some(other)) => Some(current.min(other)),
+                (current, other) => current.or(other),
+            };
+        }
+        Some(stats)
+    }
 }
 
 /// Where a peer entry came from.
@@ -259,6 +314,27 @@ pub enum PeerChange {
     Unchanged,
     /// The same authorized peer changed endpoint; its tunnel was replaced.
     Updated { previous: MeshNode },
+}
+
+// ── QUIC runtime ─────────────────────────────────────────────────────────────
+
+#[cfg(feature = "quic")]
+struct MeshQuicRuntime {
+    listener: Arc<QuicTunnelListener>,
+    connector: QuicTunnelConnector,
+    fingerprint: String,
+    /// Inbound links accepted before the peer record was installed.
+    pending_inbound: Arc<StdMutex<HashMap<String, Arc<dyn MeshLink>>>>,
+}
+
+#[cfg(feature = "quic")]
+impl MeshQuicRuntime {
+    fn take_pending_inbound(&self, peer_id: &str) -> Option<Arc<dyn MeshLink>> {
+        self.pending_inbound
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(peer_id)
+    }
 }
 
 // ── Lock-protected inner state ────────────────────────────────────────────────
@@ -433,10 +509,17 @@ pub fn advertisement_properties(
         format!("wg_port={port}"),
         format!(
             "mesh_transports={}",
-            format_transport_list(&compiled_transports())
+            format_transport_list(&node.mesh_transports)
         ),
         "proto=1".to_owned(),
     ];
+    if node.mesh_quic_port != 0 {
+        properties.push(format!("mesh_quic_port={}", node.mesh_quic_port));
+    }
+    if let Some(fingerprint) = &node.mesh_quic_fingerprint {
+        parse_certificate_fingerprint(fingerprint)?;
+        properties.push(format!("mesh_quic_fingerprint={fingerprint}"));
+    }
 
     let previous = normalize_previous_pubkeys(previous_public_keys, wg_pubkey)?;
     if !previous.is_empty() {
@@ -525,6 +608,15 @@ pub struct MeshManager {
     /// `OZMA_MESH_TRANSPORT` preference used for every peer link.
     transport_preference: MeshTransportPreference,
 
+    /// Transports this manager can actually activate (QUIC only when a
+    /// listener/connector was provisioned).
+    local_transports: Vec<MeshTransport>,
+
+    /// Provisioned QUIC listener + connector. `None` keeps WireGuard-only
+    /// behaviour and never advertises QUIC.
+    #[cfg(feature = "quic")]
+    quic: Option<Arc<MeshQuicRuntime>>,
+
     /// At most one active transport per peer.
     transports: MeshTransportGuard,
 }
@@ -578,6 +670,30 @@ impl MeshManager {
         signer: Option<Arc<ClusterSigningKey>>,
         transport_preference: MeshTransportPreference,
     ) -> Result<Self> {
+        Self::new_with_capabilities_signer_transport_and_quic(
+            node,
+            private_key,
+            capabilities,
+            signer,
+            transport_preference,
+            None,
+        )
+        .await
+    }
+
+    /// Full constructor with an optional provisioned QUIC identity/listener.
+    ///
+    /// With `quic = Some`, the listener binds before the mDNS advertisement so
+    /// the TXT record carries the real QUIC port and certificate fingerprint.
+    /// Without it the manager is WireGuard-only and stops advertising QUIC.
+    pub async fn new_with_capabilities_signer_transport_and_quic(
+        mut node: MeshNode,
+        private_key: WgPrivateKey,
+        capabilities: Vec<String>,
+        signer: Option<Arc<ClusterSigningKey>>,
+        transport_preference: MeshTransportPreference,
+        quic: Option<MeshQuicConfig>,
+    ) -> Result<Self> {
         // Bind the WireGuard UDP socket on all interfaces.
         // Use port 0 to let the OS pick an ephemeral port when wg_port == 0.
         let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), node.wg_port);
@@ -588,6 +704,68 @@ impl MeshManager {
             .map_err(|e| MeshError::TunnelError(format!("set_nonblocking: {e}")))?;
 
         let actual_port = socket.local_addr()?.port();
+
+        #[cfg(feature = "quic")]
+        let quic_runtime = match quic {
+            Some(config) => {
+                let fingerprint = config.identity.fingerprint();
+                let listener = QuicTunnelListener::bind_dynamic(
+                    config.bind_addr,
+                    config.identity.clone(),
+                    config.tunnel.clone(),
+                )?;
+                let quic_port = listener.local_addr()?.port();
+                let connector = QuicTunnelConnector::new(config.identity, config.tunnel)?;
+                node.mesh_quic_port = quic_port;
+                node.mesh_quic_fingerprint = Some(fingerprint.clone());
+                if !node.mesh_transports.contains(&MeshTransport::Quic) {
+                    node.mesh_transports.push(MeshTransport::Quic);
+                }
+                if !node.mesh_transports.contains(&MeshTransport::WireGuard) {
+                    node.mesh_transports.push(MeshTransport::WireGuard);
+                }
+                info!(
+                    node_id = %node.id,
+                    quic_port,
+                    fingerprint = %fingerprint,
+                    "MeshManager: QUIC mesh listener bound"
+                );
+                Some(Arc::new(MeshQuicRuntime {
+                    listener: Arc::new(listener),
+                    connector,
+                    fingerprint,
+                    pending_inbound: Arc::new(StdMutex::new(HashMap::new())),
+                }))
+            }
+            None => {
+                node.mesh_transports
+                    .retain(|transport| *transport != MeshTransport::Quic);
+                if node.mesh_transports.is_empty() {
+                    node.mesh_transports.push(MeshTransport::WireGuard);
+                }
+                None
+            }
+        };
+        #[cfg(not(feature = "quic"))]
+        {
+            node.mesh_quic_port = 0;
+            node.mesh_quic_fingerprint = None;
+            node.mesh_transports
+                .retain(|transport| *transport != MeshTransport::Quic);
+            if node.mesh_transports.is_empty() {
+                node.mesh_transports.push(MeshTransport::WireGuard);
+            }
+            let _ = quic;
+        }
+
+        #[cfg(feature = "quic")]
+        let local_transports = if quic_runtime.is_some() {
+            compiled_transports()
+        } else {
+            vec![MeshTransport::WireGuard]
+        };
+        #[cfg(not(feature = "quic"))]
+        let local_transports = vec![MeshTransport::WireGuard];
 
         info!(
             node_id = %node.id,
@@ -623,7 +801,7 @@ impl MeshManager {
         let (packet_tx, packet_rx) = mpsc::channel(DEFAULT_PACKET_QUEUE);
         let rotation = Arc::new(StdMutex::new(KeyRotation::new(private_key)));
 
-        Ok(Self {
+        let manager = Self {
             identity: Arc::new(StdMutex::new(node)),
             inner: Arc::new(RwLock::new(Inner {
                 peers: HashMap::new(),
@@ -644,8 +822,13 @@ impl MeshManager {
             timer_poll_interval: DEFAULT_TIMER_POLL_INTERVAL,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             transport_preference,
+            local_transports,
+            #[cfg(feature = "quic")]
+            quic: quic_runtime,
             transports: MeshTransportGuard::default(),
-        })
+        };
+        manager.spawn_quic_accept_loop();
+        Ok(manager)
     }
 
     /// Select the single transport for `peer`.
@@ -655,7 +838,7 @@ impl MeshManager {
     /// fall back and return a typed error when either side lacks it.
     pub fn select_transport(&self, peer: &MeshNode) -> Result<MeshTransport> {
         self.transport_preference
-            .select(&compiled_transports(), &peer.mesh_transports)
+            .select(&self.local_transports, &peer.mesh_transports)
     }
 
     /// Transport currently active for a peer, if any.
@@ -666,6 +849,262 @@ impl MeshManager {
     /// Local transport preference.
     pub fn transport_preference(&self) -> MeshTransportPreference {
         self.transport_preference
+    }
+
+    /// Transports this manager can actually activate.
+    pub fn local_transports(&self) -> &[MeshTransport] {
+        &self.local_transports
+    }
+
+    /// Bound QUIC mesh listener port, when provisioned.
+    pub fn quic_port(&self) -> Option<u16> {
+        #[cfg(feature = "quic")]
+        {
+            self.quic
+                .as_ref()
+                .and_then(|runtime| runtime.listener.local_addr().ok())
+                .map(|address| address.port())
+                .or_else(|| {
+                    let port = self.node().mesh_quic_port;
+                    (port != 0).then_some(port)
+                })
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            None
+        }
+    }
+
+    /// Local certificate fingerprint advertised to peers, when provisioned.
+    pub fn quic_fingerprint(&self) -> Option<String> {
+        #[cfg(feature = "quic")]
+        {
+            self.quic
+                .as_ref()
+                .map(|runtime| runtime.fingerprint.clone())
+                .or_else(|| self.node().mesh_quic_fingerprint)
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            None
+        }
+    }
+
+    /// Add a peer certificate to the QUIC listener's trusted set.
+    ///
+    /// The manager does this itself before dialling a QUIC peer; it is public
+    /// so an embedding service can pre-trust peers that will dial in first.
+    pub fn trust_quic_peer(&self, peer: &MeshNode) -> Result<()> {
+        #[cfg(feature = "quic")]
+        {
+            let runtime = self.quic.as_ref().ok_or_else(|| {
+                MeshError::TransportUnavailable(
+                    "this manager has no QUIC mesh listener configured".to_owned(),
+                )
+            })?;
+            let fingerprint = peer.mesh_quic_fingerprint.as_deref().ok_or_else(|| {
+                MeshError::TunnelUnauthenticated(format!(
+                    "peer {} advertises the QUIC transport without a certificate fingerprint",
+                    peer.id
+                ))
+            })?;
+            runtime
+                .listener
+                .trust_peer(TrustedMeshPeer::new(peer.clone(), fingerprint)?)
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = peer;
+            Err(MeshError::TransportUnavailable(
+                "this build has no QUIC mesh transport".to_owned(),
+            ))
+        }
+    }
+
+    /// Dial a peer with its advertised certificate pin and return the link.
+    async fn connect_quic(
+        &self,
+        peer: &MeshNode,
+        underlay_ip: Option<Ipv4Addr>,
+    ) -> Result<Arc<dyn MeshLink>> {
+        #[cfg(feature = "quic")]
+        {
+            let runtime = self.quic.as_ref().ok_or_else(|| {
+                MeshError::TransportUnavailable(
+                    "this manager has no QUIC mesh transport configured".to_owned(),
+                )
+            })?;
+            if peer.mesh_quic_port == 0 {
+                return Err(MeshError::TransportInvalid(format!(
+                    "peer {} advertises the QUIC transport without a listener port",
+                    peer.id
+                )));
+            }
+            let fingerprint = peer.mesh_quic_fingerprint.clone().ok_or_else(|| {
+                MeshError::TunnelUnauthenticated(format!(
+                    "peer {} advertises the QUIC transport without a certificate fingerprint",
+                    peer.id
+                ))
+            })?;
+            let address = match underlay_ip {
+                Some(address) => address,
+                None => peer
+                    .mesh_ip
+                    .parse::<Ipv4Addr>()
+                    .map_err(|_| MeshError::InvalidIp(peer.mesh_ip.clone()))?,
+            };
+            let endpoint = SocketAddr::new(IpAddr::V4(address), peer.mesh_quic_port);
+            let descriptor = TunnelDescriptor::quic(endpoint.to_string(), fingerprint, None, 0);
+            descriptor.validate()?;
+
+            // The remote listener authenticates our client certificate, so it must
+            // already trust us. Trusting the peer here covers the server side of
+            // the same relationship before we dial.
+            self.trust_quic_peer(peer)?;
+            match runtime.connector.connect(peer.clone(), &descriptor).await {
+                Ok(link) => {
+                    info!(
+                        peer_id = %peer.id,
+                        %endpoint,
+                        mtu = link.mtu(),
+                        "MeshManager: QUIC mesh link established"
+                    );
+                    Ok(Arc::new(link))
+                }
+                Err(error) => {
+                    runtime.listener.untrust_peer(&peer.id);
+                    Err(error)
+                }
+            }
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = (peer, underlay_ip);
+            Err(MeshError::TransportUnavailable(
+                "this build has no QUIC mesh transport".to_owned(),
+            ))
+        }
+    }
+
+    /// Adopt an inbound QUIC link that arrived before the peer record.
+    fn take_pending_quic_inbound(&self, peer_id: &str) -> Option<Arc<dyn MeshLink>> {
+        #[cfg(feature = "quic")]
+        {
+            self.quic
+                .as_ref()
+                .and_then(|runtime| runtime.take_pending_inbound(peer_id))
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = peer_id;
+            None
+        }
+    }
+
+    /// Spawn the listener accept loop. Inbound links are matched to a peer
+    /// record; a trusted certificate with no registered peer is closed rather
+    /// than installed silently.
+    fn spawn_quic_accept_loop(&self) {
+        #[cfg(feature = "quic")]
+        let Some(runtime) = self.quic.as_ref() else {
+            return;
+        };
+        #[cfg(not(feature = "quic"))]
+        return;
+
+        #[cfg(feature = "quic")]
+        {
+            let listener = Arc::clone(&runtime.listener);
+            let pending_inbound = Arc::clone(&runtime.pending_inbound);
+            let inner = Arc::clone(&self.inner);
+            let packet_tx = self.packet_tx.clone();
+            let packet_drops = Arc::clone(&self.packet_drops);
+            tokio::spawn(async move {
+                loop {
+                    match listener.accept().await {
+                        Ok(link) => {
+                            let link: Arc<dyn MeshLink> = Arc::new(link);
+                            let peer_id = link.peer().id.clone();
+                            let mut guard = inner.write().await;
+                            let Some(peer) = guard.peers.get_mut(&peer_id) else {
+                                drop(guard);
+                                // The peer is trusted but its record may not be
+                                // installed yet (the other side dialled first).
+                                // Park the authenticated link until add_peer
+                                // adopts it; never close a working handshake.
+                                let previous = {
+                                    let mut pending = pending_inbound
+                                        .lock()
+                                        .unwrap_or_else(|error| error.into_inner());
+                                    pending.insert(peer_id.clone(), link)
+                                };
+                                if let Some(previous) = previous {
+                                    let _ = previous.close().await;
+                                }
+                                debug!(peer_id = %peer_id,
+                                       "QUIC mesh inbound link parked until the peer is added");
+                                continue;
+                            };
+                            if let Some(previous) = peer.quic_inbound.take() {
+                                let _ = previous.close().await;
+                            }
+                            peer.quic_inbound = Some(Arc::clone(&link));
+                            drop(guard);
+                            spawn_quic_link_receiver(link, packet_tx.clone(), packet_drops.clone());
+                        }
+                        Err(error) => {
+                            if listener.is_closed() {
+                                debug!(%error, "QUIC mesh listener closed");
+                                break;
+                            }
+                            // An idle accept timeout is normal: keep listening.
+                            if !matches!(error, MeshError::TransportUnavailable(_)) {
+                                warn!(%error, "QUIC mesh accept failed");
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /// Close QUIC links and the listener (called from [`MeshManager::stop`]).
+    async fn close_quic(&self) {
+        #[cfg(feature = "quic")]
+        {
+            let Some(runtime) = self.quic.as_ref() else {
+                return;
+            };
+            runtime.listener.close();
+        }
+        let links: Vec<Arc<dyn MeshLink>> = {
+            let guard = self.inner.read().await;
+            guard
+                .peers
+                .values()
+                .flat_map(|peer| {
+                    [peer.quic_outbound.as_ref(), peer.quic_inbound.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                })
+                .collect()
+        };
+        #[cfg(feature = "quic")]
+        let links = {
+            let mut links = links;
+            if let Some(runtime) = self.quic.as_ref() {
+                let mut pending = runtime
+                    .pending_inbound
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                links.extend(pending.drain().map(|(_, link)| link));
+            }
+            links
+        };
+        for link in links {
+            let _ = link.close().await;
+        }
     }
 
     /// Current node identity (public key changes after rotation).
@@ -814,7 +1253,11 @@ impl MeshManager {
                         let peer = guard.peers.values_mut().find(|p| p.endpoint == src);
 
                         if let Some(peer) = peer {
-                            let mut result = peer.tunnel.decapsulate(None, pkt, &mut out);
+                            let Some(tunnel) = peer.tunnel.as_mut() else {
+                                debug!(src = %src, "WireGuard: packet for a QUIC-only peer, ignoring");
+                                continue;
+                            };
+                            let mut result = tunnel.decapsulate(None, pkt, &mut out);
                             // During rotation grace, a handshake from a peer
                             // that still knows the old public key is accepted by
                             // the old tunnel. Only consult it after the current
@@ -876,6 +1319,16 @@ impl MeshManager {
     pub fn stop(&self) {
         self.started.store(false, Ordering::SeqCst);
         self.stop_notify.notify_waiters();
+        #[cfg(feature = "quic")]
+        if let Some(runtime) = self.quic.as_ref() {
+            runtime.listener.close();
+        }
+    }
+
+    /// Stop the receive loops and close every QUIC link/listener.
+    pub async fn shutdown(&self) {
+        self.stop();
+        self.close_quic().await;
     }
 
     // ── Key rotation ─────────────────────────────────────────────────────────
@@ -906,6 +1359,7 @@ impl MeshManager {
         let peers: Vec<(String, MeshNode)> = guard
             .peers
             .iter()
+            .filter(|(_, peer)| peer.tunnel.is_some())
             .map(|(id, peer)| (id.clone(), peer.node.clone()))
             .collect();
         let mut created: Vec<(String, Box<dyn PeerTunnel>)> = Vec::with_capacity(peers.len());
@@ -979,10 +1433,12 @@ impl MeshManager {
         let grace_expires = now + grace;
         for (id, tunnel) in created {
             if let Some(peer) = guard.peers.get_mut(&id) {
-                let old_tunnel = std::mem::replace(&mut peer.tunnel, tunnel);
+                if let Some(current) = peer.tunnel.as_mut() {
+                    let old_tunnel = std::mem::replace(current, tunnel);
                 peer.grace_tunnel = Some(old_tunnel);
                 peer.grace_expires = Some(grace_expires);
             }
+        }
         }
         drop(guard);
         if let Some(advertiser) = advertiser {
@@ -1100,24 +1556,60 @@ impl MeshManager {
     ) -> Result<()> {
         validate_peer_node(&peer_node)?;
         validate_peer_endpoint(endpoint)?;
+        if self.inner.read().await.peers.contains_key(&peer_node.id) {
+            return Err(MeshError::PeerAlreadyExists(peer_node.id.clone()));
+        }
+        let transport = self.select_transport(&peer_node)?;
+        let quic_link = match transport {
+            MeshTransport::WireGuard => {
+                ensure_wireguard_link(transport, &peer_node.id)?;
+                None
+            }
+            MeshTransport::Quic => {
+                let IpAddr::V4(address) = endpoint.ip() else {
+                    return Err(MeshError::InvalidIp(format!(
+                        "QUIC peer endpoint {endpoint} must be IPv4"
+                    )));
+                };
+                Some(self.connect_quic(&peer_node, Some(address)).await?)
+            }
+        };
         let mut guard = self.inner.write().await;
 
         if guard.peers.contains_key(&peer_node.id) {
             return Err(MeshError::PeerAlreadyExists(peer_node.id.clone()));
         }
 
-        let transport = self.select_transport(&peer_node)?;
-        ensure_wireguard_link(transport, &peer_node.id)?;
-        let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+        let tunnel = match transport {
+            MeshTransport::WireGuard => Some(self.create_tunnel(&peer_node, &mut guard)?),
+            MeshTransport::Quic => None,
+        };
         self.transports.activate(&peer_node.id, transport)?;
+        let quic_inbound = self.take_pending_quic_inbound(&peer_node.id);
 
         info!(
             peer_id    = %peer_node.id,
             peer_ip    = %peer_node.mesh_ip,
             peer_port  = peer_node.wg_port,
             peer_pubkey = %peer_node.wg_pubkey,
+            transport = %transport,
             "MeshManager: static peer added"
         );
+
+        if let Some(link) = quic_link.as_ref() {
+            spawn_quic_link_receiver(
+                Arc::clone(link),
+                self.packet_tx.clone(),
+                Arc::clone(&self.packet_drops),
+            );
+        }
+        if let Some(link) = quic_inbound.as_ref() {
+            spawn_quic_link_receiver(
+                Arc::clone(link),
+                self.packet_tx.clone(),
+                Arc::clone(&self.packet_drops),
+            );
+        }
 
         guard.peers.insert(
             peer_node.id.clone(),
@@ -1125,6 +1617,8 @@ impl MeshManager {
                 node: peer_node,
                 endpoint,
                 tunnel,
+                quic_outbound: quic_link,
+                quic_inbound,
                 grace_tunnel: None,
                 grace_expires: None,
                 origin: PeerOrigin::Static,
@@ -1236,9 +1730,19 @@ impl MeshManager {
                     )));
                 }
             }
+            let quic_link = match transport {
+                MeshTransport::WireGuard => {
             ensure_wireguard_link(transport, &peer_node.id)?;
-            let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+                    None
+                }
+                MeshTransport::Quic => Some(self.connect_quic(&peer_node, underlay_ip).await?),
+            };
+            let tunnel = match transport {
+                MeshTransport::WireGuard => Some(self.create_tunnel(&peer_node, &mut guard)?),
+                MeshTransport::Quic => None,
+            };
             self.transports.activate(&peer_node.id, transport)?;
+            let quic_inbound = self.take_pending_quic_inbound(&peer_node.id);
             if previous.wg_pubkey == peer_node.wg_pubkey {
                 info!(
                     peer_id = %peer_node.id,
@@ -1255,39 +1759,85 @@ impl MeshManager {
                     "MeshManager: discovered peer public key rotated"
                 );
             }
-            guard.peers.insert(
+            if let Some(link) = quic_link.as_ref() {
+                spawn_quic_link_receiver(
+                    Arc::clone(link),
+                    self.packet_tx.clone(),
+                    Arc::clone(&self.packet_drops),
+                );
+            }
+            if let Some(link) = quic_inbound.as_ref() {
+                spawn_quic_link_receiver(
+                    Arc::clone(link),
+                    self.packet_tx.clone(),
+                    Arc::clone(&self.packet_drops),
+                );
+            }
+            let previous_state = guard.peers.insert(
                 peer_node.id.clone(),
                 PeerState {
                     node: peer_node,
                     endpoint,
                     tunnel,
+                    quic_outbound: quic_link,
+                    quic_inbound,
                     grace_tunnel: None,
                     grace_expires: None,
                     origin: PeerOrigin::Discovered,
                     capabilities,
                 },
             );
+            if let Some(previous_state) = previous_state {
+                close_peer_links(previous_state).await;
+            }
             return Ok(PeerChange::Updated { previous });
         }
 
         self.reject_other_owner(&guard, &peer_node)?;
         let transport = self.select_transport(&peer_node)?;
+        let quic_link = match transport {
+            MeshTransport::WireGuard => {
         ensure_wireguard_link(transport, &peer_node.id)?;
-        let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+                None
+            }
+            MeshTransport::Quic => Some(self.connect_quic(&peer_node, underlay_ip).await?),
+        };
+        let tunnel = match transport {
+            MeshTransport::WireGuard => Some(self.create_tunnel(&peer_node, &mut guard)?),
+            MeshTransport::Quic => None,
+        };
         self.transports.activate(&peer_node.id, transport)?;
+        let quic_inbound = self.take_pending_quic_inbound(&peer_node.id);
         info!(
             peer_id = %peer_node.id,
             peer_ip = %peer_node.mesh_ip,
             peer_port = peer_node.wg_port,
             %endpoint,
+            transport = %transport,
             "MeshManager: discovered peer added"
         );
+        if let Some(link) = quic_link.as_ref() {
+            spawn_quic_link_receiver(
+                Arc::clone(link),
+                self.packet_tx.clone(),
+                Arc::clone(&self.packet_drops),
+            );
+        }
+        if let Some(link) = quic_inbound.as_ref() {
+            spawn_quic_link_receiver(
+                Arc::clone(link),
+                self.packet_tx.clone(),
+                Arc::clone(&self.packet_drops),
+            );
+        }
         guard.peers.insert(
             peer_node.id.clone(),
             PeerState {
                 node: peer_node,
                 endpoint,
                 tunnel,
+                quic_outbound: quic_link,
+                quic_inbound,
                 grace_tunnel: None,
                 grace_expires: None,
                 origin: PeerOrigin::Discovered,
@@ -1311,10 +1861,21 @@ impl MeshManager {
                 "static peer {peer_id} cannot be removed by discovery"
             )));
         }
-        let removed = guard.peers.remove(peer_id).expect("peer was present").node;
+        let removed = guard.peers.remove(peer_id).expect("peer was present");
         self.transports.deactivate(peer_id);
+        #[cfg(feature = "quic")]
+        if let Some(runtime) = self.quic.as_ref() {
+            runtime.listener.untrust_peer(peer_id);
+        }
+        let removed_node = removed.node.clone();
+        let pending = self.take_pending_quic_inbound(peer_id);
+        drop(guard);
+        close_peer_links(removed).await;
+        if let Some(pending) = pending {
+            let _ = pending.close().await;
+        }
         info!(peer_id = %peer_id, "MeshManager: discovered peer removed");
-        Ok(Some(removed))
+        Ok(Some(removed_node))
     }
 
     /// Create a boringtun tunnel for `peer_node` with a fresh local index.
@@ -1372,10 +1933,19 @@ impl MeshManager {
     /// Returns [`MeshError::PeerNotFound`] if no such peer exists.
     pub async fn remove_peer(&self, peer_id: &str) -> Result<()> {
         let mut guard = self.inner.write().await;
-        if guard.peers.remove(peer_id).is_none() {
+        let Some(peer) = guard.peers.remove(peer_id) else {
             return Err(MeshError::PeerNotFound(peer_id.to_owned()));
-        }
+        };
         self.transports.deactivate(peer_id);
+        #[cfg(feature = "quic")]
+        if let Some(runtime) = self.quic.as_ref() {
+            runtime.listener.untrust_peer(peer_id);
+        }
+        drop(guard);
+        close_peer_links(peer).await;
+        if let Some(pending) = self.take_pending_quic_inbound(peer_id) {
+            let _ = pending.close().await;
+        }
         info!(peer_id = %peer_id, "MeshManager: peer removed");
         Ok(())
     }
@@ -1398,7 +1968,25 @@ impl MeshManager {
             .peers
             .values()
             .map(|peer| {
-                let (age, tx_bytes, rx_bytes, loss, rtt_ms) = peer.tunnel.stats();
+                if let Some(stats) = peer.quic_stats() {
+                    return PeerStatus {
+                        node: peer.node.clone(),
+                        origin: peer.origin,
+                        capabilities: peer.capabilities.clone(),
+                        endpoint: peer.endpoint.to_string(),
+                        established: stats.established,
+                        last_handshake_age_secs: None,
+                        tx_bytes: usize::try_from(stats.tx_bytes).unwrap_or(usize::MAX),
+                        rx_bytes: usize::try_from(stats.rx_bytes).unwrap_or(usize::MAX),
+                        loss: stats.loss,
+                        rtt_ms: stats.rtt_ms,
+                    };
+                }
+                let (age, tx_bytes, rx_bytes, loss, rtt_ms) = peer
+                    .tunnel
+                    .as_ref()
+                    .map(|tunnel| tunnel.stats())
+                    .unwrap_or((None, 0, 0, 0.0, None));
                 PeerStatus {
                     node: peer.node.clone(),
                     origin: peer.origin,
@@ -1479,6 +2067,21 @@ impl MeshManager {
     ///
     /// [`start`]: MeshManager::start
     pub async fn initiate_handshake(&self, peer_id: &str) -> Result<()> {
+        // QUIC links complete their TLS handshake when they are created; this
+        // is a health confirmation, not a new WireGuard handshake.
+        {
+            let guard = self.inner.read().await;
+            let peer = guard
+                .peers
+                .get(peer_id)
+                .ok_or_else(|| MeshError::PeerNotFound(peer_id.to_owned()))?;
+            if let Some(link) = peer.quic_link() {
+                let link = Arc::clone(link);
+                drop(guard);
+                return link.establish().await;
+            }
+        }
+
         // Resolve the peer's UDP endpoint.
         let peer_addr = {
             let guard = self.inner.read().await;
@@ -1497,7 +2100,14 @@ impl MeshManager {
                 .peers
                 .get_mut(peer_id)
                 .ok_or_else(|| MeshError::PeerNotFound(peer_id.to_owned()))?;
-            peer.tunnel.format_handshake_initiation(&mut out, false)
+            peer.tunnel
+                .as_mut()
+                .ok_or_else(|| {
+                    MeshError::TransportUnavailable(format!(
+                        "peer {peer_id} has no WireGuard tunnel"
+                    ))
+                })?
+                .format_handshake_initiation(&mut out, false)
         };
 
         match result {
@@ -1529,14 +2139,17 @@ impl MeshManager {
     ///
     /// Returns the number of bytes written to the wire.
     pub async fn send_to_peer(&self, peer_id: &str, plaintext: &[u8]) -> Result<usize> {
-        let peer_addr = {
+        let (peer_addr, link) = {
             let guard = self.inner.read().await;
             let peer = guard
                 .peers
                 .get(peer_id)
                 .ok_or_else(|| MeshError::PeerNotFound(peer_id.to_owned()))?;
-            peer.endpoint
+            (peer.endpoint, peer.quic_link().map(Arc::clone))
         };
+        if let Some(link) = link {
+            return link.send_packet(plaintext).await;
+        }
 
         // WireGuard overhead is at most 148 bytes (header + auth tag).
         let mut buf = vec![0u8; wireguard_buffer_len(plaintext.len())?];
@@ -1546,7 +2159,14 @@ impl MeshManager {
                 .peers
                 .get_mut(peer_id)
                 .ok_or_else(|| MeshError::PeerNotFound(peer_id.to_owned()))?;
-            peer.tunnel.encapsulate(plaintext, &mut buf)
+            peer.tunnel
+                .as_mut()
+                .ok_or_else(|| {
+                    MeshError::TransportUnavailable(format!(
+                        "peer {peer_id} has no established mesh link"
+                    ))
+                })?
+                .encapsulate(plaintext, &mut buf)
         };
 
         match result {
@@ -1646,6 +2266,44 @@ async fn expire_grace(
     info!("MeshManager: rotation grace window elapsed; previous key removed");
 }
 
+async fn close_peer_links(peer: PeerState) {
+    if let Some(link) = peer.quic_outbound {
+        let _ = link.close().await;
+    }
+    if let Some(link) = peer.quic_inbound {
+        let _ = link.close().await;
+    }
+}
+
+fn spawn_quic_link_receiver(
+    link: Arc<dyn MeshLink>,
+    packet_tx: mpsc::Sender<Vec<u8>>,
+    packet_drops: Arc<AtomicU64>,
+) {
+    let peer_id = link.peer().id.clone();
+    tokio::spawn(async move {
+        loop {
+            match link.recv_packet().await {
+                Ok(packet) => match packet_tx.try_send(packet) {
+                    Ok(()) => {}
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        packet_drops.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => break,
+                },
+                Err(MeshError::TunnelPacketTooLarge { size, limit }) => {
+                    warn!(peer_id = %peer_id, size, limit,
+                          "QUIC mesh dropped an oversized inbound packet");
+                }
+                Err(error) => {
+                    debug!(peer_id = %peer_id, %error, "QUIC mesh link receiver ended");
+                    break;
+                }
+            }
+        }
+    });
+}
+
 /// Drive boringtun timers for every peer and send any resulting handshake or
 /// keepalive packet to that peer's UDP endpoint.
 /// `update_timers` returning `ConnectionExpired` is expected when a peer is
@@ -1657,7 +2315,10 @@ async fn drive_timers(inner: &Arc<RwLock<Inner>>, socket: &TokioUdpSocket, out: 
         let mut guard = inner.write().await;
         for peer in guard.peers.values_mut() {
             let endpoint = peer.endpoint;
-            match peer.tunnel.update_timers(out) {
+            let Some(tunnel) = peer.tunnel.as_mut() else {
+                continue;
+            };
+            match tunnel.update_timers(out) {
                 TunnResult::WriteToNetwork(packet) => {
                     pending.push((peer.node.id.clone(), endpoint, packet.to_vec()));
                 }
@@ -1915,6 +2576,9 @@ mod tests {
             timer_poll_interval: Duration::from_millis(10),
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             transport_preference: MeshTransportPreference::Auto,
+            local_transports: compiled_transports(),
+            #[cfg(feature = "quic")]
+            quic: None,
             transports: MeshTransportGuard::default(),
         }
     }
@@ -1926,9 +2590,11 @@ mod tests {
             PeerState {
                 node: peer,
                 endpoint,
-                tunnel: Box::new(FakeTunnel {
+                tunnel: Some(Box::new(FakeTunnel {
                     state: Arc::clone(&tunnel.state),
-                }),
+                })),
+                quic_outbound: None,
+                quic_inbound: None,
                 grace_tunnel: None,
                 grace_expires: None,
                 origin: PeerOrigin::Static,
@@ -1951,6 +2617,8 @@ mod tests {
             mesh_ip: "127.0.0.1".to_owned(),
             wg_port: peer_port,
             mesh_transports: compiled_transports(),
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: None,
         };
         let fake = FakeTunnel::new();
         fake.emit_packet();
@@ -2480,5 +3148,25 @@ mod tests {
         assert!(joined.contains("mesh_transports=wg,quic"));
         assert!(!joined.contains("sig="));
         assert!(!joined.contains("nonce="));
+    }
+
+    #[test]
+    fn advertisement_carries_the_quic_port_and_certificate_pin() {
+        let (mut node, _) = MeshNode::generate("node-c", "10.200.9.3", 51_820);
+        node.mesh_quic_port = 51_821;
+        node.mesh_quic_fingerprint = Some("AB".repeat(32));
+        let properties =
+            advertisement_properties(&node, &[], 51_820, &[], None, SystemTime::now()).unwrap();
+        let joined = properties.join("\u{1f}");
+        assert!(joined.contains("mesh_quic_port=51821"));
+        assert!(joined.contains(&format!("mesh_quic_fingerprint={}", "AB".repeat(32))));
+
+        node.mesh_quic_port = 0;
+        node.mesh_quic_fingerprint = None;
+        let properties =
+            advertisement_properties(&node, &[], 51_820, &[], None, SystemTime::now()).unwrap();
+        let joined = properties.join("\u{1f}");
+        assert!(!joined.contains("mesh_quic_port="));
+        assert!(!joined.contains("mesh_quic_fingerprint="));
     }
 }

@@ -575,11 +575,16 @@ mod tests {
         let mut txt = HashMap::new();
         txt.insert("proto".into(), "1".into());
         txt.insert("mesh_transports".into(), "wg,quic".into());
+        txt.insert("mesh_quic_port".into(), "51821".into());
+        txt.insert("mesh_quic_fingerprint".into(), "ab".repeat(32));
 
         let payload = registration_payload("node-a._ozma._udp.local.", "192.0.2.10", 7331, &txt);
 
         assert_eq!(payload["mesh_transports"], json!(["wg", "quic"]));
         assert!(payload["mesh_transports"].is_array());
+        // The controller parses these string fields into NodeInfo.
+        assert_eq!(payload["mesh_quic_port"], "51821");
+        assert_eq!(payload["mesh_quic_fingerprint"], "ab".repeat(32));
     }
 
     fn desktop_txt() -> HashMap<String, String> {

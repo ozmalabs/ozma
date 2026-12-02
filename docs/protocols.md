@@ -201,11 +201,41 @@ The node CLI is `--mesh-transport auto|wg|quic` (env
 `OZMA_MESH_TRANSPORT`, default `auto`). The manager selects per peer from the
 local compiled transports, the local preference, and the peer's advertised
 `mesh_transports`; `MeshTransportGuard` permits at most one active transport
-per peer. This slice's userspace peer table still carries the WireGuard
-dataplane: a QUIC selection without a provisioned QUIC listener is a typed
-`MeshError::TransportUnavailable`, never a silent WireGuard fallback. QUIC
-listener/TLS provisioning, the Connect relay QUIC backend, and TURN-relayed
-tunnels are the remaining Q2b integration work.
+per peer. A QUIC-only peer is dialled with its advertised certificate pin and
+becomes a `QuicMeshLink`; an explicit transport the local build/peer lacks is a
+typed error, never a silent WireGuard fallback. Switching transports still
+requires draining and deactivating the old link first.
+
+### QUIC mesh identity, listener and trust
+
+The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
+(not kernel WireGuard, not an explicit `--mesh-transport wg`):
+
+- A persistent self-signed TLS 1.3 certificate and PKCS#8 key are generated on
+  first use with `rcgen`; the certificate CN/SAN is the Ozma node id. Files live
+  in the node state directory (`$XDG_STATE_HOME/ozma/mesh`, or
+  `OZMA_MESH_STATE_DIR`) as `quic-identity.cert.der` and
+  `quic-identity.key.der`, both `0600`. A half-present pair is a typed error:
+  regenerating one half would silently break every existing pin.
+- `OZMA_MESH_QUIC_PORT` selects the UDP port (default `51821`; WireGuard keeps
+  `51820`). `OZMA_MESH_BIND` selects the interface address, either `IP` or
+  `IP:PORT`; without it the listener binds `0.0.0.0`.
+- The SHA-256 of the DER certificate is advertised as `mesh_quic_fingerprint`
+  alongside `mesh_quic_port` in `_ozma._udp`/`_ozma-mesh._udp` TXT and in direct
+  registration. `MeshNode` carries both with serde defaults (`0`/absent) so
+  legacy peers remain WireGuard-only.
+- **Trust gap:** there is no mesh CA yet. The certificate fingerprint is the
+  root of trust, pinned from the peer record; discovery signatures authenticate
+  the node id/key record but do not yet cover the QUIC pin itself, so a
+  discovery-authorized advertiser could substitute its own pin. Both directions
+  are mandatory TLS 1.3 client certificates and an unauthenticated listener or
+  connector mode does not exist. Identity rotation is not supported in this
+  slice; replacing an identity requires re-pinning peers. The mesh-CA and
+  certificate-rotation work is tracked in the QUIC/TURN plan.
+- An inbound certificate is accepted only if it is in the listener's trusted
+  set (registered peers, or configured peers pre-trusted at startup). A trusted
+  inbound link that arrives before the peer record is parked and adopted by
+  `add_peer`, never silently dropped.
 
 ### QUIC tunnel dataplane
 
@@ -222,9 +252,9 @@ tunnels are the remaining Q2b integration work.
 - Authentication is mutual certificate pinning: the client pins the server
   certificate SHA-256 from the mesh record, and the listener requires a client
   certificate from its trusted set. An unauthenticated listener/client mode
-  does not exist. The shared mesh CA is not provisioned yet, so fingerprints
-  are the current root of trust; this gap and the controller/Connect QUIC
-  relay work are tracked in the QUIC/TURN plan.
+  does not exist. Without a mesh CA the fingerprint is the current root of
+  trust; see "QUIC mesh identity, listener and trust" above for the persistent
+  identity files, the 51821 default port and the documented trust gap.
 - Linux TUN attachment reuses the existing bounded packet pump behind the
   `tun` crate feature. Tests use in-memory endpoints and require no root.
 
@@ -245,6 +275,7 @@ Port 51820 is the only port exposed on the physical network. All other ports are
 | Port | Proto | Direction | Purpose |
 |---|---|---|---|
 | **51820** | **UDP** | **Any ↔ Controller** | **WireGuard tunnel** |
+| 51821 | UDP | Any ↔ Any | QUIC mesh tunnel listener (`OZMA_MESH_QUIC_PORT`) |
 | 7331 | UDP | Controller → Node | HID keyboard/mouse reports |
 | 7332 | UDP | Controller → Node | MJPEG camera feed |
 | 6980 | UDP | Bidirectional | VBAN uncompressed audio |
@@ -285,6 +316,9 @@ Nodes announce themselves using mDNS.
 | `hw` | `milkv-duo-s` | Hardware platform identifier |
 | `fw` | `0.1.3` | Firmware version string |
 | `machine_class` | `workstation` | `workstation`, `server`, `kiosk` or `camera` |
+| `mesh_transports` | `wg,quic` | Mesh tunnel transports the node can activate (legacy: `wg`) |
+| `mesh_quic_port` | `51821` | QUIC mesh listener UDP port, when provisioned |
+| `mesh_quic_fingerprint` | `ab12…` | SHA-256 pin of the node's QUIC certificate (current trust root) |
 
 **Controller behavior**:
 

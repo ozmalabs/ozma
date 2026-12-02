@@ -9,7 +9,7 @@ license     = "AGPL-3.0-only"
 default = ["quic"]
 # IP-over-QUIC tunnel dataplane (quinn + rustls). The WireGuard path and the
 # transport selection model are always compiled.
-quic = ["dep:quinn", "dep:rustls"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen"]
 # Linux TUN bridge for a MeshLink (uses the existing bounded packet pump).
 tun = ["quic"]
 
@@ -20,6 +20,9 @@ boringtun    = { version = "0.6", default-features = false }
 # QUIC mesh tunnels: TLS 1.3 only, ring provider, no aws-lc native build.
 quinn        = { version = "0.11", optional = true, default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
 rustls       = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "logging"] }
+# Self-signed mesh QUIC identity provisioning (fingerprint is the root of trust
+# until a mesh CA exists).
+rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring"] }
 
 # mDNS advertising / browsing (_ozma._udp.local)
 libmdns      = "0.7"

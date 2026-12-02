@@ -5001,7 +5001,13 @@ async fn run() -> std::process::ExitCode {
         "Ozma node starting"
     );
 
-    let txt = build_txt(&args, &local_ip, &registration_extras);
+    let mesh_identity = mesh_service.as_ref().and_then(|service| service.identity());
+    let txt = build_txt_with_mesh(
+        &args,
+        &local_ip,
+        &registration_extras,
+        mesh_identity.as_ref(),
+    );
 
     let mdns_handle = match mdns::advertise_on(
         &config.name,
@@ -6282,6 +6288,35 @@ fn parse_mesh_peer_endpoint(spec: &str) -> Result<(String, std::net::SocketAddr)
     Ok((id.to_owned(), endpoint))
 }
 
+/// Per-user node state directory for persistent mesh identity material.
+///
+/// An operator can pin it with `OZMA_MESH_STATE_DIR`. The default follows the
+/// XDG state convention used by the component store; it never selects a
+/// system-wide path. The QUIC identity files inside are written `0600`.
+fn mesh_state_dir() -> PathBuf {
+    if let Some(path) = std::env::var_os("OZMA_MESH_STATE_DIR") {
+        return PathBuf::from(path).join("mesh");
+    }
+    #[cfg(windows)]
+    if let Some(path) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(path).join("Ozma").join("mesh");
+    }
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+        return PathBuf::from(path).join("ozma").join("mesh");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".local")
+            .join("state")
+            .join("ozma")
+            .join("mesh");
+    }
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(".ozma-state")
+        .join("mesh")
+}
+
 fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
     if !args.mesh {
         return None;
@@ -6406,6 +6441,26 @@ fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
         Some(schedule)
     };
 
+    // QUIC mesh listener: enabled for `auto`/`quic` (never for kernel
+    // WireGuard, and skipped for an explicit `wg` preference). The identity is
+    // persistent; its certificate fingerprint is the current pin/root of trust.
+    let quic = if args.mesh_kernel || transport == ozma_mesh::MeshTransportPreference::WireGuard {
+        None
+    } else {
+        match ozma_mesh::MeshQuicConfig::provision(&args.name, &mesh_state_dir()) {
+            Ok(config) => Some(config),
+            Err(error) => {
+                return Some(mesh_service::MeshService::unsupported(
+                    mesh_service::MeshServiceError::new(
+                        "mesh.quic-identity-invalid",
+                        format!("mesh QUIC identity/listener could not be provisioned: {error}"),
+                    ),
+                    log(),
+                ))
+            }
+        }
+    };
+
     let discovery = args.mesh_discover.then(|| {
         ozma_mesh::DiscoveryConfig::new(args.name.clone(), peers.clone(), trusted.clone())
             .with_max_peers(args.mesh_discover_max_peers)
@@ -6437,6 +6492,7 @@ fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
         requires_root: false,
         requires_wg: false,
         transport,
+        quic,
         kernel,
         peers: peers.clone(),
         peer_endpoints,
@@ -6489,10 +6545,22 @@ fn resolve_local_ip(args: &Args) -> String {
 ///
 /// Every value is a string: the controller's direct-registration model expects
 /// strings for ports and JSON-encoded lists.
+#[cfg(test)]
 fn build_txt(
     args: &Args,
     local_ip: &str,
     registration_extras: &registration::RegistrationExtras,
+) -> std::collections::HashMap<String, String> {
+    build_txt_with_mesh(args, local_ip, registration_extras, None)
+}
+
+/// Build the TXT map including the provisioned mesh QUIC endpoint, when the
+/// mesh service is running. The fingerprint is a public pin, not a secret.
+fn build_txt_with_mesh(
+    args: &Args,
+    local_ip: &str,
+    registration_extras: &registration::RegistrationExtras,
+    mesh: Option<&mesh_service::MeshIdentity>,
 ) -> std::collections::HashMap<String, String> {
     let mut txt = std::collections::HashMap::new();
     // The integer `proto` stays as the major for one compatibility window;
@@ -6557,8 +6625,32 @@ fn build_txt(
     // node has no backend for them; /api/v1/connection.registration names them
     // as unsupported controller fields.
     registration_extras.apply_to_txt(&mut txt);
+    if let Some(mesh) = mesh {
+        txt.insert(
+            "mesh_transports".into(),
+            ozma_mesh::format_transport_list(&mesh_transports_for_identity(mesh)),
+        );
+        if let Some(port) = mesh.mesh_quic_port {
+            txt.insert("mesh_quic_port".into(), port.to_string());
+        }
+        if let Some(fingerprint) = &mesh.mesh_quic_fingerprint {
+            txt.insert("mesh_quic_fingerprint".into(), fingerprint.clone());
+        }
+    }
     txt.insert("host".into(), local_ip.to_string());
     txt
+}
+
+/// Advertised transport list: QUIC only when the backend really serves a QUIC
+/// listener; WireGuard is always present for the userspace/kernel paths.
+fn mesh_transports_for_identity(
+    identity: &mesh_service::MeshIdentity,
+) -> Vec<ozma_mesh::MeshTransport> {
+    let mut transports = vec![ozma_mesh::MeshTransport::WireGuard];
+    if identity.mesh_quic_port.is_some() && identity.mesh_quic_fingerprint.is_some() {
+        transports.push(ozma_mesh::MeshTransport::Quic);
+    }
+    transports
 }
 
 /// Keep `NodeId` imported in the binary's public surface for integrations that
@@ -7310,6 +7402,36 @@ mod tests {
         assert!(!txt.contains_key("camera_streams"));
         assert!(!txt.contains_key("frigate_host"));
         assert!(!txt.contains_key("sunshine_port"));
+    }
+
+    #[test]
+    fn txt_advertises_the_running_mesh_quic_endpoint() {
+        let args = parse_args(["ozma-node"]);
+        let extras = registration::RegistrationExtras::resolve(None, None, None, None);
+        let identity = mesh_service::MeshIdentity {
+            id: "node-a".to_owned(),
+            mesh_ip: "10.200.1.1".to_owned(),
+            wg_port: 51820,
+            wg_pubkey: "key".to_owned(),
+            wireguard: "userspace-boringtun".to_owned(),
+            mesh_quic_port: Some(51821),
+            mesh_quic_fingerprint: Some("ab".repeat(32)),
+        };
+        let txt = build_txt_with_mesh(&args, "192.0.2.10", &extras, Some(&identity));
+        assert_eq!(txt["mesh_transports"], "wg,quic");
+        assert_eq!(txt["mesh_quic_port"], "51821");
+        assert_eq!(txt["mesh_quic_fingerprint"], "ab".repeat(32));
+
+        // A WireGuard-only backend must not advertise a QUIC endpoint.
+        let wireguard_only = mesh_service::MeshIdentity {
+            mesh_quic_port: None,
+            mesh_quic_fingerprint: None,
+            ..identity
+        };
+        let txt = build_txt_with_mesh(&args, "192.0.2.10", &extras, Some(&wireguard_only));
+        assert_eq!(txt["mesh_transports"], "wg");
+        assert!(!txt.contains_key("mesh_quic_port"));
+        assert!(!txt.contains_key("mesh_quic_fingerprint"));
     }
 
     #[test]

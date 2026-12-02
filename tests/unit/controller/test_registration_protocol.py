@@ -98,6 +98,42 @@ def test_legacy_registration_defaults_to_wireguard_only(tmp_path):
     node = state.nodes["node-a._ozma._udp.local."]
     assert node.mesh_transports == ["wg"]
     assert node.to_dict()["mesh_transports"] == ["wg"]
+    assert node.mesh_quic_port is None
+    assert node.mesh_quic_fingerprint is None
+
+
+def test_mesh_quic_endpoint_is_stored_from_direct_registration(tmp_path):
+    fingerprint = "cd" * 32
+    state = AppState()
+    response = _client(state, tmp_path).post(
+        "/api/v1/nodes/register",
+        json=_payload(
+            mesh_transports=["wg", "quic"],
+            mesh_quic_port="51821",
+            mesh_quic_fingerprint=fingerprint.upper(),
+        ),
+    )
+
+    assert response.status_code == 200
+    node = state.nodes["node-a._ozma._udp.local."]
+    assert node.mesh_quic_port == 51821
+    assert node.mesh_quic_fingerprint == fingerprint
+    body = response.json()["node"]
+    assert body["mesh_quic_port"] == 51821
+    assert body["mesh_quic_fingerprint"] == fingerprint
+
+
+def test_malformed_mesh_quic_fields_are_ignored_not_trusted(tmp_path):
+    state = AppState()
+    response = _client(state, tmp_path).post(
+        "/api/v1/nodes/register",
+        json=_payload(mesh_quic_port="0", mesh_quic_fingerprint="deadbeef"),
+    )
+
+    assert response.status_code == 200
+    node = state.nodes["node-a._ozma._udp.local."]
+    assert node.mesh_quic_port is None
+    assert node.mesh_quic_fingerprint is None
 
 
 def test_a_different_major_is_a_typed_unsupported_protocol_error(tmp_path):

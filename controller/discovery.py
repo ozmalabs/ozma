@@ -17,6 +17,8 @@ Each node advertises itself with these TXT records:
   seat_id=<str>          explicit seat identity (optional; name convention fallback)
   vm_ip=<str>            VM guest IP (aliases direct-registration vm_guest_ip)
   mesh_transports=<csv>  mesh link transports this node supports (legacy: wg)
+  mesh_quic_port=<int>   QUIC mesh listener UDP port (when advertised)
+  mesh_quic_fingerprint=<hex> SHA-256 pin of the node's QUIC certificate
 
 Re-queries every mdns_requery_interval seconds to detect node loss.
 """
@@ -89,6 +91,27 @@ def _mesh_transports_from_txt(txt: dict[str, str]) -> list[str]:
         if value and value not in transports:
             transports.append(value)
     return transports or ["wg"]
+
+
+def _mesh_quic_port_from_txt(txt: dict[str, str]) -> int | None:
+    """UDP port of a node's QUIC mesh listener, when advertised."""
+    raw = (txt.get("mesh_quic_port") or "").strip()
+    if not raw.isdigit():
+        return None
+    port = int(raw)
+    return port if 0 < port <= 65535 else None
+
+
+def _mesh_quic_fingerprint_from_txt(txt: dict[str, str]) -> str | None:
+    """SHA-256 certificate pin for the node's QUIC mesh listener.
+
+    Legacy nodes omit the field. A malformed value is ignored rather than
+    fabricating a trusted pin; the mesh manager still refuses an unpinned peer.
+    """
+    raw = (txt.get("mesh_quic_fingerprint") or "").strip().lower()
+    if len(raw) != 64 or any(ch not in "0123456789abcdef" for ch in raw):
+        return None
+    return raw
 
 
 def _vm_guest_ip_from_txt(txt: dict[str, str]) -> str | None:
@@ -244,6 +267,8 @@ class DiscoveryService:
             vm_guest_ip=vm_guest_ip,
             seat_id=_seat_id_from_txt(txt),
             mesh_transports=_mesh_transports_from_txt(txt),
+            mesh_quic_port=_mesh_quic_port_from_txt(txt),
+            mesh_quic_fingerprint=_mesh_quic_fingerprint_from_txt(txt),
         )
         await self._state.add_node(node)
         log.info("Node online: %s @ %s:%d role=%s hw=%s", name, host, port, node.role, node.hw)

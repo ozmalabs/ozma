@@ -38,6 +38,26 @@ class TestNodeInfo:
             if key in NodeInfo.__dataclass_fields__
         }).mesh_transports == ["wg", "quic"]
 
+    def test_mesh_quic_endpoint_defaults_and_round_trips(self, make_node):
+        legacy = make_node()
+        assert legacy.mesh_quic_port is None
+        assert legacy.mesh_quic_fingerprint is None
+        assert "mesh_quic_port" not in legacy.to_dict()
+        assert "mesh_quic_fingerprint" not in legacy.to_dict()
+
+        fingerprint = "ef" * 32
+        node = make_node(mesh_quic_port=51821, mesh_quic_fingerprint=fingerprint)
+        serialized = node.to_dict()
+        assert serialized["mesh_quic_port"] == 51821
+        assert serialized["mesh_quic_fingerprint"] == fingerprint
+        restored = NodeInfo(**{
+            key: value
+            for key, value in serialized.items()
+            if key in NodeInfo.__dataclass_fields__
+        })
+        assert restored.mesh_quic_port == 51821
+        assert restored.mesh_quic_fingerprint == fingerprint
+
 
 class TestAppState:
     def test_empty_state(self, app_state):

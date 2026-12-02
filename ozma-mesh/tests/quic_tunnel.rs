@@ -240,3 +240,78 @@ async fn listener_requires_at_least_one_trusted_peer() {
     .unwrap_err();
     assert!(matches!(error, MeshError::TunnelUnauthenticated(_)));
 }
+
+#[test]
+fn persistent_identity_is_reused_and_private_files_are_0600() {
+    let directory = std::env::temp_dir().join(format!(
+        "ozma-mesh-quic-identity-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let first = MeshTlsIdentity::load_or_create(&directory, "node-a").expect("create identity");
+    let second = MeshTlsIdentity::load_or_create(&directory, "node-a").expect("load identity");
+    assert_eq!(first.fingerprint(), second.fingerprint());
+    assert_eq!(
+        second.certificate_der(),
+        first.certificate_der(),
+        "persisted certificate must be reused, not regenerated"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for file in ["quic-identity.cert.der", "quic-identity.key.der"] {
+            let mode = std::fs::metadata(directory.join(file))
+                .expect("identity file")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "{file} must be private");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn incomplete_identity_is_a_typed_error_not_a_silent_regeneration() {
+    let directory = std::env::temp_dir().join(format!(
+        "ozma-mesh-quic-incomplete-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("quic-identity.cert.der"), b"cert").unwrap();
+    let error = MeshTlsIdentity::load_or_create(&directory, "node-a").unwrap_err();
+    assert!(matches!(error, MeshError::TransportInvalid(_)));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn quic_bind_parses_interface_and_full_socket_forms() {
+    use ozma_mesh::quic_tunnel::parse_mesh_quic_bind;
+
+    assert_eq!(
+        parse_mesh_quic_bind(None, 51821).unwrap().to_string(),
+        "0.0.0.0:51821"
+    );
+    assert_eq!(
+        parse_mesh_quic_bind(Some("10.200.1.1"), 51821)
+            .unwrap()
+            .to_string(),
+        "10.200.1.1:51821"
+    );
+    assert_eq!(
+        parse_mesh_quic_bind(Some("10.200.1.1:6000"), 51821)
+            .unwrap()
+            .to_string(),
+        "10.200.1.1:6000"
+    );
+    assert!(parse_mesh_quic_bind(Some("not-an-ip"), 51821).is_err());
+}

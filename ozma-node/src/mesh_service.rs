@@ -106,6 +106,7 @@ impl MeshServiceError {
                 | "mesh.ip-invalid"
                 | "mesh.peer-invalid"
                 | "mesh.transport-invalid"
+                | "mesh.quic-identity-invalid"
                 | "mesh.dataplane-unavailable"
                 | "mesh.dataplane-invalid"
                 | "mesh.dataplane-not-configured"
@@ -204,6 +205,12 @@ pub struct MeshIdentity {
     pub wg_pubkey: String,
     /// `userspace-boringtun`, `kernel`, `fake`, or `unavailable`.
     pub wireguard: String,
+    /// Bound QUIC mesh listener port, when provisioned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_quic_port: Option<u16>,
+    /// SHA-256 pin of the node's QUIC certificate (current root of trust).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_quic_fingerprint: Option<String>,
 }
 
 /// Event severity/kind in the bounded log.
@@ -331,6 +338,9 @@ pub struct MeshServiceConfig {
     pub requires_wg: bool,
     /// Mesh tunnel transport preference (`auto`, `wg`, or `quic`).
     pub transport: ozma_mesh::MeshTransportPreference,
+    /// Provisioned QUIC mesh identity/listener. `None` keeps WireGuard-only
+    /// behaviour; QUIC is then not advertised.
+    pub quic: Option<ozma_mesh::MeshQuicConfig>,
     /// Select and configure the kernel WireGuard backend. `None` keeps the
     /// default userspace boringtun backend. In kernel mode the link itself is
     /// the data transport, so no TUN/packet pump is created.
@@ -713,6 +723,8 @@ pub struct BoringtunMeshBackend {
     cluster_key: Option<Arc<ClusterSigningKey>>,
     /// Local mesh tunnel selection preference.
     transport_preference: ozma_mesh::MeshTransportPreference,
+    /// Optional provisioned QUIC mesh identity/listener.
+    quic: Option<ozma_mesh::MeshQuicConfig>,
     /// `MeshManager` is `Send` but not `Sync` (libmdns uses an internal
     /// `RefCell`), so it lives behind a Tokio mutex. The mutex is shared with
     /// the packet-pump adapter so outbound packets use the same peer tunnels.
@@ -783,6 +795,33 @@ impl BoringtunMeshBackend {
         transport_preference: ozma_mesh::MeshTransportPreference,
         log: MeshEventLog,
     ) -> Self {
+        Self::new_with_peer_endpoints_transport_and_quic(
+            identity,
+            private_key,
+            configured_peers,
+            configured_peer_endpoints,
+            capabilities,
+            cluster_key,
+            transport_preference,
+            None,
+            log,
+        )
+    }
+
+    /// Full userspace backend constructor with an optional provisioned QUIC
+    /// identity/listener.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_peer_endpoints_transport_and_quic(
+        identity: MeshNode,
+        private_key: WgPrivateKey,
+        configured_peers: Vec<MeshNode>,
+        configured_peer_endpoints: BTreeMap<String, SocketAddr>,
+        capabilities: Vec<String>,
+        cluster_key: Option<Arc<ClusterSigningKey>>,
+        transport_preference: ozma_mesh::MeshTransportPreference,
+        quic: Option<ozma_mesh::MeshQuicConfig>,
+        log: MeshEventLog,
+    ) -> Self {
         Self {
             identity: Mutex::new(identity),
             private_key: Mutex::new(private_key),
@@ -791,6 +830,7 @@ impl BoringtunMeshBackend {
             capabilities,
             cluster_key,
             transport_preference,
+            quic,
             manager: Arc::new(tokio::sync::Mutex::new(None)),
             tunnel_io: Mutex::new(None),
             state: Mutex::new(MeshState::Stopped),
@@ -863,12 +903,13 @@ impl MeshBackend for BoringtunMeshBackend {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
-            match MeshManager::new_with_capabilities_and_signer_and_transport(
+            match MeshManager::new_with_capabilities_signer_transport_and_quic(
                 identity,
                 private_key,
                 self.capabilities.clone(),
                 self.cluster_key.clone(),
                 self.transport_preference,
+                self.quic.clone(),
             )
             .await
             {
@@ -887,6 +928,20 @@ impl MeshBackend for BoringtunMeshBackend {
             }
         }
         let manager = manager.as_ref().expect("manager was just created");
+
+        // Pre-trust configured peers so a peer that dials in before its own
+        // outbound attempt is not rejected by the listener.
+        for peer in &self.configured_peers {
+            if peer.mesh_quic_fingerprint.is_some() {
+                if let Err(error) = manager.trust_quic_peer(peer) {
+                    tracing::debug!(
+                        peer_id = %peer.id,
+                        %error,
+                        "mesh QUIC peer could not be pre-trusted"
+                    );
+                }
+            }
+        }
 
         for peer in &self.configured_peers {
             let result = match self.configured_peer_endpoints.get(&peer.id) {
@@ -945,7 +1000,7 @@ impl MeshBackend for BoringtunMeshBackend {
             .unwrap_or_else(|error| error.into_inner()) = None;
         let manager = self.manager.lock().await.take();
         if let Some(manager) = manager {
-            manager.stop();
+            manager.shutdown().await;
         }
         self.set_state(MeshState::Stopped);
         self.set_error(None);
@@ -1166,13 +1221,22 @@ impl MeshBackend for BoringtunMeshBackend {
     }
 
     fn identity(&self) -> Option<MeshIdentity> {
-        let identity = self.identity_snapshot();
+        let mut identity = self.identity_snapshot();
+        // The running manager fills in the actual QUIC port/fingerprint after
+        // binding; prefer it so registration advertises what is really served.
+        if let Ok(manager) = self.manager.try_lock() {
+            if let Some(manager) = manager.as_ref() {
+                identity = manager.node();
+            }
+        }
         Some(MeshIdentity {
             id: identity.id.clone(),
             mesh_ip: identity.mesh_ip.clone(),
             wg_port: identity.wg_port,
             wg_pubkey: identity.wg_pubkey.0.clone(),
             wireguard: "userspace-boringtun".to_owned(),
+            mesh_quic_port: (identity.mesh_quic_port != 0).then_some(identity.mesh_quic_port),
+            mesh_quic_fingerprint: identity.mesh_quic_fingerprint.clone(),
         })
     }
 
@@ -1504,6 +1568,8 @@ impl MeshBackend for KernelMeshBackend {
             wg_port: identity.wg_port,
             wg_pubkey: identity.wg_pubkey.0.clone(),
             wireguard: "kernel".to_owned(),
+            mesh_quic_port: None,
+            mesh_quic_fingerprint: None,
         })
     }
 
@@ -1677,6 +1743,8 @@ impl FakeMeshBackend {
                 wg_port: existing.wg_port,
                 wg_pubkey: ozma_mesh::WgPublicKey(existing.wg_pubkey.clone()),
                 mesh_transports: ozma_mesh::compiled_transports(),
+                mesh_quic_port: 0,
+                mesh_quic_fingerprint: None,
             };
             let view = peers.get_mut(&node.id).expect("peer was present");
             view.mesh_ip = node.mesh_ip;
@@ -1868,6 +1936,8 @@ impl MeshBackend for FakeMeshBackend {
             wg_port: peer.wg_port,
             wg_pubkey: ozma_mesh::WgPublicKey(peer.wg_pubkey),
             mesh_transports: ozma_mesh::compiled_transports(),
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: None,
         }))
     }
 
@@ -1918,6 +1988,8 @@ impl MeshBackend for FakeMeshBackend {
             wg_port: identity.wg_port,
             wg_pubkey: identity.wg_pubkey.0.clone(),
             wireguard: "fake".to_owned(),
+            mesh_quic_port: (identity.mesh_quic_port != 0).then_some(identity.mesh_quic_port),
+            mesh_quic_fingerprint: identity.mesh_quic_fingerprint.clone(),
         })
     }
 
@@ -2101,7 +2173,8 @@ impl MeshService {
                 sysfs,
                 log.clone(),
             )),
-            None => Arc::new(BoringtunMeshBackend::new_with_peer_endpoints_and_transport(
+            None => Arc::new(
+                BoringtunMeshBackend::new_with_peer_endpoints_transport_and_quic(
                 identity,
                 private_key,
                 config.peers.clone(),
@@ -2109,8 +2182,10 @@ impl MeshService {
                 config.capabilities.clone(),
                 config.cluster_key.clone(),
                 config.transport,
+                    config.quic.clone(),
                 log.clone(),
-            )),
+                ),
+            ),
         };
         let mut service = Self::with_backend_dataplane_and_discovery(
             backend,
@@ -3317,7 +3392,13 @@ fn load_identity(config: &MeshServiceConfig) -> Result<(WgPrivateKey, MeshNode),
         wg_pubkey: private_key.public_key(),
         mesh_ip: config.mesh_ip.clone(),
         wg_port: config.wg_port,
-        mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_transports: if config.quic.is_some() && config.kernel.is_none() {
+            ozma_mesh::compiled_transports()
+        } else {
+            vec![ozma_mesh::MeshTransport::WireGuard]
+        },
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
     Ok((private_key, node))
 }

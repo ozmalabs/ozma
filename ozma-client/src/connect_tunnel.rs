@@ -567,6 +567,8 @@ async fn build_kernel(
         mesh_ip: config.controller_address.to_string(),
         wg_port: config.endpoint.port(),
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
     let endpoint = config.endpoint;
     let mut peer_endpoints = BTreeMap::new();

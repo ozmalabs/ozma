@@ -43,7 +43,10 @@ use crate::discovery_auth::{
 };
 use crate::error::{MeshError, Result};
 use crate::node::{MeshNode, WgPublicKey};
-use crate::transport::{parse_transport_list, MeshTransport};
+use crate::transport::{
+    format_certificate_fingerprint, parse_certificate_fingerprint, parse_transport_list,
+    MeshTransport,
+};
 
 /// Fully-qualified DNS-SD service type browsed for mesh peers.
 pub const MDNS_FQDN: &str = "_ozma-mesh._udp.local";
@@ -261,6 +264,10 @@ pub struct RawAdvertisement {
     pub capabilities: Vec<String>,
     /// `mesh_transports` TXT value, split by the browser (`wg`, `quic`).
     pub mesh_transports: Vec<String>,
+    /// `mesh_quic_port` TXT value.
+    pub mesh_quic_port: Option<u16>,
+    /// `mesh_quic_fingerprint` TXT value (lowercase hex SHA-256).
+    pub mesh_quic_fingerprint: Option<String>,
     /// Comma-separated `prev_pubkey` TXT value, split by the browser.
     pub previous_pubkeys: Vec<String>,
     /// Cluster signature TXT fields, when the advertiser is signed.
@@ -892,6 +899,7 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
 
     let capabilities = normalize_capabilities(&raw.capabilities)?;
     let mesh_transports = normalize_mesh_transports(&raw.mesh_transports)?;
+    let (mesh_quic_port, mesh_quic_fingerprint) = normalize_quic_endpoint(raw)?;
     let previous_pubkeys = normalize_previous_pubkeys(&raw.previous_pubkeys, pubkey)?;
 
     Ok(DiscoveredPeer {
@@ -901,6 +909,8 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
             mesh_ip: address.to_string(),
             wg_port,
             mesh_transports,
+            mesh_quic_port,
+            mesh_quic_fingerprint,
         },
         capabilities,
         underlay_ip: raw.underlay_ip,
@@ -993,6 +1003,32 @@ pub(crate) fn normalize_mesh_transports(raw: &[String]) -> Result<Vec<MeshTransp
         transports.push(MeshTransport::WireGuard);
     }
     Ok(transports)
+}
+
+/// Validate the advertised QUIC listener port/fingerprint pair.
+///
+/// A fingerprint without a port is malformed. A port without a fingerprint is
+/// allowed to pass discovery (the peer is then unusable over QUIC and the
+/// manager returns a typed error on connect) so a node can roll out the port
+/// before provisioning an identity.
+pub(crate) fn normalize_quic_endpoint(raw: &RawAdvertisement) -> Result<(u16, Option<String>)> {
+    let port = raw.mesh_quic_port.unwrap_or(0);
+    let fingerprint = raw
+        .mesh_quic_fingerprint
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    match (port, fingerprint) {
+        (0, None) => Ok((0, None)),
+        (0, Some(_)) => Err(MeshError::DiscoveryInvalid(
+            "advertisement has a QUIC fingerprint without a QUIC port".to_owned(),
+        )),
+        (port, Some(fingerprint)) => {
+            let digest = parse_certificate_fingerprint(fingerprint)?;
+            Ok((port, Some(format_certificate_fingerprint(&digest))))
+        }
+        (port, None) => Ok((port, None)),
+    }
 }
 
 pub(crate) fn normalize_capabilities(raw: &[String]) -> Result<Vec<String>> {
@@ -1263,6 +1299,12 @@ impl MdnsBrowser {
                         .collect()
                 })
                 .unwrap_or_default();
+            let mesh_quic_port = pending
+                .txt
+                .get("mesh_quic_port")
+                .and_then(|value| value.trim().parse::<u16>().ok())
+                .filter(|port| *port != 0);
+            let mesh_quic_fingerprint = pending.txt.get("mesh_quic_fingerprint").cloned();
             let previous_pubkeys = pending
                 .txt
                 .get("prev_pubkey")
@@ -1313,6 +1355,8 @@ impl MdnsBrowser {
                 wg_port: Some(wg_port),
                 capabilities,
                 mesh_transports,
+                mesh_quic_port,
+                mesh_quic_fingerprint,
                 previous_pubkeys,
                 cluster_key_id,
                 cluster_signature,
@@ -1744,6 +1788,37 @@ mod tests {
         assert_eq!(legacy.node.mesh_transports, vec![MeshTransport::WireGuard]);
 
         raw.mesh_transports = vec!["tcp".to_owned()];
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::TransportInvalid(_))
+        ));
+    }
+
+    #[test]
+    fn quic_endpoint_defaults_legacy_and_validates_the_pin() {
+        let (peer, pubkey) = key(13);
+        let mut raw = advertisement(&peer.id, "10.200.1.2", &pubkey);
+        let legacy = validate_advertisement(&raw).expect("legacy advertisement");
+        assert_eq!(legacy.node.mesh_quic_port, 0);
+        assert_eq!(legacy.node.mesh_quic_fingerprint, None);
+
+        raw.mesh_quic_port = Some(51_821);
+        raw.mesh_quic_fingerprint = Some("AB".repeat(32));
+        let parsed = validate_advertisement(&raw).expect("QUIC endpoint");
+        assert_eq!(parsed.node.mesh_quic_port, 51_821);
+        assert_eq!(
+            parsed.node.mesh_quic_fingerprint.as_deref(),
+            Some("ab".repeat(32).as_str())
+        );
+
+        raw.mesh_quic_port = Some(0);
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::DiscoveryInvalid(_))
+        ));
+
+        raw.mesh_quic_port = Some(51_821);
+        raw.mesh_quic_fingerprint = Some("deadbeef".to_owned());
         assert!(matches!(
             validate_advertisement(&raw),
             Err(MeshError::TransportInvalid(_))

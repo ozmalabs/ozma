@@ -317,6 +317,9 @@ class DirectRegisterRequest(BaseModel):
     # Mesh link transports this node supports. Older bodies omit it and are
     # treated as WireGuard-only.
     mesh_transports: list[str] = Field(default_factory=lambda: ["wg"])
+    # QUIC mesh listener port and certificate pin (legacy bodies omit both).
+    mesh_quic_port: str = ""
+    mesh_quic_fingerprint: str = ""
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -1292,6 +1295,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 mesh_transports.append(value)
         if not mesh_transports:
             mesh_transports = ["wg"]
+        mesh_quic_port = (
+            int(req.mesh_quic_port)
+            if req.mesh_quic_port.isdigit() and 0 < int(req.mesh_quic_port) <= 65535
+            else None
+        )
+        mesh_quic_fingerprint = req.mesh_quic_fingerprint.strip().lower() or None
+        if mesh_quic_fingerprint is not None and (
+            len(mesh_quic_fingerprint) != 64
+            or any(ch not in "0123456789abcdef" for ch in mesh_quic_fingerprint)
+        ):
+            mesh_quic_fingerprint = None
         vnc_port = int(req.vnc_port) if req.vnc_port.isdigit() else None
         stream_port = int(req.stream_port) if req.stream_port.isdigit() else None
         api_port = int(req.api_port) if req.api_port.isdigit() else stream_port
@@ -1347,6 +1361,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             pci_devices=json.loads(req.pci_devices) if req.pci_devices else [],
             seat_id=req.seat_id.strip(),
             mesh_transports=mesh_transports,
+            mesh_quic_port=mesh_quic_port,
+            mesh_quic_fingerprint=mesh_quic_fingerprint,
         )
         await state.add_node(node)
         if streams:

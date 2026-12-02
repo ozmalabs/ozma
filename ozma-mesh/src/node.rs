@@ -107,6 +107,18 @@ pub struct MeshNode {
     /// (`wg,quic`). The serde default keeps legacy records at WireGuard only.
     #[serde(default = "default_mesh_transports", with = "mesh_transport_field")]
     pub mesh_transports: Vec<MeshTransport>,
+
+    /// UDP port of this node's QUIC mesh listener (`0` when absent). Advertised
+    /// as `mesh_quic_port` in mDNS TXT and direct registration.
+    #[serde(default)]
+    pub mesh_quic_port: u16,
+
+    /// Lowercase hex SHA-256 of the node's self-signed QUIC certificate.
+    ///
+    /// This is the pin used by peers and the current root of trust until a mesh
+    /// CA exists. Legacy records omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_quic_fingerprint: Option<String>,
 }
 
 /// Legacy-compatible default for peers that never advertised a transport list.
@@ -169,6 +181,8 @@ impl MeshNode {
             mesh_ip: mesh_ip.into(),
             wg_port,
             mesh_transports: compiled_transports(),
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: None,
         };
         (node, sk)
     }
@@ -197,6 +211,28 @@ mod tests {
         );
         let node: MeshNode = serde_json::from_str(&json).expect("legacy MeshNode JSON");
         assert_eq!(node.mesh_transports, vec![MeshTransport::WireGuard]);
+        assert_eq!(node.mesh_quic_port, 0);
+        assert_eq!(node.mesh_quic_fingerprint, None);
+    }
+
+    #[test]
+    fn quic_endpoint_round_trips_and_is_omitted_when_absent() {
+        let (mut node, _) = MeshNode::generate("node", "10.200.1.1", 51820);
+        node.mesh_quic_port = 51821;
+        node.mesh_quic_fingerprint = Some("ab".repeat(32));
+        let serialized = serde_json::to_value(&node).unwrap();
+        assert_eq!(serialized["mesh_quic_port"], 51821);
+        assert_eq!(serialized["mesh_quic_fingerprint"], "ab".repeat(32));
+        let parsed: MeshNode = serde_json::from_value(serialized).unwrap();
+        assert_eq!(parsed, node);
+
+        let legacy: MeshNode = serde_json::from_str(&format!(
+            r#"{{"id":"legacy","wg_pubkey":"{}","mesh_ip":"10.200.1.1","wg_port":51820}}"#,
+            node.wg_pubkey
+        ))
+        .unwrap();
+        let value = serde_json::to_value(&legacy).unwrap();
+        assert!(value.get("mesh_quic_fingerprint").is_none());
     }
 
     #[test]

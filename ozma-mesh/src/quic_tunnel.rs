@@ -42,11 +42,12 @@
 //! established. MSS clamping remains the dataplane's responsibility; inner
 //! packets larger than the effective MTU are rejected before they reach QUIC.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -75,6 +76,19 @@ pub const QUIC_TUNNEL_HEADER_LEN: usize = 1;
 /// is 1200; 1280 matches the IPv6 minimum path MTU and leaves room for the
 /// 1-byte tunnel header.
 const INITIAL_QUIC_MTU: u16 = 1280;
+
+/// Certificate file written by [`MeshTlsIdentity::load_or_create`].
+pub const MESH_QUIC_CERT_FILE: &str = "quic-identity.cert.der";
+/// Private-key file written by [`MeshTlsIdentity::load_or_create`].
+pub const MESH_QUIC_KEY_FILE: &str = "quic-identity.key.der";
+
+/// Environment variable selecting the mesh QUIC listener port.
+pub const MESH_QUIC_PORT_ENV: &str = "OZMA_MESH_QUIC_PORT";
+/// Environment variable selecting the address/interface the mesh QUIC
+/// listener binds (`IP` or `IP:PORT`).
+pub const MESH_BIND_ENV: &str = "OZMA_MESH_BIND";
+/// Default mesh QUIC listener port (WireGuard uses 51820).
+pub const DEFAULT_MESH_QUIC_PORT: u16 = 51821;
 
 /// A mesh TLS identity (self-signed certificate + PKCS#8 private key).
 ///
@@ -123,6 +137,76 @@ impl MeshTlsIdentity {
             certificate,
             key,
         })
+    }
+
+    /// Generate a self-signed certificate whose CN/SAN is the Ozma node id.
+    ///
+    /// There is no mesh CA yet: the certificate SHA-256 fingerprint is the
+    /// pinned peer identity and the current root of trust. Regenerating an
+    /// identity changes the fingerprint and therefore breaks every existing
+    /// pin, so provisioned identities must be persisted and reused.
+    pub fn generate(node_id: &str) -> Result<Self> {
+        let node_id = node_id.trim();
+        if node_id.is_empty() || node_id.len() > 255 {
+            return Err(MeshError::TransportInvalid(
+                "mesh QUIC certificate node id must be 1-255 bytes".to_owned(),
+            ));
+        }
+        let key = rcgen::KeyPair::generate().map_err(|error| {
+            MeshError::TransportInvalid(format!("generate mesh QUIC key: {error}"))
+        })?;
+        let mut params =
+            rcgen::CertificateParams::new(vec![node_id.to_owned()]).map_err(|error| {
+                MeshError::TransportInvalid(format!("mesh QUIC certificate parameters: {error}"))
+            })?;
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, node_id);
+        params.is_ca = rcgen::IsCa::NoCa;
+        let certificate = params.self_signed(&key).map_err(|error| {
+            MeshError::TransportInvalid(format!("sign mesh QUIC certificate: {error}"))
+        })?;
+        Self::from_pkcs8(certificate.der().to_vec(), key.serialize_der())
+    }
+
+    /// Load the persistent identity from `directory`, generating it on first
+    /// use.
+    ///
+    /// The certificate and PKCS#8 key are written with `0600` permissions. A
+    /// half-present pair is a typed error rather than a silent regeneration:
+    /// replacing either half would change the advertised fingerprint.
+    pub fn load_or_create(directory: &Path, node_id: &str) -> Result<Self> {
+        let certificate_path = directory.join(MESH_QUIC_CERT_FILE);
+        let key_path = directory.join(MESH_QUIC_KEY_FILE);
+        std::fs::create_dir_all(directory).map_err(|error| {
+            MeshError::TransportUnavailable(format!(
+                "create mesh QUIC identity directory {}: {error}",
+                directory.display()
+            ))
+        })?;
+        restrict_directory(directory)?;
+
+        match (certificate_path.is_file(), key_path.is_file()) {
+            (true, true) => {
+                restrict_file(&certificate_path)?;
+                restrict_file(&key_path)?;
+                let certificate = std::fs::read(&certificate_path)?;
+                let key = std::fs::read(&key_path)?;
+                Self::from_pkcs8(certificate, key)
+            }
+            (false, false) => {
+                let identity = Self::generate(node_id)?;
+                write_private_file(&certificate_path, identity.certificate_der())?;
+                write_private_file(&key_path, identity.key.secret_der())?;
+                Ok(identity)
+            }
+            _ => Err(MeshError::TransportInvalid(format!(
+                "mesh QUIC identity in {} is incomplete; expected both {} and {}",
+                directory.display(),
+                MESH_QUIC_CERT_FILE,
+                MESH_QUIC_KEY_FILE
+            ))),
+        }
     }
 
     /// DER certificate bytes.
@@ -225,11 +309,86 @@ impl QuicTunnelConfig {
     }
 }
 
+/// Everything the node needs to run the QUIC mesh listener and connector.
+#[derive(Clone, Debug)]
+pub struct MeshQuicConfig {
+    /// Persistent node identity (self-signed certificate pin).
+    pub identity: MeshTlsIdentity,
+    /// Listener bind address. Port `0` asks the OS for an ephemeral port.
+    pub bind_addr: SocketAddr,
+    /// Tunnel parameters shared by the listener and connector.
+    pub tunnel: QuicTunnelConfig,
+}
+
+impl MeshQuicConfig {
+    /// Provision from the node state directory and the process environment.
+    ///
+    /// The identity is persistent; `OZMA_MESH_QUIC_PORT` (default 51821) and
+    /// `OZMA_MESH_BIND` select the listener address. See
+    /// [`mesh_quic_bind_addr_from_env`].
+    pub fn provision(node_id: &str, state_directory: &Path) -> Result<Self> {
+        Ok(Self {
+            identity: MeshTlsIdentity::load_or_create(state_directory, node_id)?,
+            bind_addr: mesh_quic_bind_addr_from_env()?,
+            tunnel: QuicTunnelConfig::default(),
+        })
+    }
+}
+
+/// Resolve the mesh QUIC listener address from `OZMA_MESH_QUIC_PORT` and
+/// `OZMA_MESH_BIND`.
+///
+/// `OZMA_MESH_BIND` may be an interface address (`10.200.1.1`) or a complete
+/// `IP:PORT`; a complete socket address wins over the port variable so tests
+/// and operators can pin an ephemeral/alternate port explicitly.
+pub fn mesh_quic_bind_addr_from_env() -> Result<SocketAddr> {
+    let port = match std::env::var(MESH_QUIC_PORT_ENV) {
+        Ok(value) => value.trim().parse::<u16>().map_err(|_| {
+            MeshError::TransportInvalid(format!(
+                "{MESH_QUIC_PORT_ENV} must be a UDP port, got {value:?}"
+            ))
+        })?,
+        Err(std::env::VarError::NotPresent) => DEFAULT_MESH_QUIC_PORT,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(MeshError::TransportInvalid(format!(
+                "{MESH_QUIC_PORT_ENV} is not valid UTF-8"
+            )))
+        }
+    };
+    let bind = match std::env::var(MESH_BIND_ENV) {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(MeshError::TransportInvalid(format!(
+                "{MESH_BIND_ENV} is not valid UTF-8"
+            )))
+        }
+    };
+    parse_mesh_quic_bind(bind.as_deref(), port)
+}
+
+/// Parse an optional `OZMA_MESH_BIND` value into a listener socket address.
+pub fn parse_mesh_quic_bind(bind: Option<&str>, port: u16) -> Result<SocketAddr> {
+    let Some(bind) = bind.map(str::trim).filter(|bind| !bind.is_empty()) else {
+        return Ok(SocketAddr::new(IpAddr::from([0, 0, 0, 0]), port));
+    };
+    if let Ok(address) = bind.parse::<SocketAddr>() {
+        return Ok(address);
+    }
+    let address = bind.parse::<IpAddr>().map_err(|_| {
+        MeshError::TransportInvalid(format!(
+            "{MESH_BIND_ENV} must be an IP address or IP:PORT, got {bind:?}"
+        ))
+    })?;
+    Ok(SocketAddr::new(address, port))
+}
+
 /// Server side of the QUIC mesh tunnel.
 pub struct QuicTunnelListener {
     endpoint: Endpoint,
     config: QuicTunnelConfig,
-    trusted: Arc<HashMap<[u8; 32], MeshNode>>,
+    trusted: Arc<Mutex<HashMap<[u8; 32], MeshNode>>>,
+    closed: AtomicBool,
 }
 
 impl fmt::Debug for QuicTunnelListener {
@@ -237,52 +396,101 @@ impl fmt::Debug for QuicTunnelListener {
         formatter
             .debug_struct("QuicTunnelListener")
             .field("local_addr", &self.local_addr().ok())
-            .field("trusted_peers", &self.trusted.len())
+            .field("trusted_peers", &self.trusted_peers())
             .finish()
     }
 }
 
 impl QuicTunnelListener {
-    /// Bind a listener. `trusted_peers` must be non-empty; there is no
-    /// unauthenticated listener mode.
+    /// Bind a listener with a fixed trusted set. `trusted_peers` must be
+    /// non-empty; there is no unauthenticated listener mode.
     pub fn bind(
         bind_addr: SocketAddr,
         identity: MeshTlsIdentity,
         trusted_peers: Vec<TrustedMeshPeer>,
         config: QuicTunnelConfig,
     ) -> Result<Self> {
-        config.validate()?;
-        if trusted_peers.is_empty() {
+        let listener = Self::bind_dynamic(bind_addr, identity, config)?;
+        for peer in trusted_peers {
+            listener.trust_peer(peer)?;
+            }
+        if listener.trusted_peers() == 0 {
             return Err(MeshError::TunnelUnauthenticated(
                 "QUIC mesh listener requires at least one trusted peer certificate".to_owned(),
-            ));
-        }
-
-        let mut digests = HashSet::with_capacity(trusted_peers.len());
-        let mut trusted = HashMap::with_capacity(trusted_peers.len());
-        for peer in trusted_peers {
-            if !digests.insert(peer.digest) {
-                return Err(MeshError::TransportInvalid(format!(
-                    "duplicate trusted certificate for peer {}",
-                    peer.node.id
-                )));
-            }
-            if trusted.insert(peer.digest, peer.node).is_some() {
-                return Err(MeshError::TransportInvalid(
-                    "duplicate trusted peer certificate".to_owned(),
                 ));
             }
+        Ok(listener)
         }
 
-        let server = build_server_config(&identity, digests, &config)?;
+    /// Bind a listener whose trusted peer set starts empty and can be updated
+    /// as peers are registered. The TLS client verifier consults the shared
+    /// set for every handshake, so a peer added later is accepted without
+    /// rebuilding the endpoint.
+    pub fn bind_dynamic(
+        bind_addr: SocketAddr,
+        identity: MeshTlsIdentity,
+        config: QuicTunnelConfig,
+    ) -> Result<Self> {
+        config.validate()?;
+        let trusted = Arc::new(Mutex::new(HashMap::new()));
+        let server = build_server_config(&identity, Arc::clone(&trusted), &config)?;
         let endpoint = Endpoint::server(server, bind_addr).map_err(|error| {
             MeshError::TransportUnavailable(format!("bind QUIC mesh listener {bind_addr}: {error}"))
         })?;
         Ok(Self {
             endpoint,
             config,
-            trusted: Arc::new(trusted),
+            trusted,
+            closed: AtomicBool::new(false),
         })
+    }
+
+    /// Trust one peer certificate. Re-registering the same node/fingerprint is
+    /// idempotent; a second certificate for the same node is a typed error.
+    pub fn trust_peer(&self, peer: TrustedMeshPeer) -> Result<()> {
+        let mut trusted = self
+            .trusted
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(existing) = trusted.get(&peer.digest) {
+            if existing.id == peer.node.id {
+                return Ok(());
+            }
+            return Err(MeshError::TransportInvalid(format!(
+                "QUIC certificate for peer {} is already pinned to peer {}",
+                peer.node.id, existing.id
+            )));
+        }
+        if trusted.values().any(|node| node.id == peer.node.id) {
+            return Err(MeshError::TransportInvalid(format!(
+                "peer {} already has a different trusted QUIC certificate",
+                peer.node.id
+            )));
+        }
+        trusted.insert(peer.digest, peer.node);
+        Ok(())
+    }
+
+    /// Stop trusting a peer certificate (for example when the peer is
+    /// removed). Returns the removed identity, if any.
+    pub fn untrust_peer(&self, node_id: &str) -> Option<MeshNode> {
+        let mut trusted = self
+            .trusted
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let digest = trusted
+            .iter()
+            .find(|(_, node)| node.id == node_id)
+            .map(|(digest, _)| *digest)?;
+        trusted.remove(&digest)
+    }
+
+    /// Number of currently trusted peer certificates.
+    pub fn trusted_peers(&self) -> usize {
+        self.trusted
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .len()
     }
 
     /// Bound UDP address (useful when binding port 0).
@@ -290,8 +498,25 @@ impl QuicTunnelListener {
         self.endpoint.local_addr().map_err(MeshError::Io)
     }
 
+    /// Close the endpoint, ending any outstanding [`QuicTunnelListener::accept`]
+    /// call with a typed transport-unavailable error.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.endpoint.close(0u32.into(), b"mesh listener closed");
+    }
+
+    /// Whether [`QuicTunnelListener::close`] was called.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     /// Accept one authenticated peer and return an established link.
     pub async fn accept(&self) -> Result<QuicMeshLink> {
+        if self.is_closed() {
+            return Err(MeshError::TransportUnavailable(
+                "QUIC mesh listener is closed".to_owned(),
+            ));
+        }
         let endpoint = self.endpoint.clone();
         let handshake_timeout = self.config.handshake_timeout;
         let connection = tokio::time::timeout(handshake_timeout, async {
@@ -326,7 +551,13 @@ impl QuicTunnelListener {
             )
         })?;
         let fingerprint = fingerprint_bytes(certificate);
-        let peer = self.trusted.get(&fingerprint).cloned().ok_or_else(|| {
+        let peer = self
+            .trusted
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&fingerprint)
+            .cloned()
+            .ok_or_else(|| {
             MeshError::TunnelUnauthenticated(
                 "QUIC mesh peer certificate is not in the trusted set".to_owned(),
             )
@@ -675,6 +906,53 @@ fn fingerprint_bytes(certificate: &CertificateDer<'_>) -> [u8; 32] {
     bytes
 }
 
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+
+    let temporary = path.with_file_name(format!(
+        ".{}.tmp",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("mesh-quic-identity")
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary).map_err(|error| {
+        MeshError::TransportUnavailable(format!(
+            "create mesh QUIC identity file {}: {error}",
+            temporary.display()
+        ))
+    })?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, path)?;
+    restrict_file(path)
+}
+
+fn restrict_file(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+fn restrict_directory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 fn effective_mtu(connection: &Connection, requested: u16) -> Result<u16> {
     let max_datagram = connection.max_datagram_size().ok_or_else(|| {
         MeshError::TransportUnavailable("QUIC mesh peer does not accept DATAGRAM frames".to_owned())
@@ -703,7 +981,7 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 fn build_server_config(
     identity: &MeshTlsIdentity,
-    trusted: HashSet<[u8; 32]>,
+    trusted: Arc<Mutex<HashMap<[u8; 32], MeshNode>>>,
     config: &QuicTunnelConfig,
 ) -> Result<ServerConfig> {
     let provider = provider();
@@ -840,7 +1118,7 @@ impl ServerCertVerifier for PinnedServerVerifier {
 /// Verify the client certificate pin. Client authentication is mandatory.
 #[derive(Debug)]
 struct PinnedClientVerifier {
-    trusted: HashSet<[u8; 32]>,
+    trusted: Arc<Mutex<HashMap<[u8; 32], MeshNode>>>,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
@@ -865,7 +1143,12 @@ impl ClientCertVerifier for PinnedClientVerifier {
         _intermediates: &[CertificateDer<'_>],
         _now: UnixTime,
     ) -> std::result::Result<ClientCertVerified, rustls::Error> {
-        if !self.trusted.contains(&fingerprint_bytes(end_entity)) {
+        if !self
+            .trusted
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains_key(&fingerprint_bytes(end_entity))
+        {
             warn!("QUIC mesh client certificate is not in the trusted set");
             return Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::ApplicationVerificationFailure,

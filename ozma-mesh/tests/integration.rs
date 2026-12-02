@@ -15,6 +15,8 @@ async fn make_mgr(id: &str, mesh_ip: &str, port: u16) -> MeshManager {
         mesh_ip: mesh_ip.to_string(),
         wg_port: port,
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
     MeshManager::new(node, private_key)
         .await
@@ -39,6 +41,8 @@ async fn two_managers_exchange_packet_over_loopback() {
         mesh_ip: "10.200.1.1".to_string(),
         wg_port: mgr_a.wg_port(),
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
     let peer_b_node = MeshNode {
         id: "node-b".to_string(),
@@ -46,6 +50,8 @@ async fn two_managers_exchange_packet_over_loopback() {
         mesh_ip: "10.200.2.1".to_string(),
         wg_port: mgr_b.wg_port(),
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
 
     mgr_a.add_peer(peer_b_node).await.expect("A adds B");
@@ -65,6 +71,8 @@ async fn add_duplicate_peer_returns_error() {
         mesh_ip: "10.200.4.1".to_string(),
         wg_port: 51820,
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
 
     mgr.add_peer(peer.clone()).await.unwrap();
@@ -103,6 +111,8 @@ fn mesh_node_txt_round_trip() {
         mesh_ip: "10.200.7.1".to_string(),
         wg_port: 51820,
         mesh_transports: ozma_mesh::compiled_transports(),
+        mesh_quic_port: 0,
+        mesh_quic_fingerprint: None,
     };
     let txt = node.to_txt();
     let decoded = MeshNode::from_txt(&txt).expect("from_txt failed");

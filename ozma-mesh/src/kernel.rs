@@ -1659,6 +1659,8 @@ mod tests {
             mesh_ip: ip.to_owned(),
             wg_port: 51_820,
             mesh_transports: crate::transport::compiled_transports(),
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: None,
         }
     }
 

@@ -110,6 +110,10 @@ class NodeInfo:
     # Mesh link transports this node supports (`wg`, `quic`). Legacy nodes
     # omit the capability and remain WireGuard-only.
     mesh_transports: list[str] = field(default_factory=lambda: ["wg"])
+    # QUIC mesh listener endpoint/pin. Legacy nodes omit both; the fingerprint
+    # is the current root of trust until a mesh CA exists.
+    mesh_quic_port: int | None = None
+    mesh_quic_fingerprint: str | None = None
     # Game streaming (V1.2) — Sunshine/Moonlight
     # Set by agent mDNS TXT record ("sunshine_port") or by SunshineManager on enable.
     sunshine_port: int | None = None   # Sunshine stream base port on this node's host
@@ -184,6 +188,10 @@ class NodeInfo:
         if self.seat_id:
             d["seat_id"] = self.seat_id
         d["mesh_transports"] = self.mesh_transports
+        if self.mesh_quic_port:
+            d["mesh_quic_port"] = self.mesh_quic_port
+        if self.mesh_quic_fingerprint:
+            d["mesh_quic_fingerprint"] = self.mesh_quic_fingerprint
         if self.sunshine_port:
             d["sunshine_port"] = self.sunshine_port
         if self.vm_guest_ip:

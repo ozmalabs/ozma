@@ -76,11 +76,6 @@ pub use discovery_auth::{
     DiscoveryAuthError, DEFAULT_MAX_SKEW, DEFAULT_REFRESH_INTERVAL, MAX_SIGNATURE_BYTES,
 };
 pub use error::{MeshError, Result};
-pub use ztna_fleet::{
-    evaluate_fleet_compliance, evaluate_ztna_access, summarize_network_health, DevicePosture,
-    FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
-    ZtnaEffect, ZtnaRule,
-};
 pub use kernel::{
     parse_wg_dump, redact_keys, KernelWgSettings, KernelWgStatus, KernelWireguard, WgDump,
     WgDumpPeer, DEFAULT_KERNEL_INTERFACE, DEFAULT_KERNEL_KEEPALIVE, DEFAULT_KERNEL_MTU,
@@ -105,9 +100,16 @@ pub use transport::{
     WG_INNER_MTU,
 };
 pub use tunnel::WgTunnel;
+pub use ztna_fleet::{
+    evaluate_fleet_compliance, evaluate_ztna_access, summarize_network_health, DevicePosture,
+    FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
+    ZtnaEffect, ZtnaRule,
+};
 
 #[cfg(feature = "quic")]
 pub use quic_tunnel::{
-    MeshTlsIdentity, QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector, QuicTunnelListener,
-    TrustedMeshPeer, QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
+    mesh_quic_bind_addr_from_env, parse_mesh_quic_bind, MeshQuicConfig, MeshTlsIdentity,
+    QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
+    DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV, MESH_QUIC_CERT_FILE, MESH_QUIC_KEY_FILE,
+    MESH_QUIC_PORT_ENV, QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
 };
