@@ -544,7 +544,7 @@ python -m pytest tests/unit/controller/test_display_protocol.py \
   tests/unit/controller/test_screen_server_protobuf.py
 buf lint
 buf format --diff --exit-code
-buf breaking --against proto/baseline.bin
+buf breaking --against sdk/spec/proto/baseline.bin
 ```
 
 Remaining work is compatibility cleanup and hardware-specific adapters:

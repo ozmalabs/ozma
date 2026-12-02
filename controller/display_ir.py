@@ -2,7 +2,7 @@
 """Controller-side lossless Widget IR contracts.
 
 This module is the Python counterpart of the Rust ``ozma-display-ir`` crate.
-It validates the same JSON shapes as ``schemas/display/*.schema.json`` and
+It validates the same JSON shapes as ``sdk/spec/schemas/display/*.schema.json`` and
 provides the first ``ScreenLayout`` / ``DisplayDefinition`` mappings used by
 controller importers.
 

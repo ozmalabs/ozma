@@ -32,7 +32,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[3]
 _GOLDEN_DIR = _ROOT / "tests" / "fixtures" / "display_golden"
-_SCHEMAS = _ROOT / "schemas" / "display"
+_SCHEMAS = _ROOT / "sdk" / "spec" / "schemas" / "display"
 _HASHES_FILE = _GOLDEN_DIR / "hashes.json"
 _UPDATE_GOLDENS = os.environ.get("UPDATE_GOLDENS") == "1"
 _OWNED_FILES = (

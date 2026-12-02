@@ -36,8 +36,8 @@ interpreter or arbitrator services when needed, and assembles execution paths
 only after resolution. Intent is not a fixed pipeline recipe.
 
 This specification does not define wire formats or byte layouts — those live in
-individual protocol specs (`protocol/specs/`). This specification defines the
-**model** that those specs implement.
+individual protocol specs (`sdk/spec/prose/protocol/` and `sdk/spec/proto/`).
+This specification defines the **model** that those specs implement.
 
 ---
 

@@ -17,7 +17,7 @@ version: v2
 # crate's checked-in lib.rs intentionally includes bindings from OUT_DIR
 # instead, so do not commit that output unless the build strategy changes.
 inputs:
-  - directory: proto
+  - directory: sdk/spec/proto
 
 plugins:
   - local: protoc-gen-prost

@@ -2,7 +2,7 @@
 
 ## Inputs
 
-- IR contract: [`schemas/device/ir-v1.schema.json`](../schemas/device/ir-v1.schema.json)
+- IR contract: [`sdk/spec/schemas/device/ir-v1.schema.json`](../sdk/spec/schemas/device/ir-v1.schema.json)
 - Official source: [Silicon Labs Si7021-A20 datasheet, Rev. 1.3](https://www.silabs.com/documents/public/data-sheets/Si7021-A20.pdf)
 - Output: [`examples/device/si7021.device.json`](../examples/device/si7021.device.json)
 

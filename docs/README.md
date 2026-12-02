@@ -30,4 +30,15 @@ Technical documentation for the Ozma software-defined KVM fabric.
 
 ## Protocol Specifications
 
-Detailed protocol specs live in the `protocol/` submodule under `protocol/specs/`.
+The canonical protocol contracts live in the MIT-licensed
+[`ozma-sdk`](https://github.com/ozmalabs/ozma-sdk) repository, mounted here as
+the `sdk/` submodule:
+
+- `sdk/spec/proto/ozma/v1/` — protobuf session protocol (package `ozma.v1`)
+- `sdk/spec/prose/protocol/` — wire protocol prose (ports, discovery, HID,
+  audio, video, control, OTA)
+- `sdk/spec/schemas/` — Device IR and display JSON Schemas
+- `sdk/spec/registry.json` — every `org.ozma.*` schema id
+
+Edit contracts in `ozma-sdk`, then bump the submodule here. See
+[`sdk/spec/README.md`](../sdk/spec/README.md).

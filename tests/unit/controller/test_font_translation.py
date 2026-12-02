@@ -12,7 +12,7 @@ import font_translation as ft
 
 pytestmark = pytest.mark.unit
 
-_SCHEMAS = Path(__file__).resolve().parents[3] / "schemas" / "display"
+_SCHEMAS = Path(__file__).resolve().parents[3] / "sdk" / "spec" / "schemas" / "display"
 _FONT_ROOTS = (
     Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
     Path("/usr/share/fonts/dejavu/DejaVuSans.ttf"),

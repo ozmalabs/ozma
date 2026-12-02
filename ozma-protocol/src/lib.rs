@@ -62,8 +62,8 @@ pub use version::{ProtocolVersion, CURRENT_PROTOCOL_VERSION};
 pub const PROTOCOL_NAME: &str = "ozma";
 /// Compatibility version for payloads that still use the JSON binding.
 ///
-/// Protobuf is canonical for the core protocol; see `proto/ozma/v1` and
-/// `ozma-protocol-proto`.
+/// Protobuf is canonical for the core protocol; see `sdk/spec/proto/ozma/v1`
+/// (MIT `ozma-sdk` submodule) and `ozma-protocol-proto`.
 pub const SCHEMA_VERSION: u16 = 1;
 
 /// Convenience alias used throughout the workspace.

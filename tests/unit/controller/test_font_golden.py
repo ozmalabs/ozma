@@ -31,7 +31,7 @@ pytestmark = pytest.mark.unit
 _FIXTURE = (
     Path(__file__).resolve().parents[2] / "fixtures" / "fonts" / "golden.json"
 )
-_SCHEMAS = Path(__file__).resolve().parents[3] / "schemas" / "display"
+_SCHEMAS = Path(__file__).resolve().parents[3] / "sdk" / "spec" / "schemas" / "display"
 _FONT_DIRS = (
     Path("/usr/share/fonts"),
     Path("/usr/local/share/fonts"),

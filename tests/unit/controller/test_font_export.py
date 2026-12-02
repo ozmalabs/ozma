@@ -424,6 +424,8 @@ def test_plan_and_export_exact_copies_original(tmp_path):
     schema = json.loads(
         (
             Path(__file__).resolve().parents[3]
+            / "sdk"
+            / "spec"
             / "schemas"
             / "display"
             / "font-v1.schema.json"

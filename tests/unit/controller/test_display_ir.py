@@ -14,7 +14,7 @@ import display_ir as ir
 pytestmark = pytest.mark.unit
 
 _FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "display_ir"
-_SCHEMAS = Path(__file__).resolve().parents[3] / "schemas" / "display"
+_SCHEMAS = Path(__file__).resolve().parents[3] / "sdk" / "spec" / "schemas" / "display"
 
 
 def _fixture(name: str) -> dict:

@@ -6,7 +6,7 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
-      - "proto/**"
+      - "sdk/**"
       - "ozma-*/**"
       - "softnode-qmp/**"
       - ".github/workflows/rust-macos.yml"
@@ -15,7 +15,7 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
-      - "proto/**"
+      - "sdk/**"
       - "ozma-*/**"
       - "softnode-qmp/**"
       - ".github/workflows/rust-macos.yml"
@@ -26,6 +26,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Install Rust targets
         uses: dtolnay/rust-toolchain@stable

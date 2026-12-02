@@ -64,12 +64,12 @@ echo ""
 echo "Copying Rust workspace source for ozma-node..."
 
 SRC_DIR="$MEDIA_DIR/ozma/src"
-rm -rf "$SRC_DIR"/ozma-* "$SRC_DIR"/softnode-qmp "$SRC_DIR"/proto "$SRC_DIR"/protocol 2>/dev/null || true
+rm -rf "$SRC_DIR"/ozma-* "$SRC_DIR"/softnode-qmp "$SRC_DIR"/proto "$SRC_DIR"/protocol "$SRC_DIR"/sdk 2>/dev/null || true
 
 cp "$REPO_DIR/Cargo.toml" "$SRC_DIR/Cargo.toml"
 cp "$REPO_DIR/Cargo.lock" "$SRC_DIR/Cargo.lock"
 [ -f "$REPO_DIR/build.rs" ] && cp "$REPO_DIR/build.rs" "$SRC_DIR/build.rs"
-[ -d "$REPO_DIR/proto" ] && cp -r "$REPO_DIR/proto" "$SRC_DIR/proto"
+[ -d "$REPO_DIR/sdk" ] && cp -r "$REPO_DIR/sdk" "$SRC_DIR/sdk"
 [ -d "$REPO_DIR/protocol" ] && cp -r "$REPO_DIR/protocol" "$SRC_DIR/protocol"
 
 for crate_dir in "$REPO_DIR"/ozma-* "$REPO_DIR"/softnode-qmp; do

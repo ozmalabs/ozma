@@ -9,7 +9,7 @@ implementation.
 
 Translation is an export decision. :func:`plan_export` always returns a
 :class:`FontTranslationReport`; the original font metadata is never discarded.
-Reports serialise to the ``schemas/display/font-v1.schema.json`` shape.
+Reports serialise to the ``sdk/spec/schemas/display/font-v1.schema.json`` shape.
 """
 
 from __future__ import annotations

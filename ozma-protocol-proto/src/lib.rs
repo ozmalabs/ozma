@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Generated protobuf and JSON types for the Ozma protocol.
 //!
-//! The `.proto` files under `proto/ozma/v1` are the source of truth. This crate
+//! The `.proto` files under `sdk/spec/proto/ozma/v1` are the source of truth. This crate
 //! compiles them at build time with `prost-build` and generates proto3 JSON
 //! serde implementations with `pbjson-build`.
 //!

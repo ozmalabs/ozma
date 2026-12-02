@@ -9,7 +9,7 @@
 //! Imports are lossless. Exports are the only loss boundary and must carry a
 //! [`TranslationReport`](model::TranslationReport).
 //!
-//! The JSON shapes mirror `schemas/display/*.schema.json` and the Python
+//! The JSON shapes mirror `sdk/spec/schemas/display/*.schema.json` and the Python
 //! definitions in `controller/display_ir.py`.
 
 #![forbid(unsafe_code)]

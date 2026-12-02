@@ -9,7 +9,7 @@ crate.  It implements the reliable Display channel framing:
     +---------+----------------------------+
 
 The protobuf payloads are produced by ``protoc`` from the shared schema in
-``proto/ozma/v1`` (see ``scripts/gen_proto_python.sh``).  JSON remains the
+``sdk/spec/proto/ozma/v1`` (see ``scripts/gen_proto_python.sh``).  JSON remains the
 canonical format for the display *definition document* and is still available
 for legacy native-render clients through :class:`screen_manager.NativeRenderDriver`.
 

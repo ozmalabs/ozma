@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Generated Python protobuf bindings for proto/ozma/v1.
+"""Generated Python protobuf bindings for sdk/spec/proto/ozma/v1.
 
 The modules import each other as ``ozma.v1.*``.  Add this directory to
 ``sys.path`` before importing them (``controller/display_protocol.py`` does

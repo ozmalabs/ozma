@@ -1,6 +1,10 @@
 # Protocols
 
-All protocol specifications live in `protocol/specs/`. This document summarises each protocol, its packet format, and current status.
+All protocol specifications live in the MIT-licensed
+[`ozma-sdk`](https://github.com/ozmalabs/ozma-sdk) repository, mounted as the
+`sdk/` submodule: prose under `sdk/spec/prose/protocol/`, protobuf under
+`sdk/spec/proto/`. This document summarises each protocol, its packet format,
+and current status.
 
 All protocol versions are currently `0.1` — **unstable, breaking changes expected**.
 
@@ -363,6 +367,7 @@ JSON for the documented compatibility window.
 The legacy UDP AEAD envelope is separate from the session protocol and remains
 in use by controller-compatible HID/audio until the encrypted path is
 implemented by the Rust node. The table above is the implementation contract;
-the older `protocol/specs` documents (which used different values) are retired.
-The SDK owns the protocol specifications from Wave 4 onward.
+the older `protocol/specs` documents (which used different values) are retired
+and now live, unedited, in `sdk/spec/prose/protocol/`. The SDK owns the
+protocol specifications; this document is a summary, not the contract.
 

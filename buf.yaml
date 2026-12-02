@@ -1,9 +1,11 @@
 version: v2
 
-# The proto module is rooted at ./proto so that package ozma.v1 maps to
-# proto/ozma/v1. Run `buf lint` and `buf breaking` from the repository root.
+# The proto module comes from the MIT ozma-sdk submodule, rooted at
+# sdk/spec/proto so that package ozma.v1 maps to sdk/spec/proto/ozma/v1.
+# Run `buf lint` and `buf breaking` from the repository root after
+# `git submodule update --init sdk`.
 modules:
-  - path: proto
+  - path: sdk/spec/proto
 
 lint:
   use:

@@ -179,7 +179,7 @@ def make_source_capture(
     """Build a :class:`SourceCaptureReport`; imports are always lossless.
 
     ``captured``, ``opaque``, and ``assets`` use the canonical string-array
-    shape from ``schemas/display/source-v1.schema.json``. The full opaque data
+    shape from ``sdk/spec/schemas/display/source-v1.schema.json``. The full opaque data
     and asset references are retained in additional fields so nothing is lost.
     """
     asset_list = list(assets or [])
