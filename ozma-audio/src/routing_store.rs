@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Opt-in persistence for durable audio routing intent.
 //!
-//! Only Plumb identities, matching preferences, desired routes, and default
-//! policy are stored. Runtime object IDs, meters, and current state are not.
+//! Only Plumb identities, matching preferences, desired routes, default policy,
+//! and an optional selected output endpoint identity are stored. Runtime
+//! object IDs, meters, and current state are not.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -15,7 +16,8 @@ use tempfile::NamedTempFile;
 use crate::error::AudioError;
 use crate::model::{AudioDefaultPolicy, AudioDirection};
 
-pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 1;
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 2;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 1;
 pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
 pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
@@ -33,6 +35,9 @@ pub struct AudioIntentDocument {
     pub plumbs: Vec<AudioIntentPlumb>,
     pub routes: Vec<AudioIntentRoute>,
     pub default_policy: AudioDefaultPolicy,
+    /// Durable preferred render endpoint for `keep_selected_routes`.
+    #[serde(default)]
+    pub selected_output_id: Option<String>,
 }
 
 impl Default for AudioIntentDocument {
@@ -42,6 +47,7 @@ impl Default for AudioIntentDocument {
             plumbs: Vec::new(),
             routes: Vec::new(),
             default_policy: AudioDefaultPolicy::FollowSystem,
+            selected_output_id: None,
         }
     }
 }
@@ -153,15 +159,26 @@ impl AudioIntentStore {
                 ),
             });
         }
-        if version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        if version != AUDIO_INTENT_STORE_SCHEMA_VERSION
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION
+        {
             return Err(invalid(
                 "schema_version",
                 format!("unsupported version {version}"),
             ));
         }
 
-        let document: AudioIntentDocument = serde_json::from_slice(&bytes)
+        let mut document: AudioIntentDocument = serde_json::from_slice(&bytes)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
+        if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION {
+            if document.selected_output_id.is_some() {
+                return Err(invalid(
+                    "selected_output_id",
+                    "requires schema version 2",
+                ));
+            }
+            document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
+        }
         validate_document(&document)?;
         Ok(document)
     }
@@ -304,6 +321,9 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
             "routes",
             format!("count exceeds {MAX_AUDIO_INTENT_ROUTES}"),
         ));
+    }
+    if let Some(selected_output_id) = &document.selected_output_id {
+        validate_text("selected_output_id", selected_output_id, MAX_SELECTOR_BYTES)?;
     }
 
     let mut plumb_ids = std::collections::HashSet::with_capacity(document.plumbs.len());

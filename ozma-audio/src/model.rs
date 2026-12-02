@@ -313,9 +313,17 @@ pub struct AudioDefaultDevices {
     /// Current system capture endpoint's stable Ozma ID, when known.
     pub system_input_id: Option<String>,
     /// Ozma's selected physical or virtual render target, when pinned.
+    #[serde(default)]
     pub selected_output_id: Option<String>,
     /// Ozma's selected capture target, when pinned.
+    #[serde(default)]
     pub selected_input_id: Option<String>,
+    /// Whether the selected output exists in the endpoint inventory.
+    #[serde(default)]
+    pub selected_output_present: Option<bool>,
+    /// Whether the selected output is currently active, when present.
+    #[serde(default)]
+    pub selected_output_active: Option<bool>,
     /// State of the selected policy against the current system defaults.
     pub status: AudioDefaultStatus,
 }

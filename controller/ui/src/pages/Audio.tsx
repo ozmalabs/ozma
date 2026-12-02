@@ -138,6 +138,8 @@ type WindowsAudioGraph = {
     system_input_id?: string | null
     selected_output_id?: string | null
     selected_input_id?: string | null
+    selected_output_present?: boolean | null
+    selected_output_active?: boolean | null
     status: string
   }
   changes?: {
@@ -198,6 +200,7 @@ interface AudioIntentDocument {
   plumbs: AudioIntentPlumb[]
   routes: AudioIntentRoute[]
   default_policy: 'follow_system' | 'keep_selected_routes'
+  selected_output_id?: string | null
 }
 
 interface WindowsRoutePreflight {
@@ -1323,8 +1326,44 @@ function WindowsCoreAudioPanel({
               <p className="text-xs text-oz-muted">
                 Observed system output: {observedOutputName ?? observedOutputId ?? 'Unavailable'} · policy status: {graph?.defaults.status.replaceAll('_', ' ') ?? 'unavailable'}
               </p>
+              <label className="flex flex-col gap-1 text-xs text-oz-muted sm:max-w-sm">
+                Desired selected output
+                <select
+                  value={intentDocument.selected_output_id ?? ''}
+                  onChange={(event) => void saveIntentDocument({
+                    ...intentDocument,
+                    selected_output_id: event.target.value || null,
+                  })}
+                  disabled={intentSaving || intentDocument.default_policy !== 'keep_selected_routes'}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                >
+                  <option value="">Choose an output endpoint</option>
+                  {outputEndpoints.map((endpoint) => (
+                    <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
+                  ))}
+                  {intentDocument.selected_output_id
+                    && !outputEndpoints.some((endpoint) => endpoint.id === intentDocument.selected_output_id)
+                    && <option value={intentDocument.selected_output_id}>
+                      {intentDocument.selected_output_id} ({graph?.defaults.selected_output_present === true
+                        ? 'present outside listed inventory'
+                        : graph?.defaults.selected_output_present === false
+                          ? 'not currently present'
+                          : 'presence unknown'})
+                    </option>}
+                </select>
+              </label>
               <p className="text-xs text-oz-muted">
-                This selector stores desired policy only. Ozma does not enforce Windows default-device changes or keep routes active yet.
+                Desired endpoint state: {!intentDocument.selected_output_id
+                  ? 'No endpoint selected'
+                  : graph?.defaults.selected_output_present === true
+                    ? (graph.defaults.selected_output_active ? 'Present and active' : 'Present but inactive')
+                    : graph?.defaults.selected_output_present === false
+                      ? 'Missing; saved selection is retained'
+                      : 'Unknown; endpoint inventory is incomplete'}
+                {intentDocument.default_policy !== 'keep_selected_routes' ? ' · Choose Keep selected routes to edit this target' : ''}
+              </p>
+              <p className="text-xs text-oz-muted">
+                Policy and selected endpoint are saved intent only. Ozma does not change Windows defaults, enforce this selection after hot-plug, or keep routes active yet.
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">

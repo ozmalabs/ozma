@@ -35,7 +35,13 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 Windows runtime behavior has not yet been qualified.
 
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
-  and a durable intent store. Windows `GET /audio/graph` combines endpoint,
+  and a durable intent store. Store schema v2 adds an optional stable selected
+  output endpoint ID; existing v1 files load through validation and migrate
+  in memory with no target selected, then persist as v2 on the next write. The
+  Windows graph reports whether that target is present and active, or unknown
+  when the bounded endpoint inventory cannot establish absence. The ID is
+  retained while the endpoint is unplugged or policy changes. Windows
+  `GET /audio/graph` combines endpoint,
   app-stream, and media-session inventory with backend capabilities, default
   roles, route intent/status, and bounded/truncated signaling. It reports
   `applies_routes: false`; persisted `KeepSelectedRoutes` policy and routes are
@@ -68,9 +74,12 @@ Windows runtime behavior has not yet been qualified.
   endpoint's stable device ID. It does not use runtime PIDs/session IDs, create
   virtual buses, or apply routes; the UI labels each route as saved and not
   applied. The editor also stores `follow_system` or `keep_selected_routes` as
-  desired default policy and shows the observed system output and graph policy
-  status; the selector is not enforced. This only works when that node has its
-  optional intent store enabled.
+  desired default policy, plus a stable selected output endpoint for
+  `keep_selected_routes`. It shows the observed system output, selected target
+  presence/activity, and graph policy status. These values are desired intent
+  only; Ozma does not call `SetDefault` or enforce the target after hot-plug.
+  The target remains stored when missing or when policy changes. This only
+  works when that node has its optional intent store enabled.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the

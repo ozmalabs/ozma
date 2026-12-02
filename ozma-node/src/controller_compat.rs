@@ -52,7 +52,7 @@ use ozma_audio::{
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
     preflight_audio_routes, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
-    DEFAULT_EQ_RATE,
+    DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -10972,13 +10972,22 @@ async fn audio_intent_put(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
-    let document: AudioIntentDocument = match serde_json::from_value(value) {
+    let mut document: AudioIntentDocument = match serde_json::from_value(value) {
         Ok(document) => document,
         Err(error) => return audio_intent_error_response(AudioError::InvalidSpec {
             field: "routing intent document".to_owned(),
             reason: format!("invalid document JSON: {error}"),
         }),
     };
+    if document.schema_version == 1 {
+        if document.selected_output_id.is_some() {
+            return audio_intent_error_response(AudioError::InvalidSpec {
+                field: "routing intent schema_version".to_owned(),
+                reason: "selected_output_id requires schema_version 2".to_owned(),
+            });
+        }
+        document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
+    }
     match store.save(&document) {
         Ok(()) => Json(serde_json::json!({
             "ok": true,
@@ -11372,7 +11381,12 @@ async fn audio_graph_snapshot(
         .sessions()
         .await
         .map_err(|error| audio_media_service_unavailable(&error))?;
-    let mut defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
+    let mut defaults = windows_audio_defaults(
+        &endpoints,
+        intent_document.default_policy,
+        intent_document.selected_output_id.clone(),
+        endpoints.len() <= MAX_AUDIO_GRAPH_ENDPOINTS,
+    );
     let mut changes = control.observe_windows_graph(
         &endpoints,
         defaults.system_output_id.as_deref(),
@@ -11618,6 +11632,7 @@ fn pipewire_audio_graph(
     // This snapshot is observational only: pactl does not list actual graph
     // links, so do not synthesize route realizations from stream targets.
     let default_policy = intent_document.default_policy;
+    let selected_output_id = intent_document.selected_output_id.clone();
     let default_status = match default_policy {
         AudioDefaultPolicy::FollowSystem | AudioDefaultPolicy::KeepSelectedRoutes => {
             AudioDefaultStatus::NotApplied
@@ -11679,8 +11694,10 @@ fn pipewire_audio_graph(
             policy: default_policy,
             system_output_id: default_output_id,
             system_input_id: default_input_id,
-            selected_output_id: None,
+            selected_output_id,
             selected_input_id: None,
+            selected_output_present: None,
+            selected_output_active: None,
             status: default_status,
         },
         truncated,
@@ -11690,6 +11707,8 @@ fn pipewire_audio_graph(
 fn windows_audio_defaults(
     endpoints: &[AudioEndpoint],
     policy: AudioDefaultPolicy,
+    selected_output_id: Option<String>,
+    endpoint_inventory_complete: bool,
 ) -> AudioDefaultDevices {
     let default_for = |direction, preferred_roles: [AudioDeviceRole; 3]| {
         preferred_roles.iter().find_map(|preferred| {
@@ -11717,12 +11736,24 @@ fn windows_audio_defaults(
             AudioDeviceRole::Communications,
         ],
     );
+    let (selected_output_present, selected_output_active) = match selected_output_id.as_deref() {
+        Some(selected_id) => match endpoints.iter().find(|endpoint| {
+            endpoint.direction == AudioDirection::Sink && endpoint.id == selected_id
+        }) {
+            Some(endpoint) => (Some(true), Some(endpoint.active)),
+            None if endpoint_inventory_complete => (Some(false), None),
+            None => (None, None),
+        },
+        None => (None, None),
+    };
     AudioDefaultDevices {
         policy,
         system_output_id,
         system_input_id,
-        selected_output_id: None,
+        selected_output_id,
         selected_input_id: None,
+        selected_output_present,
+        selected_output_active,
         // The policy is persisted but no Windows backend currently applies it.
         status: AudioDefaultStatus::NotApplied,
     }
