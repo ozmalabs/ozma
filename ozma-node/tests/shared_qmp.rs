@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#![cfg(unix)]
+
 //! Node-level wiring proof for the single shared QMP control client.
 //!
 //! The fake server accepts exactly one connection. Power status, a capture

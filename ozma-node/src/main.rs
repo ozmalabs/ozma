@@ -7250,18 +7250,9 @@ mod tests {
         assert_eq!(defaults.display_outputs_json, "[]");
         assert_eq!(defaults.capture_console, None);
         assert!(defaults.looking_glass_shm.is_none());
-        assert_eq!(
-            defaults.looking_glass_fps,
-            ozma_capture::LOOKING_GLASS_DEFAULT_FPS
-        );
-        assert_eq!(
-            defaults.looking_glass_id,
-            ozma_capture::LOOKING_GLASS_DEFAULT_ID
-        );
-        assert_eq!(
-            defaults.looking_glass_name,
-            ozma_capture::LOOKING_GLASS_DEFAULT_NAME
-        );
+        assert_eq!(defaults.looking_glass_fps, 30);
+        assert_eq!(defaults.looking_glass_id, "looking-glass0");
+        assert_eq!(defaults.looking_glass_name, "Looking Glass IVSHMEM");
 
         let args = parse_args([
             "ozma-node",

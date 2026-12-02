@@ -708,6 +708,7 @@ pub fn fake() -> NodeCapabilities {
 mod tests {
     use super::*;
     use ozma_capture::FakeCaptureProvider;
+    use std::time::Duration;
 
     fn config(caps: &str) -> NodeConfig {
         NodeConfig {
@@ -753,17 +754,17 @@ mod tests {
             vnc_clipboard: false,
             vnc_clipboard_max_bytes: crate::vnc_server::DEFAULT_VNC_CLIPBOARD_BYTES,
             dbus_console: 0,
-            dbus_width: ozma_capture::DBUS_DEFAULT_WIDTH,
-            dbus_height: ozma_capture::DBUS_DEFAULT_HEIGHT,
-            dbus_fps: ozma_capture::DBUS_DEFAULT_FPS,
+            dbus_width: 1920,
+            dbus_height: 1080,
+            dbus_fps: 30,
             dbus_requested: false,
             capture_console: None,
             display_output_specs: Vec::new(),
             display_outputs: Vec::new(),
             looking_glass_shm: None,
-            looking_glass_fps: ozma_capture::LOOKING_GLASS_DEFAULT_FPS,
-            looking_glass_id: ozma_capture::LOOKING_GLASS_DEFAULT_ID.to_owned(),
-            looking_glass_name: ozma_capture::LOOKING_GLASS_DEFAULT_NAME.to_owned(),
+            looking_glass_fps: 30,
+            looking_glass_id: "looking-glass0".to_owned(),
+            looking_glass_name: "Looking Glass IVSHMEM".to_owned(),
             fake_width: crate::config::DEFAULT_FAKE_WIDTH,
             fake_height: crate::config::DEFAULT_FAKE_HEIGHT,
             fake_fps: crate::config::DEFAULT_FAKE_FPS,
@@ -782,7 +783,7 @@ mod tests {
             portal_source_type: crate::config::PortalSourceKind::Monitor,
             portal_cursor: crate::config::PortalCursorKind::Hidden,
             portal_restore_token: None,
-            portal_timeout: ozma_capture::PORTAL_DEFAULT_RESPONSE_TIMEOUT,
+            portal_timeout: Duration::from_secs(180),
             portal_requested: false,
             audio_capture_target: ozma_audio::AudioTarget::Default,
             audio_router: crate::config::AudioRouterKind::None,
@@ -940,6 +941,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn vm_profile_uses_only_the_dbus_capture_source_when_selected() {
         let mut vm = config("hid,video,audio");
         vm.profile = crate::config::NodeProfile::Vm;
@@ -965,7 +967,7 @@ mod tests {
         assert_eq!(scans[0].kind, ozma_protocol::CaptureKind::Dbus);
         assert_eq!(scans[0].capabilities.len(), 1);
         let capability = &scans[0].capabilities[0];
-        assert_eq!(capability.id, ozma_capture::DBUS_DEFAULT_ID);
+        assert_eq!(capability.id, "dbus0");
         assert_eq!((capability.max_width, capability.max_height), (1280, 720));
         assert_eq!(capability.max_fps, 15);
         assert_eq!(capability.formats, vec!["bgra".to_owned()]);
@@ -977,6 +979,7 @@ mod tests {
         let _ = std::fs::remove_file(socket);
     }
 
+    #[cfg(target_os = "linux")]
     fn kvmfr_fixture(magic: bool) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!(
             "ozma-kvmfr-{}-{}.shm",
@@ -997,6 +1000,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn vm_profile_registers_looking_glass_only_for_a_valid_kvmfr_region() {
         let path = kvmfr_fixture(true);
         let mut vm = config("hid,video,audio");

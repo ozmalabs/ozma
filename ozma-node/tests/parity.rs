@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+#![cfg(unix)]
+
 //! Phase 0 parity harness: registration, HID v1, HTTP compat surface.
 //!
 //! This test target is deterministic and CI-safe. It needs no HID gadget,

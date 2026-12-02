@@ -8057,6 +8057,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn real_runner_returns_when_the_direct_child_exits_despite_inherited_pipes() {
         let directory = tempfile::tempdir().unwrap();
         let pid_file = directory.path().join("grandchild.pid");
@@ -8189,12 +8190,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn process_alive(pid: i32) -> bool {
         // SAFETY: signal 0 only probes for the process; it does not deliver a
         // signal.
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
+    #[cfg(unix)]
     fn wait_until_process_gone(pid: i32) {
         for _ in 0..200 {
             if !process_alive(pid) {
@@ -8206,6 +8209,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn real_write_completes_and_keeps_exactly_one_fake_selection_owner() {
         let directory = tempfile::tempdir().unwrap();
         let script = directory.path().join("xclip");

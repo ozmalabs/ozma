@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+#![cfg(unix)]
+
 //! Process-level graceful-shutdown test.
 //!
 //! Starts the real `ozma-node` binary with a synthetic capture source, HLS,

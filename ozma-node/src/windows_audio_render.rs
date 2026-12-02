@@ -632,7 +632,7 @@ fn qpc_delta_us(capture_100ns: u64, submit_100ns: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::queued_frames_duration_ms;
+    use super::{qpc_delta_us, queued_frames_duration_ms};
 
     #[test]
     fn queued_duration_uses_endpoint_frame_rate_and_rejects_unknown_rate() {

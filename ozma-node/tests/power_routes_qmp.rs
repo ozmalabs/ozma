@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#![cfg(unix)]
+
 //! End-to-end `/power/*` route tests against a fake QMP server.
 //!
 //! The fake behaves like a disposable QEMU monitor: it answers the commands

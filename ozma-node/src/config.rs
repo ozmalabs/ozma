@@ -2329,18 +2329,20 @@ mod tests {
             vnc_idle_timeout_seconds: 0,
             vnc_clipboard: false,
             vnc_clipboard_max_bytes: crate::vnc_server::DEFAULT_VNC_CLIPBOARD_BYTES,
-            dbus_console: ozma_capture::DBUS_DEFAULT_CONSOLE_INDEX,
-            dbus_width: ozma_capture::DBUS_DEFAULT_WIDTH,
-            dbus_height: ozma_capture::DBUS_DEFAULT_HEIGHT,
-            dbus_fps: ozma_capture::DBUS_DEFAULT_FPS,
+            // D-Bus capture is Linux-only; keep its defaults as fixture data
+            // so the cross-platform config tests can still compile on Windows.
+            dbus_console: 0,
+            dbus_width: 1920,
+            dbus_height: 1080,
+            dbus_fps: 30,
             dbus_requested: false,
             capture_console: None,
             display_output_specs: Vec::new(),
             display_outputs: Vec::new(),
             looking_glass_shm: None,
-            looking_glass_fps: ozma_capture::LOOKING_GLASS_DEFAULT_FPS,
-            looking_glass_id: ozma_capture::LOOKING_GLASS_DEFAULT_ID.to_owned(),
-            looking_glass_name: ozma_capture::LOOKING_GLASS_DEFAULT_NAME.to_owned(),
+            looking_glass_fps: 30,
+            looking_glass_id: "looking-glass0".to_owned(),
+            looking_glass_name: "Looking Glass IVSHMEM".to_owned(),
             fake_width: DEFAULT_FAKE_WIDTH,
             fake_height: DEFAULT_FAKE_HEIGHT,
             fake_fps: DEFAULT_FAKE_FPS,
@@ -2359,7 +2361,7 @@ mod tests {
             portal_source_type: PortalSourceKind::Monitor,
             portal_cursor: PortalCursorKind::Hidden,
             portal_restore_token: None,
-            portal_timeout: ozma_capture::PORTAL_DEFAULT_RESPONSE_TIMEOUT,
+            portal_timeout: Duration::from_secs(180),
             portal_requested: false,
             audio_capture_target: ozma_audio::AudioTarget::Default,
             audio_router: AudioRouterKind::None,
@@ -2931,15 +2933,12 @@ mod tests {
 
         let source = config.capture_display_source().unwrap().unwrap();
         assert_eq!(source.backend, VmConsoleBackend::LookingGlass);
-        assert_eq!(source.source_id, ozma_capture::LOOKING_GLASS_DEFAULT_ID);
+        assert_eq!(source.source_id, "looking-glass0");
 
         let selection = config.resolve_display_outputs().unwrap();
         assert_eq!(selection.outputs.len(), 1);
         assert_eq!(selection.outputs[0].source_type, "looking_glass");
-        assert_eq!(
-            selection.outputs[0].capture_source_id,
-            ozma_capture::LOOKING_GLASS_DEFAULT_ID
-        );
+        assert_eq!(selection.outputs[0].capture_source_id, "looking-glass0");
         assert!(selection.outputs[0].primary);
 
         let mut invalid_fps = config.clone();
@@ -3072,10 +3071,7 @@ mod tests {
         assert_eq!(source.console_index, 2);
         let selection = dbus.resolve_display_outputs().unwrap();
         assert_eq!(selection.outputs[0].index, 2);
-        assert_eq!(
-            selection.outputs[0].capture_source_id,
-            ozma_capture::DBUS_DEFAULT_ID
-        );
+        assert_eq!(selection.outputs[0].capture_source_id, "dbus0");
         assert!(selection.limitation.is_none());
 
         let mut qmp = test_config(NodeProfile::Vm);
