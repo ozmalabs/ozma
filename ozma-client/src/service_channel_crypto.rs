@@ -1,0 +1,688 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Application-layer authenticated key exchange for service RPC DataChannels.
+//!
+//! DTLS protects a WebRTC DataChannel only to the peer connection endpoints.
+//! A relay that terminates two peer connections can read and rewrite ordinary
+//! DataChannel messages. This module binds an independent ECDH key to the
+//! Connect grant, enrolled client proof key, and Connect-pinned adapter key,
+//! then encrypts each RPC frame end to end.
+
+use ring::{
+    aead::{self, Aad, LessSafeKey, Nonce, UnboundKey},
+    agreement::{self, EphemeralPrivateKey, UnparsedPublicKey as AgreementPublicKey, X25519},
+    digest::{self, SHA256},
+    hkdf::{self, KeyType, Salt},
+    hmac,
+    rand::{SecureRandom, SystemRandom},
+    signature::{self, Ed25519KeyPair, KeyPair, UnparsedPublicKey as SignaturePublicKey},
+};
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
+
+const DOMAIN: &[u8] = b"ozma-service-channel-v2\0";
+const KDF_INFO: &[u8] = b"ozma-service-channel-keys-v2";
+const SERVICE_ID: &[u8] = b"ozma.controller.ui-api";
+const FRAME_VERSION: u8 = 2;
+const FRAME_HEADER_BYTES: usize = 10;
+/// Largest encrypted frame accepted: the existing RPC response limit plus
+/// protocol header and AEAD tag.
+pub const MAX_SERVICE_CHANNEL_FRAME_BYTES: usize = 64 * 1024 + FRAME_HEADER_BYTES + 16;
+
+/// Public identities and one-time values that every handshake signature binds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceChannelContext {
+    pub session_id: Uuid,
+    pub device_id: Uuid,
+    pub controller_id: Uuid,
+    pub adapter_id: Uuid,
+    pub client_nonce: [u8; 32],
+    pub adapter_challenge: [u8; 32],
+}
+
+/// Public first message from the client. The nonce and X25519 key are fresh for
+/// every attempt; the adapter must not reuse either in a later handshake.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientChannelHello {
+    pub client_nonce: [u8; 32],
+    pub client_ephemeral_key: [u8; 32],
+}
+
+/// Adapter response authenticated by the app-signing key pinned in the
+/// Connect offer. The offer must bind this key to `adapter_id` and the grant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterChannelHello {
+    pub adapter_challenge: [u8; 32],
+    pub adapter_ephemeral_key: [u8; 32],
+    pub adapter_signing_public_key: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+/// Sanitized protocol failures. Do not include transcript, key, or frame bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceChannelCryptoError {
+    RandomUnavailable,
+    InvalidSignature,
+    KeyAgreementFailed,
+    InvalidFrame,
+    FrameTooLarge,
+    AuthenticationFailed,
+    SequenceExhausted,
+}
+
+impl std::fmt::Display for ServiceChannelCryptoError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::RandomUnavailable => "service channel cryptography is unavailable",
+            Self::InvalidSignature => "service channel peer authentication failed",
+            Self::KeyAgreementFailed => "service channel key agreement failed",
+            Self::InvalidFrame => "service channel frame is invalid",
+            Self::FrameTooLarge => "service channel frame exceeds the size limit",
+            Self::AuthenticationFailed => "service channel frame authentication failed",
+            Self::SequenceExhausted => "service channel frame sequence is exhausted",
+        })
+    }
+}
+
+impl std::error::Error for ServiceChannelCryptoError {}
+
+/// Fresh client-side X25519 state. The private key is consumed by
+/// `complete`; this object cannot be reused across sessions.
+pub struct ClientChannelHandshake {
+    context: ServiceChannelContext,
+    hello: ClientChannelHello,
+    private_key: Option<EphemeralPrivateKey>,
+}
+
+impl ClientChannelHandshake {
+    pub fn new(
+        session_id: Uuid,
+        device_id: Uuid,
+        controller_id: Uuid,
+        adapter_id: Uuid,
+        client_nonce: [u8; 32],
+    ) -> Result<Self, ServiceChannelCryptoError> {
+        let rng = SystemRandom::new();
+        let private_key = EphemeralPrivateKey::generate(&X25519, &rng)
+            .map_err(|_| ServiceChannelCryptoError::RandomUnavailable)?;
+        let public = private_key
+            .compute_public_key()
+            .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+        let client_ephemeral_key = public
+            .as_ref()
+            .try_into()
+            .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+        let hello = ClientChannelHello {
+            client_nonce,
+            client_ephemeral_key,
+        };
+        Ok(Self {
+            context: ServiceChannelContext {
+                session_id,
+                device_id,
+                controller_id,
+                adapter_id,
+                client_nonce,
+                adapter_challenge: [0; 32],
+            },
+            hello,
+            private_key: Some(private_key),
+        })
+    }
+
+    pub fn hello(&self) -> &ClientChannelHello {
+        &self.hello
+    }
+
+    /// Verify the adapter's signature over both ephemeral keys, both fresh
+    /// nonces, the grant identities, and the pinned adapter signing key. The
+    /// returned client signature is made with the enrolled Ed25519 proof key.
+    pub fn complete(
+        mut self,
+        adapter_hello: &AdapterChannelHello,
+        expected_adapter_signing_key: &[u8; 32],
+        sign_client: impl FnOnce(&[u8]) -> Result<[u8; 64], ServiceChannelCryptoError>,
+    ) -> Result<(ClientChannelProof, ServiceChannelCipher), ServiceChannelCryptoError> {
+        if &adapter_hello.adapter_signing_public_key != expected_adapter_signing_key {
+            return Err(ServiceChannelCryptoError::InvalidSignature);
+        }
+        self.context.adapter_challenge = adapter_hello.adapter_challenge;
+        let transcript = transcript(&self.context, &self.hello, adapter_hello);
+        SignaturePublicKey::new(&signature::ED25519, expected_adapter_signing_key)
+            .verify(&transcript, &adapter_hello.signature)
+            .map_err(|_| ServiceChannelCryptoError::InvalidSignature)?;
+        let signature = sign_client(&transcript)?;
+        let private_key = self
+            .private_key
+            .take()
+            .ok_or(ServiceChannelCryptoError::KeyAgreementFailed)?;
+        let shared = agreement::agree_ephemeral(
+            private_key,
+            &AgreementPublicKey::new(&X25519, &adapter_hello.adapter_ephemeral_key),
+            |material| material.to_vec(),
+        )
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+        let shared = Zeroizing::new(shared);
+        let cipher = derive_cipher(&shared, &transcript, ChannelRole::Client)?;
+        Ok((ClientChannelProof { signature }, cipher))
+    }
+}
+
+/// The client signature over the canonical v2 handshake transcript. The
+/// adapter submits it to Connect's consume endpoint after verifying the
+/// client's finished MAC; Connect checks it against the enrolled device key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientChannelProof {
+    pub signature: [u8; 64],
+}
+
+/// Verify the enrolled client key's signature over the adapter-authenticated
+/// transcript before checking the client Finished and consuming the grant.
+pub fn verify_client_channel_proof(
+    context: &ServiceChannelContext,
+    client: &ClientChannelHello,
+    adapter: &AdapterChannelHello,
+    client_signing_public_key: &[u8; 32],
+    proof: &ClientChannelProof,
+) -> Result<(), ServiceChannelCryptoError> {
+    let mut context = context.clone();
+    context.client_nonce = client.client_nonce;
+    context.adapter_challenge = adapter.adapter_challenge;
+    let transcript = transcript(&context, client, adapter);
+    SignaturePublicKey::new(&signature::ED25519, client_signing_public_key)
+        .verify(&transcript, &proof.signature)
+        .map_err(|_| ServiceChannelCryptoError::InvalidSignature)
+}
+
+/// Generate an adapter handshake response and matching server-side ephemeral
+/// state. The adapter signing key must be separate from its mTLS key and its
+/// public key must be returned by Connect in the authenticated offer.
+pub fn adapter_channel_hello(
+    context: &ServiceChannelContext,
+    client_hello: &ClientChannelHello,
+    adapter_signing_key: &Ed25519KeyPair,
+) -> Result<(AdapterChannelHello, ServiceChannelCipher), ServiceChannelCryptoError> {
+    if context.client_nonce != client_hello.client_nonce {
+        return Err(ServiceChannelCryptoError::InvalidSignature);
+    }
+    let rng = SystemRandom::new();
+    let private_key = EphemeralPrivateKey::generate(&X25519, &rng)
+        .map_err(|_| ServiceChannelCryptoError::RandomUnavailable)?;
+    let public = private_key
+        .compute_public_key()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let mut adapter_challenge = [0; 32];
+    rng.fill(&mut adapter_challenge)
+        .map_err(|_| ServiceChannelCryptoError::RandomUnavailable)?;
+    let adapter_ephemeral_key = public
+        .as_ref()
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let adapter_signing_public_key: [u8; 32] = adapter_signing_key
+        .public_key()
+        .as_ref()
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::InvalidSignature)?;
+    let adapter_hello = AdapterChannelHello {
+        adapter_challenge,
+        adapter_ephemeral_key,
+        adapter_signing_public_key,
+        signature: [0; 64],
+    };
+    let mut context = context.clone();
+    context.adapter_challenge = adapter_challenge;
+    let transcript = transcript(&context, client_hello, &adapter_hello);
+    let signature: [u8; 64] = adapter_signing_key
+        .sign(&transcript)
+        .as_ref()
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::InvalidSignature)?;
+    let adapter_hello = AdapterChannelHello {
+        signature,
+        ..adapter_hello
+    };
+    let shared = agreement::agree_ephemeral(
+        private_key,
+        &AgreementPublicKey::new(&X25519, &client_hello.client_ephemeral_key),
+        |material| material.to_vec(),
+    )
+    .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let shared = Zeroizing::new(shared);
+    let cipher = derive_cipher(&shared, &transcript, ChannelRole::Adapter)?;
+    Ok((adapter_hello, cipher))
+}
+
+fn transcript(
+    context: &ServiceChannelContext,
+    client: &ClientChannelHello,
+    adapter: &AdapterChannelHello,
+) -> Vec<u8> {
+    let mut output = Vec::with_capacity(256);
+    output.extend_from_slice(DOMAIN);
+    output.push(2);
+    output.extend_from_slice(context.session_id.as_bytes());
+    output.extend_from_slice(context.device_id.as_bytes());
+    output.extend_from_slice(context.controller_id.as_bytes());
+    output.extend_from_slice(context.adapter_id.as_bytes());
+    output.extend_from_slice(&(SERVICE_ID.len() as u16).to_be_bytes());
+    output.extend_from_slice(SERVICE_ID);
+    output.extend_from_slice(&client.client_nonce);
+    output.extend_from_slice(&adapter.adapter_challenge);
+    output.extend_from_slice(&client.client_ephemeral_key);
+    output.extend_from_slice(&adapter.adapter_ephemeral_key);
+    output.extend_from_slice(&adapter.adapter_signing_public_key);
+    output
+}
+
+#[derive(Clone, Copy)]
+enum ChannelRole {
+    Client,
+    Adapter,
+}
+
+struct DirectionalKey {
+    key: LessSafeKey,
+    base_nonce: [u8; 12],
+    next_sequence: u64,
+    direction: u8,
+}
+
+impl Drop for DirectionalKey {
+    fn drop(&mut self) {
+        self.base_nonce.zeroize();
+    }
+}
+
+/// Per-direction authenticated frame protection. DataChannel frames must be
+/// passed through this object in both directions; sequence numbers are strict
+/// and a replayed, reordered, or modified frame fails closed.
+pub struct ServiceChannelCipher {
+    send: DirectionalKey,
+    receive: DirectionalKey,
+    transcript_hash: [u8; 32],
+    finished_key: [u8; 32],
+}
+
+impl ServiceChannelCipher {
+    /// MAC proving this endpoint derived the transcript-bound ECDH key. The
+    /// adapter must verify `Client` before consuming the Connect grant; the
+    /// client verifies `Adapter` before sending or accepting RPC frames.
+    pub fn finished(&self, role: ChannelRoleName) -> [u8; 32] {
+        let message = self.finished_message(role);
+        hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, &self.finished_key),
+            &message,
+        )
+        .as_ref()
+        .try_into()
+        .expect("HMAC-SHA256 output is 32 bytes")
+    }
+
+    fn finished_message(&self, role: ChannelRoleName) -> Vec<u8> {
+        let label = match role {
+            ChannelRoleName::Client => b"client-finished".as_slice(),
+            ChannelRoleName::Adapter => b"adapter-finished".as_slice(),
+        };
+        let mut message = Vec::with_capacity(self.transcript_hash.len() + label.len());
+        message.extend_from_slice(&self.transcript_hash);
+        message.extend_from_slice(label);
+        message
+    }
+
+    pub fn verify_finished(
+        &self,
+        role: ChannelRoleName,
+        received: &[u8],
+    ) -> Result<(), ServiceChannelCryptoError> {
+        hmac::verify(
+            &hmac::Key::new(hmac::HMAC_SHA256, &self.finished_key),
+            &self.finished_message(role),
+            received,
+        )
+        .map_err(|_| ServiceChannelCryptoError::AuthenticationFailed)
+    }
+
+    pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, ServiceChannelCryptoError> {
+        if plaintext.len() > MAX_SERVICE_CHANNEL_FRAME_BYTES - FRAME_HEADER_BYTES - 16 {
+            return Err(ServiceChannelCryptoError::FrameTooLarge);
+        }
+        let sequence = self.send.next_sequence;
+        self.send.next_sequence = sequence
+            .checked_add(1)
+            .ok_or(ServiceChannelCryptoError::SequenceExhausted)?;
+        let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + plaintext.len() + 16);
+        frame.push(FRAME_VERSION);
+        frame.push(self.send.direction);
+        frame.extend_from_slice(&sequence.to_be_bytes());
+        let nonce = make_nonce(&self.send.base_nonce, sequence);
+        let aad = make_aad(&self.transcript_hash, self.send.direction, sequence);
+        let mut body = Zeroizing::new(plaintext.to_vec());
+        let tag = self
+            .send
+            .key
+            .seal_in_place_separate_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(aad),
+                &mut body,
+            )
+            .map_err(|_| ServiceChannelCryptoError::AuthenticationFailed)?;
+        frame.extend_from_slice(&body);
+        frame.extend_from_slice(tag.as_ref());
+        Ok(frame)
+    }
+
+    pub fn decrypt(&mut self, frame: &[u8]) -> Result<Vec<u8>, ServiceChannelCryptoError> {
+        if frame.len() > MAX_SERVICE_CHANNEL_FRAME_BYTES {
+            return Err(ServiceChannelCryptoError::FrameTooLarge);
+        }
+        if frame.len() < FRAME_HEADER_BYTES + 16 || frame[0] != FRAME_VERSION {
+            return Err(ServiceChannelCryptoError::InvalidFrame);
+        }
+        if frame[1] != self.receive.direction {
+            return Err(ServiceChannelCryptoError::InvalidFrame);
+        }
+        let sequence = u64::from_be_bytes(
+            frame[2..FRAME_HEADER_BYTES]
+                .try_into()
+                .map_err(|_| ServiceChannelCryptoError::InvalidFrame)?,
+        );
+        if sequence != self.receive.next_sequence {
+            return Err(ServiceChannelCryptoError::InvalidFrame);
+        }
+        let nonce = make_nonce(&self.receive.base_nonce, sequence);
+        let aad = make_aad(&self.transcript_hash, self.receive.direction, sequence);
+        let mut body = Zeroizing::new(frame[FRAME_HEADER_BYTES..].to_vec());
+        let plaintext = self
+            .receive
+            .key
+            .open_in_place(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(aad),
+                &mut body,
+            )
+            .map_err(|_| ServiceChannelCryptoError::AuthenticationFailed)?;
+        let plaintext = plaintext.to_vec();
+        self.receive.next_sequence = sequence
+            .checked_add(1)
+            .ok_or(ServiceChannelCryptoError::SequenceExhausted)?;
+        Ok(plaintext)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelRoleName {
+    Client,
+    Adapter,
+}
+
+impl Drop for ServiceChannelCipher {
+    fn drop(&mut self) {
+        self.finished_key.zeroize();
+        self.transcript_hash.zeroize();
+    }
+}
+
+fn make_nonce(base: &[u8; 12], sequence: u64) -> [u8; 12] {
+    let mut nonce = *base;
+    let sequence_bytes = sequence.to_be_bytes();
+    for (target, value) in nonce[4..].iter_mut().zip(sequence_bytes) {
+        *target ^= value;
+    }
+    nonce
+}
+
+fn make_aad(transcript_hash: &[u8; 32], direction: u8, sequence: u64) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(41);
+    aad.extend_from_slice(transcript_hash);
+    aad.push(direction);
+    aad.extend_from_slice(&sequence.to_be_bytes());
+    aad
+}
+
+fn derive_cipher(
+    shared: &[u8],
+    transcript: &[u8],
+    role: ChannelRole,
+) -> Result<ServiceChannelCipher, ServiceChannelCryptoError> {
+    struct Length;
+    impl KeyType for Length {
+        fn len(&self) -> usize {
+            120
+        }
+    }
+    let transcript_hash: [u8; 32] = digest::digest(&SHA256, transcript)
+        .as_ref()
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let salt = Salt::new(hkdf::HKDF_SHA256, &transcript_hash);
+    let prk = salt.extract(shared);
+    let info: [&[u8]; 2] = [KDF_INFO, &transcript_hash];
+    let okm = prk
+        .expand(&info, Length)
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let mut material = Zeroizing::new([0; 120]);
+    okm.fill(&mut material[..])
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let client_key = make_key(&material[0..32])?;
+    let adapter_key = make_key(&material[32..64])?;
+    let client_nonce: [u8; 12] = material[64..76]
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let adapter_nonce: [u8; 12] = material[76..88]
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let finished_key: [u8; 32] = material[88..120]
+        .try_into()
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    let (send, receive) = match role {
+        ChannelRole::Client => (
+            DirectionalKey {
+                key: client_key,
+                base_nonce: client_nonce,
+                next_sequence: 0,
+                direction: 0,
+            },
+            DirectionalKey {
+                key: adapter_key,
+                base_nonce: adapter_nonce,
+                next_sequence: 0,
+                direction: 1,
+            },
+        ),
+        ChannelRole::Adapter => (
+            DirectionalKey {
+                key: adapter_key,
+                base_nonce: adapter_nonce,
+                next_sequence: 0,
+                direction: 1,
+            },
+            DirectionalKey {
+                key: client_key,
+                base_nonce: client_nonce,
+                next_sequence: 0,
+                direction: 0,
+            },
+        ),
+    };
+    Ok(ServiceChannelCipher {
+        send,
+        receive,
+        transcript_hash,
+        finished_key,
+    })
+}
+
+fn make_key(key: &[u8]) -> Result<LessSafeKey, ServiceChannelCryptoError> {
+    let unbound = UnboundKey::new(&aead::CHACHA20_POLY1305, key)
+        .map_err(|_| ServiceChannelCryptoError::KeyAgreementFailed)?;
+    Ok(LessSafeKey::new(unbound))
+}
+
+/// Parse an Ed25519 PKCS#8 adapter signing key. Keep the owning bytes in a
+/// protected secret store; this function exists so the adapter can load it.
+pub fn adapter_signing_key(pkcs8: &[u8]) -> Result<Ed25519KeyPair, ServiceChannelCryptoError> {
+    Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| ServiceChannelCryptoError::InvalidSignature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::Ed25519KeyPair;
+
+    fn context() -> ServiceChannelContext {
+        ServiceChannelContext {
+            session_id: Uuid::new_v4(),
+            device_id: Uuid::new_v4(),
+            controller_id: Uuid::new_v4(),
+            adapter_id: Uuid::new_v4(),
+            client_nonce: [0; 32],
+            adapter_challenge: [0; 32],
+        }
+    }
+
+    fn signing_key() -> Ed25519KeyPair {
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .expect("generate test signing key");
+        Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse test signing key")
+    }
+
+    fn pair() -> (ServiceChannelCipher, ServiceChannelCipher) {
+        let context = context();
+        let client = ClientChannelHandshake::new(
+            context.session_id,
+            context.device_id,
+            context.controller_id,
+            context.adapter_id,
+            [41; 32],
+        )
+        .expect("new client handshake");
+        let mut adapter_context = context;
+        adapter_context.client_nonce = client.hello().client_nonce;
+        let client_hello = client.hello().clone();
+        let adapter_key = signing_key();
+        let (adapter_hello, adapter_cipher) =
+            adapter_channel_hello(&adapter_context, &client_hello, &adapter_key)
+                .expect("new adapter handshake");
+        let expected_key: [u8; 32] = adapter_key
+            .public_key()
+            .as_ref()
+            .try_into()
+            .expect("Ed25519 public key width");
+        let client_signing_key = signing_key();
+        let client_public: [u8; 32] = client_signing_key
+            .public_key()
+            .as_ref()
+            .try_into()
+            .expect("Ed25519 public key width");
+        let (proof, client_cipher) = client
+            .complete(&adapter_hello, &expected_key, |transcript| {
+                client_signing_key
+                    .sign(transcript)
+                    .as_ref()
+                    .try_into()
+                    .map_err(|_| ServiceChannelCryptoError::InvalidSignature)
+            })
+            .expect("complete client handshake");
+        verify_client_channel_proof(
+            &adapter_context,
+            &client_hello,
+            &adapter_hello,
+            &client_public,
+            &proof,
+        )
+        .expect("verify enrolled client proof");
+        let mut wrong_context = adapter_context.clone();
+        wrong_context.controller_id = Uuid::new_v4();
+        assert_eq!(
+            verify_client_channel_proof(
+                &wrong_context,
+                &client_hello,
+                &adapter_hello,
+                &client_public,
+                &proof,
+            ),
+            Err(ServiceChannelCryptoError::InvalidSignature)
+        );
+        let mut wrong_finished = client_cipher.finished(ChannelRoleName::Client);
+        wrong_finished[0] ^= 1;
+        assert_eq!(
+            adapter_cipher.verify_finished(ChannelRoleName::Client, &wrong_finished),
+            Err(ServiceChannelCryptoError::AuthenticationFailed)
+        );
+        assert_eq!(
+            client_cipher.finished(ChannelRoleName::Client),
+            adapter_cipher.finished(ChannelRoleName::Client),
+            "both endpoints must derive the same Finished MAC"
+        );
+        adapter_cipher
+            .verify_finished(
+                ChannelRoleName::Client,
+                &client_cipher.finished(ChannelRoleName::Client),
+            )
+            .expect("verify client key confirmation before consume");
+        client_cipher
+            .verify_finished(
+                ChannelRoleName::Adapter,
+                &adapter_cipher.finished(ChannelRoleName::Adapter),
+            )
+            .expect("verify adapter key confirmation before RPC");
+        (client_cipher, adapter_cipher)
+    }
+
+    #[test]
+    fn authenticated_handshake_derives_opposite_directional_keys() {
+        let (mut client, mut adapter) = pair();
+        let frame = client.encrypt(b"rpc request").expect("encrypt request");
+        assert_eq!(
+            adapter.decrypt(&frame).expect("decrypt request"),
+            b"rpc request"
+        );
+        let response = adapter.encrypt(b"rpc response").expect("encrypt response");
+        assert_eq!(
+            client.decrypt(&response).expect("decrypt response"),
+            b"rpc response"
+        );
+    }
+
+    #[test]
+    fn wrong_adapter_pin_and_replayed_or_modified_frames_fail_closed() {
+        let context = context();
+        let client = ClientChannelHandshake::new(
+            context.session_id,
+            context.device_id,
+            context.controller_id,
+            context.adapter_id,
+            [42; 32],
+        )
+        .expect("new client handshake");
+        let mut adapter_context = context;
+        adapter_context.client_nonce = client.hello().client_nonce;
+        let adapter_key = signing_key();
+        let (adapter_hello, _) =
+            adapter_channel_hello(&adapter_context, client.hello(), &adapter_key)
+                .expect("new adapter handshake");
+        assert_eq!(
+            client
+                .complete(&adapter_hello, &[0; 32], |_| Ok([7; 64]))
+                .err(),
+            Some(ServiceChannelCryptoError::InvalidSignature)
+        );
+
+        let (mut client, mut adapter) = pair();
+        let frame = client.encrypt(b"secret").expect("encrypt frame");
+        let mut modified = frame.clone();
+        *modified.last_mut().expect("tag byte") ^= 1;
+        assert_eq!(
+            adapter.decrypt(&modified),
+            Err(ServiceChannelCryptoError::AuthenticationFailed)
+        );
+        assert_eq!(adapter.decrypt(&frame).expect("valid frame"), b"secret");
+        assert_eq!(
+            adapter.decrypt(&frame),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        assert_eq!(
+            adapter.decrypt(&vec![0; MAX_SERVICE_CHANNEL_FRAME_BYTES + 1]),
+            Err(ServiceChannelCryptoError::FrameTooLarge)
+        );
+    }
+}

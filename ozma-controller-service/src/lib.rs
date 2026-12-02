@@ -9,6 +9,9 @@ pub mod service_rpc;
 
 pub mod dispatch;
 
+#[path = "../../ozma-client/src/service_channel_crypto.rs"]
+pub mod service_channel_crypto;
+
 #[cfg(test)]
 mod tests {
     use std::{net::IpAddr, sync::Arc, time::Duration};

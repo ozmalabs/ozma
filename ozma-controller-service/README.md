@@ -16,6 +16,12 @@ authentication, controller authorization, signaling, TURN, remote access, or
 a deployable service endpoint. The transport test requires no root, TUN, or
 WireGuard setup.
 
+The client source also defines an isolated v2 application-layer channel crypto
+primitive: adapter/client transcript authentication, ephemeral X25519, key
+confirmation, and sequenced AEAD frames. It is shared into this crate for
+tests only. Connect does not yet publish the required adapter signing key, and
+no runtime consumes grants or uses this primitive over a DataChannel.
+
 The `service_rpc` module is included directly from
 `../ozma-client/src/service_rpc.rs` so this experiment exercises the exact
 public client framing source while retaining a separate dependency lockfile.

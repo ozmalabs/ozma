@@ -99,18 +99,21 @@ implemented and passed synthetic staging acceptance; their backend remains in
 the private repository. `ConnectClient` now has typed methods to read and write
 the bounded client-direction signals, but no DataChannel setup calls them yet.
 No client invokes the signer during channel admission or consumes a grant
-through a controller-side adapter. The first connected alpha should target
-native Rust clients only, pending a narrow upstream webrtc-rs DTLS-exporter
-API; do not vendor the large WebRTC fork for this probe. The current W3C WebRTC
-browser API exposes DTLS state and certificate fingerprints but no DTLS
-exporter to JavaScript; webrtc-rs 0.11 similarly keeps the underlying DTLS
-connection private. Validate peer-equal exporter bytes, pre-handshake failure,
-connection separation, transcript mismatch rejection, and a proxy terminating
-two independent peer connections. Browser support is deferred unless alpha
-requires it; it needs versioned application-layer authenticated ECDH, adapter
-signing-key pinning through Connect, and authenticated/encrypted DataChannel
-frames. Windows/macOS compile CI is defined, while native credential-store
-acceptance remains pending before claiming those platforms alpha-supported.
+through a controller-side adapter. The first connected alpha now targets a
+versioned application-layer ECDH binding because the browser API and current
+webrtc-rs public API expose no DTLS exporter. A shared Rust crypto primitive
+implements ephemeral X25519, Connect-pinned adapter Ed25519 verification,
+client proof-key signatures, transcript-bound HKDF, Finished MACs, and
+sequenced ChaCha20-Poly1305 frames. Its local tests cover key agreement,
+identity/key mismatch, Finished mismatch, frame tampering, and replay. It is
+not yet integrated with the Connect v2 offer, adapter key lifecycle, live
+DataChannel, or ticket consumption. Before enabling peers, Connect must publish
+and snapshot a distinct adapter app-signing key, the client must reuse the
+offer nonce, and the adapter must verify client proof and Finished before
+consumption. Then verify adapter Finished and encrypt every RPC frame, including
+through a proxy terminating two separate peer connections. Windows/macOS
+compile CI is defined, while native credential-store acceptance remains
+pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
 `10.200.0.254/32` route and a client address in `10.200.0.2`–`10.200.0.253`.
 WireGuard requires a canonical relay key; QUIC requires a resolved endpoint and

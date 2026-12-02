@@ -323,6 +323,8 @@ pub struct ConnectServiceSessionRequest {
     controller_id: String,
     service_id: ConnectServiceId,
     client_nonce: String,
+    #[serde(skip)]
+    client_nonce_bytes: [u8; 32],
     /// Local expectation only; the v1 request body does not include this key.
     #[serde(skip)]
     expected_service_proof_public_key: String,
@@ -353,7 +355,8 @@ impl ConnectServiceSessionRequest {
         expected_service_proof_public_key: impl Into<String>,
         client_nonce: [u8; 32],
     ) -> Self {
-        let client_nonce = client_nonce
+        let client_nonce_bytes = client_nonce;
+        let client_nonce = client_nonce_bytes
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
@@ -363,8 +366,16 @@ impl ConnectServiceSessionRequest {
             controller_id: controller_id.to_string(),
             service_id: ConnectServiceId::ControllerUiApi,
             client_nonce,
+            client_nonce_bytes,
             expected_service_proof_public_key: expected_service_proof_public_key.into(),
         }
+    }
+
+    /// Nonce bytes bound to the Connect grant request. Reuse these exact bytes
+    /// in the service-channel v2 handshake; generating another nonce would
+    /// sever the cryptographic binding to this one-time grant.
+    pub fn client_nonce_bytes(&self) -> &[u8; 32] {
+        &self.client_nonce_bytes
     }
 }
 
@@ -998,7 +1009,8 @@ mod service_signal_tests {
     use uuid::Uuid;
 
     use super::{
-        ConnectClient, ConnectLoginRequest, ConnectServiceSignalPayload, ConnectServiceSignalSender,
+        ConnectClient, ConnectLoginRequest, ConnectServiceSessionRequest,
+        ConnectServiceSignalPayload, ConnectServiceSignalSender,
     };
 
     async fn login() -> Json<Value> {
@@ -1042,6 +1054,20 @@ mod service_signal_tests {
             }],
             "next_cursor": 2
         }))
+    }
+
+    #[test]
+    fn connect_offer_request_exposes_the_same_nonce_for_channel_binding() {
+        let nonce = [0xab; 32];
+        let request = ConnectServiceSessionRequest::new(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            "service-proof-key",
+            nonce,
+        );
+        assert_eq!(request.client_nonce_bytes(), &nonce);
+        let json = serde_json::to_value(request).expect("serialize offer request");
+        assert_eq!(json["client_nonce"], "ab".repeat(32));
     }
 
     #[tokio::test]

@@ -173,23 +173,25 @@ route changes.
   as raw 16-byte values, the fixed service ID as UTF-8 prefixed by a two-byte
   big-endian length, then the challenge bytes. This proves possession for the
   one-time grant challenge; it does not bind the signature to a particular
-  DataChannel or DTLS transport, and the helper is not wired into channel
-  admission yet. **DTLS channel binding is an open gate:** target native Rust
-  clients for the first connected alpha, pending a narrow upstream webrtc-rs
-  exporter API; do not vendor a large WebRTC fork for this probe. The W3C
-  WebRTC API exposes DTLS state and peer-certificate fingerprints but no DTLS exporter to
-  browser JavaScript ([WebRTC specification](https://www.w3.org/TR/webrtc/)).
-  The current webrtc-rs 0.11 `RTCDtlsTransport` also keeps its DTLS connection
-  private, so this app cannot access the underlying exporter even though the
-  lower-level DTLS crate implements exporter support. Validate peer-equal
-  exporter bytes, pre-handshake failure, connection separation, transcript
-  mismatch rejection, and a proxy terminating two independent peer
-  connections. Browser support is deferred unless alpha requires it; it needs
-  a versioned application-layer authenticated ECDH design, adapter signing-key
-  pinning through Connect, and authenticated/encrypted DataChannel frames. A
-  challenge MAC alone is insufficient. If native binding cannot be delivered,
-  obtain an explicit alpha decision to accept the live relay/proxy risk; the
-  challenge and one-time ticket alone do not prevent a live relay. Private
+  DataChannel or DTLS transport. The first connected alpha now targets a
+  versioned application-layer ECDH binding because neither the browser API nor
+  the current webrtc-rs public transport API exposes a DTLS exporter. A shared
+  crypto primitive in `ozma-client/src/service_channel_crypto.rs` now performs
+  X25519 ephemeral agreement, adapter-signature verification, client proof
+  signing, transcript-bound HKDF, role-specific Finished MACs, and sequenced
+  ChaCha20-Poly1305 framing. Local tests cover peer agreement, identity and
+  adapter-pin mismatch, Finished mismatch, tampering, and replay. This is not
+  wired into Connect or a DataChannel yet. The W3C API limitation is documented
+  in the [WebRTC specification](https://www.w3.org/TR/webrtc/); the Rust public
+  transport surface is visible in [webrtc-rs source](https://docs.rs/webrtc/latest/src/webrtc/peer_connection/transport/mod.rs.html).
+  Before use, Connect must publish and snapshot a separate adapter app-signing
+  key, the client must reuse the Connect offer nonce in its ECDH hello, and the
+  adapter must verify both the client proof and Finished before atomic ticket
+  consumption. Connect must verify the transcript against the grant and current
+  adapter key; both peers must verify Finished and encrypt every RPC frame. A
+  terminating-proxy test and reconnect with fresh key material remain required.
+  Browser support is deferred until the enrolled proof-key operations work in
+  WebCrypto. Private
   Connect's proof verification, atomic grant consume, short-lease renewal, and adapter mTLS
   routes are implemented and passed the
   synthetic staging acceptance above. The public `ConnectClient` now exposes
