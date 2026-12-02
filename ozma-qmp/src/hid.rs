@@ -376,14 +376,34 @@ impl RelativeMouseReportState {
 
 fn push_scroll_events(events: &mut Vec<QmpInputEvent>, scroll: i32) {
     if scroll > 0 {
-        for _ in 0..scroll {
+        for _ in 0..scroll as u32 {
             events.push(QmpInputEvent::button("wheel-up", true));
             events.push(QmpInputEvent::button("wheel-up", false));
         }
     } else if scroll < 0 {
-        for _ in 0..-scroll {
+        // `scroll` originates from a signed byte, so it can be i8::MIN.
+        // Negating that value directly overflows in debug builds.
+        for _ in 0..scroll.unsigned_abs() {
             events.push(QmpInputEvent::button("wheel-down", true));
             events.push(QmpInputEvent::button("wheel-down", false));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimum_scroll_byte_emits_all_wheel_down_events() {
+        let mut mouse = RelativeMouseReportState::new();
+        let events = mouse.decode(&[0, 0, 0, 0, 0, 0x80]);
+
+        assert_eq!(events.len(), 2 + 2 * 128);
+        assert!(events[2..].chunks_exact(2).all(|pair| pair
+            == [
+                QmpInputEvent::button("wheel-down", true),
+                QmpInputEvent::button("wheel-down", false),
+            ]));
     }
 }
