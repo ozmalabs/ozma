@@ -245,7 +245,11 @@ Windows runtime behavior has not yet been qualified.
   by process-tree capture, nor eliminate races during later mute-lease
   refreshes or session creation after each snapshot. The response carries
   `experimental: true`, `applies_routes: false`,
-  the fresh preflight result, and relay status. The controller exposes a
+  the fresh preflight result, and relay status. Relay status keeps its generated
+  transient relay `route_id` distinct from an optional durable `saved_route_id`
+  association set only by route-scoped starts; generic PID starts have no saved
+  route ID. This association is metadata for possible future reconciliation,
+  not an auto-start/stop mechanism. The controller exposes a
   write-scoped proxy and the UI starts it only after an explicit button press;
   graph refreshes and saved-route matrix changes never start it. The generic
   transient-PID relay endpoint remains for compatibility. This relay still

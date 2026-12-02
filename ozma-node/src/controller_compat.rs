@@ -11791,8 +11791,14 @@ async fn audio_saved_route_experimental_relay_start_post(
             );
         };
         let preflight = (*route).clone();
+        let saved_route_id = route_id.to_owned();
         return match tokio::task::spawn_blocking(move || {
-            manager.start_verified(process_id, endpoint_backend_id, application_id)
+            manager.start_verified(
+                process_id,
+                endpoint_backend_id,
+                application_id,
+                saved_route_id,
+            )
         })
         .await
         {
