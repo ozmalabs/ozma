@@ -295,13 +295,21 @@ async fn next_update(
 }
 
 fn damage(rect: Rect, previous: &RfbFrame, latest: &RfbFrame) -> Option<Rect> {
+    let rect_right = rect.x.checked_add(rect.width)?;
+    let rect_bottom = rect.y.checked_add(rect.height)?;
+    if rect_right > latest.width
+        || rect_bottom > latest.height
+        || (previous.width, previous.height) != (latest.width, latest.height)
+    {
+        return None;
+    }
     let mut left = rect.x + rect.width;
     let mut top = rect.y + rect.height;
     let mut right = rect.x;
     let mut bottom = rect.y;
     let stride = usize::from(latest.width) * 4;
     let len = usize::from(rect.width) * 4;
-    for y in rect.y..rect.y + rect.height {
+    for y in rect.y..rect_bottom {
         let start = usize::from(y) * stride + usize::from(rect.x) * 4;
         let old = &previous.rgba[start..start + len];
         let new = &latest.rgba[start..start + len];
@@ -312,9 +320,9 @@ fn damage(rect: Rect, previous: &RfbFrame, latest: &RfbFrame) -> Option<Rect> {
             let a = &old[index * 4..(index + 1) * 4];
             let b = &new[index * 4..(index + 1) * 4];
             if a[..3] != b[..3] {
-                let x = rect.x + index as u16;
+                let x = rect.x.checked_add(index as u16)?;
                 left = left.min(x);
-                right = right.max(x + 1);
+                right = right.max(x.checked_add(1)?);
                 top = top.min(y);
                 bottom = bottom.max(y + 1);
             }
@@ -409,6 +417,25 @@ mod tests {
                 width: 1,
                 height: 1
             })
+        );
+    }
+
+    #[test]
+    fn damage_rejects_rectangles_outside_the_frame() {
+        let previous = RfbFrame::new(1, 1, vec![0; 4]).unwrap();
+        let latest = RfbFrame::new(1, 1, vec![1, 0, 0, 0]).unwrap();
+        assert_eq!(
+            damage(
+                Rect {
+                    x: u16::MAX,
+                    y: u16::MAX,
+                    width: 1,
+                    height: 1,
+                },
+                &previous,
+                &latest,
+            ),
+            None
         );
     }
 
