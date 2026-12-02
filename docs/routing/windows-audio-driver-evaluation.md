@@ -454,39 +454,64 @@ are evidenced.
 
 #### Custom Sysvad-derived driver cost model — planning estimate
 
-Use this estimate only if no reusable candidate passes its technical,
-signing, and redistribution gates. Microsoft's registration instructions
-require an EV code-signing certificate to enroll in the Windows Hardware
-Developer Program; Microsoft does not publish a fixed certificate price in
-those instructions. As a public price reference, GlobalSign currently lists
-EV code signing from **US$669 per year**. Prices, eligibility, storage options,
-tax, and renewal terms vary by provider, so obtain a quote before budgeting.
-The Microsoft pages reviewed describe the Hardware Dev Center submission and
-signing process but do not state a per-submission charge; do not assume that
-this confirms every program or certification cost is zero. See Microsoft's
-[program registration prerequisites](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/register-for-the-hardware-program),
-[driver signing options](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings),
-and [submission process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/create-a-new-hardware-submission),
-and GlobalSign's [public EV pricing](https://www.globalsign.com/en/code-signing-certificate).
+Use this fallback estimate only if no reusable candidate passes its technical,
+signing, and redistribution gates. Scope assumed here is a Windows 11 endpoint-
+only driver derived from Sysvad/PortCls, with one multi-client render endpoint
+and one capture endpoint, x64 and ARM64 packages, no ASIO, and all routing,
+mixing, and policy in Ozma's user-mode service. This is an internal planning
+inference, not a vendor quote or a commitment to build.
 
-The following is an Ozma planning inference, not a vendor or Microsoft quote:
+**Known external requirements and published prices (checked 2026-12-03):**
 
-| Work scope | Estimated effort | Included work |
+- Microsoft requires an EV code-signing certificate to register the Windows
+  Hardware Developer Program account used for attestation or WHCP submissions.
+  Registration also requires an organization account, a legal contact with
+  signing authority, and acceptance of program agreements. Microsoft's
+  registration and signing pages reviewed here publish no fixed program
+  enrollment or per-submission fee; treat those costs as **unknown**, not zero.
+  The EV certificate is a prerequisite for account registration, not the key
+  that must sign every driver package. See Microsoft's [Hardware Developer
+  Program registration instructions](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/register-for-the-hardware-program)
+  and [driver signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs).
+- DigiCert's current public EV code-signing prices are **US$972/year** for an
+  own-token or HSM option, **US$1,116/year** with a supplied USB token, and
+  **US$1,272/year** with KeyLocker cloud signing. These are 12-month
+  subscriptions, subject to change, before tax and currency conversion; this is
+  a price reference, not a vendor recommendation or quote. See [DigiCert's
+  certificate comparison](https://www.digicert.com/signing/compare-code-signing-certificates).
+- Microsoft provides Windows HLK downloads and requires the appropriate kit
+  and playlist for WHCP certification. The reviewed HLK documentation lists
+  downloads but no toolkit/license price, so no cash amount is asserted here.
+  Budget Windows 11 x64 and ARM64 test machines, target audio devices, storage,
+  and engineering time separately. HLK is a qualification tool; it does not
+  replace real audio-path and lifecycle testing. See the [Windows HLK
+  overview](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/).
+
+| Stage | Effort estimate | Included work |
 |---|---:|---|
-| Technical proof | 3–6 engineer-months | Sysvad/PortCls bring-up, one render and one capture endpoint, minimal user-mode connection, test-signed development loop, and basic format/latency/endpoint-removal checks. This is a throwaway proof and is not retail-ready. |
-| Release candidate after a successful proof | 9–18 additional engineer-months | Production endpoint behavior, bounded user-mode protocol, security review, x64/ARM64 package work if both are supported, installer elevation and recovery, clean install/update/rollback/removal, HLK/compatibility runs, CI signing workflow, diagnostics, release documentation, and fixes from hardware/app testing. |
-| Ongoing maintenance | 0.25–0.5 engineer FTE per year | Windows and WDK updates, signing submissions, regression matrix, installer/security fixes, and user support. Re-estimate after the supported Windows/device matrix is chosen. |
+| Technical proof | 12–24 engineer-weeks | Sysvad/PortCls bring-up, multi-client render and capture endpoints, minimal bounded user-mode transport, development signing loop, and basic format, latency, endpoint-removal, and reconnect checks. This is a development proof, not a retail package. |
+| Retail-ready release after proof | 36–72 additional engineer-weeks | Production endpoint behavior, x64/ARM64 builds and INF/catalog packages, security review, installer elevation and recovery, clean install/update/rollback/removal, CI submission/signing workflow, applicable HLK runs, hardware/app matrix, diagnostics, release documentation, and defect-fix cycles. |
+| Ongoing maintenance | 10–26 engineer-weeks/year | WDK/Windows updates, signing submissions, regression matrix, installer/security fixes, and support. Re-estimate once the supported Windows/device matrix is set. |
 
-The release-candidate range assumes an experienced Windows audio/kernel
-engineer is available, scope remains limited to endpoint transport, and graph
-policy/mixing stay in Ozma user mode. It excludes generalized app-to-app
-routing, custom DSP in the kernel, ASIO, certification-lab outsourcing,
-hardware procurement, and any paid signing/consulting service. HLK/WHQL work,
-when selected for retail distribution, adds test execution and failure-fix
-cycles; Microsoft describes the relevant [Hardware Lab Kit workflow](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/).
-These ranges should be treated as a funding envelope for a go/no-go decision,
-not a committed schedule or quote. A named driver owner, funded test matrix,
-and certificate/provisioning plan are required before implementation starts.
+At one experienced Windows audio/kernel engineer, the first two stages are
+about 48–96 engineer-weeks, or roughly 12–24 engineer-months using four-week
+months. Two engineers may shorten elapsed time, but driver bring-up, hardware
+qualification, and signing/submission waits are not fully parallelizable.
+The range assumes a technically experienced owner and excludes engineering
+labor rates, purchased test hardware, external certification-lab services,
+consulting, paid signing automation, ASIO, and support for Windows versions
+other than Windows 11. Route realization, arbitrary app-to-app graph policy,
+DSP, resampling, and drift correction remain user-mode work and are not
+included in the driver estimate.
+
+HLK/WHCP qualification scope can increase the total beyond this range if the
+selected product claim or distribution path requires broader certification
+coverage. Microsoft distinguishes attestation signing from WHCP/HLK
+certification; select the submission path before funding the release stage.
+These ranges are a go/no-go funding envelope, not a delivery promise. Before
+implementation, confirm the Hardware Developer Program fees/terms, current EV
+quote, kit terms, test-hardware budget, signing path, and a named long-term
+driver owner.
 
 ### Repeatable package verification
 
