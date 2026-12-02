@@ -214,6 +214,16 @@ Windows runtime behavior has not yet been qualified.
   accepted, unsupported, rejected, or lookup-failure outcomes to the app API
   and remote widget window. Acceptance is explicitly not confirmation that
   playback changed. Legacy widget action IDs retain their existing behavior.
+- GSMTC media-session inventory now reports whether a session exposes artwork.
+  The Audio page fetches supported JPEG, PNG, or WebP thumbnails separately via
+  an authenticated read-scope controller/node API, so image bytes do not grow
+  graph snapshots. Each fetch re-resolves the transient session ID against the
+  live Windows inventory, caps data at 256 KiB, times out after three seconds,
+  and limits concurrent workers. The UI aborts stale requests and revokes object
+  URLs when a session or track changes. Sessions without supported artwork
+  continue to show metadata and controls without an image. Compilation and
+  bounded-response checks do not qualify GSMTC thumbnail behavior on a live
+  Windows host; that runtime gate remains open.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching

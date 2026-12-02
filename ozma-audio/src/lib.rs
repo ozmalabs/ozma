@@ -150,10 +150,10 @@ pub use model::{
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
     AudioEndpointMeter, AudioEndpointMeterStatus, AudioEndpointNotificationAvailability,
     AudioEndpointNotificationEvent, AudioEndpointNotificationKind, AudioEndpointNotificationStatus,
-    AudioGraph, AudioGraphChanges, AudioMediaCommandResult, AudioMediaSeekResult,
-    AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute,
-    AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream,
-    MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+    AudioGraph, AudioGraphChanges, AudioMediaArtwork, AudioMediaCommandResult,
+    AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration,
+    AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
+    AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 pub use multi_source_sync::{
     MultiSourcePcmSynchronizer, SourceSyncStats, SyncError, MAX_SYNC_BLOCK_FRAMES,

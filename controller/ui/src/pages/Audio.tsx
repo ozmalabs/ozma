@@ -117,6 +117,7 @@ interface WindowsMediaSession {
   title?: string | null
   artist?: string | null
   album?: string | null
+  artwork_available?: boolean
   playback_state?: string
   timeline?: {
     start_ms: number
@@ -134,6 +135,68 @@ interface WindowsMediaSession {
     previous?: boolean
     seek?: boolean
   }
+}
+
+function WindowsMediaArtwork({
+  nodeId,
+  sessionId,
+  available,
+  cacheKey,
+}: {
+  nodeId: string
+  sessionId: string
+  available: boolean
+  cacheKey: string
+}) {
+  const [src, setSrc] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!available || !nodeId) {
+      setSrc(null)
+      return
+    }
+    const abortController = new AbortController()
+    let objectUrl: string | null = null
+    setSrc(null)
+    void (async () => {
+      try {
+        const response = await apiFetch(`${API}/audio/media/artwork`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: nodeId, session_id: sessionId }),
+          signal: abortController.signal,
+        })
+        if (!response.ok) return
+        const body = await response.json() as {
+          available?: boolean
+          artwork?: { content_type?: string; data_base64?: string; byte_length?: number }
+        }
+        const artwork = body.artwork
+        if (!body.available || !artwork?.data_base64 || abortController.signal.aborted) return
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(artwork.content_type ?? '')) return
+        if (!Number.isInteger(artwork.byte_length) || artwork.byte_length! < 1 || artwork.byte_length! > 256 * 1024) return
+        if (artwork.data_base64.length > Math.ceil((256 * 1024) / 3) * 4) return
+        const binary = atob(artwork.data_base64)
+        if (binary.length !== artwork.byte_length || binary.length > 256 * 1024) return
+        const bytes = new Uint8Array(binary.length)
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+        const image = new Blob([bytes], { type: artwork.content_type })
+        if (abortController.signal.aborted) return
+        objectUrl = URL.createObjectURL(image)
+        setSrc(objectUrl)
+      } catch {
+        // Artwork is optional and can disappear when a session changes.
+      }
+    })()
+    return () => {
+      abortController.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [available, cacheKey, nodeId, sessionId])
+
+  return src ? (
+    <img src={src} alt="" className="h-12 w-12 rounded object-cover bg-white/5" />
+  ) : null
 }
 
 interface WindowsMediaSeekResult {
@@ -2163,6 +2226,9 @@ function WindowsCoreAudioPanel({
     || changes?.notifications?.events.some((event) => event.kind === 'default_changed'),
   )
   const visibleStreams = streams.slice(0, 40)
+  const artworkSessionIds = new Set(
+    mediaSessions.filter((session) => session.artwork_available).slice(0, 8).map((session) => session.id),
+  )
   const observedOutputId = graph?.defaults.system_output_id
   const observedOutputName = endpoints.find((endpoint) => endpoint.id === observedOutputId)?.name
   return (
@@ -2913,16 +2979,24 @@ function WindowsCoreAudioPanel({
               const capabilities = session.capabilities ?? {}
               return (
                 <article key={session.id} className="bg-oz-surface rounded-xl p-4 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-oz-text truncate">{title}</p>
-                    <p className="text-xs text-oz-muted mt-1">
-                      {[session.artist, session.album, session.playback_state].filter(Boolean).join(' · ') || 'State unavailable'}
-                    </p>
-                    <WindowsMediaSeekControl
-                      session={session}
-                      disabled={mediaSeekPending}
-                      onSeek={(sessionId, positionMs, startMs) => void sendMediaSeek(sessionId, positionMs, startMs)}
+                  <div className="flex min-w-0 items-start gap-3">
+                    <WindowsMediaArtwork
+                      nodeId={selectedNodeId}
+                      sessionId={session.id}
+                      available={artworkSessionIds.has(session.id)}
+                      cacheKey={`${session.title ?? ''}\u0000${session.artist ?? ''}\u0000${session.album ?? ''}`}
                     />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-oz-text truncate">{title}</p>
+                      <p className="text-xs text-oz-muted mt-1">
+                        {[session.artist, session.album, session.playback_state].filter(Boolean).join(' · ') || 'State unavailable'}
+                      </p>
+                      <WindowsMediaSeekControl
+                        session={session}
+                        disabled={mediaSeekPending}
+                        onSeek={(sessionId, positionMs, startMs) => void sendMediaSeek(sessionId, positionMs, startMs)}
+                      />
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {session.capabilities_available &&

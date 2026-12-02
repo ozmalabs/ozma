@@ -55,7 +55,7 @@ use ozma_audio::{
     AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
     AudioEndpoint, AudioEndpointKind, AudioEndpointNotificationStatus, AudioError, AudioGraph,
     AudioGraphChanges, AudioIntentDocument, AudioIntentPreflight, AudioIntentStore,
-    AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
     AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile, AudioRoute, AudioRouteStatus,
     AudioRouter, AudioRuntime, AudioRuntimeStatus, AudioSourceProfile, AudioStream,
     MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
@@ -1561,6 +1561,7 @@ fn parse_encoder_backend(value: &str) -> Result<Option<EncoderBackend>, String> 
 #[async_trait::async_trait]
 pub trait AudioMediaService: Send + Sync {
     async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String>;
+    async fn artwork(&self, session_id: String) -> Result<Option<AudioMediaArtwork>, String>;
     async fn seek(
         &self,
         session_id: String,
@@ -1665,6 +1666,10 @@ pub enum AudioNativeChannelConfigurationError {
 impl AudioMediaService for crate::windows_media::GsmTcService {
     async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String> {
         crate::windows_media::GsmTcService::sessions(self).await
+    }
+
+    async fn artwork(&self, session_id: String) -> Result<Option<AudioMediaArtwork>, String> {
+        crate::windows_media::GsmTcService::artwork(self, session_id).await
     }
 
     async fn seek(
@@ -5459,6 +5464,7 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/play", post(audio_play))
         .route("/audio/stop", post(audio_stop))
         .route("/audio/media/sessions", get(audio_media_sessions_get))
+        .route("/audio/media/artwork", post(audio_media_artwork_post))
         .route("/audio/media/command", post(audio_media_command_post))
         .route("/audio/media/seek", post(audio_media_seek_post))
         .route(
@@ -11555,6 +11561,49 @@ async fn audio_media_sessions_get(State(state): State<ConnectionState>) -> Respo
             "sessions": sessions,
         }))
         .into_response(),
+        Err(error) => audio_media_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioMediaArtworkRequest {
+    session_id: String,
+}
+
+/// `POST /audio/media/artwork` fetches one current session's bounded artwork.
+/// Artwork is returned separately from graph snapshots to keep graph payloads
+/// small. The session ID is accepted in the body so it is not placed in URLs.
+async fn audio_media_artwork_post(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<AudioMediaArtworkRequest>, JsonRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_media_service_unsupported();
+    };
+    let Some(service) = control.media_service() else {
+        return audio_media_service_unsupported();
+    };
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.session_id.trim().is_empty()
+        || request.session_id.len() > 1024
+        || request.session_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-media-session-id-invalid",
+            "session_id must be non-empty, at most 1024 bytes, and contain no control characters",
+        );
+    }
+    match service.artwork(request.session_id).await {
+        Ok(Some(artwork)) => {
+            Json(serde_json::json!({ "ok": true, "available": true, "artwork": artwork }))
+                .into_response()
+        }
+        Ok(None) => Json(serde_json::json!({ "ok": true, "available": false })).into_response(),
         Err(error) => audio_media_service_unavailable(&error),
     }
 }

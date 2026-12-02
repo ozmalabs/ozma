@@ -3,23 +3,32 @@
 //!
 //! GSMTC is independent of the Core Audio graph. Players may publish no
 //! session, incomplete metadata, or only a subset of transport controls. This
-//! adapter does not provide artwork or app-to-route binding. Timeline seeking
-//! is exposed only when a session advertises it and provides valid bounds.
-//! Session IDs are snapshot-scoped because GSMTC exposes no durable session ID;
-//! callers should refresh inventory before sending a command.
+//! Artwork is fetched separately from graph snapshots, with a strict byte
+//! cap and supported-image-type allowlist. Timeline seeking is exposed only
+//! when a session advertises it and provides valid bounds. Session IDs are
+//! snapshot-scoped because GSMTC exposes no durable session ID; callers should
+//! refresh inventory before sending a command.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use ozma_audio::{
-    AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline,
-    MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    AudioMediaTimeline, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
+use windows::Storage::Streams::DataReader;
 use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+
+const MAX_ARTWORK_BYTES: usize = 256 * 1024;
+const MAX_ARTWORK_WORKERS: usize = 2;
+const ARTWORK_TIMEOUT: Duration = Duration::from_secs(3);
+static ARTWORK_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 /// Asynchronous, stateless access to the current Windows media sessions.
 ///
@@ -57,6 +66,46 @@ impl GsmTcService {
             Ok(snapshots)
         })
         .await
+    }
+
+    /// Fetch artwork for a current session by its snapshot-scoped ID. The
+    /// session is resolved again on every call; image data is never included
+    /// in the graph snapshot. Reads are limited to 256 KiB and three seconds.
+    pub async fn artwork(&self, session_id: String) -> Result<Option<AudioMediaArtwork>, String> {
+        if session_id.trim().is_empty()
+            || session_id.len() > 1024
+            || session_id.chars().any(char::is_control)
+        {
+            return Err("media session ID is invalid".to_owned());
+        }
+        let previous =
+            ARTWORK_WORKERS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                (active < MAX_ARTWORK_WORKERS).then_some(active + 1)
+            });
+        if previous.is_err() {
+            return Err("media artwork service is busy".to_owned());
+        }
+
+        let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+        let spawned = thread::Builder::new()
+            .name("ozma-gstmtc-artwork".to_owned())
+            .spawn(move || {
+                let _worker = ArtworkWorkerGuard;
+                let result =
+                    WinRtApartment::initialize().and_then(|_apartment| fetch_artwork(&session_id));
+                let _ = result_tx.send(result);
+            });
+        if let Err(error) = spawned {
+            ARTWORK_WORKERS.fetch_sub(1, Ordering::AcqRel);
+            return Err(format!("could not start GSMTC artwork worker: {error}"));
+        }
+        match tokio::time::timeout(ARTWORK_TIMEOUT, result_rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) => Err(format!(
+                "GSMTC artwork worker stopped unexpectedly: {error}"
+            )),
+            Err(_) => Err("GSMTC artwork retrieval timed out".to_owned()),
+        }
     }
 
     /// Send a command to a currently enumerated session.
@@ -200,6 +249,91 @@ impl GsmTcService {
     }
 }
 
+struct ArtworkWorkerGuard;
+
+impl Drop for ArtworkWorkerGuard {
+    fn drop(&mut self) {
+        ARTWORK_WORKERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn fetch_artwork(session_id: &str) -> Result<Option<AudioMediaArtwork>, String> {
+    use base64::Engine as _;
+
+    let manager = manager()?;
+    let sessions = manager
+        .GetSessions()
+        .map_err(|error| format!("GSMTC session enumeration failed: {error}"))?;
+    let count = sessions
+        .Size()
+        .map_err(|error| format!("GSMTC session count failed: {error}"))?;
+    let mut occurrences = HashMap::<String, usize>::new();
+    for index in 0..count {
+        let session = sessions
+            .GetAt(index)
+            .map_err(|error| format!("GSMTC session {index} could not be read: {error}"))?;
+        let snapshot = snapshot_session(&session, &mut occurrences, None)?;
+        if snapshot.id != session_id {
+            continue;
+        }
+        let Some(properties) = session
+            .TryGetMediaPropertiesAsync()
+            .ok()
+            .and_then(|operation| operation.get().ok())
+        else {
+            return Ok(None);
+        };
+        let Ok(thumbnail) = properties.Thumbnail() else {
+            return Ok(None);
+        };
+        let stream = thumbnail
+            .OpenReadAsync()
+            .and_then(|operation| operation.get())
+            .map_err(|error| format!("GSMTC artwork stream could not be opened: {error}"))?;
+        let size = stream
+            .Size()
+            .map_err(|error| format!("GSMTC artwork size could not be read: {error}"))?;
+        if size == 0 || size > MAX_ARTWORK_BYTES as u64 {
+            return Ok(None);
+        }
+        let content_type = stream
+            .ContentType()
+            .map(|value| value.to_string_lossy().trim().to_ascii_lowercase())
+            .map_err(|error| format!("GSMTC artwork content type could not be read: {error}"))?;
+        if !matches!(
+            content_type.as_str(),
+            "image/jpeg" | "image/png" | "image/webp"
+        ) {
+            return Ok(None);
+        }
+        let input = stream
+            .GetInputStreamAt(0)
+            .map_err(|error| format!("GSMTC artwork input stream could not be opened: {error}"))?;
+        let reader = DataReader::CreateDataReader(&input)
+            .map_err(|error| format!("GSMTC artwork reader could not be created: {error}"))?;
+        let loaded = reader
+            .LoadAsync(size as u32)
+            .and_then(|operation| operation.get())
+            .map_err(|error| format!("GSMTC artwork read failed: {error}"))?
+            as usize;
+        if loaded == 0 || loaded > MAX_ARTWORK_BYTES {
+            let _ = reader.Close();
+            return Ok(None);
+        }
+        let mut bytes = vec![0_u8; loaded];
+        reader
+            .ReadBytes(&mut bytes)
+            .map_err(|error| format!("GSMTC artwork bytes could not be read: {error}"))?;
+        let _ = reader.Close();
+        return Ok(Some(AudioMediaArtwork {
+            content_type,
+            byte_length: bytes.len(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }));
+    }
+    Err("GSMTC session is no longer available".to_owned())
+}
+
 async fn run_in_winrt_worker<T, F>(operation: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -262,7 +396,7 @@ fn snapshot_session(
         .TryGetMediaPropertiesAsync()
         .ok()
         .and_then(|operation| operation.get().ok());
-    let (title, artist, album) = if let Some(properties) = properties {
+    let (title, artist, album, artwork_available) = if let Some(properties) = properties {
         (
             properties.Title().ok().map(|value| value.to_string_lossy()),
             properties
@@ -273,9 +407,10 @@ fn snapshot_session(
                 .AlbumTitle()
                 .ok()
                 .map(|value| value.to_string_lossy()),
+            properties.Thumbnail().is_ok(),
         )
     } else {
-        (None, None, None)
+        (None, None, None, false)
     };
     let playback_info = session.GetPlaybackInfo().ok();
     let playback_state = playback_info
@@ -294,7 +429,9 @@ fn snapshot_session(
             next: controls.IsNextEnabled().unwrap_or(false),
             previous: controls.IsPreviousEnabled().unwrap_or(false),
             seek: controls.IsPlaybackPositionEnabled().unwrap_or(false)
-                && timeline.as_ref().is_some_and(|timeline| timeline.max_seek_ms > timeline.min_seek_ms),
+                && timeline
+                    .as_ref()
+                    .is_some_and(|timeline| timeline.max_seek_ms > timeline.min_seek_ms),
         })
         .unwrap_or_default();
     let is_current = application_id
@@ -308,6 +445,7 @@ fn snapshot_session(
         title,
         artist,
         album,
+        artwork_available,
         timeline,
         playback_state,
         capabilities,
@@ -341,7 +479,11 @@ fn timeline_for_session(
     // Round the lower bound up and upper bound down so an integer-millisecond
     // seek request never falls outside Windows' 100 ns seek range.
     let min_seek_ms = min_seek_ticks / TICKS_PER_MILLISECOND
-        + if min_seek_ticks % TICKS_PER_MILLISECOND != 0 { 1 } else { 0 };
+        + if min_seek_ticks % TICKS_PER_MILLISECOND != 0 {
+            1
+        } else {
+            0
+        };
     let max_seek_ms = max_seek_ticks / TICKS_PER_MILLISECOND;
     if start_ms >= end_ms || min_seek_ms > max_seek_ms {
         return None;

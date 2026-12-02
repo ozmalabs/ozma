@@ -53,6 +53,30 @@ def keypair():
 
 
 class TestRouterScopeGuard:
+    def test_media_artwork_read_post_accepts_read_scope(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(_build_app(tmp_path, auth_enabled=True, keypair=keypair))
+        response = client.post(
+            "/api/v1/audio/media/artwork",
+            json={"node_id": "missing-node", "session_id": "windows.gstmtc:app:0"},
+            headers=_headers(_token(keypair, ["read"])),
+        )
+        # The read-scope guard passed; node resolution rejects the request.
+        assert response.status_code == 404
+
+    def test_media_artwork_read_post_rejects_write_only_scope(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(_build_app(tmp_path, auth_enabled=True, keypair=keypair))
+        response = client.post(
+            "/api/v1/audio/media/artwork",
+            json={"node_id": "missing-node", "session_id": "windows.gstmtc:app:0"},
+            headers=_headers(_token(keypair, ["write"])),
+        )
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "insufficient_scope"
+
     def test_read_can_get_previously_unchecked_router(self, tmp_path, keypair):
         from fastapi.testclient import TestClient
 

@@ -300,6 +300,10 @@ pub struct AudioMediaSession {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// Whether the backend advertises album/session artwork. The image is
+    /// fetched separately so graph snapshots remain small and bounded.
+    #[serde(default)]
+    pub artwork_available: bool,
     /// Current and seekable position bounds when GSMTC provides a coherent timeline.
     #[serde(default)]
     pub timeline: Option<AudioMediaTimeline>,
@@ -309,6 +313,15 @@ pub struct AudioMediaSession {
     pub capabilities_available: bool,
     /// Whether GSMTC identifies this as the current media session.
     pub is_current: bool,
+}
+
+/// Bounded, separately fetched media artwork encoded for the authenticated
+/// controller API. Image bytes are excluded from `AudioGraph` snapshots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioMediaArtwork {
+    pub content_type: String,
+    pub data_base64: String,
+    pub byte_length: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -570,4 +583,18 @@ pub enum AudioRuntimeStatus {
     Degraded,
     /// The backend does not support the requested object or operation.
     Unsupported,
+}
+
+#[cfg(test)]
+mod media_artwork_tests {
+    use super::AudioMediaSession;
+
+    #[test]
+    fn older_media_session_snapshots_default_to_no_artwork() {
+        let mut value = serde_json::to_value(AudioMediaSession::default()).unwrap();
+        value.as_object_mut().unwrap().remove("artwork_available");
+
+        let decoded: AudioMediaSession = serde_json::from_value(value).unwrap();
+        assert!(!decoded.artwork_available);
+    }
 }

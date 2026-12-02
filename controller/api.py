@@ -494,6 +494,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/metrics/query",
         "/api/v1/bluetooth/pair-keys/export",
         "/api/v1/audio/room-correction/detect-phone",
+        "/api/v1/audio/media/artwork",
         "/api/v1/descriptions/describe",
     }
 
@@ -4247,6 +4248,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_WRITE)
         node, body = await _audio_proxy_json_body(request)
         return await _proxy_audio_node("POST", node, "/audio/media/command", body)
+
+    @app.post("/api/v1/audio/media/artwork")
+    async def proxy_audio_media_artwork(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/media/artwork", body)
 
     @app.post("/api/v1/audio/media/seek")
     async def proxy_audio_media_seek(request: Request) -> Any:
