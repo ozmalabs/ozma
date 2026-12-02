@@ -384,6 +384,7 @@ fn stream_from_session(
     AudioStream {
         id: format!("windows.wasapi.stream:{stable_identity}"),
         application_id,
+        process_id: (process_id != 0).then_some(process_id),
         name,
         direction,
         endpoint_id: Some(format!("windows.wasapi:{endpoint_id}")),

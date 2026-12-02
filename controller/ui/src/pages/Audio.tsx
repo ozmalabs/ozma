@@ -87,6 +87,7 @@ function speakerPresetForMask(mask: number): string {
 interface WindowsStream {
   id: string
   application_id: string
+  process_id?: number | null
   name: string
   direction: string
   endpoint_id?: string | null
@@ -713,6 +714,11 @@ function WindowsCoreAudioPanel({
                       {stream.direction} · {stream.runtime?.status ?? 'unknown'}
                       {stream.endpoint_id ? ` · ${stream.endpoint_id}` : ''}
                     </p>
+                    {stream.process_id != null && (
+                      <p className="text-xs text-oz-muted mt-1">
+                        Live Windows PID: {stream.process_id} · transient and may be reused; use application identity for durable matching
+                      </p>
+                    )}
                   </div>
                   <span className="shrink-0 text-[10px] text-oz-muted">{stream.application_id}</span>
                 </div>

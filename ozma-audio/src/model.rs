@@ -202,6 +202,11 @@ pub struct AudioStream {
     pub id: String,
     /// Stable application identity, such as a package ID or executable rule.
     pub application_id: String,
+    /// Transient operating-system process ID, when exposed by the backend.
+    /// This may be reused after the process exits and must not be persisted as
+    /// an application identity or used as a durable Plumb matcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_id: Option<u32>,
     /// User-facing application or stream name.
     pub name: String,
     /// Signal direction relative to the application.

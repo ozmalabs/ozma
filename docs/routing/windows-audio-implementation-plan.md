@@ -45,6 +45,12 @@ Windows runtime behavior has not yet been qualified.
   metadata and advertised transport actions; and app-session discovery with
   per-session volume/mute. Endpoint-level volume/mute is exposed separately.
   These volume and media operations are controls, not app-to-app routing.
+- Windows app-stream DTOs now include an optional transient process ID for
+  diagnostics and future process-loopback targeting. It is not stored as a
+  durable identity; PIDs can be reused after exit. Stable application matching
+  for Plumbs still requires the executable/package identity or another durable
+  matcher. PipeWire streams omit this field where the backend does not provide
+  it.
 - Where an endpoint topology exposes `IAudioChannelConfig`, an authenticated
   endpoint API can set the native speaker mask with `SetChannelConfig` and
   returns the Windows readback. Endpoints without that interface remain

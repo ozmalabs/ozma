@@ -11298,6 +11298,7 @@ fn pipewire_audio_graph(
             AudioStream {
                 id: format!("{backend_id}.stream:{}:{}", stream.kind, stream.index),
                 application_id: format!("{backend_id}.application:{}", stream.application),
+                process_id: None,
                 name: stream.application.clone(),
                 direction,
                 endpoint_id: endpoint,
