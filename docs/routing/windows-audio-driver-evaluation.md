@@ -5,31 +5,33 @@
 
 ## Decision summary
 
-Keep [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
-as an evaluation candidate, but do not integrate or distribute its current
-release yet. The repository [README](https://github.com/VirtualDrivers/Virtual-Audio-Driver#readme)
-warns that the beta requires test signing. The [25.7.14 release page](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14)
-labels the package signed and names SignPath.io and the SignPath Foundation,
-but that note does not establish Microsoft Hardware Dev Center signing,
-retail Windows trust, Windows certification, or a successful clean install with
-normal security settings. Inspect the exact `.sys`, `.cat`, and `.inf` package
-and complete a clean retail-mode install before changing this recommendation.
-The separate [Virtual Driver Control 25.7.23 bundle](#separate-bundled-candidate-virtual-driver-control-25723)
-contains a newer VAD package with release-checksum evidence, but it remains on
-the same integration/distribution HOLD pending Windows verification and binary
-redistribution review.
+Prioritize an evaluation of Thesycon's [TVirtAudio SDK](https://thesycon.de/eng/virtual_audiodriver.shtml)
+as the best documented technical fit so far, with Virtual Audio Streaming's
+[SDK](https://www.virtualaudiostreaming.net/sdk-license.html) as a second
+commercial candidate. Their vendor pages describe OEM virtual endpoints and
+application-controlled audio paths, but neither establishes retail Code
+Integrity acceptance, exact package signatures, or Ozma's redistribution
+rights. Do not integrate or distribute either candidate until those are
+verified on a Windows host under normal security settings and the SDK terms are
+reviewed.
 
-If it fails those checks, evaluate a commercial arrangement for VB-Audio
-Matrix's VAIO endpoints or scope an Ozma-maintained Sysvad-derived driver.
-Keep audio routing and mixing in Ozma's user-mode service whichever endpoint
-provider is selected.
+Keep the [Virtual Audio Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
+and [VDC 25.7.23 bundle](#separate-bundled-candidate-virtual-driver-control-25723)
+as lower-priority alternatives. Their current candidate packages remain on
+hold pending Windows verification and binary redistribution review. If the
+commercial SDKs cannot satisfy those gates, evaluate a commercial arrangement
+for VB-Audio Matrix's VAIO endpoints or scope an Ozma-maintained Sysvad-derived
+driver. Keep route policy and application mixing in Ozma's user-mode service
+whichever endpoint provider is selected.
 
 ## Candidate comparison
 
 | Candidate | Relevant capabilities | License and distribution | Assessment |
 |---|---|---|---|
 | **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README claims Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The inspected `25.7.14` package contains an AMD64 SYS and an INF decorated for `NTamd64.10.0...22000`; it does not substantiate the broader README platform claims. The [release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14) is labeled “Signed” and names SignPath.io and the SignPath Foundation, while the README warns that the beta requires test signing. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the exact release package before redistribution. Neither the release label nor the certificate note proves Microsoft Hardware Dev Center signing, retail-mode Code Integrity acceptance, Windows certification, or a clean install with normal security settings. | **Evaluation only; hold integration/distribution.** Reconsider only after exact package signature inspection and clean retail-mode installation. |
-| **Virtual Driver Control bundle 25.7.23** | Portable VDC control application bundles a newer signed-claimed VAD. The packaged VAD is AMD64-only, `DriverVer 07/14/2025,23.44.14.151`, and INF-decorated for Windows build 22000. The companion ARM64 package is VDD, not VAD. See the separate asset/hash audit below. | Release-era VDC source has an MIT license and VAD source has MIT plus Microsoft sample-derived MS-PL components. The signed release binary and signed VAD package need separate provenance and redistribution review; the old app source uses bundled DevCon install/remove and does not hash-check the VAD files. | **Higher-priority Windows verification candidate; still hold integration/distribution.** A release digest and embedded certificate list do not establish Code Integrity acceptance or redistribution rights. |
+| **Virtual Driver Control bundle 25.7.23** | Portable VDC control application bundles a newer signed-claimed VAD. The packaged VAD is AMD64-only, `DriverVer 07/14/2025,23.44.14.151`, and INF-decorated for Windows build 22000. The companion ARM64 package is VDD, not VAD. See the separate asset/hash audit below. | Release-era VDC source has an MIT license and VAD source has MIT plus Microsoft sample-derived MS-PL components. The signed release binary and signed VAD package need separate provenance and redistribution review; the old app source uses bundled DevCon install/remove and does not hash-check the VAD files. | **Alternative Windows verification candidate; still hold integration/distribution.** A release digest and embedded certificate list do not establish Code Integrity acceptance or redistribution rights. |
+| **Thesycon TVirtAudio SDK 2.10** | Vendor documents programmable virtual render and capture endpoints, a private user-mode API, internal arbitrary channel routing/mixing, peak meters, multiple channels, and an installer/uninstaller utility intended for integration. It supports Windows 11 x64/ARM64, Windows 10 x64 1803+, and Server 2019+. It does not route across mixer clock domains or do sample-rate conversion. | Vendor offers a 90-day evaluation; prices and license terms are available on request. Kernel driver packages and API headers are included; driver source is separately licensed on request. ASIO support is optional and separately licensed. The page does not state what signing chain ships with the current binaries or what redistribution rights the standard SDK license grants. | **Priority 1 commercial evaluation.** Strongest published fit for Ozma's local endpoint and mixer requirements; still HOLD pending exact package signature/kernel-policy verification, retail install, API integration test, and signed redistribution terms. |
+| **Virtual Audio Streaming SDK** | Vendor says its SDK can install/uninstall virtual sound-card drivers, control them through a DLL, record separate streams, and change system default playback/recording devices. It claims Windows XP through 11 and 32-/64-bit support, with audio formats up to 24-bit/192 kHz. The page does not document endpoint counts, channel-routing topology, default-change API mechanism, or current Windows 11 driver architecture. | The vendor advertises SDK redistribution, a one-time fee, and no royalties. Exact license text, package provenance, source availability, driver signing chain, and Windows retail Code Integrity behavior are not established by the licensing page. The advertised default-device changer must not be assumed to use a documented public Windows API. | **Priority 2 commercial evaluation.** Potentially addresses virtual endpoints and default-change workarounds; first verify the exact driver on current Windows 11 with Secure Boot/normal Code Integrity enabled and review the signed SDK redistribution contract. |
 | **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
 | **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
 | **Scream 4.0** | Sysvad-derived virtual network sound card. The [4.0 release](https://github.com/duncanthrax/scream/releases/tag/4.0) labels its installer package x64/x86/arm64; the [README](https://github.com/duncanthrax/scream#download-and-install) says audio is published as network PCM multicast. The package files, hashes, INF decorations, and signatures have not been independently inspected. | The repository identifies the driver as MS-PL and says the build is based on Microsoft's MSVAD sample. The README calls its release builds signed, but its Windows 11 install section says the bundled DevCon path is incompatible and directs users to disable Secure Boot and enable test-signing. That documented path does not establish retail Code Integrity acceptance. | **Reject as the reusable Ozma endpoint.** It is designed for network audio, not a local Ozma render/capture transport, and its documented Windows 11 install path requires weakened security settings. Reconsider only if an exact package passes kernel-policy verification and clean retail-mode install, and a local transport integration is demonstrated. |
@@ -39,6 +41,8 @@ provider is selected.
 
 - Virtual Audio Driver [README and compatibility](https://github.com/VirtualDrivers/Virtual-Audio-Driver), [license](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/LICENSE), [third-party notices](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/THIRD_PARTY_NOTICES.md), and [releases](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases).
 - Virtual Driver Control's [driver lifecycle and audio notes](https://github.com/VirtualDrivers/Virtual-Driver-Control/blob/main/VirtualDriverControl/README.md) describe its own installer integration and claim support for one to four speaker/microphone pairs. This is useful evidence for a possible integration path, but does not establish that Ozma can redistribute the package or that its behavior is qualified for Ozma.
+- Thesycon [TVirtAudio SDK](https://thesycon.de/eng/virtual_audiodriver.shtml) describes the virtual endpoints, internal mixer, installer utility, platform matrix, 90-day evaluation, and separate source/ASIO licensing. Signing and Ozma redistribution terms are not published on that page.
+- Virtual Audio Streaming [SDK license page](https://www.virtualaudiostreaming.net/sdk-license.html) describes its vendor-claimed redistribution rights, device-control API, format/platform claims, and default-device changer. It does not establish how that changer works or whether its current packages pass retail kernel policy.
 - VB-Audio [Matrix specifications](https://vb-audio.com/Matrix/index.htm), [VAIO manual](https://vb-audio.com/Matrix/VBMatrix_UserManual.pdf#page=19), [VB-CABLE overview](https://vb-audio.com/Cable/), and [licensing terms](https://vb-audio.com/Services/licensing.htm).
 - Scream [README](https://github.com/duncanthrax/scream), [4.0 release page](https://github.com/duncanthrax/scream/releases/tag/4.0), and [MS-PL license](https://github.com/duncanthrax/scream/blob/master/LICENSE).
 - Microsoft [SYSVAD sample overview](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/sample-audio-drivers) and [sample deployment guide](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/).
@@ -230,8 +234,89 @@ Center submission/signing, retail-mode Code Integrity acceptance, valid
 signatures/catalog membership, or clean installation with normal security
 settings. No Windows install test, upgrade/rollback test, or binary
 redistribution grant was obtained. Treat VDC as a useful lifecycle reference
-and a higher-priority candidate for Windows verification, not as a qualified
-Ozma driver dependency.
+and an alternative verification candidate, not as a qualified Ozma driver
+dependency. The newer Thesycon and Virtual Audio Streaming OEM SDKs are now
+the first candidates to evaluate; VDC remains a fallback package for exact
+Windows verification if a commercial SDK is unsuitable.
+
+### Commercial OEM SDK review — 2026-12-03
+
+#### Thesycon TVirtAudio SDK 2.10 — priority evaluation candidate
+
+Thesycon's [vendor page](https://thesycon.de/eng/virtual_audiodriver.shtml)
+describes a software-only OEM SDK that creates standard Windows render and
+capture endpoints and exposes a private user-mode API for connecting them to an
+internal mixer. The page claims arbitrary input-to-output channel routing,
+multiple endpoint channels, peak meters, and a driver installer/uninstaller
+that can be integrated into an enclosing application's installer. This is the
+closest published architecture to Ozma's desired local virtual endpoints with
+all route policy and UI in Ozma's user-mode service.
+
+The same vendor page lists Windows 11 x64 and ARM64, Windows 10 x64 version
+1803+, and Windows Server 2019+; its current version is 2.10. It offers a
+90-day evaluation that can be renewed on request. The SDK page says the package
+includes kernel driver binaries, API headers, documentation, sample C++ code,
+and an installer utility. It says source for the driver is available on request
+under a separate license, and ASIO support requires a separate license. Prices
+and SDK license terms are not published there. These are current vendor-page
+claims, not independent compatibility or packaging tests.
+
+Two technical constraints need an explicit design decision: TVirtAudio does
+not route between mixer instances/clock domains and does not perform sample
+rate conversion. Ozma would need to use one mixer clock domain per connected
+route set or do resampling/clock management in its own user-mode graph. The
+vendor page does not say whether its API is directly consumable from Rust; plan
+for a small C++ FFI bridge or helper process until the evaluation proves
+otherwise.
+
+The page does not identify the signing chain on the evaluation or production
+driver packages, establish Microsoft Hardware Dev Center submission, or state
+the exact OEM binary redistribution rights. **Decision: prioritize a paid or
+evaluation SDK review, but keep integration/distribution on HOLD.** Before
+adopting it, obtain the exact target-architecture package and license text,
+verify the `.sys`/`.cat`/INF with Windows SDK SignTool under kernel policy, and
+install/remove it on clean retail Windows 11 x64 and ARM64 systems with Secure
+Boot and normal Code Integrity settings. Then prove endpoint creation,
+multi-client routing, channel formats, hot-plug, sleep/resume, update,
+rollback, and C++ API behavior through an Ozma bridge. Preserve the evaluation
+and install reports with the release candidate.
+
+#### Virtual Audio Streaming SDK — secondary candidate
+
+The vendor's [SDK licensing page](https://www.virtualaudiostreaming.net/sdk-license.html)
+claims that the SDK lets an application install and remove virtual sound-card
+drivers, control them through a standard DLL, redistribute the SDK, and change
+the system's default playback/recording device. It advertises Windows XP
+through 11, 32- and 64-bit systems, up to 24-bit audio, and a one-time fee
+without royalties. Its page writes the format limit as “192Kbps,” so the rate
+unit is unclear. The page also claims that its driver can record separate
+audio streams. None of those claims was independently tested.
+
+The page does not document endpoint topology or limits, the underlying default
+device change mechanism, current package architecture/INF decorations, signer
+and catalog provenance, Windows retail Code Integrity acceptance, source
+availability, or a complete license agreement. In particular, the advertised
+default-device changer must not be treated as a supported public Windows API
+or as an Ozma workaround until the vendor identifies its mechanism and it is
+shown to work on supported Windows builds without weakened security settings.
+**Decision: keep as priority 2 for comparison**; request exact packages and
+written license/signing details only after or alongside the TVirtAudio
+evaluation. Do not use its default changer in production without a documented
+and supportable mechanism.
+
+#### Effect on the driver go/no-go
+
+These OEM SDKs materially improve the candidate list: Ozma can test an existing
+commercial virtual-endpoint/mixer stack before funding a custom Sysvad-derived
+driver. They do not pass the release gates on published claims alone. The
+recommended decision order is: (1) evaluate TVirtAudio against Ozma's local
+endpoint and graph requirements; (2) compare Virtual Audio Streaming only if
+its signing, default-change mechanism, and redistribution terms are made
+verifiable; (3) proceed to the existing VB-Audio commercial inquiry or a
+custom-driver estimate if neither SDK meets the requirements. Do not change
+the Windows implementation-plan exit gates until exact package trust,
+redistribution, clean install/update/removal, and end-to-end audio behavior
+are evidenced.
 
 ### Repeatable package verification
 
@@ -315,6 +400,14 @@ Boot changes, or driver-signature enforcement changes.
   path; do not infer this from an installer signature or GitHub release text.
 - [ ] Confirm whether the candidate's release cadence, issue response, and
   security update process are sufficient for Ozma to rely on it.
+- [ ] For TVirtAudio, obtain the current evaluation/production package and
+  written SDK/source/redistribution terms; record the signer and catalog
+  evidence for each target architecture, API clock-domain limits, and ASIO
+  license boundary.
+- [ ] For Virtual Audio Streaming, obtain the exact SDK license and package,
+  document its endpoint/channel topology and default-device changer mechanism,
+  and verify that its install/default-change path works under normal retail
+  Windows security without an undocumented policy interface.
 
 ### Clean Windows installation matrix
 
