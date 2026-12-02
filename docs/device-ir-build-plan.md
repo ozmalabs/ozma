@@ -131,15 +131,19 @@ an explicitly mapped, operator-owned `SerialService`, verifies its line
 settings, and enforces byte and receive-time limits. A persistent
 library-facing `DeviceIrRuntime` supports initialize/sample/named-control
 phases and typed output validation, including control-only artifacts with no
-sensor outputs. 1-Wire remains model-only. Low-level PWM can represent simple
-LED dimming, but a generic artifact-selected actuator/control lifecycle is not
-yet wired into node services.
+sensor outputs. The 1-Wire adapter supports a read-only temperature operation
+over Ozma's bounded sysfs service; it requires a validated ROM ID and kernel
+CRC success, and returns milli-Celsius. Other 1-Wire protocols remain
+unsupported. Low-level PWM can represent simple LED dimming, but a generic
+artifact-selected actuator/control lifecycle is not yet wired into node
+services.
 
 **Checkpoint commits:** `3c7a497` connects the persistent IR runner to node
 sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
 classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations;
 `1123546` adds UART through operator-configured serial services; `98740b9`
-exposes the persistent generic runtime API.
+exposes the persistent generic runtime API; `723dcff` adds a bounded 1-Wire
+temperature read.
 
 ### 3. Compiler and distribution integration — embedded, CLI, and external I²C
 sensor artifact paths delivered
@@ -168,9 +172,9 @@ explicit I²C bus and exact address allowlist, then runs the artifact through
 the same sensor lifecycle and output publication as the embedded Si7021.
 This generic external route currently supports I²C sensor scalar outputs.
 The library-facing generic runtime can execute named controls, and the shared
-runner supports CAN, GPIO, ADC, PWM, and UART operations, but node CLI/service
-selection for external actuator artifacts remains unfinished. 1-Wire runtime
-operations and general output/control lifecycle integration remain unfinished.
+runner supports CAN, GPIO, ADC, PWM, UART, and the supported 1-Wire temperature
+operation, but node CLI/service selection for external actuator artifacts and
+general output/control lifecycle integration remain unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
