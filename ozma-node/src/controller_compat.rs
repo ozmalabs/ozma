@@ -12328,13 +12328,32 @@ async fn reconcile_audio_routes_once(
         preflight_audio_routes_with_experimental_relay(&document, &graph, relay_available);
     let preview = preview_audio_route_reconciliation(&document, &preflight, &observations, 16);
 
-    // A global truncation means absence from the graph is not reliable. Avoid
-    // both starts and stops until a complete inventory is available.
+    if shutdown.is_cancelled() {
+        return Ok(());
+    }
+
+    let mix_bus_route_ids = reconcile_saved_mix_bus_routes_once(
+        &store,
+        &manager,
+        &document,
+        &graph,
+        &statuses,
+        shutdown,
+        retry_after,
+    )
+    .await?;
+
+    // A global truncation means absence from the graph is not reliable. Route
+    // disable/opt-out cleanup above is explicit; target-driven reconciliation
+    // and generic route cleanup wait for a complete inventory.
     if graph.truncated || shutdown.is_cancelled() {
         return Ok(());
     }
 
     for decision in &preview.routes {
+        if mix_bus_route_ids.contains(&decision.saved_route_id) {
+            continue;
+        }
         if shutdown.is_cancelled() {
             return Ok(());
         }
@@ -12508,6 +12527,220 @@ async fn reconcile_audio_routes_once(
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+async fn reconcile_saved_mix_bus_routes_once(
+    store: &AudioIntentStore,
+    manager: &Arc<crate::windows_process_relay::WindowsProcessRelayManager>,
+    document: &AudioIntentDocument,
+    graph: &AudioGraph,
+    statuses: &[crate::windows_process_relay::WindowsProcessRelayStatus],
+    shutdown: &tokio_util::sync::CancellationToken,
+    retry_after: &mut HashMap<String, (Instant, u32)>,
+) -> Result<std::collections::HashSet<String>, String> {
+    use crate::windows_process_relay::WindowsProcessRelayOrigin;
+    let mut mix_bus_route_ids = std::collections::HashSet::new();
+    for route in &document.routes {
+        let is_mix_bus = document.plumbs.iter().any(|plumb| {
+            plumb.id == route.source_id && plumb.kind == ozma_audio::AudioIntentPlumbKind::MixBus
+        });
+        if !is_mix_bus {
+            continue;
+        }
+        mix_bus_route_ids.insert(route.id.clone());
+        if shutdown.is_cancelled() {
+            return Ok(mix_bus_route_ids);
+        }
+
+        let active = statuses
+            .iter()
+            .filter(|status| {
+                status.saved_route_id.as_deref() == Some(route.id.as_str())
+                    && status.status != "stopped"
+                    && status.status != "failed"
+            })
+            .collect::<Vec<_>>();
+        let automatic = active
+            .iter()
+            .copied()
+            .filter(|status| status.origin == WindowsProcessRelayOrigin::Automatic)
+            .collect::<Vec<_>>();
+        let has_manual_owner = active
+            .iter()
+            .any(|status| status.origin == WindowsProcessRelayOrigin::Manual);
+
+        if !route.enabled || !route.experimental_auto_reconcile {
+            if !automatic.is_empty() {
+                retry_after.remove(&route.id);
+                for status in automatic {
+                    let manager = manager.clone();
+                    let relay_id = status.route_id.clone();
+                    tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                        .await
+                        .map_err(|error| format!("mix-bus relay stop worker failed: {error}"))??;
+                }
+            }
+            continue;
+        }
+        if graph.truncated {
+            continue;
+        }
+        if has_manual_owner {
+            if !automatic.is_empty() {
+                retry_after.remove(&route.id);
+                for status in automatic {
+                    let manager = manager.clone();
+                    let relay_id = status.route_id.clone();
+                    tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                        .await
+                        .map_err(|error| {
+                            format!("manual-owner mix-bus relay stop worker failed: {error}")
+                        })??;
+                }
+            }
+            continue;
+        }
+
+        let target = resolve_saved_mix_bus_relay_target(document, route, graph);
+        let Some(target) = target.ok() else {
+            if !automatic.is_empty() {
+                retry_after.remove(&route.id);
+                for status in automatic {
+                    let manager = manager.clone();
+                    let relay_id = status.route_id.clone();
+                    tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                        .await
+                        .map_err(|error| {
+                            format!("ineligible mix-bus relay stop worker failed: {error}")
+                        })??;
+                }
+            }
+            continue;
+        };
+        let fingerprint = saved_mix_bus_fingerprint(&target.bus)?;
+        let stable_owner = |status: &&crate::windows_process_relay::WindowsProcessRelayStatus| {
+            status.target_process_id == target.process_id
+                && status.endpoint_id == target.endpoint_backend_id
+                && status.verified_application_id.as_deref() == Some(target.application_id.as_str())
+                && status.saved_mix_bus_id.as_deref() == Some(target.bus.id.as_str())
+                && status.saved_mix_bus_fingerprint.as_deref() == Some(fingerprint.as_str())
+        };
+        let matching_owners = automatic
+            .iter()
+            .copied()
+            .filter(|status| stable_owner(status))
+            .collect::<Vec<_>>();
+        let should_restart = automatic.len() != 1
+            || matching_owners.len() != 1
+            || automatic[0].channel_map != route.channel_map;
+        if !automatic.is_empty() && should_restart {
+            retry_after.remove(&route.id);
+            for status in automatic {
+                let manager = manager.clone();
+                let relay_id = status.route_id.clone();
+                tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                    .await
+                    .map_err(|error| {
+                        format!("stale mix-bus relay stop worker failed: {error}")
+                    })??;
+            }
+            // Restart on the next cycle from a fresh graph and intent read.
+            continue;
+        }
+        if let Some(status) = matching_owners.first() {
+            if status.gain_millidb != route.gain_millidb || status.muted != route.muted {
+                let manager = manager.clone();
+                let saved_route_id = route.id.clone();
+                let gain_millidb = route.gain_millidb;
+                let muted = route.muted;
+                tokio::task::spawn_blocking(move || {
+                    manager.update_saved_route_controls(&saved_route_id, gain_millidb, muted)
+                })
+                .await
+                .map_err(|error| {
+                    format!("mix-bus relay control update worker failed: {error}")
+                })??;
+            }
+            retry_after.remove(&route.id);
+            continue;
+        }
+        if retry_after
+            .get(&route.id)
+            .is_some_and(|(retry_at, _)| Instant::now() < *retry_at)
+        {
+            continue;
+        }
+
+        // Re-read intent immediately before startup. The graph above is a
+        // fresh complete snapshot; the second read prevents a stale opt-in,
+        // bus edit, or route target from launching a worker.
+        let latest_document = store.load().map_err(|error| error.to_string())?;
+        let Some(latest_route) = latest_document.routes.iter().find(|current| {
+            current.id == route.id
+                && current.source_id == route.source_id
+                && current.destination_id == route.destination_id
+                && current.enabled
+                && current.experimental_auto_reconcile
+        }) else {
+            continue;
+        };
+        let latest_route = latest_route.clone();
+        let latest_target =
+            match resolve_saved_mix_bus_relay_target(&latest_document, &latest_route, graph) {
+                Ok(target) => target,
+                Err(_) => continue,
+            };
+        if latest_target.process_id != target.process_id
+            || latest_target.endpoint_backend_id != target.endpoint_backend_id
+            || latest_target.application_id != target.application_id
+            || saved_mix_bus_fingerprint(&latest_target.bus)? != fingerprint
+        {
+            continue;
+        }
+        let manager_for_start = Arc::clone(manager);
+        let route_id = route.id.clone();
+        let start = tokio::task::spawn_blocking(move || {
+            manager_for_start.start_verified_mix_bus_automatic(
+                latest_target.process_id,
+                latest_target.endpoint_backend_id,
+                latest_target.application_id,
+                route_id,
+                latest_target.bus,
+                latest_target.source_plumb_id,
+                latest_route.gain_millidb,
+                latest_route.muted,
+                latest_route.channel_map.clone(),
+            )
+        })
+        .await;
+        match start {
+            Ok(Ok(relay)) if shutdown.is_cancelled() => {
+                retry_after.remove(&route.id);
+                let manager = Arc::clone(manager);
+                tokio::task::spawn_blocking(move || manager.stop(&relay.route_id))
+                    .await
+                    .map_err(|error| {
+                        format!("cancelled mix-bus relay cleanup worker failed: {error}")
+                    })??;
+                return Ok(mix_bus_route_ids);
+            }
+            Ok(Ok(_)) => {
+                retry_after.remove(&route.id);
+            }
+            Ok(Err(error)) => {
+                let attempt = retry_after
+                    .get(&route.id)
+                    .map_or(1, |(_, attempt)| attempt.saturating_add(1));
+                let multiplier = 1_u64 << attempt.saturating_sub(1).min(5);
+                let delay = Duration::from_secs((3 * multiplier).min(60));
+                retry_after.insert(route.id.clone(), (Instant::now() + delay, attempt));
+                tracing::warn!(route_id = %route.id, retry_seconds = delay.as_secs(), error = %error, "automatic experimental mix-bus relay did not start; retry is backing off");
+            }
+            Err(error) => return Err(format!("mix-bus relay start worker failed: {error}")),
+        }
+    }
+    Ok(mix_bus_route_ids)
 }
 
 /// Start the manual experimental relay for one durable saved route ID. The
@@ -12823,6 +13056,88 @@ fn validate_saved_mix_bus_relay_intent(
         .filter(|id| !id.trim().is_empty())
         .ok_or_else(|| "saved route destination must have a stable endpoint identity".to_owned())?;
     Ok((bus, application_id, source_id, stable_endpoint))
+}
+
+#[derive(Clone, Debug)]
+struct SavedMixBusRelayTarget {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    bus: ozma_audio::AudioIntentMixBus,
+    application_id: String,
+    source_plumb_id: String,
+    process_id: u32,
+    endpoint_backend_id: String,
+}
+
+/// Resolve a one-source saved bus route only against one complete current
+/// Windows graph. This is experimental relay eligibility, never route status.
+fn resolve_saved_mix_bus_relay_target(
+    document: &AudioIntentDocument,
+    route: &ozma_audio::AudioIntentRoute,
+    graph: &AudioGraph,
+) -> Result<SavedMixBusRelayTarget, String> {
+    if graph.truncated {
+        return Err("Windows audio inventory is truncated".to_owned());
+    }
+    let (bus, application_id, source_plumb_id, stable_endpoint) =
+        validate_saved_mix_bus_relay_intent(document, route)?;
+    let streams = graph
+        .streams
+        .iter()
+        .filter(|stream| {
+            stream.application_id == application_id
+                && stream.direction == AudioDirection::Source
+                && stream.runtime.status == AudioRuntimeStatus::Active
+        })
+        .collect::<Vec<_>>();
+    if streams.len() != 1 {
+        return Err(
+            "stable executable must resolve to exactly one active process stream".to_owned(),
+        );
+    }
+    let process_id = streams[0]
+        .process_id
+        .filter(|process_id| *process_id != 0)
+        .ok_or_else(|| "active application stream has no current process ID".to_owned())?;
+    let endpoints = graph
+        .endpoints
+        .iter()
+        .filter(|endpoint| {
+            endpoint.active
+                && endpoint.direction == AudioDirection::Sink
+                && (endpoint.id == stable_endpoint
+                    || endpoint.runtime.backend_object_id.as_deref()
+                        == Some(stable_endpoint.as_str()))
+        })
+        .collect::<Vec<_>>();
+    if endpoints.len() != 1 {
+        return Err(
+            "stable output endpoint must resolve to exactly one active endpoint".to_owned(),
+        );
+    }
+    let endpoint = endpoints[0];
+    if endpoint.runtime.backend.as_deref() != Some("windows.wasapi") {
+        return Err("saved mix-bus relay requires a Windows WASAPI render endpoint".to_owned());
+    }
+    let endpoint_backend_id = endpoint
+        .runtime
+        .backend_object_id
+        .clone()
+        .ok_or_else(|| "active endpoint has no current Core Audio backend ID".to_owned())?;
+    Ok(SavedMixBusRelayTarget {
+        bus,
+        application_id,
+        source_plumb_id,
+        process_id,
+        endpoint_backend_id,
+    })
+}
+
+#[cfg(windows)]
+fn saved_mix_bus_fingerprint(bus: &ozma_audio::AudioIntentMixBus) -> Result<String, String> {
+    use sha2::Digest as _;
+    serde_json::to_vec(bus)
+        .map(|bytes| format!("{:x}", sha2::Sha256::digest(bytes)))
+        .map_err(|error| format!("could not fingerprint saved mix bus: {error}"))
 }
 
 fn is_full_windows_executable_path(path: &str) -> bool {
@@ -15141,6 +15456,84 @@ mod tests {
             validate_saved_mix_bus_relay_intent(&wrong_bus, &wrong_bus.routes[0])
                 .unwrap_err()
                 .contains("same stable ID")
+        );
+    }
+
+    fn complete_mix_bus_relay_graph() -> AudioGraph {
+        AudioGraph {
+            endpoints: vec![AudioEndpoint {
+                id: "endpoint-stable".into(),
+                name: "Speakers".into(),
+                kind: AudioEndpointKind::Physical,
+                direction: AudioDirection::Sink,
+                active: true,
+                default_roles: Vec::new(),
+                native_channel_configuration: None,
+                meter: None,
+                capabilities: AudioCapabilities::default(),
+                runtime: AudioRuntime {
+                    status: AudioRuntimeStatus::Active,
+                    backend: Some("windows.wasapi".into()),
+                    backend_object_id: Some("endpoint-runtime".into()),
+                    detail: None,
+                },
+            }],
+            streams: vec![AudioStream {
+                id: "stream-runtime".into(),
+                application_id: "exe:C:\\Apps\\app.exe".into(),
+                process_id: Some(42),
+                name: "App".into(),
+                direction: AudioDirection::Source,
+                endpoint_id: None,
+                capabilities: AudioCapabilities::default(),
+                runtime: AudioRuntime {
+                    status: AudioRuntimeStatus::Active,
+                    backend: Some("windows.wasapi".into()),
+                    backend_object_id: Some("stream-runtime".into()),
+                    detail: None,
+                },
+            }],
+            ..AudioGraph::default()
+        }
+    }
+
+    #[test]
+    fn automatic_mix_bus_relay_requires_one_active_source_and_windows_output() {
+        let document = mix_bus_relay_document();
+        let target = resolve_saved_mix_bus_relay_target(
+            &document,
+            &document.routes[0],
+            &complete_mix_bus_relay_graph(),
+        )
+        .unwrap();
+        assert_eq!(target.process_id, 42);
+        assert_eq!(target.bus.id, "bus-plumb");
+        assert_eq!(target.application_id, "exe:C:\\Apps\\app.exe");
+        assert_eq!(target.endpoint_backend_id, "endpoint-runtime");
+        assert_eq!(target.source_plumb_id, "app-plumb");
+
+        let mut ambiguous = complete_mix_bus_relay_graph();
+        ambiguous.streams.push(ambiguous.streams[0].clone());
+        assert!(
+            resolve_saved_mix_bus_relay_target(&document, &document.routes[0], &ambiguous)
+                .unwrap_err()
+                .contains("exactly one active process stream")
+        );
+
+        let mut truncated = complete_mix_bus_relay_graph();
+        truncated.truncated = true;
+        assert!(
+            resolve_saved_mix_bus_relay_target(&document, &document.routes[0], &truncated)
+                .unwrap_err()
+                .contains("inventory is truncated")
+        );
+
+        let mut wrong_backend = complete_mix_bus_relay_graph();
+        wrong_backend.endpoints[0].runtime.backend = Some("pipewire".into());
+        assert!(
+            resolve_saved_mix_bus_relay_target(&document, &document.routes[0], &wrong_backend)
+                .unwrap_err()
+                .contains("Windows WASAPI")
         );
     }
 

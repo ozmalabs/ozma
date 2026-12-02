@@ -83,6 +83,8 @@ pub struct WindowsProcessRelayStatus {
     /// separately persisted, default-off opt-in.
     pub saved_route_id: Option<String>,
     pub saved_mix_bus_id: Option<String>,
+    /// Hash of the serialized saved mix-bus graph used by this relay, when any.
+    pub saved_mix_bus_fingerprint: Option<String>,
     pub origin: WindowsProcessRelayOrigin,
     pub gain_millidb: i32,
     pub muted: bool,
@@ -797,6 +799,62 @@ impl WindowsProcessRelayManager {
         muted: bool,
         channel_map: Option<Vec<u8>>,
     ) -> Result<WindowsProcessRelayStatus, String> {
+        self.start_verified_mix_bus_with_origin(
+            target_process_id,
+            endpoint_id,
+            application_id,
+            saved_route_id,
+            bus,
+            source_plumb_id,
+            gain_millidb,
+            muted,
+            channel_map,
+            WindowsProcessRelayOrigin::Manual,
+        )
+    }
+
+    /// Start a one-source saved mix-bus relay owned by the default-off
+    /// reconciler.
+    pub fn start_verified_mix_bus_automatic(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        application_id: String,
+        saved_route_id: String,
+        bus: ozma_audio::AudioIntentMixBus,
+        source_plumb_id: String,
+        gain_millidb: i32,
+        muted: bool,
+        channel_map: Option<Vec<u8>>,
+    ) -> Result<WindowsProcessRelayStatus, String> {
+        self.start_verified_mix_bus_with_origin(
+            target_process_id,
+            endpoint_id,
+            application_id,
+            saved_route_id,
+            bus,
+            source_plumb_id,
+            gain_millidb,
+            muted,
+            channel_map,
+            WindowsProcessRelayOrigin::Automatic,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_verified_mix_bus_with_origin(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        application_id: String,
+        saved_route_id: String,
+        bus: ozma_audio::AudioIntentMixBus,
+        source_plumb_id: String,
+        gain_millidb: i32,
+        muted: bool,
+        channel_map: Option<Vec<u8>>,
+        origin: WindowsProcessRelayOrigin,
+    ) -> Result<WindowsProcessRelayStatus, String> {
         if !application_id
             .strip_prefix("exe:")
             .is_some_and(|path| !path.trim().is_empty())
@@ -827,7 +885,7 @@ impl WindowsProcessRelayManager {
             muted,
             channel_map,
             Some((bus, source_plumb_id)),
-            WindowsProcessRelayOrigin::Manual,
+            origin,
         )
     }
 
@@ -1024,12 +1082,22 @@ impl WindowsProcessRelayManager {
             "windows-process-relay-{}",
             self.next_id.fetch_add(1, Ordering::Relaxed) + 1
         );
+        let saved_mix_bus_fingerprint = mix_bus
+            .as_ref()
+            .map(|(bus, _)| {
+                use sha2::Digest as _;
+                serde_json::to_vec(bus)
+                    .map(|bytes| format!("{:x}", sha2::Sha256::digest(bytes)))
+                    .map_err(|error| format!("could not fingerprint saved mix bus: {error}"))
+            })
+            .transpose()?;
         let status = Arc::new(Mutex::new(WindowsProcessRelayStatus {
             route_id: route_id.clone(),
             capture_group_id: group_id.clone(),
             verified_application_id: expected_application_id.clone(),
             saved_route_id,
             saved_mix_bus_id: mix_bus.as_ref().map(|(bus, _)| bus.id.clone()),
+            saved_mix_bus_fingerprint,
             origin,
             gain_millidb,
             muted,
