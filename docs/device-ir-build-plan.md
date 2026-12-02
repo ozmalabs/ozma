@@ -195,6 +195,29 @@ migrated SHT31 into the embedded catalog; `1123546` added UART operations;
 `98740b9` added the generic persistent runtime API. All are pushed to
 `origin/main`.
 
+### 3a. Declarative addressable RGB transport — implementation in progress
+
+The WS2812B-Mini-V6 output is expressed by the embedded
+[`ws2812.device.json`](../examples/device/ws2812.device.json) artifact. Two
+bounded generic IR primitives support this definition: grouped byte-to-symbol
+encoding with an explicit channel permutation, bit order, codewords and suffix;
+and a dynamic SPI write step. The compiler validator checks exact channel
+permutations, complete groups, input/output bounds and suffix-inclusive
+transfer sizes; the runtime repeats the structural guards. `ozma-node` embeds
+the artifact and routes RGB frame bytes through `DeviceRunner` and the exact
+operator `--spi-allow` path. `rgb.rs` keeps only frame/effect generation.
+The serialized IR extension increments the device runtime ABI to 3; all
+embedded definitions are recompiled into ABI-3 artifacts by the node build.
+
+The artifact follows Worldsemi WS2812B-Mini-V6 timing at 6.4 MHz: 0xC0 encodes
+zero, 0xF0 encodes one, and 225 zero bytes provide a 281.25 µs reset. This
+corrects the previous hand-written frame encoder, whose symbols and 20-byte
+reset did not meet the cited timing table. `--rgb-spi-speed` remains accepted
+for configuration compatibility and rejects values other than 6,400,000 Hz.
+This profile does not claim SK6812 support. Acceptance evidence is recorded in
+[`device-ir-ws2812-acceptance.md`](device-ir-ws2812-acceptance.md); physical LED
+hardware validation remains outstanding.
+
 ### 4. Datasheet-to-IR acceptance proof — complete
 
 Choose an unsupported device with a complete public datasheet. Have an LLM

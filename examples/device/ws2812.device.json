@@ -1,0 +1,59 @@
+{
+  "ir_version": 1,
+  "id": "ws2812",
+  "name": "Worldsemi WS2812B-Mini-V6 addressable RGB pixel chain",
+  "provenance": {
+    "source": "https://www.world-semi.com/downloads/datasheets/en/ws2812b-mini-v6-1.0.pdf",
+    "revision": "WS2812B-Mini-V6 V1.3",
+    "references": [
+      {"locator": "p.4, Data Transfer Time: T0H 220–380 ns; T1H 580 ns–1 µs; T0L/T1L 580 ns–1 µs; TDATA ≥1.25 µs; RES >280 µs", "confidence": "datasheet"},
+      {"locator": "p.5, Composition of 24-bit Data: GRB order, most-significant bit first", "confidence": "datasheet"},
+      {"locator": "p.1, General Description: single-wire RZ protocol and 24-bit pixel data", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [
+    {"id": "spi", "kind": "spi", "chip_select": "rgb", "mode": 0, "max_hz": 6400000}
+  ],
+  "program": {
+    "init": [],
+    "sample": [],
+    "controls": {
+      "write_pixels": {
+        "parameters": {
+          "pixels": {"type": "bytes", "required": true, "max_bytes": 1536}
+        },
+        "steps": [
+          {
+            "op": "spi_write_expr",
+            "bus": "spi",
+            "max_length": 12513,
+            "data": {
+              "fn": "bytes_encode_symbols",
+              "value": {"fn": "var", "name": "pixels"},
+              "group_size": 3,
+              "byte_order": [1, 0, 2],
+              "bit_order": "msb_first",
+              "zero_symbol": 192,
+              "one_symbol": 240,
+              "suffix_byte": 0,
+              "suffix_length": 225,
+              "max_input_bytes": 1536
+            }
+          }
+        ]
+      }
+    }
+  },
+  "outputs": [],
+  "evidence": [
+    {"target": "/buses/0", "references": [{"locator": "p.4 timing table and p.5 GRB data order; SPI mode 0 at 6.4 MHz is an Ozma bit-banged waveform transport profile", "confidence": "inferred"}]},
+    {"target": "/program/controls/write_pixels/steps/0", "references": [{"locator": "p.4 timing table; at 6.4 MHz one SPI byte lasts 1.25 µs, 0xC0 gives 0.3125 µs high/0.9375 µs low and 0xF0 gives 0.625 µs high/0.625 µs low; 225 zero bytes yield 281.25 µs reset", "confidence": "inferred"}]}
+  ],
+  "limits": {
+    "max_steps": 1,
+    "max_total_delay_ms": 0,
+    "max_transfer_bytes": 12513,
+    "max_repeat_count": 1,
+    "max_variables": 1
+  }
+}

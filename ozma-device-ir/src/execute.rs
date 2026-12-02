@@ -59,7 +59,7 @@ pub enum BusAction {
 /// platform's configured allowlists and timeouts before touching a device.
 pub trait DeviceIo {
     fn perform(&mut self, binding: &BusBinding, action: BusAction)
-        -> Result<Option<Value>, String>;
+    -> Result<Option<Value>, String>;
     fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String>;
 }
 
@@ -384,6 +384,22 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     }
                     self.perform(bus, BusAction::Write(bytes), &p)?;
                 }
+                Step::SpiWriteExpr {
+                    bus,
+                    data,
+                    max_length,
+                } => {
+                    let tx = bytes(self.eval(data, &p)?).map_err(io_err)?;
+                    if tx.is_empty() || tx.len() > *max_length as usize {
+                        return Err(ExecutionError {
+                            path: p,
+                            message: format!(
+                                "dynamic SPI payload length must be in 1..={max_length} bytes"
+                            ),
+                        });
+                    }
+                    self.perform(bus, BusAction::SpiTransfer { tx, rx_length: 0 }, &p)?;
+                }
                 Step::Read { bus, length, into } => {
                     self.capture(bus, BusAction::Read { length: *length }, into, &p)?
                 }
@@ -698,6 +714,63 @@ impl<I: DeviceIo> Runtime<'_, I> {
                         .ok_or_else(|| err("byte slice range is outside input".into()))?
                         .to_vec(),
                 ))
+            }
+            Expr::BytesEncodeSymbols {
+                value,
+                group_size,
+                byte_order,
+                bit_order,
+                zero_symbol,
+                one_symbol,
+                suffix_byte,
+                suffix_length,
+                max_input_bytes,
+            } => {
+                let input = bytes(self.eval(value, path)?).map_err(err)?;
+                let group_size = usize::from(*group_size);
+                if input.len() > *max_input_bytes as usize {
+                    return Err(err(format!(
+                        "symbol encoder input exceeds declared maximum {max_input_bytes} bytes"
+                    )));
+                }
+                if group_size == 0 || input.len() % group_size != 0 {
+                    return Err(err(format!(
+                        "symbol encoder input must contain complete groups of {group_size} bytes"
+                    )));
+                }
+                let indexes: std::collections::BTreeSet<u8> = byte_order.iter().copied().collect();
+                if byte_order.len() != group_size
+                    || indexes.len() != group_size
+                    || byte_order
+                        .iter()
+                        .any(|index| usize::from(*index) >= group_size)
+                {
+                    return Err(err("symbol encoder byte order is invalid".into()));
+                }
+                let symbol_count = input
+                    .len()
+                    .checked_mul(8)
+                    .and_then(|count| count.checked_add(*suffix_length as usize))
+                    .ok_or_else(|| err("symbol encoder output length overflow".into()))?;
+                let mut output = Vec::with_capacity(symbol_count);
+                for group in input.chunks_exact(group_size) {
+                    for source_index in byte_order {
+                        let byte = group[usize::from(*source_index)];
+                        for bit_index in 0..8 {
+                            let shift = match bit_order {
+                                BitOrder::MsbFirst => 7 - bit_index,
+                                BitOrder::LsbFirst => bit_index,
+                            };
+                            output.push(if byte & (1 << shift) != 0 {
+                                *one_symbol
+                            } else {
+                                *zero_symbol
+                            });
+                        }
+                    }
+                }
+                output.resize(symbol_count, *suffix_byte);
+                Ok(Value::Bytes(output))
             }
             Expr::Unary { op, value } => match (op, self.eval(value, path)?) {
                 (UnaryOp::Not, Value::Boolean(b)) => Ok(Value::Boolean(!b)),

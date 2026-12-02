@@ -651,13 +651,13 @@ fn typecheck_steps(
     for (i, step) in steps.iter().enumerate() {
         let p = format!("{path}[{i}]");
         match step {
-            Step::WriteExpr { data, .. } => {
+            Step::WriteExpr { data, .. } | Step::SpiWriteExpr { data, .. } => {
                 if let Some(ty) = infer_expr(data, &format!("{p}.data"), vars, max_depth, errors) {
                     if ty != ExprType::Bytes {
                         type_error(
                             errors,
                             format!("{p}.data"),
-                            "dynamic write data must be bytes",
+                            "dynamic bus write data must be bytes",
                         );
                     }
                 }
@@ -821,6 +821,18 @@ fn infer_expr(
             }
             None => None,
         },
+        Expr::BytesEncodeSymbols { value, .. } => match child(value, "value", errors) {
+            Some(ExprType::Bytes) => Some(ExprType::Bytes),
+            Some(t) => {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("symbol encoder expects bytes, got {t:?}"),
+                );
+                None
+            }
+            None => None,
+        },
         Expr::Crc { value, .. } => match child(value, "value", errors) {
             Some(ExprType::Bytes) => Some(ExprType::Integer),
             Some(t) => {
@@ -942,6 +954,7 @@ fn walk_steps(
             | Step::AdcRead { bus, .. }
             | Step::PwmSet { bus, .. } => Some(bus.as_str()),
             Step::OneWireReadTemperature { bus, .. } => Some(bus.as_str()),
+            Step::SpiWriteExpr { bus, .. } => Some(bus.as_str()),
             _ => None,
         };
         if let Some(id) = bus_ref {
@@ -959,20 +972,19 @@ fn walk_steps(
                                 | Step::Read { .. }
                                 | Step::WriteRead { .. },
                             Bus::I2c { .. }
-                        ) | (Step::SpiTransfer { .. }, Bus::Spi { .. })
-                            | (
-                                Step::CanSend { .. } | Step::CanReceive { .. },
-                                Bus::Can { .. }
-                            )
-                            | (
-                                Step::UartWrite { .. } | Step::UartRead { .. },
-                                Bus::Uart { .. }
-                            )
-                            | (
-                                Step::GpioSet { .. } | Step::GpioRead { .. },
-                                Bus::Gpio { .. }
-                            )
-                            | (Step::AdcRead { .. }, Bus::Adc { .. })
+                        ) | (
+                            Step::SpiTransfer { .. } | Step::SpiWriteExpr { .. },
+                            Bus::Spi { .. }
+                        ) | (
+                            Step::CanSend { .. } | Step::CanReceive { .. },
+                            Bus::Can { .. }
+                        ) | (
+                            Step::UartWrite { .. } | Step::UartRead { .. },
+                            Bus::Uart { .. }
+                        ) | (
+                            Step::GpioSet { .. } | Step::GpioRead { .. },
+                            Bus::Gpio { .. }
+                        ) | (Step::AdcRead { .. }, Bus::Adc { .. })
                             | (Step::PwmSet { .. }, Bus::Pwm { .. })
                             | (Step::OneWireReadTemperature { .. }, Bus::OneWire { .. })
                     );
@@ -989,7 +1001,9 @@ fn walk_steps(
             Step::Write { data, .. }
             | Step::CanSend { data, .. }
             | Step::UartWrite { data, .. } => Some(data.len() as u64),
-            Step::WriteExpr { max_length, .. } => Some(u64::from(*max_length)),
+            Step::WriteExpr { max_length, .. } | Step::SpiWriteExpr { max_length, .. } => {
+                Some(u64::from(*max_length))
+            }
             Step::WriteRead {
                 write, read_length, ..
             } => Some((write.len() as u64).max(u64::from(*read_length))),
@@ -1012,6 +1026,9 @@ fn walk_steps(
         }
         if let Step::WriteExpr {
             data, max_length, ..
+        }
+        | Step::SpiWriteExpr {
+            data, max_length, ..
         } = step
         {
             if let Some(bound) = static_bytes_bound(data) {
@@ -1021,8 +1038,9 @@ fn walk_steps(
             } else {
                 errors.push(Diagnostic {
                     path: format!("{p}.data"),
-                    message: "dynamic write expression must have a statically bounded byte length"
-                        .into(),
+                    message:
+                        "dynamic bus write expression must have a statically bounded byte length"
+                            .into(),
                 });
             }
         }
@@ -1177,6 +1195,15 @@ fn walk_steps(
             );
         }
         match step {
+            Step::WriteExpr { data, .. } | Step::SpiWriteExpr { data, .. } => {
+                validate_expr(
+                    data,
+                    &format!("{p}.data"),
+                    1,
+                    limits.max_expression_depth,
+                    errors,
+                );
+            }
             Step::Read { into, .. }
             | Step::WriteRead { into, .. }
             | Step::SpiTransfer { into, .. }
@@ -1240,6 +1267,13 @@ fn walk_steps(
 fn static_bytes_bound(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::IntegerToBytes { width, .. } => Some(*width as usize),
+        Expr::BytesEncodeSymbols {
+            max_input_bytes,
+            suffix_length,
+            ..
+        } => (*max_input_bytes as usize)
+            .checked_mul(8)?
+            .checked_add(*suffix_length as usize),
         Expr::BytesConcat { values } => values.iter().try_fold(0usize, |sum, value| {
             sum.checked_add(static_bytes_bound(value)?)
         }),
@@ -1321,6 +1355,71 @@ fn validate_expr(
         } => {
             if *length == 0 || offset.saturating_add(*length) > 4096 {
                 errors.push(Diagnostic { path: path.into(), message: "byte slice must have positive length and stay within the 4096-byte IR transfer ceiling".into() });
+            }
+            validate_expr(value, path, depth + 1, max_depth, errors);
+        }
+        Expr::BytesEncodeSymbols {
+            value,
+            group_size,
+            byte_order,
+            max_input_bytes,
+            suffix_length,
+            ..
+        } => {
+            let valid_group = (1..=16).contains(group_size);
+            if !valid_group {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "symbol encoder group_size must be in 1..=16".into(),
+                });
+            }
+            if *max_input_bytes == 0 || *max_input_bytes > 65_536 {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "symbol encoder max_input_bytes must be in 1..=65536".into(),
+                });
+            }
+            if *suffix_length > 65_536 {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "symbol encoder suffix_length exceeds 65536".into(),
+                });
+            }
+            if valid_group {
+                let expected: BTreeSet<u8> = (0..*group_size).collect();
+                let actual: BTreeSet<u8> = byte_order.iter().copied().collect();
+                if byte_order.len() != usize::from(*group_size)
+                    || actual.len() != byte_order.len()
+                    || actual != expected
+                {
+                    errors.push(Diagnostic {
+                        path: path.into(),
+                        message: "symbol encoder byte_order must be a unique permutation of 0..group_size".into(),
+                    });
+                }
+                if !max_input_bytes.is_multiple_of(u32::from(*group_size)) {
+                    errors.push(Diagnostic {
+                        path: path.into(),
+                        message: "symbol encoder max_input_bytes must contain complete groups"
+                            .into(),
+                    });
+                }
+            }
+            if static_bytes_bound(value).is_some_and(|length| length > *max_input_bytes as usize) {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "symbol encoder input exceeds max_input_bytes".into(),
+                });
+            }
+            if (*max_input_bytes as usize)
+                .checked_mul(8)
+                .and_then(|length| length.checked_add(*suffix_length as usize))
+                .is_none_or(|length| length > 1_048_576)
+            {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "symbol encoder output size exceeds the 1 MiB IR ceiling".into(),
+                });
             }
             validate_expr(value, path, depth + 1, max_depth, errors);
         }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Build-time validated device IR artifacts embedded in the node binary.
 
-use ozma_device_ir::{decode_artifact, ArtifactError, CompiledArtifact, MAX_ARTIFACT_BYTES};
+use ozma_device_ir::{ArtifactError, CompiledArtifact, MAX_ARTIFACT_BYTES, decode_artifact};
 use std::io::Read;
 use std::path::Path;
 
@@ -10,6 +10,7 @@ const SHT31: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sht31.device-arti
 const INA219: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ina219.device-artifact.json"));
 const INA226: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ina226.device-artifact.json"));
 const BME280: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bme280.device-artifact.json"));
+const WS2812: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ws2812.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
 /// opened; callers may select a definition only after bus capabilities and
@@ -21,6 +22,7 @@ pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
         decode_artifact(INA219)?,
         decode_artifact(INA226)?,
         decode_artifact(BME280)?,
+        decode_artifact(WS2812)?,
     ])
 }
 
@@ -62,19 +64,32 @@ mod tests {
     #[test]
     fn embedded_catalog_contains_migrated_sht31_definition() {
         let catalog = embedded_catalog().unwrap();
-        assert!(catalog
-            .iter()
-            .any(|artifact| artifact.device_id == "si7021"));
+        assert!(
+            catalog
+                .iter()
+                .any(|artifact| artifact.device_id == "si7021")
+        );
         assert!(catalog.iter().any(|artifact| artifact.device_id == "sht31"));
-        assert!(catalog
-            .iter()
-            .any(|artifact| artifact.device_id == "ina219"));
-        assert!(catalog
-            .iter()
-            .any(|artifact| artifact.device_id == "ina226"));
-        assert!(catalog
-            .iter()
-            .any(|artifact| artifact.device_id == "bme280"));
+        assert!(
+            catalog
+                .iter()
+                .any(|artifact| artifact.device_id == "ina219")
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|artifact| artifact.device_id == "ina226")
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|artifact| artifact.device_id == "bme280")
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|artifact| artifact.device_id == "ws2812")
+        );
     }
 
     #[test]

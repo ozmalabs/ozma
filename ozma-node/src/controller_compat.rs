@@ -17978,11 +17978,11 @@ mod tests {
         assert!(body["sensor.sht31.temperature"].is_number());
     }
 
-    struct FakeRgbWriter(Arc<Mutex<Vec<Vec<u8>>>>);
+    struct FakeRgbWriter(Arc<Mutex<Vec<Vec<[u8; 3]>>>>);
 
     impl crate::rgb::RgbWriter for FakeRgbWriter {
-        fn write(&self, bytes: &[u8]) -> Result<(), String> {
-            self.0.lock().unwrap().push(bytes.to_vec());
+        fn write(&self, pixels: &[[u8; 3]]) -> Result<(), String> {
+            self.0.lock().unwrap().push(pixels.to_vec());
             Ok(())
         }
     }

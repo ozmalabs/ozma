@@ -13,6 +13,8 @@ Technical documentation for the Ozma software-defined KVM fabric.
 - [GUI configuration alpha guide](gui-configuration-alpha.md) — current Windows tray and setup journey, build instructions, and supported limits
 - [Video over USB plan](usb-video-plan.md) — virtual display sink, UVC camera, and raw Ozma USB link design
 - [Rust reconciliation plan](rust-reconciliation-plan.md) — replacing the Python node stack with `ozma-node` profiles, providers, and parity gates
+- [Device IR build plan](device-ir-build-plan.md) — declarative device definitions, compiler, runtime, and acceptance checkpoints
+- [Device IR WS2812B acceptance](device-ir-ws2812-acceptance.md) — datasheet-derived addressable RGB profile and transcript evidence
 - [Multi-seat plan](multi-seat-plan.md) — multiple users on one physical PC, each seat exposed as an Ozma node
 - [Rust multi-seat foundation](multiseat-rust.md) — planning crate (`ozma-multiseat`), current scope, and remaining node/OS integration
 - [Node ↔ Hermes parity plan](node-hermes-parity.md) — Rust node feature parity, remote displays, session/media architecture, UX, roadmap

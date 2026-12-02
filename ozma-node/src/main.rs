@@ -929,7 +929,7 @@ pub struct Args {
     )]
     pub ina226_shunt_ohms: f64,
 
-    /// Opt in to WS2812/SK6812 RGB output on an explicit SPI bus/device.
+    /// Opt in to WS2812B-Mini-V6 RGB output on an explicit SPI bus/device.
     #[arg(long, env = "OZMA_RGB_LED_COUNT")]
     pub rgb_led_count: Option<usize>,
 
@@ -941,7 +941,7 @@ pub struct Args {
     #[arg(long, env = "OZMA_RGB_SPI_DEVICE", default_value_t = 0)]
     pub rgb_spi_device: u16,
 
-    /// SPI clock for RGB output.
+    /// Required SPI clock for the embedded WS2812B profile (6.4 MHz).
     #[arg(long, env = "OZMA_RGB_SPI_SPEED", default_value_t = 6_400_000)]
     pub rgb_spi_speed: u32,
 
@@ -4411,10 +4411,27 @@ async fn run() -> std::process::ExitCode {
     let rgb = if let Some(led_count) = args.rgb_led_count {
         #[cfg(target_os = "linux")]
         {
-            match rgb::validate_led_count(led_count).and_then(|_| {
-                rgb::SpiRgbWriter::open(args.rgb_spi_bus, args.rgb_spi_device, args.rgb_spi_speed)
-                    .and_then(|writer| rgb::RgbController::new(led_count, Arc::new(writer)))
-            }) {
+            let artifact = embedded_devices
+                .iter()
+                .find(|artifact| artifact.device_id == "ws2812")
+                .ok_or_else(|| "embedded WS2812 device IR artifact is missing".to_owned());
+            let configured = artifact.and_then(|artifact| {
+                if args.rgb_spi_speed != 6_400_000 {
+                    return Err(format!(
+                        "WS2812B-Mini-V6 requires --rgb-spi-speed 6400000; received {}",
+                        args.rgb_spi_speed
+                    ));
+                }
+                rgb::DeviceIrRgbWriter::new(
+                    artifact,
+                    bus_state.clone(),
+                    led_count,
+                    args.rgb_spi_bus,
+                    args.rgb_spi_device,
+                )
+                .and_then(|writer| rgb::RgbController::new(led_count, Arc::new(writer)))
+            });
+            match configured {
                 Ok(controller) => {
                     set_capability(&mut args, &mut config, "rgb", true);
                     Some(Arc::new(controller))

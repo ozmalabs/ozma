@@ -316,6 +316,14 @@ pub enum Step {
         rx_length: u32,
         into: String,
     },
+    /// Evaluate a bounded byte expression and transmit it on the selected SPI
+    /// binding without capturing a response. The binding supplies mode and
+    /// clock rate; the node supplies the operator-allowlisted device path.
+    SpiWriteExpr {
+        bus: String,
+        data: Expr,
+        max_length: u32,
+    },
     CanSend {
         bus: String,
         id: u32,
@@ -435,6 +443,20 @@ pub enum Expr {
         offset: u32,
         length: u32,
     },
+    /// Encode grouped bytes as one SPI symbol byte per input bit. `byte_order`
+    /// is a permutation of source-byte indexes within each group. The input
+    /// must contain complete groups and is bounded by `max_input_bytes`.
+    BytesEncodeSymbols {
+        value: Box<Expr>,
+        group_size: u8,
+        byte_order: Vec<u8>,
+        bit_order: BitOrder,
+        zero_symbol: u8,
+        one_symbol: u8,
+        suffix_byte: u8,
+        suffix_length: u32,
+        max_input_bytes: u32,
+    },
     Unary {
         op: UnaryOp,
         value: Box<Expr>,
@@ -453,6 +475,13 @@ pub enum Expr {
         algorithm: CrcAlgorithm,
         value: Box<Expr>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BitOrder {
+    MsbFirst,
+    LsbFirst,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -155,7 +155,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `power.py` | `ozma-power` | **Partial** | QMP/libvirt power exists. The Python hardware node also drives GPIO power/reset pins; that GPIO path is not in `ozma-power`. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
 | `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, and INA226 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; no I²C scanning, other expansion sensor families, or live hardware validation. |
-| `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off and breathe/chase/wave WS2812/SK6812 SPI output with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`; live LED hardware validation remains outstanding. |
+| `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off and breathe/chase/wave output through the declarative WS2812B-Mini-V6 Device IR profile and shared allowlisted SPI runtime, with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`. Other WS2812 revisions and SK6812 are not claimed; live LED hardware validation remains outstanding. See [`device-ir-ws2812-acceptance.md`](device-ir-ws2812-acceptance.md). |
 | `serial_capture.py` | `ozma-node` serial provider + controller aliases | **Partial** | Explicit-device serial status/state, bounded reads/writes/SSE, buffer/text/send aliases, break/dial/control, and sanitized rotated logs are implemented. Runtime setup/reconfiguration and remaining Python-only behavior are not claimed. See §18 and [`phase4-serial-report.md`](phase4-serial-report.md). |
 | `phone_endpoint.py` | none | **Gap** | No phone/USB-C dock endpoint. |
 | `self_management.py` | none | **Gap** | No OTA/self-management parity. |
@@ -1208,7 +1208,7 @@ Per tree:
 - **`node/` — not ready.** Closed: hardware core routes, typed 501s, the bounded
   RPA subset (including element click), `/video`, desktop controls, serial
   status/read/write/stream with opt-in DTR/RTS/break/dial control, bounded
-  WS2812/SK6812 RGB effects and INA219 current/history providers, and explicit-
+  declarative WS2812B-Mini-V6 RGB effects and INA219 current/history providers, and explicit-
   address SHT31 sensors. The node also exposes a partial hardware-inventory
   baseline and scoped controller proxies for the implemented current/RGB/sensor
   surfaces; wallpaper has a bounded Linux desktop provider. Outstanding: real
@@ -1394,7 +1394,8 @@ The following pushed commits advance specific rows above:
 The current branch continues the bounded hardware and controller parity work:
 
 - `2c78e78`, `db65d08`, and `a62f608` add opt-in SHT31 expansion sensing,
-  periodic INA219 current sampling, animated WS2812/SK6812 RGB effects, and
+  periodic INA219 current sampling, animated RGB effects (now routed through
+  the declarative WS2812B-Mini-V6 profile), and
   success-only `sensors`, `current`, and `rgb` capability registration. The
   providers remain explicitly configured and hardware validation is still open.
 - `11a0828` adds scoped controller reads for SHT31 state/history/metrics;
