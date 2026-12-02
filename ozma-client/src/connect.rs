@@ -397,6 +397,59 @@ pub struct ConnectServiceSessionOffer {
     pub expires_at: String,
 }
 
+/// One SDP/ICE message exchanged through the bounded Connect rendezvous.
+/// Answer messages are received from the paired controller adapter; clients
+/// may submit only offers, ICE candidates, or end-of-candidates markers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ConnectServiceSignalPayload {
+    Offer {
+        sdp: String,
+    },
+    Answer {
+        sdp: String,
+    },
+    IceCandidate {
+        candidate: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sdp_mid: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sdp_mline_index: Option<u16>,
+    },
+    EndOfCandidates,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectServiceSignalSender {
+    Client,
+    Adapter,
+}
+
+/// Signal returned to this client by the paired controller adapter.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConnectServiceSignalEvent {
+    pub sequence: u64,
+    pub sender: ConnectServiceSignalSender,
+    #[serde(flatten)]
+    pub payload: ConnectServiceSignalPayload,
+    /// RFC 3339 timestamp assigned by Connect.
+    pub created_at: String,
+}
+
+/// Ordered batch of adapter messages returned by Connect.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConnectServiceSignalBatch {
+    pub items: Vec<ConnectServiceSignalEvent>,
+    pub next_cursor: u64,
+}
+
+const MAX_CONNECT_SIGNAL_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_CONNECT_SIGNAL_SDP_BYTES: usize = 32 * 1024;
+const MAX_CONNECT_SIGNAL_CANDIDATE_BYTES: usize = 2 * 1024;
+const MAX_CONNECT_SIGNAL_EVENTS: u8 = 64;
+const MAX_CONNECT_SIGNAL_WAIT_SECONDS: u8 = 15;
+
 /// Fixed audience for a ticket presented to the controller-side service adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum ConnectServiceSessionAudience {
@@ -651,6 +704,78 @@ impl ConnectClient {
         Ok(offer)
     }
 
+    /// Submit one client-direction SDP/ICE event using the Connect user bearer.
+    /// The endpoint never accepts an adapter identity or a destination from
+    /// this client. A successful write is rendezvous only and does not imply
+    /// that the controller adapter has answered or admitted a channel.
+    pub async fn write_service_session_signal(
+        &self,
+        session: &ConnectSession,
+        service_session_id: &str,
+        payload: &ConnectServiceSignalPayload,
+    ) -> Result<u64, ApiError> {
+        let session_id = Uuid::parse_str(service_session_id)
+            .map_err(|_| error::connect("Connect service-session ID must be a UUID"))?;
+        validate_client_signal(payload)?;
+        let encoded = serde_json::to_vec(payload)
+            .map_err(|_| error::connect("Connect service-session signal could not be encoded"))?;
+        if encoded.len() > MAX_CONNECT_SIGNAL_REQUEST_BYTES {
+            return Err(error::connect(
+                "Connect service-session signal is too large",
+            ));
+        }
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/service-sessions/{session_id}/signals"),
+        )?;
+        let result: ServiceSignalWriteResult = self
+            .send_json(
+                self.authorized(Method::POST, url, session).json(payload),
+                "Connect service-session signal write",
+            )
+            .await?;
+        if result.sequence == 0 {
+            return Err(error::connect(
+                "Connect returned an invalid service-session signal cursor",
+            ));
+        }
+        Ok(result.sequence)
+    }
+
+    /// Read the paired adapter's SDP/ICE events after the supplied sequence.
+    /// `wait_seconds` is bounded to the server's maximum 15-second long poll.
+    pub async fn read_service_session_signals(
+        &self,
+        session: &ConnectSession,
+        service_session_id: &str,
+        after: u64,
+        limit: u8,
+        wait_seconds: u8,
+    ) -> Result<ConnectServiceSignalBatch, ApiError> {
+        let session_id = Uuid::parse_str(service_session_id)
+            .map_err(|_| error::connect("Connect service-session ID must be a UUID"))?;
+        if !(1..=MAX_CONNECT_SIGNAL_EVENTS).contains(&limit)
+            || wait_seconds > MAX_CONNECT_SIGNAL_WAIT_SECONDS
+        {
+            return Err(error::connect(
+                "Connect service-session signal read bounds are invalid",
+            ));
+        }
+        let mut url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/service-sessions/{session_id}/signals"),
+        )?;
+        url.query_pairs_mut()
+            .append_pair("after", &after.to_string())
+            .append_pair("limit", &limit.to_string())
+            .append_pair("wait_seconds", &wait_seconds.to_string());
+        self.send_json(
+            self.authorized(Method::GET, url, session),
+            "Connect service-session signal read",
+        )
+        .await
+    }
+
     fn authorized(
         &self,
         method: Method,
@@ -710,6 +835,34 @@ impl ConnectClient {
     }
 }
 
+fn validate_client_signal(payload: &ConnectServiceSignalPayload) -> Result<(), ApiError> {
+    let invalid = match payload {
+        ConnectServiceSignalPayload::Offer { sdp } => {
+            sdp.is_empty() || sdp.len() > MAX_CONNECT_SIGNAL_SDP_BYTES
+        }
+        ConnectServiceSignalPayload::IceCandidate {
+            candidate, sdp_mid, ..
+        } => {
+            candidate.is_empty()
+                || candidate.len() > MAX_CONNECT_SIGNAL_CANDIDATE_BYTES
+                || sdp_mid.as_ref().is_some_and(|value| value.len() > 256)
+        }
+        ConnectServiceSignalPayload::EndOfCandidates => false,
+        ConnectServiceSignalPayload::Answer { .. } => true,
+    };
+    if invalid {
+        return Err(error::connect(
+            "Connect service-session signal payload is invalid for a client",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ServiceSignalWriteResult {
+    sequence: u64,
+}
+
 fn connect_http_error(status: reqwest::StatusCode) -> ApiError {
     error::connect(format!("Connect returned HTTP {status}"))
         .with_details(json!({ "status": status.as_u16() }))
@@ -757,4 +910,135 @@ struct ItemsPayload<T> {
 #[derive(Serialize)]
 struct RefreshRequest<'a> {
     refresh_token: &'a str,
+}
+
+#[cfg(test)]
+mod service_signal_tests {
+    use std::sync::Arc;
+
+    use axum::{
+        extract::{Path, Query, State},
+        http::HeaderMap,
+        routing::post,
+        Json, Router,
+    };
+    use serde_json::{json, Value};
+    use tokio::sync::Mutex;
+    use uuid::Uuid;
+
+    use super::{
+        ConnectClient, ConnectLoginRequest, ConnectServiceSignalPayload, ConnectServiceSignalSender,
+    };
+
+    async fn login() -> Json<Value> {
+        Json(json!({
+            "user": {"id": Uuid::new_v4().to_string(), "email": "test@example.com", "plan": "free"},
+            "access_token": "test-access",
+            "refresh_token": "test-refresh",
+            "expires_in": 900
+        }))
+    }
+
+    async fn write_signal(
+        Path(session_id): Path<String>,
+        State(writes): State<Arc<Mutex<Vec<Value>>>>,
+        headers: HeaderMap,
+        Json(payload): Json<Value>,
+    ) -> Json<Value> {
+        assert!(Uuid::parse_str(&session_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        writes.lock().await.push(payload);
+        Json(json!({"sequence": 1}))
+    }
+
+    async fn read_signals(
+        Path(session_id): Path<String>,
+        Query(query): Query<std::collections::HashMap<String, String>>,
+        headers: HeaderMap,
+    ) -> Json<Value> {
+        assert!(Uuid::parse_str(&session_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        assert_eq!(query.get("after").map(String::as_str), Some("1"));
+        assert_eq!(query.get("limit").map(String::as_str), Some("16"));
+        assert_eq!(query.get("wait_seconds").map(String::as_str), Some("2"));
+        Json(json!({
+            "items": [{
+                "sequence": 2,
+                "sender": "adapter",
+                "type": "answer",
+                "sdp": "v=0\r\n",
+                "created_at": "2026-12-02T00:00:00Z"
+            }],
+            "next_cursor": 2
+        }))
+    }
+
+    #[tokio::test]
+    async fn client_signal_methods_use_bearer_and_decode_adapter_events() {
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(login))
+            .route(
+                "/api/v1/service-sessions/:session_id/signals",
+                post(write_signal).get(read_signals),
+            )
+            .with_state(writes.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock Connect API");
+        let address = listener.local_addr().expect("mock address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve mock API");
+        });
+
+        let client = ConnectClient::new(format!("http://{address}")).expect("build Connect client");
+        let session = client
+            .login(&ConnectLoginRequest {
+                email: "test@example.com".to_owned(),
+                password: "disposable-password".to_owned(),
+            })
+            .await
+            .expect("login to mock Connect API");
+        let session_id = Uuid::new_v4().to_string();
+        let sequence = client
+            .write_service_session_signal(
+                &session,
+                &session_id,
+                &ConnectServiceSignalPayload::Offer {
+                    sdp: "v=0\r\n".to_owned(),
+                },
+            )
+            .await
+            .expect("write client offer");
+        assert_eq!(sequence, 1);
+        assert_eq!(
+            writes.lock().await.as_slice(),
+            &[json!({"type": "offer", "sdp": "v=0\r\n"})]
+        );
+
+        let batch = client
+            .read_service_session_signals(&session, &session_id, 1, 16, 2)
+            .await
+            .expect("read adapter answer");
+        assert_eq!(batch.next_cursor, 2);
+        assert_eq!(batch.items.len(), 1);
+        assert_eq!(batch.items[0].sender, ConnectServiceSignalSender::Adapter);
+        assert_eq!(
+            batch.items[0].payload,
+            ConnectServiceSignalPayload::Answer {
+                sdp: "v=0\r\n".to_owned()
+            }
+        );
+        assert!(client
+            .write_service_session_signal(
+                &session,
+                &session_id,
+                &ConnectServiceSignalPayload::Answer {
+                    sdp: "v=0".to_owned()
+                },
+            )
+            .await
+            .is_err());
+        server.abort();
+    }
 }

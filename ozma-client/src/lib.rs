@@ -58,7 +58,8 @@ pub use connect::{
     ConnectDeviceEnrollmentResponse, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
     ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectServiceId,
     ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
-    ConnectServiceSessionTicket, ConnectSession, ConnectUser,
+    ConnectServiceSessionTicket, ConnectServiceSignalBatch, ConnectServiceSignalEvent,
+    ConnectServiceSignalPayload, ConnectServiceSignalSender, ConnectSession, ConnectUser,
 };
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use connect_key_store::SecretServiceConnectDeviceKeyStore;
