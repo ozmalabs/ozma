@@ -1,0 +1,134 @@
+# Windows Virtual Audio Driver Evaluation
+
+**Status:** Evaluation required
+**Related:** [Audio Routing](audio.md) · [Windows Audio Implementation Plan](windows-audio-implementation-plan.md)
+
+## Decision summary
+
+Use [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
+as the first Windows prototype candidate because it is Sysvad-derived, has
+source available under MIT plus Microsoft Public License terms, and publishes
+a release described as signed. Do not treat that release as an approved Ozma
+dependency yet: confirm the package's current Microsoft kernel-driver signing
+trust, endpoint behavior, and redistribution terms on clean Windows systems.
+
+If it fails those checks, evaluate a commercial arrangement for VB-Audio
+Matrix's VAIO endpoints or scope an Ozma-maintained Sysvad-derived driver.
+Keep audio routing and mixing in Ozma's user-mode service whichever endpoint
+provider is selected.
+
+## Candidate comparison
+
+| Candidate | Relevant capabilities | License and distribution | Assessment |
+|---|---|---|---|
+| **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README lists Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The latest release page lists `25.7.14` and says it was signed through SignPath.io with a SignPath Foundation certificate. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the release package before redistribution. The release's SignPath description alone does not establish current Windows kernel Code Integrity acceptance. | **Prototype first.** Validate current signature trust, actual endpoint transport, formats, multi-instance behavior, and installer lifecycle before adoption. |
+| **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
+| **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
+| **Scream** | Sysvad-derived virtual network sound card that publishes playback as a network PCM stream. | MS-PL. Its installation guidance says newer Windows 10 systems may reject the driver and Windows 11 installation requires disabling Secure Boot and enabling test-signing. | **Reject for retail Ozma distribution.** It is oriented around network audio and its documented Windows 11 install path is unsuitable for users. |
+| **Microsoft Sysvad sample** | Microsoft sample code demonstrates virtual WDM audio endpoints and is an appropriate source for a custom driver. | Sample code is MS-PL. It is a development sample, not a ready-to-ship Ozma driver; the sample deployment guide uses test-signing, and its documented virtual loopback behavior simulates audio rather than implementing Ozma's routing graph. | **Custom-driver fallback only.** Requires implementation, validation, Microsoft signing, and an ongoing maintenance owner. |
+
+### Sources
+
+- Virtual Audio Driver [README and compatibility](https://github.com/VirtualDrivers/Virtual-Audio-Driver), [license](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/LICENSE), [third-party notices](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/THIRD_PARTY_NOTICES.md), and [releases](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases).
+- Virtual Driver Control's [driver lifecycle and audio notes](https://github.com/VirtualDrivers/Virtual-Driver-Control/blob/main/VirtualDriverControl/README.md) describe its own installer integration and claim support for one to four speaker/microphone pairs. This is useful evidence for a possible integration path, but does not establish that Ozma can redistribute the package or that its behavior is qualified for Ozma.
+- VB-Audio [Matrix specifications](https://vb-audio.com/Matrix/index.htm), [VAIO manual](https://vb-audio.com/Matrix/VBMatrix_UserManual.pdf#page=19), [VB-CABLE overview](https://vb-audio.com/Cable/), and [licensing terms](https://vb-audio.com/Services/licensing.htm).
+- Scream [README and installation requirements](https://github.com/duncanthrax/scream).
+- Microsoft [SYSVAD sample overview](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/sample-audio-drivers) and [sample deployment guide](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/).
+- Microsoft [driver code-signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs), [attestation signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-attestation), and [certificate deprecation notice](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/deprecation-of-software-publisher-certificates-and-commercial-release-certificates).
+
+## Signing and distribution constraints
+
+Windows driver signing must be assessed separately from an ordinary Authenticode
+signature on a release archive or installer. Current Microsoft guidance says
+kernel-mode drivers for supported retail Windows versions must meet the
+Windows Hardware Dev Center signing policy; Hardware Dev Center submissions
+require an EV certificate associated with the Hardware Developer Program.
+Attestation signing and WHCP/HLK signing have different purposes and release
+properties. Cross-signing is no longer an acceptable path for new drivers.
+
+Therefore, a GitHub release badge or a release note saying “signed” is not
+enough to approve a driver. Verify the `.sys`, catalog (`.cat`), INF, package
+signature chain, and the install result on supported Windows configurations.
+Record whether the final distributed package is Microsoft Hardware Dev Center
+signed, which publisher appears to Windows, and whether the signed package can
+be redistributed under the source and binary terms.
+
+Any bundled driver installer must clearly disclose the driver component,
+request elevation only for installation/removal actions, verify package hashes
+and signer identity, support clean upgrade/rollback/uninstall, and preserve
+stable device identity across updates. It must not require test mode, Secure
+Boot changes, or driver-signature enforcement changes.
+
+## Windows validation checklist
+
+### Package and legal review
+
+- [ ] Download the source and release assets for the exact candidate version;
+  record release tag, commit, hashes, and asset provenance.
+- [ ] Inspect license files and third-party notices for every source file that
+  would be modified, linked, or redistributed.
+- [ ] Confirm the release license covers source modifications and binary
+  redistribution in Ozma, including attribution and notice requirements.
+- [ ] Inspect Authenticode signatures on all driver binaries and the catalog.
+  Record signer, certificate chain, timestamp, revocation state, and signature
+  verification result.
+- [ ] Confirm whether the package bears a Microsoft Hardware Dev Center
+  signature suitable for current retail Windows and the intended deployment
+  path; do not infer this from an installer signature or GitHub release text.
+- [ ] Confirm whether the candidate's release cadence, issue response, and
+  security update process are sufficient for Ozma to rely on it.
+
+### Clean Windows installation matrix
+
+- [ ] Install and uninstall on clean Windows 11 x64 with Secure Boot and Memory
+  Integrity/VBS left at their normal user settings.
+- [ ] Repeat on supported Windows 10 x64 builds and Windows 11 ARM64 if Ozma
+  intends to support those targets.
+- [ ] Verify install, update, rollback, and removal using the proposed Ozma
+  installer flow; record elevation prompts and reboot requirements.
+- [ ] Confirm the driver remains loaded after reboot, Windows update, sleep and
+  resume, and device re-enumeration without test-signing or security changes.
+- [ ] Verify Windows shows the expected publisher and does not display an
+  untrusted-driver warning.
+
+### Audio path and endpoint behavior
+
+- [ ] Confirm which render and capture endpoints appear, their channel counts,
+  channel masks/layouts, supported sample rates/bit depths, and shared/exclusive
+  mode behavior.
+- [ ] Route a source application to the virtual render endpoint and verify
+  Ozma can receive that signal at its user-mode service.
+- [ ] Route Ozma output to a virtual capture endpoint and verify a consumer
+  application such as a conferencing client can select and receive it.
+- [ ] Demonstrate app-to-app routing and app-to-physical-device monitoring at
+  the same time, without duplicate source audio or feedback.
+- [ ] Verify separate virtual endpoint pairs can operate concurrently, if
+  multi-app buses require them; record per-instance channel and format limits.
+- [ ] Measure end-to-end latency, underruns, CPU load, clock drift, and audio
+  continuity for one route and multiple simultaneous routes.
+- [ ] Test app restart, endpoint removal/reconnect, default-device changes,
+  Bluetooth profile changes, HDMI hot-plug, and sleep/resume.
+- [ ] Confirm that endpoint names and persistent identifiers remain stable
+  across Ozma upgrades and driver updates.
+
+### Decision gate
+
+Adopt the candidate only if all of the following are true:
+
+1. The exact release package installs on the supported clean Windows matrix
+   with Secure Boot and normal code-integrity settings enabled.
+2. The Windows trust chain is verified and the package is legally redistributable
+   in the intended Ozma distribution model.
+3. Render and capture endpoints implement a usable bidirectional user-mode
+   audio path, including simultaneous endpoint pairs needed by the Ozma graph.
+4. Routing is stable under app restart and device hot-plug, and latency,
+   channel/layout, and reliability measurements meet Ozma's product targets.
+5. Ozma can install, update, roll back, and remove the driver while reporting
+   failures honestly and without changing Windows security settings.
+
+If any requirement fails, decide between a written commercial agreement for a
+vendor driver, a bounded redesign using fewer endpoints plus user-mode
+per-process capture, or an Ozma-maintained Sysvad-derived driver. A custom
+driver decision must include ownership for Windows compatibility, Microsoft
+signing submissions, release security, and support before implementation
+starts.
