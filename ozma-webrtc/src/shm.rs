@@ -8,8 +8,8 @@
 
 use std::path::Path;
 
-use tokio::io::AsyncReadExt;
 use thiserror::Error;
+use tokio::io::AsyncReadExt;
 
 /// Geometry of the shared-memory frame file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,11 @@ impl FrameSpec {
             .checked_mul(height)
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(FrameError::InvalidGeometry { width, height })?;
-        if usize::try_from(bytes).ok().filter(|bytes| *bytes <= MAX_FRAME_BYTES).is_none() {
+        if usize::try_from(bytes)
+            .ok()
+            .filter(|bytes| *bytes <= MAX_FRAME_BYTES)
+            .is_none()
+        {
             return Err(FrameError::InvalidGeometry { width, height });
         }
         Ok(Self { width, height })
@@ -77,6 +81,15 @@ pub fn validate_frame(buffer: &[u8], spec: FrameSpec) -> Result<(), FrameError> 
 /// is rejected before it is loaded.
 pub async fn read_frame(path: &Path, spec: FrameSpec) -> Result<Vec<u8>, FrameError> {
     let expected = spec.frame_len();
+    // `FrameSpec` is public and can be constructed directly, bypassing
+    // `FrameSpec::new`. Reject such values before capacity reservation and
+    // before converting the length into the read limit.
+    if expected > MAX_FRAME_BYTES {
+        return Err(FrameError::InvalidGeometry {
+            width: spec.width,
+            height: spec.height,
+        });
+    }
     let metadata = tokio::fs::metadata(path)
         .await
         .map_err(|error| FrameError::Io {
@@ -171,5 +184,19 @@ mod tests {
             .await
             .expect("valid frame");
         assert_eq!(frame.len(), 16);
+    }
+
+    #[tokio::test]
+    async fn async_reader_rejects_extreme_public_spec_before_allocating() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("frame.bgra");
+        let spec = FrameSpec {
+            width: u32::MAX,
+            height: u32::MAX,
+        };
+        let error = read_frame(&path, spec)
+            .await
+            .expect_err("extreme geometry must be rejected");
+        assert!(matches!(error, FrameError::InvalidGeometry { .. }));
     }
 }
