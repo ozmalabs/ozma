@@ -379,6 +379,42 @@ the Windows implementation-plan exit gates until exact package trust,
 redistribution, clean install/update/removal, and end-to-end audio behavior
 are evidenced.
 
+#### Custom Sysvad-derived driver cost model — planning estimate
+
+Use this estimate only if no reusable candidate passes its technical,
+signing, and redistribution gates. Microsoft's registration instructions
+require an EV code-signing certificate to enroll in the Windows Hardware
+Developer Program; Microsoft does not publish a fixed certificate price in
+those instructions. As a public price reference, GlobalSign currently lists
+EV code signing from **US$669 per year**. Prices, eligibility, storage options,
+tax, and renewal terms vary by provider, so obtain a quote before budgeting.
+The Microsoft pages reviewed describe the Hardware Dev Center submission and
+signing process but do not state a per-submission charge; do not assume that
+this confirms every program or certification cost is zero. See Microsoft's
+[program registration prerequisites](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/register-for-the-hardware-program),
+[driver signing options](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings),
+and [submission process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/create-a-new-hardware-submission),
+and GlobalSign's [public EV pricing](https://www.globalsign.com/en/code-signing-certificate).
+
+The following is an Ozma planning inference, not a vendor or Microsoft quote:
+
+| Work scope | Estimated effort | Included work |
+|---|---:|---|
+| Technical proof | 3–6 engineer-months | Sysvad/PortCls bring-up, one render and one capture endpoint, minimal user-mode connection, test-signed development loop, and basic format/latency/endpoint-removal checks. This is a throwaway proof and is not retail-ready. |
+| Release candidate after a successful proof | 9–18 additional engineer-months | Production endpoint behavior, bounded user-mode protocol, security review, x64/ARM64 package work if both are supported, installer elevation and recovery, clean install/update/rollback/removal, HLK/compatibility runs, CI signing workflow, diagnostics, release documentation, and fixes from hardware/app testing. |
+| Ongoing maintenance | 0.25–0.5 engineer FTE per year | Windows and WDK updates, signing submissions, regression matrix, installer/security fixes, and user support. Re-estimate after the supported Windows/device matrix is chosen. |
+
+The release-candidate range assumes an experienced Windows audio/kernel
+engineer is available, scope remains limited to endpoint transport, and graph
+policy/mixing stay in Ozma user mode. It excludes generalized app-to-app
+routing, custom DSP in the kernel, ASIO, certification-lab outsourcing,
+hardware procurement, and any paid signing/consulting service. HLK/WHQL work,
+when selected for retail distribution, adds test execution and failure-fix
+cycles; Microsoft describes the relevant [Hardware Lab Kit workflow](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/).
+These ranges should be treated as a funding envelope for a go/no-go decision,
+not a committed schedule or quote. A named driver owner, funded test matrix,
+and certificate/provisioning plan are required before implementation starts.
+
 ### Repeatable package verification
 
 Ozma now has [`tools/verify-windows-audio-driver-package.ps1`](../../tools/verify-windows-audio-driver-package.ps1)
