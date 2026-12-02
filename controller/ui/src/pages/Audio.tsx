@@ -222,13 +222,38 @@ interface WindowsAudioControls {
 interface AudioIntentPlumb {
   id: string
   name: string
-  kind: 'application' | 'physical_device' | 'virtual_device' | 'network' | 'service'
+  kind: 'application' | 'physical_device' | 'virtual_device' | 'network' | 'service' | 'mix_bus'
   direction: 'source' | 'sink' | 'bidirectional'
   matching: {
     application_id?: string | null
     executable_path?: string | null
     device?: { stable_id?: string | null } | null
   }
+}
+
+type AudioIntentBusSampleFormat = 'pcm16' | 'pcm24' | 'pcm32' | 'float32'
+
+interface AudioIntentMixBusInput {
+  id: string
+  source_id: string
+  gain_millidb: number
+  pan_milli: number
+  muted: boolean
+  solo: boolean
+  phase_invert: boolean
+  channel_routing: number[] | null
+}
+
+interface AudioIntentMixBus {
+  id: string
+  output_format: {
+    sample_rate_hz: number
+    channels: number
+    sample_format: AudioIntentBusSampleFormat
+  }
+  master_gain_millidb: number
+  master_muted: boolean
+  inputs: AudioIntentMixBusInput[]
 }
 
 interface AudioIntentRoute {
@@ -246,6 +271,7 @@ interface AudioIntentDocument {
   schema_version: number
   plumbs: AudioIntentPlumb[]
   routes: AudioIntentRoute[]
+  mix_buses: AudioIntentMixBus[]
   default_policy: 'follow_system' | 'keep_selected_routes'
   selected_output_id?: string | null
 }
@@ -395,10 +421,424 @@ function WindowsRelayPcmPeakMeter({ peakDbfs }: { peakDbfs?: number | null }) {
   )
 }
 
-function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
+function newAudioIntentId(kind: 'app' | 'device' | 'route' | 'bus' | 'bus-input'): string {
   const random = globalThis.crypto?.randomUUID?.() ??
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   return `ozma.${kind}.${random.replaceAll('-', '')}`
+}
+
+const MIX_BUS_LIMIT = 64
+const MIX_BUS_INPUT_LIMIT = 128
+const MIX_BUS_TOTAL_INPUT_LIMIT = 1024
+
+function mixBusWouldCycle(
+  destinationBusId: string,
+  sourceId: string,
+  buses: AudioIntentMixBus[],
+): boolean {
+  const visit = (busId: string, seen: Set<string>): boolean => {
+    if (busId === destinationBusId) return true
+    if (seen.has(busId)) return false
+    seen.add(busId)
+    const bus = buses.find((item) => item.id === busId)
+    return Boolean(bus?.inputs.some((input) => {
+      const nextBus = buses.find((item) => item.id === input.source_id)
+      return nextBus ? visit(nextBus.id, seen) : false
+    }))
+  }
+  return visit(sourceId, new Set())
+}
+
+function WindowsMixBusEditor({
+  document,
+  endpoints,
+  disabled,
+  onSave,
+}: {
+  document: AudioIntentDocument
+  endpoints: WindowsEndpoint[]
+  disabled: boolean
+  onSave: (document: AudioIntentDocument) => Promise<void>
+}) {
+  const snapshot = JSON.stringify(document)
+  const [draftBuses, setDraftBuses] = useState(document.mix_buses ?? [])
+  const [draftPlumbs, setDraftPlumbs] = useState(document.plumbs)
+  const [draftRoutes, setDraftRoutes] = useState(document.routes)
+  const [newBusName, setNewBusName] = useState('Main Mix')
+  const [sourceByBus, setSourceByBus] = useState<Record<string, string>>({})
+  const [outputByBus, setOutputByBus] = useState<Record<string, string>>({})
+  const [savePending, setSavePending] = useState(false)
+
+  useEffect(() => {
+    setDraftBuses(document.mix_buses ?? [])
+    setDraftPlumbs(document.plumbs)
+    setDraftRoutes(document.routes)
+  }, [snapshot])
+
+  const totalInputs = draftBuses.reduce((count, bus) => count + bus.inputs.length, 0)
+  const changed = JSON.stringify(draftBuses) !== JSON.stringify(document.mix_buses ?? [])
+    || JSON.stringify(draftPlumbs) !== JSON.stringify(document.plumbs)
+    || JSON.stringify(draftRoutes) !== JSON.stringify(document.routes)
+
+  const saveDraft = async () => {
+    setSavePending(true)
+    try {
+      await onSave({ ...document, plumbs: draftPlumbs, routes: draftRoutes, mix_buses: draftBuses })
+    } finally {
+      setSavePending(false)
+    }
+  }
+
+  const busPlumb = (busId: string) => draftPlumbs.find((plumb) => plumb.id === busId)
+  const updateBus = (busId: string, update: (bus: AudioIntentMixBus) => AudioIntentMixBus) => {
+    setDraftBuses((buses) => buses.map((bus) => bus.id === busId ? update(bus) : bus))
+  }
+  const updateBusInput = (
+    busId: string,
+    inputId: string,
+    update: (input: AudioIntentMixBusInput) => AudioIntentMixBusInput,
+  ) => updateBus(busId, (bus) => ({
+    ...bus,
+    inputs: bus.inputs.map((input) => input.id === inputId ? update(input) : input),
+  }))
+
+  const addBus = () => {
+    const name = newBusName.trim().slice(0, 256)
+    if (!name || draftBuses.length >= MIX_BUS_LIMIT) return
+    const id = newAudioIntentId('bus')
+    setDraftPlumbs((plumbs) => [...plumbs, {
+      id,
+      name,
+      kind: 'mix_bus',
+      direction: 'bidirectional',
+      matching: {},
+    }])
+    setDraftBuses((buses) => [...buses, {
+      id,
+      output_format: { sample_rate_hz: 48000, channels: 2, sample_format: 'float32' },
+      master_gain_millidb: 0,
+      master_muted: false,
+      inputs: [],
+    }])
+    setNewBusName('')
+  }
+
+  const removeBus = (busId: string) => {
+    setDraftBuses((buses) => buses
+      .filter((bus) => bus.id !== busId)
+      .map((bus) => ({
+        ...bus,
+        inputs: bus.inputs.filter((input) => input.source_id !== busId),
+      })))
+    setDraftPlumbs((plumbs) => plumbs.filter((plumb) => plumb.id !== busId))
+    setDraftRoutes((routes) => routes.filter((route) => route.source_id !== busId && route.destination_id !== busId))
+  }
+
+  const addInput = (busId: string) => {
+    const sourceId = sourceByBus[busId]
+    const bus = draftBuses.find((item) => item.id === busId)
+    const source = draftPlumbs.find((plumb) => plumb.id === sourceId)
+    if (!bus || !source || totalInputs >= MIX_BUS_TOTAL_INPUT_LIMIT || bus.inputs.length >= MIX_BUS_INPUT_LIMIT) return
+    const isSource = source.direction === 'source' || source.direction === 'bidirectional'
+    if (!isSource || (source.kind === 'mix_bus' && mixBusWouldCycle(busId, sourceId, draftBuses))) return
+    updateBus(busId, (current) => ({
+      ...current,
+      inputs: [...current.inputs, {
+        id: newAudioIntentId('bus-input'),
+        source_id: sourceId,
+        gain_millidb: 0,
+        pan_milli: 0,
+        muted: false,
+        solo: false,
+        phase_invert: false,
+        channel_routing: null,
+      }],
+    }))
+  }
+
+  const addBusOutputRoute = (busId: string) => {
+    const endpoint = endpoints.find((item) => item.id === outputByBus[busId])
+    if (!endpoint || draftRoutes.some((route) => route.source_id === busId && draftPlumbs.some((plumb) =>
+      plumb.id === route.destination_id && plumb.matching.device?.stable_id === endpoint.id
+    ))) return
+    const kind: AudioIntentPlumb['kind'] = endpoint.kind === 'virtual'
+      ? 'virtual_device'
+      : endpoint.kind === 'network' ? 'network' : 'physical_device'
+    const endpointPlumb = draftPlumbs.find((plumb) =>
+      plumb.kind === kind && plumb.matching.device?.stable_id === endpoint.id
+    ) ?? {
+      id: newAudioIntentId('device'),
+      name: endpoint.name,
+      kind,
+      direction: 'sink' as const,
+      matching: { device: { stable_id: endpoint.id } },
+    }
+    setDraftPlumbs((plumbs) => plumbs.some((plumb) => plumb.id === endpointPlumb.id)
+      ? plumbs
+      : [...plumbs, endpointPlumb])
+    setDraftRoutes((routes) => [...routes, {
+      id: newAudioIntentId('route'),
+      source_id: busId,
+      destination_id: endpointPlumb.id,
+      enabled: true,
+      experimental_auto_reconcile: false,
+      gain_millidb: 0,
+      muted: false,
+      channel_map: null,
+    }])
+  }
+
+  const sourceCandidates = draftPlumbs.filter((plumb) =>
+    plumb.direction === 'source' || plumb.direction === 'bidirectional' || plumb.kind === 'mix_bus'
+  )
+
+  return (
+    <div className="rounded bg-black/10 p-3 space-y-3">
+      <div>
+        <h4 className="text-sm font-medium text-oz-text">Mix buses · saved intent only</h4>
+        <p className="mt-1 text-xs text-oz-muted">
+          Bus formats and input controls are persisted on this node. No current Windows or PipeWire backend realizes mix buses; routes remain saved and not applied.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-oz-muted">
+          New bus name
+          <input
+            value={newBusName}
+            maxLength={256}
+            onChange={(event) => setNewBusName(event.target.value)}
+            disabled={disabled || savePending || draftBuses.length >= MIX_BUS_LIMIT}
+            className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={addBus}
+          disabled={disabled || savePending || !newBusName.trim() || draftBuses.length >= MIX_BUS_LIMIT}
+          className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+        >Add bus</button>
+        <span className="text-xs text-oz-muted">{draftBuses.length}/{MIX_BUS_LIMIT} buses · {totalInputs}/{MIX_BUS_TOTAL_INPUT_LIMIT} inputs</span>
+      </div>
+
+      {draftBuses.map((bus) => {
+        const plumb = busPlumb(bus.id)
+        const routeTarget = outputByBus[bus.id] ?? ''
+        return (
+          <section key={bus.id} className="rounded border border-white/10 bg-black/10 p-3 space-y-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-oz-muted">
+                Bus name
+                <input
+                  value={plumb?.name ?? ''}
+                  maxLength={256}
+                  onChange={(event) => setDraftPlumbs((plumbs) => plumbs.map((item) => item.id === bus.id
+                    ? { ...item, name: event.target.value }
+                    : item))}
+                  disabled={disabled || savePending}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => removeBus(bus.id)}
+                disabled={disabled || savePending}
+                className="rounded bg-red-900/30 px-3 py-2 text-xs text-red-100 hover:bg-red-900/50 disabled:opacity-40"
+              >Remove bus</button>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="flex flex-col gap-1 text-xs text-oz-muted">
+                Output sample rate
+                <input
+                  type="number"
+                  min={8000}
+                  max={192000}
+                  step={1}
+                  value={bus.output_format.sample_rate_hz}
+                  onChange={(event) => {
+                    const sampleRate = Number(event.target.value)
+                    if (Number.isInteger(sampleRate) && sampleRate >= 8000 && sampleRate <= 192000) {
+                      updateBus(bus.id, (current) => ({
+                        ...current,
+                        output_format: { ...current.output_format, sample_rate_hz: sampleRate },
+                      }))
+                    }
+                  }}
+                  disabled={disabled || savePending}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-oz-muted">
+                Output channels
+                <select
+                  value={bus.output_format.channels}
+                  onChange={(event) => {
+                    const channels = Number(event.target.value)
+                    updateBus(bus.id, (current) => ({
+                      ...current,
+                      output_format: { ...current.output_format, channels },
+                      inputs: current.inputs.map((input) => input.channel_routing
+                        ? { ...input, channel_routing: Array.from({ length: channels }, (_, index) => input.channel_routing?.[index] ?? Math.min(index, 7)) }
+                        : input),
+                    }))
+                  }}
+                  disabled={disabled || savePending}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                >{Array.from({ length: 8 }, (_, index) => index + 1).map((channels) => <option key={channels} value={channels}>{channels} channels</option>)}</select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-oz-muted">
+                Sample format
+                <select
+                  value={bus.output_format.sample_format}
+                  onChange={(event) => updateBus(bus.id, (current) => ({
+                    ...current,
+                    output_format: { ...current.output_format, sample_format: event.target.value as AudioIntentBusSampleFormat },
+                  }))}
+                  disabled={disabled || savePending}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                >
+                  <option value="pcm16">PCM 16-bit</option>
+                  <option value="pcm24">PCM 24-bit</option>
+                  <option value="pcm32">PCM 32-bit</option>
+                  <option value="float32">IEEE float 32-bit</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex min-w-64 flex-1 items-center gap-3 text-xs text-oz-muted">
+                <span className="w-28 shrink-0">Master {(bus.master_gain_millidb / 1000).toFixed(1)} dB</span>
+                <input
+                  type="range" min={-60000} max={12000} step={500}
+                  value={bus.master_gain_millidb}
+                  onChange={(event) => updateBus(bus.id, (current) => ({ ...current, master_gain_millidb: Number(event.target.value) }))}
+                  disabled={disabled || savePending}
+                  className="flex-1"
+                  aria-label={`Mix bus ${plumb?.name ?? bus.id} master gain`}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-oz-muted">
+                <input type="checkbox" checked={bus.master_muted} onChange={(event) => updateBus(bus.id, (current) => ({ ...current, master_muted: event.target.checked }))} disabled={disabled || savePending} />
+                Master mute
+              </label>
+            </div>
+
+            <div className="rounded border border-white/5 p-2 space-y-2">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-oz-muted">
+                  Add source input
+                  <select
+                    value={sourceByBus[bus.id] ?? ''}
+                    onChange={(event) => setSourceByBus((current) => ({ ...current, [bus.id]: event.target.value }))}
+                    disabled={disabled || savePending || totalInputs >= MIX_BUS_TOTAL_INPUT_LIMIT || bus.inputs.length >= MIX_BUS_INPUT_LIMIT}
+                    className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                  >
+                    <option value="">Select an application, input, or mix bus</option>
+                    {sourceCandidates.filter((source) => source.id !== bus.id && source.kind !== 'service').map((source) => (
+                      <option key={source.id} value={source.id} disabled={source.kind === 'mix_bus' && mixBusWouldCycle(bus.id, source.id, draftBuses)}>
+                        {source.name}{source.kind === 'mix_bus' ? ' · bus output' : ` · ${source.kind}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => addInput(bus.id)}
+                  disabled={disabled || savePending || !sourceByBus[bus.id] || totalInputs >= MIX_BUS_TOTAL_INPUT_LIMIT || bus.inputs.length >= MIX_BUS_INPUT_LIMIT}
+                  className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+                >Add input</button>
+                <span className="text-xs text-oz-muted">{bus.inputs.length}/{MIX_BUS_INPUT_LIMIT} inputs</span>
+              </div>
+              {bus.inputs.length === 0 && <p className="text-xs text-oz-muted">No bus inputs saved.</p>}
+              {bus.inputs.map((input) => {
+                const source = draftPlumbs.find((item) => item.id === input.source_id)
+                return (
+                  <div key={input.id} className="rounded bg-black/20 p-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-oz-text">{source?.name ?? input.source_id}</span>
+                      <button type="button" onClick={() => updateBus(bus.id, (current) => ({ ...current, inputs: current.inputs.filter((item) => item.id !== input.id) }))} disabled={disabled || savePending} className="rounded bg-white/10 px-2 py-1 text-[11px] text-oz-text hover:bg-white/20 disabled:opacity-40">Remove input</button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="flex items-center gap-2 text-xs text-oz-muted">
+                        <span className="w-24 shrink-0">Gain {(input.gain_millidb / 1000).toFixed(1)} dB</span>
+                        <input type="range" min={-60000} max={12000} step={500} value={input.gain_millidb} onChange={(event) => updateBusInput(bus.id, input.id, (current) => ({ ...current, gain_millidb: Number(event.target.value) }))} disabled={disabled || savePending} className="flex-1" aria-label={`${source?.name ?? 'Bus input'} gain`} />
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-oz-muted">
+                        <span className="w-24 shrink-0">Pan {(input.pan_milli / 1000).toFixed(2)}</span>
+                        <input type="range" min={-1000} max={1000} step={25} value={input.pan_milli} onChange={(event) => updateBusInput(bus.id, input.id, (current) => ({ ...current, pan_milli: Number(event.target.value) }))} disabled={disabled || savePending} className="flex-1" aria-label={`${source?.name ?? 'Bus input'} pan`} />
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      {([
+                        ['muted', 'Mute input'],
+                        ['solo', 'Solo input'],
+                        ['phase_invert', 'Invert phase'],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} className="flex items-center gap-2 text-xs text-oz-muted">
+                          <input type="checkbox" checked={input[key]} onChange={(event) => updateBusInput(bus.id, input.id, (current) => ({ ...current, [key]: event.target.checked }))} disabled={disabled || savePending} />{label}
+                        </label>
+                      ))}
+                      <label className="flex items-center gap-2 text-xs text-oz-muted">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(input.channel_routing)}
+                          onChange={(event) => updateBusInput(bus.id, input.id, (current) => ({
+                            ...current,
+                            channel_routing: event.target.checked
+                              ? Array.from({ length: bus.output_format.channels }, (_, index) => Math.min(index, 7))
+                              : null,
+                          }))}
+                          disabled={disabled || savePending}
+                        />
+                        Explicit source channel routing
+                      </label>
+                    </div>
+                    {input.channel_routing && (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {input.channel_routing.map((sourceChannel, outputChannel) => (
+                          <label key={outputChannel} className="flex flex-col gap-1 text-[11px] text-oz-muted">
+                            Output channel {outputChannel + 1} source
+                            <select
+                              value={sourceChannel}
+                              onChange={(event) => updateBusInput(bus.id, input.id, (current) => ({
+                                ...current,
+                                channel_routing: current.channel_routing?.map((channel, index) => index === outputChannel ? Number(event.target.value) : channel) ?? null,
+                              }))}
+                              disabled={disabled || savePending}
+                              className="rounded bg-white/10 px-2 py-1 text-xs text-oz-text disabled:opacity-50"
+                            >{Array.from({ length: 8 }, (_, index) => index).map((channel) => <option key={channel} value={channel}>Source {channel + 1}</option>)}</select>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-oz-muted">
+                Route bus output to endpoint
+                <select value={routeTarget} onChange={(event) => setOutputByBus((current) => ({ ...current, [bus.id]: event.target.value }))} disabled={disabled || savePending} className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50">
+                  <option value="">Select an output endpoint</option>
+                  {endpoints.map((endpoint) => <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => addBusOutputRoute(bus.id)} disabled={disabled || savePending || !routeTarget || draftRoutes.length >= 2048} className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40">Add saved output route</button>
+            </div>
+          </section>
+        )
+      })}
+
+      {draftBuses.length === 0 && <p className="text-xs text-oz-muted">No saved mix buses.</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void saveDraft()} disabled={disabled || savePending || !changed} className="rounded bg-amber-500/20 px-3 py-2 text-sm text-amber-100 hover:bg-amber-500/30 disabled:opacity-40">
+          {savePending ? 'Saving mix-bus intent…' : 'Save mix-bus intent'}
+        </button>
+        <span className="text-xs text-oz-muted">Saved mix buses and output routes remain unapplied until a backend supports bus realization.</span>
+      </div>
+    </div>
+  )
 }
 
 function windowsExecutableApplicationId(input: string): { applicationId?: string; error?: string } {
@@ -2042,15 +2482,21 @@ function WindowsCoreAudioPanel({
 
       <div className="space-y-3 rounded-lg border border-white/5 bg-oz-surface p-4">
         <div>
-          <h3 className="text-sm font-medium text-oz-text">Saved app-to-output routes</h3>
+          <h3 className="text-sm font-medium text-oz-text">Saved routes and mix buses</h3>
           <p className="mt-1 text-xs text-oz-muted">
-            These are durable route intents only. They are saved on the selected node; applies_routes: false, so Windows is not routing audio yet. Session IDs and PIDs are never used as matchers.
+            These buses and routes are durable saved intent only. They are saved on the selected node; applies_routes: false, so Windows is not routing audio yet. Session IDs and PIDs are never used as matchers.
           </p>
         </div>
         {intentLoading && <p className="text-xs text-oz-muted">Loading saved route intent…</p>}
         {intentError && <p className="text-xs text-red-300">{intentError}</p>}
         {intentDocument && (
           <>
+            <WindowsMixBusEditor
+              document={intentDocument}
+              endpoints={outputEndpoints}
+              disabled={intentSaving || intentLoading}
+              onSave={saveIntentDocument}
+            />
             <div className="rounded bg-black/10 p-3 space-y-2">
               <label className="flex flex-col gap-1 text-xs text-oz-muted sm:max-w-sm">
                 Desired default-device policy
@@ -2311,7 +2757,7 @@ function WindowsCoreAudioPanel({
             {intentSaving && <p className="text-xs text-oz-muted">Saving route intent…</p>}
             {routeControlsNotice && <p className="text-xs text-oz-muted">{routeControlsNotice}</p>}
             {intentDocument.routes.length === 0 ? (
-              <p className="text-xs text-oz-muted">No saved app-to-output route intents.</p>
+              <p className="text-xs text-oz-muted">No saved app or bus output route intents.</p>
             ) : (
               <ul className="space-y-2">
                 {intentDocument.routes.map((route) => {
@@ -2336,7 +2782,7 @@ function WindowsCoreAudioPanel({
                           Remove
                         </button>
                       </div>
-                      <label className="mt-2 flex items-start gap-2 text-xs text-oz-muted">
+                      {source?.kind !== 'mix_bus' && <label className="mt-2 flex items-start gap-2 text-xs text-oz-muted">
                         <input
                           type="checkbox"
                           checked={route.experimental_auto_reconcile}
@@ -2359,13 +2805,13 @@ function WindowsCoreAudioPanel({
                         <span>
                           Enable experimental automatic relay reconciliation (default off). Enabling also enables this saved route. This may duplicate audio and does not apply a Windows route or guarantee acoustic output. Manually stopping an automatic relay will restart it on the next reconciliation cycle until this opt-in is turned off.
                         </span>
-                      </label>
-                      <WindowsSavedRouteControls
+                      </label>}
+                      {source?.kind !== 'mix_bus' && <WindowsSavedRouteControls
                         route={route}
                         disabled={intentSaving || relayActionPending}
                         onSave={(routeId, gainMillidb, muted, channelMap) => void saveSavedRouteControls(routeId, gainMillidb, muted, channelMap)}
-                      />
-                      <WindowsSavedRouteRelay
+                      />}
+                      {source?.kind !== 'mix_bus' && <WindowsSavedRouteRelay
                         route={route}
                         preflight={preflight}
                         endpointName={endpointName}
@@ -2376,7 +2822,7 @@ function WindowsCoreAudioPanel({
                         pending={relayActionPending}
                         onStart={(routeId) => void startSavedRouteRelay(routeId)}
                         onStop={(relayId) => void stopProcessRelay(relayId)}
-                      />
+                      />}
                     </li>
                   )
                 })}
