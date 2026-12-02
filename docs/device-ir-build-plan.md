@@ -256,9 +256,10 @@ comments, and value tables into a bounded partial protocol report. It always
 marks `completeness.executable=false`; it does not choose a physical interface,
 transmit schedule, identity policy, or safety behavior. The importer has parser,
 round-trip, loss-report, size-bound, and CLI tests. See
-[`docs/device-ir-dbc-import.md`](device-ir-dbc-import.md). CAN node execution is
-classic CAN only (8-byte payload maximum); CAN-FD is not represented in this IR
-version. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
+[`docs/device-ir-dbc-import.md`](device-ir-dbc-import.md). Device IR supports
+classic CAN and CAN-FD frame operations. DBC import remains a partial,
+non-executable protocol report and does not yet map FD frame format or select
+host timing configuration. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
 
 **DeviceTree partial import:** `ozma-device-import-devicetree` reads bounded
 DTS source and emits topology, compatible strings, register ranges, phandle
@@ -323,8 +324,10 @@ the compiler/artifact path. The node can load it with the generic I²C sensor
 provider; it is not yet a built-in catalog entry. Its Renode calibration limit
 and vector coverage are documented above. Commit `afc8c36`.
 
-**Remaining limits:** CAN-FD is not represented; CAN execution is classic 8-byte
-frames. The node daemon control service currently exposes logical I²C mappings,
+**Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
+operation's frame format, but does not configure the host interface; the
+operator must configure an FD-capable SocketCAN link before execution. The node
+daemon control service currently exposes logical I²C mappings,
 while `ozma-device-run` supports additional configured adapters. The generic
 ADC fixture emits raw counts until a concrete converter's scale is supplied.
 Renode's BME280 model does not provide nonzero calibration coefficients, so

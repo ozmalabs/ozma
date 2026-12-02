@@ -3,7 +3,7 @@
 //! service. Physical bus selection is supplied by the operator/configuration;
 //! the device definition names only a logical bus binding.
 
-use super::can::{CanAcceptanceFilter, CanSendRequest, MAX_CLASSIC_DATA_BYTES};
+use super::can::{CanAcceptanceFilter, CanSendRequest, MAX_CLASSIC_DATA_BYTES, MAX_FD_DATA_BYTES};
 use super::gpio::{self, GpioSetRequest};
 use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
 use super::pwm::PwmSetRequest;
@@ -19,9 +19,10 @@ use ozma_device_ir::{
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// Device IR CAN has no explicit CAN-FD flag, so keep its runtime on classic
-/// CAN rather than silently choosing a different wire format.
-const MAX_IR_CAN_DATA_BYTES: usize = MAX_CLASSIC_DATA_BYTES;
+/// CAN-FD payload lengths must map to a legal DLC value.
+const fn can_fd_payload_length_is_valid(length: usize) -> bool {
+    length <= 8 || matches!(length, 12 | 16 | 20 | 24 | 32 | 48 | 64)
+}
 /// Bound one blocking receive operation from a device program.
 const MAX_IR_CAN_RECEIVE_TIMEOUT_MS: u32 = 10_000;
 const CAN_RECEIVE_POLL_MS: u64 = 5;
@@ -327,19 +328,37 @@ impl BusStateIo {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        let (interface, extended) = match &binding.bus {
+        let (interface, extended, data_bitrate) = match &binding.bus {
             Bus::Can {
                 interface,
                 extended,
+                data_bitrate,
                 ..
-            } => (interface, *extended),
+            } => (interface, *extended, *data_bitrate),
             _ => return Err("CAN adapter received a non-CAN binding".into()),
         };
         match action {
-            BusAction::CanSend { id, data } => {
-                if data.len() > MAX_IR_CAN_DATA_BYTES {
+            BusAction::CanSend { id, data, fd, brs } => {
+                if fd && data_bitrate.is_none() {
+                    return Err("CAN-FD operation requires data_bitrate on its bus binding".into());
+                }
+                if brs && !fd {
+                    return Err("CAN BRS requires fd:true".into());
+                }
+                let max_data_bytes = if fd {
+                    MAX_FD_DATA_BYTES
+                } else {
+                    MAX_CLASSIC_DATA_BYTES
+                };
+                if data.len() > max_data_bytes {
                     return Err(format!(
-                        "IR CAN payload is {} bytes; classic CAN is limited to {MAX_IR_CAN_DATA_BYTES} bytes (CAN-FD is not declared by this IR binding)",
+                        "IR CAN payload is {} bytes; this frame format is limited to {max_data_bytes} bytes",
+                        data.len()
+                    ));
+                }
+                if fd && !can_fd_payload_length_is_valid(data.len()) {
+                    return Err(format!(
+                        "{} bytes is not a legal CAN-FD payload length",
                         data.len()
                     ));
                 }
@@ -352,8 +371,8 @@ impl BusStateIo {
                             data: Some(encode_hex(&data)),
                             rtr: false,
                             dlc: None,
-                            fd: false,
-                            brs: false,
+                            fd,
+                            brs,
                         },
                     )
                     .map_err(|error| error.to_string())?;
@@ -363,12 +382,21 @@ impl BusStateIo {
                 filter,
                 length,
                 timeout_ms,
+                fd,
             } => {
+                if fd && data_bitrate.is_none() {
+                    return Err("CAN-FD operation requires data_bitrate on its bus binding".into());
+                }
+                let max_data_bytes = if fd {
+                    MAX_FD_DATA_BYTES
+                } else {
+                    MAX_CLASSIC_DATA_BYTES
+                };
                 let length = usize::try_from(length)
                     .map_err(|_| "CAN receive length does not fit usize".to_owned())?;
-                if length == 0 || length > MAX_IR_CAN_DATA_BYTES {
+                if length == 0 || length > max_data_bytes {
                     return Err(format!(
-                        "IR CAN receive length must be between 1 and {MAX_IR_CAN_DATA_BYTES} bytes"
+                        "IR CAN receive length must be between 1 and {max_data_bytes} bytes"
                     ));
                 }
                 if timeout_ms == 0 || timeout_ms > MAX_IR_CAN_RECEIVE_TIMEOUT_MS {
@@ -402,10 +430,11 @@ impl BusStateIo {
                     self.can_cursors.insert(interface.clone(), snapshot.total);
                     let start = snapshot.frames.len().saturating_sub(new_count);
                     for frame in snapshot.frames.iter().skip(start).rev() {
-                        if !acceptance.matches(frame) || frame.error || frame.rtr {
+                        if frame.fd != fd || !acceptance.matches(frame) || frame.error || frame.rtr
+                        {
                             continue;
                         }
-                        let data = parse_hex_bytes(&frame.data, MAX_IR_CAN_DATA_BYTES)
+                        let data = parse_hex_bytes(&frame.data, max_data_bytes)
                             .map_err(|error| error.to_string())?;
                         if data.len() > length {
                             return Err(format!(
@@ -1484,6 +1513,7 @@ mod tests {
                 interface: "vcan0".into(),
                 bitrate: 500_000,
                 extended: false,
+                data_bitrate: None,
             },
         }
     }
@@ -1501,6 +1531,8 @@ mod tests {
             BusAction::CanSend {
                 id: 0x321,
                 data: vec![0x01, 0xa2],
+                fd: false,
+                brs: false,
             },
         )
         .unwrap();
@@ -1553,6 +1585,7 @@ mod tests {
                     },
                     length: 2,
                     timeout_ms: 20,
+                    fd: false,
                 },
             )
             .unwrap();
@@ -1573,6 +1606,8 @@ mod tests {
                 BusAction::CanSend {
                     id: 1,
                     data: vec![0; 2],
+                    fd: false,
+                    brs: false,
                 },
             )
             .unwrap_err();
@@ -1586,9 +1621,135 @@ mod tests {
                 BusAction::CanSend {
                     id: 1,
                     data: vec![0; 9],
+                    fd: false,
+                    brs: false,
                 },
             )
             .unwrap_err();
-        assert!(error.contains("classic CAN is limited"));
+        assert!(error.contains("limited to 8 bytes"));
+    }
+
+    fn can_fd_binding() -> BusBinding {
+        BusBinding {
+            id: "canfd".into(),
+            bus: Bus::Can {
+                interface: "vcan0".into(),
+                bitrate: 500_000,
+                data_bitrate: Some(2_000_000),
+                extended: false,
+            },
+        }
+    }
+
+    #[test]
+    fn can_fd_send_preserves_fd_and_brs_flags_and_64_byte_bound() {
+        let fake = FakeCan {
+            sends: Arc::new(Mutex::new(Vec::new())),
+            frames: Arc::new(Mutex::new(VecDeque::new())),
+        };
+        let sends = Arc::clone(&fake.sends);
+        let mut io = BusStateIo::new(can_state(&fake, true), BTreeMap::new());
+        io.perform(
+            &can_fd_binding(),
+            BusAction::CanSend {
+                id: 0x321,
+                data: vec![0x5a; 64],
+                fd: true,
+                brs: true,
+            },
+        )
+        .unwrap();
+        let sent = sends.lock().unwrap();
+        assert_eq!(sent[0].data.len(), 64);
+        assert!(sent[0].fd);
+        assert!(sent[0].brs);
+    }
+
+    #[test]
+    fn can_fd_receive_selects_fd_frames_and_accepts_64_bytes() {
+        let fake = FakeCan {
+            sends: Arc::new(Mutex::new(Vec::new())),
+            frames: Arc::new(Mutex::new(VecDeque::from([can::CanFrameSnapshot {
+                frames: vec![can::CanFrameInfo {
+                    id: 0x123,
+                    extended: false,
+                    rtr: false,
+                    fd: true,
+                    error: false,
+                    dlc: 15,
+                    bytes: 64,
+                    data: "ab".repeat(64),
+                    timestamp_ms: 1,
+                }],
+                matched: 1,
+                dropped: 0,
+                total: 1,
+                capture_started: true,
+                last_error: None,
+            }]))),
+        };
+        let mut io = BusStateIo::new(can_state(&fake, false), BTreeMap::new());
+        let result = io
+            .perform(
+                &can_fd_binding(),
+                BusAction::CanReceive {
+                    filter: ozma_device_ir::CanFilter {
+                        id: 0x123,
+                        mask: 0x7ff,
+                        extended: false,
+                    },
+                    length: 64,
+                    timeout_ms: 20,
+                    fd: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(result, Some(Value::Bytes(vec![0xab; 64])));
+    }
+
+    /// Independent SocketCAN simulator check. The generated Device IR artifact
+    /// is compiled here, but frame delivery is provided by an existing Linux
+    /// vcan interface, not a transcript derived from that artifact.
+    ///
+    /// Setup: `sudo modprobe vcan; sudo ip link add dev vcan0 type vcan;
+    /// sudo ip link set vcan0 mtu 72; sudo ip link set vcan0 up`.
+    #[test]
+    #[ignore = "requires a live CAN-FD-capable vcan interface; set OZMA_LIVE_CAN_FD_IFACE"]
+    fn live_vcan_runs_compiled_can_fd_artifact() {
+        let iface = std::env::var("OZMA_LIVE_CAN_FD_IFACE").unwrap_or_else(|_| "vcan0".to_owned());
+        let allow = format!("{iface}:send");
+        let send_allow = iface.clone();
+        let config = BusConfig::new()
+            .with_can_allow_and_send(
+                std::slice::from_ref(&allow),
+                std::slice::from_ref(&send_allow),
+            )
+            .expect("valid CAN-FD allowlist");
+        let state = BusState::new(config).expect("valid bus state");
+        let _ = state
+            .can_frames(&iface, Some(64))
+            .expect("start vcan capture");
+
+        let mut spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../../examples/device/canfd-telemetry.device.json"
+        ))
+        .expect("valid CAN-FD example");
+        if let Bus::Can { interface, .. } = &mut spec.buses[0].bus {
+            *interface = iface;
+        }
+        let artifact = ozma_device_ir::decode_artifact(
+            &ozma_device_ir::compile(&spec).expect("compile CAN-FD example"),
+        )
+        .expect("decode compiled artifact");
+        let mut instance =
+            ozma_device_ir::DeviceInstance::new(&artifact.spec).expect("valid compiled artifact");
+        let mut io = BusStateIo::new(state, BTreeMap::new());
+        instance
+            .initialize(&mut io)
+            .expect("send FD+BRS frame on vcan");
+        let output = instance
+            .sample(&mut io)
+            .expect("receive FD frame from vcan");
+        assert_eq!(output.values.get("counter"), Some(&Value::Integer(0x1234)));
     }
 }
