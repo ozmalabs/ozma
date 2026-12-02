@@ -50,6 +50,18 @@ struct RelayRecord {
     worker: Option<JoinHandle<()>>,
 }
 
+impl Drop for RelayRecord {
+    fn drop(&mut self) {
+        // Dropping the manager or pruning a terminal record must not detach an
+        // active supervisor: it owns the renderer, capture worker, and mute
+        // lease whose cleanup restores the source sessions.
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 struct RelayWorkers {
     renderer: Option<WindowsWasapiRenderConsumer>,
     capture: Option<WindowsProcessLoopbackCapture>,

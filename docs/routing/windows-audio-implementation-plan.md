@@ -120,7 +120,10 @@ Windows runtime behavior has not yet been qualified.
   relays, supports start/list/stop, and monitors render and mute-lease worker
   termination. Status distinguishes startup, unverified frame submission,
   failure, and stop; it never reports `applies_routes: true` or a healthy/applied
-  graph route. The PID is not persisted.
+  graph route. The PID is not persisted. Dropping the manager signals and joins
+  remaining relay supervisors so graceful node shutdown waits for renderer,
+  capture, and best-effort mute restoration; abrupt process termination still
+  cannot guarantee OS-level restoration.
 - The relay starts capture, then mutes matching sessions, then starts rendering.
   Its UI labels the relay experimental and states that the nominal 500 ms
   session polling interval can allow duplicate audio. Whether source mute also
