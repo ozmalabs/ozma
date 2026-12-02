@@ -56,6 +56,9 @@ pub struct AudioEndpoint {
     /// Core Audio roles that currently select this endpoint as a system default.
     #[serde(default)]
     pub default_roles: Vec<AudioDeviceRole>,
+    /// Native channel configuration read from the endpoint topology when exposed.
+    #[serde(default)]
+    pub native_channel_configuration: Option<AudioNativeChannelConfiguration>,
     /// Operations exposed by the active backend for this endpoint.
     pub capabilities: AudioCapabilities,
     /// Current backend object and realization state, if present.
@@ -69,6 +72,40 @@ pub enum AudioDeviceRole {
     Console,
     Multimedia,
     Communications,
+}
+
+/// Speaker configuration reported by a native endpoint control.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioNativeChannelConfiguration {
+    /// Native speaker-position bitmask, preserved even for unknown bits.
+    pub channel_mask: u32,
+    /// Recognized speaker positions in ascending mask-bit/channel order.
+    pub speakers: Vec<AudioSpeakerPosition>,
+    /// Bits not mapped to the current backend-neutral speaker labels.
+    pub unknown_bits: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioSpeakerPosition {
+    FrontLeft,
+    FrontRight,
+    FrontCenter,
+    LowFrequency,
+    BackLeft,
+    BackRight,
+    FrontLeftOfCenter,
+    FrontRightOfCenter,
+    BackCenter,
+    SideLeft,
+    SideRight,
+    TopCenter,
+    TopFrontLeft,
+    TopFrontCenter,
+    TopFrontRight,
+    TopBackLeft,
+    TopBackCenter,
+    TopBackRight,
 }
 
 /// Metadata and currently advertised transport support for one media session.

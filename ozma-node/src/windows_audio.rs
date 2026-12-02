@@ -6,17 +6,18 @@
 
 use ozma_audio::{
     AudioCapabilities, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioRuntime, AudioRuntimeStatus,
+    AudioNativeChannelConfiguration, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
 };
-use windows::core::{GUID, PWSTR};
+use windows::core::{Interface, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, IMMDevice, IMMDeviceEnumerator,
-    MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, IAudioChannelConfig,
+    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart, MMDeviceEnumerator, DEVICE_STATE,
+    DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
-    COINIT_MULTITHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
@@ -87,6 +88,34 @@ pub fn discover_endpoints() -> Result<Vec<AudioEndpoint>, String> {
     Ok(endpoints)
 }
 
+/// Read an endpoint's native speaker configuration through DeviceTopology.
+///
+/// `endpoint_id` is the Ozma ID returned by [`discover_endpoints`] or the raw
+/// Core Audio endpoint ID. `Ok(None)` means the driver did not expose an
+/// `IAudioChannelConfig` control. This only reads a hardware control; it does
+/// not set a channel layout or open an audio stream.
+pub fn read_native_channel_configuration(
+    endpoint_id: &str,
+) -> Result<Option<AudioNativeChannelConfiguration>, String> {
+    let _com = ComGuard::initialize()?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
+    let raw_id = endpoint_id
+        .strip_prefix("windows.wasapi:")
+        .unwrap_or(endpoint_id);
+    if raw_id.is_empty() || raw_id.chars().any(char::is_control) {
+        return Err(
+            "Core Audio endpoint ID must be non-empty and contain no control characters".to_owned(),
+        );
+    }
+    let mut wide_id: Vec<u16> = raw_id.encode_utf16().collect();
+    wide_id.push(0);
+    let device = unsafe { enumerator.GetDevice(PCWSTR(wide_id.as_ptr())) }
+        .map_err(|error| format!("Core Audio endpoint `{raw_id}` is unavailable: {error}"))?;
+    native_channel_configuration_for_device(&device)
+}
+
 fn default_roles(
     enumerator: &IMMDeviceEnumerator,
     flow: windows::Win32::Media::Audio::EDataFlow,
@@ -122,6 +151,11 @@ fn endpoint_from_device(
     let state = unsafe { device.GetState() }
         .map_err(|error| format!("could not read state for Core Audio endpoint: {error}"))?;
     let active = state == DEVICE_STATE_ACTIVE;
+    // Channel configuration is optional and some driver topologies fail to
+    // initialize even though endpoint inventory remains available. Callers
+    // that need the specific probe error can use the explicit read API.
+    let native_channel_configuration =
+        native_channel_configuration_for_device(device).unwrap_or(None);
     let default_roles = defaults
         .iter()
         .filter_map(|(default_id, role)| (default_id == &backend_id).then_some(*role))
@@ -139,9 +173,11 @@ fn endpoint_from_device(
         direction,
         active,
         default_roles,
+        native_channel_configuration: native_channel_configuration.clone(),
         capabilities: AudioCapabilities {
             capture: direction == AudioDirection::Source,
             playback: direction == AudioDirection::Sink,
+            channel_configuration: native_channel_configuration.is_some(),
             ..AudioCapabilities::default()
         },
         runtime: AudioRuntime {
@@ -155,6 +191,80 @@ fn endpoint_from_device(
             detail: (!active).then(|| format!("Core Audio device state flags: {:#x}", state.0)),
         },
     })
+}
+
+fn native_channel_configuration_for_device(
+    device: &IMMDevice,
+) -> Result<Option<AudioNativeChannelConfiguration>, String> {
+    let topology: IDeviceTopology = match unsafe { device.Activate(CLSCTX_ALL, None) } {
+        Ok(topology) => topology,
+        // Some endpoint drivers do not expose a DeviceTopology object.
+        Err(_) => return Ok(None),
+    };
+    let count = unsafe { topology.GetSubunitCount() }
+        .map_err(|error| format!("could not enumerate endpoint topology subunits: {error}"))?;
+    for index in 0..count {
+        let subunit = unsafe { topology.GetSubunit(index) }.map_err(|error| {
+            format!("could not read endpoint topology subunit {index}: {error}")
+        })?;
+        let part: IPart = match subunit.cast() {
+            Ok(part) => part,
+            Err(_) => continue,
+        };
+        let mut interface = std::ptr::null_mut();
+        if unsafe {
+            part.Activate(
+                CLSCTX_ALL.0,
+                &IAudioChannelConfig::IID,
+                Some(&mut interface),
+            )
+        }
+        .is_err()
+        {
+            continue;
+        }
+        if interface.is_null() {
+            continue;
+        }
+        let channel_config = unsafe { IAudioChannelConfig::from_raw(interface) };
+        let mask = unsafe { channel_config.GetChannelConfig() }
+            .map_err(|error| format!("native channel configuration read failed: {error}"))?;
+        return Ok(Some(channel_layout_from_mask(mask)));
+    }
+    Ok(None)
+}
+
+fn channel_layout_from_mask(mask: u32) -> AudioNativeChannelConfiguration {
+    use AudioSpeakerPosition as Speaker;
+    let positions = [
+        (0x0000_0001, Speaker::FrontLeft),
+        (0x0000_0002, Speaker::FrontRight),
+        (0x0000_0004, Speaker::FrontCenter),
+        (0x0000_0008, Speaker::LowFrequency),
+        (0x0000_0010, Speaker::BackLeft),
+        (0x0000_0020, Speaker::BackRight),
+        (0x0000_0040, Speaker::FrontLeftOfCenter),
+        (0x0000_0080, Speaker::FrontRightOfCenter),
+        (0x0000_0100, Speaker::BackCenter),
+        (0x0000_0200, Speaker::SideLeft),
+        (0x0000_0400, Speaker::SideRight),
+        (0x0000_0800, Speaker::TopCenter),
+        (0x0000_1000, Speaker::TopFrontLeft),
+        (0x0000_2000, Speaker::TopFrontCenter),
+        (0x0000_4000, Speaker::TopFrontRight),
+        (0x0000_8000, Speaker::TopBackLeft),
+        (0x0001_0000, Speaker::TopBackCenter),
+        (0x0002_0000, Speaker::TopBackRight),
+    ];
+    let known_mask = positions.iter().fold(0, |known, (bit, _)| known | bit);
+    AudioNativeChannelConfiguration {
+        channel_mask: mask,
+        speakers: positions
+            .iter()
+            .filter_map(|(bit, speaker)| (mask & bit != 0).then_some(*speaker))
+            .collect(),
+        unknown_bits: mask & !known_mask,
+    }
 }
 
 unsafe fn pwstr_to_string_and_free(value: PWSTR) -> Result<String, std::string::FromUtf16Error> {
