@@ -24,6 +24,7 @@ pub enum AudioReconciliationAction {
 pub struct AudioRelayReconciliationObservation {
     pub relay_id: String,
     pub saved_route_id: Option<String>,
+    pub origin: String,
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub status: String,
@@ -32,12 +33,16 @@ pub struct AudioRelayReconciliationObservation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioRouteReconciliationDecision {
     pub saved_route_id: String,
+    pub opted_in: bool,
     pub action: AudioReconciliationAction,
     pub detail: String,
     pub preflight_status: Option<AudioRoutePreflightStatus>,
     pub relay_eligibility: Option<ExperimentalRelayEligibility>,
     pub target_process_id: Option<u32>,
+    /// Stable endpoint identity used for display and preflight matching.
     pub endpoint_id: Option<String>,
+    /// Current backend object handle used by the transient renderer.
+    pub endpoint_backend_object_id: Option<String>,
     pub associated_relays: Vec<AudioRelayReconciliationObservation>,
 }
 
@@ -48,6 +53,7 @@ pub struct AudioOrphanedRelayDecision {
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub relay_status: String,
+    pub origin: String,
     pub action: AudioReconciliationAction,
     pub detail: String,
 }
@@ -86,12 +92,14 @@ pub fn preview_audio_route_reconciliation(
                 .collect::<Vec<_>>();
             let mut decision = AudioRouteReconciliationDecision {
                 saved_route_id: saved_route.id.clone(),
+                opted_in: saved_route.experimental_auto_reconcile,
                 action: AudioReconciliationAction::Blocked,
                 detail: String::new(),
                 preflight_status: None,
                 relay_eligibility: None,
                 target_process_id: None,
                 endpoint_id: None,
+                endpoint_backend_object_id: None,
                 associated_relays: associated
                     .iter()
                     .map(|relay| (**relay).clone())
@@ -113,37 +121,48 @@ pub fn preview_audio_route_reconciliation(
             decision.relay_eligibility = Some(route.experimental_relay_eligibility);
             decision.target_process_id = route.process_id;
             decision.endpoint_id = route.endpoint_id.clone();
+            decision.endpoint_backend_object_id = route.endpoint_backend_object_id.clone();
+
+            if route.inventory_truncated {
+                decision.detail =
+                    "route inventory is truncated; block starts and stops until a complete snapshot is available"
+                        .to_owned();
+                return decision;
+            }
 
             let active_associated = associated
                 .iter()
                 .copied()
-                .filter(|relay| is_active(relay))
+                .filter(|relay| is_active(relay) && relay.origin == "automatic")
                 .collect::<Vec<_>>();
             if active_associated.iter().any(|relay| !known_active_state(relay)) {
                 decision.detail =
                     "an associated relay has an unrecognized active state; preview is blocked".to_owned();
                 return decision;
             }
-            if !saved_route.enabled {
+            if !saved_route.enabled || !saved_route.experimental_auto_reconcile {
                 decision.action = if active_associated.is_empty() {
                     AudioReconciliationAction::Unchanged
                 } else {
                     AudioReconciliationAction::WouldStop
                 };
-                decision.detail = if active_associated.is_empty() {
-                    "saved route is disabled and has no active associated relay".to_owned()
+                decision.detail = if !saved_route.experimental_auto_reconcile {
+                    if active_associated.is_empty() {
+                        "automatic reconciliation is not opted in and has no associated automatic relay".to_owned()
+                    } else {
+                        "automatic reconciliation was opted out; stop its associated relay".to_owned()
+                    }
+                } else if active_associated.is_empty() {
+                    "saved route is disabled and has no active associated automatic relay".to_owned()
                 } else {
-                    "saved route is disabled while an associated relay is active".to_owned()
+                    "saved route is disabled while its automatic relay is active".to_owned()
                 };
                 return decision;
             }
 
-            if route.inventory_truncated
-                || route.experimental_relay_eligibility != ExperimentalRelayEligibility::Eligible
-            {
-                if route.inventory_truncated
-                    || route.experimental_relay_eligibility
-                        == ExperimentalRelayEligibility::Unavailable
+            if route.experimental_relay_eligibility != ExperimentalRelayEligibility::Eligible {
+                if route.experimental_relay_eligibility
+                    == ExperimentalRelayEligibility::Unavailable
                 {
                     decision.detail = format!(
                         "fresh inventory or relay capability is incomplete: {}",
@@ -170,13 +189,30 @@ pub fn preview_audio_route_reconciliation(
                 return decision;
             }
 
-            let (Some(process_id), Some(endpoint_id)) =
-                (route.process_id, route.endpoint_id.as_deref())
+            let (Some(process_id), Some(endpoint_backend_object_id)) =
+                (route.process_id, route.endpoint_backend_object_id.as_deref())
             else {
                 decision.detail =
                     "eligible preflight did not include a process and endpoint target".to_owned();
                 return decision;
             };
+
+            if associated
+                .iter()
+                .any(|relay| is_active(relay) && relay.origin == "manual")
+            {
+                decision.action = if active_associated.is_empty() {
+                    AudioReconciliationAction::Blocked
+                } else {
+                    AudioReconciliationAction::WouldStop
+                };
+                decision.detail = if active_associated.is_empty() {
+                    "an active manual relay is associated with this saved route; keep it and block automatic start".to_owned()
+                } else {
+                    "an active manual relay is associated with this saved route; stop the automatic relay first, then remain blocked".to_owned()
+                };
+                return decision;
+            }
 
             if active_associated.len() > 1 {
                 decision.action = AudioReconciliationAction::WouldStop;
@@ -186,7 +222,7 @@ pub fn preview_audio_route_reconciliation(
             }
             if let Some(relay) = active_associated.first() {
                 if relay.target_process_id == process_id
-                    && relay.endpoint_id.as_str() == endpoint_id
+                    && relay.endpoint_id.as_str() == endpoint_backend_object_id
                 {
                     decision.action = AudioReconciliationAction::Unchanged;
                     decision.detail =
@@ -201,12 +237,14 @@ pub fn preview_audio_route_reconciliation(
 
             if relays.iter().any(|relay| {
                 is_active(relay)
-                    && relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
+                    && (relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
+                        || relay.origin != "automatic")
                     && relay.target_process_id == process_id
             }) {
                 let conflict = relays.iter().find(|relay| {
                     is_active(relay)
-                        && relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
+                        && (relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
+                            || relay.origin != "automatic")
                         && relay.target_process_id == process_id
                 });
                 decision.detail = conflict.map_or_else(
@@ -246,7 +284,7 @@ pub fn preview_audio_route_reconciliation(
             if route_ids.contains(saved_route_id) {
                 return None;
             }
-            let active = is_active(relay);
+            let active = is_active(relay) && relay.origin == "automatic";
             let recognized = !active || known_active_state(relay);
             Some(AudioOrphanedRelayDecision {
                 saved_route_id: saved_route_id.to_owned(),
@@ -254,6 +292,7 @@ pub fn preview_audio_route_reconciliation(
                 target_process_id: relay.target_process_id,
                 endpoint_id: relay.endpoint_id.clone(),
                 relay_status: relay.status.clone(),
+                origin: relay.origin.clone(),
                 action: if !recognized {
                     AudioReconciliationAction::Blocked
                 } else if active {
@@ -274,7 +313,10 @@ pub fn preview_audio_route_reconciliation(
 
     AudioReconciliationPreview {
         experimental: true,
-        automatic_reconciliation_enabled: false,
+        automatic_reconciliation_enabled: document
+            .routes
+            .iter()
+            .any(|route| route.enabled && route.experimental_auto_reconcile),
         applies_routes: false,
         routes,
         orphaned_relays,

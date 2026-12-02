@@ -2250,6 +2250,8 @@ async fn run() -> std::process::ExitCode {
     // its sockets, capture sources, and children.
     let shutdown = shutdown::token();
     let mut background: Vec<(&'static str, tokio::task::JoinHandle<()>)> = Vec::new();
+    #[cfg(windows)]
+    let mut audio_route_reconciler_task: Option<tokio::task::JoinHandle<()>> = None;
 
     let node_id = NodeConfig::node_id_from_name(&args.name);
     let provider_overrides = ProviderOverrides::from_cli(
@@ -3130,6 +3132,13 @@ async fn run() -> std::process::ExitCode {
     // leaves live graph routes at typed 501. Windows GSMTC media controls are
     // attached independently of this graph router.
     let audio_control = build_audio_control(&config).await;
+    #[cfg(windows)]
+    if let Some(control) = audio_control.as_ref() {
+        audio_route_reconciler_task = Some(controller_compat::spawn_audio_route_reconciler(
+            control.clone(),
+            shutdown.clone(),
+        ));
+    }
     if let Some(control) = audio_control.as_ref() {
         if control.backend() == "none" {
             info!("Windows media and endpoint services ready; audio routing is not configured");
@@ -5302,6 +5311,48 @@ async fn run() -> std::process::ExitCode {
                 error = %error,
                 "userspace SCSI media export did not stop cleanly during shutdown"
             ),
+        }
+    }
+
+    // The audio reconciler owns in-flight spawn_blocking relay startup. Give
+    // it a bounded cooperative window, then keep awaiting it so it can stop a
+    // relay created during shutdown instead of detaching that blocking work.
+    #[cfg(windows)]
+    if let Some(mut task) = audio_route_reconciler_task.take() {
+        match tokio::time::timeout(Duration::from_secs(60), &mut task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                warn!(error = %error, "audio relay reconciler failed during shutdown");
+            }
+            Err(_) => {
+                warn!("audio relay reconciler exceeded its 60-second shutdown window; signaling automatic relays to stop before awaiting in-flight cleanup");
+                if let Some(manager) = audio_control
+                    .as_ref()
+                    .and_then(AudioControl::process_relay_manager)
+                    .cloned()
+                {
+                    match tokio::task::spawn_blocking(move || {
+                        let relays = manager.list()?;
+                        for relay in relays {
+                            if relay.origin
+                                == ozma_node::windows_process_relay::WindowsProcessRelayOrigin::Automatic
+                            {
+                                manager.stop(&relay.route_id)?;
+                            }
+                        }
+                        Ok::<(), String>(())
+                    })
+                    .await
+                    {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => warn!(error = %error, "automatic relay cancellation failed during shutdown"),
+                        Err(error) => warn!(error = %error, "automatic relay cancellation worker failed during shutdown"),
+                    }
+                }
+                if let Err(error) = task.await {
+                    warn!(error = %error, "audio relay reconciler failed during final cleanup");
+                }
+            }
         }
     }
 

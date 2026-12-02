@@ -36,8 +36,9 @@ Windows runtime behavior has not yet been qualified.
 
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v3 persists a default-off
-  `experimental_auto_reconcile` flag per route; the reconciliation worker and
-  user-facing opt-in are still pending, so the flag has no runtime effect yet.
+  `experimental_auto_reconcile` flag per route. The Windows node now starts a
+  sequential reconciler, but it acts only on enabled routes with this explicit
+  opt-in; it does not make normal saved routes applied or change Windows defaults.
   Existing v1 and v2 documents load through validation and migrate in memory
   with this flag false. V1 still cannot carry `selected_output_id`, while v2's
   selected output is preserved; migrated documents persist as v3 on the next
@@ -260,11 +261,10 @@ Windows runtime behavior has not yet been qualified.
   `experimental: true`, `applies_routes: false`,
   the fresh preflight result, and relay status. Relay status keeps its generated
   transient relay `route_id` distinct from an optional durable `saved_route_id`
-  association set only by route-scoped starts; generic PID starts have no saved
-  route ID. This association is metadata for possible future reconciliation,
-  not an auto-start/stop mechanism. The controller exposes a
-  write-scoped proxy and the UI starts it only after an explicit button press;
-  graph refreshes and saved-route matrix changes never start it. The generic
+  association set by route-scoped starts; generic PID starts have no saved
+  route ID. A manual button creates manual-origin relays; the separate route
+  opt-in creates automatic-origin relays. Graph refreshes and matrix toggles do
+  not start relays, while the explicit auto-reconcile checkbox does. The generic
   transient-PID relay endpoint remains for compatibility. This relay still
   does not apply the durable route and remains subject to the documented
   duplication and acoustic-output limitations.
@@ -272,12 +272,27 @@ Windows runtime behavior has not yet been qualified.
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `unchanged`, or `blocked`,
   including associated relays whose saved route was deleted. The pure evaluator
-  accounts for current PID/endpoint match, active relay conflicts, and relay
-  capacity. An authenticated controller proxy uses read scope, and the Windows
-  Audio page shows the result as a compact preview. The endpoint explicitly returns
-  `automatic_reconciliation_enabled: false` and `applies_routes: false`; the
-  evaluator performs no worker start/stop and does not satisfy the Windows host
-  no-duplicate qualification gate.
+  accounts for per-route opt-in, manual versus automatic relay origin, current
+  PID/endpoint match, active relay conflicts, and relay capacity. The Windows
+  Audio page shows a default-off opt-in; enabling it also enables the saved
+  route. Manual relay stops can be restarted at the next three-second cycle
+  until the route opt-in is turned off. Only automatic-origin relays associated
+  with opted-in routes are started/stopped; deleted-route cleanup likewise
+  ignores manual relays. Target changes stop first and are reconsidered on the
+  following cycle. Global or route-specific incomplete inventory blocks starts
+  and destructive cleanup. The worker uses fresh intent, graph, preflight, and
+  relay status for each sequential cycle, while normal route capability remains
+  unsupported and `applies_routes: false` remains explicit. On shutdown the node
+  gives the worker a 60-second cooperative window, signals automatic relay
+  cancellation if startup exceeds that window, then continues awaiting in-flight
+  blocking startup so it can stop a newly created relay. This is a soft target,
+  not a hard shutdown bound: a stuck Windows/COM call can delay final shutdown.
+  Start failures retry per route with exponential backoff from 3 seconds up to
+  60 seconds, and repeated cycle errors are logged at most every 30 seconds.
+  The three-second normal poll means opt-out/disable cleanup is eventual and can
+  be delayed by a current blocking start. The preview endpoint
+  remains read-only and does not itself start/stop workers. This experimental
+  mode does not satisfy the Windows host no-duplicate qualification gate.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute

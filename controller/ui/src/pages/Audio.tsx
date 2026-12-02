@@ -222,6 +222,7 @@ interface AudioIntentRoute {
   source_id: string
   destination_id: string
   enabled: boolean
+  experimental_auto_reconcile: boolean
 }
 
 interface AudioIntentDocument {
@@ -264,6 +265,7 @@ interface WindowsRoutePreflightResponse {
 interface WindowsProcessRelay {
   route_id: string
   saved_route_id?: string | null
+  origin: 'manual' | 'automatic'
   target_process_id: number
   endpoint_id: string
   experimental: boolean
@@ -286,15 +288,18 @@ type AudioReconciliationAction = 'would_start' | 'would_stop' | 'unchanged' | 'b
 
 interface WindowsRouteReconciliationDecision {
   saved_route_id: string
+  opted_in: boolean
   action: AudioReconciliationAction
   detail: string
   preflight_status: string | null
   relay_eligibility: string | null
   target_process_id: number | null
   endpoint_id: string | null
+  endpoint_backend_object_id: string | null
   associated_relays: Array<{
     relay_id: string
     saved_route_id: string | null
+    origin: 'manual' | 'automatic'
     target_process_id: number
     endpoint_id: string
     status: string
@@ -307,13 +312,14 @@ interface WindowsOrphanedRelayDecision {
   target_process_id: number
   endpoint_id: string
   relay_status: string
+  origin: 'manual' | 'automatic'
   action: AudioReconciliationAction
   detail: string
 }
 
 interface WindowsRouteReconciliationPreview {
   experimental: true
-  automatic_reconciliation_enabled: false
+  automatic_reconciliation_enabled: boolean
   applies_routes: false
   routes: WindowsRouteReconciliationDecision[]
   orphaned_relays: WindowsOrphanedRelayDecision[]
@@ -556,7 +562,7 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} dropped
+          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
@@ -631,11 +637,11 @@ function WindowsSavedRouteRelay({
       {canStartRelay && processId != null && endpointId && (
         <>
           <p className="text-xs text-oz-muted">
-            Separate manual action. The node reloads this durable route ID and independently resolves its transient PID and output from a fresh graph before starting. This does not apply or realize the saved route.
+            Manual start is separate from saved-route auto-reconciliation. Automatic relays may restart after a manual stop until you turn this route's opt-in off. Neither mode applies the saved route or changes Windows defaults.
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
-              {relayStateLabel} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} dropped
+              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} dropped
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}
@@ -1327,6 +1333,7 @@ function WindowsCoreAudioPanel({
             source_id: appPlumb.id,
             destination_id: endpointPlumb.id,
             enabled: true,
+            experimental_auto_reconcile: false,
           }]
         : intentDocument.routes
     const nextDocument: AudioIntentDocument = {
@@ -1596,7 +1603,7 @@ function WindowsCoreAudioPanel({
           </p>
           <div className="border-t border-white/5 pt-2 space-y-1">
             <p className="text-xs font-medium text-oz-text">
-              Read-only reconciliation preview · experimental · automatic reconciliation disabled · applies_routes: false
+              Read-only preview · experimental · automatic reconciliation {routeReconciliationPreview?.automatic_reconciliation_enabled ? 'enabled for opted-in routes' : 'disabled'} · applies_routes: false
             </p>
             {routeReconciliationPreviewError && (
               <p className="text-xs text-red-300">{routeReconciliationPreviewError}</p>
@@ -1608,18 +1615,18 @@ function WindowsCoreAudioPanel({
               <div className="max-h-40 space-y-1 overflow-auto text-xs text-oz-muted">
                 {routeReconciliationPreview.routes.map((decision) => (
                   <p key={decision.saved_route_id}>
-                    Route {decision.saved_route_id} · {decision.action.replaceAll('_', ' ')} · preflight {decision.preflight_status?.replaceAll('_', ' ') ?? 'missing'} · relay eligibility {decision.relay_eligibility?.replaceAll('_', ' ') ?? 'missing'}
+                    Route {decision.saved_route_id} · {decision.opted_in ? 'opted in' : 'manual only'} · {decision.action.replaceAll('_', ' ')} · preflight {decision.preflight_status?.replaceAll('_', ' ') ?? 'missing'} · relay eligibility {decision.relay_eligibility?.replaceAll('_', ' ') ?? 'missing'}
                     {decision.target_process_id != null ? ` · PID ${decision.target_process_id}` : ''}
                     {decision.endpoint_id ? ` · endpoint ${decision.endpoint_id}` : ''}
                     {decision.associated_relays.length
-                      ? ` · relays ${decision.associated_relays.map((relay) => `${relay.relay_id} (${relay.status}, PID ${relay.target_process_id}, endpoint ${relay.endpoint_id})`).join('; ')}`
+                      ? ` · relays ${decision.associated_relays.map((relay) => `${relay.relay_id} (${relay.origin}, ${relay.status}, PID ${relay.target_process_id}, endpoint ${relay.endpoint_id})`).join('; ')}`
                       : ''}
                     {' · '}{decision.detail}
                   </p>
                 ))}
                 {routeReconciliationPreview.orphaned_relays.map((orphan) => (
                   <p key={`${orphan.saved_route_id}:${orphan.relay_id}`}>
-                    Orphan relay {orphan.relay_id} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
+                    Orphan relay {orphan.relay_id} · {orphan.origin} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
                   </p>
                 ))}
                 {!routeReconciliationPreview.routes.length && !routeReconciliationPreview.orphaned_relays.length && (
@@ -1627,7 +1634,7 @@ function WindowsCoreAudioPanel({
                 )}
               </div>
             )}
-            <p className="text-xs text-oz-muted">Preview only. No relay workers are started or stopped.</p>
+            <p className="text-xs text-oz-muted">The preview itself is read-only. Separately opted-in routes are reconciled by the experimental node worker.</p>
           </div>
         </div>
       )}
@@ -2088,6 +2095,30 @@ function WindowsCoreAudioPanel({
                           Remove
                         </button>
                       </div>
+                      <label className="mt-2 flex items-start gap-2 text-xs text-oz-muted">
+                        <input
+                          type="checkbox"
+                          checked={route.experimental_auto_reconcile}
+                          disabled={intentSaving}
+                          onChange={(event) => {
+                            const enabled = event.target.checked
+                            void saveIntentDocument({
+                              ...intentDocument,
+                              routes: intentDocument.routes.map((item) => item.id === route.id
+                                ? {
+                                    ...item,
+                                    experimental_auto_reconcile: enabled,
+                                    enabled: enabled ? true : item.enabled,
+                                  }
+                                : item),
+                            })
+                          }}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          Enable experimental automatic relay reconciliation (default off). Enabling also enables this saved route. This may duplicate audio and does not apply a Windows route or guarantee acoustic output. Manually stopping an automatic relay will restart it on the next reconciliation cycle until this opt-in is turned off.
+                        </span>
+                      </label>
                       <WindowsSavedRouteRelay
                         route={route}
                         preflight={preflight}

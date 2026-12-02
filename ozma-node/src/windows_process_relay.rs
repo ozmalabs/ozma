@@ -24,13 +24,22 @@ const MAX_RETAINED_RELAYS: usize = 64;
 const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(100);
 const SOURCE_AUDIO_STATUS_GRACE: Duration = Duration::from_secs(2);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowsProcessRelayOrigin {
+    Manual,
+    Automatic,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct WindowsProcessRelayStatus {
     /// Generated transient relay handle used by this manager's list/stop API.
     pub route_id: String,
     /// Durable saved intent ID associated with a route-scoped start, if any.
-    /// This is metadata only; it does not enable automatic reconciliation.
+    /// Identifies the durable route; reconciliation still requires its
+    /// separately persisted, default-off opt-in.
     pub saved_route_id: Option<String>,
+    pub origin: WindowsProcessRelayOrigin,
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub experimental: bool,
@@ -106,7 +115,13 @@ impl WindowsProcessRelayManager {
         target_process_id: u32,
         endpoint_id: String,
     ) -> Result<WindowsProcessRelayStatus, String> {
-        self.start_inner(target_process_id, endpoint_id, None, None)
+        self.start_inner(
+            target_process_id,
+            endpoint_id,
+            None,
+            None,
+            WindowsProcessRelayOrigin::Manual,
+        )
     }
 
     /// Start the route-scoped experimental relay after checking that the
@@ -137,6 +152,36 @@ impl WindowsProcessRelayManager {
             endpoint_id,
             Some(application_id),
             Some(saved_route_id),
+            WindowsProcessRelayOrigin::Manual,
+        )
+    }
+
+    /// Start a route-scoped relay owned by the default-off reconciler.
+    pub fn start_verified_automatic(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        application_id: String,
+        saved_route_id: String,
+    ) -> Result<WindowsProcessRelayStatus, String> {
+        if !application_id
+            .strip_prefix("exe:")
+            .is_some_and(|path| !path.trim().is_empty())
+        {
+            return Err("verified relay requires an exe:<full image path> application identity".to_owned());
+        }
+        if saved_route_id.trim().is_empty()
+            || saved_route_id.len() > 128
+            || saved_route_id.chars().any(char::is_control)
+        {
+            return Err("saved_route_id is invalid".to_owned());
+        }
+        self.start_inner(
+            target_process_id,
+            endpoint_id,
+            Some(application_id),
+            Some(saved_route_id),
+            WindowsProcessRelayOrigin::Automatic,
         )
     }
 
@@ -146,6 +191,7 @@ impl WindowsProcessRelayManager {
         endpoint_id: String,
         expected_application_id: Option<String>,
         saved_route_id: Option<String>,
+        origin: WindowsProcessRelayOrigin,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if target_process_id == 0 {
             return Err("target_process_id must be nonzero".to_owned());
@@ -171,6 +217,7 @@ impl WindowsProcessRelayManager {
         let initial_status = WindowsProcessRelayStatus {
             route_id: route_id.clone(),
             saved_route_id,
+            origin,
             target_process_id,
             endpoint_id: endpoint_id.clone(),
             experimental: true,

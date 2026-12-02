@@ -23,7 +23,7 @@
 //! This is deliberately a compatibility adapter, not an architecture. It can
 //! be removed once clients speak the native session input channel.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
@@ -11752,6 +11752,11 @@ async fn audio_routing_reconciliation_preview_get(
         .map(|relay| AudioRelayReconciliationObservation {
             relay_id: relay.route_id.clone(),
             saved_route_id: relay.saved_route_id.clone(),
+            origin: match relay.origin {
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Manual => "manual",
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Automatic => "automatic",
+            }
+            .to_owned(),
             target_process_id: relay.target_process_id,
             endpoint_id: relay.endpoint_id.clone(),
             status: relay.status.clone(),
@@ -11777,7 +11782,7 @@ async fn audio_routing_reconciliation_preview_get(
     Json(serde_json::json!({
         "ok": true,
         "experimental": true,
-        "automatic_reconciliation_enabled": false,
+        "automatic_reconciliation_enabled": preview.automatic_reconciliation_enabled,
         "applies_routes": false,
         "backend": backend,
         "inventory_truncated": graph.truncated,
@@ -11785,6 +11790,240 @@ async fn audio_routing_reconciliation_preview_get(
         "preview": preview,
     }))
     .into_response()
+}
+
+/// Start the Windows-only, sequential worker for routes that explicitly opt
+/// into experimental relay reconciliation. It never applies audio routes.
+#[cfg(windows)]
+pub fn spawn_audio_route_reconciler(
+    control: AudioControl,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(3));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut retry_after: HashMap<String, (Instant, u32)> = HashMap::new();
+        let mut last_cycle_error_log: Option<Instant> = None;
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => break,
+                _ = interval.tick() => {}
+            }
+            if shutdown.is_cancelled() {
+                break;
+            }
+            if let Err(error) =
+                reconcile_audio_routes_once(&control, &shutdown, &mut retry_after).await
+            {
+                let should_log = last_cycle_error_log
+                    .is_none_or(|last| last.elapsed() >= Duration::from_secs(30));
+                if should_log {
+                    tracing::warn!(error = %error, "experimental audio route reconciler cycle failed");
+                    last_cycle_error_log = Some(Instant::now());
+                }
+            }
+        }
+    })
+}
+
+#[cfg(windows)]
+async fn reconcile_audio_routes_once(
+    control: &AudioControl,
+    shutdown: &tokio_util::sync::CancellationToken,
+    retry_after: &mut HashMap<String, (Instant, u32)>,
+) -> Result<(), String> {
+    let Some(store) = control.intent_store() else {
+        return Ok(());
+    };
+    let Some(manager) = control.process_relay_manager().cloned() else {
+        return Ok(());
+    };
+    let document = store.load().map_err(|error| error.to_string())?;
+    retry_after.retain(|route_id, _| {
+        document.routes.iter().any(|route| {
+            route.id == *route_id && route.enabled && route.experimental_auto_reconcile
+        })
+    });
+    let statuses = tokio::task::spawn_blocking({
+        let manager = Arc::clone(&manager);
+        move || manager.list()
+    })
+    .await
+    .map_err(|error| format!("relay list worker failed: {error}"))??;
+    let observations = statuses
+        .iter()
+        .map(|relay| AudioRelayReconciliationObservation {
+            relay_id: relay.route_id.clone(),
+            saved_route_id: relay.saved_route_id.clone(),
+            origin: match relay.origin {
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Manual => "manual",
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Automatic => "automatic",
+            }
+            .to_owned(),
+            target_process_id: relay.target_process_id,
+            endpoint_id: relay.endpoint_id.clone(),
+            status: relay.status.clone(),
+        })
+        .collect::<Vec<_>>();
+    if !document
+        .routes
+        .iter()
+        .any(|route| route.enabled && route.experimental_auto_reconcile)
+        && !observations.iter().any(|relay| relay.origin == "automatic")
+    {
+        return Ok(());
+    }
+    let graph = match audio_graph_snapshot(control, document.clone(), false).await {
+        Ok(graph) => graph,
+        Err(_) => return Err("fresh audio graph/preflight snapshot is unavailable".to_owned()),
+    };
+    let relay_available = crate::windows_process_loopback::check_runtime_support().is_ok();
+    let preflight =
+        preflight_audio_routes_with_experimental_relay(&document, &graph, relay_available);
+    let preview = preview_audio_route_reconciliation(&document, &preflight, &observations, 4);
+
+    // A global truncation means absence from the graph is not reliable. Avoid
+    // both starts and stops until a complete inventory is available.
+    if graph.truncated || shutdown.is_cancelled() {
+        return Ok(());
+    }
+
+    for decision in &preview.routes {
+        if shutdown.is_cancelled() {
+            return Ok(());
+        }
+        let to_stop = match decision.action {
+            ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStop => decision
+                .associated_relays
+                .iter()
+                .filter(|relay| {
+                    relay.origin == "automatic"
+                        && relay.status != "stopped"
+                        && relay.status != "failed"
+                })
+                .map(|relay| relay.relay_id.clone())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        if !to_stop.is_empty() {
+            retry_after.remove(&decision.saved_route_id);
+            for relay_id in to_stop {
+                let manager = Arc::clone(&manager);
+                tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                    .await
+                    .map_err(|error| format!("relay stop worker failed: {error}"))??;
+            }
+            // A changed target is restarted only after a fresh next-cycle
+            // snapshot confirms the old relay has been stopped.
+            continue;
+        }
+        if !decision.opted_in
+            || decision.action
+                != ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStart
+            || shutdown.is_cancelled()
+        {
+            continue;
+        }
+        if retry_after
+            .get(&decision.saved_route_id)
+            .is_some_and(|(retry_at, _)| Instant::now() < *retry_at)
+        {
+            continue;
+        }
+        let Some(route) = document
+            .routes
+            .iter()
+            .find(|route| route.id == decision.saved_route_id)
+        else {
+            continue;
+        };
+        // Re-read durable intent immediately before blocking initialization so
+        // a recent opt-out or disable does not launch a stale relay.
+        let latest_document = store.load().map_err(|error| error.to_string())?;
+        let Some(latest_route) = latest_document.routes.iter().find(|current| {
+            current.id == route.id
+                && current.source_id == route.source_id
+                && current.destination_id == route.destination_id
+                && current.enabled
+                && current.experimental_auto_reconcile
+        }) else {
+            continue;
+        };
+        let source = latest_document
+            .plumbs
+            .iter()
+            .find(|plumb| plumb.id == latest_route.source_id);
+        let Some(application_id) = source.and_then(|plumb| plumb.matching.application_id.clone())
+        else {
+            continue;
+        };
+        let (Some(process_id), Some(endpoint_id)) = (
+            decision.target_process_id,
+            decision.endpoint_backend_object_id.clone(),
+        )
+        else {
+            continue;
+        };
+        let manager_for_start = Arc::clone(&manager);
+        let saved_route_id = decision.saved_route_id.clone();
+        let start = tokio::task::spawn_blocking(move || {
+            manager_for_start.start_verified_automatic(
+                process_id,
+                endpoint_id,
+                application_id,
+                saved_route_id,
+            )
+        })
+        .await;
+        match start {
+            Ok(Ok(relay)) if shutdown.is_cancelled() => {
+                retry_after.remove(&decision.saved_route_id);
+                let manager = Arc::clone(&manager);
+                let relay_id = relay.route_id;
+                tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                    .await
+                    .map_err(|error| format!("cancelled relay cleanup worker failed: {error}"))??;
+                return Ok(());
+            }
+            Ok(Ok(_)) => {
+                retry_after.remove(&decision.saved_route_id);
+            }
+            Ok(Err(error)) => {
+                let attempt = retry_after
+                    .get(&decision.saved_route_id)
+                    .map_or(1, |(_, attempt)| attempt.saturating_add(1));
+                let multiplier = 1_u64 << attempt.saturating_sub(1).min(5);
+                let delay = Duration::from_secs((3 * multiplier).min(60));
+                retry_after.insert(
+                    decision.saved_route_id.clone(),
+                    (Instant::now() + delay, attempt),
+                );
+                tracing::warn!(route_id = %decision.saved_route_id, retry_seconds = delay.as_secs(), error = %error, "automatic experimental relay did not start; retry is backing off");
+            }
+            Err(error) => return Err(format!("relay start worker failed: {error}")),
+        }
+    }
+
+    // Deleted routes are reported as orphaned by the evaluator. Only its
+    // automatic relays are eligible for cleanup.
+    for orphan in &preview.orphaned_relays {
+        if shutdown.is_cancelled() {
+            break;
+        }
+        if orphan.action
+            == ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStop
+            && observations.iter().any(|relay| {
+                relay.relay_id == orphan.relay_id && relay.origin == "automatic"
+            })
+        {
+            let manager = Arc::clone(&manager);
+            let relay_id = orphan.relay_id.clone();
+            tokio::task::spawn_blocking(move || manager.stop(&relay_id))
+                .await
+                .map_err(|error| format!("orphan relay stop worker failed: {error}"))??;
+        }
+    }
+    Ok(())
 }
 
 /// Start the manual experimental relay for one durable saved route ID. The
