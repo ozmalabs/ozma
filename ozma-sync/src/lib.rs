@@ -8,12 +8,14 @@
 //! - [`engine`]: Local stat-cache fast-path, rename/move detection, virtual/non-materialized files,
 //!   and peer reconciliation.
 //! - [`semantic`]: Semantic file classification, Git/Git-LFS inspection, and public-hash CAS registry.
+//! - [`storage_index`]: Self-maintained storage index, OS index probing, and WizTree-style disk analyzer.
 
 pub mod engine;
 pub mod fastcdc;
 pub mod hash;
 pub mod merkle;
 pub mod semantic;
+pub mod storage_index;
 pub mod vclock;
 
 pub use engine::{
@@ -26,6 +28,10 @@ pub use merkle::{MerkleEntry, MerkleIndex};
 pub use semantic::{
     classify_file, parse_git_lfs_pointer, FileClass, GitLfsPointer, GitRepoInfo,
     PublicHashRegistry, SemanticMetadata, DEFAULT_LARGE_REF_THRESHOLD,
+};
+pub use storage_index::{
+    detect_system_indexes, DuplicateGroup, ExtensionStat, StorageIndex, StorageNodeEntry,
+    SystemIndexInfo, SystemIndexKind, TreemapNode,
 };
 pub use vclock::{OrderingRelation, VectorClock};
 
