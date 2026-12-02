@@ -268,6 +268,9 @@ pub struct RawAdvertisement {
     pub mesh_quic_port: Option<u16>,
     /// `mesh_quic_fingerprint` TXT value (lowercase hex SHA-256).
     pub mesh_quic_fingerprint: Option<String>,
+    /// `mesh_quic_relay_endpoint` TXT value (`IP:PORT`), present only after a
+    /// successful TURN allocation.
+    pub mesh_quic_relay_endpoint: Option<String>,
     /// Comma-separated `prev_pubkey` TXT value, split by the browser.
     pub previous_pubkeys: Vec<String>,
     /// Cluster signature TXT fields, when the advertiser is signed.
@@ -900,6 +903,8 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
     let capabilities = normalize_capabilities(&raw.capabilities)?;
     let mesh_transports = normalize_mesh_transports(&raw.mesh_transports)?;
     let (mesh_quic_port, mesh_quic_fingerprint) = normalize_quic_endpoint(raw)?;
+    let mesh_quic_relay_endpoint =
+        normalize_quic_relay_endpoint(&raw.mesh_quic_relay_endpoint, mesh_quic_port)?;
     let previous_pubkeys = normalize_previous_pubkeys(&raw.previous_pubkeys, pubkey)?;
 
     Ok(DiscoveredPeer {
@@ -911,6 +916,7 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
             mesh_transports,
             mesh_quic_port,
             mesh_quic_fingerprint,
+            mesh_quic_relay_endpoint,
         },
         capabilities,
         underlay_ip: raw.underlay_ip,
@@ -1029,6 +1035,40 @@ pub(crate) fn normalize_quic_endpoint(raw: &RawAdvertisement) -> Result<(u16, Op
         }
         (port, None) => Ok((port, None)),
     }
+}
+
+/// Validate the optional `mesh_quic_relay_endpoint` advertisement.
+///
+/// A relay endpoint is only meaningful next to a direct QUIC listener: it is
+/// the candidate peers use when the direct path is blocked. A missing or
+/// zero-port value is rejected rather than silently dropped.
+pub(crate) fn normalize_quic_relay_endpoint(
+    value: &Option<String>,
+    quic_port: u16,
+) -> Result<Option<String>> {
+    let Some(value) = value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    if quic_port == 0 {
+        return Err(MeshError::DiscoveryInvalid(
+            "advertisement has a QUIC relay endpoint without a QUIC port".to_owned(),
+        ));
+    }
+    let address: SocketAddr = value.parse().map_err(|_| {
+        MeshError::DiscoveryInvalid(format!(
+            "advertisement QUIC relay endpoint {value:?} is not IP:PORT"
+        ))
+    })?;
+    if address.port() == 0 {
+        return Err(MeshError::DiscoveryInvalid(
+            "advertisement QUIC relay endpoint has a zero port".to_owned(),
+        ));
+    }
+    Ok(Some(address.to_string()))
 }
 
 pub(crate) fn normalize_capabilities(raw: &[String]) -> Result<Vec<String>> {
@@ -1305,6 +1345,7 @@ impl MdnsBrowser {
                 .and_then(|value| value.trim().parse::<u16>().ok())
                 .filter(|port| *port != 0);
             let mesh_quic_fingerprint = pending.txt.get("mesh_quic_fingerprint").cloned();
+            let mesh_quic_relay_endpoint = pending.txt.get("mesh_quic_relay_endpoint").cloned();
             let previous_pubkeys = pending
                 .txt
                 .get("prev_pubkey")
@@ -1357,6 +1398,7 @@ impl MdnsBrowser {
                 mesh_transports,
                 mesh_quic_port,
                 mesh_quic_fingerprint,
+                mesh_quic_relay_endpoint,
                 previous_pubkeys,
                 cluster_key_id,
                 cluster_signature,
@@ -1822,6 +1864,39 @@ mod tests {
         assert!(matches!(
             validate_advertisement(&raw),
             Err(MeshError::TransportInvalid(_))
+        ));
+    }
+
+    #[test]
+    fn quic_relay_endpoint_is_validated_and_optional() {
+        let (peer, pubkey) = key(14);
+        let mut raw = advertisement(&peer.id, "10.200.1.2", &pubkey);
+        let legacy = validate_advertisement(&raw).expect("legacy advertisement");
+        assert_eq!(legacy.node.mesh_quic_relay_endpoint, None);
+
+        raw.mesh_quic_relay_endpoint = Some("203.0.113.10:50000".to_owned());
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::DiscoveryInvalid(_))
+        ));
+
+        raw.mesh_quic_port = Some(51_821);
+        raw.mesh_quic_fingerprint = Some("ab".repeat(32));
+        let parsed = validate_advertisement(&raw).expect("relay candidate");
+        assert_eq!(
+            parsed.node.mesh_quic_relay_endpoint.as_deref(),
+            Some("203.0.113.10:50000")
+        );
+
+        raw.mesh_quic_relay_endpoint = Some("203.0.113.10:0".to_owned());
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::DiscoveryInvalid(_))
+        ));
+        raw.mesh_quic_relay_endpoint = Some("not-an-endpoint".to_owned());
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::DiscoveryInvalid(_))
         ));
     }
 

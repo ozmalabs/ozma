@@ -52,7 +52,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
-use quinn::{Connection, Endpoint, IdleTimeout, ServerConfig, TransportConfig};
+use quinn::{
+    AsyncUdpSocket, Connection, Endpoint, EndpointConfig, IdleTimeout, ServerConfig, TokioRuntime,
+    TransportConfig,
+};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
@@ -62,6 +65,7 @@ use tracing::{debug, warn};
 
 use crate::error::{MeshError, Result};
 use crate::node::MeshNode;
+use crate::relay::{MeshRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU};
 use crate::transport::{
     format_certificate_fingerprint, parse_certificate_fingerprint, MeshLink, MeshLinkStats,
     MeshTransport, TunnelDescriptor, DEFAULT_MESH_ALPN, MAX_QUIC_TUNNEL_MTU, MIN_QUIC_TUNNEL_MTU,
@@ -318,19 +322,24 @@ pub struct MeshQuicConfig {
     pub bind_addr: SocketAddr,
     /// Tunnel parameters shared by the listener and connector.
     pub tunnel: QuicTunnelConfig,
+    /// Optional TURN relay. The node advertises a relay candidate only after
+    /// the listener allocation succeeds.
+    pub relay: Option<MeshRelayConfig>,
 }
 
 impl MeshQuicConfig {
     /// Provision from the node state directory and the process environment.
     ///
     /// The identity is persistent; `OZMA_MESH_QUIC_PORT` (default 51821) and
-    /// `OZMA_MESH_BIND` select the listener address. See
-    /// [`mesh_quic_bind_addr_from_env`].
+    /// `OZMA_MESH_BIND` select the listener address. `OZMA_MESH_RELAY` plus
+    /// `OZMA_MESH_RELAY_USERNAME`/`PASSWORD` select an optional TURN relay; a
+    /// controller can replace the returned `relay` with scoped credentials.
     pub fn provision(node_id: &str, state_directory: &Path) -> Result<Self> {
         Ok(Self {
             identity: MeshTlsIdentity::load_or_create(state_directory, node_id)?,
             bind_addr: mesh_quic_bind_addr_from_env()?,
             tunnel: QuicTunnelConfig::default(),
+            relay: MeshRelayConfig::from_env()?,
         })
     }
 }
@@ -389,6 +398,7 @@ pub struct QuicTunnelListener {
     config: QuicTunnelConfig,
     trusted: Arc<Mutex<HashMap<[u8; 32], MeshNode>>>,
     closed: AtomicBool,
+    relay: Option<Arc<TurnRelaySocket>>,
 }
 
 impl fmt::Debug for QuicTunnelListener {
@@ -396,6 +406,7 @@ impl fmt::Debug for QuicTunnelListener {
         formatter
             .debug_struct("QuicTunnelListener")
             .field("local_addr", &self.local_addr().ok())
+            .field("relay_endpoint", &self.relay_endpoint())
             .field("trusted_peers", &self.trusted_peers())
             .finish()
     }
@@ -433,7 +444,7 @@ impl QuicTunnelListener {
     ) -> Result<Self> {
         config.validate()?;
         let trusted = Arc::new(Mutex::new(HashMap::new()));
-        let server = build_server_config(&identity, Arc::clone(&trusted), &config)?;
+        let server = build_server_config(&identity, Arc::clone(&trusted), &config, false)?;
         let endpoint = Endpoint::server(server, bind_addr).map_err(|error| {
             MeshError::TransportUnavailable(format!("bind QUIC mesh listener {bind_addr}: {error}"))
         })?;
@@ -442,7 +453,62 @@ impl QuicTunnelListener {
             config,
             trusted,
             closed: AtomicBool::new(false),
+            relay: None,
         })
+    }
+
+    /// Bind a listener whose underlay is a TURN allocation.
+    ///
+    /// The allocation is made immediately. Callers must only advertise
+    /// [`QuicTunnelListener::relay_endpoint`] after this returns `Ok`. Before
+    /// a peer's QUIC Initial can arrive, authorize its source IP with
+    /// [`QuicTunnelListener::authorize_relay_peer`].
+    pub async fn bind_relayed_dynamic(
+        identity: MeshTlsIdentity,
+        config: QuicTunnelConfig,
+        relay: &MeshRelayConfig,
+    ) -> Result<Self> {
+        config.validate()?;
+        let socket = TurnRelaySocket::allocate(relay, None).await?;
+        let trusted = Arc::new(Mutex::new(HashMap::new()));
+        let server = build_server_config(&identity, Arc::clone(&trusted), &config, true)?;
+        let endpoint = Endpoint::new_with_abstract_socket(
+            EndpointConfig::default(),
+            Some(server),
+            socket.clone() as Arc<dyn AsyncUdpSocket>,
+            Arc::new(TokioRuntime),
+        )
+        .map_err(|error| {
+            MeshError::TransportUnavailable(format!(
+                "bind QUIC mesh listener over TURN relay: {error}"
+            ))
+        })?;
+        debug!(
+            relay_endpoint = %socket.relay_addr(),
+            "bound QUIC mesh listener over a TURN allocation"
+        );
+        Ok(Self {
+            endpoint,
+            config,
+            trusted,
+            closed: AtomicBool::new(false),
+            relay: Some(socket),
+        })
+    }
+
+    /// Relayed listener address, present only when the allocation succeeded.
+    pub fn relay_endpoint(&self) -> Option<SocketAddr> {
+        self.relay.as_ref().map(|socket| socket.relay_addr())
+    }
+
+    /// Allow relayed datagrams from `peer` (TURN permissions are per-IP).
+    pub async fn authorize_relay_peer(&self, peer: SocketAddr) -> Result<()> {
+        let Some(socket) = &self.relay else {
+            return Err(MeshError::TransportUnavailable(
+                "QUIC mesh listener is not relayed".to_owned(),
+            ));
+        };
+        socket.authorize_peer(peer).await
     }
 
     /// Trust one peer certificate. Re-registering the same node/fingerprint is
@@ -641,7 +707,8 @@ impl QuicTunnelConnector {
             ));
         }
 
-        let client_config = build_client_config(&self.identity, fingerprint, &alpn, &self.config)?;
+        let client_config =
+            build_client_config(&self.identity, fingerprint, &alpn, &self.config, false)?;
         let bind_addr = if remote.is_ipv6() {
             SocketAddr::from(([0u16; 8], 0))
         } else {
@@ -682,6 +749,103 @@ impl QuicTunnelConnector {
             %remote,
             mtu,
             "connected QUIC mesh tunnel"
+        );
+        Ok(QuicMeshLink::new(connection, peer, mtu, Some(endpoint)))
+    }
+
+    /// Connect through a TURN allocation to `descriptor.endpoint`.
+    ///
+    /// The allocation's relayed address is the QUIC local address, the peer is
+    /// channel-bound, and the peer certificate pin is enforced exactly as on a
+    /// direct path. There is no WireGuard fallback.
+    pub async fn connect_via_relay(
+        &self,
+        peer: MeshNode,
+        descriptor: &TunnelDescriptor,
+        relay: &MeshRelayConfig,
+    ) -> Result<QuicMeshLink> {
+        descriptor.validate()?;
+        if descriptor.transport != MeshTransport::Quic {
+            return Err(MeshError::TransportUnsupported(format!(
+                "descriptor transport is {}, not quic",
+                descriptor.transport
+            )));
+        }
+        let remote: SocketAddr = descriptor.endpoint.parse().map_err(|error| {
+            MeshError::TransportInvalid(format!(
+                "QUIC tunnel endpoint {:?} must be IP:PORT: {error}",
+                descriptor.endpoint
+            ))
+        })?;
+        let fingerprint = parse_certificate_fingerprint(
+            descriptor
+                .certificate_fingerprint
+                .as_deref()
+                .ok_or_else(|| {
+                    MeshError::TunnelUnauthenticated(
+                        "QUIC tunnel descriptor has no certificate fingerprint".to_owned(),
+                    )
+                })?,
+        )?;
+        let alpn = descriptor
+            .alpn
+            .clone()
+            .unwrap_or_else(|| self.config.alpn.clone());
+        if alpn.is_empty() || alpn.len() > 255 {
+            return Err(MeshError::TransportInvalid(
+                "QUIC tunnel ALPN must be 1-255 bytes".to_owned(),
+            ));
+        }
+
+        let client_config =
+            build_client_config(&self.identity, fingerprint, &alpn, &self.config, true)?;
+        let socket = TurnRelaySocket::allocate(relay, Some(remote)).await?;
+        let relay_addr = socket.relay_addr();
+        let mut endpoint = Endpoint::new_with_abstract_socket(
+            EndpointConfig::default(),
+            None,
+            socket as Arc<dyn AsyncUdpSocket>,
+            Arc::new(TokioRuntime),
+        )
+        .map_err(|error| {
+            MeshError::TransportUnavailable(format!(
+                "create QUIC mesh client endpoint over TURN relay: {error}"
+            ))
+        })?;
+        endpoint.set_default_client_config(client_config);
+
+        let connecting = endpoint
+            .connect(remote, &self.config.server_name)
+            .map_err(|error| {
+                MeshError::TransportUnavailable(format!(
+                    "start relayed QUIC mesh connect to {remote}: {error}"
+                ))
+            })?;
+        let connection = tokio::time::timeout(self.config.handshake_timeout, connecting)
+            .await
+            .map_err(|_| {
+                MeshError::TransportUnavailable(format!(
+                    "timed out relayed QUIC mesh handshake with {remote} after {} ms",
+                    self.config.handshake_timeout.as_millis()
+                ))
+            })?
+            .map_err(|error| {
+                MeshError::TunnelUnauthenticated(format!(
+                    "relayed QUIC mesh handshake with {remote} rejected: {error}"
+                ))
+            })?;
+
+        let requested_mtu = descriptor
+            .effective_mtu()
+            .min(self.config.mtu)
+            .min(TURN_RELAY_QUIC_MTU);
+        let mtu = effective_mtu(&connection, requested_mtu)?;
+        debug!(
+            peer_id = %peer.id,
+            %remote,
+            %relay_addr,
+            mtu,
+            "connected relayed QUIC mesh tunnel"
         );
         Ok(QuicMeshLink::new(connection, peer, mtu, Some(endpoint)))
     }
@@ -983,6 +1147,7 @@ fn build_server_config(
     identity: &MeshTlsIdentity,
     trusted: Arc<Mutex<HashMap<[u8; 32], MeshNode>>>,
     config: &QuicTunnelConfig,
+    relayed: bool,
 ) -> Result<ServerConfig> {
     let provider = provider();
     let verifier = Arc::new(PinnedClientVerifier {
@@ -1002,7 +1167,7 @@ fn build_server_config(
         MeshError::TransportInvalid(format!("invalid QUIC mesh TLS config: {error}"))
     })?;
     let mut server = ServerConfig::with_crypto(Arc::new(crypto));
-    server.transport_config(Arc::new(transport_config(config)?));
+    server.transport_config(Arc::new(transport_config(config, relayed)?));
     Ok(server)
 }
 
@@ -1011,6 +1176,7 @@ fn build_client_config(
     server_fingerprint: [u8; 32],
     alpn: &str,
     config: &QuicTunnelConfig,
+    relayed: bool,
 ) -> Result<quinn::ClientConfig> {
     let provider = provider();
     let verifier = Arc::new(PinnedServerVerifier {
@@ -1031,19 +1197,28 @@ fn build_client_config(
         MeshError::TransportInvalid(format!("invalid QUIC mesh TLS config: {error}"))
     })?;
     let mut client = quinn::ClientConfig::new(Arc::new(crypto));
-    client.transport_config(Arc::new(transport_config(config)?));
+    client.transport_config(Arc::new(transport_config(config, relayed)?));
     Ok(client)
 }
 
-fn transport_config(config: &QuicTunnelConfig) -> Result<TransportConfig> {
+fn transport_config(config: &QuicTunnelConfig, relayed: bool) -> Result<TransportConfig> {
     let mut transport = TransportConfig::default();
     let idle = IdleTimeout::try_from(config.idle_timeout).map_err(|_| {
         MeshError::TransportInvalid("QUIC mesh idle timeout is too large".to_owned())
     })?;
     transport.max_idle_timeout(Some(idle));
     transport.keep_alive_interval(config.keep_alive_interval);
-    transport.initial_mtu(INITIAL_QUIC_MTU);
-    transport.min_mtu(1200);
+    if relayed {
+        // TURN ChannelData adds four bytes and the relay-to-peer path may be
+        // smaller than the direct path; stay at the QUIC minimum and do not
+        // probe upward through the relay.
+        transport.initial_mtu(TURN_RELAY_QUIC_MTU);
+        transport.min_mtu(TURN_RELAY_QUIC_MTU);
+        transport.mtu_discovery_config(None);
+    } else {
+        transport.initial_mtu(INITIAL_QUIC_MTU);
+        transport.min_mtu(1200);
+    }
     transport.datagram_receive_buffer_size(Some(1024 * 1024));
     transport.datagram_send_buffer_size(1024 * 1024);
     Ok(transport)

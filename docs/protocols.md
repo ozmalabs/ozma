@@ -281,6 +281,39 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   inbound link that arrives before the peer record is parked and adopted by
   `add_peer`, never silently dropped.
 
+### QUIC mesh relay (TURN)
+
+A mesh QUIC tunnel can be carried over a TURN allocation when the direct path
+is blocked:
+
+- `OZMA_MESH_RELAY=turn:host:port?transport=udp|tcp|tls` enables the relay.
+  `OZMA_MESH_RELAY_USERNAME`/`OZMA_MESH_RELAY_PASSWORD` are development-only
+  long-term credentials. `MeshRelayConfig` (also `MeshQuicConfig.relay`) is the
+  injection point for controller/Connect-issued, scoped credentials.
+- `TurnRelaySocket` implements quinn's `AsyncUdpSocket` over one
+  `TurnAllocation`: ChannelData for bound peers, Send/Data indications when the
+  server refuses ChannelBind, the relayed address as the QUIC local address,
+  per-peer demux, a bounded writer queue, background refresh, and a typed
+  `TurnError::Expired` surfaced through the socket when the allocation lapses.
+- Listener: on startup a node with a relay configured allocates a TURN relay
+  and binds an additional QUIC listener over it. The relayed address is
+  advertised as `mesh_quic_relay_endpoint` in `_ozma-mesh._udp` TXT and in the
+  `MeshNode` record **only after the allocation succeeds**. A failed allocation
+  logs a typed error and leaves the node direct-only; a relay candidate is
+  never fabricated. TURN permissions are per-IP, so a relayed listener must
+  authorize the peer's source IP (the shared relay server address in the common
+  case) before its QUIC Initial can arrive.
+- Connector: direct QUIC first, TURN-relayed QUIC second
+  (`MeshQuicDirector`). A direct validation/authentication failure is not
+  retried through the relay; transport failures are. Explicit
+  `OZMA_MESH_TRANSPORT=quic` never falls back to WireGuard; both paths failing
+  returns a typed `RelayUnavailable`/`RelayExpired` error.
+- Relayed QUIC runs at a 1200-byte path MTU with MTU discovery disabled, so
+  the four-byte TURN ChannelData header cannot push datagrams past a 1280-byte
+  path.
+- Credentials are short-lived, redacted from `Debug`, and never written to
+  TXT, logs, errors or events.
+
 ### QUIC tunnel dataplane
 
 - ALPN `ozma-mesh/1`, TLS 1.3 only. No custom cryptography.
@@ -404,6 +437,7 @@ Nodes announce themselves using mDNS.
 | `machine_class` | `workstation` | `workstation`, `server`, `kiosk` or `camera` |
 | `mesh_transports` | `wg,quic` | Mesh tunnel transports the node can activate (legacy: `wg`) |
 | `mesh_quic_port` | `51821` | QUIC mesh listener UDP port, when provisioned |
+| `mesh_quic_relay_endpoint` | `203.0.113.10:50000` | Relayed QUIC endpoint, advertised only after a TURN allocation succeeds |
 | `mesh_quic_fingerprint` | `ab12…` | SHA-256 pin of the node's QUIC certificate (current trust root) |
 
 **Controller behavior**:

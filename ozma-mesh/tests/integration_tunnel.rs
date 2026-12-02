@@ -29,6 +29,7 @@ async fn make_mgr(id: &str, mesh_ip: &str, port: u16) -> MeshManager {
         mesh_transports: ozma_mesh::compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
     MeshManager::new(node, private_key)
         .await
@@ -66,6 +67,7 @@ async fn test_two_nodes_establish_tunnel() {
         mesh_transports: ozma_mesh::compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
     let node_a_for_b = MeshNode {
         id: "node-a".to_string(),
@@ -75,6 +77,7 @@ async fn test_two_nodes_establish_tunnel() {
         mesh_transports: ozma_mesh::compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
 
     mgr_a.add_peer(node_b_for_a).await.expect("A adds B");
@@ -117,6 +120,7 @@ async fn test_add_remove_peer() {
         mesh_transports: ozma_mesh::compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
 
     mgr.add_peer(fake_peer.clone()).await.expect("add peer");

@@ -4870,6 +4870,7 @@ dependencies = [
  "ed25519-dalek",
  "libc",
  "libmdns 0.7.5",
+ "ozma-turn",
  "quinn",
  "rand 0.8.5",
  "rcgen 0.13.2",

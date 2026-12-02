@@ -14,6 +14,7 @@
 //! | [`kernel`] | [`KernelWireguard`] — Linux `wireguard` link, peers, routes, `wg` status |
 //! | [`transport`] | [`MeshTransport`], [`MeshLink`], selection and single-active guard |
 //! | [`quic_tunnel`] | IP-over-QUIC datagram tunnel, TLS 1.3 mutual certificate pinning |
+//! | [`relay`] | TURN-relayed QUIC paths (`AsyncUdpSocket` adapter, direct-first director) |
 //!
 //! ## Quick start
 //!
@@ -54,6 +55,8 @@ pub mod node;
 pub mod pump;
 #[cfg(feature = "quic")]
 pub mod quic_tunnel;
+#[cfg(feature = "quic")]
+pub mod relay;
 pub mod rotation;
 pub mod transport;
 #[cfg(all(target_os = "linux", feature = "tun"))]
@@ -112,4 +115,9 @@ pub use quic_tunnel::{
     QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
     DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV, MESH_QUIC_CERT_FILE, MESH_QUIC_KEY_FILE,
     MESH_QUIC_PORT_ENV, QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
+};
+#[cfg(feature = "quic")]
+pub use relay::{
+    MeshQuicDirector, MeshQuicPath, MeshRelayConfig, TurnRelaySocket, DEFAULT_RELAY_LIFETIME,
+    MESH_RELAY_ENV, MESH_RELAY_PASSWORD_ENV, MESH_RELAY_USERNAME_ENV, TURN_RELAY_QUIC_MTU,
 };

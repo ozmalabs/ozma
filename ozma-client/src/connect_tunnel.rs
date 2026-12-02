@@ -1092,6 +1092,7 @@ async fn build_wireguard(
         mesh_transports: compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
     let mut peer_endpoints = BTreeMap::new();
     peer_endpoints.insert(peer_id, endpoint);
@@ -1234,6 +1235,7 @@ async fn establish_quic_link(
         mesh_transports: vec![MeshTransport::Quic],
         mesh_quic_port: config.endpoint.port(),
         mesh_quic_fingerprint: Some(config.fingerprint.clone()),
+        mesh_quic_relay_endpoint: None,
     };
     let link = connector
         .connect(peer, &config.descriptor)
@@ -1650,6 +1652,7 @@ mod tests {
             mesh_transports: vec![MeshTransport::Quic],
             mesh_quic_port: 0,
             mesh_quic_fingerprint: Some(client_identity.fingerprint()),
+            mesh_quic_relay_endpoint: None,
         };
         let listener = QuicTunnelListener::bind(
             "127.0.0.1:0".parse().expect("loopback bind"),
@@ -1697,6 +1700,7 @@ mod tests {
             mesh_transports: vec![MeshTransport::Quic],
             mesh_quic_port: 0,
             mesh_quic_fingerprint: Some(client_identity.fingerprint()),
+            mesh_quic_relay_endpoint: None,
         };
         let listener = QuicTunnelListener::bind(
             "127.0.0.1:0".parse().expect("loopback bind"),

@@ -65,6 +65,12 @@ pub enum MeshError {
     #[error("mesh transport conflict: {0}")]
     TransportConflict(String),
 
+    #[error("mesh relay is unavailable: {0}")]
+    RelayUnavailable(String),
+
+    #[error("mesh relay allocation expired")]
+    RelayExpired,
+
     #[error("unauthenticated mesh tunnel peer: {0}")]
     TunnelUnauthenticated(String),
 

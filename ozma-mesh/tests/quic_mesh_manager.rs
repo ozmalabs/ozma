@@ -37,6 +37,7 @@ async fn manager_with_preference(
             identity,
             bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             tunnel: QuicTunnelConfig::default(),
+            relay: None,
         }),
     )
     .await
@@ -251,6 +252,7 @@ async fn selection_prefers_wireguard_but_quic_only_selects_quic() {
             identity: MeshTlsIdentity::generate("explicit").unwrap(),
             bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             tunnel: QuicTunnelConfig::default(),
+            relay: None,
         }),
     )
     .await

@@ -12,6 +12,7 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use rand::RngCore;
@@ -212,12 +213,21 @@ impl TurnAllocation {
 
     /// Receive one relayed datagram.
     pub async fn recv(&mut self) -> Option<TurnDatagram> {
-        self.inner.incoming.lock().await.recv().await
+        let inner = Arc::clone(&self.inner);
+        std::future::poll_fn(move |cx| lock(&inner.incoming).poll_recv(cx)).await
+    }
+
+    /// Poll one relayed datagram without an async lock.
+    ///
+    /// This is the receive seam used by socket adapters (for example a QUIC
+    /// `AsyncUdpSocket`) whose `poll_recv` cannot await.
+    pub fn poll_datagram(&self, cx: &mut Context<'_>) -> Poll<Option<TurnDatagram>> {
+        lock(&self.inner.incoming).poll_recv(cx)
     }
 
     /// Try to receive without waiting.
     pub fn try_recv(&self) -> Option<TurnDatagram> {
-        self.inner.incoming.try_lock().ok()?.try_recv().ok()
+        lock(&self.inner.incoming).try_recv().ok()
     }
 
     /// Release the allocation explicitly, awaiting the server response.
@@ -329,7 +339,7 @@ impl TurnClient {
             permissions: StdMutex::new(HashMap::new()),
             channels: StdMutex::new(ChannelState::default()),
             bind_lock: Mutex::new(()),
-            incoming: Mutex::new(incoming),
+            incoming: StdMutex::new(incoming),
             closed: AtomicBool::new(granted == 0),
         });
         let refresh_task = if auto_refresh {
@@ -613,7 +623,7 @@ struct AllocationInner {
     permissions: StdMutex<HashMap<IpAddr, Instant>>,
     channels: StdMutex<ChannelState>,
     bind_lock: Mutex<()>,
-    incoming: Mutex<mpsc::UnboundedReceiver<TurnDatagram>>,
+    incoming: StdMutex<mpsc::UnboundedReceiver<TurnDatagram>>,
     closed: AtomicBool,
 }
 
@@ -1134,6 +1144,56 @@ mod tests {
             .expect("relay receive");
         assert_eq!(datagram.peer, peer_addr);
         assert_eq!(datagram.data, b"data-indication");
+    }
+
+    #[tokio::test]
+    async fn two_allocations_relay_channel_data_between_peers() {
+        let (server, endpoint) = udp_server(TestServerConfig::default()).await;
+        let mut peer_a = TurnClient::allocate(&endpoint, &credentials(), TurnTransport::Udp)
+            .await
+            .expect("allocate A");
+        let mut peer_b = TurnClient::allocate(&endpoint, &credentials(), TurnTransport::Udp)
+            .await
+            .expect("allocate B");
+        assert_ne!(peer_a.relay_addr(), peer_b.relay_addr());
+
+        let channel_a = peer_a
+            .channel_bind(peer_b.relay_addr())
+            .await
+            .expect("A binds B");
+        let channel_b = peer_b
+            .channel_bind(peer_a.relay_addr())
+            .await
+            .expect("B binds A");
+        assert!((0x4000..=0x7FFF).contains(&channel_a));
+        assert!((0x4000..=0x7FFF).contains(&channel_b));
+        assert_eq!(server.stats().channel_binds(), 2);
+
+        peer_a
+            .send_to(peer_b.relay_addr(), b"a-to-b")
+            .await
+            .expect("A sends through the relay");
+        let datagram = tokio::time::timeout(Duration::from_secs(2), peer_b.recv())
+            .await
+            .expect("B relay receive timed out")
+            .expect("B relay receive");
+        assert_eq!(datagram.peer, peer_a.relay_addr());
+        assert_eq!(datagram.data, b"a-to-b");
+
+        peer_b
+            .send_to(peer_a.relay_addr(), b"b-to-a")
+            .await
+            .expect("B sends through the relay");
+        let datagram = tokio::time::timeout(Duration::from_secs(2), peer_a.recv())
+            .await
+            .expect("A relay receive timed out")
+            .expect("A relay receive");
+        assert_eq!(datagram.peer, peer_b.relay_addr());
+        assert_eq!(datagram.data, b"b-to-a");
+
+        let (to_peer, to_client) = server.stats().relayed();
+        assert!(to_peer >= 2, "relayed_to_peer={to_peer}");
+        assert!(to_client >= 2, "relayed_to_client={to_client}");
     }
 
     #[tokio::test]

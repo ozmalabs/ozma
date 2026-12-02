@@ -35,6 +35,7 @@ fn loopback_peer(
         mesh_transports: ozma_mesh::compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
     (node, SocketAddr::from(([127, 0, 0, 1], port)))
 }

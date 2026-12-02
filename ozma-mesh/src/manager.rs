@@ -56,6 +56,8 @@ use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
 use crate::quic_tunnel::{
     MeshQuicConfig, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
 };
+#[cfg(feature = "quic")]
+use crate::relay::{MeshQuicDirector, MeshQuicPath, MeshRelayConfig};
 
 /// Placeholder so the constructor signature is stable when the crate is built
 /// without the `quic` feature. It carries no identity and activates nothing.
@@ -321,7 +323,10 @@ pub enum PeerChange {
 #[cfg(feature = "quic")]
 struct MeshQuicRuntime {
     listener: Arc<QuicTunnelListener>,
+    /// Listener whose underlay is a TURN allocation, when one was granted.
+    relay_listener: Option<Arc<QuicTunnelListener>>,
     connector: QuicTunnelConnector,
+    relay: Option<MeshRelayConfig>,
     fingerprint: String,
     /// Inbound links accepted before the peer record was installed.
     pending_inbound: Arc<StdMutex<HashMap<String, Arc<dyn MeshLink>>>>,
@@ -334,6 +339,10 @@ impl MeshQuicRuntime {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(peer_id)
+    }
+
+    fn listeners(&self) -> impl Iterator<Item = &Arc<QuicTunnelListener>> {
+        std::iter::once(&self.listener).chain(self.relay_listener.iter())
     }
 }
 
@@ -519,6 +528,19 @@ pub fn advertisement_properties(
     if let Some(fingerprint) = &node.mesh_quic_fingerprint {
         parse_certificate_fingerprint(fingerprint)?;
         properties.push(format!("mesh_quic_fingerprint={fingerprint}"));
+    }
+    if let Some(endpoint) = &node.mesh_quic_relay_endpoint {
+        let address: SocketAddr = endpoint.trim().parse().map_err(|_| {
+            MeshError::DiscoveryInvalid(format!(
+                "mesh QUIC relay endpoint {endpoint:?} is not IP:PORT"
+            ))
+        })?;
+        if address.port() == 0 {
+            return Err(MeshError::DiscoveryInvalid(
+                "mesh QUIC relay endpoint has a zero port".to_owned(),
+            ));
+        }
+        properties.push(format!("mesh_quic_relay_endpoint={address}"));
     }
 
     let previous = normalize_previous_pubkeys(previous_public_keys, wg_pubkey)?;
@@ -715,7 +737,39 @@ impl MeshManager {
                     config.tunnel.clone(),
                 )?;
                 let quic_port = listener.local_addr()?.port();
-                let connector = QuicTunnelConnector::new(config.identity, config.tunnel)?;
+                let connector =
+                    QuicTunnelConnector::new(config.identity.clone(), config.tunnel.clone())?;
+                let mut relay_listener = None;
+                node.mesh_quic_relay_endpoint = None;
+                if let Some(relay) = config.relay.clone() {
+                    match QuicTunnelListener::bind_relayed_dynamic(
+                        config.identity,
+                        config.tunnel,
+                        &relay,
+                    )
+                    .await
+                    {
+                        Ok(relayed) => {
+                            if let Some(endpoint) = relayed.relay_endpoint() {
+                                node.mesh_quic_relay_endpoint = Some(endpoint.to_string());
+                                info!(
+                                    node_id = %node.id,
+                                    relay_endpoint = %endpoint,
+                                    server = %relay.server_authority(),
+                                    "MeshManager: QUIC mesh relay allocation succeeded"
+                                );
+                            }
+                            relay_listener = Some(Arc::new(relayed));
+                        }
+                        Err(error) => {
+                            warn!(
+                                node_id = %node.id,
+                                error = %error,
+                                "MeshManager: TURN relay allocation failed; not advertising a relay endpoint"
+                            );
+                        }
+                    }
+                }
                 node.mesh_quic_port = quic_port;
                 node.mesh_quic_fingerprint = Some(fingerprint.clone());
                 if !node.mesh_transports.contains(&MeshTransport::Quic) {
@@ -732,12 +786,17 @@ impl MeshManager {
                 );
                 Some(Arc::new(MeshQuicRuntime {
                     listener: Arc::new(listener),
+                    relay_listener,
                     connector,
+                    relay: config.relay,
                     fingerprint,
                     pending_inbound: Arc::new(StdMutex::new(HashMap::new())),
                 }))
             }
             None => {
+                node.mesh_quic_port = 0;
+                node.mesh_quic_fingerprint = None;
+                node.mesh_quic_relay_endpoint = None;
                 node.mesh_transports
                     .retain(|transport| *transport != MeshTransport::Quic);
                 if node.mesh_transports.is_empty() {
@@ -890,6 +949,26 @@ impl MeshManager {
         }
     }
 
+    /// Relayed QUIC endpoint, present only after a successful allocation.
+    pub fn quic_relay_endpoint(&self) -> Option<SocketAddr> {
+        #[cfg(feature = "quic")]
+        {
+            self.quic
+                .as_ref()
+                .and_then(|runtime| runtime.relay_listener.as_ref())
+                .and_then(|listener| listener.relay_endpoint())
+                .or_else(|| {
+                    self.node()
+                        .mesh_quic_relay_endpoint
+                        .and_then(|endpoint| endpoint.parse().ok())
+                })
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            None
+        }
+    }
+
     /// Add a peer certificate to the QUIC listener's trusted set.
     ///
     /// The manager does this itself before dialling a QUIC peer; it is public
@@ -908,9 +987,11 @@ impl MeshManager {
                     peer.id
                 ))
             })?;
-            runtime
-                .listener
-                .trust_peer(TrustedMeshPeer::new(peer.clone(), fingerprint)?)
+            let trusted = TrustedMeshPeer::new(peer.clone(), fingerprint)?;
+            for listener in runtime.listeners() {
+                listener.trust_peer(trusted.clone())?;
+            }
+            Ok(())
         }
         #[cfg(not(feature = "quic"))]
         {
@@ -918,6 +999,65 @@ impl MeshManager {
             Err(MeshError::TransportUnavailable(
                 "this build has no QUIC mesh transport".to_owned(),
             ))
+        }
+    }
+
+    /// Stop trusting a peer on every QUIC listener.
+    fn untrust_quic_peer(&self, peer_id: &str) {
+        #[cfg(feature = "quic")]
+        if let Some(runtime) = self.quic.as_ref() {
+            for listener in runtime.listeners() {
+                listener.untrust_peer(peer_id);
+            }
+        }
+        #[cfg(not(feature = "quic"))]
+        let _ = peer_id;
+    }
+
+    /// Create TURN permissions for a peer on the relayed listener.
+    ///
+    /// Permissions are per-IP. The peer's underlay, mesh and advertised relay
+    /// addresses are covered; when both nodes share a relay server, its relay
+    /// address is the source the server presents.
+    async fn authorize_relay_peer(
+        &self,
+        peer: &MeshNode,
+        underlay_ip: Option<Ipv4Addr>,
+    ) -> Result<()> {
+        #[cfg(feature = "quic")]
+        {
+            let Some(runtime) = self.quic.as_ref() else {
+                return Ok(());
+            };
+            let Some(listener) = runtime.relay_listener.as_ref() else {
+                return Ok(());
+            };
+            let mut addresses = Vec::new();
+            if let Some(address) = underlay_ip {
+                addresses.push(SocketAddr::new(IpAddr::V4(address), 1));
+            }
+            if let Ok(address) = peer.mesh_ip.parse::<IpAddr>() {
+                addresses.push(SocketAddr::new(address, 1));
+            }
+            if let Some(endpoint) = &peer.mesh_quic_relay_endpoint {
+                if let Ok(address) = endpoint.parse::<SocketAddr>() {
+                    addresses.push(SocketAddr::new(address.ip(), 1));
+                }
+            }
+            if let Some(endpoint) = listener.relay_endpoint() {
+                addresses.push(SocketAddr::new(endpoint.ip(), 1));
+            }
+            addresses.sort_unstable();
+            addresses.dedup();
+            for address in addresses {
+                listener.authorize_relay_peer(address).await?;
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = (peer, underlay_ip);
+            Ok(())
         }
     }
 
@@ -934,9 +1074,9 @@ impl MeshManager {
                     "this manager has no QUIC mesh transport configured".to_owned(),
                 )
             })?;
-            if peer.mesh_quic_port == 0 {
+            if peer.mesh_quic_port == 0 && peer.mesh_quic_relay_endpoint.is_none() {
                 return Err(MeshError::TransportInvalid(format!(
-                    "peer {} advertises the QUIC transport without a listener port",
+                    "peer {} advertises the QUIC transport without a listener or relay endpoint",
                     peer.id
                 )));
             }
@@ -946,33 +1086,63 @@ impl MeshManager {
                     peer.id
                 ))
             })?;
-            let address = match underlay_ip {
-                Some(address) => address,
-                None => peer
-                    .mesh_ip
-                    .parse::<Ipv4Addr>()
-                    .map_err(|_| MeshError::InvalidIp(peer.mesh_ip.clone()))?,
+            let direct = if peer.mesh_quic_port != 0 {
+                let address = match underlay_ip {
+                    Some(address) => address,
+                    None => peer
+                        .mesh_ip
+                        .parse::<Ipv4Addr>()
+                        .map_err(|_| MeshError::InvalidIp(peer.mesh_ip.clone()))?,
+                };
+                let endpoint = SocketAddr::new(IpAddr::V4(address), peer.mesh_quic_port);
+                let descriptor =
+                    TunnelDescriptor::quic(endpoint.to_string(), fingerprint.clone(), None, 0);
+                descriptor.validate()?;
+                Some(descriptor)
+            } else {
+                None
             };
-            let endpoint = SocketAddr::new(IpAddr::V4(address), peer.mesh_quic_port);
-            let descriptor = TunnelDescriptor::quic(endpoint.to_string(), fingerprint, None, 0);
-            descriptor.validate()?;
+            let relay = peer
+                .mesh_quic_relay_endpoint
+                .as_deref()
+                .map(|endpoint| TunnelDescriptor::quic(endpoint, fingerprint.clone(), None, 0));
 
             // The remote listener authenticates our client certificate, so it must
             // already trust us. Trusting the peer here covers the server side of
-            // the same relationship before we dial.
+            // the same relationship before we dial. A relayed listener also needs
+            // a TURN permission for the peer address.
             self.trust_quic_peer(peer)?;
-            match runtime.connector.connect(peer.clone(), &descriptor).await {
-                Ok(link) => {
+            if let Err(error) = self.authorize_relay_peer(peer, underlay_ip).await {
+                warn!(
+                    peer_id = %peer.id,
+                    error = %error,
+                    "MeshManager: could not authorize a TURN relay permission; direct QUIC still attempted"
+                );
+            }
+            let director = MeshQuicDirector {
+                connector: &runtime.connector,
+                relay: runtime.relay.as_ref(),
+            };
+            match director
+                .connect(peer, direct.as_ref(), relay.as_ref())
+                .await
+            {
+                Ok((link, path)) => {
                     info!(
                         peer_id = %peer.id,
-                        %endpoint,
+                        endpoint = %if path == MeshQuicPath::Relay {
+                            peer.mesh_quic_relay_endpoint.as_deref().unwrap_or("")
+                        } else {
+                            direct.as_ref().map(|descriptor| descriptor.endpoint.as_str()).unwrap_or("")
+                        },
+                        path = path.as_str(),
                         mtu = link.mtu(),
                         "MeshManager: QUIC mesh link established"
                     );
                     Ok(Arc::new(link))
                 }
                 Err(error) => {
-                    runtime.listener.untrust_peer(&peer.id);
+                    self.untrust_quic_peer(&peer.id);
                     Err(error)
                 }
             }
@@ -1014,57 +1184,63 @@ impl MeshManager {
 
         #[cfg(feature = "quic")]
         {
-            let listener = Arc::clone(&runtime.listener);
-            let pending_inbound = Arc::clone(&runtime.pending_inbound);
-            let inner = Arc::clone(&self.inner);
-            let packet_tx = self.packet_tx.clone();
-            let packet_drops = Arc::clone(&self.packet_drops);
-            tokio::spawn(async move {
-                loop {
-                    match listener.accept().await {
-                        Ok(link) => {
-                            let link: Arc<dyn MeshLink> = Arc::new(link);
-                            let peer_id = link.peer().id.clone();
-                            let mut guard = inner.write().await;
-                            let Some(peer) = guard.peers.get_mut(&peer_id) else {
-                                drop(guard);
-                                // The peer is trusted but its record may not be
-                                // installed yet (the other side dialled first).
-                                // Park the authenticated link until add_peer
-                                // adopts it; never close a working handshake.
-                                let previous = {
-                                    let mut pending = pending_inbound
-                                        .lock()
-                                        .unwrap_or_else(|error| error.into_inner());
-                                    pending.insert(peer_id.clone(), link)
+            for listener in runtime.listeners() {
+                let listener = Arc::clone(listener);
+                let pending_inbound = Arc::clone(&runtime.pending_inbound);
+                let inner = Arc::clone(&self.inner);
+                let packet_tx = self.packet_tx.clone();
+                let packet_drops = Arc::clone(&self.packet_drops);
+                tokio::spawn(async move {
+                    loop {
+                        match listener.accept().await {
+                            Ok(link) => {
+                                let link: Arc<dyn MeshLink> = Arc::new(link);
+                                let peer_id = link.peer().id.clone();
+                                let mut guard = inner.write().await;
+                                let Some(peer) = guard.peers.get_mut(&peer_id) else {
+                                    drop(guard);
+                                    // The peer is trusted but its record may not be
+                                    // installed yet (the other side dialled first).
+                                    // Park the authenticated link until add_peer
+                                    // adopts it; never close a working handshake.
+                                    let previous = {
+                                        let mut pending = pending_inbound
+                                            .lock()
+                                            .unwrap_or_else(|error| error.into_inner());
+                                        pending.insert(peer_id.clone(), link)
+                                    };
+                                    if let Some(previous) = previous {
+                                        let _ = previous.close().await;
+                                    }
+                                    debug!(peer_id = %peer_id,
+                                           "QUIC mesh inbound link parked until the peer is added");
+                                    continue;
                                 };
-                                if let Some(previous) = previous {
+                                if let Some(previous) = peer.quic_inbound.take() {
                                     let _ = previous.close().await;
                                 }
-                                debug!(peer_id = %peer_id,
-                                       "QUIC mesh inbound link parked until the peer is added");
-                                continue;
-                            };
-                            if let Some(previous) = peer.quic_inbound.take() {
-                                let _ = previous.close().await;
+                                peer.quic_inbound = Some(Arc::clone(&link));
+                                drop(guard);
+                                spawn_quic_link_receiver(
+                                    link,
+                                    packet_tx.clone(),
+                                    packet_drops.clone(),
+                                );
                             }
-                            peer.quic_inbound = Some(Arc::clone(&link));
-                            drop(guard);
-                            spawn_quic_link_receiver(link, packet_tx.clone(), packet_drops.clone());
-                        }
-                        Err(error) => {
-                            if listener.is_closed() {
-                                debug!(%error, "QUIC mesh listener closed");
-                                break;
-                            }
-                            // An idle accept timeout is normal: keep listening.
-                            if !matches!(error, MeshError::TransportUnavailable(_)) {
-                                warn!(%error, "QUIC mesh accept failed");
+                            Err(error) => {
+                                if listener.is_closed() {
+                                    debug!(%error, "QUIC mesh listener closed");
+                                    break;
+                                }
+                                // An idle accept timeout is normal: keep listening.
+                                if !matches!(error, MeshError::TransportUnavailable(_)) {
+                                    warn!(%error, "QUIC mesh accept failed");
+                                }
                             }
                         }
                     }
-                }
-            });
+                });
+            }
         }
     }
 
@@ -1075,7 +1251,9 @@ impl MeshManager {
             let Some(runtime) = self.quic.as_ref() else {
                 return;
             };
-            runtime.listener.close();
+            for listener in runtime.listeners() {
+                listener.close();
+            }
         }
         let links: Vec<Arc<dyn MeshLink>> = {
             let guard = self.inner.read().await;
@@ -2619,6 +2797,7 @@ mod tests {
             mesh_transports: compiled_transports(),
             mesh_quic_port: 0,
             mesh_quic_fingerprint: None,
+            mesh_quic_relay_endpoint: None,
         };
         let fake = FakeTunnel::new();
         fake.emit_packet();

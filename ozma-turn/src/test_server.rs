@@ -116,6 +116,19 @@ impl TestServerStats {
     pub fn stale_nonces(&self) -> u64 {
         self.stale_nonces.load(Ordering::Acquire)
     }
+
+    /// Successful ChannelBind requests.
+    pub fn channel_binds(&self) -> u64 {
+        self.channel_binds.load(Ordering::Acquire)
+    }
+
+    /// Datagrams forwarded client-to-peer and peer-to-client.
+    pub fn relayed(&self) -> (u64, u64) {
+        (
+            self.relayed_to_peer.load(Ordering::Acquire),
+            self.relayed_to_client.load(Ordering::Acquire),
+        )
+    }
 }
 
 /// A running fake server.

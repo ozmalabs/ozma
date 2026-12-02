@@ -119,6 +119,11 @@ pub struct MeshNode {
     /// CA exists. Legacy records omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_quic_fingerprint: Option<String>,
+
+    /// Relayed QUIC endpoint (`IP:PORT`) advertised only after a TURN
+    /// allocation succeeded. Peers use it when the direct QUIC path is blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_quic_relay_endpoint: Option<String>,
 }
 
 /// Legacy-compatible default for peers that never advertised a transport list.
@@ -183,6 +188,7 @@ impl MeshNode {
             mesh_transports: compiled_transports(),
             mesh_quic_port: 0,
             mesh_quic_fingerprint: None,
+            mesh_quic_relay_endpoint: None,
         };
         (node, sk)
     }
@@ -213,6 +219,7 @@ mod tests {
         assert_eq!(node.mesh_transports, vec![MeshTransport::WireGuard]);
         assert_eq!(node.mesh_quic_port, 0);
         assert_eq!(node.mesh_quic_fingerprint, None);
+        assert_eq!(node.mesh_quic_relay_endpoint, None);
     }
 
     #[test]
@@ -220,9 +227,14 @@ mod tests {
         let (mut node, _) = MeshNode::generate("node", "10.200.1.1", 51820);
         node.mesh_quic_port = 51821;
         node.mesh_quic_fingerprint = Some("ab".repeat(32));
+        node.mesh_quic_relay_endpoint = Some("203.0.113.10:50000".to_owned());
         let serialized = serde_json::to_value(&node).unwrap();
         assert_eq!(serialized["mesh_quic_port"], 51821);
         assert_eq!(serialized["mesh_quic_fingerprint"], "ab".repeat(32));
+        assert_eq!(
+            serialized["mesh_quic_relay_endpoint"],
+            "203.0.113.10:50000"
+        );
         let parsed: MeshNode = serde_json::from_value(serialized).unwrap();
         assert_eq!(parsed, node);
 

@@ -185,6 +185,9 @@ pub struct MeshPeerView {
     /// WireGuard UDP endpoint actually used for transport.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
+    /// Relayed QUIC endpoint advertised by the peer, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_quic_relay_endpoint: Option<String>,
     pub tunnel: MeshTunnelState,
     pub established: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1208,6 +1211,7 @@ impl MeshBackend for BoringtunMeshBackend {
                     origin: peer.origin,
                     capabilities: peer.capabilities.clone(),
                     endpoint: Some(peer.endpoint.clone()),
+                    mesh_quic_relay_endpoint: peer.node.mesh_quic_relay_endpoint.clone(),
                     tunnel,
                     established: peer.established,
                     last_handshake_age_secs: peer.last_handshake_age_secs,
@@ -1548,6 +1552,7 @@ impl MeshBackend for KernelMeshBackend {
                     origin: peer.origin,
                     capabilities: peer.capabilities.clone(),
                     endpoint: Some(peer.endpoint.clone()),
+                    mesh_quic_relay_endpoint: peer.node.mesh_quic_relay_endpoint.clone(),
                     tunnel,
                     established: peer.established,
                     last_handshake_age_secs: peer.last_handshake_age_secs,
@@ -1745,6 +1750,7 @@ impl FakeMeshBackend {
                 mesh_transports: ozma_mesh::compiled_transports(),
                 mesh_quic_port: 0,
                 mesh_quic_fingerprint: None,
+                mesh_quic_relay_endpoint: None,
             };
             let view = peers.get_mut(&node.id).expect("peer was present");
             view.mesh_ip = node.mesh_ip;
@@ -1752,6 +1758,7 @@ impl FakeMeshBackend {
             view.wg_pubkey = node.wg_pubkey.0;
             view.capabilities = capabilities;
             view.endpoint = endpoint;
+            view.mesh_quic_relay_endpoint = node.mesh_quic_relay_endpoint.clone();
             view.tunnel = MeshTunnelState::Idle;
             view.established = false;
             view.last_handshake_age_secs = None;
@@ -1770,6 +1777,7 @@ impl FakeMeshBackend {
                 endpoint: underlay_ip
                     .map(|ip| format!("{ip}:{}", node.wg_port))
                     .or_else(|| Some(format!("{}:{}", node.mesh_ip, node.wg_port))),
+                mesh_quic_relay_endpoint: node.mesh_quic_relay_endpoint.clone(),
                 tunnel: MeshTunnelState::Idle,
                 established: false,
                 last_handshake_age_secs: None,
@@ -1833,6 +1841,7 @@ impl MeshBackend for FakeMeshBackend {
                 origin: PeerOrigin::Static,
                 capabilities: Vec::new(),
                 endpoint: Some(format!("{}:{}", node.mesh_ip, node.wg_port)),
+                mesh_quic_relay_endpoint: node.mesh_quic_relay_endpoint.clone(),
                 tunnel: MeshTunnelState::Idle,
                 established: false,
                 last_handshake_age_secs: None,
@@ -1938,6 +1947,7 @@ impl MeshBackend for FakeMeshBackend {
             mesh_transports: ozma_mesh::compiled_transports(),
             mesh_quic_port: 0,
             mesh_quic_fingerprint: None,
+            mesh_quic_relay_endpoint: None,
         }))
     }
 
@@ -3399,6 +3409,7 @@ fn load_identity(config: &MeshServiceConfig) -> Result<(WgPrivateKey, MeshNode),
         },
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
+        mesh_quic_relay_endpoint: None,
     };
     Ok((private_key, node))
 }
