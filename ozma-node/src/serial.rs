@@ -1084,6 +1084,10 @@ struct SerialBuffer {
     line_overflows: u64,
 }
 
+fn retained_byte_overflow(current: usize, incoming: usize, capacity: usize) -> usize {
+    incoming.saturating_sub(capacity.saturating_sub(current))
+}
+
 #[derive(Clone, Debug, Serialize)]
 struct DecodedSerialLine {
     ts: f64,
@@ -1133,14 +1137,16 @@ impl SerialBuffer {
         }
         if bytes.len() >= self.capacity {
             let tail = &bytes[bytes.len() - self.capacity..];
-            self.start = self
-                .start
-                .saturating_add((self.data.len() + bytes.len() - self.capacity) as u64);
+            self.start = self.start.saturating_add(retained_byte_overflow(
+                self.data.len(),
+                bytes.len(),
+                self.capacity,
+            ) as u64);
             self.data.clear();
             self.data.extend(tail.iter().copied());
             return;
         }
-        let overflow = (self.data.len() + bytes.len()).saturating_sub(self.capacity);
+        let overflow = retained_byte_overflow(self.data.len(), bytes.len(), self.capacity);
         if overflow > 0 {
             let drop = overflow.min(self.data.len());
             self.data.drain(..drop);
@@ -3509,6 +3515,19 @@ mod tests {
         assert_eq!(
             buffer.read(Some(status.end + 1), 8).unwrap_err().code(),
             "serial.invalid-cursor"
+        );
+    }
+
+    #[test]
+    fn ring_buffer_overflow_math_saturates_before_subtracting_capacity() {
+        assert_eq!(
+            retained_byte_overflow(usize::MAX - 2, 8, usize::MAX),
+            5,
+            "large lengths must not wrap before the capacity subtraction"
+        );
+        assert_eq!(
+            retained_byte_overflow(usize::MAX, usize::MAX, 4),
+            usize::MAX
         );
     }
 
