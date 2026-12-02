@@ -23,6 +23,23 @@ import math
 import re
 from typing import Any, Mapping, NotRequired, Required, TypedDict
 
+try:
+    from shaders_modifiers import (
+        MAX_MODIFIERS_PER_WIDGET,
+        MAX_SHADERS_PER_SCENE,
+        EffectValidationError,
+        validate_modifier,
+        validate_shader,
+    )
+except ImportError:  # pragma: no cover - package import fallback
+    from .shaders_modifiers import (
+        MAX_MODIFIERS_PER_WIDGET,
+        MAX_SHADERS_PER_SCENE,
+        EffectValidationError,
+        validate_modifier,
+        validate_shader,
+    )
+
 # ---------------------------------------------------------------------------
 # Vocabularies
 # ---------------------------------------------------------------------------
@@ -359,6 +376,8 @@ class WidgetIR(TypedDict, total=False):
     fonts: list[FontAssetRef]
     vibe: VibeProfile
     shape: ShapeSignature
+    shaders: list[dict[str, Any]]
+    modifiers: list[dict[str, Any]]
     extensions: dict[str, Any]
     assets: list[AssetRef]
 
@@ -637,6 +656,32 @@ def validate_ir(ir: Mapping[str, Any]) -> None:
     for item in actions:
         _mapping(item, "actions[]")
         _require_non_empty(item.get("key"), "actions[].key")
+    shaders = ir.get("shaders")
+    if shaders is not None:
+        if not isinstance(shaders, list):
+            raise DisplayIrError("`shaders` must be an array")
+        if len(shaders) > MAX_SHADERS_PER_SCENE:
+            raise DisplayIrError(
+                f"`shaders` exceeds maximum of {MAX_SHADERS_PER_SCENE}"
+            )
+        for shader in shaders:
+            try:
+                validate_shader(shader)
+            except EffectValidationError as err:
+                raise DisplayIrError(str(err)) from err
+    modifiers = ir.get("modifiers")
+    if modifiers is not None:
+        if not isinstance(modifiers, list):
+            raise DisplayIrError("`modifiers` must be an array")
+        if len(modifiers) > MAX_MODIFIERS_PER_WIDGET:
+            raise DisplayIrError(
+                f"`modifiers` exceeds maximum of {MAX_MODIFIERS_PER_WIDGET}"
+            )
+        for modifier in modifiers:
+            try:
+                validate_modifier(modifier)
+            except EffectValidationError as err:
+                raise DisplayIrError(str(err)) from err
     _validate_asset_ids(ir)
 
 

@@ -14913,6 +14913,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     app.state.app_registry = _app_registry
     app.include_router(_build_ozma_apps_router(_app_registry))
 
+    # Display Shaders and Modifiers (/api/v1/display/effects/*)
+    try:
+        from shaders_modifiers import build_shaders_router as _build_shaders_router
+    except ImportError:
+        from .shaders_modifiers import build_shaders_router as _build_shaders_router
+    app.include_router(_build_shaders_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
