@@ -332,16 +332,83 @@ impl Drop for GroupSupervisor {
     }
 }
 
+struct MultiSourceRelayOutput {
+    saved_route_id: String,
+    status: Arc<Mutex<WindowsProcessRelayStatus>>,
+    renderer: Option<WindowsWasapiRenderConsumer>,
+    gain_control: RenderGainControl,
+}
+
+#[derive(Default)]
+struct MultiSourceOutputRegistry<T> {
+    outputs: HashMap<String, T>,
+}
+
+impl<T> MultiSourceOutputRegistry<T> {
+    fn insert(&mut self, route_id: String, output: T) -> Option<T> {
+        self.outputs.insert(route_id, output)
+    }
+
+    fn get(&self, route_id: &str) -> Option<&T> {
+        self.outputs.get(route_id)
+    }
+    fn get_mut(&mut self, route_id: &str) -> Option<&mut T> {
+        self.outputs.get_mut(route_id)
+    }
+    fn values(&self) -> impl Iterator<Item = &T> {
+        self.outputs.values()
+    }
+    fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.outputs.values_mut()
+    }
+    fn route_ids(&self) -> Vec<String> {
+        self.outputs.keys().cloned().collect()
+    }
+    fn detach(&mut self, route_id: &str) -> (Option<T>, bool) {
+        let removed = self.outputs.remove(route_id);
+        (removed, self.outputs.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod multi_source_output_registry_tests {
+    use super::MultiSourceOutputRegistry;
+
+    #[test]
+    fn detaching_one_route_keeps_shared_group_until_final_route() {
+        let mut outputs = MultiSourceOutputRegistry::default();
+        outputs.insert("route-a".to_owned(), 1_u8);
+        outputs.insert("route-b".to_owned(), 2_u8);
+
+        let (detached, final_output) = outputs.detach("route-a");
+        assert_eq!(detached, Some(1));
+        assert!(!final_output);
+        assert_eq!(outputs.get("route-b"), Some(&2));
+
+        let (detached, final_output) = outputs.detach("route-b");
+        assert_eq!(detached, Some(2));
+        assert!(final_output);
+        assert!(outputs.route_ids().is_empty());
+    }
+
+    #[test]
+    fn detaching_unknown_route_does_not_report_final_owner() {
+        let mut outputs = MultiSourceOutputRegistry::default();
+        outputs.insert("route-a".to_owned(), 1_u8);
+        let (detached, final_output) = outputs.detach("unknown");
+        assert_eq!(detached, None);
+        assert!(!final_output);
+        assert_eq!(outputs.get("route-a"), Some(&1));
+    }
+}
+
 struct MultiSourceGroupSupervisor {
     group_id: String,
-    route_id: String,
-    status: Arc<Mutex<WindowsProcessRelayStatus>>,
+    outputs: Mutex<MultiSourceOutputRegistry<MultiSourceRelayOutput>>,
     stop: Sender<()>,
     worker: Mutex<Option<JoinHandle<()>>>,
     captures: Mutex<Option<Vec<WindowsProcessLoopbackCapture>>>,
     mute_leases: Mutex<Option<Vec<WindowsProcessMuteLease>>>,
-    renderer: Mutex<Option<WindowsWasapiRenderConsumer>>,
-    gain_control: RenderGainControl,
     operation_gate: Mutex<()>,
 }
 
@@ -349,6 +416,7 @@ impl MultiSourceGroupSupervisor {
     fn new(
         group_id: String,
         route_id: String,
+        saved_route_id: String,
         status: Arc<Mutex<WindowsProcessRelayStatus>>,
         worker: JoinHandle<()>,
         captures: Vec<WindowsProcessLoopbackCapture>,
@@ -359,16 +427,38 @@ impl MultiSourceGroupSupervisor {
     ) -> Arc<Self> {
         Arc::new(Self {
             group_id,
-            route_id,
-            status,
+            outputs: Mutex::new(MultiSourceOutputRegistry {
+                outputs: HashMap::from([(
+                    route_id,
+                    MultiSourceRelayOutput {
+                        saved_route_id,
+                        status,
+                        renderer: Some(renderer),
+                        gain_control,
+                    },
+                )]),
+            }),
             stop,
             worker: Mutex::new(Some(worker)),
             captures: Mutex::new(Some(captures)),
             mute_leases: Mutex::new(Some(mute_leases)),
-            renderer: Mutex::new(Some(renderer)),
-            gain_control,
             operation_gate: Mutex::new(()),
         })
+    }
+
+    fn status_for(&self, route_id: &str) -> Option<Arc<Mutex<WindowsProcessRelayStatus>>> {
+        self.outputs
+            .lock()
+            .ok()?
+            .get(route_id)
+            .map(|output| Arc::clone(&output.status))
+    }
+
+    fn route_ids(&self) -> Vec<String> {
+        self.outputs
+            .lock()
+            .map(|outputs| outputs.route_ids())
+            .unwrap_or_default()
     }
 
     fn update_controls(
@@ -378,22 +468,26 @@ impl MultiSourceGroupSupervisor {
         gain: i32,
         muted: bool,
     ) -> Result<(), String> {
-        if route_id != self.route_id {
-            return Err("multi-source relay route owner does not match".to_owned());
-        }
-        let current = self
+        let mut outputs = self
+            .outputs
+            .lock()
+            .map_err(|_| "multi-source output lock poisoned".to_owned())?;
+        let output = outputs
+            .get_mut(route_id)
+            .ok_or_else(|| "multi-source relay route owner does not match".to_owned())?;
+        let current = output
             .status
             .lock()
             .map_err(|_| "relay status lock poisoned".to_owned())?;
-        if current.saved_route_id.as_deref() != Some(saved_route_id)
+        if output.saved_route_id != saved_route_id
             || current.status == "stopped"
             || current.status == "failed"
         {
             return Err("saved route does not own an active multi-source relay".to_owned());
         }
         drop(current);
-        self.gain_control.update(gain, muted)?;
-        if let Ok(mut status) = self.status.lock() {
+        output.gain_control.update(gain, muted)?;
+        if let Ok(mut status) = output.status.lock() {
             status.gain_millidb = gain;
             status.muted = muted;
         }
@@ -402,43 +496,56 @@ impl MultiSourceGroupSupervisor {
 
     fn refresh_status(&self) {
         let mut failed_error = None;
-        if let Ok(mut renderer_guard) = self.renderer.lock() {
-            if let Some(renderer) = renderer_guard.as_mut() {
-                if let Ok(error) = renderer.errors.try_recv() {
-                    failed_error = Some(error);
-                }
-                if let Ok(mut status) = self.status.lock() {
-                    status.input_packets_received = renderer.input_packets_received();
-                    status.input_frames_received = renderer.input_frames_received();
-                    status.silent_packets_received = renderer.silent_packets_received();
-                    status.latest_capture_qpc_position_100ns =
-                        renderer.latest_capture_qpc_position_100ns();
-                    status.last_capture_to_submit_us = renderer.last_capture_to_submit_us();
-                    status.queued_output_frames = renderer.queued_output_frames();
-                    status.estimated_output_queue_ms = renderer.estimated_output_queue_ms();
-                    status.relay_pcm_peak_dbfs = renderer.relay_pcm_peak_dbfs();
-                    status.rendered_frames = renderer.rendered_frames();
-                    status.dropped_frames = renderer.dropped_frames();
+        if let Ok(mut outputs) = self.outputs.lock() {
+            for output in outputs.values_mut() {
+                if let Some(renderer) = output.renderer.as_mut() {
+                    if let Ok(error) = renderer.errors.try_recv() {
+                        failed_error = Some(error);
+                    }
+                    if let Ok(mut status) = output.status.lock() {
+                        status.input_packets_received = renderer.input_packets_received();
+                        status.input_frames_received = renderer.input_frames_received();
+                        status.silent_packets_received = renderer.silent_packets_received();
+                        status.latest_capture_qpc_position_100ns =
+                            renderer.latest_capture_qpc_position_100ns();
+                        status.last_capture_to_submit_us = renderer.last_capture_to_submit_us();
+                        status.queued_output_frames = renderer.queued_output_frames();
+                        status.estimated_output_queue_ms = renderer.estimated_output_queue_ms();
+                        status.relay_pcm_peak_dbfs = renderer.relay_pcm_peak_dbfs();
+                        status.rendered_frames = renderer.rendered_frames();
+                        status.dropped_frames = renderer.dropped_frames();
+                    }
                 }
             }
         }
-        if let Ok(leases_guard) = self.mute_leases.lock() {
-            if let (Some(leases), Ok(mut status)) = (leases_guard.as_ref(), self.status.lock()) {
-                for (source, lease) in status.sources.iter_mut().zip(leases) {
-                    source.mute_sessions_tracked = lease.tracked_session_count() as u64;
+        if let Ok(leases) = self.mute_leases.lock() {
+            if let Some(leases) = leases.as_ref() {
+                if let Ok(outputs) = self.outputs.lock() {
+                    for output in outputs.values() {
+                        if let Ok(mut status) = output.status.lock() {
+                            for (source, lease) in status.sources.iter_mut().zip(leases) {
+                                source.mute_sessions_tracked = lease.tracked_session_count() as u64;
+                            }
+                            status.source_sessions_tracked = status
+                                .sources
+                                .iter()
+                                .map(|source| source.mute_sessions_tracked)
+                                .sum();
+                        }
+                    }
                 }
-                status.source_sessions_tracked = status
-                    .sources
-                    .iter()
-                    .map(|source| source.mute_sessions_tracked)
-                    .sum();
             }
         }
         if let Some(error) = failed_error {
-            if let Ok(mut status) = self.status.lock() {
-                status.status = "failed".to_owned();
-                status.error = Some(error);
-                status.detail = Some("The shared multi-source WASAPI renderer stopped.".to_owned());
+            if let Ok(outputs) = self.outputs.lock() {
+                for output in outputs.values() {
+                    if let Ok(mut status) = output.status.lock() {
+                        status.status = "failed".to_owned();
+                        status.error = Some(error.clone());
+                        status.detail =
+                            Some("The shared multi-source WASAPI renderer stopped.".to_owned());
+                    }
+                }
             }
         }
         let worker_finished = self
@@ -447,29 +554,42 @@ impl MultiSourceGroupSupervisor {
             .ok()
             .and_then(|worker| worker.as_ref().map(JoinHandle::is_finished))
             .unwrap_or(false);
-        let state = self
-            .status
+        let statuses = self
+            .outputs
             .lock()
-            .map(|status| status.status.clone())
-            .unwrap_or_else(|_| "failed".to_owned());
-        if worker_finished && state != "stopped" && state != "failed" {
-            if let Ok(mut status) = self.status.lock() {
-                status.status = "failed".to_owned();
-                status.error = Some("multi-source coordinator exited unexpectedly".to_owned());
-                status.detail = Some(
-                    "The coordinator exited; captures and mute leases are being torn down."
-                        .to_owned(),
-                );
+            .map(|outputs| {
+                outputs
+                    .values()
+                    .map(|output| Arc::clone(&output.status))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let needs_cleanup = statuses
+            .iter()
+            .any(|status| status.lock().is_ok_and(|status| status.status != "stopped"));
+        if worker_finished && needs_cleanup {
+            for status in &statuses {
+                if let Ok(mut status) = status.lock() {
+                    if status.status != "failed" {
+                        status.status = "failed".to_owned();
+                        status.error =
+                            Some("multi-source coordinator exited unexpectedly".to_owned());
+                    }
+                    status.detail = Some(
+                        "The coordinator exited; captures and mute leases are being torn down."
+                            .to_owned(),
+                    );
+                }
             }
-        }
-        if worker_finished && state != "stopped" {
             if let Err(error) = self.stop_and_join() {
-                if let Ok(mut status) = self.status.lock() {
-                    status.error = Some(match status.error.take() {
-                        Some(previous) => format!("{previous}; cleanup failed: {error}"),
-                        None => format!("multi-source cleanup failed: {error}"),
-                    });
-                    status.status = "failed".to_owned();
+                for status in &statuses {
+                    if let Ok(mut status) = status.lock() {
+                        status.error = Some(match status.error.take() {
+                            Some(previous) => format!("{previous}; cleanup failed: {error}"),
+                            None => format!("multi-source cleanup failed: {error}"),
+                        });
+                        status.status = "failed".to_owned();
+                    }
                 }
             }
         }
@@ -484,9 +604,11 @@ impl MultiSourceGroupSupervisor {
                     .map_err(|_| "multi-source coordinator panicked".to_owned())?;
             }
         }
-        if let Ok(mut renderer) = self.renderer.lock() {
-            if let Some(renderer) = renderer.take() {
-                renderer.stop();
+        if let Ok(mut outputs) = self.outputs.lock() {
+            for output in outputs.values_mut() {
+                if let Some(renderer) = output.renderer.take() {
+                    renderer.stop();
+                }
             }
         }
         if let Ok(mut captures) = self.captures.lock() {
@@ -506,22 +628,35 @@ impl MultiSourceGroupSupervisor {
                 }
             }
         }
-        if let Ok(mut status) = self.status.lock() {
-            status.source_sessions_tracked = 0;
-            for source in &mut status.sources {
-                source.mute_sessions_tracked = 0;
+        let statuses = self
+            .outputs
+            .lock()
+            .map(|outputs| {
+                outputs
+                    .values()
+                    .map(|output| Arc::clone(&output.status))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for status in statuses {
+            if let Ok(mut status) = status.lock() {
+                status.source_sessions_tracked = 0;
+                for source in &mut status.sources {
+                    source.mute_sessions_tracked = 0;
+                }
+                if !restore_errors.is_empty() {
+                    let error = restore_errors.join("; ");
+                    status.status = "failed".to_owned();
+                    status.error = Some(format!("multi-source mute restore failed: {error}"));
+                    status.detail = Some("The relay stopped, but at least one original source mute state could not be restored.".to_owned());
+                } else if status.status != "failed" {
+                    status.status = "stopped".to_owned();
+                    status.detail = Some("Multi-source relay stopped; original source mute states were restored in reverse acquisition order.".to_owned());
+                }
             }
-            if !restore_errors.is_empty() {
-                let error = restore_errors.join("; ");
-                status.status = "failed".to_owned();
-                status.error = Some(format!("multi-source mute restore failed: {error}"));
-                status.detail = Some("The relay stopped, but at least one original source mute state could not be restored.".to_owned());
-                return Err(error);
-            }
-            if status.status != "failed" {
-                status.status = "stopped".to_owned();
-                status.detail = Some("Multi-source relay stopped; original source mute states were restored in reverse acquisition order.".to_owned());
-            }
+        }
+        if !restore_errors.is_empty() {
+            return Err(restore_errors.join("; "));
         }
         Ok(())
     }
@@ -1519,7 +1654,10 @@ impl WindowsProcessRelayManager {
                 return Err(if restore_errors.is_empty() {
                     error
                 } else {
-                    format!("{error}; rollback restore errors: {}", restore_errors.join("; "))
+                    format!(
+                        "{error}; rollback restore errors: {}",
+                        restore_errors.join("; ")
+                    )
                 });
             }
         };
@@ -1592,6 +1730,7 @@ impl WindowsProcessRelayManager {
         let supervisor = MultiSourceGroupSupervisor::new(
             group_id.clone(),
             route_id.clone(),
+            saved_route_id.clone(),
             Arc::clone(&status),
             worker,
             captures,
@@ -2211,13 +2350,22 @@ impl WindowsProcessRelayManager {
             .lock()
             .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
             .values()
-            .filter_map(|group| {
-                group.status.lock().ok().and_then(|status| {
-                    (status.saved_route_id.as_deref() == Some(saved_route_id)
-                        && status.status != "stopped"
-                        && status.status != "failed")
-                        .then(|| Arc::clone(group))
-                })
+            .flat_map(|group| {
+                group
+                    .route_ids()
+                    .into_iter()
+                    .filter_map(|route_id| {
+                        group.status_for(&route_id).and_then(|status| {
+                            status.lock().ok().and_then(|status| {
+                                (status.saved_route_id.as_deref() == Some(saved_route_id)
+                                    && status.status != "stopped"
+                                    && status.status != "failed")
+                                    .then(|| (Arc::clone(group), route_id))
+                            })
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
             })
             .collect::<Vec<_>>();
         let groups_by_id = self
@@ -2264,12 +2412,14 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process capture group lock poisoned".to_owned())?
                 .can_update_output_controls(relay_id, saved_route_id, gain_millidb, muted)?;
         }
-        for group in &multi_groups {
-            let status = group
-                .status
+        for (group, route_id) in &multi_groups {
+            let status_arc = group.status_for(route_id).ok_or_else(|| {
+                "active multi-source route is missing its output record".to_owned()
+            })?;
+            let status = status_arc
                 .lock()
                 .map_err(|_| "relay status lock poisoned".to_owned())?;
-            if status.route_id != group.route_id
+            if status.route_id != *route_id
                 || status.saved_route_id.as_deref() != Some(saved_route_id)
             {
                 return Err("saved route does not own an active multi-source relay".to_owned());
@@ -2287,8 +2437,8 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process capture group lock poisoned".to_owned())?
                 .update_output_controls(relay_id, gain_millidb, muted)?;
         }
-        for group in &multi_groups {
-            group.update_controls(&group.route_id, saved_route_id, gain_millidb, muted)?;
+        for (group, route_id) in &multi_groups {
+            group.update_controls(route_id, saved_route_id, gain_millidb, muted)?;
         }
         Ok(owners.len() + multi_groups.len())
     }
@@ -2333,13 +2483,21 @@ impl WindowsProcessRelayManager {
             .lock()
             .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
             .values()
-            .filter_map(|group| {
-                group.status.lock().ok().and_then(|status| {
-                    (status.saved_route_id.as_deref() == Some(saved_route_id)
-                        && status.status != "stopped"
-                        && status.status != "failed")
-                        .then(|| group.route_id.clone())
-                })
+            .flat_map(|group| {
+                group
+                    .route_ids()
+                    .into_iter()
+                    .filter_map(|route_id| {
+                        group.status_for(&route_id).and_then(|status| {
+                            status.lock().ok().and_then(|status| {
+                                (status.saved_route_id.as_deref() == Some(saved_route_id)
+                                    && status.status != "stopped"
+                                    && status.status != "failed")
+                                    .then_some(route_id)
+                            })
+                        })
+                    })
+                    .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
         if owners.iter().any(|(relay_id, origin)| {
