@@ -1399,7 +1399,9 @@ fn write_fat(image: &mut [u8], layout: &Fat32Layout, root: &Node) -> Result<(), 
         .ok()
         .and_then(|count| count.checked_add(2))
         .ok_or_else(|| invalid_fat32("FAT entry count overflow"))?;
-    let mut fat = vec![0u8; entries * 4];
+    let fat_bytes =
+        fat_entry_bytes(entries).ok_or_else(|| invalid_fat32("FAT byte size overflow"))?;
+    let mut fat = vec![0u8; fat_bytes];
     put_u32(&mut fat, 0, 0x0FFF_FFF8);
     put_u32(&mut fat, 4, FAT_EOC);
 
@@ -1433,6 +1435,10 @@ fn write_fat(image: &mut [u8], layout: &Fat32Layout, root: &Node) -> Result<(), 
         image[offset..offset + fat.len()].copy_from_slice(&fat);
     }
     Ok(())
+}
+
+fn fat_entry_bytes(entries: usize) -> Option<usize> {
+    entries.checked_mul(4)
 }
 
 fn collect_chains(node: &Node, chains: &mut Vec<(u32, u32)>) -> Result<(), UsbError> {
@@ -1880,5 +1886,16 @@ fn invalid_fat32(reason: impl Into<String>) -> UsbError {
         format: "fat32",
         path: PathBuf::from("<memory>"),
         reason: reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fat_entry_bytes;
+
+    #[test]
+    fn fat_entry_byte_count_rejects_usize_overflow() {
+        assert_eq!(fat_entry_bytes(usize::MAX / 4), Some((usize::MAX / 4) * 4));
+        assert_eq!(fat_entry_bytes(usize::MAX / 4 + 1), None);
     }
 }
