@@ -7,6 +7,102 @@ permissions:
   contents: read
 
 jobs:
+  verify-vas-public-evaluation:
+    name: Verify public Virtual Audio Streaming evaluation package
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Windows SDK SignTool
+        shell: pwsh
+        run: |
+          $candidates = @(
+            Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object { [version]($_.Directory.Parent.Name) } -Descending
+          )
+          if (-not $candidates) { throw 'Windows SDK SignTool was not found on this runner.' }
+          "SIGNTOOL_PATH=$($candidates[0].FullName)" >> $env:GITHUB_ENV
+          Write-Host "Using $($candidates[0].FullName)"
+
+      - name: Download pinned public installer and pinned extractor
+        shell: pwsh
+        run: |
+          $installerUrl = 'https://www.virtualaudiostreaming.net/software/VASetup.exe'
+          $installerHash = 'bff4a6b99ac3dd60a2d0ed345c022726b17ec5f007f4d843a577fd216466daa3'
+          $extractorUrl = 'https://constexpr.org/innoextract/files/innoextract-1.9/innoextract-1.9-windows.zip'
+          $extractorHash = '6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065'
+          $installer = Join-Path $env:RUNNER_TEMP 'VASetup.exe'
+          $extractorZip = Join-Path $env:RUNNER_TEMP 'innoextract-1.9-windows.zip'
+          $extractorDir = Join-Path $env:RUNNER_TEMP 'innoextract'
+          $package = Join-Path $env:RUNNER_TEMP 'vas-package'
+          Invoke-WebRequest -Uri $installerUrl -OutFile $installer
+          $actualInstallerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualInstallerHash -ne $installerHash) { throw "VASetup.exe SHA-256 mismatch: expected $installerHash, got $actualInstallerHash" }
+          Invoke-WebRequest -Uri $extractorUrl -OutFile $extractorZip
+          $actualExtractorHash = (Get-FileHash -LiteralPath $extractorZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualExtractorHash -ne $extractorHash) { throw "innoextract SHA-256 mismatch: expected $extractorHash, got $actualExtractorHash" }
+          Expand-Archive -LiteralPath $extractorZip -DestinationPath $extractorDir
+          $extractor = Join-Path $extractorDir 'innoextract.exe'
+          & $extractor -d $package $installer
+          if ($LASTEXITCODE -ne 0) { throw "innoextract failed with exit code $LASTEXITCODE" }
+          "VAS_INSTALLER_PATH=$installer" >> $env:GITHUB_ENV
+          "VAS_INSTALLER_SHA256=$actualInstallerHash" >> $env:GITHUB_ENV
+          "VAS_PACKAGE_DIRECTORY=$package" >> $env:GITHUB_ENV
+
+      - name: Audit extracted catalogs and package membership under kernel policy
+        shell: pwsh
+        run: |
+          $package = $env:VAS_PACKAGE_DIRECTORY
+          $report = Join-Path $env:RUNNER_TEMP 'windows-audio-driver-package-audit-vas-public.json'
+          $inf = Get-ChildItem -LiteralPath $package -Filter '*.inf' -File -Recurse | Select-Object -First 1
+          $sys = Get-ChildItem -LiteralPath $package -Filter '*.sys' -File -Recurse | Select-Object -First 1
+          $cats = @(Get-ChildItem -LiteralPath $package -Filter '*.cat' -File -Recurse)
+          if (-not $inf -or -not $sys -or $cats.Count -eq 0) { throw 'Expected extracted INF, SYS, and CAT files were not found.' }
+          $checks = [System.Collections.Generic.List[object]]::new()
+          foreach ($cat in $cats) {
+            $commands = @(
+              @{ label = "catalog:$($cat.Name)"; args = @('verify', '/kp', '/v', $cat.FullName) }
+              @{ label = "inf:$($cat.Name)"; args = @('verify', '/kp', '/v', '/c', $cat.FullName, $inf.FullName) }
+              @{ label = "sys:$($cat.Name)"; args = @('verify', '/kp', '/v', '/c', $cat.FullName, $sys.FullName) }
+            )
+            foreach ($command in $commands) {
+              $output = & $env:SIGNTOOL_PATH @($command.args) 2>&1
+              $checks.Add([pscustomobject]@{
+                check = $command.label
+                exit_code = $LASTEXITCODE
+                passed = ($LASTEXITCODE -eq 0)
+                output = (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine)
+              })
+            }
+          }
+          $result = [pscustomobject]@{
+            schema_version = 1
+            verified_at_utc = [DateTime]::UtcNow.ToString('o')
+            package = 'Virtual Audio Streaming public installer VASetup.exe; vendor advertises version 4.2, installer metadata reports 4.0.0.0, INF DriverVer reports 1.0.0.0 (2011-02-01)'
+            installer = [pscustomobject]@{ url = 'https://www.virtualaudiostreaming.net/software/VASetup.exe'; sha256 = $env:VAS_INSTALLER_SHA256 }
+            inf = [pscustomobject]@{ path = $inf.FullName; sha256 = (Get-FileHash -LiteralPath $inf.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+            driver = [pscustomobject]@{ path = $sys.FullName; sha256 = (Get-FileHash -LiteralPath $sys.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+            catalogs = @($cats | ForEach-Object { [pscustomobject]@{ path = $_.FullName; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
+            checks = @($checks)
+            all_checks_passed = (@($checks | Where-Object { -not $_.passed }).Count -eq 0)
+            scope = 'SignTool /kp catalog signature and INF/SYS catalog membership only; not live Code Integrity, installation, redistribution, WHQL, or OS compatibility.'
+          }
+          $json = $result | ConvertTo-Json -Depth 8
+          Set-Content -LiteralPath $report -Value $json -Encoding utf8
+          $json | Write-Host
+          "### Public Virtual Audio Streaming package audit" >> $env:GITHUB_STEP_SUMMARY
+          "- Installer SHA-256: ``$env:VAS_INSTALLER_SHA256``" >> $env:GITHUB_STEP_SUMMARY
+          "- All SignTool checks passed: ``$($result.all_checks_passed)``" >> $env:GITHUB_STEP_SUMMARY
+          "- Inspect the JSON artifact for each catalog and membership result." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload VAS package audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-audio-driver-package-audit-vas-public
+          path: ${{ runner.temp }}/windows-audio-driver-package-audit-vas-public.json
+          if-no-files-found: warn
+
   verify-vad-25714-package:
     name: Verify VAD 25.7.14 package signatures and catalog membership
     runs-on: windows-2022
