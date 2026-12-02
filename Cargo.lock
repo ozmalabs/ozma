@@ -4570,6 +4570,7 @@ dependencies = [
  "audiopus",
  "libc",
  "ozma-pipewire",
+ "ozma-proto",
  "ozma-protocol",
  "ozma-usb",
  "serde",

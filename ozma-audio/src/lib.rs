@@ -118,6 +118,7 @@ pub mod sweep;
 pub mod target;
 pub mod traits;
 pub mod uac2;
+pub mod vban_receiver;
 
 #[cfg(target_os = "linux")]
 pub use alsa::{
@@ -208,6 +209,10 @@ pub use uac2::{PipeWireUac2Sink, PipeWireUac2Source};
 pub use uac2::{
     Uac2AudioRing, Uac2RingAudioSource, Uac2RingOverflowPolicy, Uac2RingSink, Uac2RingSource,
     Uac2RingStats, Uac2SinkHandle, Uac2SinkStats, Uac2SourceHandle, Uac2SourceStats,
+};
+pub use vban_receiver::{
+    validate_vban_datagram, VbanReceiver, VbanReceiverConfig, VbanReceiverError,
+    MAX_VBAN_DATAGRAM_BYTES, VBAN_PCM16_STEREO_PAYLOAD_BYTES,
 };
 
 #[cfg(test)]

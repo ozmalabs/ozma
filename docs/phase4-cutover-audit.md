@@ -65,8 +65,8 @@ What blocks Phase 4:
    `ozma-node --profile desktop`; the deprecated `ozma-agent`/Python path is an
    explicit one-release rollback.
 5. The Rust node registers configured `seat_id`, VNC authority, camera stream,
-   Frigate, and Sunshine metadata; `audio_vban_port`/`mic_vban_port` remain
-   intentionally unsupported.
+   Frigate, and Sunshine metadata; `audio_vban_port` is available for the
+   opt-in inbound listener, while `mic_vban_port` remains unsupported.
 6. The controller still proxies Python-only node/agent surfaces, but the Rust
    implementation now covers bounded RPA, backup, UI-window, serial, audio
    graph/sweep, and display MJPEG subsets with typed unsupported responses for
@@ -123,7 +123,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Status | Evidence / remaining gap |
 |---|---|---|---|
-| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). Remaining gaps are `/display/ws` and `/input/ws`, VBAN, a `capture_device` v4l2loopback feed, and full demo WebRTC wiring; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
+| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). Remaining gaps are `/display/ws` and `/input/ws`, VBAN microphone/outbound transport, a `capture_device` v4l2loopback feed, and full demo WebRTC wiring; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
 | `virtual_node.py` — multi-VM supervisor, Proxmox/libvirt/QMP discovery, provisioning, agent install, GPU passthrough, ports | `ozma-softnode` / `ozma-virtual-node` | **Partial** | Discovery (`src/discovery/{libvirt,proxmox,qmp_scan}.rs`), port allocation, restart/backoff, `--provision` QMP/display/evdev/audio, guest-agent provisioning, and opt-in child argv forwarding are implemented and tested. `build_child_argv` forwards HLS/codec, display/guest-IP, WebRTC, VNC, USB, Looking Glass, audio, libvirt power/domain, and registration metadata, with `--help` probing and typed unsupported-option warnings. Remaining gaps are live packaged-systemd validation, RTSP/WebTransport host service/firewall setup, and GPU-specific capture validation. |
 | `desktop_node.py` — desktop soft node: HID, audio, screen capture, mDNS | `ozma-node --profile desktop` | **Partial** | PipeWire/X11/portal capture, uinput-first input, audio capture/router, `/status`, `/snapshot`, `/display/info`, `/display/mjpeg`, `/health`, `/api/v1/connection`, metrics are implemented and tested. Gaps: Windows/macOS capture/input and live host validation; audio graph/sweep require a configured router and return typed 503s when unavailable. |
 | `qmp_client.py`, `hid_to_qmp.py` | `ozma-qmp`, `ozma-input` | **Done** | Unit/fake-QMP and Gate 2 live evidence; HID→qcode state machines, shared QMP client, `screendump`, input events. |
@@ -192,7 +192,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | HLS | Rust `ozma-node/src/hls.rs`, `multi_hls.rs`; controller `stream_hls_proxy` | Done | The controller proxy uses the registered node host/API port and forwards the node bearer header (`ee72a06`); path traversal is rejected. Focused tests pass; live multi-host deployment validation remains pending. |
 | Controller node API authority | Done (common proxies) | Common controller node API URL construction now brackets registered IPv6 literals and fails closed for scoped IPv6, malformed hosts, and invalid ports. Typed/raw proxies, USB, audio, Bluetooth import, codec, serial SSE, stream offer/candidate, snapshots, and remote screenshots use the registered host. The separate KVM input helper remains explicitly local-only for same-host softnodes. Focused mocked tests assert IPv6 URL/header construction and invalid-authority rejection. |
 | WebRTC | Rust `controller_compat` + external helper | Partial | Helper is Python; demo not wired; audio path partial. |
-| Audio | `ozma-audio`, `AudioRouter`, `/audio/*` | Partial | Router-backed `/audio/nodes` and `/audio/sweep` plus room EQ and desktop sink provisioning are implemented; unconfigured routers return typed 503s. The strict Python-compatible VBAN PCM-int16 codec is implemented, but UDP receive/send, PipeWire injection, and registration remain open. UAC2/ALSA bridge parity also remains open. See [`phase4-vban-report.md`](phase4-vban-report.md). |
+| Audio | `ozma-audio`, `AudioRouter`, `/audio/*` | Partial | Router-backed `/audio/nodes` and `/audio/sweep` plus room EQ and desktop sink provisioning are implemented; unconfigured routers return typed 503s. An opt-in inbound VBAN PCM16 receiver now feeds PipeWire and advertises `audio_vban_port` only while its non-loopback IPv4 listener is active. Live PipeWire/controller validation, microphone sending, and UAC2/ALSA bridge parity remain open. See [`phase4-vban-report.md`](phase4-vban-report.md). |
 | USB | `ozma-usb`, node `/usb`/NBD | Partial | Model/ConfigFS/NBD good; virtual USB/PD/emulation/FunctionFS media daemon gaps. |
 | Mesh/Connect | Python `softnode/connect_client.py`, `mesh_interface.py`, `agent/connect_client.py`; `ozma-mesh` library | Gap | No wired Rust path. Product decision required. |
 | Multiseat | Python `agent/multiseat/*`; `ozma-multiseat` | Partial | Controller groups explicit Rust `seat_id` values when configured and retains the name fallback; live display/audio ownership and Windows backends remain open. |
@@ -269,7 +269,7 @@ Systemd units and the Rust installers are **clean**:
 |---|---|---|---|
 | `seat_id` | `controller/api.py:244`, `controller/state.py:87`, `controller/api.py:1074` | `ozma-node` emits `seat_id` when `OZMA_SEAT_ID` is configured; multiseat also supplies that environment value | Explicit seat grouping works when configured; the name convention remains the fallback. |
 | `vnc_host`, `vnc_port` | `controller/discovery.py:125-127`, `controller/api.py:223-224`, `controller/state.py:44-45` | Configured VNC authority is emitted by `build_txt`; absent values remain explicitly unsupported | Rust nodes can be discovered for VNC-backed consumers when configured; live multi-host validation remains open. |
-| `audio_vban_port`, `mic_vban_port` | `controller/discovery.py:138-141`, `controller/api.py:231-232` | Not emitted | VBAN audio nodes unsupported. |
+| `audio_vban_port`, `mic_vban_port` | `controller/discovery.py:138-141`, `controller/api.py:231-232` | `audio_vban_port` only for a live opted-in inbound listener; `mic_vban_port` omitted | Inbound controller-to-node audio is a narrow supported path; microphone transport remains unsupported. |
 | `camera_streams`, `frigate_host`, `frigate_port`, `sunshine_port` | `controller/discovery.py:144-158`, `controller/api.py:236-239` | Emitted only when explicitly configured (`--camera-streams`, `--frigate-*`, `--sunshine-port`); camera JSON is validated and bounded for mDNS | Metadata discovery works when configured; no camera/Frigate/Sunshine backend is created by these options. |
 | `vm_ip` (mDNS) vs `vm_guest_ip` (direct) | `controller/discovery.py:147` reads `vm_ip`; `DirectRegisterRequest` uses `vm_guest_ip` (`controller/api.py:240`) | `build_txt` emits both aliases when the VM guest IP is configured | mDNS and direct registration retain the same guest address. |
 | `--hls` in supervisor children | Demo launcher passes `--hls` (`demo/run_demo.sh:119`) | Supervisor emits the opt-in HLS flags and per-VM directory | Packaged children can run HLS; live systemd validation remains open. |
@@ -358,9 +358,10 @@ On clean `4b3b875`:
    Rust node profiles and `scripts/install-rust.sh`; `--legacy-python` is the
    explicit rollback path. A privileged fresh-host install remains unvalidated.
 5. **Registration parity decisions.** `seat_id`, configured VNC authority,
-   and `vm_ip`/`vm_guest_ip` are emitted when configured. Camera/Frigate,
-   Sunshine, and VBAN fields remain intentionally unsupported and are exposed
-   through the registration unsupported-field report.
+   `vm_ip`/`vm_guest_ip`, and `audio_vban_port` for an active opted-in inbound
+   listener are emitted when available. Camera/Frigate, Sunshine, and
+   `mic_vban_port` remain intentionally unsupported and are exposed through
+   the registration unsupported-field report.
 6. **Controller-only proxies.** The implemented RPA subset and serial aliases
    now have node-scoped controller routes, and scene-backed `/ui/windows` is
    available. For every remaining Python-only consumer in §4, record a Rust
@@ -378,7 +379,8 @@ On clean `4b3b875`:
   GPIO power, self-management.
 - `agent/` desktop features: backup, storage, hardware info, app monitor,
   tray, clipboard, geometry/resolution, wallpaper, Windows/macOS.
-- Mesh/Connect, Hyper-V, room correction, VBAN, UAC2 audio bridge.
+- Mesh/Connect, Hyper-V, room correction, VBAN microphone/outbound transport,
+  UAC2 audio bridge.
 - `ozma-agent` Rust crate and `release.yml`/`install.sh` dependency.
 - `softnode-qmp` standalone crate and `node/usb_hid_*` standalone crates.
 
@@ -755,7 +757,7 @@ step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
-| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | Newly closed: `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, and a real RFB server. Still: no `/display/ws`/`/input/ws`, no VBAN, no v4l2loopback `capture_device` feed, no auth/TLS/Tight VNC. |
+| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | Newly closed: `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, and a real RFB server. Still: no `/display/ws`/`/input/ws`, inbound-only VBAN with no mic/outbound transport, no v4l2loopback `capture_device` feed, no auth/TLS/Tight VNC. |
 | `virtual_node.py` — supervisor | `ozma-softnode` / `ozma-virtual-node` | Partial | **Partial** | `build_child_argv` parity is code- and test-complete (125 tests) with an opt-in `--help` probe. Still: GPU passthrough is discovered but not turned into capture/agent argv; no `--libvirt-domain` power/PCI metadata; no live packaged systemd supervisor run; USB is single-VM. |
 | `desktop_node.py` | `ozma-node --profile desktop` | Partial | **Partial** | Core capture/input/audio/routes plus router-backed `/audio/nodes`, `/audio/sweep`, and `/display/mjpeg` are implemented. Still: portal fd/restore-token persistence, Windows/macOS validation, and no-router/live-host coverage. |
 | `gst_webrtc*.py`, `webrtc_*.py` | `controller_compat` WebRTC helper | Partial | **Partial (relocated)** | The canonical worker now lives at `scripts/webrtc/gst_webrtc_worker.py`; `softnode/gst_webrtc_worker.py` is a compatibility shim. Demo wires `--webrtc` with `--webrtc-fit-capture`; two live peers survived a 720x400→1280x800 modeset. Still Python (no native Rust WebRTC), helper can fit the transient boot head, audio unvalidated, geometry absent from `/api/v1/connection`. |

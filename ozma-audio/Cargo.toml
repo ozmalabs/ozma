@@ -7,6 +7,7 @@ license = "AGPL-3.0-only"
 
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
+ozma-proto = { path = "../ozma-proto" }
 ozma-pipewire = { path = "../ozma-pipewire" }
 ozma-usb = { path = "../ozma-usb" }
 async-trait = "0.1"

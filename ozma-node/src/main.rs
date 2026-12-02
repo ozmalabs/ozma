@@ -513,6 +513,34 @@ pub struct Args {
     )]
     pub audio_router: AudioRouterKind,
 
+    /// Opt in to a VBAN PCM16 receiver that publishes a named PipeWire stream.
+    /// It is disabled by default; VBAN has no authentication or encryption.
+    #[arg(long, env = "OZMA_VBAN_RECEIVE")]
+    pub vban_receive: bool,
+
+    /// UDP port for the opt-in VBAN receiver (legacy default 6980).
+    #[arg(
+        long,
+        env = "OZMA_VBAN_RECEIVE_PORT",
+        requires = "vban_receive",
+        value_parser = clap::value_parser!(u16).range(1..=65535)
+    )]
+    pub vban_receive_port: Option<u16>,
+
+    /// UDP bind address. Defaults to loopback; remote binds require one or
+    /// more exact `--vban-allow-source` IP addresses.
+    #[arg(long, env = "OZMA_VBAN_BIND", default_value = "127.0.0.1", requires = "vban_receive")]
+    pub vban_bind: std::net::IpAddr,
+
+    /// Exact source IP allowed to inject VBAN audio. Repeatable. Required for
+    /// non-loopback binds; CIDRs are intentionally not accepted.
+    #[arg(long = "vban-allow-source", env = "OZMA_VBAN_ALLOW_SOURCE", requires = "vban_receive")]
+    pub vban_allow_source: Vec<std::net::IpAddr>,
+
+    /// Name of the PipeWire source created by the VBAN receiver.
+    #[arg(long, env = "OZMA_VBAN_STREAM_NAME", default_value = "ozma-vban-rx", requires = "vban_receive")]
+    pub vban_stream_name: String,
+
     /// Directory containing reference tracks for `POST /audio/play`.
     #[arg(long, env = "OZMA_AUDIO_TRACK_ROOT", value_name = "PATH")]
     pub audio_track_root: Option<std::path::PathBuf>,
@@ -3742,6 +3770,64 @@ async fn run() -> std::process::ExitCode {
         }
     }
 
+    // Start the opt-in VBAN receive path before controller registration so
+    // only an actually bound, non-loopback endpoint is advertised.
+    let vban_registration_port = if args.vban_receive {
+        #[cfg(target_os = "linux")]
+        {
+            let port = args.vban_receive_port.unwrap_or(6980);
+            let receiver_config = ozma_audio::VbanReceiverConfig {
+                bind_addr: std::net::SocketAddr::new(args.vban_bind, port),
+                allowed_sources: args.vban_allow_source.iter().copied().collect(),
+                stream_name: args.vban_stream_name.clone(),
+            };
+            match ozma_audio::VbanReceiver::start(receiver_config).await {
+                Ok(receiver) => {
+                    let address = receiver.local_addr();
+                    info!(%address, stream = %args.vban_stream_name, "VBAN audio receiver ready");
+                    let registration_port =
+                        (!address.ip().is_loopback() && address.ip().is_ipv4())
+                            .then_some(address.port());
+                    let receiver_shutdown = shutdown.clone();
+                    background.push((
+                        "vban-receiver",
+                        tokio::spawn(async move {
+                            let mut health_check = tokio::time::interval(
+                                std::time::Duration::from_secs(1),
+                            );
+                            loop {
+                                tokio::select! {
+                                    _ = receiver_shutdown.cancelled() => break,
+                                    _ = health_check.tick() => {
+                                        if receiver.is_finished() {
+                                            receiver_shutdown.cancel();
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if let Err(error) = receiver.shutdown().await {
+                                warn!(error = %error, "VBAN receiver shutdown failed");
+                            }
+                        }),
+                    ));
+                    registration_port
+                }
+                Err(error) => {
+                    error!(error = %error, "VBAN receiver configuration failed");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            error!("VBAN PipeWire receive is supported only on Linux");
+            std::process::exit(2);
+        }
+    } else {
+        None
+    };
+
     // Controller-compatibility registration fields that depend on real
     // configuration. Everything absent here is omitted from mDNS and direct
     // registration instead of being sent as an empty endpoint. The same value
@@ -3770,7 +3856,8 @@ async fn run() -> std::process::ExitCode {
     .with_serial(
         serial_device_registration.as_deref(),
         args.serial_device.as_ref().map(|_| args.serial_baud),
-    );
+    )
+    .with_audio_vban_port(vban_registration_port);
 
     let compat_stats = controller_compat::CompatStats::default();
     let connection_info = controller_compat::ConnectionInfo::new(
@@ -6705,10 +6792,9 @@ fn build_txt_with_mesh(
         );
         txt.insert("audio_sink".into(), audio_sink.to_owned());
     }
-    // seat_id, VNC, and the vm_ip/vm_guest_ip pair only exist when configured.
-    // VBAN, camera/Frigate, and Sunshine fields stay absent because the Rust
-    // node has no backend for them; /api/v1/connection.registration names them
-    // as unsupported controller fields.
+    // seat_id, VNC, vm_ip/vm_guest_ip, and an active remote VBAN listener are
+    // emitted only when configured; camera/Frigate and Sunshine remain named
+    // unsupported controller fields.
     registration_extras.apply_to_txt(&mut txt);
     if let Some(mesh) = mesh {
         txt.insert(
@@ -7901,6 +7987,35 @@ mod tests {
         );
         assert_eq!(parsed.onewire.as_deref(), Some("true"));
         assert!(parsed.expansion_sensor_i2c_bus.is_none());
+    }
+
+    #[test]
+    fn vban_receive_cli_is_disabled_by_default_and_explicit_when_enabled() {
+        let defaults = parse_args(["ozma-node"]);
+        assert!(!defaults.vban_receive);
+        assert_eq!(defaults.vban_bind, std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        assert!(defaults.vban_allow_source.is_empty());
+
+        let parsed = parse_args([
+            "ozma-node",
+            "--vban-receive",
+            "--vban-receive-port",
+            "6981",
+            "--vban-bind",
+            "192.0.2.10",
+            "--vban-allow-source",
+            "192.0.2.20",
+        ]);
+        assert_eq!(parsed.vban_receive_port, Some(6981));
+        assert_eq!(
+            parsed.vban_bind,
+            "192.0.2.10".parse::<std::net::IpAddr>().unwrap()
+        );
+        assert_eq!(
+            parsed.vban_allow_source,
+            vec!["192.0.2.20".parse::<std::net::IpAddr>().unwrap()]
+        );
+        assert!(try_parse_args(["ozma-node", "--vban-receive-port", "6981"]).is_err());
     }
 
     #[test]
