@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Opt-in persistence for durable audio routing intent.
+//!
+//! Only Plumb identities, matching preferences, desired routes, and default
+//! policy are stored. Runtime object IDs, meters, and current state are not.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tempfile::NamedTempFile;
+
+use crate::error::AudioError;
+use crate::model::{AudioDefaultPolicy, AudioDirection};
+
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 1;
+pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
+pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
+pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
+pub const MAX_AUDIO_INTENT_ID_BYTES: usize = 128;
+pub const MAX_AUDIO_INTENT_NAME_BYTES: usize = 256;
+
+const MAX_SELECTOR_BYTES: usize = 1024;
+const MAX_APPLICATION_ID_BYTES: usize = 512;
+
+/// Versioned contents of the opt-in audio intent file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioIntentDocument {
+    pub schema_version: u16,
+    pub plumbs: Vec<AudioIntentPlumb>,
+    pub routes: Vec<AudioIntentRoute>,
+    pub default_policy: AudioDefaultPolicy,
+}
+
+impl Default for AudioIntentDocument {
+    fn default() -> Self {
+        Self {
+            schema_version: AUDIO_INTENT_STORE_SCHEMA_VERSION,
+            plumbs: Vec::new(),
+            routes: Vec::new(),
+            default_policy: AudioDefaultPolicy::FollowSystem,
+        }
+    }
+}
+
+/// Persistent logical endpoint and user-supplied matching preferences.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioIntentPlumb {
+    /// Durable Ozma identity, not a backend object ID.
+    pub id: String,
+    pub name: String,
+    pub kind: AudioIntentPlumbKind,
+    pub direction: AudioDirection,
+    pub matching: AudioMatchPreference,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioIntentPlumbKind {
+    Application,
+    PhysicalDevice,
+    VirtualDevice,
+    Network,
+    Service,
+}
+
+/// Optional identity preferences used to re-find an app or device.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioMatchPreference {
+    pub application_id: Option<String>,
+    pub executable_path: Option<String>,
+    pub device: Option<AudioDeviceMatch>,
+}
+
+/// Stable device selectors only; never the active runtime endpoint handle.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioDeviceMatch {
+    pub stable_id: Option<String>,
+    pub container_id: Option<String>,
+    pub vendor_id: Option<u16>,
+    pub product_id: Option<u16>,
+    pub friendly_name: Option<String>,
+}
+
+/// Desired route between two durable Plumb identities.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioIntentRoute {
+    pub id: String,
+    pub source_id: String,
+    pub destination_id: String,
+    pub enabled: bool,
+}
+
+/// A bounded JSON store. Construction is opt-in; no file access occurs until
+/// load or save is called.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioIntentStore {
+    path: PathBuf,
+}
+
+impl AudioIntentStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Load and validate the document. A missing file means empty defaults.
+    pub fn load(&self) -> Result<AudioIntentDocument, AudioError> {
+        let metadata = match fs::symlink_metadata(&self.path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(AudioIntentDocument::default())
+            }
+            Err(error) => return Err(self.io_error("inspect", error)),
+        };
+        reject_file_metadata(&self.path, &metadata)?;
+        check_size(&self.path, metadata.len())?;
+
+        let file = open_store_file(&self.path).map_err(|error| self.io_error("open", error))?;
+        let opened_metadata = file
+            .metadata()
+            .map_err(|error| self.io_error("inspect opened file", error))?;
+        reject_file_metadata(&self.path, &opened_metadata)?;
+        check_size(&self.path, opened_metadata.len())?;
+
+        let mut bytes = Vec::with_capacity(
+            usize::try_from(opened_metadata.len())
+                .unwrap_or(0)
+                .min(MAX_AUDIO_INTENT_STORE_BYTES as usize),
+        );
+        file.take(MAX_AUDIO_INTENT_STORE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| self.io_error("read", error))?;
+        check_size(&self.path, bytes.len() as u64)?;
+
+        let version = read_schema_version(&bytes)?;
+        if version > AUDIO_INTENT_STORE_SCHEMA_VERSION {
+            return Err(AudioError::Unsupported {
+                feature: format!("audio intent schema version {version}"),
+                remediation: format!(
+                    "Upgrade Ozma to read schema version {version}; {} was left unchanged.",
+                    self.path.display()
+                ),
+            });
+        }
+        if version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
+            return Err(invalid(
+                "schema_version",
+                format!("unsupported version {version}"),
+            ));
+        }
+
+        let document: AudioIntentDocument = serde_json::from_slice(&bytes)
+            .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
+        validate_document(&document)?;
+        Ok(document)
+    }
+
+    /// Validate and atomically replace the configured file.
+    pub fn save(&self, document: &AudioIntentDocument) -> Result<(), AudioError> {
+        validate_document(document)?;
+        let json = serde_json::to_vec(document)
+            .map_err(|error| invalid("document", format!("serialization failed: {error}")))?;
+        check_size(&self.path, json.len() as u64)?;
+
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let parent_metadata = fs::metadata(parent)
+            .map_err(|error| self.io_error("inspect parent directory", error))?;
+        if !parent_metadata.is_dir() {
+            return Err(invalid("path", "parent is not a directory"));
+        }
+        reject_existing_target(&self.path)?;
+
+        let mut temporary = NamedTempFile::new_in(parent)
+            .map_err(|error| self.io_error("create temporary file", error))?;
+        temporary
+            .write_all(&json)
+            .map_err(|error| self.io_error("write temporary file", error))?;
+        temporary
+            .as_file()
+            .sync_all()
+            .map_err(|error| self.io_error("sync temporary file", error))?;
+        reject_existing_target(&self.path)?;
+        temporary
+            .persist(&self.path)
+            .map_err(|error| self.io_error("atomically replace store", error.error))?;
+        Ok(())
+    }
+
+    fn io_error(&self, operation: &str, error: std::io::Error) -> AudioError {
+        AudioError::unavailable(
+            self.path.display().to_string(),
+            format!("could not {operation} audio intent store: {error}"),
+            "Check the configured file path and parent directory permissions, then retry.",
+        )
+    }
+}
+
+fn open_store_file(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT opens the reparse point itself.
+        options.custom_flags(0x0020_0000);
+    }
+    options.open(path)
+}
+
+fn reject_file_metadata(path: &Path, metadata: &std::fs::Metadata) -> Result<(), AudioError> {
+    if metadata.file_type().is_symlink() {
+        return Err(invalid("file", format!("{} is a symlink", path.display())));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(invalid(
+                "file",
+                format!("{} is a reparse point", path.display()),
+            ));
+        }
+    }
+    if !metadata.is_file() {
+        return Err(invalid(
+            "file",
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+fn reject_existing_target(path: &Path) -> Result<(), AudioError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => reject_file_metadata(path, &metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(AudioError::unavailable(
+            path.display().to_string(),
+            format!("could not inspect audio intent store target: {error}"),
+            "Check the configured file path and retry.",
+        )),
+    }
+}
+
+fn check_size(path: &Path, size: u64) -> Result<(), AudioError> {
+    if size > MAX_AUDIO_INTENT_STORE_BYTES {
+        return Err(invalid(
+            "file",
+            format!(
+                "{} is {size} bytes; the limit is {MAX_AUDIO_INTENT_STORE_BYTES}",
+                path.display()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn read_schema_version(bytes: &[u8]) -> Result<u16, AudioError> {
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
+    let version = value
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| invalid("schema_version", "must be an unsigned integer"))?;
+    u16::try_from(version).map_err(|_| invalid("schema_version", "is out of range"))
+}
+
+fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
+    if document.schema_version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        return Err(invalid(
+            "schema_version",
+            format!("must be {AUDIO_INTENT_STORE_SCHEMA_VERSION}"),
+        ));
+    }
+    if document.plumbs.len() > MAX_AUDIO_INTENT_PLUMBS {
+        return Err(invalid(
+            "plumbs",
+            format!("count exceeds {MAX_AUDIO_INTENT_PLUMBS}"),
+        ));
+    }
+    if document.routes.len() > MAX_AUDIO_INTENT_ROUTES {
+        return Err(invalid(
+            "routes",
+            format!("count exceeds {MAX_AUDIO_INTENT_ROUTES}"),
+        ));
+    }
+
+    let mut plumb_ids = std::collections::HashSet::with_capacity(document.plumbs.len());
+    for plumb in &document.plumbs {
+        validate_id("plumb id", &plumb.id)?;
+        validate_text("plumb name", &plumb.name, MAX_AUDIO_INTENT_NAME_BYTES)?;
+        if !plumb_ids.insert(plumb.id.as_str()) {
+            return Err(invalid("plumb id", format!("duplicate ID {}", plumb.id)));
+        }
+        validate_matching(&plumb.kind, &plumb.matching)?;
+    }
+
+    let mut route_ids = std::collections::HashSet::with_capacity(document.routes.len());
+    for route in &document.routes {
+        validate_id("route id", &route.id)?;
+        validate_id("route source_id", &route.source_id)?;
+        validate_id("route destination_id", &route.destination_id)?;
+        if !route_ids.insert(route.id.as_str()) {
+            return Err(invalid("route id", format!("duplicate ID {}", route.id)));
+        }
+        if route.source_id == route.destination_id {
+            return Err(invalid("route endpoints", "self-routes are not allowed"));
+        }
+        if !plumb_ids.contains(route.source_id.as_str()) {
+            return Err(invalid("route source_id", "references a missing Plumb"));
+        }
+        if !plumb_ids.contains(route.destination_id.as_str()) {
+            return Err(invalid(
+                "route destination_id",
+                "references a missing Plumb",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_matching(
+    kind: &AudioIntentPlumbKind,
+    matching: &AudioMatchPreference,
+) -> Result<(), AudioError> {
+    if let Some(value) = &matching.application_id {
+        validate_text("application_id", value, MAX_APPLICATION_ID_BYTES)?;
+    }
+    if let Some(value) = &matching.executable_path {
+        validate_text("executable_path", value, MAX_SELECTOR_BYTES)?;
+    }
+    if let Some(device) = &matching.device {
+        let fields = [
+            device.stable_id.as_deref(),
+            device.container_id.as_deref(),
+            device.friendly_name.as_deref(),
+        ];
+        for value in fields.into_iter().flatten() {
+            validate_text("device selector", value, MAX_SELECTOR_BYTES)?;
+        }
+        let has_selector = fields.into_iter().any(|value| value.is_some())
+            || device.vendor_id.is_some()
+            || device.product_id.is_some();
+        if !has_selector {
+            return Err(invalid(
+                "device selector",
+                "must contain at least one value",
+            ));
+        }
+        if device.vendor_id.is_some() != device.product_id.is_some()
+            && fields.into_iter().all(|value| value.is_none())
+        {
+            return Err(invalid(
+                "device selector",
+                "vendor_id and product_id must be provided together unless another selector is set",
+            ));
+        }
+    }
+    match kind {
+        AudioIntentPlumbKind::Application => {
+            if matching.application_id.is_none() && matching.executable_path.is_none() {
+                return Err(invalid(
+                    "application matcher",
+                    "requires an app ID or executable path",
+                ));
+            }
+            if matching.device.is_some() {
+                return Err(invalid(
+                    "application matcher",
+                    "cannot contain a device selector",
+                ));
+            }
+        }
+        AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice => {
+            if matching.device.is_none() {
+                return Err(invalid("device matcher", "requires a device selector"));
+            }
+            if matching.application_id.is_some() || matching.executable_path.is_some() {
+                return Err(invalid("device matcher", "cannot contain app selectors"));
+            }
+        }
+        AudioIntentPlumbKind::Network | AudioIntentPlumbKind::Service => {}
+    }
+    Ok(())
+}
+
+fn validate_id(field: &str, value: &str) -> Result<(), AudioError> {
+    validate_text(field, value, MAX_AUDIO_INTENT_ID_BYTES)?;
+    if !value
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':'))
+    {
+        return Err(invalid(
+            field,
+            "contains characters outside the stable ID alphabet",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_text(field: &str, value: &str, max_bytes: usize) -> Result<(), AudioError> {
+    if value.is_empty() || value.trim() != value {
+        return Err(invalid(
+            field,
+            "must be non-empty and have no outer whitespace",
+        ));
+    }
+    if value.len() > max_bytes {
+        return Err(invalid(
+            field,
+            format!("exceeds the {max_bytes}-byte limit"),
+        ));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(invalid(field, "must not contain control characters"));
+    }
+    Ok(())
+}
+
+fn invalid(field: &str, reason: impl Into<String>) -> AudioError {
+    AudioError::InvalidSpec {
+        field: format!("audio intent store {field}"),
+        reason: reason.into(),
+    }
+}

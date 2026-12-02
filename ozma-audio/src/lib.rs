@@ -104,6 +104,7 @@ pub mod opus;
 pub mod pipewire;
 pub mod room;
 pub mod router;
+pub mod routing_store;
 pub mod sweep;
 pub mod target;
 pub mod traits;
@@ -148,6 +149,12 @@ pub use router::{
     TokioCommandRunner, DEFAULT_SINK_CHANNELS, DEFAULT_SINK_RATE, DEFAULT_SOURCE_CHANNELS,
     DEFAULT_VOLUME_PERCENT, MAX_SINK_CHANNELS, MAX_SINK_RATE, MAX_SOURCE_CHANNELS, MIN_SINK_RATE,
     NULL_SINK_MODULE, PACTL, PAPLAY, PW_PLAY, REMAP_SOURCE_MODULE,
+};
+pub use routing_store::{
+    AudioDeviceMatch, AudioIntentDocument, AudioIntentPlumb, AudioIntentPlumbKind,
+    AudioIntentRoute, AudioIntentStore, AudioMatchPreference, AUDIO_INTENT_STORE_SCHEMA_VERSION,
+    MAX_AUDIO_INTENT_ID_BYTES, MAX_AUDIO_INTENT_NAME_BYTES, MAX_AUDIO_INTENT_PLUMBS,
+    MAX_AUDIO_INTENT_ROUTES, MAX_AUDIO_INTENT_STORE_BYTES,
 };
 pub use sweep::{
     run_sweep, BandAnalysis, CaptureSession, PlaybackSession, RoomBand, SweepBand, SweepDescriptor,
