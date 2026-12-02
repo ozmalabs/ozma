@@ -19,11 +19,12 @@ WireGuard setup.
 The client source defines a v2 application-layer channel crypto primitive:
 adapter/client transcript authentication, ephemeral X25519, key confirmation,
 and sequenced AEAD frames. Private Connect now pins the adapter signing key in
-v2 offers and verifies both signatures during atomic consume. This crate's
-loopback test uses the authenticated crypto state to encrypt RPC frames over
-its local DataChannel. The handshake messages are not yet exchanged over the
-DataChannel, and there is no runtime Connect signaling/consume client, selected
-user authentication, or lease-driven channel teardown.
+v2 offers and verifies both signatures during atomic consume. The loopback
+test exchanges all four bounded handshake messages over its local DataChannel,
+gates its mocked consume marker on client Finished, verifies adapter Finished,
+then exchanges encrypted RPC frames. This remains test substrate: there is no
+runtime Connect signaling/consume client, selected controller-user
+authentication, production adapter endpoint, or lease-driven channel teardown.
 
 The `service_rpc` module is included directly from
 `../ozma-client/src/service_rpc.rs` so this experiment exercises the exact
