@@ -80,6 +80,15 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
                 format!("{path}.bitrate"),
                 "must be positive".into(),
             ),
+            Bus::Can {
+                bitrate,
+                data_bitrate: Some(data_bitrate),
+                ..
+            } if *data_bitrate == 0 || *data_bitrate < *bitrate => fail(
+                &mut errors,
+                format!("{path}.data_bitrate"),
+                "must be positive and at least the nominal bitrate".into(),
+            ),
             Bus::Uart {
                 baud,
                 data_bits,
@@ -1002,18 +1011,55 @@ fn walk_steps(
                 });
             }
         }
-        if let Step::CanSend { id, data, .. } = step {
+        if let Step::CanSend {
+            bus,
+            id,
+            data,
+            fd,
+            brs,
+        } = step
+        {
             if *id > 0x1fff_ffff || data.len() > 64 {
                 errors.push(Diagnostic {
                     path: p.clone(),
                     message: "CAN id or payload is out of range".into(),
                 });
             }
+            let data_bitrate = buses.get(bus.as_str()).and_then(|binding| match binding {
+                Bus::Can { data_bitrate, .. } => *data_bitrate,
+                _ => None,
+            });
+            if *fd && data_bitrate.is_none() {
+                errors.push(Diagnostic {
+                    path: format!("{p}.fd"),
+                    message: "CAN-FD operation requires a bus data_bitrate".into(),
+                });
+            }
+            if !*fd && data.len() > 8 {
+                errors.push(Diagnostic {
+                    path: format!("{p}.data"),
+                    message: "classic CAN payload cannot exceed 8 bytes".into(),
+                });
+            }
+            if *fd && !can_fd_payload_length(data.len()) {
+                errors.push(Diagnostic {
+                    path: format!("{p}.data"),
+                    message: "CAN-FD payload length must be 0..=8 or one of 12, 16, 20, 24, 32, 48, 64 bytes".into(),
+                });
+            }
+            if *brs && !*fd {
+                errors.push(Diagnostic {
+                    path: format!("{p}.brs"),
+                    message: "bit-rate switching requires a CAN-FD send".into(),
+                });
+            }
         }
         if let Step::CanReceive {
+            bus,
             filter,
             length,
             timeout_ms,
+            fd,
             ..
         } = step
         {
@@ -1026,6 +1072,22 @@ fn walk_steps(
                 errors.push(Diagnostic {
                     path: p.clone(),
                     message: "invalid CAN filter, length, or timeout".into(),
+                });
+            }
+            let data_bitrate = buses.get(bus.as_str()).and_then(|binding| match binding {
+                Bus::Can { data_bitrate, .. } => *data_bitrate,
+                _ => None,
+            });
+            if *fd && data_bitrate.is_none() {
+                errors.push(Diagnostic {
+                    path: format!("{p}.fd"),
+                    message: "CAN-FD operation requires a bus data_bitrate".into(),
+                });
+            }
+            if !*fd && *length > 8 {
+                errors.push(Diagnostic {
+                    path: format!("{p}.length"),
+                    message: "classic CAN receive length cannot exceed 8 bytes".into(),
                 });
             }
         }
@@ -1178,6 +1240,10 @@ fn valid_onewire_rom_id(raw: &str) -> bool {
             .iter()
             .enumerate()
             .all(|(index, byte)| index == 2 || byte.is_ascii_hexdigit())
+}
+
+fn can_fd_payload_length(length: usize) -> bool {
+    length <= 8 || matches!(length, 12 | 16 | 20 | 24 | 32 | 48 | 64)
 }
 
 fn validate_expr(

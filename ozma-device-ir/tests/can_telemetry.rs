@@ -25,7 +25,8 @@ impl DeviceIo for Transcript {
             Bus::Can {
                 interface: "can0".into(),
                 bitrate: 500_000,
-                extended: false
+                extended: false,
+                data_bitrate: None,
             }
         );
         let (expected, value) = self
@@ -82,7 +83,8 @@ fn production_artifact_decodes_classic_can_telemetry() {
         Bus::Can {
             interface: "can0".into(),
             bitrate: 500_000,
-            extended: false
+            extended: false,
+            data_bitrate: None,
         }
     );
     let mut io = Transcript {
@@ -95,6 +97,7 @@ fn production_artifact_decodes_classic_can_telemetry() {
                 },
                 length: 8,
                 timeout_ms: 100,
+                fd: false,
             },
             Some(Value::Bytes(vec![0x34, 0x12, 0xfb, 0, 0, 0, 0, 0])),
         )]),

@@ -173,6 +173,11 @@ pub enum Bus {
         interface: String,
         bitrate: u32,
         extended: bool,
+        /// Optional CAN-FD data phase bitrate. When absent, the binding is
+        /// classic CAN only; the host interface must already be configured
+        /// for this bitrate before execution.
+        #[serde(default)]
+        data_bitrate: Option<u32>,
     },
     Uart {
         interface: String,
@@ -315,6 +320,10 @@ pub enum Step {
         bus: String,
         id: u32,
         data: Vec<u8>,
+        #[serde(default)]
+        fd: bool,
+        #[serde(default)]
+        brs: bool,
     },
     CanReceive {
         bus: String,
@@ -322,6 +331,8 @@ pub enum Step {
         length: u32,
         timeout_ms: u32,
         into: String,
+        #[serde(default)]
+        fd: bool,
     },
     UartWrite {
         bus: String,

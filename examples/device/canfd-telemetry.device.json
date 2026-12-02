@@ -1,0 +1,31 @@
+{
+  "ir_version": 1,
+  "id": "canfd-telemetry",
+  "name": "CAN-FD telemetry frame",
+  "provenance": {
+    "source": "https://www.csselectronics.com/pages/can-fd",
+    "revision": "Example CAN-FD profile",
+    "references": [
+      {"locator": "CAN-FD nominal bitrate 500 kbit/s, data bitrate 2 Mbit/s", "confidence": "inferred"},
+      {"locator": "CAN-FD payload byte 0 is an unsigned little-endian signal", "confidence": "inferred"}
+    ]
+  },
+  "buses": [
+    {"id": "can0", "kind": "can", "interface": "can0", "bitrate": 500000, "data_bitrate": 2000000, "extended": false}
+  ],
+  "program": {
+    "init": [
+      {"op": "can_send", "bus": "can0", "id": 512, "data": [52, 18, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "fd": true, "brs": true}
+    ],
+    "sample": [
+      {"op": "can_receive", "bus": "can0", "filter": {"id": 512, "mask": 2047, "extended": false}, "length": 64, "timeout_ms": 100, "fd": true, "into": "frame"},
+      {"op": "let", "name": "counter", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "frame"}, "offset": 0, "width": 2, "endian": "little", "signed": false}},
+      {"op": "emit", "output": "counter", "value": {"fn": "var", "name": "counter"}}
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {"id": "counter", "kind": "can_signal", "unit": "count", "decimal_places": 0, "range": [0, 65535], "provenance": {"source": "CAN-FD profile", "references": [{"locator": "payload bytes 0..1", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 8, "max_total_delay_ms": 0, "max_transfer_bytes": 64, "max_repeat_count": 1, "max_variables": 8}
+}

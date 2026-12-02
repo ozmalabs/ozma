@@ -27,11 +27,14 @@ pub enum BusAction {
     CanSend {
         id: u32,
         data: Vec<u8>,
+        fd: bool,
+        brs: bool,
     },
     CanReceive {
         filter: CanFilter,
         length: u32,
         timeout_ms: u32,
+        fd: bool,
     },
     UartWrite(Vec<u8>),
     UartRead {
@@ -403,12 +406,20 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     into,
                     &p,
                 )?,
-                Step::CanSend { bus, id, data } => {
+                Step::CanSend {
+                    bus,
+                    id,
+                    data,
+                    fd,
+                    brs,
+                } => {
                     self.perform(
                         bus,
                         BusAction::CanSend {
                             id: *id,
                             data: data.clone(),
+                            fd: *fd,
+                            brs: *brs,
                         },
                         &p,
                     )?;
@@ -419,12 +430,14 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     length,
                     timeout_ms,
                     into,
+                    fd,
                 } => self.capture(
                     bus,
                     BusAction::CanReceive {
                         filter: filter.clone(),
                         length: *length,
                         timeout_ms: *timeout_ms,
+                        fd: *fd,
                     },
                     into,
                     &p,
