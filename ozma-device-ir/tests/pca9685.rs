@@ -113,11 +113,16 @@ fn production_artifact_executes_bounded_sleep_prescale_restart_and_led0_write() 
         .expect("initialize PCA9685")
         .values
         .is_empty());
-    assert!(instance
-        .control("led0_half_brightness", &mut io)
-        .expect("write LED0 control")
-        .values
-        .is_empty());
+    let params = [("brightness".to_owned(), Value::Integer(2048))]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        instance
+            .control_with_params("led0_brightness", &params, &mut io)
+            .expect("write LED0 control")
+            .values["led0"],
+        Value::Integer(2048)
+    );
     assert!(io.expected_actions.is_empty());
     assert!(io.expected_delays.is_empty());
 }
@@ -137,7 +142,7 @@ fn control_only_artifact_requires_initialization_and_has_no_sensor_output() {
         expected_delays: VecDeque::new(),
     };
     let before_init = instance
-        .control("led0_half_brightness", &mut io)
+        .control("led0_brightness", &mut io)
         .expect_err("controls must not run before initialization");
     assert!(before_init.message.contains("initialize"));
 
@@ -157,4 +162,31 @@ fn control_only_artifact_requires_initialization_and_has_no_sensor_output() {
     assert!(unknown.message.contains("unknown control"));
     assert!(io.expected_actions.is_empty());
     assert!(io.expected_delays.is_empty());
+}
+
+#[test]
+fn brightness_endpoints_are_monotonic_direct_off_counts() {
+    let artifact = compiled_pca9685();
+    let mut io = Transcript {
+        expected_actions: VecDeque::from([
+            BusAction::Write(vec![0x00, 0x11]),
+            BusAction::Write(vec![0xfe, 0x1e]),
+            BusAction::Write(vec![0x00, 0x01]),
+            BusAction::Write(vec![0x00, 0x81]),
+            BusAction::Write(vec![0x06, 0x00, 0x00, 0x01, 0x00]),
+            BusAction::Write(vec![0x06, 0x00, 0x00, 0xff, 0x0f]),
+        ]),
+        expected_delays: VecDeque::from([1]),
+    };
+    let mut instance = DeviceInstance::new(&artifact.spec).unwrap();
+    instance.initialize(&mut io).unwrap();
+    for brightness in [1, 4095] {
+        let params = [("brightness".to_owned(), Value::Integer(brightness))]
+            .into_iter()
+            .collect();
+        instance
+            .control_with_params("led0_brightness", &params, &mut io)
+            .unwrap();
+    }
+    assert!(io.expected_actions.is_empty());
 }

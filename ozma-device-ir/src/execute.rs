@@ -356,6 +356,22 @@ impl<I: DeviceIo> Runtime<'_, I> {
                 Step::Write { bus, data } => {
                     self.perform(bus, BusAction::Write(data.clone()), &p)?;
                 }
+                Step::WriteExpr {
+                    bus,
+                    data,
+                    max_length,
+                } => {
+                    let bytes = bytes(self.eval(data, &p)?).map_err(io_err)?;
+                    if bytes.len() > *max_length as usize {
+                        return Err(ExecutionError {
+                            path: p,
+                            message: format!(
+                                "dynamic write payload exceeds declared maximum {max_length} bytes"
+                            ),
+                        });
+                    }
+                    self.perform(bus, BusAction::Write(bytes), &p)?;
+                }
                 Step::Read { bus, length, into } => {
                     self.capture(bus, BusAction::Read { length: *length }, into, &p)?
                 }
@@ -537,6 +553,60 @@ impl<I: DeviceIo> Runtime<'_, I> {
                 .get(name)
                 .cloned()
                 .ok_or_else(|| err(format!("undefined variable `{name}`"))),
+            Expr::BytesConcat { values } => {
+                let mut result = Vec::new();
+                for value in values {
+                    result.extend(bytes(self.eval(value, path)?).map_err(&err)?);
+                }
+                Ok(Value::Bytes(result))
+            }
+            Expr::IntegerToBytes {
+                value,
+                width,
+                endian,
+                signed,
+            } => {
+                let integer = integer(self.eval(value, path)?).map_err(&err)?;
+                let width = usize::from(*width);
+                if width == 0 || width > 8 {
+                    return Err(err("integer byte width must be 1..=8".into()));
+                }
+                let bits = width * 8;
+                let raw = if *signed {
+                    let min = if bits == 64 {
+                        i64::MIN
+                    } else {
+                        -(1i64 << (bits - 1))
+                    };
+                    let max = if bits == 64 {
+                        i64::MAX
+                    } else {
+                        (1i64 << (bits - 1)) - 1
+                    };
+                    if integer < min || integer > max {
+                        return Err(err(
+                            "signed integer does not fit requested byte width".into()
+                        ));
+                    }
+                    integer as u64
+                } else {
+                    if integer < 0 || (bits < 64 && integer as u64 > (1u64 << bits) - 1) {
+                        return Err(err(
+                            "unsigned integer does not fit requested byte width".into()
+                        ));
+                    }
+                    integer as u64
+                };
+                let mut out = vec![0u8; width];
+                for (index, byte) in out.iter_mut().enumerate() {
+                    let shift = match endian {
+                        Endian::Big => 8 * (width - index - 1),
+                        Endian::Little => 8 * index,
+                    };
+                    *byte = (raw >> shift) as u8;
+                }
+                Ok(Value::Bytes(out))
+            }
             Expr::Slice {
                 value,
                 offset,

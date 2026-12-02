@@ -627,6 +627,17 @@ fn typecheck_steps(
     for (i, step) in steps.iter().enumerate() {
         let p = format!("{path}[{i}]");
         match step {
+            Step::WriteExpr { data, .. } => {
+                if let Some(ty) = infer_expr(data, &format!("{p}.data"), vars, max_depth, errors) {
+                    if ty != ExprType::Bytes {
+                        type_error(
+                            errors,
+                            format!("{p}.data"),
+                            "dynamic write data must be bytes",
+                        );
+                    }
+                }
+            }
             Step::Read { into, .. }
             | Step::WriteRead { into, .. }
             | Step::SpiTransfer { into, .. }
@@ -723,6 +734,33 @@ fn infer_expr(
                 None
             }
         },
+        Expr::BytesConcat { values } => {
+            for (index, value) in values.iter().enumerate() {
+                if child(value, &format!("values[{index}]"), errors) != Some(ExprType::Bytes) {
+                    type_error(errors, path.into(), "bytes_concat values must be bytes");
+                    return None;
+                }
+            }
+            Some(ExprType::Bytes)
+        }
+        Expr::IntegerToBytes { value, width, .. } => {
+            if *width == 0 || *width > 8 {
+                type_error(errors, path.into(), "integer_to_bytes width must be 1..=8");
+                return None;
+            }
+            match child(value, "value", errors) {
+                Some(ExprType::Integer) => Some(ExprType::Bytes),
+                Some(other) => {
+                    type_error(
+                        errors,
+                        path.into(),
+                        format!("integer_to_bytes expects integer, got {other:?}"),
+                    );
+                    None
+                }
+                None => None,
+            }
+        }
         Expr::Slice { value, .. } => match child(value, "value", errors) {
             Some(ExprType::Integer) => Some(ExprType::Integer),
             Some(t) => {
@@ -892,7 +930,10 @@ fn walk_steps(
                     let compatible = matches!(
                         (step, *bus),
                         (
-                            Step::Write { .. } | Step::Read { .. } | Step::WriteRead { .. },
+                            Step::Write { .. }
+                                | Step::WriteExpr { .. }
+                                | Step::Read { .. }
+                                | Step::WriteRead { .. },
                             Bus::I2c { .. }
                         ) | (Step::SpiTransfer { .. }, Bus::Spi { .. })
                             | (
@@ -924,6 +965,7 @@ fn walk_steps(
             Step::Write { data, .. }
             | Step::CanSend { data, .. }
             | Step::UartWrite { data, .. } => Some(data.len() as u64),
+            Step::WriteExpr { max_length, .. } => Some(u64::from(*max_length)),
             Step::WriteRead {
                 write, read_length, ..
             } => Some((write.len() as u64).max(u64::from(*read_length))),
@@ -943,6 +985,22 @@ fn walk_steps(
                     spec.limits.max_transfer_bytes
                 ),
             });
+        }
+        if let Step::WriteExpr {
+            data, max_length, ..
+        } = step
+        {
+            if let Some(bound) = static_bytes_bound(data) {
+                if bound > *max_length as usize {
+                    errors.push(Diagnostic { path: format!("{p}.data"), message: format!("statically bounded payload is {bound} bytes, exceeding max_length {max_length}") });
+                }
+            } else {
+                errors.push(Diagnostic {
+                    path: format!("{p}.data"),
+                    message: "dynamic write expression must have a statically bounded byte length"
+                        .into(),
+                });
+            }
         }
         if let Step::CanSend { id, data, .. } = step {
             if *id > 0x1fff_ffff || data.len() > 64 {
@@ -1102,6 +1160,16 @@ fn walk_steps(
     }
 }
 
+fn static_bytes_bound(expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::IntegerToBytes { width, .. } => Some(*width as usize),
+        Expr::BytesConcat { values } => values.iter().try_fold(0usize, |sum, value| {
+            sum.checked_add(static_bytes_bound(value)?)
+        }),
+        _ => None,
+    }
+}
+
 fn valid_onewire_rom_id(raw: &str) -> bool {
     raw.len() == 15
         && raw.as_bytes()[2] == b'-'
@@ -1147,6 +1215,20 @@ fn validate_expr(
                 errors.push(Diagnostic {
                     path: path.into(),
                     message: "byte integer width must be 1, 2, 3, 4, or 8".into(),
+                });
+            }
+            validate_expr(value, path, depth + 1, max_depth, errors);
+        }
+        Expr::BytesConcat { values } => {
+            for value in values {
+                validate_expr(value, path, depth + 1, max_depth, errors);
+            }
+        }
+        Expr::IntegerToBytes { value, width, .. } => {
+            if *width == 0 || *width > 8 {
+                errors.push(Diagnostic {
+                    path: path.into(),
+                    message: "integer byte width must be 1..=8".into(),
                 });
             }
             validate_expr(value, path, depth + 1, max_depth, errors);

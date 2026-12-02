@@ -57,13 +57,25 @@
     ],
     "sample": [],
     "controls": {
-      "led0_half_brightness": [
-        {
-          "op": "write",
-          "bus": "i2c",
-          "data": [6, 0, 0, 0, 8]
-        }
-      ]
+      "led0_brightness": {
+        "parameters": {
+          "brightness": {"type": "integer", "required": true, "min": 1, "max": 4095}
+        },
+        "steps": [
+          {
+            "op": "write_expr",
+            "bus": "i2c",
+            "max_length": 5,
+            "data": {"fn": "bytes_concat", "values": [
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 6}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 0}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 0}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "var", "name": "brightness"}, "width": 2, "endian": "little", "signed": false}
+            ]}
+          },
+          {"op": "emit", "output": "led0", "value": {"fn": "var", "name": "brightness"}}
+        ]
+      }
     }
   },
   "planning": {

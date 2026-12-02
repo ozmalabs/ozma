@@ -288,6 +288,12 @@ pub enum Step {
         bus: String,
         data: Vec<u8>,
     },
+    /// Evaluate a bounded byte expression and write it to the selected bus.
+    WriteExpr {
+        bus: String,
+        data: Expr,
+        max_length: u32,
+    },
     Read {
         bus: String,
         length: u32,
@@ -390,6 +396,15 @@ pub enum Expr {
     },
     Var {
         name: String,
+    },
+    BytesConcat {
+        values: Vec<Expr>,
+    },
+    IntegerToBytes {
+        value: Box<Expr>,
+        width: u8,
+        endian: Endian,
+        signed: bool,
     },
     Slice {
         value: Box<Expr>,

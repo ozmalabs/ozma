@@ -268,18 +268,24 @@ width, and bit ranges while retaining an explicit non-executable status and
 semantic-loss checklist. See [`docs/device-ir-ddsl-import.md`](device-ir-ddsl-import.md).
 The importer/CLI tests pass. Commit `df11f3c`.
 
-**Parameterized controls:** named actions now accept typed integer, boolean,
-and bounded byte inputs. Required/default/range rules are validated statically
-and at execution, and parameter variables are type-checked in the action body.
-The original parameterless control representation remains valid. Runtime API
-and node CLI/HTTP wiring are a separate in-progress checkpoint.
+**Parameterized controls and dynamic writes:** named actions accept typed
+integer, boolean, and bounded byte inputs, with statically checked
+required/default/range rules. Bounded `WriteExpr`, `BytesConcat`, and
+`IntegerToBytes` allow those inputs to drive bus transactions without native
+code. The PCA9685 LED control uses an integer brightness input and writes all
+five bytes of the LED0 register sequence; endpoint tests verify direct 12-bit
+OFF counts. The original parameterless control representation remains valid.
+The implementation and endpoint acceptance tests are included in this
+checkpoint; the commit reference is recorded in the following plan update.
 
 **Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
 explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
 then samples or invokes one named control. It emits typed JSON outputs and
 supports the runtime's existing bus adapters. CLI integration tests cover
 control-only execution, missing artifacts, missing mappings, and unknown
-controls. Commit `65e848a`.
+controls. The CLI also accepts typed control inputs through
+`--control-params JSON`. Commit `65e848a` for the runner; daemon control-route
+parameter wiring is recorded with its node checkpoint.
 
 **SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,

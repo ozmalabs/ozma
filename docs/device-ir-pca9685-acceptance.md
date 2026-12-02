@@ -9,15 +9,18 @@ This fixture adds a control-only NXP PCA9685 LED/PWM-controller definition:
 The definition targets the default `0x40` I²C address (A0..A5 low). Its init
 program writes MODE1 sleep, the datasheet's PRE_SCALE `0x1E`/200 Hz example,
 wakes the oscillator, waits 1 ms (the datasheet requires at most 500 µs), and
-writes MODE1 restart. The sole control writes the four LED0 PWM registers with
-`OFF=2048`, representing one-half brightness. There is intentionally no sample
-program: this is a control-only LED artifact.
+writes MODE1 restart. The `led0_brightness` control accepts a required integer
+from 1 through 4095, writes ON=0 and the value as OFF through the four LED0 PWM
+registers, and emits the applied count. This uses bounded `WriteExpr`, byte
+concatenation, and integer-to-byte conversion expressions; zero brightness is
+excluded because full-off uses a distinct hardware mode bit. There is
+intentionally no sample program: this is a control-only LED artifact.
 
 The test writes the JSON to a temporary file, invokes the production
 `ozma-device-compile` CLI, decodes the resulting artifact, and executes it
 through `DeviceInstance` against an exact transcript. The transcript bounds the
-five I²C writes and one delay, checks address `0x40`, and rejects pre-init and
-unknown controls.
+five I²C writes and one delay, checks address `0x40`, exercises half-scale
+and endpoints, and rejects pre-init and unknown controls.
 
 Run it with:
 
