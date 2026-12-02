@@ -43,11 +43,14 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioEndpoint, AudioError, AudioIntentDocument,
-    AudioIntentStore, AudioMediaCommandResult, AudioMediaSession, AudioNativeChannelConfiguration,
-    AudioPlaybackSpec, AudioProfile, AudioRouter, AudioSourceProfile, AudioStream,
-    MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
-    DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
+    next_eq_sink_name, validate_profile, AudioBackendState, AudioDefaultDevices,
+    AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioEndpoint, AudioError,
+    AudioCapabilities, AudioDirection, AudioGraph, AudioIntentDocument, AudioIntentStore,
+    AudioMediaCommandResult,
+    AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
+    AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
+    AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
+    SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -5129,6 +5132,7 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
         .route("/audio/endpoints", get(audio_endpoints_get))
+        .route("/audio/graph", get(audio_graph_get))
         .route(
             "/audio/endpoints/controls",
             get(audio_endpoint_controls_get).post(audio_endpoint_controls_post),
@@ -10885,6 +10889,178 @@ async fn audio_endpoints_get(State(state): State<ConnectionState>) -> Response {
         }))
         .into_response(),
         Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+const MAX_AUDIO_GRAPH_ENDPOINTS: usize = 256;
+const MAX_AUDIO_GRAPH_STREAMS: usize = 4096;
+const MAX_AUDIO_GRAPH_MEDIA_SESSIONS: usize = 256;
+const MAX_AUDIO_GRAPH_ROUTES: usize = 2048;
+
+/// `GET /audio/graph` — return a bounded Windows inventory snapshot.
+///
+/// Stored routes and default policy are included as intent only. This Windows
+/// backend does not enforce defaults, route app streams, or expose PCM.
+async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(endpoint_service) = control.endpoint_service() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(media_service) = control.media_service() else {
+        return audio_media_service_unsupported();
+    };
+
+    let mut endpoints = match endpoint_service.endpoints().await {
+        Ok(endpoints) => endpoints,
+        Err(error) => return audio_endpoint_service_unavailable(&error),
+    };
+    let mut streams = match endpoint_service.streams().await {
+        Ok(streams) => streams,
+        Err(error) => return audio_endpoint_service_unavailable(&error),
+    };
+    let mut media_sessions = match media_service.sessions().await {
+        Ok(sessions) => sessions,
+        Err(error) => return audio_media_service_unavailable(&error),
+    };
+    let intent_document = match control.intent_store() {
+        Some(store) => match store.load() {
+            Ok(document) => document,
+            Err(error) => return audio_intent_error_response(error),
+        },
+        None => AudioIntentDocument::default(),
+    };
+
+    let defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
+    let endpoint_capabilities = AudioCapabilities {
+        volume: endpoints.iter().any(|endpoint| endpoint.capabilities.volume),
+        mute: endpoints.iter().any(|endpoint| endpoint.capabilities.mute),
+        channel_configuration: endpoints
+            .iter()
+            .any(|endpoint| endpoint.capabilities.channel_configuration),
+        routing: false,
+        capture: false,
+        playback: false,
+        ..AudioCapabilities::default()
+    };
+    let truncated = endpoints.len() > MAX_AUDIO_GRAPH_ENDPOINTS
+        || streams.len() >= MAX_AUDIO_GRAPH_STREAMS
+        || media_sessions.len() > MAX_AUDIO_GRAPH_MEDIA_SESSIONS
+        || intent_document.routes.len() > MAX_AUDIO_GRAPH_ROUTES;
+    endpoints.truncate(MAX_AUDIO_GRAPH_ENDPOINTS);
+    streams.truncate(MAX_AUDIO_GRAPH_STREAMS);
+    media_sessions.truncate(MAX_AUDIO_GRAPH_MEDIA_SESSIONS);
+
+    let routes: Vec<AudioRoute> = intent_document
+        .routes
+        .into_iter()
+        .take(MAX_AUDIO_GRAPH_ROUTES)
+        .map(|route| AudioRoute {
+            id: route.id,
+            source_id: route.source_id,
+            destination_id: route.destination_id,
+            enabled: route.enabled,
+            status: AudioRouteStatus::Unsupported,
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Unsupported,
+                backend: Some("windows.wasapi".to_owned()),
+                backend_object_id: None,
+                detail: Some(
+                    "route intent is stored but Windows app-to-app routing is not implemented"
+                        .to_owned(),
+                ),
+            },
+        })
+        .collect();
+
+    let graph = AudioGraph {
+        schema_version: 1,
+        backends: vec![
+            AudioBackendState {
+                id: "windows.wasapi".to_owned(),
+                name: "Windows Core Audio".to_owned(),
+                runtime: AudioRuntime {
+                    status: AudioRuntimeStatus::Active,
+                    backend: Some("windows.wasapi".to_owned()),
+                    backend_object_id: None,
+                    detail: Some(
+                        "endpoint/session inventory and endpoint/session volume controls; no routing or PCM capture"
+                            .to_owned(),
+                    ),
+                },
+                capabilities: endpoint_capabilities,
+            },
+            AudioBackendState {
+                id: "windows.gstmtc".to_owned(),
+                name: "Windows media controls".to_owned(),
+                runtime: AudioRuntime {
+                    status: AudioRuntimeStatus::Active,
+                    backend: Some("windows.gstmtc".to_owned()),
+                    backend_object_id: None,
+                    detail: Some("transport controls are available per advertised media-session capability".to_owned()),
+                },
+                capabilities: AudioCapabilities {
+                    media_controls: true,
+                    ..AudioCapabilities::default()
+                },
+            },
+        ],
+        endpoints,
+        streams,
+        media_sessions,
+        routes,
+        defaults,
+        truncated,
+    };
+    Json(serde_json::json!({
+        "ok": true,
+        "backend": "windows.wasapi",
+        "applies_routes": false,
+        "truncated": graph.truncated,
+        "graph": graph,
+    }))
+    .into_response()
+}
+
+fn windows_audio_defaults(
+    endpoints: &[AudioEndpoint],
+    policy: AudioDefaultPolicy,
+) -> AudioDefaultDevices {
+    let default_for = |direction, preferred_roles: [AudioDeviceRole; 3]| {
+        preferred_roles.iter().find_map(|preferred| {
+            endpoints
+                .iter()
+                .find(|endpoint| {
+                    endpoint.direction == direction && endpoint.default_roles.contains(preferred)
+                })
+                .map(|endpoint| endpoint.id.clone())
+        })
+    };
+    let system_output_id = default_for(
+        AudioDirection::Sink,
+        [
+            AudioDeviceRole::Multimedia,
+            AudioDeviceRole::Console,
+            AudioDeviceRole::Communications,
+        ],
+    );
+    let system_input_id = default_for(
+        AudioDirection::Source,
+        [
+            AudioDeviceRole::Multimedia,
+            AudioDeviceRole::Console,
+            AudioDeviceRole::Communications,
+        ],
+    );
+    AudioDefaultDevices {
+        policy,
+        system_output_id,
+        system_input_id,
+        selected_output_id: None,
+        selected_input_id: None,
+        // The policy is persisted but no Windows backend currently applies it.
+        status: AudioDefaultStatus::NotApplied,
     }
 }
 

@@ -18,6 +18,9 @@ pub struct AudioGraph {
     pub endpoints: Vec<AudioEndpoint>,
     /// Discovered application streams.
     pub streams: Vec<AudioStream>,
+    /// Discovered media-control sessions, independent of audio graph routes.
+    #[serde(default)]
+    pub media_sessions: Vec<AudioMediaSession>,
     /// Desired routes and their current runtime realization.
     pub routes: Vec<AudioRoute>,
     /// System defaults and Ozma's policy for handling default changes.
@@ -268,6 +271,8 @@ pub enum AudioDefaultStatus {
     SystemChanged,
     /// A pinned endpoint is absent or unavailable.
     PinnedUnavailable,
+    /// Policy is recorded, but this backend has not enforced it.
+    NotApplied,
 }
 
 /// Broad endpoint class independent of the backend's naming convention.
