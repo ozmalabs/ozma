@@ -144,6 +144,50 @@ logs or session events. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
+### QUIC backends and kernel probe (Q3)
+
+Native sessions run over a pluggable `QuicBackend` in `ozma-transport`. The
+trait covers listener bind/accept, client connect, bidirectional and
+unidirectional streams, RFC 9221 datagrams, close codes, local/remote
+addresses, ALPN and certificate handling:
+
+- `UserspaceQuicBackend` adapts the existing `quinn` + `rustls` + `rcgen` code.
+  ALPN, certificate pinning, channel ids and the
+  `[channel: u8][length: u32 BE][payload]` framing are unchanged.
+- `KernelQuicBackend` is compiled behind the `kernel-quic` feature. It is an
+  honest stub: construction requires a successful probe, and every
+  bind/connect returns a typed `NotImplemented` until the mainline-next kernel
+  API is pinned. It never falls back to userspace internally.
+
+Selection is process-wide:
+
+| `OZMA_QUIC_BACKEND` | Behaviour |
+|---|---|
+| `auto` (default) | Kernel only when `kernel-quic` is compiled **and** the probe succeeds; userspace otherwise |
+| `userspace` | Always `quinn` |
+| `kernel` | Kernel only; typed `BackendUnavailable` when the feature or probe is missing, `NotImplemented` while the adapter is a stub |
+
+The probe (`KernelQuicProbe`) is Linux-only and cached for the life of the
+process. It attempts
+`socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC=261)` through `socket2` (constant 261
+is used because `libc` 0.2 does not define it yet) and reports
+`Supported` or `Unavailable { message }` with the OS error. No socket is kept
+open. Non-Linux hosts report unavailable. Because the socket can exist before
+the datapath adapter is wired, the feature is off by default and userspace
+remains the shipping default.
+
+`ozma_transport::quic::backend_status()` returns the requested selection, the
+resolved backend (`None` on a typed selection failure), the cached probe result
+and a one-line explanation. The node's diagnostic report exposes the same
+snapshot as the `quic-backend` check. Session listeners can also be bound with
+an explicit backend (`QuicServer::bind_with_backend` /
+`QuicClient::connect_with_backend`) for tests and CI matrices.
+
+Kernel datapath work is deferred until the exact mainline-next
+`IPPROTO_QUIC` API (socket options, stream/datagram syscalls, ALPN and
+certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
+the same trait; no wire or channel change is needed.
+
 ## Mesh transports (QUIC alternative to WireGuard)
 
 The mesh overlay (`10.200.0.0/16`, routes, DNS and policy) can be carried by

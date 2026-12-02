@@ -586,6 +586,19 @@ impl NodeBackend for SessionBackend {
                 "Virtual displays are not supported; use a labelled mirror",
             ));
         }
+        let quic_backend = ozma_transport::quic::backend_status();
+        match quic_backend.selected {
+            Some(kind) => checks.push(DiagnosticCheck::ok(
+                "quic-backend",
+                format!("QUIC backend: {} ({})", kind.as_str(), quic_backend.detail),
+            )),
+            None => checks.push(
+                DiagnosticCheck::fail("quic-backend", quic_backend.detail.clone())
+                    .with_remediation(
+                    "Set OZMA_QUIC_BACKEND=userspace, or install/enable kernel QUIC on Ozma OS.",
+                ),
+            ),
+        }
         let sessions = self.manager.list();
         let active = sessions
             .iter()

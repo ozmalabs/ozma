@@ -47,9 +47,15 @@ pub use event::{CloseReason, TransportEvent};
 pub use loopback::{LoopbackConfig, LoopbackTransport};
 pub use metrics::TransportMetrics;
 pub use offer::{session_offer, SessionOfferBuilder, TransportDescriptorBuilder};
+#[cfg(feature = "kernel-quic")]
+pub use quic::KernelQuicBackend;
 #[cfg(feature = "quic")]
 pub use quic::{
-    QuicClient, QuicConfig, QuicSender, QuicServer, QuicTransport, SelfSignedCertificate, ALPN,
+    backend_status, select_backend, selected_backend, BackendSelection, KernelQuicProbe,
+    KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind, QuicBackendStatus,
+    QuicClient, QuicConfig, QuicConnection, QuicListener, QuicRecvStream, QuicSendStream,
+    QuicSender, QuicServer, QuicTransport, SelfSignedCertificate, UserspaceQuicBackend, ALPN,
+    QUIC_BACKEND_ENV,
 };
 pub use transport::SessionTransport;
 #[cfg(feature = "webtransport")]

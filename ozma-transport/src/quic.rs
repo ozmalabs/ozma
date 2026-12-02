@@ -24,10 +24,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use ozma_protocol::{codes, ApiError, ChannelKind, Result, TransportMode};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
-use quinn::{
-    Connection, ConnectionError, Endpoint, IdleTimeout, ReadError, ReadExactError, RecvStream,
-    SendDatagramError, ServerConfig, TransportConfig, VarInt,
-};
+use quinn::{IdleTimeout, ServerConfig, TransportConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
@@ -38,6 +35,17 @@ use crate::error::{channel_unknown, payload_too_large, protocol_error, transport
 use crate::event::{CloseReason, TransportEvent};
 use crate::metrics::{Metrics, TransportMetrics};
 use crate::transport::SessionTransport;
+
+pub mod backend;
+#[cfg(feature = "kernel-quic")]
+pub use backend::KernelQuicBackend;
+pub use backend::{
+    backend_status, select_backend, select_backend_with, selected_backend, BackendSelection,
+    KernelQuicProbe, KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind,
+    QuicBackendStatus, QuicConnection, QuicConnectionError, QuicListener, QuicReadError,
+    QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
+    KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
+};
 
 /// ALPN for native Ozma QUIC sessions.
 pub const ALPN: &str = "ozma/1";
@@ -155,8 +163,8 @@ enum Role {
 }
 
 struct QuicInner {
-    conn: Connection,
-    send: Mutex<quinn::SendStream>,
+    conn: Arc<dyn QuicConnection>,
+    send: Mutex<Box<dyn QuicSendStream>>,
     closed: AtomicBool,
     metrics: Arc<Metrics>,
 }
@@ -170,7 +178,7 @@ pub struct QuicTransport {
     inner: Arc<QuicInner>,
     rx: mpsc::Receiver<TransportEvent>,
     map: ChannelMap,
-    endpoint: Option<Endpoint>,
+    endpoint: Option<Arc<dyn QuicListener>>,
     owns_endpoint: bool,
     recv_closed: Option<CloseReason>,
     control_reader: JoinHandle<()>,
@@ -255,13 +263,14 @@ impl QuicTransport {
     }
 
     async fn start(
-        conn: Connection,
+        conn: Box<dyn QuicConnection>,
         map: ChannelMap,
         config: &QuicConfig,
-        endpoint: Option<Endpoint>,
+        endpoint: Option<Arc<dyn QuicListener>>,
         owns_endpoint: bool,
         role: Role,
     ) -> Result<Self> {
+        let conn: Arc<dyn QuicConnection> = Arc::from(conn);
         let opened = match role {
             Role::Server => timeout(config.handshake_timeout, conn.accept_bi()).await,
             Role::Client => timeout(config.handshake_timeout, conn.open_bi()).await,
@@ -270,11 +279,11 @@ impl QuicTransport {
             Ok(Ok(streams)) => streams,
             Ok(Err(error)) => {
                 let api = transport_unavailable(format!("QUIC control stream failed: {error}"));
-                conn.close(VarInt::from_u32(1), b"control stream failed");
+                conn.close(1, b"control stream failed");
                 return Err(api);
             }
             Err(_) => {
-                conn.close(VarInt::from_u32(1), b"control stream timeout");
+                conn.close(1, b"control stream timeout");
                 return Err(timeout_error(
                     "opening the QUIC control stream",
                     config.handshake_timeout,
@@ -292,7 +301,6 @@ impl QuicTransport {
             map.clone(),
             metrics.clone(),
             closed_once.clone(),
-            conn.clone(),
         ));
         let datagram_reader = tokio::spawn(read_datagrams(
             conn.clone(),
@@ -364,12 +372,11 @@ impl SessionTransport for QuicTransport {
             return Ok(());
         }
         self.inner.metrics.mark_closed();
-        self.inner
-            .conn
-            .close(VarInt::from_u32(0), reason.as_str().as_bytes());
+        self.inner.conn.close(0, reason.as_str().as_bytes());
         if self.owns_endpoint {
+            self.inner.conn.close_endpoint(0, b"session closed");
             if let Some(endpoint) = &self.endpoint {
-                endpoint.close(VarInt::from_u32(0), b"session closed");
+                endpoint.close(0, b"session closed");
             }
         }
         Ok(())
@@ -388,9 +395,7 @@ impl Drop for QuicTransport {
         self.datagram_reader.abort();
         if !self.inner.closed.swap(true, Ordering::SeqCst) {
             self.inner.metrics.mark_closed();
-            self.inner
-                .conn
-                .close(VarInt::from_u32(0), b"transport dropped");
+            self.inner.conn.close(0, b"transport dropped");
         }
     }
 }
@@ -498,22 +503,22 @@ async fn send_payload(
             inner.metrics.record_sent(payload.len(), true);
             Ok(())
         }
-        Err(SendDatagramError::TooLarge) => {
+        Err(QuicSendDatagramError::TooLarge) => {
             inner.metrics.record_send_error();
             Err(payload_too_large(channel, payload.len(), capacity))
         }
-        Err(SendDatagramError::UnsupportedByPeer | SendDatagramError::Disabled) => {
+        Err(QuicSendDatagramError::Unsupported | QuicSendDatagramError::Disabled) => {
             inner.metrics.record_send_error();
             Err(ApiError::new(
                 codes::UNSUPPORTED,
                 "QUIC datagrams are not available on this connection",
             ))
         }
-        Err(SendDatagramError::ConnectionLost(error)) => {
+        Err(QuicSendDatagramError::ConnectionLost(reason)) => {
             inner.metrics.record_send_error();
             inner.metrics.mark_closed();
             Err(transport_unavailable(format!(
-                "QUIC datagram send failed: {error}"
+                "QUIC datagram send failed: connection lost ({reason:?})"
             )))
         }
     }
@@ -521,8 +526,8 @@ async fn send_payload(
 
 /// A QUIC listener that accepts one session connection at a time.
 pub struct QuicServer {
-    endpoint: Endpoint,
-    certificate: CertificateDer<'static>,
+    listener: Arc<dyn QuicListener>,
+    backend: QuicBackendKind,
     config: QuicConfig,
     channels: ChannelMap,
 }
@@ -531,6 +536,7 @@ impl fmt::Debug for QuicServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("QuicServer")
             .field("local_addr", &self.local_addr().ok())
+            .field("backend", &self.backend)
             .field("channels", &self.channels.len())
             .finish()
     }
@@ -540,7 +546,8 @@ impl QuicServer {
     /// Bind on `addr`, generating a self-signed `localhost` certificate and
     /// using the default session channel map.
     ///
-    /// Must be called from within a Tokio runtime. Use port 0 in tests.
+    /// The backend comes from [`QUIC_BACKEND_ENV`]. Must be called from within
+    /// a Tokio runtime. Use port 0 in tests.
     pub fn bind(addr: SocketAddr) -> Result<Self> {
         Self::bind_with_config(addr, QuicConfig::default(), ChannelMap::default_session())
     }
@@ -551,14 +558,27 @@ impl QuicServer {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<Self> {
-        let certificate = SelfSignedCertificate::generate(&config.certificate_names)?;
-        let server_config = build_server_config(&config, &certificate)?;
-        let endpoint = Endpoint::server(server_config, addr).map_err(|error| {
-            ApiError::internal(format!("failed to bind QUIC endpoint on {addr}: {error}"))
-        })?;
+        let backend = selected_backend()?;
+        Self::bind_with_backend(addr, config, channels, backend.as_ref())
+    }
+
+    /// Bind with an explicitly chosen backend.
+    ///
+    /// This is the entry point for tests and for a caller that already resolved
+    /// policy; the environment is still authoritative for
+    /// [`QuicServer::bind`].
+    pub fn bind_with_backend(
+        addr: SocketAddr,
+        config: QuicConfig,
+        channels: ChannelMap,
+        backend: &dyn QuicBackend,
+    ) -> Result<Self> {
+        let kind = backend.kind();
+        let listener: Arc<dyn QuicListener> = backend.bind(addr, &config)?.into();
+        tracing::debug!(%addr, backend = kind.as_str(), "bound QUIC session listener");
         Ok(Self {
-            endpoint,
-            certificate: certificate.certificate,
+            listener,
+            backend: kind,
             config,
             channels,
         })
@@ -566,14 +586,22 @@ impl QuicServer {
 
     /// The bound address, including the actual port when port 0 was requested.
     pub fn local_addr(&self) -> Result<SocketAddr> {
-        self.endpoint.local_addr().map_err(|error| {
-            ApiError::internal(format!("QUIC endpoint has no local address: {error}"))
-        })
+        self.listener.local_addr()
     }
 
     /// DER certificate clients should trust or pin.
     pub fn certificate_der(&self) -> &[u8] {
-        self.certificate.as_ref()
+        self.listener.certificate_der()
+    }
+
+    /// ALPN protocols this listener accepts.
+    pub fn alpn(&self) -> &[Vec<u8>] {
+        self.listener.alpn()
+    }
+
+    /// Which QUIC backend is serving this listener.
+    pub fn backend(&self) -> QuicBackendKind {
+        self.backend
     }
 
     /// The server's channel map (for diagnostics).
@@ -586,30 +614,12 @@ impl QuicServer {
     /// The returned transport must be kept alive for the lifetime of the
     /// session.
     pub async fn accept(&self) -> Result<QuicTransport> {
-        let incoming = timeout(self.config.handshake_timeout, self.endpoint.accept())
-            .await
-            .map_err(|_| {
-                timeout_error("accepting a QUIC connection", self.config.handshake_timeout)
-            })?
-            .ok_or_else(|| transport_unavailable("QUIC endpoint is closed"))?;
-        let remote = incoming.remote_address();
-        let conn = timeout(self.config.handshake_timeout, incoming)
-            .await
-            .map_err(|_| {
-                timeout_error(
-                    "completing the QUIC handshake",
-                    self.config.handshake_timeout,
-                )
-            })?
-            .map_err(|error| {
-                transport_unavailable(format!("QUIC handshake with {remote} failed: {error}"))
-            })?;
-        tracing::debug!(%remote, "accepted QUIC session connection");
+        let conn = self.listener.accept().await?;
         QuicTransport::start(
             conn,
             self.channels.clone(),
             &self.config,
-            Some(self.endpoint.clone()),
+            Some(self.listener.clone()),
             false,
             Role::Server,
         )
@@ -618,7 +628,7 @@ impl QuicServer {
 
     /// Stop accepting new connections.
     pub fn close(&self) {
-        self.endpoint.close(VarInt::from_u32(0), b"server closed");
+        self.listener.close(0, b"server closed");
     }
 }
 
@@ -652,32 +662,36 @@ impl QuicClient {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<QuicTransport> {
-        let client_config = build_client_config(&config, certificate_der.as_ref())?;
-        let bind: SocketAddr = if addr.is_ipv6() {
-            SocketAddr::from(([0u16; 8], 0))
-        } else {
-            SocketAddr::from(([0u8; 4], 0))
-        };
-        let mut endpoint = Endpoint::client(bind).map_err(|error| {
-            ApiError::internal(format!("failed to create QUIC client endpoint: {error}"))
-        })?;
-        endpoint.set_default_client_config(client_config);
+        let backend = selected_backend()?;
+        Self::connect_with_backend(
+            addr,
+            server_name,
+            certificate_der,
+            config,
+            channels,
+            backend.as_ref(),
+        )
+        .await
+    }
 
-        let connecting = endpoint.connect(addr, server_name).map_err(|error| {
-            transport_unavailable(format!("could not start QUIC connect: {error}"))
-        })?;
-        let conn = timeout(config.handshake_timeout, connecting)
-            .await
-            .map_err(|_| timeout_error("connecting over QUIC", config.handshake_timeout))?
-            .map_err(|error| {
-                transport_unavailable(format!("QUIC handshake with {addr} failed: {error}"))
-            })?;
-        tracing::debug!(%addr, "connected QUIC session");
-        QuicTransport::start(conn, channels, &config, Some(endpoint), true, Role::Client).await
+    /// Connect with an explicitly chosen backend.
+    pub async fn connect_with_backend(
+        addr: SocketAddr,
+        server_name: &str,
+        certificate_der: impl AsRef<[u8]>,
+        config: QuicConfig,
+        channels: ChannelMap,
+        backend: &dyn QuicBackend,
+    ) -> Result<QuicTransport> {
+        let conn = backend
+            .connect(addr, server_name, certificate_der.as_ref(), &config)
+            .await?;
+        tracing::debug!(%addr, backend = backend.kind().as_str(), "connected QUIC session");
+        QuicTransport::start(conn, channels, &config, None, true, Role::Client).await
     }
 }
 
-fn build_server_config(
+pub(super) fn build_server_config(
     config: &QuicConfig,
     certificate: &SelfSignedCertificate,
 ) -> Result<ServerConfig> {
@@ -693,7 +707,10 @@ fn build_server_config(
     Ok(server_config)
 }
 
-fn build_client_config(config: &QuicConfig, certificate_der: &[u8]) -> Result<quinn::ClientConfig> {
+pub(super) fn build_client_config(
+    config: &QuicConfig,
+    certificate_der: &[u8],
+) -> Result<quinn::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots
         .add(CertificateDer::from(certificate_der.to_vec()))
@@ -739,7 +756,7 @@ fn resource_stream_error(error: impl std::fmt::Display) -> ApiError {
     transport_unavailable(format!("QUIC resource stream failed: {error}"))
 }
 
-fn timeout_error(what: &str, duration: Duration) -> ApiError {
+pub(super) fn timeout_error(what: &str, duration: Duration) -> ApiError {
     transport_unavailable(format!(
         "timed out {what} after {} ms",
         duration.as_millis()
@@ -747,19 +764,18 @@ fn timeout_error(what: &str, duration: Duration) -> ApiError {
 }
 
 async fn read_control_stream(
-    mut recv: RecvStream,
+    mut recv: Box<dyn QuicRecvStream>,
     tx: mpsc::Sender<TransportEvent>,
     map: ChannelMap,
     metrics: Arc<Metrics>,
     closed_once: Arc<AtomicBool>,
-    conn: Connection,
 ) {
     loop {
         let mut header = [0u8; 5];
         match recv.read_exact(&mut header).await {
             Ok(()) => {}
             Err(error) => {
-                let reason = reason_for_read_exact(&error, &conn);
+                let reason = reason_for_read_error(&error);
                 if reason == CloseReason::ProtocolError {
                     emit_error(
                         &tx,
@@ -787,7 +803,7 @@ async fn read_control_stream(
         }
         let mut payload = vec![0u8; len];
         if let Err(error) = recv.read_exact(&mut payload).await {
-            let reason = reason_for_read_exact(&error, &conn);
+            let reason = reason_for_read_error(&error);
             if reason == CloseReason::ProtocolError {
                 emit_error(
                     &tx,
@@ -840,14 +856,14 @@ async fn read_control_stream(
 }
 
 async fn read_datagrams(
-    conn: Connection,
+    conn: Arc<dyn QuicConnection>,
     tx: mpsc::Sender<TransportEvent>,
     map: ChannelMap,
     metrics: Arc<Metrics>,
     closed_once: Arc<AtomicBool>,
 ) {
     loop {
-        match conn.read_datagram().await {
+        match conn.recv_datagram().await {
             Ok(datagram) => {
                 if datagram.is_empty() {
                     emit_error(&tx, &metrics, protocol_error("empty QUIC datagram")).await;
@@ -889,13 +905,7 @@ async fn read_datagrams(
                 }
             }
             Err(error) => {
-                let reason = match error {
-                    ConnectionError::ApplicationClosed(_) => CloseReason::PeerClosed,
-                    ConnectionError::LocallyClosed => CloseReason::LocalShutdown,
-                    ConnectionError::TimedOut => CloseReason::Timeout,
-                    _ => CloseReason::TransportError,
-                };
-                finish_closed(&tx, &closed_once, &metrics, reason).await;
+                finish_closed(&tx, &closed_once, &metrics, error.reason).await;
                 return;
             }
         }
@@ -919,31 +929,14 @@ async fn finish_closed(
     }
 }
 
-fn reason_for_read_exact(error: &ReadExactError, conn: &Connection) -> CloseReason {
+fn reason_for_read_error(error: &QuicReadError) -> CloseReason {
     match error {
-        ReadExactError::FinishedEarly(0) => CloseReason::PeerClosed,
-        ReadExactError::FinishedEarly(_) => CloseReason::ProtocolError,
-        ReadExactError::ReadError(ReadError::ConnectionLost(error)) => {
-            reason_for_connection_error(error, conn)
-        }
-        ReadExactError::ReadError(ReadError::Reset(_)) => CloseReason::ProtocolError,
-        ReadExactError::ReadError(ReadError::ClosedStream) => CloseReason::PeerClosed,
-        ReadExactError::ReadError(_) => CloseReason::TransportError,
-    }
-}
-
-fn reason_for_connection_error(error: &ConnectionError, conn: &Connection) -> CloseReason {
-    match error {
-        ConnectionError::ApplicationClosed(_) => CloseReason::PeerClosed,
-        ConnectionError::LocallyClosed => CloseReason::LocalShutdown,
-        ConnectionError::TimedOut => CloseReason::Timeout,
-        _ => {
-            if let Some(close_reason) = conn.close_reason() {
-                reason_for_connection_error(&close_reason, conn)
-            } else {
-                CloseReason::TransportError
-            }
-        }
+        QuicReadError::FinishedEarly(0) => CloseReason::PeerClosed,
+        QuicReadError::FinishedEarly(_) => CloseReason::ProtocolError,
+        QuicReadError::ConnectionLost(reason) => *reason,
+        QuicReadError::Reset => CloseReason::ProtocolError,
+        QuicReadError::ClosedStream => CloseReason::PeerClosed,
+        QuicReadError::TooLong | QuicReadError::Other(_) => CloseReason::TransportError,
     }
 }
 

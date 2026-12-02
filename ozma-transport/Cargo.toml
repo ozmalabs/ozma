@@ -9,7 +9,11 @@ license = "AGPL-3.0-only"
 default = ["quic", "turn"]
 # Native QUIC adapter (quinn + rustls + rcgen). Disable this when a dependent
 # crate must build without a QUIC stack.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "tokio/net", "tokio/io-util"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "tokio/net", "tokio/io-util"]
+# Linux kernel QUIC adapter. The probe runs whenever `quic` is enabled so
+# diagnostics can report kernel support; this feature compiles the adapter that
+# will use the mainline-next `IPPROTO_QUIC` datapath once that API is pinned.
+kernel-quic = ["quic"]
 # WebTransport (HTTP/3) listener and native proof client. Mirrors `quic` byte
 # for byte on the channel framing and is what a browser connects to.
 webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
@@ -35,6 +39,9 @@ if-addrs = { version = "0.12", optional = true }
 quinn = { version = "0.11", optional = true, default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rcgen = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "pem"] }
+# Safe wrapper used by the Linux kernel QUIC probe. The crate forbids unsafe
+# code, so the raw `socket(2)` call goes through socket2 rather than libc.
+socket2 = { workspace = true, optional = true }
 
 # WebTransport is opt-in. Default features bring `self-signed` (ECDSA P-256,
 # <=14 day identities) and the ring crypto provider, matching the rest of the
@@ -48,5 +55,9 @@ tokio = { version = "1", features = ["full"] }
 
 [[test]]
 name = "quic_loopback"
+required-features = ["quic"]
+
+[[test]]
+name = "quic_backend"
 required-features = ["quic"]
 

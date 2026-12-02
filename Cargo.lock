@@ -5199,6 +5199,7 @@ dependencies = [
  "quinn",
  "rcgen 0.13.2",
  "rustls",
+ "socket2 0.6.3",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
