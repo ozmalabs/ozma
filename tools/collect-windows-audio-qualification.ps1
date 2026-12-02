@@ -33,7 +33,7 @@ namespace Ozma.WindowsAudioQualification {
         int UnregisterEndpointNotificationCallback(IntPtr callback);
     }
 
-    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-C0A29D7A2964"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IMMDeviceCollection {
         int GetCount(out uint count);
         int Item(uint index, out IMMDevice device);
@@ -268,7 +268,30 @@ try {
             }
         }
     }
-    $report.capabilities.core_audio = @{ status = 'collected' }
+    $endpointStatuses = @(
+        $report.capabilities.render_endpoints.status,
+        $report.capabilities.capture_endpoints.status
+    )
+    if ($endpointStatuses | Where-Object { $_ -notin @('collected', 'partial') }) {
+        $report.capabilities.core_audio = @{
+            status = 'failed'
+            reason = 'one or more endpoint inventories could not be enumerated'
+        }
+    } else {
+        $supportingStatuses = @(
+            $report.capabilities.render_mix_format.status,
+            $report.capabilities.capture_mix_format.status
+        )
+        foreach ($role in @('console', 'multimedia', 'communications')) {
+            $supportingStatuses += $report.capabilities["default_render_$role"].status
+            $supportingStatuses += $report.capabilities["default_capture_$role"].status
+        }
+        if ($supportingStatuses | Where-Object { $_ -ne 'collected' }) {
+            $report.capabilities.core_audio = @{ status = 'partial' }
+        } else {
+            $report.capabilities.core_audio = @{ status = 'collected' }
+        }
+    }
 } catch {
     $report.capabilities.core_audio = @{ status = 'failed'; error = $_.Exception.Message }
 }

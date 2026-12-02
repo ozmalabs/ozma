@@ -54,6 +54,10 @@ jobs:
           foreach ($direction in @('render', 'capture')) {
             if ($null -eq $report.endpoints.$direction) { throw "Missing $direction endpoint inventory." }
             if ($report.endpoints.$direction -isnot [array]) { throw "$direction endpoint inventory is not an array." }
+            $inventoryCapability = $report.capabilities["${direction}_endpoints"]
+            if (-not $inventoryCapability -or $inventoryCapability.status -notin @('collected', 'partial')) {
+              throw "$direction endpoint enumeration failed: $($inventoryCapability.error)"
+            }
             foreach ($endpoint in $report.endpoints.$direction) {
               if (-not $endpoint.id -or -not $endpoint.state) {
                 throw "$direction endpoint record is missing id or state."
@@ -65,6 +69,9 @@ jobs:
             if (-not $capability -or $capability.status -notin @('collected', 'partial', 'failed', 'unavailable')) {
               throw "Capability '$name' is missing a recognized status."
             }
+          }
+          if ($report.capabilities.core_audio.status -notin @('collected', 'partial')) {
+            throw "Core Audio inventory failed: $($report.capabilities.core_audio.reason)"
           }
           if (-not $report.scope -or $report.scope -notmatch 'does not test acoustic output') {
             throw 'Report scope does not state that this is inventory only.'
