@@ -53,12 +53,10 @@ impl XpraSceneFrame {
         let mut width = 0u32;
         let mut height = 0u32;
         for image in &self.commit.images {
-            if image.x >= 0 {
-                width = width.max((image.x as u32).saturating_add(image.width));
-            }
-            if image.y >= 0 {
-                height = height.max((image.y as u32).saturating_add(image.height));
-            }
+            let right = i64::from(image.x) + i64::from(image.width);
+            let bottom = i64::from(image.y) + i64::from(image.height);
+            width = width.max(right.clamp(0, i64::from(u32::MAX)) as u32);
+            height = height.max(bottom.clamp(0, i64::from(u32::MAX)) as u32);
         }
         (width > 0 && height > 0).then_some((width, height))
     }
@@ -580,6 +578,16 @@ mod tests {
             },
             resources: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn display_size_includes_visible_part_of_negative_placements() {
+        let mut frame = scene_frame(1, -2);
+        frame.commit.images[0].width = 5;
+        frame.commit.images[0].y = -3;
+        frame.commit.images[0].height = 7;
+
+        assert_eq!(frame.display_size(), Some((3, 4)));
     }
 
     async fn read_until(stream: &mut TcpStream, name: &str) -> JsonValue {
