@@ -377,7 +377,11 @@ pub async fn admit_data_channel(
     peer_connection: Arc<RTCPeerConnection>,
     data_channel: Arc<RTCDataChannel>,
 ) -> Result<AdmittedServiceChannel, AdapterHandshakeError> {
-    if data_channel.label() != CHANNEL_LABEL {
+    if data_channel.label() != CHANNEL_LABEL
+        || !data_channel.ordered()
+        || data_channel.max_packet_lifetime() != 0
+        || data_channel.max_retransmits() != 0
+    {
         return Err(AdapterHandshakeError::WrongChannel);
     }
     let pinned_key = STANDARD
