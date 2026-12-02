@@ -4161,6 +4161,7 @@ async fn run() -> std::process::ExitCode {
                         address = args.current_i2c_address,
                         "INA219 current sensor configured"
                     );
+                    set_capability(&mut args, &mut config, "current", true);
                     Some(Arc::new(sensor))
                 }
                 Err(error) => {
@@ -4203,7 +4204,10 @@ async fn run() -> std::process::ExitCode {
                 rgb::SpiRgbWriter::open(args.rgb_spi_bus, args.rgb_spi_device, args.rgb_spi_speed)
                     .and_then(|writer| rgb::RgbController::new(led_count, Arc::new(writer)))
             }) {
-                Ok(controller) => Some(Arc::new(controller)),
+                Ok(controller) => {
+                    set_capability(&mut args, &mut config, "rgb", true);
+                    Some(Arc::new(controller))
+                }
                 Err(error) => {
                     error!(error = %error, "RGB configuration rejected");
                     std::process::exit(2);
