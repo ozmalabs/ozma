@@ -38,6 +38,17 @@ and Ozma cannot restore the global default or mutate Windows' per-app saved
 preferences through MMDevice/WASAPI. The current Settings links and explicit
 per-app output controls are valid user-mediated recovery paths.
 
+The current tree also has a user-mode experimental relay for saved app-to-
+output and one-source bus routes. It captures a process tree, uses a polled
+session-mute lease, and renders to a selected WASAPI endpoint. This is a useful
+opt-in trial path without a virtual driver, but it does not reassign the
+application's existing stream, guarantee duplicate-free playback, survive a
+transient PID change as durable routing, or enforce the global default policy.
+Its API and graph continue to report `experimental: true` and
+`applies_routes: false`; it does not satisfy the `KeepSelectedRoutes` release
+gate. Windows Settings links remain the supported manual workaround for
+per-app output preference and default-device recovery.
+
 To make routes independent of Windows' global default, the supported product
 path is a stable Ozma virtual endpoint that applications choose as their
 output, with Ozma routing its streams in user mode. This requires a qualified
