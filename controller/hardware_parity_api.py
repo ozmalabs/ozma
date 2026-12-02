@@ -15,6 +15,7 @@ from ambilight import (
     sample_ambilight_perimeter,
 )
 from cooling_control import evaluate_fan_curve
+from display_importers.registry import import_source
 from macro_rules import MacroRuleError, parse_ahk_script
 from node_parity_client import NodeParityClient
 from twinkle_ddc import resolve_scheduled_brightness
@@ -73,6 +74,22 @@ class _NodeTriggerDispatchRequest(BaseModel):
     node_url: str
     api_token: str | None = None
     event: dict[str, Any] = Field(default_factory=dict)
+
+
+class _NodeRgbGraphTarget(BaseModel):
+    node_url: str
+    api_token: str | None = None
+
+
+class _NodeRgbGraphPayloadRequest(_NodeRgbGraphTarget):
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class _SignalRgbGraphImportRequest(BaseModel):
+    name: str = "layout.signalrgb"
+    content: str
+    node_url: str | None = None
+    api_token: str | None = None
 
 
 def build_hardware_parity_router() -> APIRouter:
@@ -160,5 +177,53 @@ def build_hardware_parity_router() -> APIRouter:
     async def api_node_trigger_dispatch(payload: _NodeTriggerDispatchRequest = Body(...)) -> dict[str, Any]:
         client = NodeParityClient(payload.node_url, api_token=payload.api_token)
         return await client.dispatch_trigger(payload.event)
+
+    @router.post("/node/rgb/graph/drivers")
+    async def api_node_rgb_drivers(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.rgb_graph_drivers()
+
+    @router.post("/node/rgb/graph/layout/get")
+    async def api_node_rgb_layout_get(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.rgb_graph_layout()
+
+    @router.post("/node/rgb/graph/layout")
+    async def api_node_rgb_layout_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.rgb_graph_set_layout(payload.payload)
+
+    @router.post("/node/rgb/graph/effect")
+    async def api_node_rgb_effect_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.rgb_graph_set_effect(payload.payload)
+
+    @router.post("/node/rgb/graph/frame")
+    async def api_node_rgb_frame(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.rgb_graph_frame()
+
+    @router.post("/node/rgb/graph/import")
+    async def api_node_rgb_import(payload: _SignalRgbGraphImportRequest = Body(...)) -> dict[str, Any]:
+        imported = import_source(
+            payload.name,
+            payload.content.encode("utf-8"),
+            format="signalrgb",
+        )
+        ext = imported.extensions.get("signalrgb", {})
+        rgb_graph = ext.get("rgb_graph", {})
+        applied: dict[str, Any] = {}
+        if payload.node_url:
+            client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+            if "layout" in rgb_graph:
+                applied["layout"] = await client.rgb_graph_set_layout(rgb_graph["layout"])
+            if "effect" in rgb_graph:
+                applied["effect"] = await client.rgb_graph_set_effect(rgb_graph["effect"])
+        return {
+            "format": imported.format,
+            "lossless": imported.lossless,
+            "rgb_graph": rgb_graph,
+            "applied": applied,
+        }
 
     return router

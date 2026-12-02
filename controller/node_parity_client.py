@@ -40,15 +40,18 @@ class NodeParityClient:
             resp.raise_for_status()
             return dict(resp.json())
 
-    async def capabilities(self) -> dict[str, Any]:
+    async def _get(self, path: str) -> dict[str, Any]:
         async with httpx.AsyncClient(
             base_url=self.base_url,
             timeout=self.timeout_sec,
             transport=self._transport,
         ) as client:
-            resp = await client.get("/api/v1/node/parity/capabilities", headers=self._headers())
+            resp = await client.get(path, headers=self._headers())
             resp.raise_for_status()
             return dict(resp.json())
+
+    async def capabilities(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/parity/capabilities")
 
     async def dispatch_trigger(self, event: Mapping[str, Any]) -> dict[str, Any]:
         return await self._post("/api/v1/node/parity/triggers/dispatch", event)
@@ -95,3 +98,27 @@ class NodeParityClient:
 
     async def evaluate_ztna(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         return await self._post("/api/v1/node/parity/ztna/evaluate", payload)
+
+    async def rgb_graph_drivers(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/drivers")
+
+    async def rgb_graph_devices(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/devices")
+
+    async def rgb_graph_upsert_device(self, device: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/rgb/graph/devices", device)
+
+    async def rgb_graph_layout(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/layout")
+
+    async def rgb_graph_set_layout(self, layout: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/rgb/graph/layout", layout)
+
+    async def rgb_graph_effect(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/effect")
+
+    async def rgb_graph_set_effect(self, effect: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/rgb/graph/effect", effect)
+
+    async def rgb_graph_frame(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/frame")
