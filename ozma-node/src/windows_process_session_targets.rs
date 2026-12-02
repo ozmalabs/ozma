@@ -126,7 +126,7 @@ pub fn discover_active_render_sessions(target_pid: u32) -> Result<ProcessSession
     Ok(ProcessSessionTargets { target_pid, process_ids, sessions })
 }
 
-fn process_tree(target_pid: u32) -> Result<Vec<u32>, String> {
+pub(crate) fn process_tree(target_pid: u32) -> Result<Vec<u32>, String> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
         .map_err(|error| format!("could not snapshot processes: {error}"))?;
     let mut processes = Vec::new();

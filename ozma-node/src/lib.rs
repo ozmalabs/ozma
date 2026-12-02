@@ -75,6 +75,8 @@ pub mod windows_process_loopback;
 #[cfg(windows)]
 pub mod windows_process_session_targets;
 #[cfg(windows)]
+pub mod windows_process_mute_lease;
+#[cfg(windows)]
 pub mod windows_audio_render;
 
 pub use backend::SessionBackend;

@@ -85,8 +85,15 @@ Windows runtime behavior has not yet been qualified.
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
   sessions, restore prior controls, or track child processes/sessions created
-  after its snapshot; it therefore provides no duplicate-audio guarantee. A
-  reversible, worker-owned mute lease remains a separate unimplemented step.
+  after its snapshot; it therefore provides no duplicate-audio guarantee.
+- An internal Windows mute-lease primitive now snapshots active render sessions
+  for a target process tree, saves each session's mute state, and mutes
+  transactionally. It leaves master volume untouched, rolls back earlier mute
+  changes if acquisition fails, offers explicit fallible restoration, and
+  restores mute best-effort on drop. COM sessions stay on the lease worker
+  thread. It does not track newly created processes or
+  sessions, so it is not wired as routing and cannot guarantee duplicate
+  prevention. This primitive has not been validated on a Windows host.
 
 The following are not yet implemented or validated:
 
