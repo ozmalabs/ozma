@@ -62,9 +62,17 @@ pub struct WindowsProcessRelayStatus {
     pub input_packets_received: u64,
     pub input_frames_received: u64,
     pub silent_packets_received: u64,
+    /// Latest Core Audio capture QPC position in 100 ns units; not latency.
+    pub latest_capture_qpc_position_100ns: Option<u64>,
+    /// Capture timestamp to successful WASAPI submission interval, not output latency.
+    pub last_capture_to_submit_us: Option<u64>,
     pub source_sessions_initial: u64,
     pub source_sessions_tracked: u64,
     pub rendered_frames: u64,
+    /// Latest WASAPI padding sample, in frames, when available.
+    pub queued_output_frames: Option<u32>,
+    /// Estimated queued WASAPI duration only; excludes other pipeline/device latency.
+    pub estimated_output_queue_ms: Option<f64>,
     pub dropped_frames: u64,
     /// Source frames dropped before reaching this output's render worker.
     pub fanout_dropped_frames: u64,
@@ -562,6 +570,13 @@ impl ProcessCaptureGroup {
                     snapshot.input_packets_received = output.renderer.input_packets_received();
                     snapshot.input_frames_received = output.renderer.input_frames_received();
                     snapshot.silent_packets_received = output.renderer.silent_packets_received();
+                    snapshot.latest_capture_qpc_position_100ns =
+                        output.renderer.latest_capture_qpc_position_100ns();
+                    snapshot.last_capture_to_submit_us =
+                        output.renderer.last_capture_to_submit_us();
+                    snapshot.queued_output_frames = output.renderer.queued_output_frames();
+                    snapshot.estimated_output_queue_ms =
+                        output.renderer.estimated_output_queue_ms();
                     snapshot.rendered_frames = output.renderer.rendered_frames();
                     snapshot.dropped_frames = output.renderer.dropped_frames();
                     snapshot.fanout_dropped_frames =
@@ -912,9 +927,13 @@ impl WindowsProcessRelayManager {
             input_packets_received: 0,
             input_frames_received: 0,
             silent_packets_received: 0,
+            latest_capture_qpc_position_100ns: None,
+            last_capture_to_submit_us: None,
             source_sessions_initial: 0,
             source_sessions_tracked: 0,
             rendered_frames: 0,
+            queued_output_frames: None,
+            estimated_output_queue_ms: None,
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,

@@ -18,8 +18,8 @@ use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IAudioCaptureClient, IAudioClient,
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX, WAVE_FORMAT_PCM,
@@ -64,6 +64,9 @@ pub struct ProcessLoopbackFormat {
 #[derive(Clone, Debug)]
 pub struct ProcessLoopbackChunk {
     pub frame_count: u32,
+    /// Core Audio's QPC position for the first frame, in 100 ns units.
+    /// This is a capture-clock timestamp, not an end-to-end latency value.
+    pub qpc_position_100ns: Option<u64>,
     /// Interleaved bytes in the exact format reported by `ProcessLoopbackFormat`.
     pub data: Vec<u8>,
     pub silent: bool,
@@ -512,18 +515,30 @@ fn capture_packets(
             let mut data = ptr::null_mut();
             let mut frames = 0;
             let mut flags = 0;
-            unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }
-                .map_err(|error| format!("could not acquire capture packet: {error}"))?;
+            let mut qpc_position_100ns = 0_u64;
+            unsafe {
+                capture.GetBuffer(
+                    &mut data,
+                    &mut frames,
+                    &mut flags,
+                    None,
+                    Some(&mut qpc_position_100ns),
+                )
+            }
+            .map_err(|error| format!("could not acquire capture packet: {error}"))?;
             let byte_count = (frames as usize)
                 .checked_mul(format.block_align as usize)
                 .ok_or_else(|| "capture packet byte count overflowed".to_owned())?;
             let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+            let qpc_position = (flags & (AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32) == 0)
+                .then_some(qpc_position_100ns);
             let packet = if frames > MAX_PACKET_FRAMES || byte_count > MAX_PACKET_BYTES {
                 let _ = unsafe { capture.ReleaseBuffer(frames) };
                 return Err("capture packet exceeds the configured size bound".to_owned());
             } else if silent {
                 ProcessLoopbackChunk {
                     frame_count: frames,
+                    qpc_position_100ns: qpc_position,
                     data: vec![0; byte_count],
                     silent: true,
                 }
@@ -533,6 +548,7 @@ fn capture_packets(
             } else {
                 ProcessLoopbackChunk {
                     frame_count: frames,
+                    qpc_position_100ns: qpc_position,
                     data: unsafe { slice::from_raw_parts(data, byte_count) }.to_vec(),
                     silent: false,
                 }

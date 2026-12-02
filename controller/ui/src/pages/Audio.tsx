@@ -281,9 +281,13 @@ interface WindowsProcessRelay {
   input_packets_received?: number
   input_frames_received?: number
   silent_packets_received?: number
+  latest_capture_qpc_position_100ns?: number | null
+  last_capture_to_submit_us?: number | null
   source_sessions_initial?: number
   source_sessions_tracked?: number
   rendered_frames: number
+  queued_output_frames?: number | null
+  estimated_output_queue_ms?: number | null
   dropped_frames: number
   fanout_dropped_frames?: number
   source_session_poll_interval_ms: number
@@ -574,7 +578,7 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
+          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · latest capture QPC {relay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {relay.last_capture_to_submit_us == null ? '—' : `${relay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {relay.estimated_output_queue_ms == null ? '—' : `${relay.estimated_output_queue_ms.toFixed(1)} ms`} ({relay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
@@ -653,7 +657,7 @@ function WindowsSavedRouteRelay({
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
-              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · output {(latestRelay.gain_millidb / 1000).toFixed(0)} dB {latestRelay.muted ? 'muted' : 'unmuted'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
+              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · output {(latestRelay.gain_millidb / 1000).toFixed(0)} dB {latestRelay.muted ? 'muted' : 'unmuted'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · latest capture QPC {latestRelay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {latestRelay.last_capture_to_submit_us == null ? '—' : `${latestRelay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {latestRelay.estimated_output_queue_ms == null ? '—' : `${latestRelay.estimated_output_queue_ms.toFixed(1)} ms`} ({latestRelay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}

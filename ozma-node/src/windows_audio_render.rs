@@ -8,7 +8,7 @@
 
 use std::mem::size_of;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -23,6 +23,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
 use ozma_audio::gain::{scale_interleaved_samples, SampleEncoding};
@@ -103,6 +104,10 @@ pub struct WindowsWasapiRenderConsumer {
     input_packets_received: Arc<AtomicU64>,
     input_frames_received: Arc<AtomicU64>,
     silent_packets_received: Arc<AtomicU64>,
+    latest_capture_qpc_100ns: Arc<AtomicU64>,
+    last_capture_to_submit_us: Arc<AtomicU64>,
+    queued_output_frames: Arc<AtomicU32>,
+    queued_output_valid: Arc<AtomicBool>,
     /// Source-to-endpoint format information returned by WASAPI at startup.
     pub negotiation: WasapiRenderNegotiation,
     /// A terminal render error, if the worker stopped because of one.
@@ -127,12 +132,20 @@ impl WindowsWasapiRenderConsumer {
         let input_packets_received = Arc::new(AtomicU64::new(0));
         let input_frames_received = Arc::new(AtomicU64::new(0));
         let silent_packets_received = Arc::new(AtomicU64::new(0));
+        let latest_capture_qpc_100ns = Arc::new(AtomicU64::new(0));
+        let last_capture_to_submit_us = Arc::new(AtomicU64::new(u64::MAX));
+        let queued_output_frames = Arc::new(AtomicU32::new(0));
+        let queued_output_valid = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let worker_dropped_frames = Arc::clone(&dropped_frames);
         let worker_rendered_frames = Arc::clone(&rendered_frames);
         let worker_input_packets_received = Arc::clone(&input_packets_received);
         let worker_input_frames_received = Arc::clone(&input_frames_received);
         let worker_silent_packets_received = Arc::clone(&silent_packets_received);
+        let worker_latest_capture_qpc_100ns = Arc::clone(&latest_capture_qpc_100ns);
+        let worker_last_capture_to_submit_us = Arc::clone(&last_capture_to_submit_us);
+        let worker_queued_output_frames = Arc::clone(&queued_output_frames);
+        let worker_queued_output_valid = Arc::clone(&queued_output_valid);
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let (error_tx, error_rx) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -149,6 +162,10 @@ impl WindowsWasapiRenderConsumer {
                     worker_input_packets_received,
                     worker_input_frames_received,
                     worker_silent_packets_received,
+                    worker_latest_capture_qpc_100ns,
+                    worker_last_capture_to_submit_us,
+                    worker_queued_output_frames,
+                    worker_queued_output_valid,
                     startup_tx,
                     error_tx,
                 );
@@ -175,6 +192,10 @@ impl WindowsWasapiRenderConsumer {
             input_packets_received,
             input_frames_received,
             silent_packets_received,
+            latest_capture_qpc_100ns,
+            last_capture_to_submit_us,
+            queued_output_frames,
+            queued_output_valid,
             negotiation,
             errors: error_rx,
         })
@@ -203,6 +224,39 @@ impl WindowsWasapiRenderConsumer {
     /// Input packets flagged silent by Core Audio.
     pub fn silent_packets_received(&self) -> u64 {
         self.silent_packets_received.load(Ordering::Acquire)
+    }
+
+    /// Latest capture packet timestamp reported by Core Audio (100 ns units).
+    /// It cannot be compared to wall time here and is not an end-to-end delay.
+    pub fn latest_capture_qpc_position_100ns(&self) -> Option<u64> {
+        match self.latest_capture_qpc_100ns.load(Ordering::Acquire) {
+            0 => None,
+            value => Some(value),
+        }
+    }
+
+    /// Latest capture-QPC to successful WASAPI submission interval, in us.
+    /// It excludes playback from WASAPI, driver, and acoustic-device latency.
+    pub fn last_capture_to_submit_us(&self) -> Option<u64> {
+        match self.last_capture_to_submit_us.load(Ordering::Acquire) {
+            u64::MAX => None,
+            value => Some(value),
+        }
+    }
+
+    /// Most recent WASAPI queued-frame count, if a padding query succeeded.
+    pub fn queued_output_frames(&self) -> Option<u32> {
+        self.queued_output_valid
+            .load(Ordering::Acquire)
+            .then(|| self.queued_output_frames.load(Ordering::Acquire))
+    }
+
+    /// Estimated duration of frames currently queued inside WASAPI, in ms.
+    /// This excludes capture, app, driver, and acoustic-device latency.
+    pub fn estimated_output_queue_ms(&self) -> Option<f64> {
+        let frames = self.queued_output_frames()?;
+        let rate = self.negotiation.endpoint_mix.sample_rate_hz;
+        queued_frames_duration_ms(frames, rate)
     }
 
     /// Whether the render worker has terminated without an explicit stop.
@@ -257,6 +311,10 @@ fn render_worker(
     input_packets_received: Arc<AtomicU64>,
     input_frames_received: Arc<AtomicU64>,
     silent_packets_received: Arc<AtomicU64>,
+    latest_capture_qpc_100ns: Arc<AtomicU64>,
+    last_capture_to_submit_us: Arc<AtomicU64>,
+    queued_output_frames: Arc<AtomicU32>,
+    queued_output_valid: Arc<AtomicBool>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
 ) {
@@ -271,6 +329,10 @@ fn render_worker(
         &input_packets_received,
         &input_frames_received,
         &silent_packets_received,
+        &latest_capture_qpc_100ns,
+        &last_capture_to_submit_us,
+        &queued_output_frames,
+        &queued_output_valid,
         &startup,
     );
     if let Err(error) = result {
@@ -290,11 +352,16 @@ fn render_loop(
     input_packets_received: &AtomicU64,
     input_frames_received: &AtomicU64,
     silent_packets_received: &AtomicU64,
+    latest_capture_qpc_100ns: &AtomicU64,
+    last_capture_to_submit_us: &AtomicU64,
+    queued_output_frames: &AtomicU32,
+    queued_output_valid: &AtomicBool,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
     let sample_encoding = identify_sample_encoding(input_format)?;
     validate_pcm_layout(input_format, sample_encoding)?;
     let _com = ComGuard::initialize()?;
+    let qpc_frequency = query_qpc_frequency();
     let raw_id = endpoint_id
         .strip_prefix("windows.wasapi:")
         .unwrap_or(endpoint_id);
@@ -383,6 +450,10 @@ fn render_loop(
                 if chunk.silent {
                     silent_packets_received.fetch_add(1, Ordering::AcqRel);
                 }
+                let capture_qpc_position = chunk.qpc_position_100ns;
+                if let Some(qpc_position) = capture_qpc_position {
+                    latest_capture_qpc_100ns.store(qpc_position, Ordering::Release);
+                }
                 let frame_count = chunk.frame_count;
                 let (gain_millidb, muted) = controls.values();
                 let mut chunk = chunk;
@@ -404,16 +475,26 @@ fn render_loop(
                     chunk,
                     &cancel,
                     dropped_frames,
+                    queued_output_frames,
+                    queued_output_valid,
                 ) {
                     Ok(true) => {
                         rendered_frames.fetch_add(frame_count as u64, Ordering::AcqRel);
+                        if let (Some(capture_qpc), Some(now_qpc)) =
+                            (capture_qpc_position, query_qpc_100ns(qpc_frequency))
+                        {
+                            last_capture_to_submit_us
+                                .store(qpc_delta_us(capture_qpc, now_qpc), Ordering::Release);
+                        }
                     }
                     Ok(false) => {}
                     Err(error) => break Err(error),
                 }
             }
             Ok(Err(error)) => break Err(format!("capture source failed: {error}")),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                update_queued_output(&client, queued_output_frames, queued_output_valid)?;
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
         }
     };
@@ -451,6 +532,8 @@ fn render_chunk(
     chunk: ProcessLoopbackChunk,
     cancel: &AtomicBool,
     dropped_frames: &AtomicU64,
+    queued_output_frames: &AtomicU32,
+    queued_output_valid: &AtomicBool,
 ) -> Result<bool, String> {
     if chunk.frame_count == 0 {
         return Ok(false);
@@ -476,6 +559,8 @@ fn render_chunk(
         }
         let padding = unsafe { client.GetCurrentPadding() }
             .map_err(|error| format!("could not read render buffer padding: {error}"))?;
+        queued_output_frames.store(padding, Ordering::Release);
+        queued_output_valid.store(true, Ordering::Release);
         if buffer_frames.saturating_sub(padding) >= chunk.frame_count {
             break;
         }
@@ -502,6 +587,59 @@ fn render_chunk(
         0
     };
     unsafe { render.ReleaseBuffer(chunk.frame_count, flags) }
-        .map(|()| true)
-        .map_err(|error| format!("could not submit render buffer: {error}"))
+        .map_err(|error| format!("could not submit render buffer: {error}"))?;
+    update_queued_output(client, queued_output_frames, queued_output_valid)?;
+    Ok(true)
+}
+
+fn update_queued_output(
+    client: &IAudioClient,
+    queued_output_frames: &AtomicU32,
+    queued_output_valid: &AtomicBool,
+) -> Result<(), String> {
+    let padding = unsafe { client.GetCurrentPadding() }
+        .map_err(|error| format!("could not read render buffer padding: {error}"))?;
+    queued_output_frames.store(padding, Ordering::Release);
+    queued_output_valid.store(true, Ordering::Release);
+    Ok(())
+}
+
+fn queued_frames_duration_ms(frames: u32, sample_rate_hz: u32) -> Option<f64> {
+    (sample_rate_hz > 0).then(|| f64::from(frames) * 1000.0 / f64::from(sample_rate_hz))
+}
+
+fn query_qpc_frequency() -> i64 {
+    let mut frequency = 0_i64;
+    if unsafe { QueryPerformanceFrequency(&mut frequency) }.is_ok() && frequency > 0 {
+        frequency
+    } else {
+        0
+    }
+}
+
+fn query_qpc_100ns(frequency: i64) -> Option<u64> {
+    if frequency <= 0 {
+        return None;
+    }
+    let mut counter = 0_i64;
+    unsafe { QueryPerformanceCounter(&mut counter) }.ok()?;
+    (counter >= 0).then(|| (i128::from(counter) * 10_000_000 / i128::from(frequency)) as u64)
+}
+
+fn qpc_delta_us(capture_100ns: u64, submit_100ns: u64) -> u64 {
+    submit_100ns.saturating_sub(capture_100ns).saturating_add(5) / 10
+}
+
+#[cfg(test)]
+mod tests {
+    use super::queued_frames_duration_ms;
+
+    #[test]
+    fn queued_duration_uses_endpoint_frame_rate_and_rejects_unknown_rate() {
+        assert_eq!(queued_frames_duration_ms(480, 48_000), Some(10.0));
+        assert_eq!(queued_frames_duration_ms(0, 48_000), Some(0.0));
+        assert_eq!(queued_frames_duration_ms(1, 0), None);
+        assert_eq!(qpc_delta_us(100_000, 112_345), 1_235);
+        assert_eq!(qpc_delta_us(200, 100), 0);
+    }
 }
