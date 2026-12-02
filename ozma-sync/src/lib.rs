@@ -10,6 +10,7 @@
 //! - [`semantic`]: Semantic file classification, Git/Git-LFS inspection, and public-hash CAS registry.
 //! - [`storage_index`]: Self-maintained storage index, OS index probing, and WizTree-style disk analyzer.
 
+pub mod backup_snapshot;
 pub mod engine;
 pub mod fastcdc;
 pub mod hash;
@@ -18,6 +19,10 @@ pub mod semantic;
 pub mod storage_index;
 pub mod vclock;
 
+pub use backup_snapshot::{
+    BackupChunkStore, PlaceholderState, ShareLinkSpec, SnapshotFileEntry, SnapshotManifest,
+    VirtualFileStub,
+};
 pub use engine::{
     BlockFetcher, FileEntry, FolderConfig, NoopMirrorFetcher, PublicMirrorFetcher, ReconcileAction,
     ScanSummary, StatCache, SyncEngine,

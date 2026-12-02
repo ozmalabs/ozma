@@ -52,6 +52,7 @@ pub mod node;
 pub mod pump;
 pub mod rotation;
 pub mod tunnel;
+pub mod ztna_fleet;
 
 // Convenience re-exports — `use ozma_mesh::{MeshManager, MeshNode, ...}`.
 pub use dataplane::{
@@ -68,6 +69,11 @@ pub use discovery_auth::{
     DiscoveryAuthError, DEFAULT_MAX_SKEW, DEFAULT_REFRESH_INTERVAL, MAX_SIGNATURE_BYTES,
 };
 pub use error::{MeshError, Result};
+pub use ztna_fleet::{
+    evaluate_fleet_compliance, evaluate_ztna_access, summarize_network_health, DevicePosture,
+    FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
+    ZtnaEffect, ZtnaRule,
+};
 pub use kernel::{
     parse_wg_dump, redact_keys, KernelWgSettings, KernelWgStatus, KernelWireguard, WgDump,
     WgDumpPeer, DEFAULT_KERNEL_INTERFACE, DEFAULT_KERNEL_KEEPALIVE, DEFAULT_KERNEL_MTU,
