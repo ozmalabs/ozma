@@ -813,12 +813,13 @@ step; **Gap** = no Rust path.
    `1cd866d`/`a7586a3`; `demo test` last ended 73 passed / 3 failed on
    controller-only Connect assertions. Full unit pytest is now green
    (2579 passed), but the demo harness itself was not rerun here.
-5. **Python-only surfaces still have no Rust provider.** `/rpa/*`, `/backup/*`,
-   `/ui/windows`, `/serial/*`, `/rgb/*`, `/current` are honest typed 501s but
-  real behavior (including controller proxies and any UI that expects data) is
-  still Python. Meeting detection, Hyper-V, VBAN, v4l2loopback
-   capture, GPIO power, USB PD/emulation, and agent storage/backup/hardware
-   inventory are not even stubbed in some cases.
+5. **Several controller surfaces remain partial.** Unsupported RPA, backup,
+   serial, and UI-window sub-surfaces still return honest typed 501s, while
+   bounded Rust providers now cover real RPA/serial subsets, RGB effects,
+   INA219 current/history, explicit-address SHT31 sensors, and a partial
+   hardware-inventory baseline (with scoped controller read-through where
+   implemented). Meeting detection, Hyper-V, VBAN, v4l2loopback capture,
+   GPIO power, USB PD/emulation, and agent storage/backup remain open.
 6. **Runtime/CI references to the Python trees remain.** `ruff`/`py_compile`
    still cover `softnode/`, `node/`, `agent/`; `build.yml` still builds
    `softnode`/`agent` wheels and PyInstaller agents; `release.yml` still builds
@@ -960,16 +961,17 @@ Per tree:
   path/PD/emulation; Hyper-V, meeting detection wiring, VBAN,
   v4l2loopback `capture_device`; `softnode/install/install.sh` still present;
   softnode tests/conftest still import the tree; CI/build/dev references.
-- **`node/` — not ready.** Satisfied: hardware core routes and typed 501s for
-  RPA/serial/RGB/current. Outstanding: real providers for those surfaces;
-  non-SHT31 expansion sensors/phone/self-management/PD/emulation; GPIO power; board matrix;
+- **`node/` — not ready.** Satisfied: hardware core routes, typed 501s for
+  unsupported sub-surfaces, and bounded RPA/serial/RGB/current providers.
+  Outstanding: remaining RPA/serial parity, non-SHT31 expansion
+  sensors/phone/self-management/PD/emulation; GPIO power; board matrix;
   `node/usb_hid_*` crates; CI/tests.
 - **`agent/` — not ready.** Satisfied: `seat_id`, read-only seat report,
   per-seat Xvfb, input-isolation helper, Rust-default installer. Outstanding:
   `ozma-multiseat`/`ozma-meeting-detect` packaging; node-owned seat lifecycle;
   DRM/compositor and per-seat input consumption; `/audio/nodes`, `/audio/sweep`,
-  `/ui/windows`, `/backup/*` real behavior; clipboard/geometry/wallpaper/room
-  correction; Windows/macOS; `ozma-agent` crate/release/PyInstaller retirement;
+  `/ui/windows`, `/backup/*` real behavior; room correction; Windows/macOS;
+  `ozma-agent` crate/release/PyInstaller retirement;
   `agent/*.rs` prototypes; agent tests/conftest.
 - **`src/`** — already absent; no new prototype detected. Keep it that way.
 
@@ -1205,9 +1207,10 @@ Per tree:
   still present; `tests/conftest.py`, 28 test files, CI/build/dev references.
 - **`node/` — not ready.** Closed: hardware core routes, typed 501s, real RPA
   subset, `/video`, desktop controls, real `dummy_hcd` mass-storage/FunctionFS/
-  USB-IP data path, serial status/read/write/stream and opt-in DTR/RTS control.
-  Outstanding: real providers for backup/UI-windows/RGB/current, remaining
-  legacy serial and RPA element click/bitmap BIOS OCR/boot-order
+  USB-IP data path, serial status/read/write/stream and opt-in DTR/RTS control,
+  plus bounded RGB/current providers and explicit-address SHT31 sensors.
+  Outstanding: real providers for backup/UI-windows, remaining legacy serial
+  and RPA element click/bitmap BIOS OCR/boot-order
   automation, sensors/phone/self-management,
   PD/emulation, GPIO power, board matrix, HID gadget hardware, `node/usb_hid_*`
   crates, CI/tests.
