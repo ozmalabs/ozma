@@ -5924,17 +5924,17 @@ async fn sensors_handler(State(state): State<ConnectionState>) -> Response {
         return sensors_unavailable_response();
     };
     let latest = sensor.latest_json();
-    Json(serde_json::json!({
-        "sensors": [{
-            "id": format!("{}-{:02x}", sensor.sensor_type(), sensor.address()),
-            "type": sensor.sensor_type(),
-            "i2c_addr": format!("0x{:02x}", sensor.address()),
-            "values": latest.as_ref().and_then(|reading| reading.get("values")).cloned(),
-            "units": latest.as_ref().and_then(|reading| reading.get("units")).cloned(),
-            "timestamp": latest.as_ref().and_then(|reading| reading.get("timestamp")).cloned(),
-        }]
-    }))
-    .into_response()
+    let mut item = serde_json::json!({
+        "id": sensor.sensor_id(),
+        "type": sensor.sensor_type(),
+        "values": latest.as_ref().and_then(|reading| reading.get("values")).cloned(),
+        "units": latest.as_ref().and_then(|reading| reading.get("units")).cloned(),
+        "timestamp": latest.as_ref().and_then(|reading| reading.get("timestamp")).cloned(),
+    });
+    if let Some(address) = sensor.i2c_address() {
+        item["i2c_addr"] = serde_json::json!(format!("0x{address:02x}"));
+    }
+    Json(serde_json::json!({ "sensors": [item] })).into_response()
 }
 
 async fn sensors_history_handler(State(state): State<ConnectionState>) -> Response {
@@ -5943,7 +5943,7 @@ async fn sensors_history_handler(State(state): State<ConnectionState>) -> Respon
     };
     Json(serde_json::json!({
         "sensors": [{
-            "id": format!("{}-{:02x}", sensor.sensor_type(), sensor.address()),
+            "id": sensor.sensor_id(),
             "type": sensor.sensor_type(),
             "samples": sensor.history_json(),
         }],
@@ -21068,6 +21068,37 @@ mod tests {
         }
     }
 
+    struct FakeOneWireExpansionSensor;
+
+    impl crate::expansion_sensors::ExpansionSensor for FakeOneWireExpansionSensor {
+        fn address(&self) -> u8 {
+            0
+        }
+        fn i2c_address(&self) -> Option<u8> {
+            None
+        }
+        fn sensor_id(&self) -> String {
+            "generic-temperature-28-000000000001".into()
+        }
+        fn sensor_type(&self) -> &str {
+            "generic-temperature"
+        }
+        fn sample(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn latest_json(&self) -> Option<Value> {
+            Some(
+                serde_json::json!({"values":{"temperature_mc":21000},"units":{"temperature_mc":"mCel"},"timestamp":1.0}),
+            )
+        }
+        fn history_json(&self) -> Vec<Value> {
+            vec![self.latest_json().unwrap()]
+        }
+        fn metrics_json(&self) -> Option<Value> {
+            Some(serde_json::json!({"sensor.generic-temperature.temperature_mc":21000}))
+        }
+    }
+
     #[tokio::test]
     async fn expansion_sensor_routes_report_unconfigured_and_sht31_values() {
         let (state, _) = input_state(SINK_FAKE_RECORDING);
@@ -21090,6 +21121,23 @@ mod tests {
         let (status, body) = get_json(&app, "/sensors/metrics").await;
         assert_eq!(status, StatusCode::OK);
         assert!(body["sensor.sht31.temperature"].is_number());
+
+        let sensor = Arc::new(FakeOneWireExpansionSensor);
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let app = legacy_router(state.with_expansion_sensor(Some(sensor)));
+        let (status, body) = get_json(&app, "/sensors").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["sensors"][0]["id"],
+            "generic-temperature-28-000000000001"
+        );
+        assert!(body["sensors"][0].get("i2c_addr").is_none());
+        let (status, body) = get_json(&app, "/sensors/history").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["sensors"][0]["id"],
+            "generic-temperature-28-000000000001"
+        );
     }
 
     struct FakeRgbWriter(Arc<Mutex<Vec<Vec<[u8; 3]>>>>);

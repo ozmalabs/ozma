@@ -116,7 +116,9 @@ initialize/sample/control/value APIs. Fake-backend tests cover exact I²C
 combined transactions, SPI full-duplex clock bytes, allowlist rejection, and
 initialization requirements. `DeviceIrSensor` adapts numeric and boolean IR
 outputs to Ozma's existing sensor API, including units, ranges, history, and
-metrics. The node can select the embedded Si7021 with
+metrics. Its generic sensor binding supports allowlisted I²C artifacts and a
+single explicitly selected 1-Wire temperature ROM; 1-Wire identities use
+ROM-based sensor IDs and omit the I²C address field. The node can select the embedded Si7021 with
 `--expansion-sensor-type si7021 --expansion-sensor-i2c-bus N`; it requires an
 exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
 the normal sensor sampler. A fake-I²C provider test covers the full identity,
@@ -169,10 +171,15 @@ spec-to-artifact path (`cargo run -p ozma-device-ir --bin
 ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
 output and CLI tests. The node accepts a bounded external artifact through
 `--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT` when selected with
-`--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
-explicit I²C bus and exact address allowlist, then runs the artifact through
-the same sensor lifecycle and output publication as the embedded Si7021.
-The generic sensor route supports I²C sensor scalar outputs. Control-only
+`--expansion-sensor-type device-ir`. It revalidates ABI/digest and runs the
+artifact through the same sensor lifecycle and output publication as the
+embedded Si7021. I²C artifacts require an explicit bus and exact address
+allowlist. A
+1-Wire temperature artifact instead uses `--onewire --device-ir-onewire-rom-id
+XX-XXXXXXXXXXXX`; it must declare a single 1-Wire
+binding and use exactly that ROM in its temperature reads. The existing
+bounded reader addresses the configured ROM directly and rejects missing or
+bad-CRC readings. Control-only
 artifacts can also be loaded with `--device-ir-artifact` and explicit
 `--device-ir-i2c-map ID:BUS` bindings, then invoked through guarded
 `POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed

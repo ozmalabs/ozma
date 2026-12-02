@@ -40,6 +40,15 @@ pub fn scale_decimal_parameter(
 /// Common object-safe interface used by the node's sensor routes and sampler.
 pub trait ExpansionSensor: Send + Sync {
     fn address(&self) -> u8;
+    /// I²C address when this sensor is attached over I²C. Non-I²C providers
+    /// return `None` so compatibility JSON does not invent an address.
+    fn i2c_address(&self) -> Option<u8> {
+        Some(self.address())
+    }
+    /// Stable public identity for this physical sensor instance.
+    fn sensor_id(&self) -> String {
+        format!("{}-{:02x}", self.sensor_type(), self.address())
+    }
     fn sensor_type(&self) -> &str;
     fn sampling_interval(&self) -> Duration {
         SAMPLE_INTERVAL

@@ -899,6 +899,14 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
+    /// Explicit 1-Wire ROM id for an external Device IR sensor. The artifact
+    /// must declare and read this exact device; `--onewire` must be enabled.
+    #[arg(
+        long = "device-ir-onewire-rom-id",
+        env = "OZMA_DEVICE_IR_ONEWIRE_ROM_ID"
+    )]
+    pub device_ir_onewire_rom_id: Option<String>,
+
     /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, `scd40`, `lis3dh`, `adxl345`, `stusb4500`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
@@ -2216,8 +2224,21 @@ async fn run() -> std::process::ExitCode {
         error!("--device-ir-artifact is required when --expansion-sensor-type device-ir is selected");
         return std::process::ExitCode::FAILURE;
     }
-    if wants_external_device_ir && args.expansion_sensor_i2c_bus.is_none() {
-        error!("--expansion-sensor-i2c-bus is required to run a device IR sensor");
+    if wants_external_device_ir
+        && args.expansion_sensor_i2c_bus.is_none()
+        && args.device_ir_onewire_rom_id.is_none()
+    {
+        error!(
+            "device IR sensors require --expansion-sensor-i2c-bus or --device-ir-onewire-rom-id"
+        );
+        return std::process::ExitCode::FAILURE;
+    }
+    if args.device_ir_onewire_rom_id.is_some()
+        && (!wants_external_device_ir
+            || args.expansion_sensor_i2c_bus.is_some()
+            || args.onewire.is_none())
+    {
+        error!("--device-ir-onewire-rom-id requires --expansion-sensor-type device-ir, --device-ir-artifact, --onewire, and no --expansion-sensor-i2c-bus");
         return std::process::ExitCode::FAILURE;
     }
 
@@ -4248,7 +4269,43 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
-    let expansion_sensor = if let Some(bus) = args.expansion_sensor_i2c_bus {
+    let expansion_sensor = if let Some(rom_id) = args.device_ir_onewire_rom_id.as_deref() {
+        #[cfg(target_os = "linux")]
+        {
+            let sensor = external_device_ir
+                .as_ref()
+                .ok_or_else(|| "--device-ir-artifact is required for 1-Wire device-ir".to_owned())
+                .and_then(|artifact| {
+                    ozma_node::device_ir_sensor::DeviceIrSensor::on_onewire(
+                        artifact,
+                        bus_state.clone(),
+                        rom_id,
+                    )
+                    .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                });
+            match sensor {
+                Ok(sensor) => {
+                    info!(
+                        sensor = sensor.sensor_id(),
+                        sensor_type = sensor.sensor_type(),
+                        "1-Wire Device IR sensor configured"
+                    );
+                    set_capability(&mut args, &mut config, "sensors", true);
+                    Some(sensor)
+                }
+                Err(error) => {
+                    error!(error = %error, "1-Wire Device IR sensor configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = rom_id;
+            error!("1-Wire Device IR sensors are supported only on Linux");
+            std::process::exit(2);
+        }
+    } else if let Some(bus) = args.expansion_sensor_i2c_bus {
         #[cfg(target_os = "linux")]
         {
             let sensor: Result<Arc<dyn expansion_sensors::ExpansionSensor>, String> =
@@ -4405,7 +4462,7 @@ async fn run() -> std::process::ExitCode {
                 Ok(sensor) => {
                     info!(
                         bus,
-                        address = sensor.address(),
+                        sensor = sensor.sensor_id(),
                         sensor_type = sensor.sensor_type(),
                         "expansion sensor configured"
                     );
@@ -7822,6 +7879,28 @@ mod tests {
         }
 
         assert!(try_parse_args(["ozma-node", "--kvm-kind", "unknown"]).is_err());
+    }
+
+    #[test]
+    fn device_ir_onewire_rom_binding_is_explicit_and_opt_in() {
+        let defaults = parse_args(["ozma-node"]);
+        assert!(defaults.device_ir_onewire_rom_id.is_none());
+        let parsed = parse_args([
+            "ozma-node",
+            "--expansion-sensor-type",
+            "device-ir",
+            "--device-ir-artifact",
+            "/tmp/sensor.artifact.json",
+            "--onewire",
+            "--device-ir-onewire-rom-id",
+            "28-000000000001",
+        ]);
+        assert_eq!(
+            parsed.device_ir_onewire_rom_id.as_deref(),
+            Some("28-000000000001")
+        );
+        assert_eq!(parsed.onewire.as_deref(), Some("true"));
+        assert!(parsed.expansion_sensor_i2c_bus.is_none());
     }
 
     #[test]

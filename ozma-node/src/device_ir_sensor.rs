@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Generic sensor-provider bridge for validated device IR programs.
 //!
-//! This adapter is limited to definitions with an I²C address and sensor-like
-//! outputs because it implements the legacy `ExpansionSensor` interface.
+//! This adapter supports explicit I²C and 1-Wire sensor bindings and
+//! sensor-like outputs through the legacy `ExpansionSensor` interface.
 
 use crate::buses::{device_ir::DeviceRunner, BusState};
 use crate::expansion_sensors::{ExpansionSensor, HISTORY_CAPACITY};
@@ -33,7 +33,8 @@ struct State {
 /// Runs a compiled IR sensor through Ozma's allowlisted bus service and exposes
 /// its declared output names and units through the existing sensor API.
 pub struct DeviceIrSensor {
-    address: u8,
+    address: Option<u8>,
+    sensor_id: String,
     device_id: String,
     sampling_interval: Duration,
     outputs: BTreeMap<String, Output>,
@@ -41,6 +42,52 @@ pub struct DeviceIrSensor {
 }
 
 impl DeviceIrSensor {
+    /// Bind a one-wire-only artifact to one operator-selected ROM id. Every
+    /// temperature read in the artifact must name that same validated ROM id.
+    pub fn on_onewire(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        rom_id: &str,
+    ) -> Result<Self, String> {
+        if !valid_rom_id(rom_id) {
+            return Err("1-Wire ROM id must be canonical lowercase xx-xxxxxxxxxxxx".into());
+        }
+        if artifact.spec.buses.len() != 1
+            || !matches!(
+                artifact.spec.buses[0].bus,
+                ozma_device_ir::Bus::OneWire { .. }
+            )
+        {
+            return Err("1-Wire sensor provider requires exactly one 1-Wire binding".into());
+        }
+        let bus_id = artifact.spec.buses[0].id.as_str();
+        let mut seen_read = false;
+        for steps in std::iter::once(artifact.spec.program.init.as_slice())
+            .chain(std::iter::once(artifact.spec.program.sample.as_slice()))
+            .chain(
+                artifact
+                    .spec
+                    .program
+                    .controls
+                    .values()
+                    .map(|control| control.steps()),
+            )
+        {
+            validate_onewire_steps(steps, bus_id, rom_id, &mut seen_read)?;
+        }
+        if !seen_read {
+            return Err("1-Wire sensor artifact has no temperature read operation".into());
+        }
+        let runner = DeviceRunner::new(artifact, bus_state, BTreeMap::new())
+            .map_err(|error| error.to_string())?;
+        Self::with_runner(
+            artifact,
+            runner,
+            None,
+            format!("{}-{rom_id}", artifact.device_id),
+        )
+    }
+
     /// Bind every I²C bus in a sensor definition to one explicitly configured
     /// physical bus number. The device's own address and exact allowlist entry
     /// must agree before construction succeeds.
@@ -176,6 +223,24 @@ impl DeviceIrSensor {
         let address = u8::try_from(address)
             .map_err(|_| "ExpansionSensor adapter requires an 8-bit I²C address".to_owned())?;
 
+        let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
+            .map_err(|error| error.to_string())?
+            .with_i2c_addresses(i2c_addresses)
+            .with_spi_device_paths(spi_device_paths);
+        Self::with_runner(
+            artifact,
+            runner,
+            Some(address),
+            format!("{}-{address:02x}", artifact.device_id),
+        )
+    }
+
+    fn with_runner(
+        artifact: &CompiledArtifact,
+        runner: DeviceRunner,
+        address: Option<u8>,
+        sensor_id: String,
+    ) -> Result<Self, String> {
         let mut outputs = BTreeMap::new();
         for output in &artifact.spec.outputs {
             match &output.kind {
@@ -197,12 +262,9 @@ impl DeviceIrSensor {
             return Err("device definition declares no sensor outputs".into());
         }
 
-        let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
-            .map_err(|error| error.to_string())?
-            .with_i2c_addresses(i2c_addresses)
-            .with_spi_device_paths(spi_device_paths);
         Ok(Self {
             address,
+            sensor_id,
             device_id: artifact.device_id.clone(),
             sampling_interval: Duration::from_millis(u64::from(
                 artifact
@@ -302,7 +364,15 @@ impl DeviceIrSensor {
 
 impl ExpansionSensor for DeviceIrSensor {
     fn address(&self) -> u8 {
+        self.address.unwrap_or_default()
+    }
+
+    fn i2c_address(&self) -> Option<u8> {
         self.address
+    }
+
+    fn sensor_id(&self) -> String {
+        self.sensor_id.clone()
     }
 
     fn sensor_type(&self) -> &str {
@@ -355,6 +425,43 @@ impl ExpansionSensor for DeviceIrSensor {
         }
         (!metrics.is_empty()).then_some(Value::Object(metrics))
     }
+}
+
+fn valid_rom_id(raw: &str) -> bool {
+    raw.len() == 15
+        && raw.as_bytes()[2] == b'-'
+        && raw
+            .as_bytes()
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| {
+                index == 2 || byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)
+            })
+}
+
+fn validate_onewire_steps(
+    steps: &[ozma_device_ir::Step],
+    expected_bus: &str,
+    expected_rom: &str,
+    seen_read: &mut bool,
+) -> Result<(), String> {
+    for step in steps {
+        match step {
+            ozma_device_ir::Step::OneWireReadTemperature { bus, rom_id, .. } => {
+                if bus != expected_bus || rom_id != expected_rom {
+                    return Err(format!(
+                        "1-Wire sensor artifact must use binding `{expected_bus}` and configured ROM `{expected_rom}`"
+                    ));
+                }
+                *seen_read = true;
+            }
+            ozma_device_ir::Step::Repeat { steps, .. } => {
+                validate_onewire_steps(steps, expected_bus, expected_rom, seen_read)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn convert_output(output: &Output, value: &IrValue) -> Result<Value, String> {
@@ -426,6 +533,30 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    const ONE_WIRE_ROM: &str = "28-000000000001";
+
+    fn one_wire_artifact() -> CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_value(serde_json::json!({
+            "ir_version": 1,
+            "id": "generic-onewire-temperature",
+            "name": "Generic 1-Wire temperature sensor",
+            "provenance": {"source": "operator-selected 1-Wire device"},
+            "buses": [{"id": "w1", "kind": "one_wire", "bus": "sysfs"}],
+            "program": {
+                "init": [],
+                "sample": [
+                    {"op": "one_wire_read_temperature", "bus": "w1", "rom_id": ONE_WIRE_ROM, "into": "temperature_mc"},
+                    {"op": "emit", "output": "temperature_mc", "value": {"fn": "var", "name": "temperature_mc"}}
+                ]
+            },
+            "outputs": [{
+                "id": "temperature_mc", "kind": "sensor", "unit": "mCel", "decimal_places": 0,
+                "provenance": {"source": "kernel 1-Wire temperature", "references": [{"locator": "test fixture", "confidence": "inferred"}]}
+            }]
+        })).unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
     fn output(kind: OutputKind, decimal_places: u8, range: Option<(f64, f64)>) -> Output {
         Output {
             id: "measurement".into(),
@@ -479,6 +610,45 @@ mod tests {
             &IrValue::Boolean(true)
         )
         .is_err());
+    }
+
+    #[test]
+    fn one_wire_ir_sensor_publishes_temperature_without_fake_i2c_address() {
+        let root = tempfile::tempdir().unwrap();
+        let device = root.path().join(ONE_WIRE_ROM);
+        std::fs::create_dir_all(&device).unwrap();
+        std::fs::write(
+            device.join("w1_slave"),
+            "50 01 4b 46 7f ff 0c 10 1c : crc=1c YES\n50 01 4b 46 7f ff 0c 10 1c t=21125\n",
+        )
+        .unwrap();
+        let config = BusConfig::new().with_onewire(root.path()).unwrap();
+        let state = BusState::new(config).unwrap();
+        let artifact = one_wire_artifact();
+        let sensor = DeviceIrSensor::on_onewire(&artifact, state, ONE_WIRE_ROM).unwrap();
+        assert_eq!(sensor.sensor_type(), "generic-onewire-temperature");
+        assert_eq!(
+            sensor.sensor_id(),
+            format!("generic-onewire-temperature-{ONE_WIRE_ROM}")
+        );
+        assert_eq!(sensor.i2c_address(), None);
+        sensor.sample().unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["temperature_mc"].as_f64(), Some(21_125.0));
+        assert_eq!(latest["units"]["temperature_mc"], "mCel");
+        assert_eq!(sensor.history_json().len(), 1);
+    }
+
+    #[test]
+    fn one_wire_ir_sensor_rejects_rom_mismatch_before_reading() {
+        let root = tempfile::tempdir().unwrap();
+        let state = BusState::new(BusConfig::new().with_onewire(root.path()).unwrap()).unwrap();
+        let artifact = one_wire_artifact();
+        let error = match DeviceIrSensor::on_onewire(&artifact, state, "28-000000000002") {
+            Ok(_) => panic!("mismatched ROM must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("configured ROM"));
     }
 
     struct Si7021Bus;
@@ -783,19 +953,15 @@ mod tests {
     #[test]
     fn ina226_catalog_artifact_runs_through_generic_sensor_provider() {
         let spec: ozma_device_ir::DeviceSpec =
-            serde_json::from_str(include_str!("../../examples/device/ina226.device.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../examples/device/ina226.device.json")).unwrap();
         let artifact =
             ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x41".to_owned()])
             .unwrap();
-        let bus_state = BusState::with_backends(
-            bus_config,
-            Arc::new(Ina226ProviderBus),
-            Arc::new(UnusedSpi),
-        )
-        .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Ina226ProviderBus), Arc::new(UnusedSpi))
+                .unwrap();
         let params = BTreeMap::from([("shunt_microohms".into(), IrValue::Integer(2_000))]);
         let sensor = DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
             &artifact,
@@ -900,16 +1066,13 @@ mod tests {
             unreachable!()
         }
 
-        fn rdwr(
-            &self,
-            bus: u16,
-            messages: &[i2c::I2cRdwrOp],
-        ) -> Result<Vec<Vec<u8>>, BusError> {
+        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
             assert_eq!(bus, 1);
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
+                    kind: Write(command),
+                    ..
                 }] => {
                     assert!(command == &[0x21, 0xb1] || command == &[0xec, 0x05]);
                     Ok(vec![vec![]])
@@ -984,27 +1147,35 @@ mod tests {
             unreachable!()
         }
 
-        fn rdwr(
-            &self,
-            bus: u16,
-            messages: &[i2c::I2cRdwrOp],
-        ) -> Result<Vec<Vec<u8>>, BusError> {
+        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
             assert_eq!(bus, 1);
             assert!(messages.iter().all(|message| message.address == 0x2b));
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
-                [
-                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
-                    i2c::I2cRdwrOp { kind: Read(1), .. },
-                ] if pointer == &[0x0e] => Ok(vec![vec![], vec![0x21]]),
-                [
-                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
-                    i2c::I2cRdwrOp { kind: Read(1), .. },
-                ] if pointer == &[0x11] => Ok(vec![vec![], vec![0x16]]),
-                [
-                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
-                    i2c::I2cRdwrOp { kind: Read(1), .. },
-                ] if pointer == &[0x15] => Ok(vec![vec![], vec![0x82]]),
+                [i2c::I2cRdwrOp {
+                    kind: Write(pointer),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }]
+                    if pointer == &[0x0e] =>
+                {
+                    Ok(vec![vec![], vec![0x21]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(pointer),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }]
+                    if pointer == &[0x11] =>
+                {
+                    Ok(vec![vec![], vec![0x16]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(pointer),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }]
+                    if pointer == &[0x15] =>
+                {
+                    Ok(vec![vec![], vec![0x82]])
+                }
                 _ => panic!("unexpected STUSB4500 transaction: {messages:?}"),
             }
         }
@@ -1012,10 +1183,9 @@ mod tests {
 
     #[test]
     fn stusb4500_catalog_provider_reads_only_status_registers_and_decodes_fields() {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/stusb4500.device.json"
-        ))
-        .unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/stusb4500.device.json"))
+                .unwrap();
         let artifact =
             ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let bus_config = BusConfig::new()
@@ -1027,8 +1197,8 @@ mod tests {
             Arc::new(UnusedSpi),
         )
         .unwrap();
-        let sensor = DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x2b)
-            .unwrap();
+        let sensor =
+            DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x2b).unwrap();
         assert_eq!(sensor.address(), 0x2b);
         assert_eq!(sensor.sampling_interval(), Duration::from_secs(2));
         ExpansionSensor::sample(&sensor).unwrap();
@@ -1053,7 +1223,8 @@ mod tests {
             Arc::new(UnusedSpi),
         )
         .unwrap();
-        let error = match DeviceIrSensor::on_i2c_bus_with_address(&artifact, denied_state, 1, 0x2b) {
+        let error = match DeviceIrSensor::on_i2c_bus_with_address(&artifact, denied_state, 1, 0x2b)
+        {
             Ok(_) => panic!("STUSB4500 reads must require the exact address allowlist"),
             Err(error) => error,
         };
@@ -1080,18 +1251,23 @@ mod tests {
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
-                }] if command == &[0x20, 0x57] || command == &[0x23, 0x88] => {
-                    Ok(vec![vec![]])
-                }
+                    kind: Write(command),
+                    ..
+                }] if command == &[0x20, 0x57] || command == &[0x23, 0x88] => Ok(vec![vec![]]),
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
-                }, i2c::I2cRdwrOp { kind: Read(1), .. }] if command == &[0x0f] => {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }]
+                    if command == &[0x0f] =>
+                {
                     Ok(vec![vec![], vec![0x33]])
                 }
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
-                }, i2c::I2cRdwrOp { kind: Read(6), .. }] if command == &[0xa8] => {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(6), .. }]
+                    if command == &[0xa8] =>
+                {
                     // -1234 mg, +500 mg and +1000 mg in 12-bit HR, left-aligned format.
                     Ok(vec![vec![], vec![0xe0, 0xb2, 0x40, 0x1f, 0x80, 0x3e]])
                 }
@@ -1103,8 +1279,7 @@ mod tests {
     #[test]
     fn lis3dh_catalog_provider_uses_generic_sensor_and_exact_allowlist() {
         let spec: ozma_device_ir::DeviceSpec =
-            serde_json::from_str(include_str!("../../examples/device/lis3dh.device.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../examples/device/lis3dh.device.json")).unwrap();
         let artifact =
             ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let bus_config = BusConfig::new()
@@ -1161,12 +1336,16 @@ mod tests {
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
-                }, i2c::I2cRdwrOp { kind: Read(1), .. }] if command == &[0x00] => {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }]
+                    if command == &[0x00] =>
+                {
                     Ok(vec![vec![], vec![0xe5]])
                 }
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
+                    kind: Write(command),
+                    ..
                 }] if command == &[0x2c, 0x0a]
                     || command == &[0x31, 0x08]
                     || command == &[0x2d, 0x08] =>
@@ -1174,8 +1353,11 @@ mod tests {
                     Ok(vec![vec![]])
                 }
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
-                }, i2c::I2cRdwrOp { kind: Read(6), .. }] if command == &[0x32] => {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(6), .. }]
+                    if command == &[0x32] =>
+                {
                     // Signed -128, +256, +64 counts -> -500, +1000, +250 mg.
                     Ok(vec![vec![], vec![0x80, 0xff, 0x00, 0x01, 0x40, 0x00]])
                 }
@@ -1186,10 +1368,9 @@ mod tests {
 
     #[test]
     fn adxl345_catalog_provider_uses_generic_sensor_and_exact_allowlist() {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/adxl345.device.json"
-        ))
-        .unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/adxl345.device.json"))
+                .unwrap();
         let artifact =
             ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let bus_config = BusConfig::new()

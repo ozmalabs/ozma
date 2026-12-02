@@ -154,7 +154,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `usb_pd.py` | `ozma-node` read-only Type-C sysfs adapter | **Partial** | Opt-in `/pd/state` reads only the explicitly selected Linux `portN` `power_role`/`data_role` attributes and partner presence. Negotiated/measured electrical values, PDO writes, controller I²C probing, role swaps, and USB-PD emulation remain unsupported. |
 | `power.py` | `ozma-power` + generic Device IR | **Partial** | QMP/libvirt remain the VM backends. Hardware GPIO power/reset now runs through an operator-bound control-only Device IR artifact and exact `--gpio-allow` lines; pause/resume remain unsupported and no live GPIO hardware validation is claimed. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
-| `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40, LIS3DH, and ADXL345 fill declared address-map entries that had no Python sampling path. No I²C scanning or live hardware validation is claimed. |
+| `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40, LIS3DH, and ADXL345 fill declared address-map entries that had no Python sampling path. Generic external Device IR sensors also support allowlisted I²C and explicit single-ROM 1-Wire temperature artifacts ([`device-ir-onewire-acceptance.md`](device-ir-onewire-acceptance.md)); other 1-Wire protocols remain unsupported. No I²C scanning or live hardware validation is claimed. |
 | `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off and breathe/chase/wave output through the declarative WS2812B-Mini-V6 Device IR profile and shared allowlisted SPI runtime, with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`. Other WS2812 revisions and SK6812 are not claimed; live LED hardware validation remains outstanding. See [`device-ir-ws2812-acceptance.md`](device-ir-ws2812-acceptance.md). |
 | `serial_capture.py` | `ozma-node` serial provider + controller aliases | **Partial** | Explicit-device serial status/state, bounded reads/writes/SSE, buffer/text/send aliases, break/dial/control, and sanitized rotated logs are implemented. Runtime setup/reconfiguration and remaining Python-only behavior are not claimed. See §18 and [`phase4-serial-report.md`](phase4-serial-report.md). |
 | `phone_endpoint.py` | none | **Gap** | No phone/USB-C dock endpoint. |
@@ -192,7 +192,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | HLS | Rust `ozma-node/src/hls.rs`, `multi_hls.rs`; controller `stream_hls_proxy` | Done | The controller proxy uses the registered node host/API port and forwards the node bearer header (`ee72a06`); path traversal is rejected. Focused tests pass; live multi-host deployment validation remains pending. |
 | Controller node API authority | Done (common proxies) | Common controller node API URL construction now brackets registered IPv6 literals and fails closed for scoped IPv6, malformed hosts, and invalid ports. Typed/raw proxies, USB, audio, Bluetooth import, codec, serial SSE, stream offer/candidate, snapshots, and remote screenshots use the registered host. The separate KVM input helper remains explicitly local-only for same-host softnodes. Focused mocked tests assert IPv6 URL/header construction and invalid-authority rejection. |
 | WebRTC | Rust `controller_compat` + external helper | Partial | Helper is Python; demo not wired; audio path partial. |
-| Audio | `ozma-audio`, `AudioRouter`, `/audio/*` | Partial | Router-backed `/audio/nodes` and `/audio/sweep` plus room EQ and desktop sink provisioning are implemented; unconfigured routers return typed 503s. VBAN and the UAC2/ALSA bridge remain open. |
+| Audio | `ozma-audio`, `AudioRouter`, `/audio/*` | Partial | Router-backed `/audio/nodes` and `/audio/sweep` plus room EQ and desktop sink provisioning are implemented; unconfigured routers return typed 503s. The strict Python-compatible VBAN PCM-int16 codec is implemented, but UDP receive/send, PipeWire injection, and registration remain open. UAC2/ALSA bridge parity also remains open. See [`phase4-vban-report.md`](phase4-vban-report.md). |
 | USB | `ozma-usb`, node `/usb`/NBD | Partial | Model/ConfigFS/NBD good; virtual USB/PD/emulation/FunctionFS media daemon gaps. |
 | Mesh/Connect | Python `softnode/connect_client.py`, `mesh_interface.py`, `agent/connect_client.py`; `ozma-mesh` library | Gap | No wired Rust path. Product decision required. |
 | Multiseat | Python `agent/multiseat/*`; `ozma-multiseat` | Partial | Controller groups explicit Rust `seat_id` values when configured and retains the name fallback; live display/audio ownership and Windows backends remain open. |
@@ -963,8 +963,8 @@ Per tree:
   softnode tests/conftest still import the tree; CI/build/dev references.
 - **`node/` — not ready.** Satisfied: hardware core routes, typed 501s for
   unsupported sub-surfaces, and bounded RPA/serial/RGB/current providers.
-  Outstanding: remaining RPA/serial parity, non-SHT31 expansion
-  sensors/phone/self-management/PD/emulation; GPIO power; board matrix;
+  Outstanding: remaining RPA/serial parity, additional expansion sensor
+  catalog coverage, phone/self-management/PD/emulation; GPIO power; board matrix;
   `node/usb_hid_*` crates; CI/tests.
 - **`agent/` — not ready.** Satisfied: `seat_id`, read-only seat report,
   per-seat Xvfb, input-isolation helper, Rust-default installer. Outstanding:
@@ -1213,8 +1213,8 @@ Per tree:
   baseline and scoped controller proxies for the implemented current/RGB/sensor
   surfaces; wallpaper has a bounded Linux desktop provider. Outstanding: real
   providers for backup/UI-windows, remaining RPA bitmap BIOS OCR/boot-order and
-  unrestricted script behavior, serial setup/runtime reconfiguration, non-SHT31
-  sensors/phone/self-management, live sensor/RGB hardware validation,
+  unrestricted script behavior, serial setup/runtime reconfiguration, additional
+  sensor catalog coverage, phone/self-management, live sensor/RGB hardware validation,
   PD/emulation, GPIO power, board matrix, HID gadget hardware,
   `node/usb_hid_*` crates, and CI/tests.
 - **`agent/` — not ready.** Closed: desktop geometry/clipboard/wallpaper,
