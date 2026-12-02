@@ -9,6 +9,8 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+import pytest
 
 _CONTROLLER_DIR = str(Path(__file__).resolve().parents[3] / "controller")
 if _CONTROLLER_DIR not in sys.path:
@@ -24,7 +26,11 @@ from native_ui_sets import (  # noqa: E402
     diff_ir_nodes,
     eval_binding_template,
 )
-from ozma_apps import OzmaAppRegistry, build_ozma_apps_router  # noqa: E402
+from ozma_apps import (  # noqa: E402
+    OzmaAppRegistry,
+    WidgetControlAction,
+    build_ozma_apps_router,
+)
 
 
 class _FakeConnectAppCatalog:
@@ -470,6 +476,43 @@ def test_remote_display_action_and_capability_negotiation(tmp_path: Path) -> Non
     assert neg["native_ui"]["hints"]["color_scheme"] == "light"
     buttons = [e for e in neg["native_ui"]["elements"] if e["type"] == "Button"]
     assert buttons and all(b["enabled"] is False for b in buttons)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "audio.route.enable",
+        "audio.route.disable",
+        "audio.mix_bus.master_gain",
+        "audio.mix_bus.mute",
+    ],
+)
+def test_remote_audio_route_and_bus_actions_require_stable_selectors(action: str) -> None:
+    descriptor = WidgetControlAction(
+        action=action,
+        target="windows-node-id",
+        selector="stable-route-or-bus-id",
+    )
+    assert descriptor.action == action
+    with pytest.raises(ValidationError):
+        WidgetControlAction(action=action, target="windows-node-id")
+
+
+def test_remote_mix_bus_mute_requires_boolean_descriptor_value() -> None:
+    descriptor = WidgetControlAction(
+        action="audio.mix_bus.mute",
+        target="windows-node-id",
+        selector="monitor-bus",
+        muted=True,
+    )
+    assert descriptor.muted is True
+    with pytest.raises(ValidationError):
+        WidgetControlAction(
+            action="audio.mix_bus.mute",
+            target="windows-node-id",
+            selector="monitor-bus",
+            muted="true",
+        )
 
 
 def test_a11y_and_shortcut_propagation_across_native_sets() -> None:

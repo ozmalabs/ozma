@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 try:
     from system_widgets import (
@@ -91,7 +91,7 @@ class OzmaAppError(ValueError):
 
 
 class WidgetControlAction(BaseModel):
-    """Explicit opt-in to a bounded set of existing audio control actions."""
+    """Explicit opt-in to a bounded set of media and audio control actions."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -111,11 +111,15 @@ class WidgetControlAction(BaseModel):
         "audio.route.gain",
         "audio.route.mute",
         "audio.route.toggle_mute",
+        "audio.route.enable",
+        "audio.route.disable",
+        "audio.mix_bus.master_gain",
+        "audio.mix_bus.mute",
     ]
     target: str = Field(min_length=1, max_length=128)
     session: str | None = Field(default=None, min_length=1, max_length=1024)
     selector: str | None = Field(default=None, min_length=1, max_length=8192)
-    muted: bool | None = None
+    muted: StrictBool | None = None
 
     @field_validator("target", "session", "selector")
     @classmethod
@@ -134,18 +138,18 @@ class WidgetControlAction(BaseModel):
                 raise ValueError("media actions use session, not selector or muted")
         else:
             if self.session is not None:
-                raise ValueError("Core Audio actions use selector, not session")
+                raise ValueError("audio actions use selector, not session")
             if self.selector is None:
-                raise ValueError("Core Audio actions require an explicit selector")
+                raise ValueError("audio actions require an explicit selector")
             if self.muted is not None and not self.action.endswith(".mute"):
                 raise ValueError("muted is only valid for an explicit mute action")
-            if self.action.startswith("audio.route."):
+            if self.action.startswith(("audio.route.", "audio.mix_bus.")):
                 try:
                     selector_bytes = len(self.selector.encode("utf-8"))
                 except UnicodeEncodeError as error:
                     raise ValueError("route selector must be valid UTF-8") from error
                 if selector_bytes > 128:
-                    raise ValueError("saved route selector must be at most 128 UTF-8 bytes")
+                    raise ValueError("saved route or mix-bus selector must be at most 128 UTF-8 bytes")
         return self
 
 
@@ -1337,7 +1341,11 @@ def build_ozma_apps_router(
                             code="ozma_app.audio_selector_required",
                         )
                     action_value = payload.value
-                    if descriptor.action.endswith(".volume") or descriptor.action.endswith(".gain"):
+                    if (
+                        descriptor.action.endswith(".volume")
+                        or descriptor.action.endswith(".gain")
+                        or descriptor.action == "audio.mix_bus.master_gain"
+                    ):
                         try:
                             normalized_value = float(action_value)
                         except (TypeError, ValueError, OverflowError):

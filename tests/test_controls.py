@@ -137,6 +137,57 @@ class TestControlManager(unittest.TestCase):
         self.assertEqual(result["status_code"], 409)
         urlopen.assert_called_once()
 
+    def test_saved_route_enable_is_a_partial_unapplied_intent_action(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"enabled":false,"applies_routes":false}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "audio.route.disable", "node1", None, selector="route-1"
+            ))
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["applies_routes"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:1234/audio/routing-intent/route-1/controls")
+        self.assertEqual(json.loads(request.data), {"enabled": False})
+
+    def test_mix_bus_master_gain_uses_stable_id_and_saved_only_proxy(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"saved_only":true,"applies_routes":false}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "audio.mix_bus.master_gain", "node1", 0.5, selector="bus-1"
+            ))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["saved_only"])
+        self.assertFalse(result["applies_routes"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:1234/audio/routing-intent/mix-buses/bus-1/controls")
+        self.assertEqual(json.loads(request.data), {"master_gain_millidb": -24000})
+
+    def test_mix_bus_control_rejects_implicit_or_non_boolean_mute(self):
+        result = self._run(self.mgr._proxy_saved_mix_bus_control(
+            "node1", None, "audio.mix_bus.mute", True
+        ))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status_code"], 422)
+        result = self._run(self.mgr._proxy_saved_mix_bus_control(
+            "node1", "bus-1", "audio.mix_bus.mute", 1
+        ))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status_code"], 422)
+
 
     def setUp(self):
         self.state = MockAppState()

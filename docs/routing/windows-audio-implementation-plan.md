@@ -237,6 +237,14 @@ Windows runtime behavior has not yet been qualified.
   or stale object controls return their per-object errors to widget callers.
   These actions change volume/mute only. Route matrix edits remain saved intent
   and do not apply routing or change Windows defaults.
+- Remote widget descriptors and ControlManager now also expose saved
+  `audio.route.enable`/`audio.route.disable` controls and mix-bus master gain/
+  mute actions. They address stable route/bus IDs and use serialized node-side
+  partial writes that change only the named fields. Route enable clears the
+  route's experimental auto-reconcile opt-in when set, and enable/disable never
+  starts an experimental relay. Bus actions return `saved_only: true`; both
+  route and bus actions retain `applies_routes: false` until a backend realizes
+  the graph.
 - PipeWire/PulseAudio nodes now expose the common `AudioGraph` contract using
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored

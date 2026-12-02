@@ -79,15 +79,26 @@ These controls set endpoint or session volume/mute; they do not apply saved
 routes or change the Windows default device.
 
 Saved route controls are also available as `audio.route.gain`,
-`audio.route.mute`, and `audio.route.toggle_mute`. Their `selector` is the
+`audio.route.mute`, `audio.route.toggle_mute`, `audio.route.enable`, and
+`audio.route.disable`. Their `selector` is the
 stable saved route ID, while `target` is the registered node ID (or `@active`
 for control-surface bindings). Gain sliders use normalized `0..1`, mapped
 linearly to `-60 dB..+12 dB` and persisted as millidecibels. Explicit mute
 requires a boolean; toggle reads the current saved route document before
-writing its inverse. These actions persist saved intent only: responses remain
-`experimental: true` and `applies_routes: false`. Stale/ambiguous routes,
-unsupported storage, and live relay conflicts are returned as errors or
-reported in the result; they do not claim that routing changed.
+writing its inverse. Enable/disable persists the route's enabled flag. These
+actions persist saved intent only; `applies_routes: false` remains explicit,
+and enable never starts an experimental relay. Enabling also clears that
+route's experimental auto-reconcile opt-in if it was set; the result reports
+`auto_reconcile_cleared` so the user can see the change. Existing active
+relays may be updated by gain/mute changes, as reported by the node.
+Stale/ambiguous routes and unsupported storage are returned as errors.
+
+Mix-bus master controls use `audio.mix_bus.master_gain` and
+`audio.mix_bus.mute`, with a stable bus ID in `selector`. Master gain uses the
+same normalized `0..1` mapping to `-60 dB..+12 dB`; mute requires a boolean.
+The controller persists these fields through the node's partial-control API.
+The result says `saved_only: true` and `applies_routes: false` because Windows
+and PipeWire do not yet realize the saved mix graph.
 
 ```json
 {
@@ -100,6 +111,35 @@ reported in the result; they do not claim that routing changed.
     "selector": "music-to-headphones"
   }
 }
+```
+
+Route and bus controls can use the same explicit `control_action` descriptor;
+button widgets such as these send no invocation value:
+
+```json
+[
+  {
+    "id": "enable-music-route",
+    "role": "button",
+    "label": "Enable saved route",
+    "control_action": {
+      "action": "audio.route.enable",
+      "target": "windows-node-id",
+      "selector": "music-to-headphones"
+    }
+  },
+  {
+    "id": "mute-monitor-bus",
+    "role": "button",
+    "label": "Mute monitor bus",
+    "control_action": {
+      "action": "audio.mix_bus.mute",
+      "target": "windows-node-id",
+      "selector": "monitor-bus",
+      "muted": true
+    }
+  }
+]
 ```
 
 ```json

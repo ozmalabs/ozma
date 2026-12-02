@@ -408,6 +408,8 @@ class ControlManager:
                 | "audio.route.gain"
                 | "audio.route.mute"
                 | "audio.route.toggle_mute"
+                | "audio.route.enable"
+                | "audio.route.disable"
             ):
                 if action.startswith("audio.route."):
                     return await self._proxy_saved_route_control(target, selector, action, value)
@@ -417,6 +419,9 @@ class ControlManager:
                     action,
                     value,
                 )
+
+            case "audio.mix_bus.master_gain" | "audio.mix_bus.mute":
+                return await self._proxy_saved_mix_bus_control(target, selector, action, value)
 
             case (
                 "media.play"
@@ -506,7 +511,9 @@ class ControlManager:
         if (not isinstance(selector, str) or not selector.strip() or selector_bytes > 128
                 or any(unicodedata.category(char) == "Cc" for char in selector)):
             return {"ok": False, "status_code": 422, "code": "audio-route-selector-invalid", "detail": "saved route actions require an explicit route ID selector"}
-        if action == "audio.route.gain":
+        if action in {"audio.route.enable", "audio.route.disable"}:
+            body = {"enabled": action == "audio.route.enable"}
+        elif action == "audio.route.gain":
             try:
                 gain_millidb = _normalized_route_gain_millidb(value)
             except ValueError:
@@ -572,10 +579,90 @@ class ControlManager:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-route-control-request-failed", "detail": "saved route control request failed"}
         if 200 <= status < 300 and result.get("ok") is True:
-            return {"ok": True, "supported": True, "experimental": True, "applies_routes": False, "result": result}
+            return {
+                "ok": True,
+                "supported": True,
+                "experimental": True,
+                "saved_only": action in {"audio.route.enable", "audio.route.disable"},
+                "applies_routes": False,
+                "result": result,
+            }
         return {"ok": False, "status_code": status if 400 <= status <= 599 else 502,
                 "supported": status != 501, "code": str(result.get("code") or "audio-route-control-failed")[:96],
                 "detail": str(result.get("detail") or result.get("error") or "saved route control was not accepted")[:512]}
+
+    async def _proxy_saved_mix_bus_control(
+        self, target: str, selector: str | None, action: str, value: Any
+    ) -> dict[str, Any]:
+        """Persist a mix-bus master control; the saved graph remains unapplied."""
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        try:
+            selector_bytes = len(selector.encode("utf-8")) if isinstance(selector, str) else 0
+        except UnicodeEncodeError:
+            selector_bytes = 129
+        if (not isinstance(selector, str) or not selector.strip() or selector_bytes > 128
+                or any(unicodedata.category(char) == "Cc" for char in selector)):
+            return {"ok": False, "status_code": 422, "code": "audio-mix-bus-selector-invalid", "detail": "mix-bus actions require an explicit stable bus ID selector"}
+        if action == "audio.mix_bus.master_gain":
+            try:
+                gain_millidb = _normalized_route_gain_millidb(value)
+            except ValueError:
+                return {"ok": False, "status_code": 422, "code": "audio-mix-bus-gain-invalid", "detail": "mix-bus master gain requires a normalized value in 0..1"}
+            body = {"master_gain_millidb": gain_millidb}
+        elif action == "audio.mix_bus.mute":
+            if not isinstance(value, bool):
+                return {"ok": False, "status_code": 422, "code": "audio-mix-bus-mute-invalid", "detail": "mix-bus mute requires an explicit boolean"}
+            body = {"master_muted": value}
+        else:
+            return {"ok": False, "status_code": 422, "code": "audio-mix-bus-action-invalid", "detail": "unsupported mix-bus control"}
+
+        node = self._state.get_active_node() if target == "@active" else next(
+            (candidate for candidate in self._state.nodes.values()
+             if candidate.id == target or candidate.id.split(".", 1)[0] == target),
+            None,
+        )
+        if not node or not node.api_port:
+            return {"ok": False, "status_code": 503, "code": "audio-node-unavailable", "detail": "mix-bus target node is unavailable"}
+        host = f"[{node.host}]" if ":" in node.host and not node.host.startswith("[") else node.host
+        base_url = f"http://{host}:{node.api_port}"
+        headers = node_api_headers_for_state(node, self._state)
+        bus_path = f"/audio/routing-intent/mix-buses/{urllib.parse.quote(selector, safe='')}/controls"
+
+        def request_json():
+            request_headers = dict(headers)
+            request_headers["Content-Type"] = "application/json"
+            request = urllib.request.Request(
+                base_url + bus_path,
+                data=json.dumps(body).encode("utf-8"),
+                headers=request_headers,
+                method="POST",
+            )
+            try:
+                response = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                raw = response.read(64 * 1024)
+                try:
+                    decoded = json.loads(raw) if raw else {}
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    decoded = {}
+                return response.code, decoded if isinstance(decoded, dict) else {}
+
+        try:
+            loop = asyncio.get_running_loop()
+            status, result = await loop.run_in_executor(None, request_json)
+        except Exception as error:
+            log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
+            return {"ok": False, "status_code": 502, "code": "audio-mix-bus-control-request-failed", "detail": "mix-bus control request failed"}
+        if 200 <= status < 300 and result.get("ok") is True:
+            return {"ok": True, "supported": True, "saved_only": True, "applies_routes": False, "result": result}
+        return {"ok": False, "status_code": status if 400 <= status <= 599 else 502,
+                "supported": status != 501, "code": str(result.get("code") or "audio-mix-bus-control-failed")[:96],
+                "detail": str(result.get("detail") or result.get("error") or "mix-bus control was not accepted")[:512]}
 
     async def _proxy_audio_object_control(
         self,

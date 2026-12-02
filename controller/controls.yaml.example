@@ -281,7 +281,7 @@ surfaces:
   #         selector: "<current stream_id>"
   #         value: true
   #
-  # ── Saved routing-intent gain/mute controls ────────────────────────────
+  # ── Saved routing-intent route and mix-bus controls ────────────────────
   # The selector is a durable saved route ID (never a runtime endpoint ID).
   # Gain values are normalized 0..1 and map to -60..+12 dB. These controls
   # persist intent only; they do not apply routing (experimental=true,
@@ -291,8 +291,11 @@ surfaces:
   #   device: "Razer Tartarus"
   #   buttons:
   #     40: { action: audio.route.toggle_mute, target: "@active", selector: "music-to-headphones" }
+  #     41: { action: audio.route.enable, target: "@active", selector: "music-to-headphones" }
+  #     42: { action: audio.route.disable, target: "@active", selector: "music-to-headphones" }
   #   axes:
   #     0: { action: audio.route.gain, target: "@active", selector: "music-to-headphones", min: 0, max: 255 }
+  #     1: { action: audio.mix_bus.master_gain, target: "@active", selector: "monitor-bus", min: 0, max: 255 }
 
   # ── Razer Tartarus / macro keypad ────────────────────────────────────────
   # tartarus:

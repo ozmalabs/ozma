@@ -32,7 +32,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
@@ -464,6 +464,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+static AUDIO_INTENT_MUTATION_LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> =
+    OnceLock::new();
+
+fn audio_intent_mutation_lock(store: &AudioIntentStore) -> Arc<Mutex<()>> {
+    let mut locks = lock(AUDIO_INTENT_MUTATION_LOCKS.get_or_init(|| Mutex::new(BTreeMap::new())));
+    Arc::clone(
+        locks
+            .entry(store.path().to_path_buf())
+            .or_insert_with(|| Arc::new(Mutex::new(()))),
+    )
 }
 
 /// UDP HID listener counters as exposed on the connection endpoint.
@@ -5471,6 +5483,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route(
             "/audio/routing-intent/:route_id/controls",
             post(audio_saved_route_controls_post),
+        )
+        .route(
+            "/audio/routing-intent/mix-buses/:bus_id/controls",
+            post(audio_saved_mix_bus_controls_post),
         )
         .route(
             "/audio/endpoints/controls",
@@ -11142,6 +11158,8 @@ async fn audio_intent_put(
     if (1..AUDIO_INTENT_STORE_SCHEMA_VERSION).contains(&document.schema_version) {
         document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
     }
+    let mutation_lock = audio_intent_mutation_lock(store);
+    let _mutation_guard = lock(&mutation_lock);
     match store.save(&document) {
         Ok(()) => Json(serde_json::json!({
             "ok": true,
@@ -11162,6 +11180,7 @@ async fn audio_intent_put(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AudioSavedRouteControlsRequest {
+    enabled: Option<bool>,
     gain_millidb: Option<i32>,
     muted: Option<bool>,
     channel_map: Option<Vec<u8>>,
@@ -11169,8 +11188,9 @@ struct AudioSavedRouteControlsRequest {
     clear_channel_map: bool,
 }
 
-/// Persist bounded gain/mute/map controls and update or restart live
-/// experimental relay outputs owned by this saved route.
+/// Persist bounded enable/gain/mute/map controls and update or restart live
+/// experimental relay outputs owned by this saved route. Enabling/disabling
+/// changes saved intent only; it never starts a relay.
 async fn audio_saved_route_controls_post(
     State(state): State<ConnectionState>,
     axum::extract::Path(route_id): axum::extract::Path<String>,
@@ -11188,7 +11208,8 @@ async fn audio_saved_route_controls_post(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
-    if payload.gain_millidb.is_none()
+    if payload.enabled.is_none()
+        && payload.gain_millidb.is_none()
         && payload.muted.is_none()
         && payload.channel_map.is_none()
         && !payload.clear_channel_map
@@ -11196,7 +11217,7 @@ async fn audio_saved_route_controls_post(
         return compat_error(
             StatusCode::BAD_REQUEST,
             "audio-route-controls-empty",
-            "at least one route control must be supplied",
+            "at least one saved route control must be supplied",
         );
     }
     if payload.channel_map.is_some() && payload.clear_channel_map {
@@ -11211,7 +11232,10 @@ async fn audio_saved_route_controls_post(
             return audio_intent_error_response(error);
         }
     }
-    if payload.gain_millidb.is_some_and(|gain| !(-60_000..=12_000).contains(&gain)) {
+    if payload
+        .gain_millidb
+        .is_some_and(|gain| !(-60_000..=12_000).contains(&gain))
+    {
         return compat_error(
             StatusCode::BAD_REQUEST,
             "audio-route-gain-invalid",
@@ -11224,6 +11248,8 @@ async fn audio_saved_route_controls_post(
     let Some(store) = control.intent_store() else {
         return audio_intent_store_unsupported();
     };
+    let mutation_lock = audio_intent_mutation_lock(store);
+    let _mutation_guard = lock(&mutation_lock);
     let mut document = match store.load() {
         Ok(document) => document,
         Err(error) => return audio_intent_error_response(error),
@@ -11252,6 +11278,13 @@ async fn audio_saved_route_controls_post(
         );
     };
     let saved_route_id = route.id.clone();
+    if let Some(enabled) = payload.enabled {
+        route.enabled = enabled;
+    }
+    let auto_reconcile_cleared = payload.enabled == Some(true) && route.experimental_auto_reconcile;
+    if auto_reconcile_cleared {
+        route.experimental_auto_reconcile = false;
+    }
     let gain_millidb = payload.gain_millidb.unwrap_or(route.gain_millidb);
     let muted = payload.muted.unwrap_or(route.muted);
     let previous_channel_map = route.channel_map.clone();
@@ -11264,6 +11297,7 @@ async fn audio_saved_route_controls_post(
     route.gain_millidb = gain_millidb;
     route.muted = muted;
     route.channel_map = channel_map.clone();
+    let enabled = route.enabled;
     if channel_map_changed {
         #[cfg(windows)]
         let stopped_automatic = if let Some(manager) = control.process_relay_manager().cloned() {
@@ -11315,6 +11349,8 @@ async fn audio_saved_route_controls_post(
         return Json(serde_json::json!({
             "ok": true,
             "route_id": saved_route_id,
+            "enabled": enabled,
+            "auto_reconcile_cleared": auto_reconcile_cleared,
             "gain_millidb": gain_millidb,
             "muted": muted,
             "channel_map": channel_map,
@@ -11351,6 +11387,8 @@ async fn audio_saved_route_controls_post(
                         Json(serde_json::json!({
                             "ok": true,
                             "route_id": saved_route_id,
+                            "enabled": enabled,
+                            "auto_reconcile_cleared": auto_reconcile_cleared,
                             "gain_millidb": gain_millidb,
                             "muted": muted,
                             "experimental": true,
@@ -11392,6 +11430,8 @@ async fn audio_saved_route_controls_post(
     Json(serde_json::json!({
         "ok": true,
         "route_id": saved_route_id,
+        "enabled": enabled,
+        "auto_reconcile_cleared": auto_reconcile_cleared,
         "gain_millidb": gain_millidb,
         "muted": muted,
         "channel_map": channel_map,
@@ -11400,6 +11440,101 @@ async fn audio_saved_route_controls_post(
         "live_outputs_updated": live_outputs_updated,
         "live_update_status": if live_outputs_updated > 0 { "updated" } else { "will_apply_on_next_relay_start" },
         "channel_map_status": "unchanged",
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioSavedMixBusControlsRequest {
+    master_gain_millidb: Option<i32>,
+    master_muted: Option<bool>,
+}
+
+/// Persist a mix-bus master gain/mute control without applying the saved graph.
+async fn audio_saved_mix_bus_controls_post(
+    State(state): State<ConnectionState>,
+    axum::extract::Path(bus_id): axum::extract::Path<String>,
+    payload: Result<Json<AudioSavedMixBusControlsRequest>, JsonRejection>,
+) -> Response {
+    let bus_id = bus_id.trim();
+    if bus_id.is_empty() || bus_id.len() > 128 || bus_id.chars().any(char::is_control) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-mix-bus-id-invalid",
+            "bus_id must be non-empty, at most 128 bytes, and contain no control characters",
+        );
+    }
+    let Json(payload) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if payload.master_gain_millidb.is_none() && payload.master_muted.is_none() {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-mix-bus-controls-empty",
+            "at least one mix-bus control must be supplied",
+        );
+    }
+    if payload
+        .master_gain_millidb
+        .is_some_and(|gain| !(-60_000..=12_000).contains(&gain))
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-mix-bus-gain-invalid",
+            "master_gain_millidb must be between -60000 and 12000",
+        );
+    }
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    let mutation_lock = audio_intent_mutation_lock(store);
+    let _mutation_guard = lock(&mutation_lock);
+    let mut document = match store.load() {
+        Ok(document) => document,
+        Err(error) => return audio_intent_error_response(error),
+    };
+    let matches = document
+        .mix_buses
+        .iter()
+        .filter(|bus| bus.id == bus_id)
+        .count();
+    if matches != 1 {
+        return compat_error(
+            StatusCode::CONFLICT,
+            "audio-mix-bus-controls-bus-ambiguous",
+            "bus_id must resolve to exactly one saved mix bus",
+        );
+    }
+    let Some(bus) = document.mix_buses.iter_mut().find(|bus| bus.id == bus_id) else {
+        return compat_error(
+            StatusCode::CONFLICT,
+            "audio-mix-bus-controls-bus-ambiguous",
+            "bus_id must resolve to exactly one saved mix bus",
+        );
+    };
+    if let Some(gain) = payload.master_gain_millidb {
+        bus.master_gain_millidb = gain;
+    }
+    if let Some(muted) = payload.master_muted {
+        bus.master_muted = muted;
+    }
+    let master_gain_millidb = bus.master_gain_millidb;
+    let master_muted = bus.master_muted;
+    if let Err(error) = store.save(&document) {
+        return audio_intent_error_response(error);
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "bus_id": bus_id,
+        "master_gain_millidb": master_gain_millidb,
+        "master_muted": master_muted,
+        "saved_only": true,
+        "applies_routes": false,
     }))
     .into_response()
 }
@@ -22208,7 +22343,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn saved_route_channel_map_partial_update_preserves_gain_and_mute() {
+    async fn saved_route_enable_and_channel_map_controls_are_partial() {
         let directory = profile_directory("channel-map-partial-update");
         std::fs::create_dir_all(&directory).unwrap();
         let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
@@ -22242,8 +22377,8 @@ mod tests {
             id: "route-1".to_owned(),
             source_id: "app".to_owned(),
             destination_id: "sink".to_owned(),
-            enabled: true,
-            experimental_auto_reconcile: false,
+            enabled: false,
+            experimental_auto_reconcile: true,
             gain_millidb: -6000,
             muted: true,
             channel_map: None,
@@ -22254,18 +22389,97 @@ mod tests {
         let (status, body) = post_json(
             &app,
             "/audio/routing-intent/route-1/controls",
-            serde_json::json!({"channel_map": [1, 0]}),
+            serde_json::json!({"channel_map": [1, 0], "enabled": true}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["channel_map"], serde_json::json!([1, 0]));
+        assert_eq!(body["enabled"], true);
+        assert_eq!(body["auto_reconcile_cleared"], true);
         assert_eq!(body["experimental"], true);
         assert_eq!(body["applies_routes"], false);
         let saved = store.load().unwrap();
         let route = &saved.routes[0];
         assert_eq!(route.channel_map.as_deref(), Some(&[1, 0][..]));
+        assert!(route.enabled);
+        assert!(!route.experimental_auto_reconcile);
         assert_eq!(route.gain_millidb, -6000);
         assert!(route.muted);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[tokio::test]
+    async fn saved_mix_bus_controls_partially_update_master_and_keep_routes_unapplied() {
+        let directory = profile_directory("mix-bus-controls");
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            ozma_audio::AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: ozma_audio::AudioMatchPreference {
+                    application_id: Some("exe:/app.exe".to_owned()),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "bus".to_owned(),
+                name: "Bus".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::MixBus,
+                direction: AudioDirection::Bidirectional,
+                matching: Default::default(),
+            },
+        ];
+        document.mix_buses.push(ozma_audio::AudioIntentMixBus {
+            id: "bus".to_owned(),
+            output_format: ozma_audio::AudioIntentBusFormat {
+                sample_rate_hz: 48_000,
+                channels: 2,
+                sample_format: ozma_audio::AudioIntentBusSampleFormat::Float32,
+            },
+            master_gain_millidb: 0,
+            master_muted: false,
+            inputs: vec![ozma_audio::AudioIntentMixBusInput {
+                id: "input".to_owned(),
+                source_id: "app".to_owned(),
+                gain_millidb: 0,
+                pan_milli: 0,
+                muted: false,
+                solo: false,
+                phase_invert: false,
+                channel_routing: None,
+            }],
+        });
+        store.save(&document).unwrap();
+        let app = audio_router(audio_state_with_intent_store(Arc::clone(&store)));
+
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/mix-buses/bus/controls",
+            serde_json::json!({"master_gain_millidb": -12000}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["saved_only"], true);
+        assert_eq!(body["applies_routes"], false);
+        let saved = store.load().unwrap();
+        assert_eq!(saved.mix_buses[0].master_gain_millidb, -12000);
+        assert!(!saved.mix_buses[0].master_muted);
+
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/mix-buses/bus/controls",
+            serde_json::json!({"master_muted": true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let saved = store.load().unwrap();
+        assert_eq!(saved.mix_buses[0].master_gain_millidb, -12000);
+        assert!(saved.mix_buses[0].master_muted);
+
         let _ = std::fs::remove_dir_all(&directory);
     }
 
