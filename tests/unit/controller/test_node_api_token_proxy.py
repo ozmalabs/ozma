@@ -2286,6 +2286,14 @@ SURFACE_PROXY_CASES = [
     ),
     (
         "get",
+        f"/api/v1/nodes/{NODE_ID}/current/history",
+        None,
+        "/current/history",
+        "current",
+        "/current",
+    ),
+    (
+        "get",
         f"/api/v1/nodes/{NODE_ID}/sensors",
         None,
         "/sensors",
@@ -2321,6 +2329,14 @@ SURFACE_PROXY_CASES = [
         f"/api/v1/nodes/{NODE_ID}/rgb/set",
         {"color": [1, 2, 3]},
         "/rgb/set",
+        "rgb",
+        "/rgb/*",
+    ),
+    (
+        "post",
+        f"/api/v1/nodes/{NODE_ID}/rgb/off",
+        {},
+        "/rgb/off",
         "rgb",
         "/rgb/*",
     ),
@@ -2854,6 +2870,7 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
     read_urls = [
         f"/api/v1/nodes/{NODE_ID}/power/state",
         f"/api/v1/nodes/{NODE_ID}/current",
+        f"/api/v1/nodes/{NODE_ID}/current/history",
         f"/api/v1/nodes/{NODE_ID}/sensors",
         f"/api/v1/nodes/{NODE_ID}/sensors/history",
         f"/api/v1/nodes/{NODE_ID}/sensors/metrics",
@@ -2868,6 +2885,7 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
     for url, body in [
         (f"/api/v1/nodes/{NODE_ID}/power/pause", {}),
         (f"/api/v1/nodes/{NODE_ID}/rgb/set", {"color": [1, 2, 3]}),
+        (f"/api/v1/nodes/{NODE_ID}/rgb/off", {}),
     ]:
         denied = client.post(url, json=body, headers=read_headers)
         allowed = client.post(url, json=body, headers=write_headers)

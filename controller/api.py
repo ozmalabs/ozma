@@ -3085,6 +3085,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/current")
 
+    @app.get("/api/v1/nodes/{node_id}/current/history")
+    async def node_current_history(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/current/history")
+
     @app.get("/api/v1/nodes/{node_id}/sensors")
     async def node_sensors(request: Request, node_id: str) -> Any:
         _require_scope(request, SCOPE_READ)
@@ -3109,6 +3114,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def node_rgb_set(request: Request, node_id: str, body: dict = {}) -> Any:
         _require_scope(request, SCOPE_WRITE)
         return await _proxy_node_surface(node_id, "/rgb/set", method="POST", body=body)
+
+    @app.post("/api/v1/nodes/{node_id}/rgb/off")
+    async def node_rgb_off(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        return await _proxy_node_surface(node_id, "/rgb/off", method="POST", body={})
 
     @app.get("/api/v1/status")
     async def get_status() -> dict[str, Any]:
