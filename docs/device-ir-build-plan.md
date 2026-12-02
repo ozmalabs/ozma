@@ -116,9 +116,15 @@ initialize/sample/control/value APIs. Fake-backend tests cover exact I²C
 combined transactions, SPI full-duplex clock bytes, allowlist rejection, and
 initialization requirements. `DeviceIrSensor` adapts numeric and boolean IR
 outputs to Ozma's existing sensor API, including units, ranges, history, and
-metrics. Its generic sensor binding supports allowlisted I²C artifacts and a
-single explicitly selected 1-Wire temperature ROM; 1-Wire identities use
-ROM-based sensor IDs and omit the I²C address field. The node can select the embedded Si7021 with
+metrics. Its generic sensor binding supports allowlisted I²C artifacts, a
+single explicitly selected 1-Wire temperature ROM, IIO/ADC channels, and one
+explicit UART service mapping. 1-Wire identities use ROM-based sensor IDs and
+omit the I²C address field. UART maps a logical artifact bus ID to the already
+operator-configured `--serial-device` service; it accepts no physical path,
+uses that service's configured line settings, and checks the artifact's baud,
+data bits, parity, and stop bits exactly before sampling. Device IR receive
+length and timeout remain bounded by the IR operation and serial service. See
+[`device-ir-uart-acceptance.md`](device-ir-uart-acceptance.md). The node can select the embedded Si7021 with
 `--expansion-sensor-type si7021 --expansion-sensor-i2c-bus N`; it requires an
 exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
 the normal sensor sampler. A fake-I²C provider test covers the full identity,

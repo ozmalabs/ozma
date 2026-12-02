@@ -963,6 +963,10 @@ pub struct Args {
     #[arg(long = "device-ir-iio-map", env = "OZMA_DEVICE_IR_IIO_MAP")]
     pub device_ir_iio_map: Option<String>,
 
+    /// Map one logical UART bus to the explicitly configured --serial-device.
+    #[arg(long = "device-ir-uart-map", env = "OZMA_DEVICE_IR_UART_MAP")]
+    pub device_ir_uart_map: Option<String>,
+
     /// SHT31 7-bit address override (must be 0x44 or 0x45).
     #[arg(
         long,
@@ -2271,9 +2275,10 @@ async fn run() -> std::process::ExitCode {
         && args.expansion_sensor_i2c_bus.is_none()
         && args.device_ir_onewire_rom_id.is_none()
         && args.device_ir_iio_map.is_none()
+        && args.device_ir_uart_map.is_none()
     {
         error!(
-            "device IR sensors require --expansion-sensor-i2c-bus, --device-ir-onewire-rom-id, or --device-ir-iio-map"
+            "device IR sensors require --expansion-sensor-i2c-bus, --device-ir-onewire-rom-id, --device-ir-iio-map, or --device-ir-uart-map"
         );
         return std::process::ExitCode::FAILURE;
     }
@@ -2295,9 +2300,21 @@ async fn run() -> std::process::ExitCode {
     if args.device_ir_iio_map.is_some()
         && (!wants_external_device_ir
             || args.expansion_sensor_i2c_bus.is_some()
-            || args.device_ir_onewire_rom_id.is_some())
+            || args.device_ir_onewire_rom_id.is_some()
+            || args.device_ir_uart_map.is_some())
     {
         error!("--device-ir-iio-map requires --expansion-sensor-type device-ir and cannot be combined with I²C or 1-Wire bindings");
+        std::process::exit(2);
+    }
+    if let Err(error) = validate_device_ir_uart_options(
+        wants_external_device_ir,
+        args.device_ir_uart_map.as_deref(),
+        args.serial_device.is_some(),
+        args.expansion_sensor_i2c_bus.is_some(),
+        args.device_ir_onewire_rom_id.is_some(),
+        args.device_ir_iio_map.is_some(),
+    ) {
+        error!(error = %error, "invalid Device IR UART sensor binding");
         std::process::exit(2);
     }
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
@@ -4395,7 +4412,39 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
-    let expansion_sensor = if let Some(mapping) = args.device_ir_iio_map.as_deref() {
+    let expansion_sensor = if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
+        let result = parse_device_ir_uart_map(binding_id).and_then(|binding_id| {
+            let artifact = external_device_ir.as_ref().ok_or_else(|| {
+                "--device-ir-artifact is required for UART device-ir".to_owned()
+            })?;
+            let service = serial_service.clone().ok_or_else(|| {
+                "--device-ir-uart-map requires an explicitly configured --serial-device"
+                    .to_owned()
+            })?;
+            ozma_node::device_ir_sensor::DeviceIrSensor::on_uart_service(
+                artifact,
+                bus_state.clone(),
+                &binding_id,
+                service,
+            )
+            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+        });
+        match result {
+            Ok(sensor) => {
+                info!(
+                    sensor = sensor.sensor_id(),
+                    sensor_type = sensor.sensor_type(),
+                    "UART Device IR sensor configured"
+                );
+                set_capability(&mut args, &mut config, "sensors", true);
+                Some(sensor)
+            }
+            Err(error) => {
+                error!(error = %error, "UART Device IR sensor configuration rejected");
+                std::process::exit(2);
+            }
+        }
+    } else if let Some(mapping) = args.device_ir_iio_map.as_deref() {
         #[cfg(target_os = "linux")]
         {
             let result = parse_device_ir_iio_map(mapping).and_then(|(id, device, channel)| {
@@ -5809,6 +5858,107 @@ fn parse_device_ir_iio_map(entry: &str) -> Result<(String, String, String), Stri
     let channel = ozma_node::buses::iio::validate_channel(channel)
         .map_err(|error| format!("invalid IIO channel in --device-ir-iio-map: {error}"))?;
     Ok((id.to_owned(), device, channel))
+}
+
+fn parse_device_ir_uart_map(entry: &str) -> Result<String, String> {
+    let id = entry.trim();
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(format!(
+            "invalid --device-ir-uart-map {entry:?}; expected one logical bus ID (letters, digits, '_' or '-', up to 64 bytes)"
+        ));
+    }
+    Ok(id.to_owned())
+}
+
+fn validate_device_ir_uart_options(
+    external_device_ir_selected: bool,
+    uart_map: Option<&str>,
+    serial_device_configured: bool,
+    i2c_binding_selected: bool,
+    onewire_binding_selected: bool,
+    iio_binding_selected: bool,
+) -> Result<(), String> {
+    let Some(mapping) = uart_map else {
+        return Ok(());
+    };
+    parse_device_ir_uart_map(mapping)?;
+    if !external_device_ir_selected {
+        return Err("--device-ir-uart-map requires --expansion-sensor-type device-ir".into());
+    }
+    if !serial_device_configured {
+        return Err(
+            "--device-ir-uart-map requires an explicitly configured --serial-device".into(),
+        );
+    }
+    if i2c_binding_selected || onewire_binding_selected || iio_binding_selected {
+        return Err(
+            "--device-ir-uart-map cannot be combined with I²C, 1-Wire, or IIO Device IR sensor bindings"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod device_ir_uart_map_tests {
+    use super::*;
+
+    fn parse_cli<I, T>(itr: I) -> Result<Box<Args>, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString>,
+    {
+        let args: Vec<std::ffi::OsString> = itr.into_iter().map(Into::into).collect();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || Args::try_parse_from(args).map(Box::new))
+            .expect("spawn CLI parser thread").join().expect("CLI parser thread panicked")
+    }
+
+    #[test]
+    fn mapping_is_a_logical_id_and_requires_one_explicit_serial_service() {
+        assert_eq!(
+            parse_device_ir_uart_map(" uart_sensor-0 ").unwrap(),
+            "uart_sensor-0"
+        );
+        assert!(parse_device_ir_uart_map("").is_err());
+        assert!(parse_device_ir_uart_map("uart0:/dev/ttyUSB0").is_err());
+        assert!(parse_device_ir_uart_map(&"x".repeat(65)).is_err());
+        assert!(validate_device_ir_uart_options(false, Some("uart"), true, false, false, false)
+            .is_err());
+        assert!(validate_device_ir_uart_options(true, Some("uart"), false, false, false, false)
+            .unwrap_err()
+            .contains("--serial-device"));
+        assert!(validate_device_ir_uart_options(true, Some("uart"), true, true, false, false)
+            .is_err());
+        assert!(validate_device_ir_uart_options(true, Some("uart"), true, false, false, false)
+            .is_ok());
+    }
+
+    #[test]
+    fn cli_uart_binding_is_opt_in_and_rejects_physical_paths_in_map() {
+        let defaults = parse_cli(["ozma-node"]).unwrap();
+        assert!(defaults.device_ir_uart_map.is_none());
+        let parsed = parse_cli([
+            "ozma-node",
+            "--expansion-sensor-type",
+            "device-ir",
+            "--device-ir-artifact",
+            "/tmp/sensor.json",
+            "--device-ir-uart-map",
+            "uart0",
+            "--serial-device",
+            "/dev/ttyUSB0",
+        ])
+        .unwrap();
+        assert_eq!(parsed.device_ir_uart_map.as_deref(), Some("uart0"));
+        assert!(parse_device_ir_uart_map("uart0:/dev/ttyUSB0").is_err());
+    }
 }
 
 #[cfg(test)]

@@ -1873,11 +1873,16 @@ impl SerialService {
     }
 
     #[cfg(test)]
-    fn fake(config: SerialConfig, buffered: &[u8], connected: bool) -> Self {
+    pub(crate) fn fake(config: SerialConfig, buffered: &[u8], connected: bool) -> Self {
         let service = Self::new(config);
         lock(&service.inner.buffer).push(buffered);
         service.inner.connected.store(connected, Ordering::SeqCst);
         service
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push_rx_for_test(&self, bytes: &[u8]) {
+        lock(&self.inner.buffer).push(bytes);
     }
 
     #[cfg(test)]

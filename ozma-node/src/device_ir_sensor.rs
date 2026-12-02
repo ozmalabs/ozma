@@ -6,7 +6,8 @@
 
 use crate::buses::{device_ir::DeviceRunner, BusState};
 use crate::expansion_sensors::{ExpansionSensor, HISTORY_CAPACITY};
-use ozma_device_ir::{CompiledArtifact, Output, OutputKind, Value as IrValue};
+use crate::serial::{SerialParity, SerialService};
+use ozma_device_ir::{Bus, CompiledArtifact, Output, OutputKind, Parity, Value as IrValue};
 use serde_json::{Map, Number, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
@@ -42,6 +43,61 @@ pub struct DeviceIrSensor {
 }
 
 impl DeviceIrSensor {
+    /// Bind one UART artifact to the operator-configured serial service.
+    /// The declared line settings must match, and reads retain the existing
+    /// serial-buffer and IR timeout/length bounds.
+    pub fn on_uart_service(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        binding_id: &str,
+        service: SerialService,
+    ) -> Result<Self, String> {
+        if artifact.spec.buses.len() != 1 {
+            return Err("UART sensor provider requires exactly one UART binding".into());
+        }
+        let binding = &artifact.spec.buses[0];
+        let Bus::Uart {
+            baud,
+            data_bits,
+            parity,
+            stop_bits,
+            ..
+        } = &binding.bus
+        else {
+            return Err("UART sensor provider requires a UART binding".into());
+        };
+        if binding.id != binding_id {
+            return Err(format!(
+                "UART sensor binding ID `{binding_id}` does not match artifact binding `{}`",
+                binding.id
+            ));
+        }
+        let line = service.status().line;
+        let expected_parity = match parity {
+            Parity::None => SerialParity::None,
+            Parity::Even => SerialParity::Even,
+            Parity::Odd => SerialParity::Odd,
+        };
+        if line.baud_rate != *baud
+            || line.data_bits != *data_bits
+            || line.parity != expected_parity
+            || line.stop_bits != *stop_bits
+        {
+            return Err(format!(
+                "UART binding `{binding_id}` line settings do not match the operator-configured serial service"
+            ));
+        }
+        let runner = DeviceRunner::new(artifact, bus_state, BTreeMap::new())
+            .map_err(|error| error.to_string())?
+            .with_serial_services(BTreeMap::from([(binding_id.to_owned(), service)]));
+        Self::with_runner(
+            artifact,
+            runner,
+            None,
+            format!("{}-{binding_id}", artifact.device_id),
+        )
+    }
+
     /// Parse and validate typed parameters for one artifact-declared startup
     /// control. Values use JSON integers, booleans, and byte arrays.
     pub fn parse_startup_control_params(
@@ -700,6 +756,104 @@ mod tests {
         ))
         .unwrap();
         ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    fn uart_artifact(timeout_ms: u32) -> CompiledArtifact {
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../../examples/device/adc-input.device.json"))
+                .unwrap();
+        value["id"] = serde_json::json!("uart-sensor-test");
+        value["buses"] = serde_json::json!([{"id":"uart0","kind":"uart","interface":"serial","baud":115200,"data_bits":8,"parity":"none","stop_bits":1}]);
+        value["program"]["sample"] = serde_json::json!([
+            {"op":"uart_read","bus":"uart0","length":2,"timeout_ms":timeout_ms,"into":"bytes"},
+            {"op":"let","name":"raw","value":{"fn":"bytes_int","value":{"fn":"var","name":"bytes"},"offset":0,"width":2,"endian":"big","signed":false}},
+            {"op":"emit","output":"raw","value":{"fn":"var","name":"raw"}}
+        ]);
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_value(value).unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    fn uart_test_service(baud: u32) -> SerialService {
+        let config = crate::serial::SerialConfig::new(
+            "/dev/ozma-uart-ir-test",
+            baud,
+            8,
+            SerialParity::None,
+            1,
+            Duration::from_millis(100),
+        )
+        .unwrap();
+        SerialService::fake(config, b"", true)
+    }
+
+    #[test]
+    fn uart_device_ir_sensor_samples_using_explicit_service() {
+        let service = uart_test_service(115_200);
+        let injector = service.clone();
+        let sensor = DeviceIrSensor::on_uart_service(
+            &uart_artifact(100),
+            BusState::new(BusConfig::new()).unwrap(),
+            "uart0",
+            service,
+        )
+        .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(15));
+            injector.push_rx_for_test(&[0x01, 0x2c]);
+        });
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["raw"], 300.0);
+        assert_eq!(latest["units"]["raw"], "raw");
+        assert_eq!(sensor.i2c_address(), None);
+    }
+
+    #[test]
+    fn uart_device_ir_sensor_rejects_wrong_binding_or_serial_line_settings() {
+        let artifact = uart_artifact(20);
+        let error = DeviceIrSensor::on_uart_service(
+            &artifact,
+            BusState::new(BusConfig::new()).unwrap(),
+            "wrong",
+            uart_test_service(115_200),
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("does not match artifact binding"));
+        let error = DeviceIrSensor::on_uart_service(
+            &artifact,
+            BusState::new(BusConfig::new()).unwrap(),
+            "uart0",
+            uart_test_service(9_600),
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("line settings do not match"));
+        let error = DeviceIrSensor::on_uart_service(
+            &adc_artifact(),
+            BusState::new(BusConfig::new()).unwrap(),
+            "adc",
+            uart_test_service(115_200),
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("requires a UART binding"));
+    }
+
+    #[test]
+    fn uart_device_ir_sensor_timeout_is_bounded() {
+        let sensor = DeviceIrSensor::on_uart_service(
+            &uart_artifact(20),
+            BusState::new(BusConfig::new()).unwrap(),
+            "uart0",
+            uart_test_service(115_200),
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        let error = ExpansionSensor::sample(&sensor).unwrap_err();
+        assert!(error.contains("timed out waiting 20 ms for 2 UART bytes"));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(sensor.latest_json().is_none());
     }
 
     #[test]
