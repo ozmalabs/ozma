@@ -534,8 +534,14 @@ Windows runtime behavior has not yet been qualified.
 
 The following are not yet implemented or validated:
 
-- Capture-to-render app routing, including duplicate-audio prevention and
-  reliable source muting/reassignment.
+- General capture-to-render app routing and automatic saved-route realization.
+  An explicitly started experimental relay can now take one active stable
+  `exe:` source, process it through a saved one-source mix bus, and render it
+  to that bus route's selected endpoint when the captured format matches
+  exactly. The controller reports the relay and bus ID, and the UI exposes
+  start/stop actions. It does not support multiple sources, resampling, virtual
+  capture outputs, automatic route application, or a no-duplicate guarantee;
+  source muting/reassignment is not integrated into this path.
 - Enforcement of `Follow Windows default` or `Keep my routes` during default
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
@@ -545,6 +551,13 @@ The following are not yet implemented or validated:
   hardware, runtime, latency, drift, sleep/resume, and application compatibility.
 - Applied routing for either backend, including reliable realization reporting
   and enforcement of stored route/default policy.
+
+The manual Windows workflow, including `cargo test -p ozma-audio`, the Windows
+agent/node checks, and release ZIP packaging, passed on commit `f972daf` in
+[run 46946131211](https://github.com/ozmalabs/ozma/actions/runs/46946131211).
+This validates compilation, focused tests, and packaging; it does not replace
+the live Windows host, hardware, duplicate-playback, or driver lifecycle gates
+below.
 
 The milestone exit gates below remain unchanged. In particular, the existing
 Milestone 0 routing/no-duplicate proof and subsequent service, driver, and
