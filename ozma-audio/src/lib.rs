@@ -138,7 +138,10 @@ pub use graph::{
     read_graph, AudioGraphLink, AudioGraphNode, AudioGraphSnapshot, AudioGraphStream,
     GRAPH_TIMEOUT, MAX_GRAPH_NODES, MAX_GRAPH_STREAMS,
 };
-pub use mix_bus::{mix_bus_pcm, MixBusPcmInput, MAX_MIX_BLOCK_FRAMES};
+pub use mix_bus::{
+    mix_bus_pcm, mix_graph_pcm, MixBusPcmInput, MixGraphSourcePcm, MAX_MIX_BLOCK_FRAMES,
+    MAX_MIX_GRAPH_OUTPUT_BYTES,
+};
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,

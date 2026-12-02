@@ -83,6 +83,12 @@ Windows runtime behavior has not yet been qualified.
   unsupported. It does not resample, open devices, run a real-time callback,
   or connect saved buses to Windows/PipeWire capture and render; route
   realization remains unimplemented.
+- `ozma-audio` now also has a bounded graph block renderer over the PCM
+  primitive. It resolves bus-to-bus dependencies in topological order,
+  validates missing/duplicate IDs and cycles, and caps retained bus output at
+  8 MiB. It can render provided Float32 source blocks into saved bus blocks;
+  it still does not capture app streams, resample, schedule real-time work, or
+  apply routes to Windows or PipeWire devices.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
