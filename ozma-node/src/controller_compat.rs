@@ -12203,6 +12203,46 @@ async fn audio_routing_reconciliation_preview_get(
     let relay_observations: Vec<AudioRelayReconciliationObservation> = Vec::new();
     let preview =
         preview_audio_route_reconciliation(&document, &preflight, &relay_observations, 16);
+    #[cfg(windows)]
+    let mix_bus_relay_statuses = relay_statuses
+        .iter()
+        .map(|relay| SavedMixBusRelayPreviewStatus {
+            saved_route_id: relay.saved_route_id.clone(),
+            capture_group_id: relay.capture_group_id.clone(),
+            origin: match relay.origin {
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Manual => "manual",
+                crate::windows_process_relay::WindowsProcessRelayOrigin::Automatic => "automatic",
+            }
+            .to_owned(),
+            target_process_id: relay.target_process_id,
+            endpoint_id: relay.endpoint_id.clone(),
+            verified_application_id: relay.verified_application_id.clone(),
+            saved_mix_bus_id: relay.saved_mix_bus_id.clone(),
+            saved_mix_bus_fingerprint: relay.saved_mix_bus_fingerprint.clone(),
+            gain_millidb: relay.gain_millidb,
+            muted: relay.muted,
+            channel_map: relay.channel_map.clone(),
+            status: relay.status.clone(),
+        })
+        .collect::<Vec<_>>();
+    #[cfg(not(windows))]
+    let mix_bus_relay_statuses: Vec<SavedMixBusRelayPreviewStatus> = Vec::new();
+    #[cfg(windows)]
+    let mix_bus_capacities = (
+        crate::windows_process_relay::MAX_ACTIVE_RELAYS,
+        crate::windows_process_relay::MAX_RETAINED_RELAYS,
+    );
+    #[cfg(not(windows))]
+    let mix_bus_capacities = (0, 0);
+    let mix_bus_routes = saved_mix_bus_route_reconciliation_preview(
+        &document,
+        &graph,
+        control.endpoint_service().is_some(),
+        relay_available,
+        &mix_bus_relay_statuses,
+        mix_bus_capacities.0,
+        mix_bus_capacities.1,
+    );
     let backend = if control.endpoint_service().is_some() {
         "windows.wasapi"
     } else {
@@ -12221,6 +12261,7 @@ async fn audio_routing_reconciliation_preview_get(
         "inventory_truncated": graph.truncated,
         "preflight": preflight,
         "preview": preview,
+        "mix_bus_routes": mix_bus_routes,
     }))
     .into_response()
 }
@@ -13065,6 +13106,7 @@ struct SavedMixBusRelayTarget {
     application_id: String,
     source_plumb_id: String,
     process_id: u32,
+    stable_endpoint_id: String,
     endpoint_backend_id: String,
 }
 
@@ -13128,16 +13170,322 @@ fn resolve_saved_mix_bus_relay_target(
         application_id,
         source_plumb_id,
         process_id,
+        stable_endpoint_id: endpoint.id.clone(),
         endpoint_backend_id,
     })
 }
 
-#[cfg(windows)]
 fn saved_mix_bus_fingerprint(bus: &ozma_audio::AudioIntentMixBus) -> Result<String, String> {
     use sha2::Digest as _;
     serde_json::to_vec(bus)
         .map(|bytes| format!("{:x}", sha2::Sha256::digest(bytes)))
         .map_err(|error| format!("could not fingerprint saved mix bus: {error}"))
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct SavedMixBusRouteReconciliationPreview {
+    saved_route_id: String,
+    bus_id: Option<String>,
+    opted_in: bool,
+    eligible: bool,
+    action: String,
+    target_process_id: Option<u32>,
+    endpoint_id: Option<String>,
+    experimental: bool,
+    applies_routes: bool,
+    duplicate_prevention_guaranteed: bool,
+    detail: String,
+}
+
+#[derive(Clone, Debug)]
+struct SavedMixBusRelayPreviewStatus {
+    saved_route_id: Option<String>,
+    capture_group_id: String,
+    origin: String,
+    target_process_id: u32,
+    endpoint_id: String,
+    verified_application_id: Option<String>,
+    saved_mix_bus_id: Option<String>,
+    saved_mix_bus_fingerprint: Option<String>,
+    gain_millidb: i32,
+    muted: bool,
+    channel_map: Option<Vec<u8>>,
+    status: String,
+}
+
+fn saved_mix_bus_start_blocker(
+    route: &ozma_audio::AudioIntentRoute,
+    target: &SavedMixBusRelayTarget,
+    fingerprint: &str,
+    statuses: &[SavedMixBusRelayPreviewStatus],
+    max_active_groups: usize,
+    max_retained_relays: usize,
+) -> Option<String> {
+    let active = statuses
+        .iter()
+        .filter(|status| status.status != "stopped" && status.status != "failed")
+        .collect::<Vec<_>>();
+    if active.len() >= max_retained_relays {
+        return Some(format!(
+            "relay registry capacity is full ({max_retained_relays} retained relays)"
+        ));
+    }
+    let existing_group = active.iter().find(|status| {
+        status.target_process_id == target.process_id
+            && status.verified_application_id.as_deref() == Some(target.application_id.as_str())
+    });
+    let existing_group_id = existing_group.map(|status| status.capture_group_id.as_str());
+    if active.iter().any(|status| {
+        status.target_process_id == target.process_id
+            && existing_group_id != Some(status.capture_group_id.as_str())
+    }) {
+        return Some("an unrelated active relay group already owns this process ID".to_owned());
+    }
+
+    let active_group_count = active
+        .iter()
+        .map(|status| status.capture_group_id.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    if existing_group_id.is_none() && active_group_count >= max_active_groups {
+        return Some(format!(
+            "active process capture group capacity is full ({max_active_groups} groups)"
+        ));
+    }
+    if let Some(group_id) = existing_group_id {
+        if active.iter().any(|status| {
+            status.capture_group_id == group_id
+                && status.endpoint_id == target.endpoint_backend_id
+                && status.saved_route_id.as_deref() != Some(route.id.as_str())
+                && (status.gain_millidb != route.gain_millidb
+                    || status.muted != route.muted
+                    || status.channel_map != route.channel_map
+                    || status.saved_mix_bus_fingerprint.as_deref() != Some(fingerprint))
+        }) {
+            return Some(
+                "another route owns this process and output with incompatible bus or route controls"
+                    .to_owned(),
+            );
+        }
+    }
+    None
+}
+
+fn saved_mix_bus_route_reconciliation_preview(
+    document: &AudioIntentDocument,
+    graph: &AudioGraph,
+    windows_backend: bool,
+    relay_available: bool,
+    statuses: &[SavedMixBusRelayPreviewStatus],
+    max_active_groups: usize,
+    max_retained_relays: usize,
+) -> Vec<SavedMixBusRouteReconciliationPreview> {
+    if !windows_backend {
+        return Vec::new();
+    }
+    document
+        .routes
+        .iter()
+        .filter(|route| {
+            document.plumbs.iter().any(|plumb| {
+                plumb.id == route.source_id
+                    && plumb.kind == ozma_audio::AudioIntentPlumbKind::MixBus
+            })
+        })
+        .map(|route| {
+            let associated = statuses
+                .iter()
+                .filter(|status| {
+                    status.saved_route_id.as_deref() == Some(route.id.as_str())
+                        && status.status != "stopped"
+                        && status.status != "failed"
+                })
+                .collect::<Vec<_>>();
+            let automatic = associated
+                .iter()
+                .copied()
+                .filter(|status| status.origin == "automatic")
+                .collect::<Vec<_>>();
+            let manual = associated
+                .iter()
+                .any(|status| status.origin == "manual");
+            let (bus_id, target_process_id, endpoint_id, eligible, action, detail) =
+                if !route.enabled || !route.experimental_auto_reconcile {
+                    let action = if automatic.is_empty() {
+                        "unchanged"
+                    } else {
+                        "would_stop"
+                    };
+                    (
+                        document
+                            .mix_buses
+                            .iter()
+                            .find(|bus| bus.id == route.source_id)
+                            .map(|bus| bus.id.clone()),
+                        None,
+                        None,
+                        false,
+                        action,
+                        if route.experimental_auto_reconcile {
+                            "saved route is disabled; stop its automatic mix-bus relay"
+                        } else {
+                            "automatic reconciliation is opted out for this mix-bus route"
+                        }
+                        .to_owned(),
+                    )
+                } else if graph.truncated {
+                    (
+                        None,
+                        None,
+                        None,
+                        false,
+                        "blocked",
+                        "endpoint or process inventory is incomplete; target-driven reconciliation is blocked"
+                            .to_owned(),
+                    )
+                } else if !relay_available {
+                    (
+                        None,
+                        None,
+                        None,
+                        false,
+                        "blocked",
+                        "Windows process-loopback relay is unavailable on this node".to_owned(),
+                    )
+                } else {
+                    match resolve_saved_mix_bus_relay_target(document, route, graph) {
+                        Err(error) => (
+                            document
+                                .mix_buses
+                                .iter()
+                                .find(|bus| bus.id == route.source_id)
+                                .map(|bus| bus.id.clone()),
+                            None,
+                            None,
+                            false,
+                            if automatic.is_empty() {
+                                "blocked"
+                            } else {
+                                "would_stop"
+                            },
+                            format!("saved bus route is not currently eligible: {error}"),
+                        ),
+                        Ok(target) => match saved_mix_bus_fingerprint(&target.bus) {
+                            Err(error) => (
+                                Some(target.bus.id),
+                                Some(target.process_id),
+                                Some(target.stable_endpoint_id),
+                                false,
+                                if automatic.is_empty() {
+                                    "blocked"
+                                } else {
+                                    "would_stop"
+                                },
+                                format!("could not fingerprint the saved mix bus: {error}"),
+                            ),
+                            Ok(fingerprint) => {
+                                let stable_owner =
+                                    |status: &&SavedMixBusRelayPreviewStatus| {
+                                        status.target_process_id == target.process_id
+                                            && status.endpoint_id == target.endpoint_backend_id
+                                            && status.verified_application_id.as_deref()
+                                                == Some(target.application_id.as_str())
+                                            && status.saved_mix_bus_id.as_deref()
+                                                == Some(target.bus.id.as_str())
+                                            && status.saved_mix_bus_fingerprint.as_deref()
+                                                == Some(fingerprint.as_str())
+                                            && status.channel_map == route.channel_map
+                                    };
+                                let matching = automatic
+                                    .iter()
+                                    .copied()
+                                    .filter(|status| stable_owner(status))
+                                    .collect::<Vec<_>>();
+                                let (action, eligible, detail) = if manual {
+                                    if automatic.is_empty() {
+                                        (
+                                            "blocked",
+                                            false,
+                                            "an active manual relay owns this route; automatic start is blocked".to_owned(),
+                                        )
+                                    } else {
+                                        (
+                                            "would_stop",
+                                            true,
+                                            "a manual relay owns this route; the automatic relay will stop".to_owned(),
+                                        )
+                                    }
+                                } else if automatic.is_empty() {
+                                    match saved_mix_bus_start_blocker(
+                                        route,
+                                        &target,
+                                        &fingerprint,
+                                        statuses,
+                                        max_active_groups,
+                                        max_retained_relays,
+                                    ) {
+                                        Some(blocker) => {
+                                            ("blocked", false, blocker)
+                                        }
+                                        None => (
+                                            "would_start",
+                                            true,
+                                            "one active stable app source and one active Windows output resolve; start is attempted only when the saved bus format exactly matches capture".to_owned(),
+                                        ),
+                                    }
+                                } else if automatic.len() > 1
+                                    || matching.len() != automatic.len()
+                                {
+                                    (
+                                        "would_stop",
+                                        true,
+                                        "automatic relay target, bus graph, or channel map changed; stop before a fresh next-cycle start".to_owned(),
+                                    )
+                                } else {
+                                    let status = matching[0];
+                                    if status.gain_millidb != route.gain_millidb
+                                        || status.muted != route.muted
+                                    {
+                                        (
+                                            "would_update_controls",
+                                            true,
+                                            "active relay target matches; update its saved gain/mute controls".to_owned(),
+                                        )
+                                    } else {
+                                        (
+                                            "unchanged",
+                                            true,
+                                            "active automatic relay matches the current source, endpoint, bus, and route controls".to_owned(),
+                                        )
+                                    }
+                                };
+                                (
+                                    Some(target.bus.id),
+                                    Some(target.process_id),
+                                    Some(target.stable_endpoint_id),
+                                    eligible,
+                                    action,
+                                    detail,
+                                )
+                            }
+                        },
+                    }
+                };
+            SavedMixBusRouteReconciliationPreview {
+                saved_route_id: route.id.clone(),
+                bus_id,
+                opted_in: route.experimental_auto_reconcile,
+                eligible,
+                action: action.to_owned(),
+                target_process_id,
+                endpoint_id,
+                experimental: true,
+                applies_routes: false,
+                duplicate_prevention_guaranteed: false,
+                detail,
+            }
+        })
+        .collect()
 }
 
 fn is_full_windows_executable_path(path: &str) -> bool {
@@ -15535,6 +15883,134 @@ mod tests {
                 .unwrap_err()
                 .contains("Windows WASAPI")
         );
+    }
+
+    fn automatic_mix_bus_preview_document(opted_in: bool) -> AudioIntentDocument {
+        let mut document = mix_bus_relay_document();
+        document.routes[0].experimental_auto_reconcile = opted_in;
+        document
+    }
+
+    fn mix_bus_preview_status(
+        route_id: Option<&str>,
+        group_id: &str,
+        process_id: u32,
+        application_id: &str,
+        endpoint_id: &str,
+        bus_id: Option<&str>,
+        fingerprint: Option<String>,
+    ) -> SavedMixBusRelayPreviewStatus {
+        SavedMixBusRelayPreviewStatus {
+            saved_route_id: route_id.map(str::to_owned),
+            capture_group_id: group_id.to_owned(),
+            origin: "automatic".to_owned(),
+            target_process_id: process_id,
+            endpoint_id: endpoint_id.to_owned(),
+            verified_application_id: Some(application_id.to_owned()),
+            saved_mix_bus_id: bus_id.map(str::to_owned),
+            saved_mix_bus_fingerprint: fingerprint,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+            status: "experimental_rendering_unverified".to_owned(),
+        }
+    }
+
+    fn preview_mix_bus_route(
+        document: &AudioIntentDocument,
+        graph: &AudioGraph,
+        statuses: &[SavedMixBusRelayPreviewStatus],
+    ) -> SavedMixBusRouteReconciliationPreview {
+        saved_mix_bus_route_reconciliation_preview(document, graph, true, true, statuses, 4, 64)
+            .into_iter()
+            .next()
+            .unwrap()
+    }
+
+    #[test]
+    fn mix_bus_reconciliation_preview_reports_opt_out_start_and_truncation() {
+        let opted_out = automatic_mix_bus_preview_document(false);
+        let graph = complete_mix_bus_relay_graph();
+        let row = preview_mix_bus_route(&opted_out, &graph, &[]);
+        assert_eq!(row.action, "unchanged");
+        assert!(!row.opted_in);
+        assert!(!row.eligible);
+
+        let opted_in = automatic_mix_bus_preview_document(true);
+        let row = preview_mix_bus_route(&opted_in, &graph, &[]);
+        assert_eq!(row.action, "would_start");
+        assert!(row.opted_in);
+        assert!(row.eligible);
+        assert!(!row.applies_routes);
+        assert!(!row.duplicate_prevention_guaranteed);
+        assert_eq!(row.target_process_id, Some(42));
+        assert_eq!(row.endpoint_id.as_deref(), Some("endpoint-stable"));
+
+        let mut incomplete = graph;
+        incomplete.truncated = true;
+        let row = preview_mix_bus_route(&opted_in, &incomplete, &[]);
+        assert_eq!(row.action, "blocked");
+        assert!(!row.eligible);
+    }
+
+    #[test]
+    fn mix_bus_reconciliation_preview_reports_active_unchanged_and_target_drift() {
+        let document = automatic_mix_bus_preview_document(true);
+        let graph = complete_mix_bus_relay_graph();
+        let target =
+            resolve_saved_mix_bus_relay_target(&document, &document.routes[0], &graph).unwrap();
+        let fingerprint = saved_mix_bus_fingerprint(&target.bus).unwrap();
+        let active = mix_bus_preview_status(
+            Some("route"),
+            "group-1",
+            target.process_id,
+            &target.application_id,
+            &target.endpoint_backend_id,
+            Some(&target.bus.id),
+            Some(fingerprint),
+        );
+        let row = preview_mix_bus_route(&document, &graph, std::slice::from_ref(&active));
+        assert_eq!(row.action, "unchanged");
+
+        let mut drifted = active;
+        drifted.endpoint_id = "removed-endpoint-runtime".to_owned();
+        let row = preview_mix_bus_route(&document, &graph, &[drifted]);
+        assert_eq!(row.action, "would_stop");
+    }
+
+    #[test]
+    fn mix_bus_reconciliation_preview_blocks_capacity_and_same_pid_conflicts() {
+        let document = automatic_mix_bus_preview_document(true);
+        let graph = complete_mix_bus_relay_graph();
+        let groups = (0..4)
+            .map(|index| {
+                mix_bus_preview_status(
+                    None,
+                    &format!("group-{index}"),
+                    100 + index,
+                    "exe:C:\\Apps\\other.exe",
+                    "other-endpoint",
+                    None,
+                    None,
+                )
+            })
+            .collect::<Vec<_>>();
+        let row = preview_mix_bus_route(&document, &graph, &groups);
+        assert_eq!(row.action, "blocked");
+        assert!(row.detail.contains("capacity is full"));
+
+        let conflict = mix_bus_preview_status(
+            None,
+            "unrelated-group",
+            42,
+            "exe:C:\\Apps\\other.exe",
+            "other-endpoint",
+            None,
+            None,
+        );
+        let row = preview_mix_bus_route(&document, &graph, &[conflict]);
+        assert_eq!(row.action, "blocked");
+        assert!(row.detail.contains("unrelated active relay group"));
     }
 
     struct FakePower {

@@ -378,12 +378,27 @@ interface WindowsOrphanedRelayDecision {
   detail: string
 }
 
+interface WindowsMixBusRouteReconciliationPreview {
+  saved_route_id: string
+  bus_id: string | null
+  opted_in: boolean
+  eligible: boolean
+  action: AudioReconciliationAction
+  target_process_id: number | null
+  endpoint_id: string | null
+  experimental: true
+  applies_routes: false
+  duplicate_prevention_guaranteed: false
+  detail: string
+}
+
 interface WindowsRouteReconciliationPreview {
   experimental: true
   automatic_reconciliation_enabled: boolean
   applies_routes: false
   routes: WindowsRouteReconciliationDecision[]
   orphaned_relays: WindowsOrphanedRelayDecision[]
+  mix_bus_routes: WindowsMixBusRouteReconciliationPreview[]
 }
 
 function windowsRelayStatusLabel(status?: string): string | undefined {
@@ -2272,7 +2287,9 @@ function WindowsCoreAudioPanel({
             )}
             {routeReconciliationPreview && (
               <div className="max-h-40 space-y-1 overflow-auto text-xs text-oz-muted">
-                {routeReconciliationPreview.routes.map((decision) => (
+                {routeReconciliationPreview.routes
+                  .filter((decision) => !routeReconciliationPreview.mix_bus_routes.some((busRoute) => busRoute.saved_route_id === decision.saved_route_id))
+                  .map((decision) => (
                   <p key={decision.saved_route_id}>
                     Route {decision.saved_route_id} · {decision.opted_in ? 'opted in' : 'manual only'} · {decision.action.replaceAll('_', ' ')} · preflight {decision.preflight_status?.replaceAll('_', ' ') ?? 'missing'} · relay eligibility {decision.relay_eligibility?.replaceAll('_', ' ') ?? 'missing'}
                     {decision.target_process_id != null ? ` · PID ${decision.target_process_id}` : ''}
@@ -2283,12 +2300,20 @@ function WindowsCoreAudioPanel({
                     {' · '}{decision.detail}
                   </p>
                 ))}
+                {routeReconciliationPreview.mix_bus_routes.map((decision) => (
+                  <p key={`mix-bus:${decision.saved_route_id}`}>
+                    Mix bus route {decision.saved_route_id}{decision.bus_id ? ` · bus ${decision.bus_id}` : ''} · {decision.opted_in ? 'opted in' : 'manual only'} · {decision.action.replaceAll('_', ' ')} · {decision.eligible ? 'target eligible' : 'target unavailable'}
+                    {decision.target_process_id != null ? ` · PID ${decision.target_process_id}` : ''}
+                    {decision.endpoint_id ? ` · endpoint ${decision.endpoint_id}` : ''}
+                    {' · '}{decision.detail} · experimental, unapplied, duplicate prevention not guaranteed
+                  </p>
+                ))}
                 {routeReconciliationPreview.orphaned_relays.map((orphan) => (
                   <p key={`${orphan.saved_route_id}:${orphan.relay_id}`}>
                     Orphan relay {orphan.relay_id} · group {orphan.capture_group_id} · {orphan.origin} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
                   </p>
                 ))}
-                {!routeReconciliationPreview.routes.length && !routeReconciliationPreview.orphaned_relays.length && (
+                {!routeReconciliationPreview.routes.length && !routeReconciliationPreview.mix_bus_routes.length && !routeReconciliationPreview.orphaned_relays.length && (
                   <p>No saved routes or orphaned associated relays to preview.</p>
                 )}
               </div>

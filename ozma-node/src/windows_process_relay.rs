@@ -21,8 +21,8 @@ use crate::windows_process_loopback::{
 };
 use crate::windows_process_mute_lease::WindowsProcessMuteLease;
 
-const MAX_ACTIVE_RELAYS: usize = 4;
-const MAX_RETAINED_RELAYS: usize = 64;
+pub(crate) const MAX_ACTIVE_RELAYS: usize = 4;
+pub(crate) const MAX_RETAINED_RELAYS: usize = 64;
 const MAX_ACTIVE_OUTPUT_OWNERS: usize = 16;
 const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(100);
 const SOURCE_AUDIO_STATUS_GRACE: Duration = Duration::from_secs(2);
