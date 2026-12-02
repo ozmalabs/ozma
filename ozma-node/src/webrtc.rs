@@ -415,6 +415,9 @@ pub enum WebRtcError {
         /// Actual byte length.
         actual: usize,
     },
+    /// A valid RGB frame's packed BGRA representation cannot be sized safely.
+    #[error("RGB frame at {width}x{height} is too large to convert to BGRA")]
+    FrameAllocationTooLarge { width: u32, height: u32 },
     /// A frame does not match the size the worker was configured with.
     #[error(
         "frame dimensions {width}x{height} do not match the WebRTC helper's {expected_width}x{expected_height}"
@@ -2108,7 +2111,8 @@ fn convert_to_bgra(
                     actual: data.len(),
                 });
             }
-            let mut bgra = Vec::with_capacity(expected / 3 * 4);
+            let capacity = rgb24_bgra_capacity(expected, source_width, source_height)?;
+            let mut bgra = Vec::with_capacity(capacity);
             for idx in 0..(data.len() / 3) {
                 let pixel = &data[idx * 3..(idx + 1) * 3];
                 bgra.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xFF]);
@@ -2177,6 +2181,13 @@ fn byte_len(format: PixelFormat, width: u32, height: u32) -> Result<usize, WebRt
     format
         .nominal_len(width, height)
         .ok_or(WebRtcError::UnsupportedFormat(format))
+}
+
+fn rgb24_bgra_capacity(expected: usize, width: u32, height: u32) -> Result<usize, WebRtcError> {
+    expected
+        .checked_div(3)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(WebRtcError::FrameAllocationTooLarge { width, height })
 }
 
 fn ensure_supported(format: FrameFormat) -> Result<(), WebRtcError> {
@@ -3654,6 +3665,18 @@ for line in reader:
         let error = convert_to_bgra(&frame, PixelFormat::Rgb24, u32::MAX, 2, true)
             .expect_err("an oversized scale target must be rejected");
         assert!(matches!(error, WebRtcError::ScaledFrameTooLarge { .. }));
+    }
+
+    #[test]
+    fn rgb24_conversion_rejects_bgra_capacity_overflow() {
+        let error = rgb24_bgra_capacity(usize::MAX, 1, 1).unwrap_err();
+        assert!(matches!(
+            error,
+            WebRtcError::FrameAllocationTooLarge {
+                width: 1,
+                height: 1
+            }
+        ));
     }
 
     #[tokio::test]
