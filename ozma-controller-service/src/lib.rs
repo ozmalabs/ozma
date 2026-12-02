@@ -7,6 +7,8 @@
 #[path = "../../ozma-client/src/service_rpc.rs"]
 pub mod service_rpc;
 
+pub mod dispatch;
+
 #[cfg(test)]
 mod tests {
     use std::{net::IpAddr, sync::Arc, time::Duration};
