@@ -5,6 +5,7 @@
   "host": "192.0.2.10",
   "port": 7331,
   "proto": "1",
+  "protocol": {"major": 1, "minor": 0},
   "role": "compute",
   "hw": "x86_64",
   "fw": "0.1.0",

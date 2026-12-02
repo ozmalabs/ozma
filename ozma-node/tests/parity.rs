@@ -194,6 +194,7 @@ fn minimal_registration_keeps_the_required_controller_fields() {
             "id": NODE_ID,
             "host": HOST,
             "port": HID_PORT,
+            "protocol": { "major": 1, "minor": 0 },
         })
     );
 }

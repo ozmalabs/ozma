@@ -484,12 +484,39 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     )
     _ADMIN_SELF_PATHS = {"/api/v1/users/me"}
     _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+    _READ_POST_EXACT = {
+        "/api/v1/codecs/resolve",
+        "/api/v1/screen/read",
+        "/api/v1/screen/read-prompt",
+        "/api/v1/screen/find-button",
+        "/api/v1/screen/vectors",
+        "/api/v1/vision/detect",
+        "/api/v1/metrics/query",
+        "/api/v1/bluetooth/pair-keys/export",
+        "/api/v1/audio/room-correction/detect-phone",
+        "/api/v1/descriptions/describe",
+    }
+
+    def _is_read_post(path: str) -> bool:
+        if path in _READ_POST_EXACT:
+            return True
+        if path.startswith("/api/v1/cameras/") and path.endswith("/advise"):
+            return True
+        if path.startswith("/api/v1/captures/") and path.endswith("/ocr"):
+            return True
+        if path.startswith("/api/v1/nodes/") and (
+            path.endswith("/rpa/screenshot") or path.endswith("/rpa/ocr")
+        ):
+            return True
+        return False
 
     def _path_under(path: str, prefix: str) -> bool:
         return path == prefix or path.startswith(prefix + "/")
 
     def _required_scope(method: str, path: str) -> str:
         """Return the scope a route requires, based on method and path."""
+        if _path_under(path, "/api/v1/security"):
+            return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
         if path in _ADMIN_SELF_PATHS:
             return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
         if any(_path_under(path, prefix) for prefix in _ADMIN_PREFIXES):
@@ -498,6 +525,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             return SCOPE_ADMIN
         if _path_under(path, "/api/v1/peers") and method not in _SAFE_METHODS:
             return SCOPE_ADMIN
+        if method == "POST" and _is_read_post(path):
+            return SCOPE_READ
         return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
 
     def _scope_denied(required: str) -> JSONResponse:

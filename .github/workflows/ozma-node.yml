@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libpipewire-0.3-dev libspa-0.2-dev \
-            libasound2-dev libudev-dev libpam0g-dev
+            libasound2-dev libudev-dev libpam0g-dev libdbus-1-dev
 
       - name: Cache cargo registry + build artefacts
         uses: Swatinem/rust-cache@v2
@@ -90,7 +90,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ozma-node-aarch64
-          path: target/aarch64-unknown-linux-gnu/release/ozma-node
+          path: |
+            target/aarch64-unknown-linux-gnu/release/ozma-node
+            target/aarch64-unknown-linux-gnu/release/ozma-device-run
           if-no-files-found: error
 
   # ── Debian package (aarch64) ────────────────────────────────────────────
@@ -121,7 +123,7 @@ jobs:
           path: target/aarch64-unknown-linux-gnu/release/
 
       - name: Fix binary permissions
-        run: chmod +x target/aarch64-unknown-linux-gnu/release/ozma-node
+        run: chmod +x target/aarch64-unknown-linux-gnu/release/ozma-node target/aarch64-unknown-linux-gnu/release/ozma-device-run
 
       - name: Install cargo-deb
         run: cargo install cargo-deb --locked

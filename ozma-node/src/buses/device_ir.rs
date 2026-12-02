@@ -1293,7 +1293,7 @@ mod tests {
                 BusAction::AdcRead { samples: 1 },
             )
             .unwrap_err();
-        assert!(error.contains("allowlisted as input"));
+        assert!(error.contains("not allowlisted"));
     }
 
     fn onewire_binding(bus: &str) -> BusBinding {
@@ -1452,7 +1452,7 @@ mod tests {
                 },
             )
             .unwrap_err();
-        assert!(error.contains("allowlisted as input"));
+        assert!(error.contains("not allowlisted"));
         assert_eq!(fs::read_to_string(chip.join("export")).unwrap(), "");
     }
 
@@ -1573,7 +1573,7 @@ mod tests {
                 },
             )
             .unwrap_err();
-        assert!(error.contains("allowlisted as input"));
+        assert!(error.contains("not allowlisted"));
         assert_eq!(*calls.lock().unwrap(), 0);
     }
 

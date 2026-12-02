@@ -183,8 +183,10 @@ class TestGraphQLFlag:
         assert client.post("/graphql", json={"query": "{ __typename }"}).status_code == 404
 
     def test_enabled_builds_app_and_serves_graphql(self, tmp_path, monkeypatch):
+        import pytest
         from fastapi.testclient import TestClient
 
+        pytest.importorskip("strawberry")
         monkeypatch.setenv("OZMA_GRAPHQL", "1")
         app = _build_app(tmp_path)
         paths = {getattr(route, "path", "") for route in app.routes}
@@ -198,8 +200,10 @@ class TestGraphQLFlag:
         assert client.get("/graphiql").status_code == 200
 
     def test_enabled_with_auth_requires_token(self, tmp_path, keypair, monkeypatch):
+        import pytest
         from fastapi.testclient import TestClient
 
+        pytest.importorskip("strawberry")
         monkeypatch.setenv("OZMA_GRAPHQL", "1")
         app = _build_app(tmp_path, auth_enabled=True, keypair=keypair)
         client = TestClient(app)
