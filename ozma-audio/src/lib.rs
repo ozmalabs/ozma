@@ -147,14 +147,15 @@ pub use mix_bus::{
     MultiSourcePcmFormat, MAX_MIX_BLOCK_FRAMES, MAX_MIX_GRAPH_OUTPUT_BYTES,
 };
 pub use model::{
-    AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
-    AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioEndpointMeter, AudioEndpointMeterStatus, AudioEndpointNotificationAvailability,
-    AudioEndpointNotificationEvent, AudioEndpointNotificationKind, AudioEndpointNotificationStatus,
-    AudioGraph, AudioGraphChanges, AudioMediaArtwork, AudioMediaCommandResult,
-    AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration,
-    AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
-    AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+    reconcile_audio_default_status, AudioBackendState, AudioCapabilities, AudioDefaultDevices,
+    AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint,
+    AudioEndpointKind, AudioEndpointMeter, AudioEndpointMeterStatus,
+    AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
+    AudioEndpointNotificationKind, AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges,
+    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute, AudioRouteStatus,
+    AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream, MediaPlaybackState,
+    MediaTransportAction, MediaTransportCapabilities,
 };
 pub use multi_source_sync::{
     MultiSourcePcmSynchronizer, SourceSyncStats, SyncError, MAX_SYNC_BLOCK_FRAMES,

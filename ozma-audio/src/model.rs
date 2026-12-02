@@ -512,6 +512,53 @@ pub enum AudioDefaultStatus {
     ObservedSystemChange,
 }
 
+/// Derive a truthful status for observed default-device policy evidence.
+///
+/// `system_defaults_changed` must come from comparing observed OS defaults,
+/// and `policy_applied` must only be true when the backend has verified the
+/// selected routing policy is in effect. This function only classifies
+/// evidence; it does not change Windows defaults or move application streams.
+pub fn reconcile_audio_default_status(
+    defaults: &AudioDefaultDevices,
+    system_defaults_changed: bool,
+    policy_applied: bool,
+) -> AudioDefaultStatus {
+    if defaults.policy == AudioDefaultPolicy::KeepSelectedRoutes
+        && defaults.selected_output_id.is_some()
+        && matches!(defaults.selected_output_present, Some(false))
+    {
+        return AudioDefaultStatus::PinnedUnavailable;
+    }
+
+    if defaults.policy == AudioDefaultPolicy::KeepSelectedRoutes
+        && defaults.selected_output_id.is_some()
+        && defaults.selected_output_active == Some(false)
+    {
+        return AudioDefaultStatus::PinnedUnavailable;
+    }
+
+    if policy_applied {
+        return match defaults.policy {
+            AudioDefaultPolicy::FollowSystem => AudioDefaultStatus::FollowingSystem,
+            AudioDefaultPolicy::KeepSelectedRoutes
+                if defaults.selected_output_id.is_some() && system_defaults_changed =>
+            {
+                AudioDefaultStatus::SystemChanged
+            }
+            AudioDefaultPolicy::KeepSelectedRoutes if defaults.selected_output_id.is_some() => {
+                AudioDefaultStatus::Pinned
+            }
+            AudioDefaultPolicy::KeepSelectedRoutes => AudioDefaultStatus::NotApplied,
+        };
+    }
+
+    if system_defaults_changed {
+        AudioDefaultStatus::ObservedSystemChange
+    } else {
+        AudioDefaultStatus::NotApplied
+    }
+}
+
 /// Broad endpoint class independent of the backend's naming convention.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -596,5 +643,79 @@ mod media_artwork_tests {
 
         let decoded: AudioMediaSession = serde_json::from_value(value).unwrap();
         assert!(!decoded.artwork_available);
+    }
+}
+
+#[cfg(test)]
+mod default_policy_status_tests {
+    use super::{
+        reconcile_audio_default_status, AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus,
+    };
+
+    fn pinned_defaults() -> AudioDefaultDevices {
+        AudioDefaultDevices {
+            policy: AudioDefaultPolicy::KeepSelectedRoutes,
+            selected_output_id: Some("endpoint:stable-speakers".into()),
+            selected_output_present: Some(true),
+            selected_output_active: Some(true),
+            ..AudioDefaultDevices::default()
+        }
+    }
+
+    #[test]
+    fn following_system_is_reported_only_when_backend_confirms_policy() {
+        let defaults = AudioDefaultDevices::default();
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, false, false),
+            AudioDefaultStatus::NotApplied
+        );
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, true, false),
+            AudioDefaultStatus::ObservedSystemChange
+        );
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, true, true),
+            AudioDefaultStatus::FollowingSystem
+        );
+    }
+
+    #[test]
+    fn selected_route_reports_unavailable_before_applied_or_changed_state() {
+        let mut defaults = pinned_defaults();
+        defaults.selected_output_present = Some(false);
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, true, true),
+            AudioDefaultStatus::PinnedUnavailable
+        );
+
+        defaults.selected_output_present = Some(true);
+        defaults.selected_output_active = Some(false);
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, false, true),
+            AudioDefaultStatus::PinnedUnavailable
+        );
+    }
+
+    #[test]
+    fn pinned_status_requires_a_selected_endpoint_and_applied_evidence() {
+        let defaults = pinned_defaults();
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, false, true),
+            AudioDefaultStatus::Pinned
+        );
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, true, true),
+            AudioDefaultStatus::SystemChanged
+        );
+        assert_eq!(
+            reconcile_audio_default_status(&defaults, true, false),
+            AudioDefaultStatus::ObservedSystemChange
+        );
+        let mut no_selection = defaults;
+        no_selection.selected_output_id = None;
+        assert_eq!(
+            reconcile_audio_default_status(&no_selection, false, true),
+            AudioDefaultStatus::NotApplied
+        );
     }
 }
