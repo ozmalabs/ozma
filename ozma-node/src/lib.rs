@@ -63,6 +63,8 @@ pub mod usb_uac2;
 pub mod video;
 pub mod vnc_server;
 pub mod webrtc;
+#[cfg(windows)]
+pub mod windows_audio;
 
 pub use backend::SessionBackend;
 pub use client_capture::{ClientCaptureHub, ClientCaptureSource};

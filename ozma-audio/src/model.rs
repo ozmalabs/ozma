@@ -50,10 +50,25 @@ pub struct AudioEndpoint {
     pub kind: AudioEndpointKind,
     /// Signal direction supported by this endpoint.
     pub direction: AudioDirection,
+    /// Whether the operating system currently reports this endpoint active.
+    #[serde(default)]
+    pub active: bool,
+    /// Core Audio roles that currently select this endpoint as a system default.
+    #[serde(default)]
+    pub default_roles: Vec<AudioDeviceRole>,
     /// Operations exposed by the active backend for this endpoint.
     pub capabilities: AudioCapabilities,
     /// Current backend object and realization state, if present.
     pub runtime: AudioRuntime,
+}
+
+/// OS role associated with a system default audio endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioDeviceRole {
+    Console,
+    Multimedia,
+    Communications,
 }
 
 /// A durable Ozma identity for an application's audio stream.
@@ -161,6 +176,8 @@ pub enum AudioDefaultStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioEndpointKind {
+    /// The backend cannot reliably classify the endpoint yet.
+    Unknown,
     Physical,
     Virtual,
     Network,
