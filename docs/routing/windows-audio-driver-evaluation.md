@@ -32,7 +32,7 @@ provider is selected.
 | **Virtual Driver Control bundle 25.7.23** | Portable VDC control application bundles a newer signed-claimed VAD. The packaged VAD is AMD64-only, `DriverVer 07/14/2025,23.44.14.151`, and INF-decorated for Windows build 22000. The companion ARM64 package is VDD, not VAD. See the separate asset/hash audit below. | Release-era VDC source has an MIT license and VAD source has MIT plus Microsoft sample-derived MS-PL components. The signed release binary and signed VAD package need separate provenance and redistribution review; the old app source uses bundled DevCon install/remove and does not hash-check the VAD files. | **Higher-priority Windows verification candidate; still hold integration/distribution.** A release digest and embedded certificate list do not establish Code Integrity acceptance or redistribution rights. |
 | **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
 | **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
-| **Scream** | Sysvad-derived virtual network sound card that publishes playback as a network PCM stream. | MS-PL. Its installation guidance says newer Windows 10 systems may reject the driver and Windows 11 installation requires disabling Secure Boot and enabling test-signing. | **Reject for retail Ozma distribution.** It is oriented around network audio and its documented Windows 11 install path is unsuitable for users. |
+| **Scream 4.0** | Sysvad-derived virtual network sound card. The [4.0 release](https://github.com/duncanthrax/scream/releases/tag/4.0) labels its installer package x64/x86/arm64; the [README](https://github.com/duncanthrax/scream#download-and-install) says audio is published as network PCM multicast. The package files, hashes, INF decorations, and signatures have not been independently inspected. | The repository identifies the driver as MS-PL and says the build is based on Microsoft's MSVAD sample. The README calls its release builds signed, but its Windows 11 install section says the bundled DevCon path is incompatible and directs users to disable Secure Boot and enable test-signing. That documented path does not establish retail Code Integrity acceptance. | **Reject as the reusable Ozma endpoint.** It is designed for network audio, not a local Ozma render/capture transport, and its documented Windows 11 install path requires weakened security settings. Reconsider only if an exact package passes kernel-policy verification and clean retail-mode install, and a local transport integration is demonstrated. |
 | **Microsoft Sysvad sample** | Microsoft sample code demonstrates virtual WDM audio endpoints and is an appropriate source for a custom driver. | Sample code is MS-PL. It is a development sample, not a ready-to-ship Ozma driver; the sample deployment guide uses test-signing, and its documented virtual loopback behavior simulates audio rather than implementing Ozma's routing graph. | **Custom-driver fallback only.** Requires implementation, validation, Microsoft signing, and an ongoing maintenance owner. |
 
 ### Sources
@@ -40,7 +40,7 @@ provider is selected.
 - Virtual Audio Driver [README and compatibility](https://github.com/VirtualDrivers/Virtual-Audio-Driver), [license](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/LICENSE), [third-party notices](https://github.com/VirtualDrivers/Virtual-Audio-Driver/blob/main/THIRD_PARTY_NOTICES.md), and [releases](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases).
 - Virtual Driver Control's [driver lifecycle and audio notes](https://github.com/VirtualDrivers/Virtual-Driver-Control/blob/main/VirtualDriverControl/README.md) describe its own installer integration and claim support for one to four speaker/microphone pairs. This is useful evidence for a possible integration path, but does not establish that Ozma can redistribute the package or that its behavior is qualified for Ozma.
 - VB-Audio [Matrix specifications](https://vb-audio.com/Matrix/index.htm), [VAIO manual](https://vb-audio.com/Matrix/VBMatrix_UserManual.pdf#page=19), [VB-CABLE overview](https://vb-audio.com/Cable/), and [licensing terms](https://vb-audio.com/Services/licensing.htm).
-- Scream [README and installation requirements](https://github.com/duncanthrax/scream).
+- Scream [README](https://github.com/duncanthrax/scream), [4.0 release page](https://github.com/duncanthrax/scream/releases/tag/4.0), and [MS-PL license](https://github.com/duncanthrax/scream/blob/master/LICENSE).
 - Microsoft [SYSVAD sample overview](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/sample-audio-drivers) and [sample deployment guide](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/).
 - Microsoft [driver code-signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs), [attestation signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-attestation), and [certificate deprecation notice](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/deprecation-of-software-publisher-certificates-and-commercial-release-certificates).
 
@@ -125,6 +125,35 @@ build-22000 section. This package evidence does not substantiate the README's
 Windows 10 1903+ or ARM64 compatibility claims. No driver was installed and no
 Windows host was available, so retail-mode trust, actual catalog membership,
 supported OS matrix, and clean installation remain open validation items.
+
+### Scream 4.0 candidate review — 2026-12-03
+
+The upstream [release page](https://github.com/duncanthrax/scream/releases/tag/4.0)
+lists an installer package labeled for x64, x86, and ARM64. The upstream
+[README](https://github.com/duncanthrax/scream#download-and-install) claims
+signed builds for Windows 10 on those architectures, but this review did not
+download or verify the 4.0 release assets. The release title and README are
+claims, not package-signature or supported-Windows evidence. In particular,
+the same README's Windows 11 instructions state that the bundled `devcon-x64`
+installer is incompatible and direct users to disable Secure Boot and enable
+test-signing before installing with `pnputil`. This does not satisfy Ozma's
+normal-security retail installation gate. Microsoft's [kernel-mode signing
+policy](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-)
+states that new kernel drivers on Windows 10 version 1607 and later need
+Hardware Dev Center signing, subject to listed exceptions; exceptions such as
+disabling Secure Boot are not an Ozma release path.
+
+The repository describes Scream as a virtual sound card that sends playback
+over network PCM multicast, with a separate receiver, and says it is derived
+from Microsoft's MSVAD sample under MS-PL ([README](https://github.com/duncanthrax/scream),
+[license](https://github.com/duncanthrax/scream/blob/master/LICENSE)). The
+release page currently labels 4.0 as x64/x86/arm64, but exact package
+architecture, INF decorations, catalog membership, signature trust, and
+clean Windows 11 installation were not checked. Even if the package proves
+retail-signed, the documented network transport does not provide Ozma's local
+render-and-capture endpoint transport; using it would require replacing or
+extending the driver/transport design. **Decision: reject Scream as the
+reusable Ozma endpoint for now; do not integrate or redistribute it.**
 
 ### Separate bundled candidate: Virtual Driver Control 25.7.23
 
