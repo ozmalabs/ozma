@@ -5,8 +5,8 @@
 //! convert sample rates, schedule real-time callbacks, or apply saved routes.
 
 use crate::routing_store::{
-    AudioIntentMixBus, AudioIntentMixBusInput, MAX_AUDIO_INTENT_BUS_INPUTS,
-    MAX_AUDIO_INTENT_MIX_BUSES,
+    AudioIntentBusSampleFormat, AudioIntentMixBus, AudioIntentMixBusInput,
+    MAX_AUDIO_INTENT_BUS_INPUTS, MAX_AUDIO_INTENT_MIX_BUSES, MAX_AUDIO_INTENT_PLUMBS,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +24,127 @@ pub struct MixGraphSourcePcm<'a> {
     pub sample_rate_hz: u32,
     pub channels: u8,
     pub samples: &'a [f32],
+}
+
+/// Interleaved little-endian PCM for one non-bus source in a mix graph.
+#[derive(Clone, Copy, Debug)]
+pub struct MixGraphSourceBytes<'a> {
+    /// Stable Plumb ID referenced by a bus input.
+    pub source_id: &'a str,
+    pub sample_rate_hz: u32,
+    pub channels: u8,
+    pub sample_format: AudioIntentBusSampleFormat,
+    pub bytes: &'a [u8],
+}
+
+/// Decode supported source formats, render the graph internally as Float32,
+/// then encode each bus once to its configured output sample format.
+///
+/// Bus dependencies stay Float32 for the duration of the graph, so an
+/// intermediate PCM16/24 bus does not introduce an extra quantization step.
+/// Input and output byte storage are each bounded to 8 MiB in addition to the
+/// Float32 graph's existing 8 MiB output bound.
+pub fn mix_graph_pcm_encoded(
+    buses: &[AudioIntentMixBus],
+    sources: &[MixGraphSourceBytes<'_>],
+    frames: usize,
+) -> Result<HashMap<String, Vec<u8>>, String> {
+    if frames > MAX_MIX_BLOCK_FRAMES {
+        return Err(format!(
+            "mix graph block exceeds {MAX_MIX_BLOCK_FRAMES} frames"
+        ));
+    }
+    if sources.len() > MAX_AUDIO_INTENT_PLUMBS {
+        return Err(format!(
+            "mix graph exceeds {MAX_AUDIO_INTENT_PLUMBS} PCM sources"
+        ));
+    }
+    let mut source_bytes = 0usize;
+    let mut decoded = Vec::with_capacity(sources.len());
+    for source in sources {
+        if !(1..=MAX_CHANNELS).contains(&source.channels) {
+            return Err(format!(
+                "source {} PCM channel count is invalid",
+                source.source_id
+            ));
+        }
+        let sample_count = frames
+            .checked_mul(usize::from(source.channels))
+            .ok_or_else(|| "mix graph source size overflowed".to_owned())?;
+        let bytes_per_sample = match source.sample_format {
+            AudioIntentBusSampleFormat::Pcm16 => 2usize,
+            AudioIntentBusSampleFormat::Pcm24 => 3,
+            AudioIntentBusSampleFormat::Pcm32 | AudioIntentBusSampleFormat::Float32 => 4,
+        };
+        let expected_bytes = sample_count
+            .checked_mul(bytes_per_sample)
+            .ok_or_else(|| "mix graph source size overflowed".to_owned())?;
+        if source.bytes.len() != expected_bytes {
+            return Err(format!(
+                "source {} PCM byte length does not match its frame count",
+                source.source_id
+            ));
+        }
+        source_bytes = source_bytes
+            .checked_add(source.bytes.len())
+            .ok_or_else(|| "mix graph source size overflowed".to_owned())?;
+        if source_bytes > MAX_MIX_GRAPH_OUTPUT_BYTES {
+            return Err(format!(
+                "mix graph PCM sources exceed {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
+            ));
+        }
+        decoded.push(crate::pcm_convert::decode_pcm(
+            source.bytes,
+            source.sample_format,
+        )?);
+    }
+
+    let decoded_sources = sources
+        .iter()
+        .zip(&decoded)
+        .map(|(source, samples)| MixGraphSourcePcm {
+            source_id: source.source_id,
+            sample_rate_hz: source.sample_rate_hz,
+            channels: source.channels,
+            samples,
+        })
+        .collect::<Vec<_>>();
+    let float_buses = buses
+        .iter()
+        .map(|bus| {
+            let mut bus = bus.clone();
+            bus.output_format.sample_format = AudioIntentBusSampleFormat::Float32;
+            bus
+        })
+        .collect::<Vec<_>>();
+    let float_outputs = mix_graph_pcm(&float_buses, &decoded_sources, frames)?;
+    let mut total_output_bytes = 0usize;
+    let mut encoded = HashMap::with_capacity(buses.len());
+    for bus in buses {
+        let samples = float_outputs
+            .get(&bus.id)
+            .ok_or_else(|| format!("mix graph output is missing bus {}", bus.id))?;
+        let bytes_per_sample = match bus.output_format.sample_format {
+            AudioIntentBusSampleFormat::Pcm16 => 2usize,
+            AudioIntentBusSampleFormat::Pcm24 => 3,
+            AudioIntentBusSampleFormat::Pcm32 | AudioIntentBusSampleFormat::Float32 => 4,
+        };
+        let expected_bytes = samples
+            .len()
+            .checked_mul(bytes_per_sample)
+            .ok_or_else(|| "mix graph encoded output size overflowed".to_owned())?;
+        total_output_bytes = total_output_bytes
+            .checked_add(expected_bytes)
+            .ok_or_else(|| "mix graph encoded output size overflowed".to_owned())?;
+        if total_output_bytes > MAX_MIX_GRAPH_OUTPUT_BYTES {
+            return Err(format!(
+                "mix graph encoded output exceeds {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
+            ));
+        }
+        let bytes = crate::pcm_convert::encode_pcm(samples, bus.output_format.sample_format)?;
+        encoded.insert(bus.id.clone(), bytes);
+    }
+    Ok(encoded)
 }
 
 /// Render every configured bus block in dependency order.
@@ -415,6 +536,121 @@ mod tests {
             channels: 2,
             samples,
         }
+    }
+
+    #[test]
+    fn encoded_graph_decodes_sources_and_encodes_only_final_bus_outputs() {
+        let source = crate::pcm_convert::encode_pcm(
+            &[0.123_456_7, -0.345_678_9],
+            AudioIntentBusSampleFormat::Float32,
+        )
+        .unwrap();
+        let mut outer = graph_bus("outer", "inner");
+        outer.output_format.sample_format = AudioIntentBusSampleFormat::Pcm32;
+        let mut inner = graph_bus("inner", "microphone");
+        inner.output_format.sample_format = AudioIntentBusSampleFormat::Pcm16;
+        let result = mix_graph_pcm_encoded(
+            &[outer, inner],
+            &[MixGraphSourceBytes {
+                source_id: "microphone",
+                sample_rate_hz: 48_000,
+                channels: 2,
+                sample_format: AudioIntentBusSampleFormat::Float32,
+                bytes: &source,
+            }],
+            1,
+        )
+        .unwrap();
+
+        let inner_decoded =
+            crate::pcm_convert::decode_pcm(&result["inner"], AudioIntentBusSampleFormat::Pcm16)
+                .unwrap();
+        assert!((inner_decoded[0] - 0.123_456_7).abs() > 0.000_001);
+        let outer_decoded =
+            crate::pcm_convert::decode_pcm(&result["outer"], AudioIntentBusSampleFormat::Pcm32)
+                .unwrap();
+        assert!((outer_decoded[0] - 0.123_456_7).abs() < 1e-7);
+        assert!((outer_decoded[1] + 0.345_678_9).abs() < 1e-7);
+    }
+
+    #[test]
+    fn encoded_graph_accepts_each_supported_pcm_format() {
+        let samples = [0.25, -0.5];
+        for format in [
+            AudioIntentBusSampleFormat::Float32,
+            AudioIntentBusSampleFormat::Pcm16,
+            AudioIntentBusSampleFormat::Pcm24,
+            AudioIntentBusSampleFormat::Pcm32,
+        ] {
+            let source_bytes = crate::pcm_convert::encode_pcm(&samples, format).unwrap();
+            let mut bus = graph_bus("bus", "source");
+            bus.output_format.sample_format = format;
+            let result = mix_graph_pcm_encoded(
+                &[bus],
+                &[MixGraphSourceBytes {
+                    source_id: "source",
+                    sample_rate_hz: 48_000,
+                    channels: 2,
+                    sample_format: format,
+                    bytes: &source_bytes,
+                }],
+                1,
+            )
+            .unwrap();
+            let decoded = crate::pcm_convert::decode_pcm(&result["bus"], format).unwrap();
+            assert!((decoded[0] - 0.25).abs() < 0.000_04);
+            assert!((decoded[1] + 0.5).abs() < 0.000_04);
+        }
+    }
+
+    #[test]
+    fn encoded_graph_rejects_bad_source_format_rate_and_byte_bounds() {
+        let bus = graph_bus("bus", "source");
+        let valid =
+            crate::pcm_convert::encode_pcm(&[0.25, -0.5], AudioIntentBusSampleFormat::Pcm16)
+                .unwrap();
+        fn source(bytes: &[u8], rate: u32) -> MixGraphSourceBytes<'_> {
+            MixGraphSourceBytes {
+                source_id: "source",
+                sample_rate_hz: rate,
+                channels: 2,
+                sample_format: AudioIntentBusSampleFormat::Pcm16,
+                bytes,
+            }
+        }
+        assert!(
+            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid, 48_000)], 2)
+                .unwrap_err()
+                .contains("frame count")
+        );
+        assert!(
+            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid, 44_100)], 1)
+                .unwrap_err()
+                .contains("sample rate")
+        );
+        assert!(
+            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid[..3], 48_000)], 1)
+                .unwrap_err()
+                .contains("frame count")
+        );
+
+        let oversized_data = vec![vec![0; MAX_MIX_BLOCK_FRAMES * 8 * 4]; 33];
+        let oversized_sources = oversized_data
+            .iter()
+            .enumerate()
+            .map(|(index, bytes)| MixGraphSourceBytes {
+                source_id: if index == 0 { "source" } else { "extra" },
+                sample_rate_hz: 48_000,
+                channels: 8,
+                sample_format: AudioIntentBusSampleFormat::Pcm32,
+                bytes,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            mix_graph_pcm_encoded(&[bus], &oversized_sources, MAX_MIX_BLOCK_FRAMES)
+                .unwrap_err()
+                .contains("sources exceed")
+        );
     }
 
     #[test]

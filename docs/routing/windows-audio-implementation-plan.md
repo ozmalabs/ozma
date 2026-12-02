@@ -90,8 +90,12 @@ Windows runtime behavior has not yet been qualified.
   primitive. It resolves bus-to-bus dependencies in topological order,
   validates missing/duplicate IDs and cycles, and caps retained bus output at
   8 MiB. It can render provided Float32 source blocks into saved bus blocks;
-  it still does not capture app streams, resample, schedule real-time work, or
-  apply routes to Windows or PipeWire devices.
+  the encoded adapter also accepts bounded little-endian Float32/PCM16/PCM24/
+  PCM32 source blocks and encodes returned bus blocks to each configured bus
+  format after the Float32 graph pass, avoiding intermediate bus quantization.
+  Source and output byte storage are each capped at 8 MiB. It still does not
+  capture app streams, resample, schedule real-time work, or apply routes to
+  Windows or PipeWire devices.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
