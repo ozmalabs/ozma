@@ -23,8 +23,8 @@ use ozma_protocol::scene::{
 };
 use ozma_protocol::{
     codes, ApiError, ChannelKind, ControlMessage, EndReason, InputEvent, Permission, PermissionSet,
-    Session, SessionEvent, SessionOffer, SessionState, TrackId, TransportDescriptor, TransportMode,
-    WireFormat,
+    ProtocolVersion, Session, SessionEvent, SessionOffer, SessionState, TrackId,
+    TransportDescriptor, TransportMode, WireFormat, CURRENT_PROTOCOL_VERSION,
 };
 use ozma_transport::{
     ChannelId, ChannelMap, CloseReason, QuicClient, QuicConfig, QuicTransport, SessionTransport,
@@ -221,6 +221,7 @@ pub struct NativeSessionClient {
     channels: ChannelMap,
     display_channel: Option<ChannelId>,
     wire_format: WireFormat,
+    protocol: Option<ProtocolVersion>,
     descriptor: TransportDescriptor,
     offer: SessionOffer,
     session: Option<Session>,
@@ -313,6 +314,7 @@ impl NativeSessionClient {
             channels,
             display_channel,
             wire_format: WireFormat::Json,
+            protocol: None,
             descriptor,
             offer: offer.clone(),
             session: None,
@@ -339,6 +341,7 @@ impl NativeSessionClient {
                 session_id: offer.session_id.clone(),
                 token: offer.token.clone(),
                 wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display,
             })
             .await?;
@@ -432,6 +435,14 @@ impl NativeSessionClient {
     /// Defaults to [`WireFormat::Json`] for older nodes that omit the field.
     pub fn wire_format(&self) -> WireFormat {
         self.wire_format
+    }
+
+    /// The protocol version negotiated with the node.
+    ///
+    /// A node that predates version negotiation yields the legacy minor of the
+    /// current major.
+    pub fn protocol(&self) -> Option<ProtocolVersion> {
+        self.protocol
     }
 
     /// The transport descriptor used to connect.
@@ -998,6 +1009,7 @@ impl NativeSessionClient {
                     match control_kind(&value)? {
                         "hello_ack" => {
                             let session = parse_hello_ack(&value)?;
+                            self.protocol = Some(parse_protocol(&value)?);
                             self.wire_format = parse_wire_format(&value)?;
                             if let (Some(budget), Some(display)) =
                                 (scene_cache_bytes, control_data(&value).get("display"))
@@ -1070,6 +1082,7 @@ impl NativeSessionClient {
             "hello_ack" => {
                 let session = parse_hello_ack(&value)?;
                 self.session = Some(session.clone());
+                self.protocol = Some(parse_protocol(&value)?);
                 self.wire_format = parse_wire_format(&value)?;
                 Ok(ClientEvent::SessionUpdated(session))
             }
@@ -1418,6 +1431,22 @@ fn parse_wire_format(value: &Value) -> Result<WireFormat, ApiError> {
         }),
         None => Ok(WireFormat::default()),
     }
+}
+
+/// Validate the protocol version in a `HelloAck`.
+///
+/// A node that predates version negotiation omits the field; that is the
+/// legacy minor of the current major. A different major is returned as the
+/// node's typed `unsupported_protocol` error, not downgraded silently.
+fn parse_protocol(value: &Value) -> Result<ProtocolVersion, ApiError> {
+    let remote = match control_data(value).get("protocol") {
+        Some(version) => serde_json::from_value(version.clone()).map_err(|error| {
+            error::protocol(format!("HelloAck has an invalid protocol: {error}"))
+                .with_details(json!({ "protocol": version }))
+        })?,
+        None => ProtocolVersion::legacy(),
+    };
+    ProtocolVersion::negotiate(CURRENT_PROTOCOL_VERSION, remote)
 }
 
 fn parse_event(value: &Value) -> Result<SessionEvent, ApiError> {

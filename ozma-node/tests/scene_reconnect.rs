@@ -13,6 +13,7 @@ use ozma_node::backend::SessionBackend;
 use ozma_node::scene_replay::JsonlSceneProducer;
 use ozma_node::transport::QuicRuntime;
 use ozma_protocol::scene::{DisplayCapabilities, ImageResource, SceneReceiver};
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     ClientId, ControlMessage, NodeCapabilities, Permission, PermissionSet, SessionSpec, TrackId,
     TrackKind, TrackSpec, WireFormat,
@@ -99,6 +100,7 @@ async fn attach(
         session_id: session.id.clone(),
         token: token.to_owned(),
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: Some(DisplayCapabilities {
             scene_versions: vec![1],
             ..Default::default()

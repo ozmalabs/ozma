@@ -16,6 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
 use ozma_client::certificate_fingerprint;
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     ClientId, ControlMessage, Permission, PermissionSet, Session, SessionId, SessionSpec,
     SessionState, WireFormat,
@@ -243,6 +244,7 @@ async fn connect_cli_creates_starts_receives_video_and_exits() {
             &ControlMessage::HelloAck {
                 session: session_in(SessionState::Streaming),
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )

@@ -56,7 +56,7 @@ pub use transport::{
     ChannelDescriptor, ChannelKind, ChannelPriority, SessionOffer, TransportDescriptor,
     TransportMode, WireFormat,
 };
-pub use version::{ProtocolVersion, CURRENT_PROTOCOL_VERSION};
+pub use version::{ProtocolVersion, CURRENT_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL_VERSION};
 
 /// The stable protocol name used in ALPN, mDNS TXT, and API metadata.
 pub const PROTOCOL_NAME: &str = "ozma";

@@ -236,11 +236,13 @@ mod tests {
                 session_id: SessionId::new("session-test"),
                 token: "token-test".into(),
                 wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+                protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
                 display: Some(display_capabilities()),
             },
             ControlMessage::HelloAck {
                 session: session(),
                 wire_format: WireFormat::Protobuf,
+                protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
                 display: Some(ozma_protocol::scene::DisplayProfile::Scene {
                     version: 1,
                     initial_scene: ozma_protocol::scene::SceneSnapshot {
@@ -421,11 +423,13 @@ mod tests {
             session_id: SessionId::new("s"),
             token: "t".into(),
             wire_formats: vec![WireFormat::Json],
+            protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
             display: None,
         };
         let ack = ControlMessage::HelloAck {
             session: session(),
             wire_format: WireFormat::Protobuf,
+            protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
             display: None,
         };
         for message in [hello, ack] {
@@ -558,6 +562,7 @@ mod tests {
             session_id: SessionId::new("s"),
             token: "t".into(),
             wire_formats: vec![WireFormat::Protobuf],
+            protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
             display: Some(display_capabilities()),
         };
         let proto = crate::hello_to_proto(&hello).unwrap();

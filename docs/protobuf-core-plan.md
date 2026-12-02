@@ -503,8 +503,25 @@ Wave 2 (control codec per negotiated `WireFormat`) is complete:
   (field 9), so the `EndReason` survives both encodings. The SDK tag is
   `v0.1.0-dev.2`; `state_changed` and all earlier field numbers are unchanged.
 
-Wave 3 (version negotiation in mDNS/registration/HTTP) is next; the canonical
-files then move to `ozma-sdk` as described in `internal/specs/sdk.ozma-sdk.md`.
+Wave 3 (version negotiation in mDNS/registration/HTTP) is complete:
+
+- `Hello.protocol` and `HelloAck.protocol` are optional JSON objects; a peer
+  that omits them is the legacy minor of the current major. Both the node and
+  the clients validate the major with `ProtocolVersion::negotiate` and fail
+  with the typed `unsupported_protocol` error on a mismatch.
+- Node mDNS advertises `proto_major`/`proto_minor` and keeps the integer
+  `proto` for one compatibility window. The controller prefers the pair, falls
+  back to `proto`, rejects a different major, and stores the negotiated pair on
+  `NodeInfo` beside the legacy `proto_version`.
+- Direct registration sends `protocol: {"major": n, "minor": n}`; legacy
+  payloads without it are accepted as `1.0`.
+- Node API responses carry `X-Ozma-Protocol: <major>.<minor>` and validate an
+  optional client header of the same name. Hestia's `min_client_protocol` and
+  `max_client_protocol` come from `MIN_CLIENT_PROTOCOL_VERSION` and
+  `CURRENT_PROTOCOL_VERSION` instead of literals.
+
+The canonical files then move to `ozma-sdk` as described in
+`internal/specs/sdk.ozma-sdk.md`.
 
 Completed in this execution:
 

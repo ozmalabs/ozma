@@ -116,7 +116,9 @@ Nodes announce themselves using mDNS.
 
 | Key | Example | Meaning |
 |---|---|---|
-| `proto` | `1` | Protocol major version (integer). A future minor is advertised as `proto_major`/`proto_minor`. |
+| `proto` | `1` | Protocol **major** as an integer. Legacy: kept for one compatibility window; prefer the pair below. |
+| `proto_major` | `1` | Protocol major version. |
+| `proto_minor` | `0` | Protocol minor version, paired with `proto_major`. |
 | `role` | `node`, `video-node`, `room-mic` | Node function |
 | `cap` | `hid,audio,camera` | Comma-separated declared capabilities |
 | `api_port` | `7382` | Node HTTP API port |
@@ -131,7 +133,9 @@ Nodes announce themselves using mDNS.
 **Controller behavior**:
 
 1. Listens for `_ozma._udp.local` announcements on startup.
-2. Validates `proto` field — rejects different MAJOR version.
+2. Negotiates the protocol version: prefers `proto_major`/`proto_minor`, falls
+   back to the integer `proto` as `major.0`, accepts an older minor, and rejects
+   a different major.
 3. Extracts capabilities and builds node inventory.
 4. Re-queries every 60 seconds; marks nodes offline if they stop responding.
 5. Emits `node.online` / `node.offline` WebSocket events on inventory changes.
@@ -357,7 +361,11 @@ Bytes 10-N:  Ciphertext + 16-byte Poly1305 MAC
 The protocol package version is `ozma.v1`. A new major version may break the
 wire contract; a new minor version only adds messages or fields and must remain
 readable by older decoders. `ProtocolVersion` is exchanged in `Hello`,
-`HelloAck`, mDNS (`proto_major`/`proto_minor`) and registration.
+`HelloAck`, mDNS (`proto_major`/`proto_minor`), direct registration
+(`protocol: {"major": n, "minor": n}`), and the `X-Ozma-Protocol: <major>.<minor>`
+HTTP header. A peer that omits it predates negotiation and is treated as the
+legacy minor (`major.0`); a different major fails with the typed
+`unsupported_protocol` error.
 
 `Hello` and `HelloAck` are always JSON so legacy clients can negotiate without
 encoding sniffing. `HelloAck.wire_format` selects the encoding for every later

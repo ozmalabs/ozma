@@ -46,6 +46,7 @@ use ozma_protocol::session::{
     ConsentRequest, EndReason, Session, SessionEvent, SessionSpec, SessionState,
 };
 use ozma_protocol::transport::WireFormat;
+use ozma_protocol::version::ProtocolVersion;
 use ozma_protocol::ControlMessage;
 use ozma_protocol_proto::v1 as pb;
 
@@ -1295,6 +1296,7 @@ pub fn hello_to_proto(message: &ControlMessage) -> Result<pb::Hello, ApiError> {
         session_id,
         token,
         wire_formats,
+        protocol,
         display,
     } = message
     else {
@@ -1303,7 +1305,10 @@ pub fn hello_to_proto(message: &ControlMessage) -> Result<pb::Hello, ApiError> {
     Ok(pb::Hello {
         session_id: session_id.as_str().to_owned(),
         token: token.clone(),
-        protocol: None,
+        protocol: protocol.map(|version| pb::ProtocolVersion {
+            major: version.major.into(),
+            minor: version.minor.into(),
+        }),
         wire_formats: wire_formats
             .iter()
             .map(|format| wire_format_to_proto(*format) as i32)
@@ -1320,8 +1325,8 @@ pub fn hello_to_proto(message: &ControlMessage) -> Result<pb::Hello, ApiError> {
 
 /// Decode a proto [`pb::Hello`] into the domain `Hello` variant.
 ///
-/// The proto `protocol`, `client_id`, `capabilities`, and `definitions` fields
-/// have no domain counterpart and are ignored.
+/// The proto `client_id`, `capabilities`, and `definitions` fields have no
+/// domain counterpart and are ignored.
 pub fn hello_from_proto(hello: &pb::Hello) -> Result<ControlMessage, ApiError> {
     Ok(ControlMessage::Hello {
         session_id: SessionId::new(hello.session_id.clone()),
@@ -1331,11 +1336,19 @@ pub fn hello_from_proto(hello: &pb::Hello) -> Result<ControlMessage, ApiError> {
             .iter()
             .map(|value| wire_format_from_proto(*value))
             .collect(),
+        protocol: hello.protocol.as_ref().map(protocol_from_proto),
         display: match hello.display.as_ref() {
             Some(capabilities) => Some(display_capabilities_from_proto(capabilities)?),
             None => None,
         },
     })
+}
+
+fn protocol_from_proto(version: &pb::ProtocolVersion) -> ProtocolVersion {
+    ProtocolVersion {
+        major: version.major.min(u16::MAX as u32) as u16,
+        minor: version.minor.min(u16::MAX as u32) as u16,
+    }
 }
 
 /// Encode the domain `HelloAck` variant as its proto message.
@@ -1346,6 +1359,7 @@ pub fn hello_ack_to_proto(message: &ControlMessage) -> Result<pb::HelloAck, ApiE
     let ControlMessage::HelloAck {
         session,
         wire_format,
+        protocol,
         display,
     } = message
     else {
@@ -1360,7 +1374,10 @@ pub fn hello_ack_to_proto(message: &ControlMessage) -> Result<pb::HelloAck, ApiE
             Some(profile) => Some(display_profile_to_capabilities(profile)?),
             None => None,
         },
-        protocol: None,
+        protocol: protocol.map(|version| pb::ProtocolVersion {
+            major: version.major.into(),
+            minor: version.minor.into(),
+        }),
         server_id: None,
         definition: None,
         need_definition: false,
@@ -1379,6 +1396,7 @@ pub fn hello_ack_from_proto(hello_ack: &pb::HelloAck) -> Result<ControlMessage, 
     Ok(ControlMessage::HelloAck {
         session: session_from_proto(session),
         wire_format: wire_format_from_proto(hello_ack.wire_format),
+        protocol: hello_ack.protocol.as_ref().map(protocol_from_proto),
         display: match hello_ack.display.as_ref() {
             Some(capabilities) => Some(display_profile_from_capabilities(capabilities)?),
             None => None,

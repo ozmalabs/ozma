@@ -22,6 +22,24 @@ log = logging.getLogger("ozma.state")
 #   kiosk       — has a display but no operator. No consent, no privacy.
 MACHINE_CLASSES = ("workstation", "server", "kiosk", "camera")
 
+# Wire protocol version this controller speaks. Nodes advertise the pair via
+# mDNS (`proto_major`/`proto_minor`) and direct registration (`protocol`). The
+# legacy integer `proto` carries the major for one compatibility window.
+PROTOCOL_MAJOR = 1
+PROTOCOL_MINOR = 0
+
+
+def negotiate_protocol(major: int, minor: int) -> tuple[int, int] | None:
+    """Return the negotiated ``(major, minor)``, or ``None`` for another major.
+
+    Minor gaps are additive: an older minor is accepted unchanged and a newer
+    minor is capped at the version this controller implements. A different
+    major cannot be served.
+    """
+    if major != PROTOCOL_MAJOR:
+        return None
+    return (PROTOCOL_MAJOR, min(minor, PROTOCOL_MINOR))
+
 
 @dataclass
 class NodeInfo:
@@ -31,7 +49,11 @@ class NodeInfo:
     role: str         # "compute", "presence", "room-mic", "display", etc.
     hw: str           # hardware type, e.g. "milkv-duos", "rpi-zero2w", "teensy41"
     fw_version: str   # firmware version string
-    proto_version: int  # protocol version from TXT record
+    proto_version: int  # protocol major from TXT record (legacy integer)
+    # Negotiated protocol pair. ``None`` for nodes registered before version
+    # negotiation; mDNS and direct registration always populate them.
+    proto_major: int | None = None
+    proto_minor: int | None = None
     capabilities: list[str] = field(default_factory=list)
     machine_class: str = "workstation"  # workstation | server | kiosk
     last_seen: float = field(default_factory=time.monotonic)
@@ -117,6 +139,9 @@ class NodeInfo:
             "display_outputs": self.display_outputs,
             "last_seen": self.last_seen,
         }
+        if self.proto_major is not None and self.proto_minor is not None:
+            d["proto_major"] = self.proto_major
+            d["proto_minor"] = self.proto_minor
         if self.owner_user_id:
             d["owner_user_id"] = self.owner_user_id
         if self.vnc_host:

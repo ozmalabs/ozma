@@ -50,7 +50,7 @@ except (ImportError, Exception):
     _gql_add_graphiql_route = None  # type: ignore[assignment]
     _GRAPHQL_AVAILABLE = False
 
-from state import AppState, NodeInfo
+from state import AppState, NodeInfo, PROTOCOL_MAJOR, PROTOCOL_MINOR, negotiate_protocol
 from clipboard_sync import ClipboardSyncQueue, MAX_CLIPBOARD_BYTES
 import seats as seat_groups
 from node_auth import node_api_headers, node_auth_error
@@ -273,6 +273,9 @@ class DirectRegisterRequest(BaseModel):
     host: str         # resolved IP address
     port: int = 7331
     proto: str = "1"
+    # Protocol pair from version-negotiating nodes: {"major": 1, "minor": 0}.
+    # Older nodes omit it and their integer `proto` is treated as major.0.
+    protocol: dict[str, int] | None = None
     role: str = "compute"
     hw: str = "unknown"
     fw: str = "unknown"
@@ -1192,6 +1195,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         vnc_port = int(req.vnc_port) if req.vnc_port.isdigit() else None
         stream_port = int(req.stream_port) if req.stream_port.isdigit() else None
         api_port = int(req.api_port) if req.api_port.isdigit() else stream_port
+        if req.protocol is not None:
+            requested_major = int(req.protocol.get("major", PROTOCOL_MAJOR))
+            requested_minor = int(req.protocol.get("minor", 0))
+        else:
+            requested_major = int(req.proto) if req.proto.isdigit() else PROTOCOL_MAJOR
+            requested_minor = 0
+        negotiated = negotiate_protocol(requested_major, requested_minor)
+        if negotiated is None:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "unsupported_protocol",
+                    "message": (
+                        f"Node protocol {requested_major}.{requested_minor} is not "
+                        f"compatible with {PROTOCOL_MAJOR}.{PROTOCOL_MINOR}"
+                    ),
+                },
+            )
+        proto_major, proto_minor = negotiated
         node = NodeInfo(
             id=req.id,
             host=req.host,
@@ -1199,7 +1221,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             role=req.role,
             hw=req.hw,
             fw_version=req.fw,
-            proto_version=int(req.proto) if req.proto.isdigit() else 1,
+            proto_version=proto_major,
+            proto_major=proto_major,
+            proto_minor=proto_minor,
             capabilities=caps,
             last_seen=time.monotonic(),
             vnc_host=req.vnc_host or None,

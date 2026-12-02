@@ -11,6 +11,7 @@ use crate::input::InputEvent;
 use crate::scene::{DisplayCapabilities, DisplayProfile, SceneCommit};
 use crate::session::{EndReason, Session, SessionEvent};
 use crate::transport::WireFormat;
+use crate::version::ProtocolVersion;
 
 /// A JSON control frame on the reliable channel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,11 @@ pub enum ControlMessage {
         /// and selects the JSON compatibility path.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         wire_formats: Vec<WireFormat>,
+        /// Protocol version the client speaks. A peer that predates version
+        /// negotiation omits the field, which the node treats as the legacy
+        /// minor of the current major.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<ProtocolVersion>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display: Option<DisplayCapabilities>,
     },
@@ -36,6 +42,10 @@ pub enum ControlMessage {
         /// JSON payloads, which default to [`WireFormat::Json`].
         #[serde(default)]
         wire_format: WireFormat,
+        /// Protocol version selected by the node. Missing in older nodes,
+        /// which means the legacy minor of the current major.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<ProtocolVersion>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display: Option<DisplayProfile>,
     },
@@ -157,6 +167,7 @@ mod tests {
             session_id: SessionId::new("session-test"),
             token: "token-test".into(),
             wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+            protocol: None,
             display: None,
         };
         let encoded = serde_json::to_value(&message).unwrap();
@@ -188,6 +199,7 @@ mod tests {
                 session_id: SessionId::new("s"),
                 token: "t".into(),
                 wire_formats: Vec::new(),
+                protocol: None,
                 display: None,
             }
         );
@@ -206,6 +218,7 @@ mod tests {
             ControlMessage::HelloAck {
                 session,
                 wire_format: WireFormat::Json,
+                protocol: None,
                 display: None,
             }
         );
@@ -216,6 +229,7 @@ mod tests {
         let message = ControlMessage::HelloAck {
             session: session(),
             wire_format: WireFormat::Protobuf,
+            protocol: None,
             display: None,
         };
         let encoded = serde_json::to_value(&message).unwrap();
@@ -224,6 +238,62 @@ mod tests {
             serde_json::from_value::<ControlMessage>(encoded).unwrap(),
             message
         );
+    }
+
+    #[test]
+    fn hello_and_hello_ack_carry_the_protocol_version() {
+        let hello = ControlMessage::Hello {
+            session_id: SessionId::new("session-test"),
+            token: "token-test".into(),
+            wire_formats: Vec::new(),
+            protocol: Some(ProtocolVersion::new(1, 0)),
+            display: None,
+        };
+        let encoded = serde_json::to_value(&hello).unwrap();
+        assert_eq!(
+            encoded["data"]["protocol"],
+            serde_json::json!({ "major": 1, "minor": 0 })
+        );
+
+        let ack = ControlMessage::HelloAck {
+            session: session(),
+            wire_format: WireFormat::Json,
+            protocol: Some(ProtocolVersion::new(1, 0)),
+            display: None,
+        };
+        let encoded = serde_json::to_value(&ack).unwrap();
+        assert_eq!(
+            encoded["data"]["protocol"],
+            serde_json::json!({ "major": 1, "minor": 0 })
+        );
+        for message in [hello, ack] {
+            assert_eq!(
+                serde_json::from_value::<ControlMessage>(serde_json::to_value(&message).unwrap())
+                    .unwrap(),
+                message
+            );
+        }
+    }
+
+    #[test]
+    fn a_peer_that_omits_the_protocol_field_is_a_legacy_peer() {
+        let hello: ControlMessage =
+            serde_json::from_str(r#"{"type":"hello","data":{"session_id":"s","token":"t"}}"#)
+                .unwrap();
+        let ControlMessage::Hello { protocol, .. } = hello else {
+            panic!("expected Hello");
+        };
+        assert_eq!(protocol, None);
+
+        let ack: ControlMessage = serde_json::from_value(serde_json::json!({
+            "type": "hello_ack",
+            "data": { "session": session() },
+        }))
+        .unwrap();
+        let ControlMessage::HelloAck { protocol, .. } = ack else {
+            panic!("expected HelloAck");
+        };
+        assert_eq!(protocol, None);
     }
 
     #[test]

@@ -18,9 +18,28 @@ pub struct ProtocolVersion {
 /// The version emitted by this build.
 pub const CURRENT_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 
+/// The oldest protocol version this build still accepts from a client.
+///
+/// A peer advertising an older minor is upgraded implicitly (minor gaps are
+/// additive); a peer advertising a different major is rejected with
+/// [`crate::error::codes::UNSUPPORTED_PROTOCOL`].
+pub const MIN_CLIENT_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
+
 impl ProtocolVersion {
     pub const fn new(major: u16, minor: u16) -> Self {
         Self { major, minor }
+    }
+
+    /// The version assumed for a peer that predates the handshake field.
+    ///
+    /// Such a peer spoke the first minor of the current major; treating the
+    /// absence as `major.0` accepts it without inventing support for newer
+    /// minors.
+    pub const fn legacy() -> Self {
+        Self {
+            major: CURRENT_PROTOCOL_VERSION.major,
+            minor: 0,
+        }
     }
 
     /// Same major and the peer does not require a newer minor than we know.
@@ -32,12 +51,16 @@ impl ProtocolVersion {
     pub fn negotiate(local: Self, remote: Self) -> crate::Result<Self> {
         if local.major != remote.major {
             return Err(ApiError::new(
-                crate::error::codes::PROTOCOL_VERSION_MISMATCH,
+                crate::error::codes::UNSUPPORTED_PROTOCOL,
                 format!(
                     "Protocol major version {} is not compatible with {}",
                     remote.major, local.major
                 ),
             )
+            .with_details(serde_json::json!({
+                "local": local.to_string(),
+                "remote": remote.to_string(),
+            }))
             .with_remediation(
                 "Upgrade the node, controller, or client to the same major version.",
             ));
@@ -114,6 +137,45 @@ mod tests {
         assert!(
             ProtocolVersion::negotiate(ProtocolVersion::new(2, 0), ProtocolVersion::new(1, 9))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn major_mismatch_is_a_typed_unsupported_protocol_error() {
+        let error =
+            ProtocolVersion::negotiate(ProtocolVersion::new(1, 0), ProtocolVersion::new(2, 3))
+                .unwrap_err();
+        assert_eq!(error.code, crate::error::codes::UNSUPPORTED_PROTOCOL);
+        assert_eq!(error.details["remote"], "2.3");
+        assert_eq!(error.details["local"], "1.0");
+    }
+
+    #[test]
+    fn minor_compatibility_is_symmetric_and_never_exceeds_the_older_peer() {
+        let older = ProtocolVersion::new(1, 0);
+        let newer = ProtocolVersion::new(1, 3);
+        assert_eq!(
+            ProtocolVersion::negotiate(older, newer).unwrap(),
+            ProtocolVersion::new(1, 0)
+        );
+        assert_eq!(
+            ProtocolVersion::negotiate(newer, older).unwrap(),
+            ProtocolVersion::new(1, 0)
+        );
+        assert_eq!(
+            ProtocolVersion::negotiate(newer, newer).unwrap(),
+            ProtocolVersion::new(1, 3)
+        );
+    }
+
+    #[test]
+    fn a_peer_without_a_version_field_is_treated_as_the_legacy_minor() {
+        assert_eq!(
+            ProtocolVersion::legacy(),
+            ProtocolVersion::new(CURRENT_PROTOCOL_VERSION.major, 0)
+        );
+        assert!(
+            ProtocolVersion::negotiate(CURRENT_PROTOCOL_VERSION, ProtocolVersion::legacy()).is_ok()
         );
     }
 }

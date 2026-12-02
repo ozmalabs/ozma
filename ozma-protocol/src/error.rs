@@ -16,6 +16,8 @@ pub mod codes {
     pub const CONFLICT: &str = "conflict";
     pub const UNSUPPORTED: &str = "unsupported";
     pub const PROTOCOL_VERSION_MISMATCH: &str = "protocol_version_mismatch";
+    /// The peer speaks a protocol major this build cannot interoperate with.
+    pub const UNSUPPORTED_PROTOCOL: &str = "unsupported_protocol";
     pub const CONSENT_REQUIRED: &str = "consent_required";
     pub const CONSENT_DENIED: &str = "consent_denied";
     pub const CAPTURE_NO_FRAMES: &str = "capture.no_frames";

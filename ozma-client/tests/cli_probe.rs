@@ -11,6 +11,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use ozma_client::certificate_fingerprint;
 use ozma_protocol::scene::{DisplayCapabilities, ImagePlacement, ImageResource, SceneCommit};
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     ClientId, ControlMessage, Participant, ParticipantRole, Permission, PermissionSet, Session,
     SessionId, SessionOffer, SessionSpec, SessionState, WireFormat,
@@ -128,6 +129,7 @@ async fn probe_cli(scene: bool) {
             &ControlMessage::HelloAck {
                 session: session_with(control_permissions()),
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display,
             },
         )

@@ -25,7 +25,7 @@ use ozma_media::{
 use ozma_protocol::scene::{DisplayCapabilities, DisplayProfile};
 use ozma_protocol::{
     ApiError, ChannelKind, ClientId, ControlMessage, DisplayId, InputEvent, Permission,
-    SessionEvent, SessionId, WireFormat,
+    ProtocolVersion, SessionEvent, SessionId, WireFormat, CURRENT_PROTOCOL_VERSION,
 };
 use ozma_transport::{ChannelId, CloseReason, QuicServer, SessionTransport, TransportEvent};
 #[cfg(feature = "webtransport")]
@@ -283,10 +283,31 @@ async fn handle_connection(
     backend: Arc<SessionBackend>,
 ) -> Result<()> {
     let mut transport = transport;
-    let (hello_session_id, hello_token, display, client_wire_formats) =
+    let (hello_session_id, hello_token, display, client_wire_formats, client_protocol) =
         timeout(Duration::from_secs(10), read_hello(&mut *transport))
             .await
             .context("timed out waiting for session Hello")??;
+
+    // A peer that predates version negotiation omits the field; it spoke the
+    // legacy minor of the current major. A different major cannot be served.
+    let protocol = match client_protocol {
+        Some(remote) => match ProtocolVersion::negotiate(CURRENT_PROTOCOL_VERSION, remote) {
+            Ok(protocol) => protocol,
+            Err(error) => {
+                let _ = send_control(
+                    &transport,
+                    WireFormat::Json,
+                    &ControlMessage::Error { error },
+                )
+                .await;
+                let _ = transport
+                    .close_with_reason(CloseReason::ProtocolError)
+                    .await;
+                return Ok(());
+            }
+        },
+        None => ProtocolVersion::legacy(),
+    };
 
     // Protobuf is preferred when both peers support it. A client that predates
     // negotiation sends no formats, so the JSON compatibility path is selected.
@@ -385,6 +406,7 @@ async fn handle_connection(
         &ControlMessage::HelloAck {
             session: session.clone(),
             wire_format,
+            protocol: Some(protocol),
             display: selected_display.clone(),
         },
     )
@@ -1019,6 +1041,7 @@ async fn read_hello(
         String,
         Option<DisplayCapabilities>,
         Vec<WireFormat>,
+        Option<ProtocolVersion>,
     ),
     ozma_protocol::ApiError,
 > {
@@ -1037,9 +1060,10 @@ async fn read_hello(
                         session_id,
                         token,
                         wire_formats,
+                        protocol,
                         display,
                     } => {
-                        return Ok((session_id, token, display, wire_formats));
+                        return Ok((session_id, token, display, wire_formats, protocol));
                     }
                     _ => {
                         return Err(ozma_protocol::ApiError::new(
@@ -1218,5 +1242,59 @@ mod video_fragment_tests {
         assert_eq!(video_fragment_count(0).unwrap(), 1);
         assert_eq!(video_fragment_count(maximum).unwrap(), u16::MAX);
         assert!(video_fragment_count(maximum + 1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+    use ozma_auth::{ConsentPolicy, MachineClass};
+    use ozma_protocol::{NodeCapabilities, ProtocolVersion};
+    use ozma_transport::LoopbackTransport;
+
+    /// The typed error must reach the peer before the connection closes. The
+    /// loopback adapter drains queued payloads first, so this pins the contract
+    /// the QUIC close path can otherwise race.
+    #[tokio::test]
+    async fn a_major_mismatch_returns_a_typed_error_before_the_close() {
+        let backend = Arc::new(SessionBackend::new(
+            NodeCapabilities::fake("protocol-test"),
+            ConsentPolicy::for_machine(MachineClass::Server),
+        ));
+        let (server, mut client) = LoopbackTransport::pair(8);
+        let task = tokio::spawn(handle_connection(Box::new(server), backend));
+
+        let hello = ControlMessage::Hello {
+            session_id: SessionId::new("session-test"),
+            token: "token-test".into(),
+            wire_formats: vec![WireFormat::Json],
+            protocol: Some(ProtocolVersion::new(2, 0)),
+            display: None,
+        };
+        client
+            .send(
+                ChannelId::CONTROL,
+                Bytes::from(serde_json::to_vec(&hello).unwrap()),
+            )
+            .await
+            .unwrap();
+
+        let TransportEvent::Payload { channel, payload } = client.recv().await else {
+            panic!("expected the node to answer the rejected Hello");
+        };
+        assert_eq!(channel, ChannelId::CONTROL);
+        match serde_json::from_slice::<ControlMessage>(&payload).unwrap() {
+            ControlMessage::Error { error } => {
+                assert_eq!(error.code, ozma_protocol::codes::UNSUPPORTED_PROTOCOL)
+            }
+            other => panic!("expected a typed protocol error, got {other:?}"),
+        }
+        assert!(matches!(
+            client.recv().await,
+            TransportEvent::Closed {
+                reason: CloseReason::ProtocolError
+            }
+        ));
+        task.await.unwrap().unwrap();
     }
 }

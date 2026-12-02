@@ -24,6 +24,7 @@ use ozma_node::client_capture::{
 };
 use ozma_node::transport::QuicRuntime;
 use ozma_protocol::media::VideoFragmentHeader;
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     AudioFormat, AudioSpec, ChannelKind, ClientId, Codec, ControlMessage, MediaFormat,
     NodeCapabilities, Permission, PermissionSet, SessionSpec, TrackId, TrackKind, TrackSpec,
@@ -118,6 +119,7 @@ async fn connect(
         session_id: session.id.clone(),
         token: offer.token.clone(),
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     };
     client

@@ -23,6 +23,7 @@ use ozma_client_core::VideoAssembler;
 use ozma_node::backend::SessionBackend;
 use ozma_node::transport::WebTransportRuntime;
 use ozma_protocol::media::VideoFragmentHeader;
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     codes, ClientId, ControlMessage, NodeCapabilities, Permission, PermissionSet, SessionSpec,
     TrackId, TrackKind, TrackSpec, WireFormat,
@@ -157,6 +158,7 @@ async fn node_webtransport_session_authenticates_and_streams_video() {
         session_id: session.id.clone(),
         token: offer.token.clone(),
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     };
     client

@@ -14,6 +14,7 @@ use ozma_api::NodeBackend;
 use ozma_auth::{ConsentPolicy, MachineClass};
 use ozma_node::backend::SessionBackend;
 use ozma_node::transport::QuicRuntime;
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     ChannelKind, ClientId, ControlMessage, InputEvent, KeyModifiers, NodeCapabilities, Permission,
     PermissionSet, PointerButton, PointerMode, SessionEvent, SessionSpec, TrackId, TrackKind,
@@ -232,6 +233,7 @@ async fn native_quic_session_authenticates_and_streams_video() {
         session_id: session.id.clone(),
         token: offer.token.clone(),
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: Some(ozma_protocol::scene::DisplayCapabilities {
             scene_versions: vec![1],
             ..Default::default()
@@ -250,6 +252,7 @@ async fn native_quic_session_authenticates_and_streams_video() {
         ControlMessage::HelloAck {
             session: acknowledged,
             wire_format,
+            protocol,
             display,
         } => {
             let Some(ozma_protocol::scene::DisplayProfile::Scene {
@@ -260,6 +263,7 @@ async fn native_quic_session_authenticates_and_streams_video() {
                 panic!("expected a scene profile");
             };
             assert_eq!(wire_format, WireFormat::Json);
+            assert_eq!(protocol, Some(CURRENT_PROTOCOL_VERSION));
             assert_eq!(version, 1);
             assert_eq!(initial_scene.revision, 0);
             assert_eq!(initial_scene.full_display.channel, ChannelId::VIDEO.raw());
@@ -340,6 +344,36 @@ async fn native_quic_session_authenticates_and_streams_video() {
 }
 
 #[tokio::test]
+async fn a_legacy_hello_without_a_protocol_field_is_accepted() {
+    let backend = backend();
+    let permissions = PermissionSet::from_iter([Permission::View]);
+    let (mut client, session, offer) = connect(&backend, permissions, session_spec(false)).await;
+
+    let hello = ControlMessage::Hello {
+        session_id: session.id.clone(),
+        token: offer.token.clone(),
+        wire_formats: vec![WireFormat::Json],
+        protocol: None,
+        display: None,
+    };
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&hello).unwrap()),
+        )
+        .await
+        .unwrap();
+
+    match next_control(&mut client).await {
+        ControlMessage::HelloAck { protocol, .. } => assert_eq!(
+            protocol,
+            Some(ozma_protocol::ProtocolVersion::legacy())
+        ),
+        other => panic!("expected a HelloAck for a legacy peer, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn protobuf_negotiation_uses_the_control_codec() {
     let backend = backend();
     let permissions = PermissionSet::from_iter([Permission::View, Permission::Control]);
@@ -349,6 +383,7 @@ async fn protobuf_negotiation_uses_the_control_codec() {
         session_id: session.id.clone(),
         token: offer.token.clone(),
         wire_formats: vec![WireFormat::Protobuf],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     };
     client
@@ -440,6 +475,7 @@ async fn json_only_client_still_completes_a_session() {
         session_id: session.id.clone(),
         token: offer.token,
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     };
     client
@@ -482,6 +518,7 @@ async fn view_only_session_rejects_input() {
         session_id: session.id.clone(),
         token: offer.token,
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     };
     client
@@ -547,6 +584,7 @@ async fn protobuf_scene_snapshot_travels_on_the_display_channel() {
         session_id: session.id.clone(),
         token: offer.token.clone(),
         wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: Some(ozma_protocol::scene::DisplayCapabilities {
             scene_versions: vec![1],
             ..Default::default()

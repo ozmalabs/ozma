@@ -6422,7 +6422,12 @@ fn build_txt(
     registration_extras: &registration::RegistrationExtras,
 ) -> std::collections::HashMap<String, String> {
     let mut txt = std::collections::HashMap::new();
-    txt.insert("proto".into(), "1".into());
+    // The integer `proto` stays as the major for one compatibility window;
+    // new peers prefer the explicit pair.
+    let protocol = ozma_protocol::CURRENT_PROTOCOL_VERSION;
+    txt.insert("proto".into(), protocol.major.to_string());
+    txt.insert("proto_major".into(), protocol.major.to_string());
+    txt.insert("proto_minor".into(), protocol.minor.to_string());
     txt.insert("role".into(), args.role.clone());
     txt.insert("hw".into(), args.hw.clone());
     txt.insert("fw".into(), args.fw.clone());
@@ -7209,6 +7214,18 @@ mod tests {
         assert_eq!(txt["display_outputs"], "[]");
         assert_eq!(txt["pci_devices"], "[]");
         assert_eq!(txt["host"], "192.0.2.10");
+        assert_eq!(
+            txt["proto"],
+            ozma_protocol::CURRENT_PROTOCOL_VERSION.major.to_string()
+        );
+        assert_eq!(
+            txt["proto_major"],
+            ozma_protocol::CURRENT_PROTOCOL_VERSION.major.to_string()
+        );
+        assert_eq!(
+            txt["proto_minor"],
+            ozma_protocol::CURRENT_PROTOCOL_VERSION.minor.to_string()
+        );
         assert!(!txt.contains_key("seat_id"));
         assert!(!txt.contains_key("vnc_host"));
         assert!(!txt.contains_key("audio_vban_port"));

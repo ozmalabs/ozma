@@ -36,8 +36,9 @@ use std::collections::VecDeque;
 use bytes::Bytes;
 use ozma_protocol::scene::DisplayCapabilities;
 use ozma_protocol::{
-    ApiError, ChannelKind, ControlMessage, EndReason, InputEvent, Permission, Session,
-    SessionOffer, TrackId, TransportDescriptor, TransportMode, WireFormat,
+    ApiError, ChannelKind, ControlMessage, EndReason, InputEvent, Permission, ProtocolVersion,
+    Session, SessionOffer, TrackId, TransportDescriptor, TransportMode, WireFormat,
+    CURRENT_PROTOCOL_VERSION,
 };
 use ozma_transport::{ChannelId, ChannelMap, CloseReason, TransportEvent};
 
@@ -161,6 +162,7 @@ pub struct ClientDriver<T: ChannelTransport> {
     session: Option<Session>,
     display: Option<ozma_protocol::scene::DisplayProfile>,
     wire_format: WireFormat,
+    protocol: Option<ProtocolVersion>,
     pending: VecDeque<ClientEvent>,
     video: VideoAssembler,
     media_sequence: u64,
@@ -236,6 +238,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
             session: None,
             display: None,
             wire_format: WireFormat::Json,
+            protocol: None,
             pending: VecDeque::new(),
             video: VideoAssembler::default(),
             media_sequence: 0,
@@ -249,6 +252,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
                 session_id: offer.session_id.clone(),
                 token: offer.token.clone(),
                 wire_formats,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display,
             })
             .await?;
@@ -274,6 +278,15 @@ impl<T: ChannelTransport> ClientDriver<T> {
     /// keeps compatibility with older nodes.
     pub fn wire_format(&self) -> WireFormat {
         self.wire_format
+    }
+
+    /// The protocol version negotiated with the node, when the handshake
+    /// completed.
+    ///
+    /// A node that predates version negotiation yields the legacy minor of the
+    /// current major.
+    pub fn protocol(&self) -> Option<ProtocolVersion> {
+        self.protocol
     }
 
     /// The offer used to connect.
@@ -536,8 +549,10 @@ impl<T: ChannelTransport> ClientDriver<T> {
                         ControlMessage::HelloAck {
                             session,
                             wire_format,
+                            protocol,
                             display,
                         } => {
+                            self.protocol = Some(negotiate_hello_ack_protocol(protocol)?);
                             self.wire_format = wire_format;
                             self.display = display;
                             return Ok(session);
@@ -577,8 +592,16 @@ impl<T: ChannelTransport> ClientDriver<T> {
             ControlMessage::HelloAck {
                 session,
                 wire_format,
+                protocol,
                 display,
             } => {
+                self.protocol = Some(match negotiate_hello_ack_protocol(protocol) {
+                    Ok(protocol) => protocol,
+                    Err(error) => {
+                        self.server_error = Some(error.clone());
+                        return Err(error);
+                    }
+                });
                 self.session = Some(session.clone());
                 self.wire_format = wire_format;
                 if display.is_some() {
@@ -587,6 +610,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
                 Ok(Some(ClientEvent::Control(ControlMessage::HelloAck {
                     session,
                     wire_format,
+                    protocol,
                     display,
                 })))
             }
@@ -789,6 +813,20 @@ fn disconnected(reason: impl std::fmt::Display) -> ApiError {
         format!("The session transport is closed: {reason}"),
     )
     .with_remediation("Reconnect the session and retry.")
+}
+
+/// Validate the node's `HelloAck` protocol version.
+///
+/// A node that predates version negotiation omits the field; it is treated as
+/// the legacy minor of the current major. A different major is a typed
+/// `unsupported_protocol` error rather than a silent downgrade.
+fn negotiate_hello_ack_protocol(
+    remote: Option<ProtocolVersion>,
+) -> Result<ProtocolVersion, ApiError> {
+    ProtocolVersion::negotiate(
+        CURRENT_PROTOCOL_VERSION,
+        remote.unwrap_or_else(ProtocolVersion::legacy),
+    )
 }
 
 #[cfg(test)]
@@ -995,11 +1033,13 @@ mod tests {
                     session_id,
                     token,
                     wire_formats,
+                    protocol,
                     display,
                 } => {
                     assert_eq!(session_id, SessionId::new("session-test"));
                     assert_eq!(token, "token-test");
                     assert_eq!(wire_formats, vec![WireFormat::Protobuf, WireFormat::Json]);
+                    assert_eq!(protocol, Some(CURRENT_PROTOCOL_VERSION));
                     assert!(display.is_none());
                 }
                 other => panic!("expected Hello, got {other:?}"),
@@ -1014,6 +1054,7 @@ mod tests {
                 .send_control(ControlMessage::HelloAck {
                     session: session(),
                     wire_format: WireFormat::Protobuf,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .await;
@@ -1043,6 +1084,7 @@ mod tests {
                 .send_control(ControlMessage::HelloAck {
                     session: session(),
                     wire_format: WireFormat::Protobuf,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .await;
@@ -1116,6 +1158,7 @@ mod tests {
                     .send_control(ControlMessage::HelloAck {
                         session: session(),
                         wire_format: WireFormat::Json,
+                        protocol: Some(CURRENT_PROTOCOL_VERSION),
                         display: None,
                     })
                     .await;
@@ -1194,6 +1237,7 @@ mod tests {
                     .send_control(ControlMessage::HelloAck {
                         session: session(),
                         wire_format: WireFormat::Json,
+                        protocol: Some(CURRENT_PROTOCOL_VERSION),
                         display: Some(DisplayProfile::Video),
                     })
                     .await;
@@ -1202,6 +1246,61 @@ mod tests {
 
         let driver = driver.unwrap();
         assert_eq!(driver.display(), Some(&DisplayProfile::Video));
+    }
+
+    #[tokio::test]
+    async fn a_newer_minor_in_hello_ack_negotiates_down() {
+        let (client, mut server) = pair();
+        let offer = offer();
+        let (driver, ()) = tokio::join!(ClientDriver::connect(client, &offer), async {
+            let _ = server.recv_control().await;
+            server
+                .send_control(ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Json,
+                    protocol: Some(ProtocolVersion::new(1, 9)),
+                    display: None,
+                })
+                .await;
+        });
+        assert_eq!(driver.unwrap().protocol(), Some(CURRENT_PROTOCOL_VERSION));
+    }
+
+    #[tokio::test]
+    async fn a_different_major_in_hello_ack_is_a_typed_error() {
+        let (client, mut server) = pair();
+        let offer = offer();
+        let (driver, ()) = tokio::join!(ClientDriver::connect(client, &offer), async {
+            let _ = server.recv_control().await;
+            server
+                .send_control(ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Json,
+                    protocol: Some(ProtocolVersion::new(2, 0)),
+                    display: None,
+                })
+                .await;
+        });
+        let error = driver.unwrap_err();
+        assert_eq!(error.code, ozma_protocol::codes::UNSUPPORTED_PROTOCOL);
+    }
+
+    #[tokio::test]
+    async fn a_hello_ack_without_a_protocol_field_is_a_legacy_peer() {
+        let (client, mut server) = pair();
+        let offer = offer();
+        let (driver, ()) = tokio::join!(ClientDriver::connect(client, &offer), async {
+            let _ = server.recv_control().await;
+            server
+                .send_control(ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Json,
+                    protocol: None,
+                    display: None,
+                })
+                .await;
+        });
+        assert_eq!(driver.unwrap().protocol(), Some(ProtocolVersion::legacy()));
     }
 
     async fn connected() -> (ClientDriver<MemoryTransport>, MemoryTransport) {
@@ -1213,6 +1312,7 @@ mod tests {
                 .send_control(ControlMessage::HelloAck {
                     session: session(),
                     wire_format: WireFormat::Json,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .await;
@@ -1332,6 +1432,7 @@ mod tests {
                 .send_control(ControlMessage::HelloAck {
                     session: view_only,
                     wire_format: WireFormat::Json,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .await;
@@ -1524,6 +1625,7 @@ mod tests {
                 .send_control(ControlMessage::HelloAck {
                     session: session(),
                     wire_format: WireFormat::Json,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .await;
@@ -1550,6 +1652,7 @@ mod tests {
             session_id: SessionId::new("s"),
             token: "t".into(),
             wire_formats: vec![WireFormat::Json],
+            protocol: Some(CURRENT_PROTOCOL_VERSION),
             display: None,
         };
         assert!(encode_control_with(WireFormat::Protobuf, &hello).is_err());

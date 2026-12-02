@@ -21,6 +21,7 @@ impl ApiFailure {
         match error.code.as_str() {
             codes::INVALID_REQUEST
             | codes::PROTOCOL_VERSION_MISMATCH
+            | codes::UNSUPPORTED_PROTOCOL
             | codes::DISPLAY_MODE_REJECTED => StatusCode::BAD_REQUEST,
             codes::UNAUTHORIZED | codes::TOKEN_EXPIRED | codes::TOKEN_INVALID => {
                 StatusCode::UNAUTHORIZED

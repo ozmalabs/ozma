@@ -14,7 +14,10 @@ use ozma_client_core::{
     channel_for_kind, encode_control, VideoAssembler, VideoAssemblyError, VideoFrame,
 };
 use ozma_protocol::input::InputEvent;
-use ozma_protocol::{ChannelKind, ControlMessage, EndReason, SessionId, WireFormat};
+use ozma_protocol::{
+    ChannelKind, ControlMessage, EndReason, ProtocolVersion, SessionId, WireFormat,
+    CURRENT_PROTOCOL_VERSION,
+};
 use ozma_transport::{
     ChannelId, ChannelMap, CloseReason, QuicClient, QuicConfig, QuicSender, QuicTransport,
     SessionTransport, TransportEvent,
@@ -527,6 +530,7 @@ async fn connect_and_handshake(
         // The Android control path still encodes with the JSON helper, so it
         // must not negotiate a format it cannot honour.
         wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
         display: None,
     })
     .map_err(|err| err.to_string())?;
@@ -543,7 +547,12 @@ async fn connect_and_handshake(
                 let msg: ControlMessage = serde_json::from_slice(&payload)
                     .map_err(|err| format!("invalid control JSON from node: {err}"))?;
                 match msg {
-                    ControlMessage::HelloAck { .. } => {
+                    ControlMessage::HelloAck { protocol, .. } => {
+                        ProtocolVersion::negotiate(
+                            CURRENT_PROTOCOL_VERSION,
+                            protocol.unwrap_or_else(ProtocolVersion::legacy),
+                        )
+                        .map_err(|err| err.to_string())?;
                         return Ok((transport, sender, channels, control_channel, early_events));
                     }
                     ControlMessage::Error { error } => {
@@ -988,6 +997,7 @@ mod tests {
                 let ack = encode_control(&ControlMessage::HelloAck {
                     session,
                     wire_format: WireFormat::Json,
+                    protocol: Some(CURRENT_PROTOCOL_VERSION),
                     display: None,
                 })
                 .unwrap();

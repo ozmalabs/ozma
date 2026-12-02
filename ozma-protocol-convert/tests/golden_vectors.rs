@@ -61,6 +61,7 @@ fn cases() -> Vec<(&'static str, ControlMessage, bool)> {
                 session_id: SessionId::new("session-fixture"),
                 token: "token-fixture".into(),
                 wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+                protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
                 display: None,
             },
             true,
@@ -70,6 +71,7 @@ fn cases() -> Vec<(&'static str, ControlMessage, bool)> {
             ControlMessage::HelloAck {
                 session: session(),
                 wire_format: WireFormat::Protobuf,
+                protocol: Some(ozma_protocol::ProtocolVersion::new(1, 0)),
                 display: None,
             },
             true,

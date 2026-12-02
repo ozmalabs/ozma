@@ -47,6 +47,12 @@ struct CaptureState {
     sink: Option<Arc<dyn ClientCaptureSink>>,
 }
 
+/// HTTP header carrying the `major.minor` protocol version.
+///
+/// Node API responses always set it; clients may send it so the node can log
+/// and validate which contract they speak.
+pub const PROTOCOL_HEADER: &str = "x-ozma-protocol";
+
 /// Build the native API router with an optional static bearer token.
 ///
 /// Health, capabilities, and Hestia capability discovery stay readable so a
@@ -146,13 +152,42 @@ pub fn router_with_sinks_and_extra(
         Some(extra) => router.merge(extra),
         None => router,
     };
-    match token {
+    let router = match token {
         Some(token) if !token.is_empty() => router.layer(middleware::from_fn_with_state(
             std::sync::Arc::new(token),
             require_bearer,
         )),
         _ => router.layer(middleware::from_fn(require_local_session_client)),
+    };
+    router.layer(middleware::from_fn(protocol_header))
+}
+
+/// Advertise the node's protocol version on every response and validate the
+/// optional client header.
+///
+/// A client that sends a different major is rejected with a typed
+/// `unsupported_protocol` error before the handler runs. A client that omits
+/// the header is a legacy peer and is never rejected.
+async fn protocol_header(request: Request, next: Next) -> Result<Response, ApiFailure> {
+    if let Some(value) = request.headers().get(PROTOCOL_HEADER) {
+        let text = value
+            .to_str()
+            .map_err(|_| ApiFailure(ApiError::invalid("X-Ozma-Protocol is not ASCII")))?;
+        let remote: ozma_protocol::ProtocolVersion = text.parse()?;
+        ozma_protocol::ProtocolVersion::negotiate(ozma_protocol::CURRENT_PROTOCOL_VERSION, remote)?;
+        tracing::debug!(
+            protocol = %remote,
+            path = %request.uri().path(),
+            "Node API request protocol"
+        );
     }
+    let mut response = next.run(request).await;
+    let value = header::HeaderValue::from_str(&ozma_protocol::CURRENT_PROTOCOL_VERSION.to_string())
+        .expect("a protocol version is always a valid header value");
+    response
+        .headers_mut()
+        .insert(header::HeaderName::from_static(PROTOCOL_HEADER), value);
+    Ok(response)
 }
 
 /// Build the native API router with a live browser scene sink and optional
@@ -304,8 +339,8 @@ async fn hestia_capabilities(State(backend): State<Backend>) -> Json<serde_json:
         "server_name": caps.name,
         "base": "ozma",
         "hestia_protocol": 1,
-        "min_client_protocol": 1,
-        "max_client_protocol": 1,
+        "min_client_protocol": ozma_protocol::MIN_CLIENT_PROTOCOL_VERSION.major,
+        "max_client_protocol": ozma_protocol::CURRENT_PROTOCOL_VERSION.major,
         "server_version": backend.version(),
         "compatibility": {
             "gamestream": false,
@@ -1221,6 +1256,86 @@ mod tests {
             .unwrap();
         assert_eq!(allowed.status(), StatusCode::OK);
         assert_eq!(body_json(allowed).await["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn responses_advertise_the_protocol_version() {
+        let response = router(backend())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(PROTOCOL_HEADER)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            ozma_protocol::CURRENT_PROTOCOL_VERSION.to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_matching_client_protocol_header_is_accepted() {
+        let response = router(backend())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(PROTOCOL_HEADER, "1.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_mismatched_client_protocol_major_is_rejected() {
+        let response = router(backend())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(PROTOCOL_HEADER, "2.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let json = body_json(response).await;
+        assert_eq!(
+            json["error"]["code"],
+            ozma_protocol::error::codes::UNSUPPORTED_PROTOCOL
+        );
+    }
+
+    #[tokio::test]
+    async fn hestia_protocol_bounds_come_from_the_constants() {
+        let response = router(backend())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/hestia/v1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json = body_json(response).await;
+        assert_eq!(
+            json["min_client_protocol"],
+            ozma_protocol::MIN_CLIENT_PROTOCOL_VERSION.major
+        );
+        assert_eq!(
+            json["max_client_protocol"],
+            ozma_protocol::CURRENT_PROTOCOL_VERSION.major
+        );
     }
 
     #[tokio::test]

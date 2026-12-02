@@ -14,6 +14,7 @@ use bytes::Bytes;
 use ozma_client::{
     certificate_fingerprint, ClientEvent, NativeClientConfig, NativeSessionClient, NodeApiClient,
 };
+use ozma_protocol::CURRENT_PROTOCOL_VERSION;
 use ozma_protocol::{
     ApiError, ChannelKind, ClientId, ControlMessage, InputEvent, Participant, ParticipantRole,
     Permission, PermissionSet, Session, SessionId, SessionOffer, SessionSpec, SessionState,
@@ -238,6 +239,7 @@ async fn view_only_session_rejects_input_locally() {
             &ControlMessage::HelloAck {
                 session: session_with(view_only_permissions()),
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )
@@ -290,6 +292,7 @@ async fn a_server_input_error_is_relayed_and_blocks_later_input() {
             &ControlMessage::HelloAck {
                 session: session_with(control_permissions()),
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )
@@ -437,6 +440,7 @@ async fn connect_with_node_api_fetches_the_der_certificate() {
             &ControlMessage::HelloAck {
                 session: session_with(control_permissions()),
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )
@@ -504,6 +508,7 @@ async fn scene_client_receives_assets_and_presents_ordered_updates() {
             &ControlMessage::HelloAck {
                 session,
                 wire_format: WireFormat::Json,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: Some(capabilities.select(ChannelId::VIDEO.raw())),
             },
         )
@@ -597,6 +602,7 @@ async fn protobuf_scene_snapshot_is_decoded_from_the_display_channel() {
             &ControlMessage::HelloAck {
                 session: session_with(view_only_permissions()),
                 wire_format: WireFormat::Protobuf,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: Some(DisplayProfile::Scene {
                     version: SCENE_VERSION,
                     initial_scene: ozma_protocol::scene::SceneSnapshot {
@@ -704,6 +710,7 @@ async fn protobuf_definition_and_data_update_are_applied_from_the_display_channe
             &ControlMessage::HelloAck {
                 session: session_with(view_only_permissions()),
                 wire_format: WireFormat::Protobuf,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )
@@ -811,6 +818,7 @@ async fn malformed_and_unknown_display_frames_are_non_fatal() {
             &ControlMessage::HelloAck {
                 session: session_with(view_only_permissions()),
                 wire_format: WireFormat::Protobuf,
+                protocol: Some(CURRENT_PROTOCOL_VERSION),
                 display: None,
             },
         )

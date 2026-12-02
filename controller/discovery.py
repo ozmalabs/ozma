@@ -3,7 +3,9 @@
 mDNS listener for _ozma._udp.local. service announcements.
 
 Each node advertises itself with these TXT records:
-  proto=<int>           protocol version (must be 1)
+  proto=<int>           protocol major (legacy; kept for one compatibility window)
+  proto_major=<int>     protocol major (preferred)
+  proto_minor=<int>     protocol minor (preferred; paired with proto_major)
   role=<str>            node role: compute | presence | room-mic | display | ...
   hw=<str>              hardware type: milkv-duos | rpi-zero2w | teensy41 | soft | ...
   fw=<str>              firmware version string
@@ -29,7 +31,7 @@ from typing import TYPE_CHECKING
 from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
-from state import AppState, NodeInfo
+from state import AppState, NodeInfo, PROTOCOL_MAJOR, negotiate_protocol
 from config import Config
 
 if TYPE_CHECKING:
@@ -37,7 +39,22 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("ozma.discovery")
 
-REQUIRED_PROTO_VERSION = 1
+
+def _protocol_from_txt(txt: dict[str, str]) -> tuple[int, int] | None:
+    """Negotiated ``(major, minor)`` pair from a node TXT record.
+
+    Nodes that predate the pair advertise only the integer ``proto``, which is
+    the major; it is treated as ``major.0``. A different major returns ``None``
+    and the node is ignored.
+    """
+    major = txt.get("proto_major", "")
+    if major.isdigit():
+        minor = txt.get("proto_minor", "")
+        return negotiate_protocol(int(major), int(minor) if minor.isdigit() else 0)
+    legacy = txt.get("proto", "")
+    if legacy.isdigit():
+        return negotiate_protocol(int(legacy), 0)
+    return None
 
 
 def _parse_txt(properties: dict[bytes, bytes | None]) -> dict[str, str]:
@@ -132,13 +149,16 @@ class DiscoveryService:
         port = info.port or self._config.node_port
         txt = _parse_txt(info.properties)
 
-        proto = int(txt.get("proto", "0"))
-        if proto != REQUIRED_PROTO_VERSION:
+        proto = _protocol_from_txt(txt)
+        if proto is None:
             log.warning(
-                "Node %s advertises proto=%d, expected %d — ignoring",
-                name, proto, REQUIRED_PROTO_VERSION,
+                "Node %s advertises protocol major %s, expected %d — ignoring",
+                name,
+                txt.get("proto_major") or txt.get("proto", "unknown"),
+                PROTOCOL_MAJOR,
             )
             return
+        proto_major, proto_minor = proto
 
         caps_raw = txt.get("cap", "")
         capabilities = [c.strip() for c in caps_raw.split(",") if c.strip()]
@@ -185,7 +205,9 @@ class DiscoveryService:
             role=txt.get("role", "unknown"),
             hw=txt.get("hw", "unknown"),
             fw_version=txt.get("fw", "unknown"),
-            proto_version=proto,
+            proto_version=proto_major,
+            proto_major=proto_major,
+            proto_minor=proto_minor,
             capabilities=capabilities,
             last_seen=time.monotonic(),
             vnc_host=vnc_host,

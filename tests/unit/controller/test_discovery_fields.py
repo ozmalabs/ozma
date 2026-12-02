@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from config import Config
-from discovery import DiscoveryService, _seat_id_from_txt, _vm_guest_ip_from_txt
+from discovery import DiscoveryService, _protocol_from_txt, _seat_id_from_txt, _vm_guest_ip_from_txt
 from state import AppState
 
 pytestmark = pytest.mark.unit
@@ -50,6 +50,20 @@ class TestTxtFieldHelpers:
     def test_seat_id_is_trimmed_and_absent_for_old_nodes(self):
         assert _seat_id_from_txt({"seat_id": " rig-1-seat-0 "}) == "rig-1-seat-0"
         assert _seat_id_from_txt({}) == ""
+
+    def test_protocol_pair_is_preferred_over_the_legacy_integer(self):
+        assert _protocol_from_txt({"proto_major": "1", "proto_minor": "3"}) == (1, 0)
+        assert _protocol_from_txt({"proto_major": "1", "proto_minor": "0"}) == (1, 0)
+
+    def test_legacy_integer_is_treated_as_major_zero_minor(self):
+        assert _protocol_from_txt({"proto": "1"}) == (1, 0)
+        assert _protocol_from_txt({"proto_major": "1"}) == (1, 0)
+
+    def test_a_different_major_is_not_negotiable(self):
+        assert _protocol_from_txt({"proto_major": "2", "proto_minor": "0"}) is None
+        assert _protocol_from_txt({"proto": "2"}) is None
+        assert _protocol_from_txt({}) is None
+        assert _protocol_from_txt({"proto": "not-a-number"}) is None
 
     def test_vm_ip_prefers_the_python_mdns_key_then_the_direct_alias(self):
         assert _vm_guest_ip_from_txt({"vm_ip": "10.0.0.42"}) == "10.0.0.42"
@@ -109,5 +123,50 @@ class TestDiscoveryRegistration:
         state = AppState()
         service = DiscoveryService(Config(), state)
         await service._resolve_and_add(None, "_ozma._udp.local.", "bad._ozma._udp.local.")
+
+        assert state.nodes == {}
+
+    async def test_protocol_pair_is_stored_and_survives_to_dict(self, monkeypatch):
+        node = await _resolve(
+            monkeypatch,
+            "proto-node._ozma._udp.local.",
+            {
+                "proto": "1",
+                "proto_major": "1",
+                "proto_minor": "7",
+                "role": "compute",
+                "hw": "soft",
+            },
+        )
+
+        # The controller implements minor 0, so a newer node negotiates down.
+        assert (node.proto_major, node.proto_minor) == (1, 0)
+        assert node.proto_version == 1
+        serialized = node.to_dict()
+        assert serialized["proto_major"] == 1
+        assert serialized["proto_minor"] == 0
+        assert serialized["proto_version"] == 1
+
+    async def test_legacy_proto_only_node_negotiates_major_zero_minor(self, monkeypatch):
+        node = await _resolve(
+            monkeypatch,
+            "legacy-node._ozma._udp.local.",
+            {"proto": "1", "role": "compute", "hw": "soft"},
+        )
+
+        assert (node.proto_major, node.proto_minor) == (1, 0)
+
+    async def test_a_pair_with_a_different_major_is_ignored(self, monkeypatch):
+        monkeypatch.setattr(
+            "discovery.AsyncServiceInfo",
+            lambda service_type, service_name: _FakeServiceInfo(
+                service_type,
+                service_name,
+                {"proto": "1", "proto_major": "2", "proto_minor": "0"},
+            ),
+        )
+        state = AppState()
+        service = DiscoveryService(Config(), state)
+        await service._resolve_and_add(None, "_ozma._udp.local.", "future._ozma._udp.local.")
 
         assert state.nodes == {}

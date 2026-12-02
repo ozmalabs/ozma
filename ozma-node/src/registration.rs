@@ -358,6 +358,10 @@ pub fn registration_payload(
         "id":   node_id,
         "host": host,
         "port": hid_udp_port,
+        "protocol": {
+            "major": ozma_protocol::CURRENT_PROTOCOL_VERSION.major,
+            "minor": ozma_protocol::CURRENT_PROTOCOL_VERSION.minor,
+        },
     });
 
     if let Some(object) = payload.as_object_mut() {
@@ -558,6 +562,23 @@ mod tests {
     }
 
     #[test]
+    fn registration_payload_carries_the_protocol_pair_as_an_object() {
+        let mut txt = HashMap::new();
+        txt.insert("proto".into(), "1".into());
+        txt.insert("proto_major".into(), "1".into());
+        txt.insert("proto_minor".into(), "0".into());
+
+        let payload = registration_payload("node-a._ozma._udp.local.", "192.0.2.10", 7331, &txt);
+
+        assert_eq!(payload["protocol"]["major"], 1);
+        assert_eq!(payload["protocol"]["minor"], 0);
+        // The deprecated integer and the TXT pair are kept for old controllers.
+        assert_eq!(payload["proto"], "1");
+        assert_eq!(payload["proto_major"], "1");
+        assert_eq!(payload["proto_minor"], "0");
+    }
+
+    #[test]
     fn desktop_payload_is_exact_and_omits_unavailable_endpoints() {
         let extras = RegistrationExtras::resolve(None, None, None, None);
         let mut txt = desktop_txt();
@@ -577,6 +598,7 @@ mod tests {
                 "id": "desk-1._ozma._udp.local.",
                 "host": "192.0.2.10",
                 "port": 7331,
+                "protocol": {"major": 1, "minor": 0},
                 "proto": "1",
                 "role": "compute",
                 "hw": "desktop-linux",
@@ -615,6 +637,7 @@ mod tests {
                 "id": "vm1._ozma._udp.local.",
                 "host": "192.0.2.20",
                 "port": 7331,
+                "protocol": {"major": 1, "minor": 0},
                 "proto": "1",
                 "role": "compute",
                 "hw": "soft",
