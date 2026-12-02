@@ -1004,27 +1004,27 @@ class ControlManager:
         target: str,
         session_selector: str | None,
         value: Any,
-    ) -> None:
+    ) -> dict[str, Any]:
         """Map a normalized continuous value to a live GSMTC session range."""
         import urllib.error
         import urllib.request
 
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             log.warning("media.seek requires a numeric normalized control value")
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 422, "code": "audio-media-seek-value-invalid", "detail": "seek value must be a normalized number"}
         normalized = float(value)
         if not math.isfinite(normalized) or not 0.0 <= normalized <= 1.0:
             log.warning("media.seek control value must be finite and within 0..1")
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 422, "code": "audio-media-seek-value-invalid", "detail": "seek value must be between 0 and 1"}
         if not isinstance(session_selector, str) or not session_selector:
             log.warning("media.seek requires a session selector in the binding's session field")
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 422, "code": "audio-media-selector-invalid", "detail": "a media session selector is required"}
         if (
             len(session_selector) > 1024
             or any(unicodedata.category(c) == "Cc" for c in session_selector)
         ):
             log.warning("media.seek session selector is invalid")
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 422, "code": "audio-media-selector-invalid", "detail": "media session selector is invalid"}
 
         if target == "@active":
             node = self._state.get_active_node()
@@ -1041,7 +1041,7 @@ class ControlManager:
             )
         if not node or not node.api_port:
             log.warning("media.seek target node %r is unavailable or has no API port", target)
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 503, "code": "audio-media-node-unavailable", "detail": "media target node is unavailable"}
 
         host = node.host
         if ":" in host and not host.startswith("["):
@@ -1075,7 +1075,7 @@ class ControlManager:
             )
         except Exception as error:
             log.warning("media.seek → %s session lookup failed (%s)", node.id, type(error).__name__)
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 502, "code": "audio-media-session-lookup-failed", "detail": "media session lookup failed"}
         if inventory_status != 200 or inventory.get("ok") is not True:
             code = str(inventory.get("code") or "unknown")[:96]
             log.warning(
@@ -1084,11 +1084,11 @@ class ControlManager:
                 inventory_status,
                 code,
             )
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": inventory_status if 400 <= inventory_status <= 599 else 502, "code": "audio-media-session-inventory-unavailable", "detail": "media session inventory is unavailable"}
         sessions = inventory.get("sessions")
         if not isinstance(sessions, list):
             log.warning("media.seek → %s returned an invalid session inventory", node.id)
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 502, "code": "audio-media-session-inventory-invalid", "detail": "media session inventory is invalid"}
 
         if session_selector.startswith("app:"):
             application_id = session_selector[len("app:"):]
@@ -1098,7 +1098,7 @@ class ControlManager:
                 or any(unicodedata.category(c) == "Cc" for c in application_id)
             ):
                 log.warning("media.seek app selector is invalid")
-                return
+                return {"ok": False, "outcome": "lookup_failure", "status_code": 422, "code": "audio-media-selector-invalid", "detail": "media app selector is invalid"}
             matches = [
                 candidate
                 for candidate in sessions
@@ -1109,7 +1109,7 @@ class ControlManager:
             ]
             if not matches:
                 log.info("media.seek → %s has no current session for the selected app", node.id)
-                return
+                return {"ok": False, "outcome": "lookup_failure", "status_code": 404, "code": "audio-media-session-not-found", "detail": "no current media session matches the selected app"}
             selected = min(
                 matches,
                 key=lambda candidate: (not bool(candidate.get("is_current")), candidate["id"]),
@@ -1126,16 +1126,16 @@ class ControlManager:
             )
             if selected is None:
                 log.info("media.seek → %s has no current session for the selector", node.id)
-                return
+                return {"ok": False, "outcome": "lookup_failure", "status_code": 404, "code": "audio-media-session-not-found", "detail": "media session selector was not found"}
 
         capabilities = selected.get("capabilities")
         timeline = selected.get("timeline")
         if not isinstance(capabilities, dict) or capabilities.get("seek") is not True:
             log.info("media.seek → %s is unsupported by the selected session", node.id)
-            return
+            return {"ok": False, "outcome": "unsupported", "status_code": 501, "code": "audio-media-seek-unsupported", "detail": "the media session does not support seeking"}
         if not isinstance(timeline, dict):
             log.info("media.seek → %s has no seek timeline for the selected session", node.id)
-            return
+            return {"ok": False, "outcome": "unsupported", "status_code": 501, "code": "audio-media-seek-unsupported", "detail": "the media session has no seek timeline"}
         min_seek_ms = timeline.get("min_seek_ms")
         max_seek_ms = timeline.get("max_seek_ms")
         if (
@@ -1146,7 +1146,7 @@ class ControlManager:
             or max_seek_ms <= min_seek_ms
         ):
             log.info("media.seek → %s has invalid seek bounds", node.id)
-            return
+            return {"ok": False, "outcome": "unsupported", "status_code": 501, "code": "audio-media-seek-unsupported", "detail": "the media session has invalid seek bounds"}
         requested_position_ms = int(
             math.floor(min_seek_ms + normalized * (max_seek_ms - min_seek_ms) + 0.5)
         )
@@ -1161,13 +1161,15 @@ class ControlManager:
             )
         except Exception as error:
             log.warning("media.seek → %s request failed (%s)", node.id, type(error).__name__)
-            return
+            return {"ok": False, "outcome": "lookup_failure", "status_code": 502, "code": "audio-media-seek-request-failed", "detail": "media seek request failed"}
 
         code = str(result.get("code") or "unknown")[:96]
         if status == 501 or code == "audio-media-seek-unsupported":
             log.info("media.seek → %s unsupported (HTTP %d)", node.id, status)
+            return {"ok": False, "outcome": "unsupported", "status_code": 501, "code": "audio-media-seek-unsupported", "detail": "the media session does not support seeking"}
         elif status == 502 or code == "audio-media-seek-rejected":
             log.warning("media.seek → %s rejected by the target session (HTTP %d)", node.id, status)
+            return {"ok": False, "outcome": "rejected", "status_code": 502, "code": "audio-media-seek-rejected", "detail": "the media session rejected the seek request"}
         elif (
             200 <= status < 300
             and result.get("ok") is True
@@ -1175,8 +1177,10 @@ class ControlManager:
             and result["result"].get("accepted") is True
         ):
             log.info("media.seek accepted by %s", node.id)
+            return {"ok": True, "outcome": "accepted", "supported": True, "result": result}
         else:
             log.warning("media.seek → %s failed (HTTP %d, %s)", node.id, status, code)
+            return {"ok": False, "outcome": "lookup_failure", "status_code": status if 400 <= status <= 599 else 502, "code": code, "detail": "media seek was not accepted"}
 
     def _resolve_target(self, target: str) -> str | None:
         """Resolve @active to the active node's audio source name."""

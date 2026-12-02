@@ -1402,6 +1402,8 @@ def build_ozma_apps_router(
             )
             if audio_control_outcome is not None:
                 response["control_result"] = audio_control_outcome.get("result", audio_control_outcome)
+                if audio_control_outcome.get("outcome") is not None:
+                    response["control_result"]["outcome"] = audio_control_outcome["outcome"]
                 response["optimistic_state"]["status"] = "accepted"
             return response
         except OzmaAppError as err:

@@ -237,6 +237,98 @@ class TestControlManager(unittest.TestCase):
         self.assertEqual(result["status_code"], 501)
         self.assertEqual(result["code"], "audio-media-command-unsupported")
 
+    def test_media_seek_reports_acceptance_and_target_position(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+
+        def response(body, status=200):
+            item = MagicMock()
+            item.__enter__.return_value = item
+            item.read.return_value = json.dumps(body).encode()
+            item.code = status
+            return item
+
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", side_effect=[
+                 response({"ok": True, "sessions": [{
+                     "id": "session-1", "application_id": "player.test",
+                     "capabilities": {"seek": True},
+                     "timeline": {"min_seek_ms": 1000, "max_seek_ms": 11000},
+                 }]}),
+                 response({"ok": True, "result": {
+                     "accepted": True, "requested_position_ms": 8500,
+                 }}),
+             ]) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "media.seek", "node1", 0.75, session="app:player.test"
+            ))
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["outcome"], "accepted")
+        self.assertEqual(result["result"]["result"]["requested_position_ms"], 8500)
+        request = urlopen.call_args_list[1].args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:1234/audio/media/seek")
+        self.assertEqual(json.loads(request.data), {
+            "session_id": "session-1", "requested_position_ms": 8500,
+        })
+
+    def test_media_seek_reports_unsupported_and_missing_session(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+
+        def response(body, status=200):
+            item = MagicMock()
+            item.__enter__.return_value = item
+            item.read.return_value = json.dumps(body).encode()
+            item.code = status
+            return item
+
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", side_effect=[
+                 response({"ok": True, "sessions": [{"id": "session-1", "capabilities": {"seek": False}}]}),
+             ]):
+            result = self._run(self.mgr._execute_action(
+                "media.seek", "node1", 0.5, session="session-1"
+            ))
+        self.assertEqual(result["outcome"], "unsupported")
+        self.assertEqual(result["status_code"], 501)
+
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response({"ok": True, "sessions": []})):
+            result = self._run(self.mgr._execute_action(
+                "media.seek", "node1", 0.5, session="app:missing.player"
+            ))
+        self.assertEqual(result["outcome"], "lookup_failure")
+        self.assertEqual(result["status_code"], 404)
+
+    def test_media_seek_reports_rejection(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+
+        def response(body, status=200):
+            item = MagicMock()
+            item.__enter__.return_value = item
+            item.read.return_value = json.dumps(body).encode()
+            item.code = status
+            return item
+
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", side_effect=[
+                 response({"ok": True, "sessions": [{
+                     "id": "session-1", "capabilities": {"seek": True},
+                     "timeline": {"min_seek_ms": 0, "max_seek_ms": 1000},
+                 }]}),
+                 response({"ok": False, "code": "audio-media-seek-rejected"}, 502),
+             ]):
+            result = self._run(self.mgr._execute_action(
+                "media.seek", "node1", 0.5, session="session-1"
+            ))
+        self.assertEqual(result["outcome"], "rejected")
+        self.assertEqual(result["status_code"], 502)
+
 
     def setUp(self):
         self.state = MockAppState()

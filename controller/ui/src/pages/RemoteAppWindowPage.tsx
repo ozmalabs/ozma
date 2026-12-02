@@ -185,9 +185,11 @@ export default function RemoteAppWindowPage() {
       setActionError(message)
       return
     }
-    const result = await response.json() as { next_frame?: Frame; control_result?: { ok?: boolean } }
+    const result = await response.json() as { next_frame?: Frame; control_result?: { ok?: boolean; outcome?: string } }
     if (result.control_result?.ok === true) {
-      setActionNotice('Control action accepted by the target. This does not confirm playback state changed.')
+      setActionNotice(result.control_result.outcome === 'accepted'
+        ? 'Media request accepted by the target. This does not confirm playback state changed.'
+        : 'Control action accepted by the target.')
     }
     if (result.next_frame) setFrame(result.next_frame)
   }
