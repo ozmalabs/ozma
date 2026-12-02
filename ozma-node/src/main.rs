@@ -2093,6 +2093,15 @@ async fn run() -> std::process::ExitCode {
         )
         .init();
 
+    let embedded_devices = match ozma_node::device_registry::embedded_catalog() {
+        Ok(devices) => devices,
+        Err(error) => {
+            error!(error = %error, "embedded device IR catalog is invalid");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
+
     let ui_scene_requested =
         args.ui_accessibility || args.ui_vision || args.ui_cdp_endpoint.is_some();
     if ui_scene_requested && args.profile != NodeProfile::Desktop {

@@ -13,6 +13,12 @@ pub struct DeviceSpec {
     pub provenance: Provenance,
     pub buses: Vec<BusBinding>,
     pub program: Program,
+    /// Non-executable physical, thermal, electrical, and power references for
+    /// deployment planning; these fields never authorize hardware access.
+    #[serde(default)]
+    pub planning: PlanningReference,
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
     #[serde(default)]
     pub outputs: Vec<Output>,
     #[serde(default)]
@@ -35,6 +41,103 @@ pub struct SourceRef {
     pub locator: String,
     #[serde(default)]
     pub confidence: Confidence,
+}
+
+/// Source citations attached to a stable JSON Pointer in the device spec.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Evidence {
+    pub target: String,
+    pub references: Vec<SourceRef>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlanningReference {
+    pub physical: Option<PhysicalReference>,
+    pub electrical: Option<ElectricalReference>,
+    pub thermal: Option<ThermalReference>,
+    pub power: Option<PowerReference>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicalReference {
+    pub package: String,
+    pub dimensions_mm: Option<DimensionsMm>,
+    pub terminal_pitch_mm: Option<f64>,
+    pub mounting: Option<String>,
+    pub pinout: Vec<PinReference>,
+    pub layout_notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DimensionsMm {
+    pub length: NumericRange,
+    pub width: NumericRange,
+    pub height: NumericRange,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NumericRange {
+    pub min: f64,
+    pub typical: Option<f64>,
+    pub max: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PinReference {
+    pub number: String,
+    pub name: String,
+    pub function: String,
+    pub position: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ElectricalReference {
+    pub supply_voltage_v: Option<NumericRange>,
+    pub logic_high_min_vdd_ratio: Option<f64>,
+    pub logic_low_max_vdd_ratio: Option<f64>,
+    pub interfaces: Vec<String>,
+    pub max_bus_frequency_hz: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ThermalReference {
+    pub operating_temperature_c: Vec<NamedRange>,
+    pub storage_temperature_c: Option<NumericRange>,
+    pub max_reflow_temperature_c: Option<f64>,
+    pub junction_to_ambient_c_per_w: Option<f64>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NamedRange {
+    pub variant: String,
+    pub range: NumericRange,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PowerReference {
+    pub current_profiles: Vec<CurrentProfile>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CurrentProfile {
+    pub mode: String,
+    pub unit: String,
+    pub typical: Option<f64>,
+    pub max: Option<f64>,
+    pub condition: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -297,6 +400,7 @@ pub enum BinaryOp {
 pub enum CrcAlgorithm {
     Crc8Smbus,
     Crc8Sensirion,
+    Crc8Si7021,
     Crc16Modbus,
     Crc16Ccitt,
 }
@@ -307,6 +411,8 @@ pub struct Output {
     pub id: String,
     pub kind: OutputKind,
     pub unit: String,
+    #[serde(default)]
+    pub decimal_places: u8,
     #[serde(default)]
     pub range: Option<(f64, f64)>,
     pub provenance: Provenance,

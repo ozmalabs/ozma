@@ -12,7 +12,7 @@ impl DeviceIo for Transcript {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        assert_eq!(binding.id, "i2c0");
+        assert!(binding.id == "i2c0" || binding.id == "i2c");
         assert_eq!(self.expected.first().map(|e| &e.0), Some(&action));
         Ok(self.expected.remove(0).1)
     }
@@ -22,8 +22,8 @@ impl DeviceIo for Transcript {
     }
 }
 
-fn crc8_sensirion(bytes: &[u8]) -> u8 {
-    let mut crc = 0xff;
+fn crc8_si7021(bytes: &[u8]) -> u8 {
+    let mut crc = 0x00;
     for b in bytes {
         crc ^= b;
         for _ in 0..8 {
@@ -80,7 +80,7 @@ fn spec() -> DeviceSpec {
                 Step::Let {
                     name: "crc_expected".into(),
                     value: Expr::Crc {
-                        algorithm: CrcAlgorithm::Crc8Sensirion,
+                        algorithm: CrcAlgorithm::Crc8Si7021,
                         value: Box::new(var("payload")),
                     },
                 },
@@ -127,10 +127,13 @@ fn spec() -> DeviceSpec {
             ],
             controls: Default::default(),
         },
+        planning: PlanningReference::default(),
+        evidence: vec![],
         outputs: vec![Output {
             id: "humidity_raw".into(),
             kind: OutputKind::Sensor,
             unit: "raw".into(),
+            decimal_places: 0,
             range: None,
             provenance,
         }],
@@ -141,7 +144,7 @@ fn spec() -> DeviceSpec {
 #[test]
 fn executes_datasheet_shaped_program_against_exact_bus_transcript() {
     let mut frame = vec![0x12, 0x34];
-    frame.push(crc8_sensirion(&frame));
+    frame.push(crc8_si7021(&frame));
     let mut io = Transcript {
         expected: vec![(
             BusAction::WriteRead {
@@ -202,4 +205,172 @@ fn instance_preserves_calibration_state_across_phases() {
     instance.initialize(&mut io).unwrap();
     let result = instance.sample(&mut io).unwrap();
     assert_eq!(result.values.get("humidity_raw"), Some(&Value::Integer(42)));
+}
+
+fn generated_si7021() -> DeviceSpec {
+    serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap()
+}
+
+#[test]
+fn datasheet_generated_si7021_definition_compiles_and_runs_full_transcript() {
+    let definition = generated_si7021();
+    let serial_a_data = [0x11, 0x22, 0x33, 0x44];
+    let mut serial_a = Vec::new();
+    for byte in serial_a_data {
+        serial_a.push(byte);
+        serial_a.push(crc8_si7021(&[byte]));
+    }
+    let serial_b_prefix = [0x15, 0x62];
+    let serial_b_suffix = [0x33, 0x44];
+    let serial_b = vec![
+        0x15,
+        0x62,
+        crc8_si7021(&serial_b_prefix),
+        0x33,
+        0x44,
+        crc8_si7021(&serial_b_suffix),
+    ];
+    let humidity_data = [0x80, 0x00];
+    let humidity_frame = vec![0x80, 0x00, crc8_si7021(&humidity_data)];
+    let mut io = Transcript {
+        expected: vec![
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfa, 0x0f],
+                    read_length: 8,
+                },
+                Some(Value::Bytes(serial_a)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfc, 0xc9],
+                    read_length: 6,
+                },
+                Some(Value::Bytes(serial_b)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xe5],
+                    read_length: 3,
+                },
+                Some(Value::Bytes(humidity_frame)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xe0],
+                    read_length: 2,
+                },
+                Some(Value::Bytes(vec![0x68, 0x30])),
+            ),
+        ],
+        delays: vec![],
+    };
+    let artifact = compile(&definition).unwrap();
+    let compiled = decode_artifact(&artifact).unwrap();
+    let mut instance = DeviceInstance::new(&compiled.spec).unwrap();
+    instance.initialize(&mut io).unwrap();
+    let result = instance.sample(&mut io).unwrap();
+    assert!(io.expected.is_empty());
+    assert_eq!(
+        result.values.get("relative_humidity"),
+        Some(&Value::Integer(5650))
+    );
+    let expected_temp_centi = (17572_i64 * 0x6830 / 65536) - 4685;
+    assert_eq!(
+        result.values.get("temperature"),
+        Some(&Value::Integer(expected_temp_centi))
+    );
+    assert_eq!(compiled.spec, definition);
+}
+
+#[test]
+fn datasheet_generated_si7021_rejects_wrong_family_identity() {
+    let definition = generated_si7021();
+    let a = [0x11, 0x22, 0x33, 0x44];
+    let mut serial_a = Vec::new();
+    for byte in a {
+        serial_a.extend([byte, crc8_si7021(&[byte])]);
+    }
+    let b = [0x14, 0x62];
+    let serial_b = vec![
+        b[0],
+        b[1],
+        crc8_si7021(&b),
+        0x33,
+        0x44,
+        crc8_si7021(&[0x33, 0x44]),
+    ];
+    let mut io = Transcript {
+        expected: vec![
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfa, 0x0f],
+                    read_length: 8,
+                },
+                Some(Value::Bytes(serial_a)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfc, 0xc9],
+                    read_length: 6,
+                },
+                Some(Value::Bytes(serial_b)),
+            ),
+        ],
+        delays: vec![],
+    };
+    let mut instance = DeviceInstance::new(&definition).unwrap();
+    let error = instance.initialize(&mut io).unwrap_err();
+    assert!(error.message.contains("not_si7021"));
+}
+
+#[test]
+fn datasheet_generated_si7021_rejects_bad_measurement_crc() {
+    let definition = generated_si7021();
+    let a = [0x11, 0x22, 0x33, 0x44];
+    let mut serial_a = Vec::new();
+    for byte in a {
+        serial_a.extend([byte, crc8_si7021(&[byte])]);
+    }
+    let b = [0x15, 0x62];
+    let serial_b = vec![
+        b[0],
+        b[1],
+        crc8_si7021(&b),
+        0x33,
+        0x44,
+        crc8_si7021(&[0x33, 0x44]),
+    ];
+    let mut io = Transcript {
+        expected: vec![
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfa, 0x0f],
+                    read_length: 8,
+                },
+                Some(Value::Bytes(serial_a)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xfc, 0xc9],
+                    read_length: 6,
+                },
+                Some(Value::Bytes(serial_b)),
+            ),
+            (
+                BusAction::WriteRead {
+                    write: vec![0xe5],
+                    read_length: 3,
+                },
+                Some(Value::Bytes(vec![0x80, 0x00, 0x00])),
+            ),
+        ],
+        delays: vec![],
+    };
+    let artifact = decode_artifact(&compile(&definition).unwrap()).unwrap();
+    let mut instance = DeviceInstance::new(&artifact.spec).unwrap();
+    instance.initialize(&mut io).unwrap();
+    let error = instance.sample(&mut io).unwrap_err();
+    assert!(error.message.contains("humidity_crc_mismatch"));
+    assert!(!instance.values().contains_key("relative_humidity"));
 }

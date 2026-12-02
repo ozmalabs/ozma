@@ -46,10 +46,13 @@ fn sample_spec() -> DeviceSpec {
             ],
             controls: Default::default(),
         },
+        planning: PlanningReference::default(),
+        evidence: vec![],
         outputs: vec![Output {
             id: "humidity".into(),
             kind: OutputKind::Sensor,
             unit: "%RH".into(),
+            decimal_places: 0,
             range: Some((0.0, 100.0)),
             provenance: source,
         }],
@@ -153,4 +156,55 @@ fn rejects_undefined_variables_and_output_type_mismatches() {
     assert!(errors
         .iter()
         .any(|d| d.message.contains("expects Integer, got Bytes")));
+}
+
+#[test]
+fn planning_data_requires_citations_and_valid_physical_ranges() {
+    let mut spec = sample_spec();
+    spec.planning.physical = Some(PhysicalReference {
+        package: "DFN-6".into(),
+        dimensions_mm: Some(DimensionsMm {
+            length: NumericRange {
+                min: 3.0,
+                typical: Some(3.0),
+                max: 3.0,
+            },
+            width: NumericRange {
+                min: 3.0,
+                typical: Some(3.0),
+                max: 3.0,
+            },
+            height: NumericRange {
+                min: 0.7,
+                typical: Some(0.75),
+                max: 0.8,
+            },
+        }),
+        terminal_pitch_mm: Some(1.0),
+        mounting: Some("surface mount".into()),
+        pinout: vec![PinReference {
+            number: "1".into(),
+            name: "SDA".into(),
+            function: "I2C data".into(),
+            position: None,
+        }],
+        layout_notes: vec!["Use the pin-1 marker".into()],
+    });
+    let errors = validate(&spec, ValidationLimits::default()).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|d| d.message.contains("needs a datasheet citation")));
+
+    spec.evidence.push(Evidence {
+        target: "/planning/physical".into(),
+        references: vec![SourceRef {
+            locator: "§9, package drawing".into(),
+            confidence: Confidence::Datasheet,
+        }],
+    });
+    spec.planning.physical.as_mut().unwrap().terminal_pitch_mm = Some(0.0);
+    let errors = validate(&spec, ValidationLimits::default()).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|d| d.path == "planning.physical.terminal_pitch_mm"));
 }

@@ -27,6 +27,9 @@ device's behavior.
   retries, deadlines, resource budgets, and permitted bus actions.
 - Preserve source provenance and uncertainty down to fields and expressions so
   datasheet evidence and inferred behavior are reviewable.
+- Carry separately cited physical, electrical, thermal, and power reference
+  data so device definitions can inform placement and system planning as well as
+  runtime behavior.
 - Support partial imports from register-map or hardware-description formats;
   imported data may remain incomplete until behavior is specified.
 - Compile definitions into artifacts usable by the normal Ozma distribution
@@ -71,7 +74,9 @@ Define a versioned canonical representation, machine-readable schema,
 expression AST, provenance model, and structural/resource validation rules.
 Include generic device metadata and bus-specific operation vocabularies, then
 capability declarations for sensors, digital/analog I/O, LED outputs, and
-actuators.
+actuators. Also carry non-executable planning references for package and pin
+layout, dimensions, supply/interface limits, temperature grades, thermal
+resistance, and power profiles.
 
 **Exit:** examples validate; invalid/unbounded programs are rejected with
 path-addressed diagnostics. Static expression type checking, dataflow analysis,
@@ -107,7 +112,7 @@ execution. The backend adapter to the node's concrete allowlisted bus traits
 and node-binary integration are still outstanding; the current fake backend is
 the contract test, not a production hardware connection.
 
-### 3. Compiler and distribution integration — artifact core in progress
+### 3. Compiler and distribution integration — embedded artifact in progress
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -120,11 +125,13 @@ providers and rejects malformed, incompatible, or overprivileged artifacts.
 **Core delivered:** a deterministic versioned JSON package carries the
 validated device spec, device ID, runtime ABI, and BLAKE3 payload digest.
 Decoding revalidates the spec and rejects ABI/version mismatches and tampering.
-This is a packaged IR artifact, not yet lowered bytecode or embedded in
-`ozma-node`; build-time embedding, registry integration, and production bus
-adapters remain outstanding.
+`ozma-node/build.rs` compiles the Si7021 definition into that artifact,
+`device_registry` embeds it in the binary, and startup verifies the catalog.
+This remains a validated packaged IR interpreted by the shared engine, not
+native code or lowered bytecode. Production bus adapters and executing the
+embedded program on actual node bus backends remain outstanding.
 
-### 4. Datasheet-to-IR acceptance proof
+### 4. Datasheet-to-IR acceptance proof — complete
 
 Choose an unsupported device with a complete public datasheet. Have an LLM
 produce an IR definition from only the datasheet and the IR specification.
@@ -137,6 +144,14 @@ diagnostics, expected/observed traces, and human review findings.
 the device protocol acceptance vectors without handwritten per-device logic.
 If the test fails because the IR cannot express behavior, extend the language;
 do not patch a device-specific runtime branch.
+
+**Delivered:** [`docs/device-ir-si7021-acceptance.md`](device-ir-si7021-acceptance.md)
+records the schema/datasheet inputs, generation prompt, output definition, and
+transcript results. The definition contains cited operational behavior plus
+planning data: package and pins, supply and I²C limits, grade-specific operating
+temperatures, thermal resistance, and current profiles. It compiles, is
+embedded by the node build, and its decoded artifact passes identity, CRC,
+conversion, and fault transcript checks.
 
 ### 5. Existing-driver migration and format ingestion
 

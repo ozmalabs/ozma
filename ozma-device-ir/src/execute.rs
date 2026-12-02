@@ -600,11 +600,12 @@ fn eval_binary(op: BinaryOp, left: Value, right: Value) -> Result<Value, String>
 
 fn crc(algorithm: CrcAlgorithm, bytes: &[u8]) -> u16 {
     match algorithm {
-        CrcAlgorithm::Crc8Smbus | CrcAlgorithm::Crc8Sensirion => {
-            let (poly, mut crc) = if algorithm == CrcAlgorithm::Crc8Sensirion {
-                (0x31_u8, 0xff_u8)
-            } else {
-                (0x07_u8, 0_u8)
+        CrcAlgorithm::Crc8Smbus | CrcAlgorithm::Crc8Sensirion | CrcAlgorithm::Crc8Si7021 => {
+            let (poly, mut crc) = match algorithm {
+                CrcAlgorithm::Crc8Smbus => (0x07_u8, 0_u8),
+                CrcAlgorithm::Crc8Sensirion => (0x31_u8, 0xff_u8),
+                CrcAlgorithm::Crc8Si7021 => (0x31_u8, 0x00_u8),
+                _ => unreachable!(),
             };
             for byte in bytes {
                 crc ^= byte;

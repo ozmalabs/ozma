@@ -1,0 +1,128 @@
+{
+  "ir_version": 1,
+  "id": "si7021",
+  "name": "Silicon Labs Si7021 relative humidity and temperature sensor",
+  "provenance": {
+    "source": "https://www.silabs.com/documents/public/data-sheets/Si7021-A20.pdf",
+    "revision": "Si7021-A20 Rev. 1.3",
+    "references": [
+      {"locator": "§5, p.18: I2C address and commands", "confidence": "datasheet"},
+      {"locator": "§5.1, pp.19-22: measurement commands, CRC, conversion formulas", "confidence": "datasheet"},
+      {"locator": "§5.3, pp.23-24: electronic serial number and device identification", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [
+    {"id": "i2c", "kind": "i2c", "address": 64, "ten_bit": false}
+  ],
+  "program": {
+    "init": [
+      {"op": "write_read", "bus": "i2c", "write": [250, 15], "read_length": 8, "into": "serial_a"},
+      {"op": "let", "name": "serial_a_crc0_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_a"}, "offset": 0, "length": 1}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_a"}, "offset": 1, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_a_crc0_ok"}, "code": "si7021_serial_crc"},
+      {"op": "let", "name": "serial_a_crc1_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_a"}, "offset": 2, "length": 1}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_a"}, "offset": 3, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_a_crc1_ok"}, "code": "si7021_serial_crc"},
+      {"op": "let", "name": "serial_a_crc2_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_a"}, "offset": 4, "length": 1}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_a"}, "offset": 5, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_a_crc2_ok"}, "code": "si7021_serial_crc"},
+      {"op": "let", "name": "serial_a_crc3_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_a"}, "offset": 6, "length": 1}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_a"}, "offset": 7, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_a_crc3_ok"}, "code": "si7021_serial_crc"},
+      {"op": "write_read", "bus": "i2c", "write": [252, 201], "read_length": 6, "into": "serial_b"},
+      {"op": "let", "name": "serial_b_crc0_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_b"}, "offset": 0, "length": 2}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_b"}, "offset": 2, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_b_crc0_ok"}, "code": "si7021_serial_crc"},
+      {"op": "let", "name": "serial_b_crc1_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "serial_b"}, "offset": 3, "length": 2}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_b"}, "offset": 5, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "serial_b_crc1_ok"}, "code": "si7021_serial_crc"},
+      {"op": "let", "name": "device_id", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "serial_b"}, "offset": 0, "width": 1, "endian": "big", "signed": false}},
+      {"op": "assert", "condition": {"fn": "binary", "op": "equal", "left": {"fn": "var", "name": "device_id"}, "right": {"fn": "const", "value": 21}}, "code": "not_si7021"}
+    ],
+    "sample": [
+      {"op": "write_read", "bus": "i2c", "write": [229], "read_length": 3, "into": "humidity_frame"},
+      {"op": "let", "name": "humidity_crc_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_si7021", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "humidity_frame"}, "offset": 0, "length": 2}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "humidity_frame"}, "offset": 2, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "humidity_crc_ok"}, "code": "humidity_crc_mismatch"},
+      {"op": "let", "name": "humidity_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "humidity_frame"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "humidity_code", "value": {"fn": "binary", "op": "and", "left": {"fn": "var", "name": "humidity_raw"}, "right": {"fn": "const", "value": 65532}}},
+      {"op": "let", "name": "humidity_centi_unclamped", "value": {"fn": "binary", "op": "subtract", "left": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "const", "value": 12500}, "right": {"fn": "var", "name": "humidity_code"}}, "right": {"fn": "const", "value": 65536}}, "right": {"fn": "const", "value": 600}}},
+      {"op": "let", "name": "humidity_centi_low_clamped", "value": {"fn": "select", "condition": {"fn": "binary", "op": "less", "left": {"fn": "var", "name": "humidity_centi_unclamped"}, "right": {"fn": "const", "value": 0}}, "yes": {"fn": "const", "value": 0}, "no": {"fn": "var", "name": "humidity_centi_unclamped"}}},
+      {"op": "let", "name": "humidity_centi", "value": {"fn": "select", "condition": {"fn": "binary", "op": "greater", "left": {"fn": "var", "name": "humidity_centi_low_clamped"}, "right": {"fn": "const", "value": 10000}}, "yes": {"fn": "const", "value": 10000}, "no": {"fn": "var", "name": "humidity_centi_low_clamped"}}},
+      {"op": "emit", "output": "relative_humidity", "value": {"fn": "var", "name": "humidity_centi"}},
+      {"op": "write_read", "bus": "i2c", "write": [224], "read_length": 2, "into": "temperature_frame"},
+      {"op": "let", "name": "temperature_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "temperature_frame"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "temperature_code", "value": {"fn": "binary", "op": "and", "left": {"fn": "var", "name": "temperature_raw"}, "right": {"fn": "const", "value": 65532}}},
+      {"op": "let", "name": "temperature_centi", "value": {"fn": "binary", "op": "subtract", "left": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "const", "value": 17572}, "right": {"fn": "var", "name": "temperature_code"}}, "right": {"fn": "const", "value": 65536}}, "right": {"fn": "const", "value": 4685}}},
+      {"op": "emit", "output": "temperature", "value": {"fn": "var", "name": "temperature_centi"}}
+    ],
+    "controls": {}
+  },
+  "planning": {
+    "physical": {
+      "package": "3x3 mm 6-pin DFN",
+      "dimensions_mm": {
+        "length": {"min": 3.0, "max": 3.0},
+        "width": {"min": 3.0, "max": 3.0},
+        "height": {"min": 0.70, "typical": 0.75, "max": 0.80}
+      },
+      "terminal_pitch_mm": 1.0,
+      "mounting": "Surface mount; reflow solderable",
+      "pinout": [
+        {"number": "1", "name": "SDA", "function": "I²C data", "position": "top view, left upper"},
+        {"number": "2", "name": "GND", "function": "Ground", "position": "top view, left middle"},
+        {"number": "3", "name": "DNC", "function": "Do not connect; pad for mechanical stability, may float or tie to VDD, never GND", "position": "top view, left lower"},
+        {"number": "4", "name": "DNC", "function": "Do not connect; pad for mechanical stability, may float or tie to VDD, never GND", "position": "top view, right lower"},
+        {"number": "5", "name": "VDD", "function": "Power supply", "position": "top view, right middle"},
+        {"number": "6", "name": "SCL", "function": "I²C clock", "position": "top view, right upper"},
+        {"number": "Paddle", "name": "T_GND", "function": "Internally connected ground and thermal input; solder to a floating pad", "position": "exposed center paddle"}
+      ],
+      "layout_notes": [
+        "The device has a pin-1 orientation mark; consult the package drawing when placing it.",
+        "DNC pads 3 and 4 should be soldered for mechanical stability; they may float or connect to VDD, but must not connect to GND.",
+        "The exposed T_GND paddle is internally connected to GND and is the main thermal input to the on-chip temperature sensor; solder it to a floating pad."
+      ]
+    },
+    "electrical": {
+      "supply_voltage_v": {"min": 1.9, "max": 3.6},
+      "logic_high_min_vdd_ratio": 0.7,
+      "logic_low_max_vdd_ratio": 0.3,
+      "interfaces": ["I2C"],
+      "max_bus_frequency_hz": 400000
+    },
+    "thermal": {
+      "operating_temperature_c": [
+        {"variant": "G grade", "range": {"min": -40, "max": 85}},
+        {"variant": "I/Y grade", "range": {"min": -40, "max": 125}}
+      ],
+      "storage_temperature_c": null,
+      "max_reflow_temperature_c": null,
+      "junction_to_ambient_c_per_w": 256,
+      "notes": ["Junction-to-ambient value is for a JEDEC two-layer board with no airflow."]
+    },
+    "power": {
+      "current_profiles": [
+        {"mode": "relative humidity conversion", "unit": "uA", "typical": 150, "max": 180, "condition": "RH conversion in progress"},
+        {"mode": "temperature conversion", "unit": "uA", "typical": 90, "max": 120, "condition": "temperature conversion in progress"},
+        {"mode": "standby, G grade range", "unit": "uA", "typical": 0.06, "max": 0.62, "condition": "-40 to +85 °C; no conversion or I²C transaction"},
+        {"mode": "standby, I/Y grade range", "unit": "uA", "typical": 0.06, "max": 3.8, "condition": "-40 to +125 °C; no conversion or I²C transaction"},
+        {"mode": "power-up peak", "unit": "mA", "typical": 3.5, "max": 4.0, "condition": "Occurs once during power-up"},
+        {"mode": "I²C operation peak", "unit": "mA", "typical": 3.5, "max": 4.0, "condition": "Reset, register access, electronic ID, and firmware-version transactions"},
+        {"mode": "heater", "unit": "mA", "typical": null, "max": 94.2, "condition": "Programmable heater current spans 3.1 to 94.2 mA; HTRE enabled"}
+      ],
+      "notes": ["Starting a humidity measurement also starts a temperature measurement.", "Heater current is additional to normal sensor current and depends on heater setting."]
+    }
+  },
+  "evidence": [
+    {"target": "/planning/physical", "references": [{"locator": "§9.1, pp.30-31: un-covered 3x3 mm DFN package drawing and dimensions", "confidence": "datasheet"}, {"locator": "§7, p.28: pin numbers, functions, and exposed paddle guidance", "confidence": "datasheet"}]},
+    {"target": "/planning/electrical", "references": [{"locator": "§2, p.3: VDD range and grade-specific operating temperature", "confidence": "datasheet"}, {"locator": "§5.2, p.18: I²C interface speed", "confidence": "datasheet"}]},
+    {"target": "/planning/thermal", "references": [{"locator": "§2, p.3: operating temperature by grade", "confidence": "datasheet"}, {"locator": "§3, p.11: junction-to-ambient thermal resistance", "confidence": "datasheet"}]},
+    {"target": "/planning/power", "references": [{"locator": "§2, pp.3-4: current consumption in conversion, standby, power-up, I²C, and heater states", "confidence": "datasheet"}]},
+    {"target": "/buses/0", "references": [{"locator": "§5, p.18: fixed 7-bit address 0x40", "confidence": "datasheet"}]},
+    {"target": "/program/init/0", "references": [{"locator": "§5.3, p.23: first electronic ID access command 0xFA 0x0F and four data/CRC pairs", "confidence": "datasheet"}]},
+    {"target": "/program/init/9", "references": [{"locator": "§5.3, p.24: second electronic ID access command 0xFC 0xC9 and two data-pair CRCs", "confidence": "datasheet"}]},
+    {"target": "/program/init/15", "references": [{"locator": "§5.3, p.24: SNB3=0x15 identifies Si7021", "confidence": "datasheet"}]},
+    {"target": "/program/sample/0", "references": [{"locator": "§5.1, p.19: 0xE5 hold-master humidity measurement command; measurement returns two bytes and optional checksum", "confidence": "datasheet"}]},
+    {"target": "/program/sample/4", "references": [{"locator": "§5.1.1, p.20: %RH=(125*RH_Code/65536)-6", "confidence": "datasheet"}]},
+    {"target": "/program/sample/9", "references": [{"locator": "§5.1.2, p.21: command 0xE0 reads temperature from previous RH measurement; no checksum", "confidence": "datasheet"}]},
+    {"target": "/program/sample/13", "references": [{"locator": "§5.1.2, p.22: Temperature=(175.72*Temp_Code/65536)-46.85", "confidence": "datasheet"}]}
+  ],
+  "outputs": [
+    {"id": "relative_humidity", "kind": "sensor", "unit": "%RH", "decimal_places": 2, "range": [0, 100], "provenance": {"source": "Si7021-A20 Rev. 1.3 §5.1.1", "references": [{"locator": "p.20: humidity conversion and host clamp recommendation", "confidence": "datasheet"}]}},
+    {"id": "temperature", "kind": "sensor", "unit": "Cel", "decimal_places": 2, "range": [-46.85, 128.87], "provenance": {"source": "Si7021-A20 Rev. 1.3 §5.1.2", "references": [{"locator": "p.22: temperature conversion formula", "confidence": "datasheet"}]}}
+  ],
+  "limits": {"max_steps": 128, "max_total_delay_ms": 1000, "max_transfer_bytes": 64, "max_repeat_count": 32, "max_variables": 64}
+}

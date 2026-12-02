@@ -129,6 +129,13 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
                 "must not be empty".into(),
             );
         }
+        if output.decimal_places > 6 {
+            fail(
+                &mut errors,
+                format!("{path}.decimal_places"),
+                "decimal_places must be 0..=6".into(),
+            );
+        }
         if let Some((min, max)) = output.range {
             if !min.is_finite() || !max.is_finite() || min > max {
                 fail(
@@ -146,6 +153,46 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             );
         }
     }
+    let mut evidence_targets = BTreeSet::new();
+    for (i, evidence) in spec.evidence.iter().enumerate() {
+        let path = format!("evidence[{i}]");
+        if !evidence.target.starts_with('/') || evidence.target.len() < 2 {
+            fail(
+                &mut errors,
+                format!("{path}.target"),
+                "target must be a JSON Pointer into the device definition".into(),
+            );
+        }
+        if !evidence_targets.insert(evidence.target.as_str()) {
+            fail(
+                &mut errors,
+                format!("{path}.target"),
+                "duplicate evidence target".into(),
+            );
+        }
+        if evidence.references.is_empty() {
+            fail(
+                &mut errors,
+                format!("{path}.references"),
+                "evidence requires at least one source reference".into(),
+            );
+        }
+    }
+    for (target, present) in [
+        ("/planning/physical", spec.planning.physical.is_some()),
+        ("/planning/electrical", spec.planning.electrical.is_some()),
+        ("/planning/thermal", spec.planning.thermal.is_some()),
+        ("/planning/power", spec.planning.power.is_some()),
+    ] {
+        if present && !evidence_targets.contains(target) {
+            fail(
+                &mut errors,
+                "evidence".into(),
+                format!("planning reference `{target}` needs a datasheet citation"),
+            );
+        }
+    }
+    validate_planning(&spec.planning, &mut errors);
     if spec.program.init.is_empty()
         && spec.program.sample.is_empty()
         && spec.program.controls.is_empty()
@@ -229,6 +276,183 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+fn validate_planning(planning: &PlanningReference, errors: &mut Vec<Diagnostic>) {
+    let fail = |path: String, message: String, errors: &mut Vec<Diagnostic>| {
+        errors.push(Diagnostic { path, message })
+    };
+    if let Some(physical) = &planning.physical {
+        if physical.package.trim().is_empty() {
+            fail(
+                "planning.physical.package".into(),
+                "package must not be empty".into(),
+                errors,
+            );
+        }
+        if let Some(dims) = &physical.dimensions_mm {
+            for (name, range) in [
+                ("length", &dims.length),
+                ("width", &dims.width),
+                ("height", &dims.height),
+            ] {
+                check_range(
+                    range,
+                    &format!("planning.physical.dimensions_mm.{name}"),
+                    errors,
+                );
+            }
+        }
+        if physical
+            .terminal_pitch_mm
+            .is_some_and(|v| !v.is_finite() || v <= 0.0)
+        {
+            fail(
+                "planning.physical.terminal_pitch_mm".into(),
+                "must be finite and positive".into(),
+                errors,
+            );
+        }
+        let mut pins = BTreeSet::new();
+        for (i, pin) in physical.pinout.iter().enumerate() {
+            if pin.number.trim().is_empty()
+                || pin.name.trim().is_empty()
+                || pin.function.trim().is_empty()
+            {
+                fail(
+                    format!("planning.physical.pinout[{i}]"),
+                    "pin number, name, and function are required".into(),
+                    errors,
+                );
+            }
+            if !pins.insert(pin.number.as_str()) {
+                fail(
+                    format!("planning.physical.pinout[{i}].number"),
+                    "duplicate pin number".into(),
+                    errors,
+                );
+            }
+        }
+    }
+    if let Some(electrical) = &planning.electrical {
+        if let Some(range) = &electrical.supply_voltage_v {
+            check_range(range, "planning.electrical.supply_voltage_v", errors);
+        }
+        for (path, value) in [
+            (
+                "logic_high_min_vdd_ratio",
+                electrical.logic_high_min_vdd_ratio,
+            ),
+            (
+                "logic_low_max_vdd_ratio",
+                electrical.logic_low_max_vdd_ratio,
+            ),
+        ] {
+            if value.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
+                fail(
+                    format!("planning.electrical.{path}"),
+                    "must be a finite ratio in 0..=1".into(),
+                    errors,
+                );
+            }
+        }
+        if electrical
+            .interfaces
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            fail(
+                "planning.electrical.interfaces".into(),
+                "interface names must not be empty".into(),
+                errors,
+            );
+        }
+        if electrical.max_bus_frequency_hz == Some(0) {
+            fail(
+                "planning.electrical.max_bus_frequency_hz".into(),
+                "must be positive".into(),
+                errors,
+            );
+        }
+    }
+    if let Some(thermal) = &planning.thermal {
+        for (i, named) in thermal.operating_temperature_c.iter().enumerate() {
+            if named.variant.trim().is_empty() {
+                fail(
+                    format!("planning.thermal.operating_temperature_c[{i}].variant"),
+                    "variant label must not be empty".into(),
+                    errors,
+                );
+            }
+            check_range(
+                &named.range,
+                &format!("planning.thermal.operating_temperature_c[{i}].range"),
+                errors,
+            );
+        }
+        if let Some(range) = &thermal.storage_temperature_c {
+            check_range(range, "planning.thermal.storage_temperature_c", errors);
+        }
+        for (path, value) in [
+            ("max_reflow_temperature_c", thermal.max_reflow_temperature_c),
+            (
+                "junction_to_ambient_c_per_w",
+                thermal.junction_to_ambient_c_per_w,
+            ),
+        ] {
+            if value.is_some_and(|v| !v.is_finite() || v <= 0.0) {
+                fail(
+                    format!("planning.thermal.{path}"),
+                    "must be finite and positive".into(),
+                    errors,
+                );
+            }
+        }
+    }
+    if let Some(power) = &planning.power {
+        for (i, profile) in power.current_profiles.iter().enumerate() {
+            if profile.mode.trim().is_empty() || profile.unit.trim().is_empty() {
+                fail(
+                    format!("planning.power.current_profiles[{i}]"),
+                    "mode and unit are required".into(),
+                    errors,
+                );
+            }
+            for (field, value) in [("typical", profile.typical), ("max", profile.max)] {
+                if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
+                    fail(
+                        format!("planning.power.current_profiles[{i}].{field}"),
+                        "must be finite and non-negative".into(),
+                        errors,
+                    );
+                }
+            }
+            if let (Some(typical), Some(max)) = (profile.typical, profile.max) {
+                if typical > max {
+                    fail(
+                        format!("planning.power.current_profiles[{i}]"),
+                        "typical current exceeds maximum".into(),
+                        errors,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn check_range(range: &NumericRange, path: &str, errors: &mut Vec<Diagnostic>) {
+    let valid = range.min.is_finite()
+        && range.max.is_finite()
+        && range.min <= range.max
+        && range
+            .typical
+            .map_or(true, |v| v.is_finite() && range.min <= v && v <= range.max);
+    if !valid {
+        errors.push(Diagnostic {
+            path: path.into(),
+            message: "range values must be finite and ordered min <= typical <= max".into(),
+        });
     }
 }
 

@@ -30,10 +30,13 @@ fn definition() -> DeviceSpec {
             }],
             controls: Default::default(),
         },
+        planning: PlanningReference::default(),
+        evidence: vec![],
         outputs: vec![Output {
             id: "value".into(),
             kind: OutputKind::Sensor,
             unit: "raw".into(),
+            decimal_places: 0,
             range: None,
             provenance,
         }],

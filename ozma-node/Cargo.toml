@@ -54,6 +54,7 @@ ozma-hardware = { path = "../ozma-hardware" }
 # Binary display envelopes (scene snapshots) for the reliable Display channel.
 ozma-display-protocol = { path = "../ozma-display-protocol" }
 ozma-display-ir = { path = "../ozma-display-ir" }
+ozma-device-ir = { path = "../ozma-device-ir" }
 # Browser camera/microphone reassembly is shared with the client side.
 ozma-client-core = { path = "../ozma-client-core" }
 # Opt-in userspace WireGuard mesh + mDNS peer identity (`--mesh`).
@@ -112,6 +113,10 @@ zeroize          = { workspace = true }
 # disabled to avoid a libudev build/runtime dependency; the node opens an
 # explicit operator-supplied path and never enumerates devices.
 serialport       = { version = "4.7", default-features = false }
+
+[build-dependencies]
+ozma-device-ir = { path = "../ozma-device-ir" }
+serde_json = { workspace = true }
 
 # Opt-in I²C/SPI bus surface. These safe wrappers are Linux-only; the bus
 # module's real backends are `#[cfg(target_os = "linux")]` and report a typed

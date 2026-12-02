@@ -4922,6 +4922,7 @@ dependencies = [
  "ozma-client",
  "ozma-client-core",
  "ozma-decode",
+ "ozma-device-ir",
  "ozma-display",
  "ozma-display-ir",
  "ozma-display-protocol",
