@@ -134,7 +134,9 @@ pub use graph::{
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioGraph, AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioStream,
+    AudioGraph, AudioMediaCommandResult, AudioMediaSession, AudioRoute, AudioRouteStatus,
+    AudioRuntime, AudioRuntimeStatus, AudioStream, MediaPlaybackState, MediaTransportAction,
+    MediaTransportCapabilities,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pipewire::PipeWireCapture;

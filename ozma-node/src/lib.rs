@@ -65,6 +65,8 @@ pub mod vnc_server;
 pub mod webrtc;
 #[cfg(windows)]
 pub mod windows_audio;
+#[cfg(windows)]
+pub mod windows_media;
 
 pub use backend::SessionBackend;
 pub use client_capture::{ClientCaptureHub, ClientCaptureSource};

@@ -71,6 +71,67 @@ pub enum AudioDeviceRole {
     Communications,
 }
 
+/// Metadata and currently advertised transport support for one media session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioMediaSession {
+    /// Ephemeral backend session ID, suitable for addressing a current session.
+    pub id: String,
+    /// Application identity supplied by the operating system, when available.
+    pub application_id: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub playback_state: MediaPlaybackState,
+    pub capabilities: MediaTransportCapabilities,
+    /// False means Windows could not query control support for this session.
+    pub capabilities_available: bool,
+    /// Whether GSMTC identifies this as the current media session.
+    pub is_current: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaPlaybackState {
+    Closed,
+    Opened,
+    Changing,
+    Stopped,
+    Playing,
+    Paused,
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaTransportAction {
+    Play,
+    Pause,
+    TogglePlayPause,
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaTransportCapabilities {
+    pub play: bool,
+    pub pause: bool,
+    pub toggle_play_pause: bool,
+    pub next: bool,
+    pub previous: bool,
+}
+
+/// Result returned by the backend after requesting a transport operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioMediaCommandResult {
+    pub action: MediaTransportAction,
+    /// False means the target session did not advertise this operation.
+    pub supported: bool,
+    /// OS-reported acceptance of the request; this does not guarantee playback changed.
+    pub accepted: bool,
+    pub detail: Option<String>,
+}
+
 /// A durable Ozma identity for an application's audio stream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioStream {
