@@ -76,6 +76,7 @@
 //!   instead of pretending to open a stream.
 //!
 //! ```no_run
+//! # #![cfg(target_os = "linux")]
 //! use ozma_audio::{AlsaCapture, AlsaCaptureConfig, AudioEncoder, AudioSource, OpusEncoder};
 //! use ozma_audio::EncoderConfig;
 //!
