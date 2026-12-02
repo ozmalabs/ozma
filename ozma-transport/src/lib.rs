@@ -14,6 +14,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "turn")]
+pub mod candidate;
 pub mod channel;
 pub mod director;
 pub mod error;
@@ -27,6 +29,12 @@ pub mod transport;
 #[cfg(feature = "webtransport")]
 pub mod webtransport;
 
+#[cfg(feature = "turn")]
+pub use candidate::{
+    active_candidates, host_candidates, session_needs_relay, CandidateChoice, CandidateConfig,
+    CandidateDirector, CandidateError, CandidateGatherer, CandidateSet, RelayLease, RelayPolicy,
+    HOST_PRIORITY, RELAY_PRIORITY, SERVER_REFLEXIVE_PRIORITY,
+};
 pub use channel::{ChannelId, ChannelMap};
 pub use director::{
     mode_rank, LinkQuality, PathRejection, PathSelection, RejectionReason, SelectionStrategy,

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ozma_aperture::{evaluate_with_policy_version, Aperture, Dimension, Frame, Provenance, Value};
 use ozma_api::state::{CaptureReport, ClientCaptureSink};
@@ -21,6 +21,9 @@ use ozma_protocol::{
     SessionId, SessionOffer, SessionSpec, SessionState, TransportMode, VirtualDisplaySpec,
 };
 use ozma_session::SessionManager;
+use ozma_transport::candidate::{
+    session_needs_relay, CandidateConfig, CandidateGatherer, CandidateSet, RelayPolicy,
+};
 use ozma_transport::offer::{SessionOfferBuilder, TransportDescriptorBuilder};
 use ozma_transport::ChannelMap;
 use rand::RngCore;
@@ -31,6 +34,23 @@ const DEFAULT_VIDEO_MAX_BITRATE_KBPS: u32 = 2_000;
 const PRODUCT_MAX_VIDEO_BITRATE_KBPS: u32 = 4_000;
 
 use crate::client_capture::ClientCaptureHub;
+
+fn endpoint_port(endpoint: &str) -> Option<u16> {
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    let authority = endpoint
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(endpoint);
+    let authority = authority.split('/').next().unwrap_or(authority);
+    authority.rsplit(':').next()?.parse().ok()
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 fn now() -> u64 {
     SystemTime::now()
@@ -83,10 +103,19 @@ pub trait SceneProducer: Send + Sync {
     }
 }
 
+struct CachedCandidates {
+    port: u16,
+    need_relay: bool,
+    refresh_at: Instant,
+    set: CandidateSet,
+}
+
 /// The node's production backend: the session manager plus display state and
 /// capability/diagnostic reporting.
 pub struct SessionBackend {
     manager: SessionManager,
+    candidate_config: CandidateConfig,
+    candidate_cache: Mutex<Option<CachedCandidates>>,
     capabilities: NodeCapabilities,
     displays: FakeVirtualDisplayProvider,
     captures: CaptureRegistry,
@@ -105,8 +134,17 @@ impl SessionBackend {
         let mut secret = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut secret);
         let displays = FakeVirtualDisplayProvider::new(capabilities.display.clone());
+        let candidate_config = match CandidateConfig::from_env() {
+            Ok(config) => config,
+            Err(error) => {
+                tracing::warn!(error = %error, "ignoring invalid TURN/STUN configuration");
+                CandidateConfig::default()
+            }
+        };
         Self {
             manager: SessionManager::new(consent_policy),
+            candidate_config,
+            candidate_cache: Mutex::new(None),
             capabilities,
             displays,
             captures: CaptureRegistry::system_with_pipewire(),
@@ -408,6 +446,86 @@ impl SessionBackend {
     pub fn expire(&self) -> usize {
         self.manager.expire(now())
     }
+
+    /// Gather candidate paths for one local transport endpoint.
+    ///
+    /// Host candidates are synchronous. STUN/TURN gathering runs on a
+    /// multi-thread runtime; on other runtimes (and in unit tests) only host
+    /// candidates are returned. A relay is allocated only when the session
+    /// needs one, or when `OZMA_TURN_ALLOCATE=always` asks for it.
+    fn session_candidates(
+        &self,
+        endpoint: &str,
+        ttl_seconds: u64,
+        needs_relay: bool,
+        certificate_fingerprint: Option<&str>,
+    ) -> Vec<ozma_protocol::TransportCandidate> {
+        let Some(port) = endpoint_port(endpoint) else {
+            return Vec::new();
+        };
+        let need_relay = needs_relay || self.candidate_config.relay_policy == RelayPolicy::Always;
+        let need_relay = need_relay && self.candidate_config.relay_policy != RelayPolicy::Never;
+        let now = Instant::now();
+        if let Some(cached) = self
+            .candidate_cache
+            .lock()
+            .expect("candidate cache lock")
+            .as_ref()
+        {
+            if cached.port == port && cached.need_relay == need_relay && cached.refresh_at > now {
+                return cached.set.active(now_ms()).into_iter().cloned().collect();
+            }
+        }
+
+        let ttl = Duration::from_secs(ttl_seconds.max(60));
+        let mut gatherer = CandidateGatherer::new(self.candidate_config.clone(), port);
+        gatherer = gatherer.with_ttl(ttl);
+        if let Some(fingerprint) = certificate_fingerprint {
+            gatherer = gatherer.with_certificate_fingerprint(fingerprint);
+        }
+        let uses_network = !self.candidate_config.stun_servers.is_empty()
+            || (need_relay
+                && self.candidate_config.has_turn()
+                && self.candidate_config.turn_credentials.is_some());
+        let set = if uses_network {
+            match tokio::runtime::Handle::try_current() {
+                Ok(handle)
+                    if matches!(
+                        handle.runtime_flavor(),
+                        tokio::runtime::RuntimeFlavor::MultiThread
+                    ) =>
+                {
+                    tokio::task::block_in_place(|| handle.block_on(gatherer.gather(need_relay)))
+                }
+                _ => gatherer.gather_hosts(),
+            }
+        } else {
+            gatherer.gather_hosts()
+        };
+
+        let current = now_ms();
+        let candidates: Vec<_> = set.active(current).into_iter().cloned().collect();
+        let next_expiry = set
+            .candidates()
+            .iter()
+            .filter(|candidate| candidate.expires_at > current)
+            .map(|candidate| candidate.expires_at)
+            .min();
+        let refresh_at = match next_expiry {
+            Some(expiry) => {
+                now + Duration::from_millis(expiry.saturating_sub(current).saturating_sub(30_000))
+            }
+            None => now + Duration::from_secs(5),
+        };
+        let refresh_at = refresh_at.max(now + Duration::from_secs(5));
+        *self.candidate_cache.lock().expect("candidate cache lock") = Some(CachedCandidates {
+            port,
+            need_relay,
+            refresh_at,
+            set,
+        });
+        candidates
+    }
 }
 
 impl ClientCaptureSink for SessionBackend {
@@ -694,13 +812,24 @@ impl NodeBackend for SessionBackend {
             now(),
         )?;
 
-        let descriptor = TransportDescriptorBuilder::quic(transport.endpoint)
-            .certificate_fingerprint(transport.certificate_fingerprint.clone())
-            .build();
+        let candidates = self.session_candidates(
+            &transport.endpoint,
+            ttl,
+            session_needs_relay(session.spec.transport),
+            Some(transport.certificate_fingerprint.as_str()),
+        );
+        let mut descriptor = TransportDescriptorBuilder::quic(transport.endpoint)
+            .certificate_fingerprint(transport.certificate_fingerprint.clone());
+        if !candidates.is_empty() {
+            descriptor = descriptor.candidates(candidates.clone());
+        }
         let mut offer = SessionOfferBuilder::new(session.id.clone())
             .token(token)
             .expires_in(now().saturating_mul(1_000), ttl)
-            .transport(descriptor);
+            .transport(descriptor.build());
+        if !candidates.is_empty() {
+            offer = offer.candidates(candidates);
+        }
 
         // A browser cannot speak the raw QUIC listener, so advertise the
         // WebTransport endpoint as a second QUIC-family path. The raw
@@ -1042,5 +1171,24 @@ mod tests {
         assert_eq!(session.state, SessionState::Preparing);
         let session = backend.start_session(&session.id).unwrap();
         assert_eq!(session.state, SessionState::Streaming);
+    }
+
+    #[test]
+    fn session_offer_advertises_host_candidates_without_turn() {
+        let backend = backend();
+        backend.configure_transport("quic://127.0.0.1:7443", "test-fingerprint");
+        let session = backend.create_session(spec()).unwrap();
+        let offer = backend.session_offer(&session).unwrap();
+        let candidates = &offer.transports[0].candidates;
+        assert!(
+            !candidates.is_empty(),
+            "host candidates are always available"
+        );
+        assert!(candidates.iter().all(|candidate| {
+            candidate.kind == ozma_protocol::TransportCandidateKind::Host
+                && candidate.endpoint.ends_with(":7443")
+                && candidate.certificate_fingerprint.as_deref() == Some("test-fingerprint")
+        }));
+        assert_eq!(offer.candidates.len(), candidates.len());
     }
 }

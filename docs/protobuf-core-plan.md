@@ -621,5 +621,27 @@ Q0 of `internal/specs/transport.quic-turn.md` is complete (SDK
 - The spec is published as `sdk/spec/prose/transport.quic-turn.md` and
   registered in `spec/registry.json`.
 
-Q1 (the `ozma-turn` client, candidate gathering and director selection)
-remains open; the director does not select among candidates yet.
+### QUIC/TURN client and candidate gathering (Q1, 2026-12-03)
+
+Q1 of `internal/specs/transport.quic-turn.md` is complete:
+
+- New runtime crate `ozma-turn` provides `TurnClient::allocate`, a live
+  `TurnAllocation` (relay/mapped address, expiry, permissions, channel bind,
+  refresh, send/recv, release on `Drop`), and `StunClient::binding`.
+- Protocol coverage: Allocate, Refresh, CreatePermission, ChannelBind,
+  Send/Data indications, ChannelData, XOR addresses, LIFETIME,
+  REQUESTED-TRANSPORT, long-term credentials with MESSAGE-INTEGRITY, and
+  401/438 nonce retry. UDP is complete; TCP/TLS are feature-gated.
+- `ozma-transport` gains a `turn` feature with `CandidateGatherer`,
+  `CandidateSet`, priority/expiry filtering, descriptor/offer attachment and a
+  `CandidateDirector` stability window. The existing `TransportDirector`
+  prefers direct QUIC over relay and falls back when direct paths fail.
+- The node session offer advertises host candidates always and STUN/TURN
+  candidates when configured; relay allocation is only attempted when the
+  session requests relay or `OZMA_TURN_ALLOCATE=always`.
+- Tests use an in-process fake TURN/STUN server covering allocation, refresh,
+  permissions, channel binding, send/recv, expiry, auth failure, stale nonces,
+  malformed packets, TCP framing, candidate priority/expiry and relay
+  fallback.
+- Q2 (controller/Connect-issued short-lived credentials and relay metrics)
+  remains open.

@@ -20,6 +20,7 @@ members = [
     "ozma-session",
     "ozma-auth",
     "ozma-transport",
+    "ozma-turn",
     "ozma-display",
     "ozma-input",
     "ozma-qmp",

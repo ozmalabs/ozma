@@ -1,0 +1,31 @@
+[package]
+name = "ozma-turn"
+version = "0.1.0"
+edition = "2021"
+description = "Native STUN/TURN client for Ozma relay transports."
+license = "AGPL-3.0-only"
+
+[features]
+default = ["tcp"]
+# TURN over TCP (RFC 5766 section 3.1 two-byte framing).
+tcp = []
+# TURN over TLS (RFC 5766 section 3.1). Requires a system trust store.
+tls = ["dep:tokio-rustls", "dep:rustls", "dep:webpki-roots"]
+# Integration-test harness: an in-process TURN/STUN server. Never enable in
+# shipping builds; it accepts any allocation and is not hardened.
+test-server = []
+
+[dependencies]
+hmac = "0.12"
+md-5 = "0.10"
+rand = "0.8"
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha1 = "0.10"
+thiserror = "1"
+tokio = { version = "1", features = ["net", "time", "sync", "rt", "macros", "io-util"] }
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12", "logging"] }
+tracing = "0.1"
+webpki-roots = { version = "1", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }

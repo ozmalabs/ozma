@@ -88,6 +88,56 @@ selected path and why. The schema is additive: peers that predate candidates
 keep using `TransportDescriptor.endpoint` and parse the existing JSON/offer
 fields unchanged.
 
+### TURN client and gathering (Q1)
+
+`ozma-turn` is the native STUN/TURN client. It implements the RFC 5766/8656
+subset used by sessions:
+
+- Allocate, Refresh, CreatePermission, ChannelBind, Send/Data indications and
+  ChannelData framing.
+- XOR-MAPPED-ADDRESS, XOR-PEER-ADDRESS, XOR-RELAYED-ADDRESS, LIFETIME,
+  REQUESTED-TRANSPORT and ERROR-CODE.
+- Long-term credentials (`MD5(username:realm:password)`) with HMAC-SHA1
+  MESSAGE-INTEGRITY, 401/438 challenge retry with nonce refresh, and a
+  background allocation refresh task.
+- UDP is complete; TCP and TLS use the RFC 5766 two-byte length framing and
+  are available behind the `tcp`/`tls` crate features.
+- Typed errors distinguish timeouts, authentication failures, stale nonces,
+  4xx/5xx server responses, protocol errors and I/O failures. Credentials are
+  redacted from `Debug` and never logged.
+
+`ozma-transport` gathers candidates for a local QUIC port:
+
+| Kind | Source | Priority |
+|---|---|---|
+| Host | Local interface addresses | 1000 |
+| Server-reflexive | STUN Binding response | 500 |
+| Relay | Successful TURN allocation only | 100 |
+
+Candidates carry an absolute expiry (Unix milliseconds; `0` means no expiry)
+and the node's certificate fingerprint. `CandidateGatherer` attaches them to a
+`TransportDescriptor`/`SessionOffer` through the existing builders; a relay
+candidate is never synthesised from configuration. `CandidateDirector` tries
+candidates in priority order, keeps a winner for a stability window, and
+demotes failed paths; the existing `TransportDirector` still enforces the
+transport tier order (QUIC before relay).
+
+Configuration (node/environment):
+
+| Variable | Meaning |
+|---|---|
+| `OZMA_TURN_SERVERS` | Comma-separated `turn:host:port?transport=udp,tcp,tls` URLs |
+| `OZMA_STUN_SERVERS` | Comma-separated `stun:host:port` URLs |
+| `OZMA_TURN_USERNAME` / `OZMA_TURN_PASSWORD` | Development long-term credentials; must be set together |
+| `OZMA_TURN_ALLOCATE` | `auto` (default), `always` or `never` |
+
+`auto` allocates a relay only when the session's transport preference is
+`relay`; `always` allocates whenever TURN is configured; `never` suppresses
+relay candidates. The node offer always includes host candidates and, when
+configured and needed, STUN/TURN candidates. Credentials issued by the
+controller/Connect are Q2; the explicit injection point is
+`CandidateConfig::turn_credentials`.
+
 TURN credentials are scoped to one session and one allocation. They are
 delivered only in the offer, redacted from debug output, and never written to
 logs or session events. See

@@ -690,6 +690,60 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_candidate_wins_over_a_relay_candidate() {
+        use ozma_protocol::{TransportCandidate as WireCandidate, TransportCandidateKind};
+        let direct = TransportDescriptorBuilder::quic("10.0.0.1:4433")
+            .candidate(WireCandidate {
+                kind: TransportCandidateKind::Host,
+                mode: TransportMode::Quic,
+                endpoint: "10.0.0.1:4433".to_string(),
+                priority: 1000,
+                expires_at: 1_700_000_060_000,
+                certificate_fingerprint: None,
+                relay: None,
+            })
+            .build();
+        let relay = TransportDescriptorBuilder::relay("10.0.0.9:49152")
+            .candidate(WireCandidate {
+                kind: TransportCandidateKind::Relay,
+                mode: TransportMode::Relay,
+                endpoint: "10.0.0.9:49152".to_string(),
+                priority: 100,
+                expires_at: 1_700_000_060_000,
+                certificate_fingerprint: None,
+                relay: None,
+            })
+            .build();
+        let candidates = vec![
+            candidate(direct, 12.0, 1.0, 0.0, 50_000),
+            candidate(relay, 30.0, 2.0, 0.0, 40_000),
+        ];
+        let selection = TransportDirector::select_from(&candidates, &TransportPolicy::default())
+            .expect("a direct path exists");
+        assert_eq!(selection.descriptor.mode, TransportMode::Quic);
+        assert_eq!(
+            selection.descriptor.endpoint.as_deref(),
+            Some("10.0.0.1:4433")
+        );
+    }
+
+    #[test]
+    fn a_relay_is_used_when_direct_candidates_fail() {
+        let direct = quic("10.0.0.1:4433");
+        let relay = TransportDescriptorBuilder::relay("10.0.0.9:49152").build();
+        let candidates = vec![
+            candidate(direct, 8.0, 1.0, 22.0, 60_000),
+            candidate(relay, 40.0, 3.0, 0.2, 30_000),
+        ];
+        let selection = TransportDirector::select_from(&candidates, &TransportPolicy::default())
+            .expect("the relay remains viable");
+        assert_eq!(selection.descriptor.mode, TransportMode::Relay);
+        assert_eq!(selection.rejected.len(), 1);
+        assert_eq!(selection.rejected[0].mode, TransportMode::Quic);
+        assert_eq!(selection.rejected[0].reason, RejectionReason::ExcessiveLoss);
+    }
+
+    #[test]
     fn invalid_measurements_are_rejected_as_a_unit() {
         let candidates = vec![candidate(quic("10.0.0.1:4433"), f32::NAN, 1.0, 0.0, 50_000)];
         let error = TransportDirector::select_from(&candidates, &TransportPolicy::default())
