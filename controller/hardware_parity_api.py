@@ -16,6 +16,7 @@ from ambilight import (
 )
 from cooling_control import evaluate_fan_curve
 from macro_rules import MacroRuleError, parse_ahk_script
+from node_parity_client import NodeParityClient
 from twinkle_ddc import resolve_scheduled_brightness
 
 
@@ -59,6 +60,19 @@ class _CoolingRequest(BaseModel):
     max_step_down_pct: float = 100.0
     zero_rpm_below_c: float | None = None
     aggregation: str = "max"
+
+
+class _NodeStorageAnalyzeRequest(BaseModel):
+    node_url: str
+    api_token: str | None = None
+    root_path: str = "."
+    visualization: str = "treemap"
+
+
+class _NodeTriggerDispatchRequest(BaseModel):
+    node_url: str
+    api_token: str | None = None
+    event: dict[str, Any] = Field(default_factory=dict)
 
 
 def build_hardware_parity_router() -> APIRouter:
@@ -134,5 +148,17 @@ def build_hardware_parity_router() -> APIRouter:
             )
         except ValueError as err:
             raise HTTPException(status_code=422, detail=str(err)) from err
+
+    @router.post("/node/storage/analyze")
+    async def api_node_storage_analyze(payload: _NodeStorageAnalyzeRequest = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.analyze_storage(
+            payload.root_path, visualization=payload.visualization
+        )
+
+    @router.post("/node/triggers/dispatch")
+    async def api_node_trigger_dispatch(payload: _NodeTriggerDispatchRequest = Body(...)) -> dict[str, Any]:
+        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        return await client.dispatch_trigger(payload.event)
 
     return router

@@ -36,8 +36,8 @@ pub use semantic::{
 };
 pub use storage_index::{
     allocated_bytes_for_path, detect_system_indexes, normalize_system_hit, DuplicateGroup,
-    ExtensionStat, StorageIndex, StorageNodeEntry, SystemIndexInfo, SystemIndexKind, TreemapNode,
-    UnifiedIndexHit,
+    ExtensionStat, StorageIndex, StorageNodeEntry, StorageVisualizationKind, SystemIndexInfo,
+    SystemIndexKind, TreemapNode, UnifiedIndexHit,
 };
 pub use vclock::{OrderingRelation, VectorClock};
 

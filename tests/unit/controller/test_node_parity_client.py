@@ -43,8 +43,9 @@ async def test_node_parity_client_forwards_with_bearer_auth() -> None:
     audio = await client.set_audio_crosspoint("mic", "stream", gain_db=-3.0)
     assert audio["ok"] is True
 
-    storage = await client.analyze_storage("/data")
+    storage = await client.analyze_storage("/data", visualization="sunburst")
     assert storage["ok"] is True
+    assert seen[-1][3] == {"root_path": "/data", "visualization": "sunburst"}
 
     assert all(auth == "Bearer secret-token" for _, _, auth, _ in seen)
     assert [path for _, path, _, _ in seen] == [

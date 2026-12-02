@@ -29,6 +29,36 @@ use serde_json::{json, Value};
 use crate::engine::FileEntry;
 use crate::SyncError;
 
+/// Selectable visualization style for WizTree-style storage analysis Display IR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageVisualizationKind {
+    #[default]
+    Treemap,
+    RadialTreemap,
+    Sunburst,
+    Icicle,
+    Sankey,
+    Flamegraph,
+    BarBreakdown,
+}
+
+impl StorageVisualizationKind {
+    /// Canonical widget role string used in Ozma Display IR.
+    #[must_use]
+    pub const fn widget_role(self) -> &'static str {
+        match self {
+            Self::Treemap => "treemap",
+            Self::RadialTreemap => "radial_treemap",
+            Self::Sunburst => "sunburst",
+            Self::Icicle => "icicle",
+            Self::Sankey => "sankey",
+            Self::Flamegraph => "flamegraph",
+            Self::BarBreakdown => "bar",
+        }
+    }
+}
+
 /// Kind of file/storage index available on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SystemIndexKind {
@@ -912,10 +942,25 @@ impl StorageIndex {
     /// logical vs allocated savings metric, treemap top directories, top
     /// largest files, extension summary, duplicate reclaimable bytes, and
     /// `storage-scan` / `storage-dedupe` / `storage-dehydrate-cold` action buttons.
+    /// Build a platform-neutral Display IR document with a selectable visualization.
     pub fn build_storage_display_ir(
         &self,
         root_label: &str,
         active_index: SystemIndexKind,
+    ) -> Value {
+        self.build_storage_display_ir_with_viz(
+            root_label,
+            active_index,
+            StorageVisualizationKind::Treemap,
+        )
+    }
+
+    /// Build a platform-neutral Display IR document using the selected [`StorageVisualizationKind`].
+    pub fn build_storage_display_ir_with_viz(
+        &self,
+        root_label: &str,
+        active_index: SystemIndexKind,
+        viz: StorageVisualizationKind,
     ) -> Value {
         let logical = self.total_logical_bytes;
         let allocated = self.total_allocated_bytes;
@@ -1024,6 +1069,16 @@ impl StorageIndex {
                 Vec::new(),
             ),
             ir_node(
+                "storage-primary-viz",
+                viz.widget_role(),
+                "Storage Visualization",
+                Some(viz.widget_role().to_string()),
+                true,
+                rect(48, 220, 984, 260),
+                1,
+                top_dirs.clone(),
+            ),
+            ir_node(
                 "storage-treemap-dirs",
                 "table",
                 "Top Directories",
@@ -1127,6 +1182,16 @@ impl StorageIndex {
                 "width": 1080,
                 "height": 1920
             },
+            "selected_visualization": viz.widget_role(),
+            "available_visualizations": [
+                "treemap",
+                "radial_treemap",
+                "sunburst",
+                "icicle",
+                "sankey",
+                "flamegraph",
+                "bar"
+            ],
             "nodes": [card]
         })
     }

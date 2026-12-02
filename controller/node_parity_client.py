@@ -85,8 +85,13 @@ class NodeParityClient:
             {"source_id": source_id, "sink_id": sink_id, "gain_db": gain_db, "muted": muted},
         )
 
-    async def analyze_storage(self, root_path: str) -> dict[str, Any]:
-        return await self._post("/api/v1/node/parity/storage/analyze", {"root_path": root_path})
+    async def analyze_storage(
+        self, root_path: str, *, visualization: str = "treemap"
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/api/v1/node/parity/storage/analyze",
+            {"root_path": root_path, "visualization": visualization},
+        )
 
     async def evaluate_ztna(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         return await self._post("/api/v1/node/parity/ztna/evaluate", payload)

@@ -22,7 +22,8 @@ use ozma_mesh::{
     ZtnaRule,
 };
 use ozma_sync::{
-    BackupChunkStore, SnapshotFileEntry, SnapshotManifest, StorageIndex, SystemIndexKind,
+    BackupChunkStore, SnapshotFileEntry, SnapshotManifest, StorageIndex, StorageVisualizationKind,
+    SystemIndexKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -654,6 +655,8 @@ pub struct ClipboardQuery {
 #[derive(Deserialize)]
 pub struct StorageAnalyzeReq {
     pub root_path: String,
+    #[serde(default)]
+    pub visualization: Option<StorageVisualizationKind>,
 }
 
 #[derive(Deserialize)]
@@ -1034,9 +1037,10 @@ async fn api_storage_analyze(
     index
         .scan_dir(Path::new(&req.root_path), &[])
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))))?;
-    Ok(Json(index.build_storage_display_ir(
+    Ok(Json(index.build_storage_display_ir_with_viz(
         &req.root_path,
         SystemIndexKind::OzmaNative,
+        req.visualization.unwrap_or_default(),
     )))
 }
 
@@ -1206,7 +1210,7 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/node/parity/storage/analyze")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"root_path":"."}"#))
+                    .body(Body::from(r#"{"root_path":".","visualization":"sunburst"}"#))
                     .unwrap(),
             )
             .await
