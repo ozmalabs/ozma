@@ -98,6 +98,7 @@ pub mod eq;
 pub mod error;
 pub mod fake;
 pub mod frame;
+pub mod gain;
 pub mod graph;
 pub mod model;
 pub mod opus;

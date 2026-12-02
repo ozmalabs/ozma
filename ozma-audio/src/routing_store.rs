@@ -17,9 +17,10 @@ use tempfile::NamedTempFile;
 use crate::error::AudioError;
 use crate::model::{AudioDefaultPolicy, AudioDirection};
 
-pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 3;
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 4;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1: u16 = 1;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2: u16 = 2;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3: u16 = 3;
 pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
 pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
@@ -104,10 +105,17 @@ pub struct AudioIntentRoute {
     pub source_id: String,
     pub destination_id: String,
     pub enabled: bool,
-    /// Durable opt-in for future automatic route reconciliation. This is
-    /// persisted default-off intent only; no worker currently applies it.
+    /// Durable default-off opt-in for the experimental Windows relay
+    /// reconciler. It does not apply the saved OS route.
     #[serde(default)]
     pub experimental_auto_reconcile: bool,
+    /// Per-output gain in millidecibels. Range: -60 dB to +12 dB.
+    /// This is applied only by the experimental Windows relay renderer.
+    #[serde(default)]
+    pub gain_millidb: i32,
+    /// Mute this route's experimental relay output.
+    #[serde(default)]
+    pub muted: bool,
 }
 
 /// A bounded JSON store. Construction is opt-in; no file access occurs until
@@ -170,6 +178,7 @@ impl AudioIntentStore {
         if version != AUDIO_INTENT_STORE_SCHEMA_VERSION
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3
         {
             return Err(invalid(
                 "schema_version",
@@ -178,14 +187,12 @@ impl AudioIntentStore {
         }
 
         reject_legacy_auto_reconcile_opt_in(&value)?;
+        reject_legacy_route_controls(&value)?;
         let mut document: AudioIntentDocument = serde_json::from_value(value)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
         if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1 {
             if document.selected_output_id.is_some() {
-                return Err(invalid(
-                    "selected_output_id",
-                    "requires schema version 2",
-                ));
+                return Err(invalid("selected_output_id", "requires schema version 2"));
             }
         }
         if version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
@@ -317,7 +324,7 @@ fn read_schema_version(value: &Value) -> Result<u16, AudioError> {
 /// field, while allowing absent and explicit-false values to migrate safely.
 pub fn reject_legacy_auto_reconcile_opt_in(value: &Value) -> Result<(), AudioError> {
     let schema_version = read_schema_version(value)?;
-    if schema_version >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+    if schema_version >= LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3 {
         return Ok(());
     }
     let has_legacy_opt_in = value
@@ -335,6 +342,35 @@ pub fn reject_legacy_auto_reconcile_opt_in(value: &Value) -> Result<(), AudioErr
         return Err(invalid(
             "experimental_auto_reconcile",
             "true requires schema version 3",
+        ));
+    }
+    Ok(())
+}
+
+/// Older documents migrate route controls to unity gain and unmuted. Reject
+/// non-default values if someone inserted these newer fields without bumping
+/// the document schema.
+pub fn reject_legacy_route_controls(value: &Value) -> Result<(), AudioError> {
+    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    let has_non_default_control =
+        value
+            .get("routes")
+            .and_then(Value::as_array)
+            .is_some_and(|routes| {
+                routes.iter().any(|route| {
+                    route
+                        .get("gain_millidb")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|gain| gain != 0)
+                        || route.get("muted").and_then(Value::as_bool) == Some(true)
+                })
+            });
+    if has_non_default_control {
+        return Err(invalid(
+            "route controls",
+            "non-default gain or mute requires schema version 4",
         ));
     }
     Ok(())
@@ -383,6 +419,12 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
         }
         if route.source_id == route.destination_id {
             return Err(invalid("route endpoints", "self-routes are not allowed"));
+        }
+        if !(-60_000..=12_000).contains(&route.gain_millidb) {
+            return Err(invalid(
+                "gain_millidb",
+                "must be between -60000 and 12000 millidecibels",
+            ));
         }
         if !plumb_ids.contains(route.source_id.as_str()) {
             return Err(invalid("route source_id", "references a missing Plumb"));
@@ -499,5 +541,78 @@ fn invalid(field: &str, reason: impl Into<String>) -> AudioError {
     AudioError::InvalidSpec {
         field: format!("audio intent store {field}"),
         reason: reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v1_v2_and_v3_routes_migrate_gain_mute_to_defaults() {
+        for version in [1, 2, 3] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("intent.json");
+            let auto_reconcile = version == 3;
+            let json = serde_json::json!({
+                "schema_version": version,
+                "plumbs": [
+                    {"id":"app","name":"App","kind":"application","direction":"source","matching":{"application_id":"exe:c:\\app.exe"}},
+                    {"id":"sink","name":"Sink","kind":"physical_device","direction":"sink","matching":{"device":{"stable_id":"device-1"}}}
+                ],
+                "routes": [{"id":"route-1","source_id":"app","destination_id":"sink","enabled":true,"experimental_auto_reconcile":auto_reconcile}],
+                "default_policy": "follow_system"
+            });
+            fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+            let loaded = AudioIntentStore::new(path).load().unwrap();
+            assert_eq!(loaded.schema_version, AUDIO_INTENT_STORE_SCHEMA_VERSION);
+            assert_eq!(loaded.routes[0].gain_millidb, 0);
+            assert!(!loaded.routes[0].muted);
+            assert_eq!(loaded.routes[0].experimental_auto_reconcile, auto_reconcile);
+        }
+    }
+
+    #[test]
+    fn route_gain_validation_uses_documented_bounds() {
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: AudioMatchPreference {
+                    application_id: Some("exe:c:\\app.exe".to_owned()),
+                    ..AudioMatchPreference::default()
+                },
+            },
+            AudioIntentPlumb {
+                id: "sink".to_owned(),
+                name: "Sink".to_owned(),
+                kind: AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: AudioMatchPreference {
+                    device: Some(AudioDeviceMatch {
+                        stable_id: Some("device-1".to_owned()),
+                        ..AudioDeviceMatch::default()
+                    }),
+                    ..AudioMatchPreference::default()
+                },
+            },
+        ];
+        document.routes.push(AudioIntentRoute {
+            id: "route-1".to_owned(),
+            source_id: "app".to_owned(),
+            destination_id: "sink".to_owned(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: -60_000,
+            muted: false,
+        });
+        assert!(validate_document(&document).is_ok());
+        document.routes[0].gain_millidb = 12_000;
+        assert!(validate_document(&document).is_ok());
+        document.routes[0].gain_millidb = 12_001;
+        assert!(validate_document(&document).is_err());
     }
 }

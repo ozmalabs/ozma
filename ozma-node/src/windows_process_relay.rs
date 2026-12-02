@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::windows_audio_render::WindowsWasapiRenderConsumer;
+use crate::windows_audio_render::{RenderGainControl, WindowsWasapiRenderConsumer};
 use crate::windows_process_loopback::{
     ProcessLoopbackChunk, ProcessLoopbackFormat, WindowsProcessLoopbackCapture,
 };
@@ -51,6 +51,8 @@ pub struct WindowsProcessRelayStatus {
     /// separately persisted, default-off opt-in.
     pub saved_route_id: Option<String>,
     pub origin: WindowsProcessRelayOrigin,
+    pub gain_millidb: i32,
+    pub muted: bool,
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub experimental: bool,
@@ -128,7 +130,10 @@ impl GroupSupervisor {
     }
 
     fn terminal_error(&self) -> Option<String> {
-        self.terminal_error.lock().ok().and_then(|error| error.clone())
+        self.terminal_error
+            .lock()
+            .ok()
+            .and_then(|error| error.clone())
     }
 }
 
@@ -147,6 +152,7 @@ struct ProcessCaptureOutput {
     endpoint_id: String,
     renderer: WindowsWasapiRenderConsumer,
     fanout_dropped_frames: Arc<AtomicU64>,
+    gain_control: RenderGainControl,
     owners: HashMap<String, Arc<Mutex<WindowsProcessRelayStatus>>>,
 }
 
@@ -167,9 +173,7 @@ struct ChunkDispatcher {
 }
 
 impl ChunkDispatcher {
-    fn start(
-        source: Receiver<Result<ProcessLoopbackChunk, String>>,
-    ) -> Result<Self, String> {
+    fn start(source: Receiver<Result<ProcessLoopbackChunk, String>>) -> Result<Self, String> {
         let (command_tx, command_rx) = mpsc::sync_channel(FANOUT_COMMAND_CAPACITY);
         let (error_tx, error_rx) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -282,7 +286,8 @@ fn dispatch_capture_chunks(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                let _ = errors.send("process-loopback capture channel closed unexpectedly".to_owned());
+                let _ =
+                    errors.send("process-loopback capture channel closed unexpectedly".to_owned());
                 break;
             }
         }
@@ -351,6 +356,8 @@ impl ProcessCaptureGroup {
         &mut self,
         output_id: String,
         endpoint_id: String,
+        gain_millidb: i32,
+        muted: bool,
         status: Arc<Mutex<WindowsProcessRelayStatus>>,
     ) -> Result<(), String> {
         if self.target_pid == 0
@@ -361,11 +368,15 @@ impl ProcessCaptureGroup {
         {
             return Err("capture group process identity is no longer available".to_owned());
         }
-        if self.verified_application_id.as_deref().is_some_and(|application_id| {
-            !application_id
-                .strip_prefix("exe:")
-                .is_some_and(|path| !path.trim().is_empty())
-        }) {
+        if self
+            .verified_application_id
+            .as_deref()
+            .is_some_and(|application_id| {
+                !application_id
+                    .strip_prefix("exe:")
+                    .is_some_and(|path| !path.trim().is_empty())
+            })
+        {
             return Err("verified capture group has an invalid application identity".to_owned());
         }
         if let Ok(mut status) = status.lock() {
@@ -384,13 +395,20 @@ impl ProcessCaptureGroup {
             return Err("capture group route owner is already attached".to_owned());
         }
         if let Some(output) = self.outputs.get_mut(&endpoint_id) {
+            if output.gain_control.values() != (gain_millidb, muted) {
+                return Err(
+                    "routes sharing an output endpoint must use identical gain and mute controls"
+                        .to_owned(),
+                );
+            }
             output.owners.insert(output_id.clone(), status);
-            self.owner_endpoints
-                .insert(output_id, endpoint_id);
+            self.owner_endpoints.insert(output_id, endpoint_id);
             return Ok(());
         }
         if self.outputs.len() >= MAX_FANOUT_OUTPUTS {
-            return Err(format!("capture group output limit reached ({MAX_FANOUT_OUTPUTS})"));
+            return Err(format!(
+                "capture group output limit reached ({MAX_FANOUT_OUTPUTS})"
+            ));
         }
         let (sender, receiver) = mpsc::sync_channel(FANOUT_OUTPUT_QUEUE_CAPACITY);
         let fanout_dropped_frames = Arc::new(AtomicU64::new(0));
@@ -398,6 +416,7 @@ impl ProcessCaptureGroup {
             .dispatcher
             .as_ref()
             .ok_or_else(|| "process capture fan-out is stopped".to_owned())?;
+        let gain_control = RenderGainControl::new(gain_millidb, muted)?;
         dispatcher.attach(
             endpoint_id.clone(),
             sender,
@@ -407,6 +426,7 @@ impl ProcessCaptureGroup {
             endpoint_id.clone(),
             self.format.clone(),
             receiver,
+            gain_control.clone(),
         ) {
             Ok(renderer) => renderer,
             Err(error) => {
@@ -422,10 +442,62 @@ impl ProcessCaptureGroup {
                 endpoint_id: endpoint_id.clone(),
                 renderer,
                 fanout_dropped_frames,
+                gain_control,
                 owners,
             },
         );
         self.owner_endpoints.insert(output_id, endpoint_id);
+        Ok(())
+    }
+
+    pub(crate) fn can_update_output_controls(
+        &mut self,
+        output_id: &str,
+        saved_route_id: &str,
+        gain_millidb: i32,
+        muted: bool,
+    ) -> Result<(), String> {
+        let endpoint_id = self
+            .owner_endpoints
+            .get(output_id)
+            .ok_or_else(|| "route owner is not attached to this capture group".to_owned())?;
+        let output = self
+            .outputs
+            .get_mut(endpoint_id)
+            .ok_or_else(|| "route output is no longer active".to_owned())?;
+        if output.owners.iter().any(|(owner_id, owner_status)| {
+            owner_id != output_id
+                && owner_status
+                    .lock()
+                    .is_ok_and(|owner| owner.saved_route_id.as_deref() != Some(saved_route_id))
+                && output.gain_control.values() != (gain_millidb, muted)
+        }) {
+            return Err("cannot change controls while another saved route owns the shared endpoint; align route settings or detach that owner first".to_owned());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn update_output_controls(
+        &mut self,
+        output_id: &str,
+        gain_millidb: i32,
+        muted: bool,
+    ) -> Result<(), String> {
+        let endpoint_id = self
+            .owner_endpoints
+            .get(output_id)
+            .ok_or_else(|| "route owner is not attached to this capture group".to_owned())?;
+        let output = self
+            .outputs
+            .get_mut(endpoint_id)
+            .ok_or_else(|| "route output is no longer active".to_owned())?;
+        output.gain_control.update(gain_millidb, muted)?;
+        for owner_status in output.owners.values() {
+            if let Ok(mut owner_status) = owner_status.lock() {
+                owner_status.gain_millidb = gain_millidb;
+                owner_status.muted = muted;
+            }
+        }
         Ok(())
     }
 
@@ -473,7 +545,10 @@ impl ProcessCaptureGroup {
                 if let Ok(mut status) = status.lock() {
                     status.status = "failed".to_owned();
                     status.error = Some(error.clone());
-                    status.detail = Some("This output renderer failed; other group outputs are unaffected.".to_owned());
+                    status.detail = Some(
+                        "This output renderer failed; other group outputs are unaffected."
+                            .to_owned(),
+                    );
                 }
             }
             output.renderer.stop();
@@ -547,7 +622,10 @@ impl ProcessCaptureGroup {
                         || status.status == "experimental_rendering_unverified"
                     {
                         status.status = "stopped".to_owned();
-                        status.detail = Some("Capture group stopped; source mute restoration was attempted.".to_owned());
+                        status.detail = Some(
+                            "Capture group stopped; source mute restoration was attempted."
+                                .to_owned(),
+                        );
                     }
                 }
             }
@@ -591,6 +669,8 @@ impl WindowsProcessRelayManager {
             endpoint_id,
             None,
             None,
+            0,
+            false,
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -603,6 +683,8 @@ impl WindowsProcessRelayManager {
         endpoint_id: String,
         application_id: String,
         saved_route_id: String,
+        gain_millidb: i32,
+        muted: bool,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if !application_id
             .strip_prefix("exe:")
@@ -623,6 +705,8 @@ impl WindowsProcessRelayManager {
             endpoint_id,
             Some(application_id),
             Some(saved_route_id),
+            gain_millidb,
+            muted,
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -634,12 +718,16 @@ impl WindowsProcessRelayManager {
         endpoint_id: String,
         application_id: String,
         saved_route_id: String,
+        gain_millidb: i32,
+        muted: bool,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if !application_id
             .strip_prefix("exe:")
             .is_some_and(|path| !path.trim().is_empty())
         {
-            return Err("verified relay requires an exe:<full image path> application identity".to_owned());
+            return Err(
+                "verified relay requires an exe:<full image path> application identity".to_owned(),
+            );
         }
         if saved_route_id.trim().is_empty()
             || saved_route_id.len() > 128
@@ -652,6 +740,8 @@ impl WindowsProcessRelayManager {
             endpoint_id,
             Some(application_id),
             Some(saved_route_id),
+            gain_millidb,
+            muted,
             WindowsProcessRelayOrigin::Automatic,
         )
     }
@@ -662,10 +752,15 @@ impl WindowsProcessRelayManager {
         endpoint_id: String,
         expected_application_id: Option<String>,
         saved_route_id: Option<String>,
+        gain_millidb: i32,
+        muted: bool,
         origin: WindowsProcessRelayOrigin,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if target_process_id == 0 {
             return Err("target_process_id must be nonzero".to_owned());
+        }
+        if !(-60_000..=12_000).contains(&gain_millidb) {
+            return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
         }
         if endpoint_id.trim().is_empty()
             || endpoint_id.len() > 4096
@@ -690,9 +785,12 @@ impl WindowsProcessRelayManager {
             let terminal_ids = routes
                 .iter()
                 .filter_map(|(id, record)| {
-                    record.status.lock().ok().filter(|status| {
-                        status.status == "stopped" || status.status == "failed"
-                    }).map(|_| id.clone())
+                    record
+                        .status
+                        .lock()
+                        .ok()
+                        .filter(|status| status.status == "stopped" || status.status == "failed")
+                        .map(|_| id.clone())
                 })
                 .collect::<Vec<_>>();
             for id in terminal_ids {
@@ -750,12 +848,11 @@ impl WindowsProcessRelayManager {
             .map_err(|_| "process relay registry lock poisoned".to_owned())?
             .values()
             .filter(|record| {
-                record
-                    .status
-                    .lock()
-                    .is_ok_and(|status| status.target_process_id == target_process_id
+                record.status.lock().is_ok_and(|status| {
+                    status.target_process_id == target_process_id
                         && status.status != "stopped"
-                        && status.status != "failed")
+                        && status.status != "failed"
+                })
             })
             .map(|record| record.group_id.clone())
             .collect::<Vec<_>>();
@@ -783,10 +880,9 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process relay group registry lock poisoned".to_owned())?
                 .values()
                 .filter(|group| {
-                    group
-                        .worker
-                        .lock()
-                        .is_ok_and(|worker| worker.as_ref().is_some_and(|worker| !worker.is_finished()))
+                    group.worker.lock().is_ok_and(|worker| {
+                        worker.as_ref().is_some_and(|worker| !worker.is_finished())
+                    })
                 })
                 .count();
             if active_groups >= MAX_ACTIVE_RELAYS {
@@ -805,6 +901,8 @@ impl WindowsProcessRelayManager {
             verified_application_id: expected_application_id.clone(),
             saved_route_id,
             origin,
+            gain_millidb,
+            muted,
             target_process_id,
             endpoint_id: endpoint_id.clone(),
             experimental: true,
@@ -820,7 +918,9 @@ impl WindowsProcessRelayManager {
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
-            detail: Some("Reserving a shared process capture group and output renderer.".to_owned()),
+            detail: Some(
+                "Reserving a shared process capture group and output renderer.".to_owned(),
+            ),
             error: None,
         }));
         let (stop_tx, stop_rx) = mpsc::channel();
@@ -845,9 +945,9 @@ impl WindowsProcessRelayManager {
         }
 
         if let Some(group) = existing_group {
-            let application_id = expected_application_id
-                .as_deref()
-                .ok_or_else(|| "unverified starts cannot join a process capture group".to_owned())?;
+            let application_id = expected_application_id.as_deref().ok_or_else(|| {
+                "unverified starts cannot join a process capture group".to_owned()
+            })?;
             WindowsProcessLoopbackCapture::verify_running_identity(
                 target_process_id,
                 application_id,
@@ -867,6 +967,8 @@ impl WindowsProcessRelayManager {
                 Ok(mut group_state) => group_state.attach_output(
                     route_id.clone(),
                     endpoint_id,
+                    gain_millidb,
+                    muted,
                     Arc::clone(&status),
                 ),
                 Err(_) => Err("process capture group lock poisoned".to_owned()),
@@ -906,10 +1008,9 @@ impl WindowsProcessRelayManager {
         }
 
         let mute_result = match expected_application_id.as_ref() {
-            Some(application_id) => WindowsProcessMuteLease::acquire_verified(
-                target_process_id,
-                application_id.clone(),
-            ),
+            Some(application_id) => {
+                WindowsProcessMuteLease::acquire_verified(target_process_id, application_id.clone())
+            }
             None => WindowsProcessMuteLease::acquire(target_process_id),
         };
         let mute_lease = match mute_result {
@@ -934,9 +1035,9 @@ impl WindowsProcessRelayManager {
             self.remove_starting_record(&route_id);
             return Err(match restore {
                 Ok(()) => "process relay startup was cancelled".to_owned(),
-                Err(error) => format!(
-                    "process relay startup was cancelled; source restore failed: {error}"
-                ),
+                Err(error) => {
+                    format!("process relay startup was cancelled; source restore failed: {error}")
+                }
             });
         }
 
@@ -949,12 +1050,16 @@ impl WindowsProcessRelayManager {
             Ok(group) => group,
             Err(error) => {
                 self.remove_starting_record(&route_id);
-                return Err(format!("could not initialize process capture group: {error}"));
+                return Err(format!(
+                    "could not initialize process capture group: {error}"
+                ));
             }
         };
         if let Err(error) = group.attach_output(
             route_id.clone(),
             endpoint_id,
+            gain_millidb,
+            muted,
             Arc::clone(&status),
         ) {
             let restore = group.stop();
@@ -971,9 +1076,9 @@ impl WindowsProcessRelayManager {
             self.remove_starting_record(&route_id);
             return Err(match restore {
                 Some(Ok(())) | None => "process relay startup was cancelled".to_owned(),
-                Some(Err(error)) => format!(
-                    "process relay startup was cancelled; source restore failed: {error}"
-                ),
+                Some(Err(error)) => {
+                    format!("process relay startup was cancelled; source restore failed: {error}")
+                }
             });
         }
 
@@ -1034,6 +1139,113 @@ impl WindowsProcessRelayManager {
             .collect::<Vec<_>>();
         statuses.sort_by(|left, right| left.route_id.cmp(&right.route_id));
         Ok(statuses)
+    }
+
+    /// Apply persisted route controls to active owners. Owners sharing one
+    /// endpoint renderer update together only when they belong to the same
+    /// durable route; cross-route owners must keep identical controls.
+    pub fn update_saved_route_controls(
+        &self,
+        saved_route_id: &str,
+        gain_millidb: i32,
+        muted: bool,
+    ) -> Result<usize, String> {
+        self.update_saved_route_controls_with_persist(
+            saved_route_id,
+            gain_millidb,
+            muted,
+            || Ok(()),
+        )
+    }
+
+    pub fn update_saved_route_controls_with_persist<F>(
+        &self,
+        saved_route_id: &str,
+        gain_millidb: i32,
+        muted: bool,
+        persist: F,
+    ) -> Result<usize, String>
+    where
+        F: FnOnce() -> Result<(), String>,
+    {
+        if !(-60_000..=12_000).contains(&gain_millidb) {
+            return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
+        }
+        let _start = self
+            .start_gate
+            .lock()
+            .map_err(|_| "process relay start lock poisoned".to_owned())?;
+        let owners = self
+            .routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?
+            .iter()
+            .filter_map(|(relay_id, record)| {
+                record.status.lock().ok().and_then(|status| {
+                    (status.saved_route_id.as_deref() == Some(saved_route_id)
+                        && status.status != "stopped"
+                        && status.status != "failed")
+                        .then(|| (relay_id.clone(), record.group_id.clone()))
+                })
+            })
+            .collect::<Vec<_>>();
+        let groups_by_id = self
+            .groups
+            .lock()
+            .map_err(|_| "process relay group registry lock poisoned".to_owned())?;
+        let groups = owners
+            .iter()
+            .filter_map(|(_, group_id)| groups_by_id.get(group_id).cloned())
+            .fold(Vec::<Arc<GroupSupervisor>>::new(), |mut groups, group| {
+                if !groups
+                    .iter()
+                    .any(|existing| existing.group_id == group.group_id)
+                {
+                    groups.push(group);
+                }
+                groups
+            });
+        let mut groups = groups;
+        groups.sort_by(|left, right| left.group_id.cmp(&right.group_id));
+        if groups.len()
+            != owners
+                .iter()
+                .map(|(_, id)| id)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        {
+            return Err("active route relay has no capture group".to_owned());
+        }
+        drop(groups_by_id);
+        let _operation_guards = groups
+            .iter()
+            .map(|group| group.operation_gate.lock())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "process capture group operation lock poisoned".to_owned())?;
+        for (relay_id, group_id) in &owners {
+            let group = groups
+                .iter()
+                .find(|group| group.group_id == *group_id)
+                .ok_or_else(|| "active route relay has no capture group".to_owned())?;
+            group
+                .group
+                .lock()
+                .map_err(|_| "process capture group lock poisoned".to_owned())?
+                .can_update_output_controls(relay_id, saved_route_id, gain_millidb, muted)?;
+        }
+        persist()?;
+        for (relay_id, group_id) in &owners {
+            let group = groups
+                .iter()
+                .find(|group| group.group_id == *group_id)
+                .ok_or_else(|| "active route relay has no capture group".to_owned())?;
+            group
+                .group
+                .lock()
+                .map_err(|_| "process capture group lock poisoned".to_owned())?
+                .update_output_controls(relay_id, gain_millidb, muted)?;
+        }
+        Ok(owners.len())
     }
 
     pub fn stop(&self, route_id: &str) -> Result<WindowsProcessRelayStatus, String> {
@@ -1128,17 +1340,18 @@ fn supervise_group(
                 .mute_lease
                 .take()
                 .and_then(|lease| lease.restore().err());
-            let error = restore_error.unwrap_or_else(|| {
-                "source mute lease worker stopped unexpectedly".to_owned()
-            });
+            let error = restore_error
+                .unwrap_or_else(|| "source mute lease worker stopped unexpectedly".to_owned());
             terminal_error = Some(error.clone());
             group_state.fail_all(error);
             break;
         }
 
         for endpoint_id in group_state.output_ids() {
-            let failure = group_state.outputs.get_mut(&endpoint_id).and_then(|output| {
-                match output.renderer.errors.try_recv() {
+            let failure = group_state
+                .outputs
+                .get_mut(&endpoint_id)
+                .and_then(|output| match output.renderer.errors.try_recv() {
                     Ok(error) => Some(format!("render worker failed: {error}")),
                     Err(TryRecvError::Disconnected) if output.renderer.worker_finished() => {
                         Some("render worker stopped unexpectedly".to_owned())
@@ -1147,8 +1360,7 @@ fn supervise_group(
                         Some("render worker stopped unexpectedly".to_owned())
                     }
                     Err(_) => None,
-                }
-            });
+                });
             if let Some(error) = failure {
                 group_state.fail_output(&endpoint_id, error);
             }

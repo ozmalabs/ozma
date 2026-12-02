@@ -35,14 +35,15 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 Windows runtime behavior has not yet been qualified.
 
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
-  and a durable intent store. Store schema v3 persists a default-off
+  and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
   sequential reconciler, but it acts only on enabled routes with this explicit
   opt-in; it does not make normal saved routes applied or change Windows defaults.
   Existing v1 and v2 documents load through validation and migrate in memory
-  with this flag false. V1 still cannot carry `selected_output_id`, while v2's
-  selected output is preserved; migrated documents persist as v3 on the next
-  write. Explicit `experimental_auto_reconcile: true` under v1/v2 is rejected.
+  with this flag false; v3's explicit opt-in is preserved. V1 still cannot
+  carry `selected_output_id`, while v2+'s selected output is preserved;
+  migrated documents persist as v4 on the next write. Explicit
+  `experimental_auto_reconcile: true` under v1/v2 is rejected.
   The Windows graph reports whether that target is present and active, or unknown
   when the bounded endpoint inventory cannot establish absence. The ID is
   retained while the endpoint is unplugged or policy changes. Windows
@@ -302,9 +303,19 @@ Windows runtime behavior has not yet been qualified.
   stop. This is still an experimental relay rather than a realized saved route:
   `routing:false` and `applies_routes:false` remain explicit. Teardown stops
   renderers, then dispatcher/capture, then restores the source mute lease.
+- Intent schema v4 adds per-route `gain_millidb` (-60000 to +12000, or -60 to
+  +12 dB) and `muted`, defaulting old v1/v2/v3 routes to unity and unmuted.
+  Authenticated route controls persist these values and update active relay
+  output controls at packet boundaries. Scaling accepts only identified PCM or
+  IEEE-float representations (including exact extensible SubFormat GUIDs),
+  validates channel/block alignment, and clamps integer/float output. Owners
+  sharing one endpoint renderer must use identical controls; incompatible live
+  updates are rejected. These settings affect only the experimental relay and
+  do not claim that a saved Windows route is applied.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
-  status. It reports `would_start`, `would_stop`, `unchanged`, or `blocked`,
+  status. It reports `would_start`, `would_stop`, `would_update_controls`,
+  `unchanged`, or `blocked`,
   including associated relays whose saved route was deleted. The pure evaluator
   accounts for per-route opt-in, manual versus automatic relay origin, current
   PID/endpoint match, active relay conflicts, and relay capacity. The Windows

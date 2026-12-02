@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 use windows::core::PCWSTR;
 use windows::Win32::Media::Audio::{
-    eRender, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
+    IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, MMDeviceEnumerator, WAVEFORMATEX,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -25,6 +25,7 @@ use windows::Win32::System::Com::{
 };
 
 use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
+use ozma_audio::gain::{scale_interleaved_samples, SampleEncoding};
 
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_RENDER_PACKET_FRAMES: u32 = 8192;
@@ -32,6 +33,47 @@ const MAX_RENDER_PACKET_BYTES: usize = 1024 * 1024;
 const BUFFER_SPACE_TIMEOUT: Duration = Duration::from_millis(100);
 const INPUT_WAIT: Duration = Duration::from_millis(20);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Atomically updated controls consumed once per render packet.
+#[derive(Clone)]
+pub struct RenderGainControl {
+    packed: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl RenderGainControl {
+    pub fn new(gain_millidb: i32, muted: bool) -> Result<Self, String> {
+        if !(-60_000..=12_000).contains(&gain_millidb) {
+            return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
+        }
+        Ok(Self {
+            packed: Arc::new(std::sync::atomic::AtomicU64::new(pack_controls(
+                gain_millidb,
+                muted,
+            ))),
+        })
+    }
+
+    pub fn update(&self, gain_millidb: i32, muted: bool) -> Result<(), String> {
+        if !(-60_000..=12_000).contains(&gain_millidb) {
+            return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
+        }
+        self.packed
+            .store(pack_controls(gain_millidb, muted), Ordering::Release);
+        Ok(())
+    }
+
+    pub fn values(&self) -> (i32, bool) {
+        unpack_controls(self.packed.load(Ordering::Acquire))
+    }
+}
+
+fn pack_controls(gain_millidb: i32, muted: bool) -> u64 {
+    u64::from(gain_millidb as u32) | (u64::from(muted) << 32)
+}
+
+fn unpack_controls(packed: u64) -> (i32, bool) {
+    (packed as u32 as i32, ((packed >> 32) & 1) != 0)
+}
 
 /// WASAPI mix format currently reported by the explicitly selected endpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +119,7 @@ impl WindowsWasapiRenderConsumer {
         endpoint_id: String,
         input_format: ProcessLoopbackFormat,
         chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+        controls: RenderGainControl,
     ) -> Result<Self, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let dropped_frames = Arc::new(AtomicU64::new(0));
@@ -99,6 +142,7 @@ impl WindowsWasapiRenderConsumer {
                     endpoint_id,
                     input_format,
                     chunks,
+                    controls,
                     worker_cancel,
                     worker_dropped_frames,
                     worker_rendered_frames,
@@ -206,6 +250,7 @@ fn render_worker(
     endpoint_id: String,
     input_format: ProcessLoopbackFormat,
     chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    controls: RenderGainControl,
     cancel: Arc<AtomicBool>,
     dropped_frames: Arc<AtomicU64>,
     rendered_frames: Arc<AtomicU64>,
@@ -219,6 +264,7 @@ fn render_worker(
         &endpoint_id,
         &input_format,
         chunks,
+        controls,
         cancel,
         &dropped_frames,
         &rendered_frames,
@@ -237,6 +283,7 @@ fn render_loop(
     endpoint_id: &str,
     input_format: &ProcessLoopbackFormat,
     chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    controls: RenderGainControl,
     cancel: Arc<AtomicBool>,
     dropped_frames: &AtomicU64,
     rendered_frames: &AtomicU64,
@@ -245,6 +292,8 @@ fn render_loop(
     silent_packets_received: &AtomicU64,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
+    let sample_encoding = identify_sample_encoding(input_format)?;
+    validate_pcm_layout(input_format, sample_encoding)?;
     let _com = ComGuard::initialize()?;
     let raw_id = endpoint_id
         .strip_prefix("windows.wasapi:")
@@ -291,8 +340,7 @@ fn render_loop(
         );
     }
     let format_ptr = aligned_format.as_ptr().cast::<WAVEFORMATEX>();
-    let stream_flags =
-        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    let stream_flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     unsafe {
         client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
@@ -304,9 +352,7 @@ fn render_loop(
         )
     }
     .map_err(|error| {
-        format!(
-            "endpoint could not negotiate shared-mode conversion from capture format: {error}"
-        )
+        format!("endpoint could not negotiate shared-mode conversion from capture format: {error}")
     })?;
     let buffer_frames = unsafe { client.GetBufferSize() }
         .map_err(|error| format!("could not read render buffer size: {error}"))?;
@@ -338,6 +384,18 @@ fn render_loop(
                     silent_packets_received.fetch_add(1, Ordering::AcqRel);
                 }
                 let frame_count = chunk.frame_count;
+                let (gain_millidb, muted) = controls.values();
+                let mut chunk = chunk;
+                if !chunk.silent {
+                    scale_interleaved_samples(
+                        &mut chunk.data,
+                        input_format.channels,
+                        input_format.block_align,
+                        sample_encoding,
+                        gain_millidb,
+                        muted,
+                    )?;
+                }
                 match render_chunk(
                     &render,
                     &client,
@@ -361,6 +419,28 @@ fn render_loop(
     };
     unsafe { client.Stop() }.ok();
     result
+}
+
+fn identify_sample_encoding(format: &ProcessLoopbackFormat) -> Result<SampleEncoding, String> {
+    format.sample_encoding.ok_or_else(|| {
+        format!(
+            "unsupported or ambiguous capture PCM representation (tag {:#x}, SubFormat {:?}, {} bits)",
+            format.format_tag, format.sub_format_guid, format.bits_per_sample
+        )
+    })
+}
+
+fn validate_pcm_layout(
+    format: &ProcessLoopbackFormat,
+    encoding: SampleEncoding,
+) -> Result<(), String> {
+    let expected_align = usize::from(format.channels)
+        .checked_mul(encoding.bytes_per_sample())
+        .ok_or_else(|| "PCM block alignment overflowed".to_owned())?;
+    if format.channels == 0 || usize::from(format.block_align) != expected_align {
+        return Err("capture format has a malformed PCM block alignment".to_owned());
+    }
+    Ok(())
 }
 
 fn render_chunk(

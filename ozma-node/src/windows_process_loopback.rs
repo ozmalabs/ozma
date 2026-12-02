@@ -13,7 +13,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::core::{implement, Error, IUnknown, Interface, HRESULT, PROPVARIANT, PWSTR};
+use windows::core::{implement, Error, IUnknown, Interface, GUID, HRESULT, PROPVARIANT, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
@@ -50,6 +50,9 @@ pub fn check_runtime_support() -> Result<(), String> {
 pub struct ProcessLoopbackFormat {
     pub format_tag: u16,
     pub sub_format_guid: Option<String>,
+    /// Exact supported sample representation; `None` means relay gain/mute
+    /// must fail closed for this format.
+    pub sample_encoding: Option<ozma_audio::gain::SampleEncoding>,
     pub channels: u16,
     pub sample_rate_hz: u32,
     pub bits_per_sample: u16,
@@ -116,10 +119,7 @@ impl WindowsProcessLoopbackCapture {
         Self::start_inner(target_pid, Some(expected_path))
     }
 
-    fn start_inner(
-        target_pid: u32,
-        expected_image_path: Option<String>,
-    ) -> Result<Self, String> {
+    fn start_inner(target_pid: u32, expected_image_path: Option<String>) -> Result<Self, String> {
         if target_pid == 0 {
             return Err("target PID must be nonzero".to_owned());
         }
@@ -598,7 +598,11 @@ pub(crate) fn verify_process_image_handle(
     match unsafe { WaitForSingleObject(process, 0) } {
         WAIT_TIMEOUT => {}
         WAIT_OBJECT_0 => return Err("verified target process has exited".to_owned()),
-        other => return Err(format!("could not confirm verified process is running: {other:?}")),
+        other => {
+            return Err(format!(
+                "could not confirm verified process is running: {other:?}"
+            ))
+        }
     }
     Ok(())
 }
@@ -634,14 +638,49 @@ unsafe fn copy_supported_format(
             "unsupported process-loopback format tag {format_tag:#x}"
         ));
     }
-    let sub_format_guid = if format_tag == 0xfffe && extension_size >= 22 {
+    let sub_format = if format_tag == 0xfffe && extension_size >= 22 {
         let sub_format = ptr::addr_of!(
             (*format.cast::<windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE>()).SubFormat
         )
         .read_unaligned();
-        Some(format!("{sub_format:?}"))
+        Some(sub_format)
     } else {
         None
+    };
+    let sub_format_guid = sub_format.map(|guid| format!("{guid:?}"));
+    let pcm_guid = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
+    let float_guid = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
+    let valid_bits = if format_tag == 0xfffe && extension_size >= 22 {
+        ptr::read_unaligned(
+            format
+                .cast::<u8>()
+                .add(size_of::<WAVEFORMATEX>())
+                .cast::<u16>(),
+        )
+    } else {
+        bits_per_sample
+    };
+    let exact_subformat = format_tag != 0xfffe || valid_bits == bits_per_sample;
+    let sample_encoding = match format_tag as u32 {
+        WAVE_FORMAT_PCM => match bits_per_sample {
+            8 => Some(ozma_audio::gain::SampleEncoding::Unsigned8),
+            16 => Some(ozma_audio::gain::SampleEncoding::Signed16),
+            24 => Some(ozma_audio::gain::SampleEncoding::Signed24),
+            32 => Some(ozma_audio::gain::SampleEncoding::Signed32),
+            _ => None,
+        },
+        3 if bits_per_sample == 32 => Some(ozma_audio::gain::SampleEncoding::Float32),
+        0xfffe if exact_subformat && sub_format == Some(pcm_guid) => match bits_per_sample {
+            8 => Some(ozma_audio::gain::SampleEncoding::Unsigned8),
+            16 => Some(ozma_audio::gain::SampleEncoding::Signed16),
+            24 => Some(ozma_audio::gain::SampleEncoding::Signed24),
+            32 => Some(ozma_audio::gain::SampleEncoding::Signed32),
+            _ => None,
+        },
+        0xfffe if exact_subformat && sub_format == Some(float_guid) && bits_per_sample == 32 => {
+            Some(ozma_audio::gain::SampleEncoding::Float32)
+        }
+        _ => None,
     };
     let format_size = size_of::<WAVEFORMATEX>()
         .checked_add(extension_size as usize)
@@ -653,6 +692,7 @@ unsafe fn copy_supported_format(
     Ok(ProcessLoopbackFormat {
         format_tag,
         sub_format_guid,
+        sample_encoding,
         channels,
         sample_rate_hz,
         bits_per_sample,

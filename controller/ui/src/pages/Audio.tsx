@@ -223,6 +223,8 @@ interface AudioIntentRoute {
   destination_id: string
   enabled: boolean
   experimental_auto_reconcile: boolean
+  gain_millidb: number
+  muted: boolean
 }
 
 interface AudioIntentDocument {
@@ -268,6 +270,8 @@ interface WindowsProcessRelay {
   verified_application_id?: string | null
   saved_route_id?: string | null
   origin: 'manual' | 'automatic'
+  gain_millidb: number
+  muted: boolean
   target_process_id: number
   endpoint_id: string
   experimental: boolean
@@ -287,7 +291,7 @@ interface WindowsProcessRelay {
   error?: string | null
 }
 
-type AudioReconciliationAction = 'would_start' | 'would_stop' | 'unchanged' | 'blocked'
+type AudioReconciliationAction = 'would_start' | 'would_stop' | 'would_update_controls' | 'unchanged' | 'blocked'
 
 interface WindowsRouteReconciliationDecision {
   saved_route_id: string
@@ -307,6 +311,8 @@ interface WindowsRouteReconciliationDecision {
     target_process_id: number
     endpoint_id: string
     verified_application_id: string | null
+    gain_millidb: number
+    muted: boolean
     status: string
   }>
 }
@@ -568,7 +574,7 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
+          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
@@ -647,7 +653,7 @@ function WindowsSavedRouteRelay({
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
-              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
+              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · output {(latestRelay.gain_millidb / 1000).toFixed(0)} dB {latestRelay.muted ? 'muted' : 'unmuted'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}
@@ -675,6 +681,57 @@ function WindowsSavedRouteRelay({
       )}
       <p className="text-xs text-oz-muted">
         Input packet/frame and Core Audio silent-flag counts are diagnostic only; samples are not inspected. Lease counts do not prove all source sessions were found or continuously muted. WASAPI frames submitted are not acoustic confirmation. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
+      </p>
+    </div>
+  )
+}
+
+function WindowsSavedRouteControls({
+  route,
+  disabled,
+  onSave,
+}: {
+  route: AudioIntentRoute
+  disabled: boolean
+  onSave: (routeId: string, gainMillidb: number, muted: boolean) => void
+}) {
+  const [gainMillidb, setGainMillidb] = useState(route.gain_millidb)
+  const [muted, setMuted] = useState(route.muted)
+  useEffect(() => {
+    setGainMillidb(route.gain_millidb)
+    setMuted(route.muted)
+  }, [route.gain_millidb, route.muted])
+  return (
+    <div className="mt-3 rounded border border-white/5 bg-black/10 p-3 space-y-2">
+      <p className="text-xs font-medium text-oz-text">Experimental relay output controls · saved route is not applied</p>
+      <label className="flex items-center gap-3 text-xs text-oz-muted">
+        <span className="w-24 shrink-0">Gain {(gainMillidb / 1000).toFixed(0)} dB</span>
+        <input
+          type="range"
+          min={-60000}
+          max={12000}
+          step={1000}
+          value={gainMillidb}
+          onChange={(event) => setGainMillidb(Number(event.target.value))}
+          disabled={disabled}
+          className="flex-1"
+          aria-label="Experimental route gain in decibels"
+        />
+        <span className="w-14 text-right">-60 to +12</span>
+      </label>
+      <label className="flex items-center gap-2 text-xs text-oz-muted">
+        <input type="checkbox" checked={muted} onChange={(event) => setMuted(event.target.checked)} disabled={disabled} />
+        Mute this experimental relay output
+      </label>
+      <button
+        type="button"
+        onClick={() => onSave(route.id, gainMillidb, muted)}
+        disabled={disabled || (gainMillidb === route.gain_millidb && muted === route.muted)}
+        className="rounded bg-white/10 px-3 py-1.5 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+      >Save and update relay
+      </button>
+      <p className="text-[11px] text-amber-100">
+        Settings apply only to the experimental relay. Shared endpoint owners must use identical gain and mute settings; a conflicting live update is rejected. These controls do not implement or apply the saved Windows route.
       </p>
     </div>
   )
@@ -947,6 +1004,7 @@ function WindowsCoreAudioPanel({
   const [intentLoading, setIntentLoading] = useState(false)
   const [intentSaving, setIntentSaving] = useState(false)
   const [intentError, setIntentError] = useState<string | null>(null)
+  const [routeControlsNotice, setRouteControlsNotice] = useState<string | null>(null)
   const [routePreflight, setRoutePreflight] = useState<WindowsRoutePreflight[]>([])
   const [routePreflightLoading, setRoutePreflightLoading] = useState(false)
   const [routePreflightError, setRoutePreflightError] = useState<string | null>(null)
@@ -1289,6 +1347,38 @@ function WindowsCoreAudioPanel({
     }
   }
 
+  const saveSavedRouteControls = async (routeId: string, gainMillidb: number, muted: boolean) => {
+    setIntentSaving(true)
+    setIntentError(null)
+    setRouteControlsNotice(null)
+    try {
+      const response = await windowsAudioJson<{
+        gain_millidb: number
+        muted: boolean
+        live_outputs_updated: number
+        live_update_status: string
+      }>(`/audio/routing-intent/${encodeURIComponent(routeId)}/controls`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ node_id: selectedNodeId, gain_millidb: gainMillidb, muted }),
+      })
+      setIntentDocument((current) => current ? {
+        ...current,
+        routes: current.routes.map((route) => route.id === routeId
+          ? { ...route, gain_millidb: gainMillidb, muted }
+          : route),
+      } : current)
+      setRouteControlsNotice(response.live_outputs_updated > 0
+        ? `Saved and updated ${response.live_outputs_updated} experimental output owner(s).`
+        : 'Saved; these settings will be used when an experimental relay starts.')
+      await refreshProcessRelays()
+    } catch (error) {
+      setIntentError(error instanceof Error ? error.message : 'Could not update experimental route controls')
+    } finally {
+      setIntentSaving(false)
+    }
+  }
+
   const setIntentRoute = async (
     applicationId: string,
     applicationName: string,
@@ -1340,6 +1430,8 @@ function WindowsCoreAudioPanel({
             destination_id: endpointPlumb.id,
             enabled: true,
             experimental_auto_reconcile: false,
+            gain_millidb: 0,
+            muted: false,
           }]
         : intentDocument.routes
     const nextDocument: AudioIntentDocument = {
@@ -2099,6 +2191,7 @@ function WindowsCoreAudioPanel({
               <p className="text-xs text-oz-muted">No output endpoints are currently available.</p>
             )}
             {intentSaving && <p className="text-xs text-oz-muted">Saving route intent…</p>}
+            {routeControlsNotice && <p className="text-xs text-oz-muted">{routeControlsNotice}</p>}
             {intentDocument.routes.length === 0 ? (
               <p className="text-xs text-oz-muted">No saved app-to-output route intents.</p>
             ) : (
@@ -2149,6 +2242,11 @@ function WindowsCoreAudioPanel({
                           Enable experimental automatic relay reconciliation (default off). Enabling also enables this saved route. This may duplicate audio and does not apply a Windows route or guarantee acoustic output. Manually stopping an automatic relay will restart it on the next reconciliation cycle until this opt-in is turned off.
                         </span>
                       </label>
+                      <WindowsSavedRouteControls
+                        route={route}
+                        disabled={intentSaving || relayActionPending}
+                        onSave={(routeId, gainMillidb, muted) => void saveSavedRouteControls(routeId, gainMillidb, muted)}
+                      />
                       <WindowsSavedRouteRelay
                         route={route}
                         preflight={preflight}

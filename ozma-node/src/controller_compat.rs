@@ -23,7 +23,9 @@
 //! This is deliberately a compatibility adapter, not an architecture. It can
 //! be removed once clients speak the native session input channel.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(windows)]
+use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
@@ -42,22 +44,22 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
+use ozma_audio::reconciliation_preview::{
+    preview_audio_route_reconciliation, AudioRelayReconciliationObservation,
+};
+#[cfg(windows)]
+use ozma_audio::ExperimentalRelayEligibility;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioBackendState, AudioCapabilities,
+    next_eq_sink_name, preflight_audio_routes_with_experimental_relay,
+    reject_legacy_auto_reconcile_opt_in, validate_profile, AudioBackendState, AudioCapabilities,
     AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
     AudioEndpoint, AudioEndpointKind, AudioEndpointNotificationStatus, AudioError, AudioGraph,
     AudioGraphChanges, AudioIntentDocument, AudioIntentPreflight, AudioIntentStore,
     AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
-    AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
-    AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
-    ExperimentalRelayEligibility,
-    AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
-    preflight_audio_routes_with_experimental_relay, SweepOutcome, SweepProfile, SweepRequest,
-    DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
-    reject_legacy_auto_reconcile_opt_in,
-};
-use ozma_audio::reconciliation_preview::{
-    preview_audio_route_reconciliation, AudioRelayReconciliationObservation,
+    AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile, AudioRoute, AudioRouteStatus,
+    AudioRouter, AudioRuntime, AudioRuntimeStatus, AudioSourceProfile, AudioStream,
+    MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
+    AUDIO_INTENT_STORE_SCHEMA_VERSION, DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -1594,9 +1596,16 @@ pub trait AudioEndpointService: Send + Sync {
         endpoint_id: String,
         channel_mask: u32,
     ) -> Result<AudioNativeChannelConfiguration, AudioNativeChannelConfigurationError>;
-    async fn start_channel_test(&self, endpoint_id: String) -> Result<serde_json::Value, AudioChannelTestError>;
-    async fn channel_test_status(&self) -> Result<Option<serde_json::Value>, AudioChannelTestError>;
-    async fn cancel_channel_test(&self, test_id: String) -> Result<serde_json::Value, AudioChannelTestError>;
+    async fn start_channel_test(
+        &self,
+        endpoint_id: String,
+    ) -> Result<serde_json::Value, AudioChannelTestError>;
+    async fn channel_test_status(&self)
+        -> Result<Option<serde_json::Value>, AudioChannelTestError>;
+    async fn cancel_channel_test(
+        &self,
+        test_id: String,
+    ) -> Result<serde_json::Value, AudioChannelTestError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1675,8 +1684,8 @@ impl AudioEndpointService for WindowsAudioEndpointService {
             notifications.ensure_started();
             crate::windows_audio::discover_endpoints()
         })
-            .await
-            .map_err(|error| format!("Windows endpoint inventory worker failed: {error}"))?
+        .await
+        .map_err(|error| format!("Windows endpoint inventory worker failed: {error}"))?
     }
 
     fn take_notifications(&self) -> AudioEndpointNotificationStatus {
@@ -1791,32 +1800,52 @@ impl AudioEndpointService for WindowsAudioEndpointService {
         .map_err(map_windows_native_channel_configuration_error)
     }
 
-    async fn start_channel_test(&self, endpoint_id: String) -> Result<serde_json::Value, AudioChannelTestError> {
+    async fn start_channel_test(
+        &self,
+        endpoint_id: String,
+    ) -> Result<serde_json::Value, AudioChannelTestError> {
         let manager = Arc::clone(&self.channel_tests);
         let status = tokio::task::spawn_blocking(move || manager.start(endpoint_id))
             .await
-            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test worker task failed: {error}")))?
+            .map_err(|error| {
+                AudioChannelTestError::Failed(format!("channel-test worker task failed: {error}"))
+            })?
             .map_err(map_windows_channel_test_error)?;
-        serde_json::to_value(status).map_err(|error| AudioChannelTestError::Failed(error.to_string()))
-    }
-
-    async fn channel_test_status(&self) -> Result<Option<serde_json::Value>, AudioChannelTestError> {
-        let manager = Arc::clone(&self.channel_tests);
-        let status = tokio::task::spawn_blocking(move || manager.status())
-            .await
-            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test status task failed: {error}")))?
-            .map_err(map_windows_channel_test_error)?;
-        status.map(serde_json::to_value).transpose()
+        serde_json::to_value(status)
             .map_err(|error| AudioChannelTestError::Failed(error.to_string()))
     }
 
-    async fn cancel_channel_test(&self, test_id: String) -> Result<serde_json::Value, AudioChannelTestError> {
+    async fn channel_test_status(
+        &self,
+    ) -> Result<Option<serde_json::Value>, AudioChannelTestError> {
+        let manager = Arc::clone(&self.channel_tests);
+        let status = tokio::task::spawn_blocking(move || manager.status())
+            .await
+            .map_err(|error| {
+                AudioChannelTestError::Failed(format!("channel-test status task failed: {error}"))
+            })?
+            .map_err(map_windows_channel_test_error)?;
+        status
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| AudioChannelTestError::Failed(error.to_string()))
+    }
+
+    async fn cancel_channel_test(
+        &self,
+        test_id: String,
+    ) -> Result<serde_json::Value, AudioChannelTestError> {
         let manager = Arc::clone(&self.channel_tests);
         let status = tokio::task::spawn_blocking(move || manager.cancel(&test_id))
             .await
-            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test cancellation task failed: {error}")))?
+            .map_err(|error| {
+                AudioChannelTestError::Failed(format!(
+                    "channel-test cancellation task failed: {error}"
+                ))
+            })?
             .map_err(map_windows_channel_test_error)?;
-        serde_json::to_value(status).map_err(|error| AudioChannelTestError::Failed(error.to_string()))
+        serde_json::to_value(status)
+            .map_err(|error| AudioChannelTestError::Failed(error.to_string()))
     }
 }
 
@@ -2085,7 +2114,8 @@ impl AudioControl {
                     .filter(|id| !previous.endpoint_states.contains_key(*id))
                     .cloned()
                     .collect(),
-                endpoints_removed: previous.endpoint_states
+                endpoints_removed: previous
+                    .endpoint_states
                     .keys()
                     .filter(|id| !endpoint_states.contains_key(*id))
                     .cloned()
@@ -2103,15 +2133,15 @@ impl AudioControl {
                             .map(|_| id.clone())
                     })
                     .collect(),
-                system_defaults_changed: previous.system_output_id.as_deref()
-                    != system_output_id
+                system_defaults_changed: previous.system_output_id.as_deref() != system_output_id
                     || previous.system_input_id.as_deref() != system_input_id
-                    || previous.endpoint_states.iter().any(|(id, previous)| {
-                        match endpoint_states.get(id) {
+                    || previous
+                        .endpoint_states
+                        .iter()
+                        .any(|(id, previous)| match endpoint_states.get(id) {
                             Some(current) => current.default_roles != previous.default_roles,
                             None => !previous.default_roles.is_empty(),
-                        }
-                    })
+                        })
                     || endpoint_states.iter().any(|(id, current)| {
                         !previous.endpoint_states.contains_key(id)
                             && !current.default_roles.is_empty()
@@ -2132,8 +2162,12 @@ impl AudioControl {
     pub fn with_windows_audio_services(self) -> Self {
         self.with_media_service(Arc::new(crate::windows_media::GsmTcService))
             .with_endpoint_service(Arc::new(WindowsAudioEndpointService {
-                notifications: Arc::new(crate::windows_audio::EndpointNotificationService::default()),
-                channel_tests: Arc::new(crate::windows_channel_test::WindowsChannelTestManager::default()),
+                notifications: Arc::new(
+                    crate::windows_audio::EndpointNotificationService::default(),
+                ),
+                channel_tests: Arc::new(
+                    crate::windows_channel_test::WindowsChannelTestManager::default(),
+                ),
             }))
             .with_process_relay_manager(Arc::new(
                 crate::windows_process_relay::WindowsProcessRelayManager::default(),
@@ -5282,7 +5316,9 @@ pub fn compat_router(state: ConnectionState) -> Router {
         .merge(bluetooth_compat_router(state.clone()))
         .merge(crate::serial::router(state.serial.clone()))
         .merge(crate::buses::router(state.buses.clone()))
-        .merge(crate::device_ir_control::DeviceIrControlService::router(state.device_ir_control.clone()))
+        .merge(crate::device_ir_control::DeviceIrControlService::router(
+            state.device_ir_control.clone(),
+        ))
         .merge(legacy_router(state))
 }
 
@@ -5410,7 +5446,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
             "/audio/process-relays",
             get(audio_process_relays_get).post(audio_process_relay_start_post),
         )
-        .route("/audio/process-relays/:route_id", delete(audio_process_relay_stop_delete))
+        .route(
+            "/audio/process-relays/:route_id",
+            delete(audio_process_relay_stop_delete),
+        )
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/graph", get(audio_graph_get))
         .route("/audio/routing-preflight", get(audio_routing_preflight_get))
@@ -5421,6 +5460,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route(
             "/audio/routing-intent/:route_id/experimental-relay",
             post(audio_saved_route_experimental_relay_start_post),
+        )
+        .route(
+            "/audio/routing-intent/:route_id/controls",
+            post(audio_saved_route_controls_post),
         )
         .route(
             "/audio/endpoints/controls",
@@ -11068,12 +11111,17 @@ async fn audio_intent_put(
     if let Err(error) = reject_legacy_auto_reconcile_opt_in(&value) {
         return audio_intent_error_response(error);
     }
+    if let Err(error) = ozma_audio::routing_store::reject_legacy_route_controls(&value) {
+        return audio_intent_error_response(error);
+    }
     let mut document: AudioIntentDocument = match serde_json::from_value(value) {
         Ok(document) => document,
-        Err(error) => return audio_intent_error_response(AudioError::InvalidSpec {
-            field: "routing intent document".to_owned(),
-            reason: format!("invalid document JSON: {error}"),
-        }),
+        Err(error) => {
+            return audio_intent_error_response(AudioError::InvalidSpec {
+                field: "routing intent document".to_owned(),
+                reason: format!("invalid document JSON: {error}"),
+            })
+        }
     };
     if document.schema_version == 1 && document.selected_output_id.is_some() {
         return audio_intent_error_response(AudioError::InvalidSpec {
@@ -11081,7 +11129,7 @@ async fn audio_intent_put(
             reason: "selected_output_id requires schema_version 2 or newer".to_owned(),
         });
     }
-    if document.schema_version == 1 || document.schema_version == 2 {
+    if (1..AUDIO_INTENT_STORE_SCHEMA_VERSION).contains(&document.schema_version) {
         document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
     }
     match store.save(&document) {
@@ -11099,6 +11147,150 @@ async fn audio_intent_put(
         .into_response(),
         Err(error) => audio_intent_error_response(error),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioSavedRouteControlsRequest {
+    gain_millidb: i32,
+    muted: bool,
+}
+
+/// Persist bounded gain/mute controls and atomically update any live
+/// experimental relay output owned by this saved route.
+async fn audio_saved_route_controls_post(
+    State(state): State<ConnectionState>,
+    axum::extract::Path(route_id): axum::extract::Path<String>,
+    payload: Result<Json<AudioSavedRouteControlsRequest>, JsonRejection>,
+) -> Response {
+    let route_id = route_id.trim();
+    if route_id.is_empty() || route_id.len() > 128 || route_id.chars().any(char::is_control) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-route-id-invalid",
+            "route_id must be non-empty, at most 128 bytes, and contain no control characters",
+        );
+    }
+    let Json(payload) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if !(-60_000..=12_000).contains(&payload.gain_millidb) {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-route-gain-invalid",
+            "gain_millidb must be between -60000 and 12000",
+        );
+    }
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    let mut document = match store.load() {
+        Ok(document) => document,
+        Err(error) => return audio_intent_error_response(error),
+    };
+    let route_count = document
+        .routes
+        .iter()
+        .filter(|route| route.id == route_id)
+        .count();
+    if route_count != 1 {
+        return compat_error(
+            StatusCode::CONFLICT,
+            "audio-route-controls-route-ambiguous",
+            "route_id must resolve to exactly one saved route",
+        );
+    }
+    let Some(route) = document
+        .routes
+        .iter_mut()
+        .find(|route| route.id == route_id)
+    else {
+        return compat_error(
+            StatusCode::CONFLICT,
+            "audio-route-controls-route-ambiguous",
+            "route_id must resolve to exactly one saved route",
+        );
+    };
+    let saved_route_id = route.id.clone();
+    route.gain_millidb = payload.gain_millidb;
+    route.muted = payload.muted;
+    #[cfg(windows)]
+    let mut controls_persisted = false;
+    #[cfg(windows)]
+    let live_outputs_updated = if let Some(manager) = control.process_relay_manager().cloned() {
+        match manager.update_saved_route_controls_with_persist(
+            &saved_route_id,
+            payload.gain_millidb,
+            payload.muted,
+            || {
+                store
+                    .save(&document)
+                    .map_err(|error| format!("persist failed: {error}"))?;
+                controls_persisted = true;
+                Ok(())
+            },
+        ) {
+            Ok(updated) => updated,
+            Err(error) => {
+                if controls_persisted {
+                    return (
+                        StatusCode::ACCEPTED,
+                        Json(serde_json::json!({
+                            "ok": true,
+                            "route_id": saved_route_id,
+                            "gain_millidb": payload.gain_millidb,
+                            "muted": payload.muted,
+                            "experimental": true,
+                            "applies_routes": false,
+                            "live_outputs_updated": 0,
+                            "live_update_status": "saved_but_live_update_failed",
+                            "error": error,
+                        })),
+                    )
+                        .into_response();
+                }
+                if error.starts_with("persist failed:") {
+                    return compat_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "audio-route-controls-persist-failed",
+                        &error,
+                    );
+                }
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-controls-live-update-conflict",
+                    &error,
+                );
+            }
+        }
+    } else {
+        if let Err(error) = store.save(&document) {
+            return audio_intent_error_response(error);
+        }
+        0
+    };
+    #[cfg(not(windows))]
+    let live_outputs_updated = {
+        if let Err(error) = store.save(&document) {
+            return audio_intent_error_response(error);
+        }
+        0
+    };
+    Json(serde_json::json!({
+        "ok": true,
+        "route_id": saved_route_id,
+        "gain_millidb": payload.gain_millidb,
+        "muted": payload.muted,
+        "experimental": true,
+        "applies_routes": false,
+        "live_outputs_updated": live_outputs_updated,
+        "live_update_status": if live_outputs_updated > 0 { "updated" } else { "will_apply_on_next_relay_start" },
+    }))
+    .into_response()
 }
 
 /// `GET /audio/media/sessions` — enumerate cooperating OS media sessions.
@@ -11153,7 +11345,10 @@ async fn audio_media_command_post(
             "session_id must be non-empty, at most 1024 bytes, and contain no control characters",
         );
     }
-    match service.command(request.session_id.clone(), request.action).await {
+    match service
+        .command(request.session_id.clone(), request.action)
+        .await
+    {
         Ok(result) if !result.supported => (
             StatusCode::NOT_IMPLEMENTED,
             Json(serde_json::json!({
@@ -11515,10 +11710,7 @@ async fn audio_graph_snapshot(
 ) -> Result<AudioGraph, Response> {
     if control.endpoint_service().is_none() {
         let router = control.router().map_err(|response| response)?;
-        let snapshot = router
-            .graph()
-            .await
-            .map_err(audio_graph_error_response)?;
+        let snapshot = router.graph().await.map_err(audio_graph_error_response)?;
         let backend_id = match control.backend() {
             "pipewire" => "pipewire.pulse",
             "pulseaudio" => "pulseaudio",
@@ -11564,7 +11756,9 @@ async fn audio_graph_snapshot(
         defaults.status = AudioDefaultStatus::ObservedSystemChange;
     }
     let endpoint_capabilities = AudioCapabilities {
-        volume: endpoints.iter().any(|endpoint| endpoint.capabilities.volume),
+        volume: endpoints
+            .iter()
+            .any(|endpoint| endpoint.capabilities.volume),
         mute: endpoints.iter().any(|endpoint| endpoint.capabilities.mute),
         channel_configuration: endpoints
             .iter()
@@ -11671,17 +11865,12 @@ async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Re
         Err(response) => return response,
     };
     #[cfg(windows)]
-    let relay_available = control
-        .process_relay_manager()
-        .is_some()
+    let relay_available = control.process_relay_manager().is_some()
         && crate::windows_process_loopback::check_runtime_support().is_ok();
     #[cfg(not(windows))]
     let relay_available = false;
-    let preflight: AudioIntentPreflight = preflight_audio_routes_with_experimental_relay(
-        &document,
-        &graph,
-        relay_available,
-    );
+    let preflight: AudioIntentPreflight =
+        preflight_audio_routes_with_experimental_relay(&document, &graph, relay_available);
     Json(serde_json::json!({
         "ok": true,
         "backend": backend,
@@ -11714,15 +11903,12 @@ async fn audio_routing_reconciliation_preview_get(
     #[cfg(windows)]
     let relay_manager = control.process_relay_manager().cloned();
     #[cfg(windows)]
-    let relay_available = relay_manager.is_some()
-        && crate::windows_process_loopback::check_runtime_support().is_ok();
+    let relay_available =
+        relay_manager.is_some() && crate::windows_process_loopback::check_runtime_support().is_ok();
     #[cfg(not(windows))]
     let relay_available = false;
-    let preflight = preflight_audio_routes_with_experimental_relay(
-        &document,
-        &graph,
-        relay_available,
-    );
+    let preflight =
+        preflight_audio_routes_with_experimental_relay(&document, &graph, relay_available);
 
     #[cfg(windows)]
     let relay_statuses = if let Some(manager) = relay_manager {
@@ -11761,17 +11947,15 @@ async fn audio_routing_reconciliation_preview_get(
             target_process_id: relay.target_process_id,
             endpoint_id: relay.endpoint_id.clone(),
             verified_application_id: relay.verified_application_id.clone(),
+            gain_millidb: relay.gain_millidb,
+            muted: relay.muted,
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
     #[cfg(not(windows))]
     let relay_observations: Vec<AudioRelayReconciliationObservation> = Vec::new();
-    let preview = preview_audio_route_reconciliation(
-        &document,
-        &preflight,
-        &relay_observations,
-        16,
-    );
+    let preview =
+        preview_audio_route_reconciliation(&document, &preflight, &relay_observations, 16);
     let backend = if control.endpoint_service().is_some() {
         "windows.wasapi"
     } else {
@@ -11866,6 +12050,8 @@ async fn reconcile_audio_routes_once(
             target_process_id: relay.target_process_id,
             endpoint_id: relay.endpoint_id.clone(),
             verified_application_id: relay.verified_application_id.clone(),
+            gain_millidb: relay.gain_millidb,
+            muted: relay.muted,
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
@@ -11921,6 +12107,40 @@ async fn reconcile_audio_routes_once(
             // snapshot confirms the old relay has been stopped.
             continue;
         }
+        if let Some(route) = document
+            .routes
+            .iter()
+            .find(|route| route.id == decision.saved_route_id)
+        {
+            if decision
+                .associated_relays
+                .iter()
+                .any(|relay| relay.status != "stopped" && relay.status != "failed")
+            {
+                let manager_for_controls = Arc::clone(&manager);
+                let saved_route_id = route.id.clone();
+                let gain_millidb = route.gain_millidb;
+                let muted = route.muted;
+                match tokio::task::spawn_blocking(move || {
+                    manager_for_controls.update_saved_route_controls(
+                        &saved_route_id,
+                        gain_millidb,
+                        muted,
+                    )
+                })
+                .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => {
+                        tracing::warn!(route_id = %decision.saved_route_id, error = %error, "could not update experimental route gain/mute controls");
+                        continue;
+                    }
+                    Err(error) => {
+                        return Err(format!("relay control update worker failed: {error}"))
+                    }
+                }
+            }
+        }
         if !decision.opted_in
             || decision.action
                 != ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStart
@@ -11964,18 +12184,21 @@ async fn reconcile_audio_routes_once(
         let (Some(process_id), Some(endpoint_id)) = (
             decision.target_process_id,
             decision.endpoint_backend_object_id.clone(),
-        )
-        else {
+        ) else {
             continue;
         };
         let manager_for_start = Arc::clone(&manager);
         let saved_route_id = decision.saved_route_id.clone();
+        let gain_millidb = latest_route.gain_millidb;
+        let muted = latest_route.muted;
         let start = tokio::task::spawn_blocking(move || {
             manager_for_start.start_verified_automatic(
                 process_id,
                 endpoint_id,
                 application_id,
                 saved_route_id,
+                gain_millidb,
+                muted,
             )
         })
         .await;
@@ -12014,11 +12237,10 @@ async fn reconcile_audio_routes_once(
         if shutdown.is_cancelled() {
             break;
         }
-        if orphan.action
-            == ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStop
-            && observations.iter().any(|relay| {
-                relay.relay_id == orphan.relay_id && relay.origin == "automatic"
-            })
+        if orphan.action == ozma_audio::reconciliation_preview::AudioReconciliationAction::WouldStop
+            && observations
+                .iter()
+                .any(|relay| relay.relay_id == orphan.relay_id && relay.origin == "automatic")
         {
             let manager = Arc::clone(&manager);
             let relay_id = orphan.relay_id.clone();
@@ -12038,10 +12260,7 @@ async fn audio_saved_route_experimental_relay_start_post(
     axum::extract::Path(route_id): axum::extract::Path<String>,
 ) -> Response {
     let route_id = route_id.trim();
-    if route_id.is_empty()
-        || route_id.len() > 128
-        || route_id.chars().any(char::is_control)
-    {
+    if route_id.is_empty() || route_id.len() > 128 || route_id.chars().any(char::is_control) {
         return compat_error(
             StatusCode::BAD_REQUEST,
             "audio-route-id-invalid",
@@ -12081,19 +12300,21 @@ async fn audio_saved_route_experimental_relay_start_post(
             Ok(document) => document,
             Err(error) => return audio_intent_error_response(error),
         };
-        if document
+        let saved_routes = document
             .routes
             .iter()
             .filter(|route| route.id == route_id)
-            .count()
-            != 1
-        {
-            return compat_error(
+            .collect::<Vec<_>>();
+        let saved_route = match saved_routes.as_slice() {
+            [route] => *route,
+            _ => return compat_error(
                 StatusCode::CONFLICT,
                 "audio-route-relay-route-ambiguous",
                 "route_id must resolve to exactly one saved route in the current intent document",
-            );
-        }
+            ),
+        };
+        let gain_millidb = saved_route.gain_millidb;
+        let muted = saved_route.muted;
         let graph = match audio_graph_snapshot(control, document.clone(), false).await {
             Ok(graph) => graph,
             Err(response) => return response,
@@ -12147,6 +12368,8 @@ async fn audio_saved_route_experimental_relay_start_post(
                 endpoint_backend_id,
                 application_id,
                 saved_route_id,
+                gain_millidb,
+                muted,
             )
         })
         .await
@@ -12207,8 +12430,12 @@ fn pipewire_audio_graph(
                 AudioDirection::Source
             };
             let default = match direction {
-                AudioDirection::Sink => snapshot.default_sink.as_deref() == Some(node.name.as_str()),
-                AudioDirection::Source => snapshot.default_source.as_deref() == Some(node.name.as_str()),
+                AudioDirection::Sink => {
+                    snapshot.default_sink.as_deref() == Some(node.name.as_str())
+                }
+                AudioDirection::Source => {
+                    snapshot.default_source.as_deref() == Some(node.name.as_str())
+                }
                 AudioDirection::Bidirectional => false,
             };
             let state = node.state.to_ascii_uppercase();
@@ -12289,14 +12516,8 @@ fn pipewire_audio_graph(
         })
         .collect();
 
-    let default_output_id = snapshot
-        .default_sink
-        .as_deref()
-        .map(&endpoint_id);
-    let default_input_id = snapshot
-        .default_source
-        .as_deref()
-        .map(&endpoint_id);
+    let default_output_id = snapshot.default_sink.as_deref().map(&endpoint_id);
+    let default_input_id = snapshot.default_source.as_deref().map(&endpoint_id);
     let truncated = snapshot.truncated;
     // This snapshot is observational only: pactl does not list actual graph
     // links, so do not synthesize route realizations from stream targets.
@@ -12565,7 +12786,11 @@ struct AudioChannelTestQuery {
 }
 
 async fn audio_channel_test_get(State(state): State<ConnectionState>) -> Response {
-    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
         return audio_endpoint_service_unsupported();
     };
     match service.channel_test_status().await {
@@ -12580,12 +12805,18 @@ async fn audio_channel_test_start_post(
 ) -> Response {
     let Json(request) = match request {
         Ok(request) => request,
-        Err(error) => return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text()),
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+        }
     };
     if !valid_audio_endpoint_id(&request.endpoint_id) {
         return invalid_audio_endpoint_id();
     }
-    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
         return audio_endpoint_service_unsupported();
     };
     match service.start_channel_test(request.endpoint_id).await {
@@ -12600,12 +12831,25 @@ async fn audio_channel_test_cancel_delete(
 ) -> Response {
     let Query(query) = match query {
         Ok(query) => query,
-        Err(error) => return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text()),
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+        }
     };
-    let Some(test_id) = query.test_id.filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)) else {
-        return compat_error(StatusCode::BAD_REQUEST, "audio-channel-test-id-invalid", "test_id is required and must be at most 128 characters");
+    let Some(test_id) = query
+        .test_id
+        .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
+    else {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-channel-test-id-invalid",
+            "test_id is required and must be at most 128 characters",
+        );
     };
-    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
         return audio_endpoint_service_unsupported();
     };
     match service.cancel_channel_test(test_id).await {
@@ -12616,11 +12860,27 @@ async fn audio_channel_test_cancel_delete(
 
 fn audio_channel_test_error(error: AudioChannelTestError) -> Response {
     match error {
-        AudioChannelTestError::Busy => compat_error(StatusCode::CONFLICT, "audio-channel-test-busy", "another endpoint channel test is running"),
-        AudioChannelTestError::StaleEndpoint => compat_error(StatusCode::NOT_FOUND, "audio-endpoint-stale", "the endpoint is missing or inactive"),
-        AudioChannelTestError::Unsupported(detail) => compat_error(StatusCode::NOT_IMPLEMENTED, "audio-channel-test-unsupported", &detail),
+        AudioChannelTestError::Busy => compat_error(
+            StatusCode::CONFLICT,
+            "audio-channel-test-busy",
+            "another endpoint channel test is running",
+        ),
+        AudioChannelTestError::StaleEndpoint => compat_error(
+            StatusCode::NOT_FOUND,
+            "audio-endpoint-stale",
+            "the endpoint is missing or inactive",
+        ),
+        AudioChannelTestError::Unsupported(detail) => compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-channel-test-unsupported",
+            &detail,
+        ),
         AudioChannelTestError::Failed(detail) => audio_endpoint_service_unavailable(&detail),
-        AudioChannelTestError::NotFound => compat_error(StatusCode::NOT_FOUND, "audio-channel-test-not-found", "test_id is not the current channel test"),
+        AudioChannelTestError::NotFound => compat_error(
+            StatusCode::NOT_FOUND,
+            "audio-channel-test-not-found",
+            "test_id is not the current channel test",
+        ),
     }
 }
 
@@ -12907,14 +13167,12 @@ async fn audio_native_channel_configuration_post(
             "audio-endpoint-stale",
             "the Core Audio endpoint is no longer available",
         ),
-        Err(AudioNativeChannelConfigurationError::Unsupported) => {
-            compat_error_with_remediation(
-                StatusCode::NOT_IMPLEMENTED,
-                "audio-native-channel-config-unsupported",
-                "the endpoint driver does not expose an IAudioChannelConfig control",
-                Some("This endpoint remains read-only for native speaker layout."),
-            )
-        }
+        Err(AudioNativeChannelConfigurationError::Unsupported) => compat_error_with_remediation(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-native-channel-config-unsupported",
+            "the endpoint driver does not expose an IAudioChannelConfig control",
+            Some("This endpoint remains read-only for native speaker layout."),
+        ),
         Err(AudioNativeChannelConfigurationError::Failed(error)) => {
             audio_endpoint_service_unavailable(&error)
         }

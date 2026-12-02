@@ -15,6 +15,7 @@ use crate::routing_store::AudioIntentDocument;
 pub enum AudioReconciliationAction {
     WouldStart,
     WouldStop,
+    WouldUpdateControls,
     Unchanged,
     Blocked,
 }
@@ -29,6 +30,8 @@ pub struct AudioRelayReconciliationObservation {
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub verified_application_id: Option<String>,
+    pub gain_millidb: i32,
+    pub muted: bool,
     pub status: String,
 }
 
@@ -213,6 +216,22 @@ pub fn preview_audio_route_reconciliation(
                     && relay.verified_application_id.as_deref() == route.application_id.as_deref()
                     && relay.verified_application_id.is_some()
             });
+            let matching_group_id = matching_verified_group.map(|relay| relay.capture_group_id.as_str());
+            if let Some(group_id) = matching_group_id {
+                if active_outputs.contains(&(group_id.to_owned(), endpoint_backend_object_id.to_owned()))
+                    && relays.iter().any(|relay| {
+                        is_active(relay)
+                            && relay.capture_group_id == group_id
+                            && relay.endpoint_id == endpoint_backend_object_id
+                            && relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
+                            && (relay.gain_millidb != saved_route.gain_millidb
+                                || relay.muted != saved_route.muted)
+                    })
+                {
+                    decision.detail = "another saved route owns this shared endpoint with different gain/mute controls".to_owned();
+                    return decision;
+                }
+            }
 
             if associated
                 .iter()
@@ -243,8 +262,15 @@ pub fn preview_audio_route_reconciliation(
                     && relay.verified_application_id.as_deref()
                         == route.application_id.as_deref()
                 {
-                    decision.action = AudioReconciliationAction::Unchanged;
-                    decision.detail = "one active associated relay matches the fresh process, verified application identity, and endpoint".to_owned();
+                    if relay.gain_millidb == saved_route.gain_millidb
+                        && relay.muted == saved_route.muted
+                    {
+                        decision.action = AudioReconciliationAction::Unchanged;
+                        decision.detail = "active relay matches the fresh target and saved gain/mute controls".to_owned();
+                    } else {
+                        decision.action = AudioReconciliationAction::WouldUpdateControls;
+                        decision.detail = "active relay target matches, but its experimental output controls differ from saved intent".to_owned();
+                    }
                 } else {
                     decision.action = AudioReconciliationAction::WouldStop;
                     decision.detail =
@@ -278,7 +304,6 @@ pub fn preview_audio_route_reconciliation(
                 );
                 return decision;
             }
-            let matching_group_id = matching_verified_group.map(|relay| relay.capture_group_id.as_str());
             let same_output_exists = matching_group_id.is_some_and(|group_id| {
                 active_outputs.contains(&(group_id.to_owned(), endpoint_backend_object_id.to_owned()))
             });
@@ -343,7 +368,8 @@ pub fn preview_audio_route_reconciliation(
                 } else if active {
                     "associated saved route no longer exists; stop this relay".to_owned()
                 } else {
-                    "associated saved route no longer exists, but relay is already terminal".to_owned()
+                    "associated saved route no longer exists, but relay is already terminal"
+                        .to_owned()
                 },
             })
         })
@@ -388,7 +414,7 @@ mod tests {
 
     fn route_document() -> AudioIntentDocument {
         AudioIntentDocument {
-            schema_version: 3,
+            schema_version: 4,
             plumbs: vec![
                 AudioIntentPlumb {
                     id: "app".to_owned(),
@@ -414,6 +440,8 @@ mod tests {
                 destination_id: "speaker".to_owned(),
                 enabled: true,
                 experimental_auto_reconcile: true,
+                gain_millidb: 0,
+                muted: false,
             }],
             ..AudioIntentDocument::default()
         }
@@ -458,11 +486,16 @@ mod tests {
             target_process_id: 4242,
             endpoint_id: endpoint.to_owned(),
             verified_application_id: application_id.map(str::to_owned),
+            gain_millidb: 0,
+            muted: false,
             status: "experimental_rendering_unverified".to_owned(),
         }
     }
 
-    fn action(relays: &[AudioRelayReconciliationObservation], max_outputs: usize) -> AudioReconciliationAction {
+    fn action(
+        relays: &[AudioRelayReconciliationObservation],
+        max_outputs: usize,
+    ) -> AudioReconciliationAction {
         preview_audio_route_reconciliation(
             &route_document(),
             &eligible_preflight("backend-new"),
@@ -473,10 +506,31 @@ mod tests {
             .action
     }
 
+    fn action_with_controls(
+        relays: &[AudioRelayReconciliationObservation],
+        gain_millidb: i32,
+        muted: bool,
+    ) -> AudioReconciliationAction {
+        let mut document = route_document();
+        document.routes[0].gain_millidb = gain_millidb;
+        document.routes[0].muted = muted;
+        preview_audio_route_reconciliation(
+            &document,
+            &eligible_preflight("backend-new"),
+            relays,
+            16,
+        )
+        .routes[0]
+            .action
+    }
+
     #[test]
     fn verified_group_can_add_a_distinct_endpoint() {
         assert_eq!(
-            action(&[relay("route-old", "group-a", "backend-old", Some(APP_ID))], 16),
+            action(
+                &[relay("route-old", "group-a", "backend-old", Some(APP_ID))],
+                16
+            ),
             AudioReconciliationAction::WouldStart
         );
     }
@@ -488,7 +542,11 @@ mod tests {
                 relay(
                     &format!("route-{index}"),
                     "group-a",
-                    if index == 0 { "backend-new" } else { "other-endpoint" },
+                    if index == 0 {
+                        "backend-new"
+                    } else {
+                        "other-endpoint"
+                    },
                     Some(APP_ID),
                 )
             })
@@ -500,7 +558,15 @@ mod tests {
     fn same_pid_with_different_or_unverified_application_is_blocked() {
         for application_id in [Some("exe:c:\\apps\\other.exe"), None] {
             assert_eq!(
-                action(&[relay("route-old", "other-group", "backend-old", application_id)], 16),
+                action(
+                    &[relay(
+                        "route-old",
+                        "other-group",
+                        "backend-old",
+                        application_id
+                    )],
+                    16
+                ),
                 AudioReconciliationAction::Blocked
             );
         }
@@ -523,12 +589,7 @@ mod tests {
             AudioReconciliationAction::Blocked
         );
 
-        let at_global_capacity = vec![relay(
-            "route-old",
-            "group-a",
-            "backend-old",
-            Some(APP_ID),
-        )];
+        let at_global_capacity = vec![relay("route-old", "group-a", "backend-old", Some(APP_ID))];
         assert_eq!(
             action(&at_global_capacity, 1),
             AudioReconciliationAction::Blocked
@@ -544,8 +605,22 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
+        assert_eq!(action(&four_groups, 16), AudioReconciliationAction::Blocked);
+    }
+
+    #[test]
+    fn preview_reports_stale_controls_and_blocks_shared_endpoint_conflicts() {
+        let mut stale = relay("route-new", "group-a", "backend-new", Some(APP_ID));
+        stale.gain_millidb = 0;
         assert_eq!(
-            action(&four_groups, 16),
+            action_with_controls(&[stale], 1_000, false),
+            AudioReconciliationAction::WouldUpdateControls
+        );
+
+        let mut conflicting = relay("route-old", "group-a", "backend-new", Some(APP_ID));
+        conflicting.gain_millidb = 0;
+        assert_eq!(
+            action_with_controls(&[conflicting], 1_000, false),
             AudioReconciliationAction::Blocked
         );
     }

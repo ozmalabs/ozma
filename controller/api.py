@@ -4063,6 +4063,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             f"/audio/routing-intent/{encoded_route_id}/experimental-relay",
         )
 
+    @app.post("/api/v1/audio/routing-intent/{route_id}/controls")
+    async def proxy_audio_saved_route_controls(
+        request: Request, route_id: str
+    ) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, controls = await _audio_proxy_json_body(request)
+        from urllib.parse import quote
+
+        encoded_route_id = quote(route_id, safe="")
+        return await _proxy_audio_node(
+            "POST",
+            node,
+            f"/audio/routing-intent/{encoded_route_id}/controls",
+            controls,
+        )
+
     @app.get("/api/v1/audio/routing-intent")
     async def proxy_audio_routing_intent_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
