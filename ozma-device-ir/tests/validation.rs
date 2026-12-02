@@ -128,6 +128,26 @@ fn rejects_deep_expression() {
 }
 
 #[test]
+fn rejects_malformed_onewire_rom_id_statically() {
+    let mut spec = sample_spec();
+    spec.buses = vec![BusBinding {
+        id: "w1".into(),
+        bus: Bus::OneWire {
+            bus: "sysfs".into(),
+        },
+    }];
+    spec.program.sample = vec![Step::OneWireReadTemperature {
+        bus: "w1".into(),
+        rom_id: "28-not-a-rom".into(),
+        into: "temperature".into(),
+    }];
+    let errors = validate(&spec, ValidationLimits::default()).unwrap_err();
+    assert!(errors.iter().any(|diagnostic| {
+        diagnostic.path == "program.sample[0].rom_id" && diagnostic.message.contains("ROM id")
+    }));
+}
+
+#[test]
 fn rejects_undefined_variables_and_output_type_mismatches() {
     let mut spec = sample_spec();
     spec.program.sample = vec![Step::Emit {
