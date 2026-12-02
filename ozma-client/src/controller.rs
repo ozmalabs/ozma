@@ -371,7 +371,13 @@ where
     match value {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(boolean)) => Ok(Some(boolean)),
-        Some(Value::Number(number)) => Ok(Some(number.as_u64().unwrap_or(0) != 0)),
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(0) => Ok(Some(false)),
+            Some(1) => Ok(Some(true)),
+            _ => Err(serde::de::Error::custom(
+                "numeric online value must be 0 or 1",
+            )),
+        },
         Some(Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
             "true" | "yes" | "online" | "up" | "1" => Ok(Some(true)),
             "false" | "no" | "offline" | "down" | "0" => Ok(Some(false)),
@@ -451,6 +457,17 @@ mod tests {
         assert!(!second.online);
         assert!(second.active);
         assert!(second.capabilities.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_numeric_online_values() {
+        for value in ["2", "-1", "1.5"] {
+            let payload = format!(r#"{{"nodes":[{{"id":"node-a","online":{value}}}]}}"#);
+            assert!(
+                serde_json::from_str::<NodeListPayload>(&payload).is_err(),
+                "{value}"
+            );
+        }
     }
 
     #[test]
