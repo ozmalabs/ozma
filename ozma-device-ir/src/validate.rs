@@ -226,10 +226,102 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             &mut errors,
         );
     }
-    for (name, program) in &spec.program.controls {
+    let state_variables = variables.clone();
+    for (name, control) in &spec.program.controls {
         check_id(name, &format!("program.controls.{name}"), &mut errors);
+        for (parameter, declaration) in control.parameters() {
+            check_id(
+                parameter,
+                &format!("program.controls.{name}.parameters.{parameter}"),
+                &mut errors,
+            );
+            let parameter_path = format!("program.controls.{name}.parameters.{parameter}");
+            if state_variables.contains(parameter) {
+                fail(
+                    &mut errors,
+                    parameter_path.clone(),
+                    "parameter name shadows a variable produced by init/sample".into(),
+                );
+            }
+            if declaration.required && declaration.default.is_some() {
+                fail(&mut errors, format!("{parameter_path}.default"), "required parameters must be supplied by every invocation and may not declare a default".into());
+            }
+            if !declaration.required && declaration.default.is_none() {
+                fail(&mut errors, parameter_path.clone(), "optional parameters must declare a default; otherwise expressions could be undefined at runtime".into());
+            }
+            if declaration
+                .min
+                .zip(declaration.max)
+                .is_some_and(|(min, max)| min > max)
+            {
+                fail(
+                    &mut errors,
+                    parameter_path.clone(),
+                    "minimum exceeds maximum".into(),
+                );
+            }
+            if declaration.max_bytes.is_some_and(|max| max > 4096) {
+                fail(
+                    &mut errors,
+                    format!("{parameter_path}.max_bytes"),
+                    "must be at most 4096".into(),
+                );
+            }
+            if !matches!(declaration.ty, crate::ParameterType::Bytes)
+                && declaration.max_bytes.is_some()
+            {
+                fail(
+                    &mut errors,
+                    format!("{parameter_path}.max_bytes"),
+                    "is only valid for bytes parameters".into(),
+                );
+            }
+            if let Some(default) = &declaration.default {
+                let value = match default {
+                    crate::ParameterValue::Integer(v) => crate::Value::Integer(*v),
+                    crate::ParameterValue::Boolean(v) => crate::Value::Boolean(*v),
+                    crate::ParameterValue::Bytes(v) => crate::Value::Bytes(v.clone()),
+                };
+                let ok = matches!(
+                    (&declaration.ty, &value),
+                    (crate::ParameterType::Integer, crate::Value::Integer(_))
+                        | (crate::ParameterType::Boolean, crate::Value::Boolean(_))
+                        | (crate::ParameterType::Bytes, crate::Value::Bytes(_))
+                );
+                if !ok {
+                    fail(
+                        &mut errors,
+                        format!("program.controls.{name}.parameters.{parameter}.default"),
+                        "default has the wrong type".into(),
+                    );
+                }
+                if let crate::Value::Integer(v) = value {
+                    if declaration.min.is_some_and(|min| v < min)
+                        || declaration.max.is_some_and(|max| v > max)
+                    {
+                        fail(
+                            &mut errors,
+                            format!("program.controls.{name}.parameters.{parameter}.default"),
+                            "default is outside the declared range".into(),
+                        );
+                    }
+                }
+                if let crate::Value::Bytes(bytes) = value {
+                    if declaration
+                        .max_bytes
+                        .is_some_and(|max| bytes.len() > max as usize)
+                    {
+                        fail(
+                            &mut errors,
+                            format!("program.controls.{name}.parameters.{parameter}.default"),
+                            "default exceeds the declared byte length".into(),
+                        );
+                    }
+                }
+            }
+        }
         walk_steps(
-            program,
+            control.steps(),
             &format!("program.controls.{name}"),
             1,
             &mut steps,
@@ -501,10 +593,20 @@ fn typecheck(spec: &DeviceSpec, max_depth: usize, errors: &mut Vec<Diagnostic>) 
         max_depth,
         errors,
     );
-    for (name, steps) in &spec.program.controls {
+    for (name, control) in &spec.program.controls {
         let mut control_vars = init_vars.clone();
+        for (parameter, declaration) in control.parameters() {
+            control_vars.insert(
+                parameter.clone(),
+                match declaration.ty {
+                    crate::ParameterType::Integer => ExprType::Integer,
+                    crate::ParameterType::Boolean => ExprType::Boolean,
+                    crate::ParameterType::Bytes => ExprType::Bytes,
+                },
+            );
+        }
         typecheck_steps(
-            steps,
+            control.steps(),
             &format!("program.controls.{name}"),
             &mut control_vars,
             &outputs,

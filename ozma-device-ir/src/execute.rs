@@ -56,7 +56,7 @@ pub enum BusAction {
 /// platform's configured allowlists and timeouts before touching a device.
 pub trait DeviceIo {
     fn perform(&mut self, binding: &BusBinding, action: BusAction)
-    -> Result<Option<Value>, String>;
+        -> Result<Option<Value>, String>;
     fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String>;
 }
 
@@ -137,8 +137,17 @@ impl DeviceInstance {
         name: &str,
         io: &mut impl DeviceIo,
     ) -> Result<ExecutionResult, ExecutionError> {
+        self.control_with_params(name, &BTreeMap::new(), io)
+    }
+
+    pub fn control_with_params(
+        &mut self,
+        name: &str,
+        params: &BTreeMap<String, Value>,
+        io: &mut impl DeviceIo,
+    ) -> Result<ExecutionResult, ExecutionError> {
         self.ensure_initialized()?;
-        let steps = self
+        let control = self
             .spec
             .program
             .controls
@@ -147,12 +156,45 @@ impl DeviceInstance {
                 path: format!("program.controls.{name}"),
                 message: "unknown control".into(),
             })?;
+        let mut control_vars = self.vars.clone();
+        for (parameter, declaration) in control.parameters() {
+            let owned_default = declaration.default.as_ref().map(parameter_value_ref);
+            let value = if declaration.required {
+                params.get(parameter)
+            } else {
+                params.get(parameter).or(owned_default.as_ref())
+            };
+            let Some(value) = value else {
+                if declaration.required {
+                    return Err(ExecutionError {
+                        path: format!("program.controls.{name}.parameters.{parameter}"),
+                        message: "required parameter is missing".into(),
+                    });
+                }
+                continue;
+            };
+            validate_parameter(parameter, declaration, value).map_err(|message| {
+                ExecutionError {
+                    path: format!("program.controls.{name}.parameters.{parameter}"),
+                    message,
+                }
+            })?;
+            control_vars.insert(parameter.clone(), value.clone());
+        }
+        for parameter in params.keys() {
+            if !control.parameters().contains_key(parameter) {
+                return Err(ExecutionError {
+                    path: format!("program.controls.{name}.parameters.{parameter}"),
+                    message: "unknown parameter".into(),
+                });
+            }
+        }
         run_steps(
             &self.spec,
-            steps,
+            control.steps(),
             &format!("program.controls.{name}"),
             io,
-            &mut self.vars,
+            &mut control_vars,
             &mut self.values,
         )?;
         Ok(ExecutionResult {
@@ -174,6 +216,48 @@ impl DeviceInstance {
             })
         }
     }
+}
+
+fn parameter_value_ref(value: &crate::ParameterValue) -> Value {
+    match value {
+        crate::ParameterValue::Integer(v) => Value::Integer(*v),
+        crate::ParameterValue::Boolean(v) => Value::Boolean(*v),
+        crate::ParameterValue::Bytes(v) => Value::Bytes(v.clone()),
+    }
+}
+
+fn validate_parameter(
+    name: &str,
+    declaration: &crate::ControlParameter,
+    value: &Value,
+) -> Result<(), String> {
+    let type_ok = matches!(
+        (&declaration.ty, value),
+        (crate::ParameterType::Integer, Value::Integer(_))
+            | (crate::ParameterType::Boolean, Value::Boolean(_))
+            | (crate::ParameterType::Bytes, Value::Bytes(_))
+    );
+    if !type_ok {
+        return Err(format!("parameter `{name}` has the wrong type"));
+    }
+    if let Value::Integer(v) = value {
+        if declaration.min.is_some_and(|min| *v < min)
+            || declaration.max.is_some_and(|max| *v > max)
+        {
+            return Err(format!("parameter `{name}` is outside its declared range"));
+        }
+    }
+    if let Value::Bytes(bytes) = value {
+        if declaration
+            .max_bytes
+            .is_some_and(|max| bytes.len() > max as usize)
+        {
+            return Err(format!(
+                "parameter `{name}` exceeds its declared byte length"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,7 +292,7 @@ pub fn execute_control(
     name: &str,
     io: &mut impl DeviceIo,
 ) -> Result<ExecutionResult, ExecutionError> {
-    let steps = spec
+    let control = spec
         .program
         .controls
         .get(name)
@@ -216,7 +300,12 @@ pub fn execute_control(
             path: format!("program.controls.{name}"),
             message: "unknown control".into(),
         })?;
-    execute_steps(spec, steps, &format!("program.controls.{name}"), io)
+    execute_steps(
+        spec,
+        control.steps(),
+        &format!("program.controls.{name}"),
+        io,
+    )
 }
 
 fn execute_steps(

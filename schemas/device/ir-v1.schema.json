@@ -55,9 +55,11 @@
       "properties": {
         "init": {"type": "array", "items": {"$ref": "#/$defs/step"}},
         "sample": {"type": "array", "items": {"$ref": "#/$defs/step"}},
-        "controls": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/step"}}}
+        "controls": {"type": "object", "additionalProperties": {"oneOf": [{"type": "array", "items": {"$ref": "#/$defs/step"}}, {"$ref": "#/$defs/control"}]}}
       }, "additionalProperties": false
     },
+    "control": {"type": "object", "required": ["steps"], "properties": {"parameters": {"type": "object", "additionalProperties": {"$ref": "#/$defs/control_parameter"}}, "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}}}, "additionalProperties": false},
+    "control_parameter": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["integer", "boolean", "bytes"]}, "required": {"type": "boolean"}, "default": {}, "min": {"type": "integer"}, "max": {"type": "integer"}, "max_bytes": {"type": "integer", "minimum": 0, "maximum": 4096}}, "allOf": [{"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"default": {"type": "integer"}}}}, {"if": {"properties": {"type": {"const": "boolean"}}}, "then": {"properties": {"default": {"type": "boolean"}}}}, {"if": {"properties": {"type": {"const": "bytes"}}}, "then": {"properties": {"default": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "maxItems": 4096}}}}], "additionalProperties": false},
     "step": {
       "type": "object", "required": ["op"],
       "properties": {

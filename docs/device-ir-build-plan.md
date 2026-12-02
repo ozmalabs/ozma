@@ -266,7 +266,13 @@ text syntax for register/fieldset/field definitions, with a JSON register-map
 fallback for already parsed pipelines. It imports register address, reset,
 width, and bit ranges while retaining an explicit non-executable status and
 semantic-loss checklist. See [`docs/device-ir-ddsl-import.md`](device-ir-ddsl-import.md).
-The importer/CLI tests pass. Commit to be recorded with this checkpoint.
+The importer/CLI tests pass. Commit `df11f3c`.
+
+**Parameterized controls:** named actions now accept typed integer, boolean,
+and bounded byte inputs. Required/default/range rules are validated statically
+and at execution, and parameter variables are type-checked in the action body.
+The original parameterless control representation remains valid. Runtime API
+and node CLI/HTTP wiring are a separate in-progress checkpoint.
 
 **Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
 explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,

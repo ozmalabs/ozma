@@ -214,7 +214,71 @@ pub struct Program {
     pub init: Vec<Step>,
     pub sample: Vec<Step>,
     #[serde(default)]
-    pub controls: BTreeMap<String, Vec<Step>>,
+    pub controls: BTreeMap<String, Control>,
+}
+
+/// A named control with optional typed, bounded inputs. The custom
+/// deserializer keeps the original `"name": [steps]` form valid.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum Control {
+    Steps(Vec<Step>),
+    Definition {
+        #[serde(default)]
+        parameters: BTreeMap<String, ControlParameter>,
+        steps: Vec<Step>,
+    },
+}
+
+impl Control {
+    pub fn steps(&self) -> &[Step] {
+        match self {
+            Self::Steps(steps) => steps,
+            Self::Definition { steps, .. } => steps,
+        }
+    }
+    pub fn parameters(&self) -> &BTreeMap<String, ControlParameter> {
+        static EMPTY: std::sync::OnceLock<BTreeMap<String, ControlParameter>> =
+            std::sync::OnceLock::new();
+        match self {
+            Self::Steps(_) => EMPTY.get_or_init(BTreeMap::new),
+            Self::Definition { parameters, .. } => parameters,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ControlParameter {
+    #[serde(rename = "type")]
+    pub ty: ParameterType,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub default: Option<ParameterValue>,
+    #[serde(default)]
+    pub min: Option<i64>,
+    #[serde(default)]
+    pub max: Option<i64>,
+    /// Maximum byte length for `bytes` parameters, bounded by the validator.
+    #[serde(default)]
+    pub max_bytes: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParameterType {
+    Integer,
+    Boolean,
+    Bytes,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum ParameterValue {
+    Integer(i64),
+    Boolean(bool),
+    Bytes(Vec<u8>),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
