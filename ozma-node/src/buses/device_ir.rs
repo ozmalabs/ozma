@@ -32,8 +32,9 @@ impl BusStateIo {
         }
     }
 
-    /// Bind logical SPI IDs to operator-configured device nodes. The existing
-    /// `BusState` SPI allowlist is checked for every transfer.
+    /// Bind logical SPI IDs to operator-configured device nodes. The
+    /// spec's chip-select label is descriptive; this explicit path mapping and
+    /// the `BusState` SPI allowlist determine where transfers may go.
     pub fn with_spi_device_paths(mut self, paths: BTreeMap<String, String>) -> Self {
         self.spi_device_paths = paths;
         self
@@ -102,14 +103,18 @@ impl BusStateIo {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        let (mode, max_hz) = match &binding.bus {
-            Bus::Spi { mode, max_hz, .. } => (*mode, *max_hz),
+        let (chip_select, mode, max_hz) = match &binding.bus {
+            Bus::Spi {
+                chip_select,
+                mode,
+                max_hz,
+            } => (chip_select, *mode, *max_hz),
             _ => return Err("SPI adapter received a non-SPI binding".into()),
         };
         let device = self.spi_device_paths.get(&binding.id).ok_or_else(|| {
             format!(
-                "logical SPI bus `{}` is not mapped to an allowed node device",
-                binding.id
+                "logical SPI bus `{}` (chip-select label `{chip_select}`) is not mapped to an allowed node device",
+                binding.id,
             )
         })?;
         let BusAction::SpiTransfer { tx, rx_length } = action else {
@@ -173,6 +178,14 @@ impl<'a> DeviceRunner<'a> {
             instance: DeviceInstance::new(&artifact.spec)?,
             io: BusStateIo::new(state, i2c_bus_numbers),
         })
+    }
+
+    /// Bind logical SPI IDs to operator-configured device nodes. As with
+    /// [`BusStateIo::with_spi_device_paths`], the IR chip-select label does
+    /// not grant access; `BusState` checks its SPI allowlist on every transfer.
+    pub fn with_spi_device_paths(mut self, paths: BTreeMap<String, String>) -> Self {
+        self.io = self.io.with_spi_device_paths(paths);
+        self
     }
 
     /// Run the initialization phase once. Calibration values and variables
