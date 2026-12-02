@@ -10,5 +10,8 @@ lint:
     - STANDARD
 
 breaking:
+  # File-level moves are allowed (Session and ApiError moved to session.proto
+  # and error.proto without changing their fully-qualified names). Field,
+  # enum-value and JSON-name compatibility are still enforced.
   use:
-    - FILE
+    - WIRE_JSON

@@ -24,19 +24,25 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17ozma/v1/transport.proto\x12\x07ozma.v1\"\x8d\x02\n\x11\x43hannelDescriptor\x12\n\n\x02id\x18\x01 \x01(\r\x12\"\n\x04kind\x18\x02 \x01(\x0e\x32\x14.ozma.v1.ChannelKind\x12*\n\x08priority\x18\x03 \x01(\x0e\x32\x18.ozma.v1.ChannelPriority\x12\x10\n\x08reliable\x18\x04 \x01(\x08\x12\x15\n\x08track_id\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x13\n\x0bmax_payload\x18\x06 \x01(\r\x12\x0f\n\x07ordered\x18\x07 \x01(\x08\x12\x12\n\x05label\x18\x08 \x01(\tH\x01\x88\x01\x01\x12\x15\n\x08metadata\x18\t \x01(\x0cH\x02\x88\x01\x01\x42\x0b\n\t_track_idB\x08\n\x06_labelB\x0b\n\t_metadata*\x8b\x02\n\rTransportMode\x12\x1e\n\x1aTRANSPORT_MODE_UNSPECIFIED\x10\x00\x12\x17\n\x13TRANSPORT_MODE_QUIC\x10\x01\x12\x16\n\x12TRANSPORT_MODE_UDP\x10\x02\x12\"\n\x1eTRANSPORT_MODE_TCP_INTERLEAVED\x10\x03\x12\x1e\n\x1aTRANSPORT_MODE_UNIX_SOCKET\x10\x04\x12\x16\n\x12TRANSPORT_MODE_SSH\x10\x05\x12\x16\n\x12TRANSPORT_MODE_HLS\x10\x06\x12\x18\n\x14TRANSPORT_MODE_RELAY\x10\x07\x12\x1b\n\x17TRANSPORT_MODE_LOOPBACK\x10\x08*\x89\x02\n\x0b\x43hannelKind\x12\x1c\n\x18\x43HANNEL_KIND_UNSPECIFIED\x10\x00\x12\x18\n\x14\x43HANNEL_KIND_CONTROL\x10\x01\x12\x16\n\x12\x43HANNEL_KIND_INPUT\x10\x02\x12\x16\n\x12\x43HANNEL_KIND_VIDEO\x10\x03\x12\x16\n\x12\x43HANNEL_KIND_AUDIO\x10\x04\x12\x14\n\x10\x43HANNEL_KIND_MIC\x10\x05\x12\x1a\n\x16\x43HANNEL_KIND_TELEMETRY\x10\x06\x12\x15\n\x11\x43HANNEL_KIND_BULK\x10\x07\x12\x17\n\x13\x43HANNEL_KIND_CAMERA\x10\x08\x12\x18\n\x14\x43HANNEL_KIND_DISPLAY\x10\t*\xa4\x01\n\x0f\x43hannelPriority\x12 \n\x1c\x43HANNEL_PRIORITY_UNSPECIFIED\x10\x00\x12\x18\n\x14\x43HANNEL_PRIORITY_LOW\x10\x01\x12\x1b\n\x17\x43HANNEL_PRIORITY_NORMAL\x10\x02\x12\x19\n\x15\x43HANNEL_PRIORITY_HIGH\x10\x03\x12\x1d\n\x19\x43HANNEL_PRIORITY_CRITICAL\x10\x04\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17ozma/v1/transport.proto\x12\x07ozma.v1\"\x8d\x02\n\x11\x43hannelDescriptor\x12\n\n\x02id\x18\x01 \x01(\r\x12\"\n\x04kind\x18\x02 \x01(\x0e\x32\x14.ozma.v1.ChannelKind\x12*\n\x08priority\x18\x03 \x01(\x0e\x32\x18.ozma.v1.ChannelPriority\x12\x10\n\x08reliable\x18\x04 \x01(\x08\x12\x15\n\x08track_id\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x13\n\x0bmax_payload\x18\x06 \x01(\r\x12\x0f\n\x07ordered\x18\x07 \x01(\x08\x12\x12\n\x05label\x18\x08 \x01(\tH\x01\x88\x01\x01\x12\x15\n\x08metadata\x18\t \x01(\x0cH\x02\x88\x01\x01\x42\x0b\n\t_track_idB\x08\n\x06_labelB\x0b\n\t_metadata\"\xfb\x01\n\x13TransportDescriptor\x12$\n\x04mode\x18\x01 \x01(\x0e\x32\x16.ozma.v1.TransportMode\x12\x15\n\x08\x65ndpoint\x18\x02 \x01(\tH\x00\x88\x01\x01\x12\x0e\n\x06secure\x18\x03 \x01(\x08\x12\x11\n\x04\x61lpn\x18\x04 \x01(\tH\x01\x88\x01\x01\x12$\n\x17\x63\x65rtificate_fingerprint\x18\x05 \x01(\tH\x02\x88\x01\x01\x12,\n\x08\x63hannels\x18\x06 \x03(\x0b\x32\x1a.ozma.v1.ChannelDescriptorB\x0b\n\t_endpointB\x07\n\x05_alpnB\x1a\n\x18_certificate_fingerprint\"V\n\rTransportInfo\x12\x10\n\x08\x65ndpoint\x18\x01 \x01(\t\x12\x13\n\x0b\x66ingerprint\x18\x02 \x01(\t\x12\x1e\n\x16\x63\x65rtificate_der_base64\x18\x03 \x01(\t\"w\n\x0cSessionOffer\x12\x12\n\nsession_id\x18\x01 \x01(\t\x12\r\n\x05token\x18\x02 \x01(\t\x12\x30\n\ntransports\x18\x03 \x03(\x0b\x32\x1c.ozma.v1.TransportDescriptor\x12\x12\n\nexpires_at\x18\x04 \x01(\x04*\x8b\x02\n\rTransportMode\x12\x1e\n\x1aTRANSPORT_MODE_UNSPECIFIED\x10\x00\x12\x17\n\x13TRANSPORT_MODE_QUIC\x10\x01\x12\x16\n\x12TRANSPORT_MODE_UDP\x10\x02\x12\"\n\x1eTRANSPORT_MODE_TCP_INTERLEAVED\x10\x03\x12\x1e\n\x1aTRANSPORT_MODE_UNIX_SOCKET\x10\x04\x12\x16\n\x12TRANSPORT_MODE_SSH\x10\x05\x12\x16\n\x12TRANSPORT_MODE_HLS\x10\x06\x12\x18\n\x14TRANSPORT_MODE_RELAY\x10\x07\x12\x1b\n\x17TRANSPORT_MODE_LOOPBACK\x10\x08*\x89\x02\n\x0b\x43hannelKind\x12\x1c\n\x18\x43HANNEL_KIND_UNSPECIFIED\x10\x00\x12\x18\n\x14\x43HANNEL_KIND_CONTROL\x10\x01\x12\x16\n\x12\x43HANNEL_KIND_INPUT\x10\x02\x12\x16\n\x12\x43HANNEL_KIND_VIDEO\x10\x03\x12\x16\n\x12\x43HANNEL_KIND_AUDIO\x10\x04\x12\x14\n\x10\x43HANNEL_KIND_MIC\x10\x05\x12\x1a\n\x16\x43HANNEL_KIND_TELEMETRY\x10\x06\x12\x15\n\x11\x43HANNEL_KIND_BULK\x10\x07\x12\x17\n\x13\x43HANNEL_KIND_CAMERA\x10\x08\x12\x18\n\x14\x43HANNEL_KIND_DISPLAY\x10\t*\xa4\x01\n\x0f\x43hannelPriority\x12 \n\x1c\x43HANNEL_PRIORITY_UNSPECIFIED\x10\x00\x12\x18\n\x14\x43HANNEL_PRIORITY_LOW\x10\x01\x12\x1b\n\x17\x43HANNEL_PRIORITY_NORMAL\x10\x02\x12\x19\n\x15\x43HANNEL_PRIORITY_HIGH\x10\x03\x12\x1d\n\x19\x43HANNEL_PRIORITY_CRITICAL\x10\x04\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ozma.v1.transport_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_TRANSPORTMODE']._serialized_start=309
-  _globals['_TRANSPORTMODE']._serialized_end=576
-  _globals['_CHANNELKIND']._serialized_start=579
-  _globals['_CHANNELKIND']._serialized_end=844
-  _globals['_CHANNELPRIORITY']._serialized_start=847
-  _globals['_CHANNELPRIORITY']._serialized_end=1011
+  _globals['_TRANSPORTMODE']._serialized_start=772
+  _globals['_TRANSPORTMODE']._serialized_end=1039
+  _globals['_CHANNELKIND']._serialized_start=1042
+  _globals['_CHANNELKIND']._serialized_end=1307
+  _globals['_CHANNELPRIORITY']._serialized_start=1310
+  _globals['_CHANNELPRIORITY']._serialized_end=1474
   _globals['_CHANNELDESCRIPTOR']._serialized_start=37
   _globals['_CHANNELDESCRIPTOR']._serialized_end=306
+  _globals['_TRANSPORTDESCRIPTOR']._serialized_start=309
+  _globals['_TRANSPORTDESCRIPTOR']._serialized_end=560
+  _globals['_TRANSPORTINFO']._serialized_start=562
+  _globals['_TRANSPORTINFO']._serialized_end=648
+  _globals['_SESSIONOFFER']._serialized_start=650
+  _globals['_SESSIONOFFER']._serialized_end=769
 # @@protoc_insertion_point(module_scope)

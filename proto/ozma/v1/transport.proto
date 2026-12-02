@@ -68,3 +68,30 @@ message ChannelDescriptor {
   optional string label = 8;
   optional bytes metadata = 9;
 }
+
+// A transport endpoint a client may use for a session.
+message TransportDescriptor {
+  TransportMode mode = 1;
+  optional string endpoint = 2;
+  bool secure = 3;
+  optional string alpn = 4;
+  optional string certificate_fingerprint = 5;
+  repeated ChannelDescriptor channels = 6;
+}
+
+// How a client obtains the native transport endpoint and the certificate it
+// must pin. The certificate is base64 DER.
+message TransportInfo {
+  string endpoint = 1;
+  string fingerprint = 2;
+  string certificate_der_base64 = 3;
+}
+
+// What a client receives after creating a session and before it connects
+// media. The token is scoped to the session and short-lived.
+message SessionOffer {
+  string session_id = 1;
+  string token = 2;
+  repeated TransportDescriptor transports = 3;
+  uint64 expires_at = 4;
+}

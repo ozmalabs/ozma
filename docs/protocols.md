@@ -112,13 +112,17 @@ Nodes announce themselves using mDNS.
 
 | Key | Example | Meaning |
 |---|---|---|
-| `proto` | `ozma/0.1` | Protocol version |
+| `proto` | `1` | Protocol major version (integer). A future minor is advertised as `proto_major`/`proto_minor`. |
 | `role` | `node`, `video-node`, `room-mic` | Node function |
-| `caps` | `hid,audio,camera` | Declared capabilities |
-| `hid_port` | `7331` | HID listener port |
-| `audio_port` | `6980` | Audio port |
+| `cap` | `hid,audio,camera` | Comma-separated declared capabilities |
+| `api_port` | `7382` | Node HTTP API port |
+| `quic_port` | `4433` | Native QUIC/WebTransport port, when enabled |
+| `hid_port` | `7331` | HID listener port (legacy UDP) |
+| `audio_port` | `6980` | VBAN audio port |
+| `stream_port` / `stream_path` | `7382` / `/hls` | Capture stream endpoint |
 | `hw` | `milkv-duo-s` | Hardware platform identifier |
 | `fw` | `0.1.3` | Firmware version string |
+| `machine_class` | `workstation` | `workstation`, `server`, `kiosk` or `camera` |
 
 **Controller behavior**:
 
@@ -330,9 +334,10 @@ Bytes 10-N:  Ciphertext + 16-byte Poly1305 MAC
 | Type | Value | Payload |
 |------|-------|---------|
 | Keyboard | 0x01 | 8-byte HID boot protocol report |
-| Mouse | 0x02 | 6-byte absolute mouse report |
+| Mouse (absolute) | 0x02 | 6-byte absolute mouse report |
 | Audio | 0x03 | VBAN or Opus frame |
 | Control | 0x04 | JSON control message |
+| Mouse (relative) | 0x05 | Relative motion report |
 | Keepalive | 0xFF | Empty |
 
 ### Session Establishment
@@ -343,20 +348,21 @@ Bytes 10-N:  Ciphertext + 16-byte Poly1305 MAC
 4. Both compute X25519 DH → HKDF-SHA256 → session keys (separate send/recv)
 5. Channel binding: both verify a session ID derived from the transcript hash
 
-### Message Versioning
+## Message Versioning
 
-The version byte (`0x01`) allows future protocol evolution. Nodes and controllers negotiate the highest mutually-supported version during session establishment. The current version is `0x01` — breaking changes will increment this.
+The protocol package version is `ozma.v1`. A new major version may break the
+wire contract; a new minor version only adds messages or fields and must remain
+readable by older decoders. `ProtocolVersion` is exchanged in `Hello`,
+`HelloAck`, mDNS (`proto_major`/`proto_minor`) and registration.
 
-### Future Evaluation
+`Hello` and `HelloAck` are always JSON so legacy clients can negotiate without
+encoding sniffing. `HelloAck.wire_format` selects the encoding for every later
+control message: native peers select protobuf, browser and legacy peers keep
+JSON for the documented compatibility window.
 
-The current wire format uses `struct.pack()` for binary encoding. This was chosen for:
-- Minimal overhead (26 bytes vs ~50+ for protobuf framing)
-- Direct portability to Rust (`sodiumoxide` crate, byte-level compatibility)
-- No external dependencies or code generation
+The legacy UDP AEAD envelope is separate from the session protocol and remains
+in use by controller-compatible HID/audio until the encrypted path is
+implemented by the Rust node. The table above is the implementation contract;
+the older `protocol/specs` documents (which used different values) are retired.
+The SDK owns the protocol specifications from Wave 4 onward.
 
-For V1.2 (native game streaming protocol), we may evaluate:
-- **Protobuf**: Better schema evolution, but adds codegen dependency and framing overhead
-- **FlatBuffers**: Zero-copy reads, good for streaming, but more complex API
-- **Current approach**: Sufficient for HID/audio/control; streaming may benefit from richer framing
-
-Decision deferred to V1.2 implementation.

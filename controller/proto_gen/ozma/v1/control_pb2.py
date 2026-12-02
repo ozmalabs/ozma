@@ -25,26 +25,36 @@ _sym_db = _symbol_database.Default()
 from ozma.v1 import action_pb2 as ozma_dot_v1_dot_action__pb2
 from ozma.v1 import data_pb2 as ozma_dot_v1_dot_data__pb2
 from ozma.v1 import display_pb2 as ozma_dot_v1_dot_display__pb2
+from ozma.v1 import error_pb2 as ozma_dot_v1_dot_error__pb2
+from ozma.v1 import input_pb2 as ozma_dot_v1_dot_input__pb2
 from ozma.v1 import scene_pb2 as ozma_dot_v1_dot_scene__pb2
-from ozma.v1 import transport_pb2 as ozma_dot_v1_dot_transport__pb2
+from ozma.v1 import session_pb2 as ozma_dot_v1_dot_session__pb2
 from ozma.v1 import version_pb2 as ozma_dot_v1_dot_version__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x15ozma/v1/control.proto\x12\x07ozma.v1\x1a\x14ozma/v1/action.proto\x1a\x12ozma/v1/data.proto\x1a\x15ozma/v1/display.proto\x1a\x13ozma/v1/scene.proto\x1a\x17ozma/v1/transport.proto\x1a\x15ozma/v1/version.proto\"\x99\x02\n\x05Hello\x12\x12\n\nsession_id\x18\x01 \x01(\t\x12\r\n\x05token\x18\x02 \x01(\t\x12*\n\x08protocol\x18\x03 \x01(\x0b\x32\x18.ozma.v1.ProtocolVersion\x12)\n\x0cwire_formats\x18\x04 \x03(\x0e\x32\x13.ozma.v1.WireFormat\x12-\n\x07\x64isplay\x18\x05 \x01(\x0b\x32\x1c.ozma.v1.DisplayCapabilities\x12\x16\n\tclient_id\x18\x06 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x0c\x63\x61pabilities\x18\x07 \x03(\t\x12+\n\x0b\x64\x65\x66initions\x18\x08 \x03(\x0b\x32\x16.ozma.v1.DefinitionRefB\x0c\n\n_client_id\"\xb1\x02\n\x08HelloAck\x12!\n\x07session\x18\x01 \x01(\x0b\x32\x10.ozma.v1.Session\x12(\n\x0bwire_format\x18\x02 \x01(\x0e\x32\x13.ozma.v1.WireFormat\x12-\n\x07\x64isplay\x18\x03 \x01(\x0b\x32\x1c.ozma.v1.DisplayCapabilities\x12*\n\x08protocol\x18\x04 \x01(\x0b\x32\x18.ozma.v1.ProtocolVersion\x12\x16\n\tserver_id\x18\x05 \x01(\tH\x00\x88\x01\x01\x12/\n\ndefinition\x18\x06 \x01(\x0b\x32\x16.ozma.v1.DefinitionRefH\x01\x88\x01\x01\x12\x17\n\x0fneed_definition\x18\x07 \x01(\x08\x42\x0c\n\n_server_idB\r\n\x0b_definition\"\x87\x02\n\x07Session\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0f\n\x07node_id\x18\x02 \x01(\t\x12\x19\n\x11\x63reated_at_micros\x18\x03 \x01(\x04\x12\x1e\n\x11\x65xpires_at_micros\x18\x04 \x01(\x04H\x00\x88\x01\x01\x12\x15\n\x08revision\x18\x05 \x01(\x04H\x01\x88\x01\x01\x12,\n\x08\x63hannels\x18\x06 \x03(\x0b\x32\x1a.ozma.v1.ChannelDescriptor\x12.\n\ttransport\x18\x07 \x01(\x0e\x32\x16.ozma.v1.TransportModeH\x02\x88\x01\x01\x42\x14\n\x12_expires_at_microsB\x0b\n\t_revisionB\x0c\n\n_transport\"\xc0\x01\n\x08\x41piError\x12\x0c\n\x04\x63ode\x18\x01 \x01(\t\x12\x0f\n\x07message\x18\x02 \x01(\t\x12\x13\n\x06\x64\x65tail\x18\x03 \x01(\tH\x00\x88\x01\x01\x12\x19\n\x0c\x64\x65tails_json\x18\x04 \x01(\x0cH\x01\x88\x01\x01\x12\x11\n\tretryable\x18\x05 \x01(\x08\x12\x1f\n\x12retry_after_micros\x18\x06 \x01(\x04H\x02\x88\x01\x01\x42\t\n\x07_detailB\x0f\n\r_details_jsonB\x15\n\x13_retry_after_micros\"\x89\x04\n\x0e\x43ontrolMessage\x12\x1f\n\x05hello\x18\x01 \x01(\x0b\x32\x0e.ozma.v1.HelloH\x00\x12&\n\thello_ack\x18\x02 \x01(\x0b\x32\x11.ozma.v1.HelloAckH\x00\x12#\n\x07session\x18\x03 \x01(\x0b\x32\x10.ozma.v1.SessionH\x00\x12\"\n\x05\x65rror\x18\x04 \x01(\x0b\x32\x11.ozma.v1.ApiErrorH\x00\x12,\n\x0cscene_commit\x18\x05 \x01(\x0b\x32\x14.ozma.v1.SceneCommitH\x00\x12*\n\x0b\x64\x61ta_update\x18\x06 \x01(\x0b\x32\x13.ozma.v1.DataUpdateH\x00\x12\x34\n\x10\x64\x65\x66inition_patch\x18\x07 \x01(\x0b\x32\x18.ozma.v1.DefinitionPatchH\x00\x12.\n\raction_invoke\x18\x08 \x01(\x0b\x32\x15.ozma.v1.ActionInvokeH\x00\x12\x36\n\x11interaction_event\x18\t \x01(\x0b\x32\x19.ozma.v1.InteractionEventH\x00\x12\x30\n\ndefinition\x18\n \x01(\x0b\x32\x1a.ozma.v1.DisplayDefinitionH\x00\x12\x30\n\x0e\x64\x65\x66inition_ref\x18\x0b \x01(\x0b\x32\x16.ozma.v1.DefinitionRefH\x00\x42\t\n\x07messageb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x15ozma/v1/control.proto\x12\x07ozma.v1\x1a\x14ozma/v1/action.proto\x1a\x12ozma/v1/data.proto\x1a\x15ozma/v1/display.proto\x1a\x13ozma/v1/error.proto\x1a\x13ozma/v1/input.proto\x1a\x13ozma/v1/scene.proto\x1a\x15ozma/v1/session.proto\x1a\x15ozma/v1/version.proto\"\x99\x02\n\x05Hello\x12\x12\n\nsession_id\x18\x01 \x01(\t\x12\r\n\x05token\x18\x02 \x01(\t\x12*\n\x08protocol\x18\x03 \x01(\x0b\x32\x18.ozma.v1.ProtocolVersion\x12)\n\x0cwire_formats\x18\x04 \x03(\x0e\x32\x13.ozma.v1.WireFormat\x12-\n\x07\x64isplay\x18\x05 \x01(\x0b\x32\x1c.ozma.v1.DisplayCapabilities\x12\x16\n\tclient_id\x18\x06 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x0c\x63\x61pabilities\x18\x07 \x03(\t\x12+\n\x0b\x64\x65\x66initions\x18\x08 \x03(\x0b\x32\x16.ozma.v1.DefinitionRefB\x0c\n\n_client_id\"\xb1\x02\n\x08HelloAck\x12!\n\x07session\x18\x01 \x01(\x0b\x32\x10.ozma.v1.Session\x12(\n\x0bwire_format\x18\x02 \x01(\x0e\x32\x13.ozma.v1.WireFormat\x12-\n\x07\x64isplay\x18\x03 \x01(\x0b\x32\x1c.ozma.v1.DisplayCapabilities\x12*\n\x08protocol\x18\x04 \x01(\x0b\x32\x18.ozma.v1.ProtocolVersion\x12\x16\n\tserver_id\x18\x05 \x01(\tH\x00\x88\x01\x01\x12/\n\ndefinition\x18\x06 \x01(\x0b\x32\x16.ozma.v1.DefinitionRefH\x01\x88\x01\x01\x12\x17\n\x0fneed_definition\x18\x07 \x01(\x08\x42\x0c\n\n_server_idB\r\n\x0b_definition\"\x15\n\x04Ping\x12\r\n\x05nonce\x18\x01 \x01(\x04\"\x15\n\x04Pong\x12\r\n\x05nonce\x18\x01 \x01(\x04\")\n\x03\x42ye\x12\"\n\x06reason\x18\x01 \x01(\x0e\x32\x12.ozma.v1.EndReason\",\n\x0c\x43\x61ptureStart\x12\r\n\x05video\x18\x01 \x01(\x08\x12\r\n\x05\x61udio\x18\x02 \x01(\x08\"+\n\x0b\x43\x61ptureStop\x12\r\n\x05video\x18\x01 \x01(\x08\x12\r\n\x05\x61udio\x18\x02 \x01(\x08\"\xc5\x01\n\x0c\x43\x61ptureState\x12\r\n\x05video\x18\x01 \x01(\x08\x12\r\n\x05\x61udio\x18\x02 \x01(\x08\x12\x18\n\x0bvideo_codec\x18\x03 \x01(\tH\x00\x88\x01\x01\x12\x12\n\x05width\x18\x04 \x01(\rH\x01\x88\x01\x01\x12\x13\n\x06height\x18\x05 \x01(\rH\x02\x88\x01\x01\x12%\n\x05\x65rror\x18\x06 \x01(\x0b\x32\x11.ozma.v1.ApiErrorH\x03\x88\x01\x01\x42\x0e\n\x0c_video_codecB\x08\n\x06_widthB\t\n\x07_heightB\x08\n\x06_error\"\xdd\x07\n\x0e\x43ontrolMessage\x12\x1f\n\x05hello\x18\x01 \x01(\x0b\x32\x0e.ozma.v1.HelloH\x00\x12&\n\thello_ack\x18\x02 \x01(\x0b\x32\x11.ozma.v1.HelloAckH\x00\x12#\n\x07session\x18\x03 \x01(\x0b\x32\x10.ozma.v1.SessionH\x00\x12\"\n\x05\x65rror\x18\x04 \x01(\x0b\x32\x11.ozma.v1.ApiErrorH\x00\x12,\n\x0cscene_commit\x18\x05 \x01(\x0b\x32\x14.ozma.v1.SceneCommitH\x00\x12*\n\x0b\x64\x61ta_update\x18\x06 \x01(\x0b\x32\x13.ozma.v1.DataUpdateH\x00\x12\x34\n\x10\x64\x65\x66inition_patch\x18\x07 \x01(\x0b\x32\x18.ozma.v1.DefinitionPatchH\x00\x12.\n\raction_invoke\x18\x08 \x01(\x0b\x32\x15.ozma.v1.ActionInvokeH\x00\x12\x36\n\x11interaction_event\x18\t \x01(\x0b\x32\x19.ozma.v1.InteractionEventH\x00\x12\x30\n\ndefinition\x18\n \x01(\x0b\x32\x1a.ozma.v1.DisplayDefinitionH\x00\x12\x30\n\x0e\x64\x65\x66inition_ref\x18\x0b \x01(\x0b\x32\x16.ozma.v1.DefinitionRefH\x00\x12$\n\x05input\x18\x0c \x01(\x0b\x32\x13.ozma.v1.InputEventH\x00\x12.\n\rinput_latency\x18\r \x01(\x0b\x32\x15.ozma.v1.InputLatencyH\x00\x12\x35\n\x11input_latency_ack\x18\x0e \x01(\x0b\x32\x18.ozma.v1.InputLatencyAckH\x00\x12&\n\x05\x65vent\x18\x0f \x01(\x0b\x32\x15.ozma.v1.SessionEventH\x00\x12\x1d\n\x04ping\x18\x10 \x01(\x0b\x32\r.ozma.v1.PingH\x00\x12\x1d\n\x04pong\x18\x11 \x01(\x0b\x32\r.ozma.v1.PongH\x00\x12\x1b\n\x03\x62ye\x18\x12 \x01(\x0b\x32\x0c.ozma.v1.ByeH\x00\x12.\n\rcapture_start\x18\x13 \x01(\x0b\x32\x15.ozma.v1.CaptureStartH\x00\x12,\n\x0c\x63\x61pture_stop\x18\x14 \x01(\x0b\x32\x14.ozma.v1.CaptureStopH\x00\x12.\n\rcapture_state\x18\x15 \x01(\x0b\x32\x15.ozma.v1.CaptureStateH\x00\x12\x34\n\x10keyframe_request\x18\x16 \x01(\x0b\x32\x18.ozma.v1.KeyframeRequestH\x00\x42\t\n\x07messageb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ozma.v1.control_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_HELLO']._serialized_start=169
-  _globals['_HELLO']._serialized_end=450
-  _globals['_HELLOACK']._serialized_start=453
-  _globals['_HELLOACK']._serialized_end=758
-  _globals['_SESSION']._serialized_start=761
-  _globals['_SESSION']._serialized_end=1024
-  _globals['_APIERROR']._serialized_start=1027
-  _globals['_APIERROR']._serialized_end=1219
-  _globals['_CONTROLMESSAGE']._serialized_start=1222
-  _globals['_CONTROLMESSAGE']._serialized_end=1743
+  _globals['_HELLO']._serialized_start=209
+  _globals['_HELLO']._serialized_end=490
+  _globals['_HELLOACK']._serialized_start=493
+  _globals['_HELLOACK']._serialized_end=798
+  _globals['_PING']._serialized_start=800
+  _globals['_PING']._serialized_end=821
+  _globals['_PONG']._serialized_start=823
+  _globals['_PONG']._serialized_end=844
+  _globals['_BYE']._serialized_start=846
+  _globals['_BYE']._serialized_end=887
+  _globals['_CAPTURESTART']._serialized_start=889
+  _globals['_CAPTURESTART']._serialized_end=933
+  _globals['_CAPTURESTOP']._serialized_start=935
+  _globals['_CAPTURESTOP']._serialized_end=978
+  _globals['_CAPTURESTATE']._serialized_start=981
+  _globals['_CAPTURESTATE']._serialized_end=1178
+  _globals['_CONTROLMESSAGE']._serialized_start=1181
+  _globals['_CONTROLMESSAGE']._serialized_end=2170
 # @@protoc_insertion_point(module_scope)

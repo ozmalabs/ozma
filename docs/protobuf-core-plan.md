@@ -453,6 +453,31 @@ Acceptance:
 
 ## 14. Implementation status
 
+### Protocol completion (2026-12-02)
+
+Wave 1 of `internal/specs/protocol.proto-completion.md` is complete:
+
+- The package now has the planned 13 files: `ids`, `error`, `capability`,
+  `transport`, `session`, `display`, `scene`, `data`, `action`, `input`,
+  `aperture`, `diagnostics`, `control`, plus `version`.
+- `Session` and `ApiError` moved to `session.proto` / `error.proto` without
+  changing their fully-qualified names.
+- `ControlMessage` now carries every JSON control variant: input, latency
+  probe/ack, session events, ping/pong, bye, capture start/stop/state and
+  keyframe requests (field numbers 12–22).
+- `transport.proto` gained `TransportDescriptor`, `TransportInfo` and
+  `SessionOffer`; `display.proto` gained the virtual-display and `DisplayEvent`
+  types.
+- `ozma-protocol-proto/tests/new_messages.rs` round-trips every new message;
+  `buf lint`, `buf format` and `buf breaking` (now `WIRE_JSON`, allowing
+  file moves without changing fully-qualified names) pass.
+- Python bindings were regenerated and committed.
+- `proto/baseline.bin` was rebuilt with source info.
+
+Wave 2 (control codec per negotiated `WireFormat`) and Wave 3 (version
+negotiation in mDNS/registration/HTTP) are next; the canonical files then move
+to `ozma-sdk` as described in `internal/specs/sdk.ozma-sdk.md`.
+
 Completed in this execution:
 
 - `proto/ozma/v1` covers version/wire format, display methods, display

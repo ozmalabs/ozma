@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// What a node can do. A controller or client plans a session from this rather
+// than asking a user to choose a codec or port.
+
+syntax = "proto3";
+
+package ozma.v1;
+
+import "ozma/v1/display.proto";
+import "ozma/v1/transport.proto";
+import "ozma/v1/version.proto";
+
+// Media codec identifiers.
+enum Codec {
+  CODEC_UNSPECIFIED = 0;
+  CODEC_H264 = 1;
+  CODEC_HEVC = 2;
+  CODEC_AV1 = 3;
+  CODEC_MJPEG = 4;
+  CODEC_OPUS = 5;
+  CODEC_AAC = 6;
+  CODEC_PCM_S16LE = 7;
+}
+
+// Pixel color encoding.
+enum ColorFormat {
+  COLOR_FORMAT_UNSPECIFIED = 0;
+  COLOR_FORMAT_SDR = 1;
+  COLOR_FORMAT_HDR10 = 2;
+  COLOR_FORMAT_HDR10_PLUS = 3;
+  COLOR_FORMAT_DOLBY_VISION = 4;
+}
+
+// How a capture source is reached.
+enum CaptureKind {
+  CAPTURE_KIND_UNSPECIFIED = 0;
+  CAPTURE_KIND_V4L2 = 1;
+  CAPTURE_KIND_KMS = 2;
+  CAPTURE_KIND_PIPE_WIRE = 3;
+  CAPTURE_KIND_QMP = 4;
+  CAPTURE_KIND_DBUS = 5;
+  CAPTURE_KIND_LOOKING_GLASS = 6;
+  CAPTURE_KIND_VNC = 7;
+  CAPTURE_KIND_X11 = 8;
+  CAPTURE_KIND_DXGI = 9;
+  CAPTURE_KIND_HDMI_SINK = 10;
+  CAPTURE_KIND_FAKE = 11;
+}
+
+// Hardware or software encoder backend.
+enum EncoderBackend {
+  ENCODER_BACKEND_UNSPECIFIED = 0;
+  ENCODER_BACKEND_VAAPI = 1;
+  ENCODER_BACKEND_NVENC = 2;
+  ENCODER_BACKEND_QSV = 3;
+  ENCODER_BACKEND_V4L2M2M = 4;
+  ENCODER_BACKEND_SOFTWARE = 5;
+  ENCODER_BACKEND_FAKE = 6;
+}
+
+// A video format a session can negotiate.
+message MediaFormat {
+  Codec codec = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  uint32 fps = 4;
+  uint32 bitrate_kbps = 5;
+  ColorFormat color = 6;
+  bool hdr = 7;
+}
+
+// An audio format a session can negotiate.
+message AudioFormat {
+  Codec codec = 1;
+  uint32 sample_rate = 2;
+  uint32 channels = 3;
+  uint32 bitrate_kbps = 4;
+}
+
+// A single capturable source.
+message CaptureCapability {
+  string id = 1;
+  string name = 2;
+  CaptureKind kind = 3;
+  repeated string formats = 4;
+  uint32 max_width = 5;
+  uint32 max_height = 6;
+  uint32 max_fps = 7;
+  bool compressed = 8;
+  bool hdr = 9;
+  bool has_audio = 10;
+}
+
+// A codec/backend combination the node can actually run.
+message EncodeCapability {
+  Codec codec = 1;
+  EncoderBackend backend = 2;
+  bool hardware = 3;
+  uint32 max_width = 4;
+  uint32 max_height = 5;
+  uint32 max_fps = 6;
+  bool hdr = 7;
+  repeated string profiles = 8;
+}
+
+// Audio capture and playback capability.
+message AudioCapability {
+  bool capture = 1;
+  bool playback = 2;
+  bool mic = 3;
+  repeated Codec codecs = 4;
+  repeated uint32 sample_rates = 5;
+  uint32 channels = 6;
+}
+
+// Input paths the node can expose.
+message InputCapability {
+  bool keyboard = 1;
+  bool mouse_absolute = 2;
+  bool mouse_relative = 3;
+  bool gamepad = 4;
+  bool touch = 5;
+  bool pen = 6;
+  bool clipboard = 7;
+  bool release_all = 8;
+}
+
+// USB gadget and USB/IP support.
+message UsbCapability {
+  bool gadget = 1;
+  bool usbip = 2;
+  bool virtual_media = 3;
+}
+
+// Power and physical controls.
+message PowerCapability {
+  bool wake_on_lan = 1;
+  bool reset = 2;
+  bool power_off = 3;
+  bool relay = 4;
+  bool current_sense = 5;
+  bool rgb = 6;
+}
+
+// Resource envelope advertised to the controller.
+message ResourceBudget {
+  uint32 max_sessions = 1;
+  uint32 max_tracks = 2;
+  uint32 max_bitrate_kbps = 3;
+  uint32 max_remote_displays = 4;
+}
+
+// Everything a controller or client needs to plan a session.
+message NodeCapabilities {
+  ProtocolVersion protocol = 1;
+  string node_id = 2;
+  string name = 3;
+  string platform = 4;
+  repeated CaptureCapability capture = 5;
+  repeated EncodeCapability encode = 6;
+  AudioCapability audio = 7;
+  InputCapability input = 8;
+  repeated TransportMode transport = 9;
+  VirtualDisplayCaps display = 10;
+  UsbCapability usb = 11;
+  PowerCapability power = 12;
+  ResourceBudget budget = 13;
+}

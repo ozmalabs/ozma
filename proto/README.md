@@ -8,13 +8,20 @@ bindings are generated from the same files.
 
 ```text
 proto/ozma/v1/
-  version.proto    # ProtocolVersion, WireFormat
-  display.proto    # RenderingTier, DisplayMethod, DataSchema, capabilities
-  scene.proto      # SceneSnapshot, SceneCommit, SceneNode, SceneOp
-  data.proto       # DisplayDefinition, FieldDef, DataUpdate, FieldValue
-  action.proto     # ActionDef, ActionInvoke, InteractionEvent
-  control.proto    # Hello, HelloAck, Session, ApiError, ControlMessage
-  transport.proto  # TransportMode, ChannelKind, ChannelDescriptor
+  version.proto      # ProtocolVersion, WireFormat
+  ids.proto          # NodeId, SessionId, ClientId, TrackId, DisplayId
+  error.proto        # ApiError, ErrorCode
+  capability.proto   # NodeCapabilities and media/format types
+  transport.proto    # TransportMode, channels, TransportInfo, SessionOffer
+  session.proto      # Session, SessionSpec, consent, SessionEvent
+  display.proto      # DisplayMethod, capabilities, virtual displays, DisplayEvent
+  scene.proto        # SceneSnapshot, SceneCommit, SceneNode, SceneOp
+  data.proto         # DisplayDefinition, FieldDef, DataUpdate, FieldValue
+  action.proto       # ActionDef, ActionInvoke, InteractionEvent
+  input.proto        # InputEvent, latency probes, KeyframeRequest
+  aperture.proto     # Aperture policy frames, proposals, receipts
+  diagnostics.proto  # DiagnosticReport, RuntimeMetrics
+  control.proto      # Hello, HelloAck, ControlMessage and control envelopes
 ```
 
 All files use `package ozma.v1` and proto3.
@@ -28,77 +35,20 @@ All files use `package ozma.v1` and proto3.
 - Use `optional` when field presence is meaningful (for example negotiated
   values and nullable scene structure).
 - Use `oneof` for polymorphic content: scene node content, scene operations,
-  field values, interaction events, and the control envelope.
-- JSON is carried as `bytes` only for display definitions and definition
-  patches. Steady-state scene, data, and action traffic is protobuf.
+  field values, input events, and the control envelope.
+- JSON is carried as `bytes` only for display definitions, definition patches
+  and structured error details. Steady-state scene, data, action and control
+  traffic is protobuf.
 - New channel kinds are appended after existing values so channel identifiers
   do not shift.
+- `Hello` and `HelloAck` are always JSON; `HelloAck.wire_format` selects the
+  encoding for every later control message.
+- File moves are allowed when the fully-qualified message name is unchanged;
+  `buf breaking` runs with `WIRE_JSON`.
 
 ## Related crates
 
 - `ozma-protocol-proto` — generated prost and pbjson bindings, plus the embedded
   `FileDescriptorSet`.
-- `ozma-display-protocol` — stable tag + protobuf codec for the reliable
-  Display channel, domain/protobuf conversions, and the client-side display
-  session state machine.
-- `ozma-display-definition` — canonical JSON parsing, BLAKE3 hashing, RFC 6902
-  patching, and compiled field/action tables.
-
-## Building the Rust bindings
-
-```sh
-cargo test -p ozma-protocol-proto
-```
-
-`ozma-protocol-proto/build.rs` compiles every `proto/ozma/v1/*.proto` file with
-prost-build, writes a `FileDescriptorSet` to `OUT_DIR/ozma_v1_descriptor.bin`,
-and generates pbjson serde implementations. The descriptor set is re-exported as
-`ozma_protocol_proto::FILE_DESCRIPTOR_SET`.
-
-The build uses `protoc-bin-vendored` unless `PROTOC` is already set in the
-environment, so a system `protoc` is not required.
-
-## Linting and compatibility
-
-`buf` is not required to build or test the crate. Install buf 1.75.0 (the
-version CI pins) to run the schema checks:
-
-```sh
-buf lint
-buf format --diff --exit-code
-buf breaking --against proto/baseline.bin
-```
-
-`buf.yaml` uses the v2 module syntax with `STANDARD` lint and `FILE` breaking
-categories. `buf.gen.yaml` is an optional cross-language generation path; see
-the comments in that file for prerequisites.
-
-### Compatibility baseline
-
-`proto/baseline.bin` is the committed Buf image (wire-compatible with a
-`FileDescriptorSet`) that `buf breaking` compares against. It is generated from
-the current schema with:
-
-```sh
-buf build --exclude-source-info -o proto/baseline.bin
-```
-
-Source info is excluded so the baseline stays small (about 11 KiB) and
-deterministic for a given schema and buf version. The `proto` CI job runs lint,
-format, and `buf breaking --against proto/baseline.bin` on every push and pull
-request, so a wire-incompatible change fails until it is fixed or the baseline
-is intentionally advanced.
-
-### Updating the baseline
-
-```sh
-scripts/update_proto_baseline.sh
-```
-
-The script runs `buf lint`, regenerates `proto/baseline.bin` from the repository
-root, and prints its SHA-256. Run it only for an intentional, wire-compatible
-release baseline: regenerating the file accepts the current schema as the new
-compatibility floor and discards the previous one. Within a major protocol
-version, prefer additive changes (new fields/messages; reserve removed field
-numbers and names). Reset the baseline only when a major version intentionally
-changes the wire contract, and note that in the commit message.
+- `ozma-protocol` — hand-written domain types and the legacy JSON control
+  model. These are converted to and from the generated types.

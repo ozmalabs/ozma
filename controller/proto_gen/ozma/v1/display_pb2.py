@@ -22,27 +22,56 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
+from ozma.v1 import error_pb2 as ozma_dot_v1_dot_error__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x15ozma/v1/display.proto\x12\x07ozma.v1\"\xed\x01\n\rDisplayMethod\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0f\n\x07\x61\x63\x63\x65pts\x18\x02 \x03(\t\x12\x0f\n\x07schemas\x18\x03 \x03(\t\x12)\n\x08location\x18\x04 \x01(\x0e\x32\x17.ozma.v1.MethodLocation\x12\x0f\n\x07outputs\x18\x05 \x03(\t\x12*\n\x0cinteractions\x18\x06 \x03(\x0e\x32\x14.ozma.v1.Interaction\x12!\n\x14\x63onfiguration_schema\x18\x07 \x01(\tH\x00\x88\x01\x01\x42\x17\n\x15_configuration_schemaJ\x04\x08\x08\x10\tR\x04tier\"\x9d\x01\n\tDataField\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\x12\n\nvalue_type\x18\x02 \x01(\t\x12\x11\n\x04unit\x18\x03 \x01(\tH\x00\x88\x01\x01\x12\x13\n\x0b\x65num_values\x18\x04 \x03(\t\x12\x10\n\x08required\x18\x05 \x01(\x08\x12\x1a\n\rdefault_value\x18\x06 \x01(\tH\x01\x88\x01\x01\x42\x07\n\x05_unitB\x10\n\x0e_default_value\"\xab\x01\n\nDataSchema\x12\n\n\x02id\x18\x01 \x01(\t\x12\"\n\x06\x66ields\x18\x02 \x03(\x0b\x32\x12.ozma.v1.DataField\x12\x13\n\x0bupdate_mode\x18\x03 \x01(\t\x12\x1f\n\x12max_update_rate_hz\x18\x04 \x01(\rH\x00\x88\x01\x01\x12\x14\n\x07version\x18\x05 \x01(\rH\x01\x88\x01\x01\x42\x15\n\x13_max_update_rate_hzB\n\n\x08_version\"\xe5\x01\n\x13\x44isplayCapabilities\x12\x16\n\x0escene_versions\x18\x01 \x03(\r\x12\'\n\x07methods\x18\x02 \x03(\x0b\x32\x16.ozma.v1.DisplayMethod\x12%\n\x05tiers\x18\x03 \x03(\x0e\x32\x16.ozma.v1.RenderingTier\x12\x0f\n\x07schemas\x18\x04 \x03(\t\x12\x1f\n\x12max_update_rate_hz\x18\x05 \x01(\rH\x00\x88\x01\x01\x12\x1d\n\x15resource_budget_bytes\x18\x06 \x01(\x04\x42\x15\n\x13_max_update_rate_hz*\xb1\x01\n\rRenderingTier\x12\x1e\n\x1aRENDERING_TIER_UNSPECIFIED\x10\x00\x12\x1d\n\x19RENDERING_TIER_PIXEL_SINK\x10\x01\x12\x1e\n\x1aRENDERING_TIER_RENDERED_UI\x10\x02\x12!\n\x1dRENDERING_TIER_NATIVE_WIDGETS\x10\x03\x12\x1e\n\x1aRENDERING_TIER_DATA_DRIVEN\x10\x04*\x8c\x01\n\x0eMethodLocation\x12\x1f\n\x1bMETHOD_LOCATION_UNSPECIFIED\x10\x00\x12\x1a\n\x16METHOD_LOCATION_DEVICE\x10\x01\x12!\n\x1dMETHOD_LOCATION_GRAPH_SERVICE\x10\x02\x12\x1a\n\x16METHOD_LOCATION_EITHER\x10\x03*\xd2\x01\n\x0bInteraction\x12\x1b\n\x17INTERACTION_UNSPECIFIED\x10\x00\x12\x17\n\x13INTERACTION_POINTER\x10\x01\x12\x15\n\x11INTERACTION_TOUCH\x10\x02\x12\x18\n\x14INTERACTION_KEYBOARD\x10\x03\x12\x17\n\x13INTERACTION_BUTTONS\x10\x04\x12\x17\n\x13INTERACTION_GAMEPAD\x10\x05\x12\x13\n\x0fINTERACTION_PEN\x10\x06\x12\x15\n\x11INTERACTION_FOCUS\x10\x07\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x15ozma/v1/display.proto\x12\x07ozma.v1\x1a\x13ozma/v1/error.proto\"\xed\x01\n\rDisplayMethod\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0f\n\x07\x61\x63\x63\x65pts\x18\x02 \x03(\t\x12\x0f\n\x07schemas\x18\x03 \x03(\t\x12)\n\x08location\x18\x04 \x01(\x0e\x32\x17.ozma.v1.MethodLocation\x12\x0f\n\x07outputs\x18\x05 \x03(\t\x12*\n\x0cinteractions\x18\x06 \x03(\x0e\x32\x14.ozma.v1.Interaction\x12!\n\x14\x63onfiguration_schema\x18\x07 \x01(\tH\x00\x88\x01\x01\x42\x17\n\x15_configuration_schemaJ\x04\x08\x08\x10\tR\x04tier\"\x9d\x01\n\tDataField\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\x12\n\nvalue_type\x18\x02 \x01(\t\x12\x11\n\x04unit\x18\x03 \x01(\tH\x00\x88\x01\x01\x12\x13\n\x0b\x65num_values\x18\x04 \x03(\t\x12\x10\n\x08required\x18\x05 \x01(\x08\x12\x1a\n\rdefault_value\x18\x06 \x01(\tH\x01\x88\x01\x01\x42\x07\n\x05_unitB\x10\n\x0e_default_value\"\xab\x01\n\nDataSchema\x12\n\n\x02id\x18\x01 \x01(\t\x12\"\n\x06\x66ields\x18\x02 \x03(\x0b\x32\x12.ozma.v1.DataField\x12\x13\n\x0bupdate_mode\x18\x03 \x01(\t\x12\x1f\n\x12max_update_rate_hz\x18\x04 \x01(\rH\x00\x88\x01\x01\x12\x14\n\x07version\x18\x05 \x01(\rH\x01\x88\x01\x01\x42\x15\n\x13_max_update_rate_hzB\n\n\x08_version\"\xe5\x01\n\x13\x44isplayCapabilities\x12\x16\n\x0escene_versions\x18\x01 \x03(\r\x12\'\n\x07methods\x18\x02 \x03(\x0b\x32\x16.ozma.v1.DisplayMethod\x12%\n\x05tiers\x18\x03 \x03(\x0e\x32\x16.ozma.v1.RenderingTier\x12\x0f\n\x07schemas\x18\x04 \x03(\t\x12\x1f\n\x12max_update_rate_hz\x18\x05 \x01(\rH\x00\x88\x01\x01\x12\x1d\n\x15resource_budget_bytes\x18\x06 \x01(\x04\x42\x15\n\x13_max_update_rate_hz\"y\n\x0b\x44isplayMode\x12\r\n\x05width\x18\x01 \x01(\r\x12\x0e\n\x06height\x18\x02 \x01(\r\x12\x12\n\nrefresh_hz\x18\x03 \x01(\r\x12\x1d\n\x03hdr\x18\x04 \x01(\x0e\x32\x10.ozma.v1.HdrMode\x12\x18\n\x10reduced_blanking\x18\x05 \x01(\x08\"\xa8\x01\n\rHdrCapability\x12\x1f\n\x05modes\x18\x01 \x03(\x0e\x32\x10.ozma.v1.HdrMode\x12\x1f\n\x12max_luminance_nits\x18\x02 \x01(\rH\x00\x88\x01\x01\x12#\n\x16min_luminance_millinit\x18\x03 \x01(\rH\x01\x88\x01\x01\x42\x15\n\x13_max_luminance_nitsB\x19\n\x17_min_luminance_millinit\"\xf9\x01\n\x12VirtualDisplayCaps\x12\x11\n\tsupported\x18\x01 \x01(\x08\x12\x30\n\x08\x62\x61\x63kends\x18\x02 \x03(\x0e\x32\x1e.ozma.v1.VirtualDisplayBackend\x12\x13\n\x0bmax_outputs\x18\x03 \x01(\r\x12\x0f\n\x07hotplug\x18\x04 \x01(\x08\x12\x19\n\x11programmable_edid\x18\x05 \x01(\x08\x12\x17\n\x0fstable_identity\x18\x06 \x01(\x08\x12#\n\x03hdr\x18\x07 \x01(\x0b\x32\x16.ozma.v1.HdrCapability\x12\x10\n\x08rotation\x18\x08 \x01(\x08\x12\r\n\x05scale\x18\t \x01(\x08\"\x86\x03\n\x12VirtualDisplaySpec\x12\n\n\x02id\x18\x01 \x01(\t\x12\x17\n\nsession_id\x18\x02 \x01(\tH\x00\x88\x01\x01\x12\x16\n\tclient_id\x18\x03 \x01(\tH\x01\x88\x01\x01\x12\x0c\n\x04name\x18\x04 \x01(\t\x12\x13\n\x0b\x65\x64id_serial\x18\x05 \x01(\t\x12\x19\n\x11physical_width_mm\x18\x06 \x01(\r\x12\x1a\n\x12physical_height_mm\x18\x07 \x01(\r\x12#\n\x05modes\x18\x08 \x03(\x0b\x32\x14.ozma.v1.DisplayMode\x12\'\n\tpreferred\x18\t \x01(\x0b\x32\x14.ozma.v1.DisplayMode\x12#\n\x03hdr\x18\n \x01(\x0b\x32\x16.ozma.v1.HdrCapability\x12#\n\x08rotation\x18\x0b \x01(\x0e\x32\x11.ozma.v1.Rotation\x12\x15\n\rscale_percent\x18\x0c \x01(\r\x12\r\n\x05\x61udio\x18\r \x01(\x08\x42\r\n\x0b_session_idB\x0c\n\n_client_id\"\xa8\x01\n\x10\x44isplayPlacement\x12\x12\n\ndisplay_id\x18\x01 \x01(\t\x12\t\n\x01x\x18\x02 \x01(\x11\x12\t\n\x01y\x18\x03 \x01(\x11\x12\r\n\x05width\x18\x04 \x01(\r\x12\x0e\n\x06height\x18\x05 \x01(\r\x12\x15\n\rscale_percent\x18\x06 \x01(\r\x12#\n\x08rotation\x18\x07 \x01(\x0e\x32\x11.ozma.v1.Rotation\x12\x0f\n\x07primary\x18\x08 \x01(\x08\">\n\x0f\x44isplayTopology\x12+\n\x08\x64isplays\x18\x01 \x03(\x0b\x32\x19.ozma.v1.DisplayPlacement\"L\n\x12\x44isplayModeChanged\x12\x12\n\ndisplay_id\x18\x01 \x01(\t\x12\"\n\x04mode\x18\x02 \x01(\x0b\x32\x14.ozma.v1.DisplayMode\"K\n\x12\x44isplayDpmsChanged\x12\x12\n\ndisplay_id\x18\x01 \x01(\t\x12!\n\x05state\x18\x02 \x01(\x0e\x32\x12.ozma.v1.DpmsState\"X\n\x0c\x44isplayError\x12\x17\n\ndisplay_id\x18\x01 \x01(\tH\x00\x88\x01\x01\x12 \n\x05\x65rror\x18\x02 \x01(\x0b\x32\x11.ozma.v1.ApiErrorB\r\n\x0b_display_id\"\xa0\x02\n\x0c\x44isplayEvent\x12,\n\x05\x61\x64\x64\x65\x64\x18\x01 \x01(\x0b\x32\x1b.ozma.v1.VirtualDisplaySpecH\x00\x12\x11\n\x07removed\x18\x02 \x01(\tH\x00\x12\x33\n\x0cmode_changed\x18\x03 \x01(\x0b\x32\x1b.ozma.v1.DisplayModeChangedH\x00\x12\x34\n\x10topology_changed\x18\x04 \x01(\x0b\x32\x18.ozma.v1.DisplayTopologyH\x00\x12\x33\n\x0c\x64pms_changed\x18\x05 \x01(\x0b\x32\x1b.ozma.v1.DisplayDpmsChangedH\x00\x12&\n\x05\x65rror\x18\x06 \x01(\x0b\x32\x15.ozma.v1.DisplayErrorH\x00\x42\x07\n\x05\x65vent*\xb1\x01\n\rRenderingTier\x12\x1e\n\x1aRENDERING_TIER_UNSPECIFIED\x10\x00\x12\x1d\n\x19RENDERING_TIER_PIXEL_SINK\x10\x01\x12\x1e\n\x1aRENDERING_TIER_RENDERED_UI\x10\x02\x12!\n\x1dRENDERING_TIER_NATIVE_WIDGETS\x10\x03\x12\x1e\n\x1aRENDERING_TIER_DATA_DRIVEN\x10\x04*\x8c\x01\n\x0eMethodLocation\x12\x1f\n\x1bMETHOD_LOCATION_UNSPECIFIED\x10\x00\x12\x1a\n\x16METHOD_LOCATION_DEVICE\x10\x01\x12!\n\x1dMETHOD_LOCATION_GRAPH_SERVICE\x10\x02\x12\x1a\n\x16METHOD_LOCATION_EITHER\x10\x03*\xd2\x01\n\x0bInteraction\x12\x1b\n\x17INTERACTION_UNSPECIFIED\x10\x00\x12\x17\n\x13INTERACTION_POINTER\x10\x01\x12\x15\n\x11INTERACTION_TOUCH\x10\x02\x12\x18\n\x14INTERACTION_KEYBOARD\x10\x03\x12\x17\n\x13INTERACTION_BUTTONS\x10\x04\x12\x17\n\x13INTERACTION_GAMEPAD\x10\x05\x12\x13\n\x0fINTERACTION_PEN\x10\x06\x12\x15\n\x11INTERACTION_FOCUS\x10\x07*y\n\x08Rotation\x12\x18\n\x14ROTATION_UNSPECIFIED\x10\x00\x12\x12\n\x0eROTATION_DEG_0\x10\x01\x12\x13\n\x0fROTATION_DEG_90\x10\x02\x12\x14\n\x10ROTATION_DEG_180\x10\x03\x12\x14\n\x10ROTATION_DEG_270\x10\x04*~\n\x07HdrMode\x12\x18\n\x14HDR_MODE_UNSPECIFIED\x10\x00\x12\x11\n\rHDR_MODE_NONE\x10\x01\x12\x12\n\x0eHDR_MODE_HDR10\x10\x02\x12\x17\n\x13HDR_MODE_HDR10_PLUS\x10\x03\x12\x19\n\x15HDR_MODE_DOLBY_VISION\x10\x04*\xc7\x02\n\x15VirtualDisplayBackend\x12\'\n#VIRTUAL_DISPLAY_BACKEND_UNSPECIFIED\x10\x00\x12 \n\x1cVIRTUAL_DISPLAY_BACKEND_EVDI\x10\x01\x12\x1f\n\x1bVIRTUAL_DISPLAY_BACKEND_KMS\x10\x02\x12&\n\"VIRTUAL_DISPLAY_BACKEND_COMPOSITOR\x10\x03\x12!\n\x1dVIRTUAL_DISPLAY_BACKEND_IDDCX\x10\x04\x12.\n*VIRTUAL_DISPLAY_BACKEND_CG_VIRTUAL_DISPLAY\x10\x05\x12%\n!VIRTUAL_DISPLAY_BACKEND_HDMI_SINK\x10\x06\x12 \n\x1cVIRTUAL_DISPLAY_BACKEND_FAKE\x10\x07*~\n\tDpmsState\x12\x1a\n\x16\x44PMS_STATE_UNSPECIFIED\x10\x00\x12\x11\n\rDPMS_STATE_ON\x10\x01\x12\x16\n\x12\x44PMS_STATE_STANDBY\x10\x02\x12\x16\n\x12\x44PMS_STATE_SUSPEND\x10\x03\x12\x12\n\x0e\x44PMS_STATE_OFF\x10\x04\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ozma.v1.display_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_RENDERINGTIER']._serialized_start=841
-  _globals['_RENDERINGTIER']._serialized_end=1018
-  _globals['_METHODLOCATION']._serialized_start=1021
-  _globals['_METHODLOCATION']._serialized_end=1161
-  _globals['_INTERACTION']._serialized_start=1164
-  _globals['_INTERACTION']._serialized_end=1374
-  _globals['_DISPLAYMETHOD']._serialized_start=35
-  _globals['_DISPLAYMETHOD']._serialized_end=272
-  _globals['_DATAFIELD']._serialized_start=275
-  _globals['_DATAFIELD']._serialized_end=432
-  _globals['_DATASCHEMA']._serialized_start=435
-  _globals['_DATASCHEMA']._serialized_end=606
-  _globals['_DISPLAYCAPABILITIES']._serialized_start=609
-  _globals['_DISPLAYCAPABILITIES']._serialized_end=838
+  _globals['_RENDERINGTIER']._serialized_start=2572
+  _globals['_RENDERINGTIER']._serialized_end=2749
+  _globals['_METHODLOCATION']._serialized_start=2752
+  _globals['_METHODLOCATION']._serialized_end=2892
+  _globals['_INTERACTION']._serialized_start=2895
+  _globals['_INTERACTION']._serialized_end=3105
+  _globals['_ROTATION']._serialized_start=3107
+  _globals['_ROTATION']._serialized_end=3228
+  _globals['_HDRMODE']._serialized_start=3230
+  _globals['_HDRMODE']._serialized_end=3356
+  _globals['_VIRTUALDISPLAYBACKEND']._serialized_start=3359
+  _globals['_VIRTUALDISPLAYBACKEND']._serialized_end=3686
+  _globals['_DPMSSTATE']._serialized_start=3688
+  _globals['_DPMSSTATE']._serialized_end=3814
+  _globals['_DISPLAYMETHOD']._serialized_start=56
+  _globals['_DISPLAYMETHOD']._serialized_end=293
+  _globals['_DATAFIELD']._serialized_start=296
+  _globals['_DATAFIELD']._serialized_end=453
+  _globals['_DATASCHEMA']._serialized_start=456
+  _globals['_DATASCHEMA']._serialized_end=627
+  _globals['_DISPLAYCAPABILITIES']._serialized_start=630
+  _globals['_DISPLAYCAPABILITIES']._serialized_end=859
+  _globals['_DISPLAYMODE']._serialized_start=861
+  _globals['_DISPLAYMODE']._serialized_end=982
+  _globals['_HDRCAPABILITY']._serialized_start=985
+  _globals['_HDRCAPABILITY']._serialized_end=1153
+  _globals['_VIRTUALDISPLAYCAPS']._serialized_start=1156
+  _globals['_VIRTUALDISPLAYCAPS']._serialized_end=1405
+  _globals['_VIRTUALDISPLAYSPEC']._serialized_start=1408
+  _globals['_VIRTUALDISPLAYSPEC']._serialized_end=1798
+  _globals['_DISPLAYPLACEMENT']._serialized_start=1801
+  _globals['_DISPLAYPLACEMENT']._serialized_end=1969
+  _globals['_DISPLAYTOPOLOGY']._serialized_start=1971
+  _globals['_DISPLAYTOPOLOGY']._serialized_end=2033
+  _globals['_DISPLAYMODECHANGED']._serialized_start=2035
+  _globals['_DISPLAYMODECHANGED']._serialized_end=2111
+  _globals['_DISPLAYDPMSCHANGED']._serialized_start=2113
+  _globals['_DISPLAYDPMSCHANGED']._serialized_end=2188
+  _globals['_DISPLAYERROR']._serialized_start=2190
+  _globals['_DISPLAYERROR']._serialized_end=2278
+  _globals['_DISPLAYEVENT']._serialized_start=2281
+  _globals['_DISPLAYEVENT']._serialized_end=2569
 # @@protoc_insertion_point(module_scope)

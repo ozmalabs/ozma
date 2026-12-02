@@ -10,6 +10,8 @@ syntax = "proto3";
 
 package ozma.v1;
 
+import "ozma/v1/error.proto";
+
 // Broad rendering strategy advertised by a device or graph service.
 enum RenderingTier {
   RENDERING_TIER_UNSPECIFIED = 0;
@@ -103,4 +105,133 @@ message DisplayCapabilities {
   repeated string schemas = 4;
   optional uint32 max_update_rate_hz = 5;
   uint64 resource_budget_bytes = 6;
+}
+
+// Rotation of a display in the host topology.
+enum Rotation {
+  ROTATION_UNSPECIFIED = 0;
+  ROTATION_DEG_0 = 1;
+  ROTATION_DEG_90 = 2;
+  ROTATION_DEG_180 = 3;
+  ROTATION_DEG_270 = 4;
+}
+
+// HDR mode advertised by a panel or node.
+enum HdrMode {
+  HDR_MODE_UNSPECIFIED = 0;
+  HDR_MODE_NONE = 1;
+  HDR_MODE_HDR10 = 2;
+  HDR_MODE_HDR10_PLUS = 3;
+  HDR_MODE_DOLBY_VISION = 4;
+}
+
+// Platform mechanism behind a virtual display.
+enum VirtualDisplayBackend {
+  VIRTUAL_DISPLAY_BACKEND_UNSPECIFIED = 0;
+  VIRTUAL_DISPLAY_BACKEND_EVDI = 1;
+  VIRTUAL_DISPLAY_BACKEND_KMS = 2;
+  VIRTUAL_DISPLAY_BACKEND_COMPOSITOR = 3;
+  VIRTUAL_DISPLAY_BACKEND_IDDCX = 4;
+  VIRTUAL_DISPLAY_BACKEND_CG_VIRTUAL_DISPLAY = 5;
+  VIRTUAL_DISPLAY_BACKEND_HDMI_SINK = 6;
+  VIRTUAL_DISPLAY_BACKEND_FAKE = 7;
+}
+
+// DPMS power state.
+enum DpmsState {
+  DPMS_STATE_UNSPECIFIED = 0;
+  DPMS_STATE_ON = 1;
+  DPMS_STATE_STANDBY = 2;
+  DPMS_STATE_SUSPEND = 3;
+  DPMS_STATE_OFF = 4;
+}
+
+// A panel mode.
+message DisplayMode {
+  uint32 width = 1;
+  uint32 height = 2;
+  uint32 refresh_hz = 3;
+  HdrMode hdr = 4;
+  bool reduced_blanking = 5;
+}
+
+// HDR details a panel can accept.
+message HdrCapability {
+  repeated HdrMode modes = 1;
+  optional uint32 max_luminance_nits = 2;
+  optional uint32 min_luminance_millinit = 3;
+}
+
+// What a platform can actually create as a virtual display.
+message VirtualDisplayCaps {
+  bool supported = 1;
+  repeated VirtualDisplayBackend backends = 2;
+  uint32 max_outputs = 3;
+  bool hotplug = 4;
+  bool programmable_edid = 5;
+  bool stable_identity = 6;
+  HdrCapability hdr = 7;
+  bool rotation = 8;
+  bool scale = 9;
+}
+
+// A request to create a remote display on the host.
+message VirtualDisplaySpec {
+  string id = 1;
+  optional string session_id = 2;
+  optional string client_id = 3;
+  string name = 4;
+  string edid_serial = 5;
+  uint32 physical_width_mm = 6;
+  uint32 physical_height_mm = 7;
+  repeated DisplayMode modes = 8;
+  DisplayMode preferred = 9;
+  HdrCapability hdr = 10;
+  Rotation rotation = 11;
+  // 100 = 100%. Integer percent avoids float equality drift.
+  uint32 scale_percent = 12;
+  bool audio = 13;
+}
+
+// Where a display sits in the desktop topology.
+message DisplayPlacement {
+  string display_id = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  uint32 scale_percent = 6;
+  Rotation rotation = 7;
+  bool primary = 8;
+}
+
+message DisplayTopology {
+  repeated DisplayPlacement displays = 1;
+}
+
+message DisplayModeChanged {
+  string display_id = 1;
+  DisplayMode mode = 2;
+}
+
+message DisplayDpmsChanged {
+  string display_id = 1;
+  DpmsState state = 2;
+}
+
+message DisplayError {
+  optional string display_id = 1;
+  ApiError error = 2;
+}
+
+// Events a provider emits when the OS changes a virtual display.
+message DisplayEvent {
+  oneof event {
+    VirtualDisplaySpec added = 1;
+    string removed = 2;
+    DisplayModeChanged mode_changed = 3;
+    DisplayTopology topology_changed = 4;
+    DisplayDpmsChanged dpms_changed = 5;
+    DisplayError error = 6;
+  }
 }
