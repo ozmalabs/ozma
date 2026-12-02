@@ -154,7 +154,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `usb_pd.py` | none | **Gap** | USB Power Delivery/I²C controller support is not ported. |
 | `power.py` | `ozma-power` | **Partial** | QMP/libvirt power exists. The Python hardware node also drives GPIO power/reset pins; that GPIO path is not in `ozma-power`. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
-| `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, and LIS3DH artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40 and LIS3DH fill declared address-map entries that had no Python sampling path. No I²C scanning or live hardware validation is claimed. |
+| `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40, LIS3DH, and ADXL345 fill declared address-map entries that had no Python sampling path. No I²C scanning or live hardware validation is claimed. |
 | `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off and breathe/chase/wave output through the declarative WS2812B-Mini-V6 Device IR profile and shared allowlisted SPI runtime, with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`. Other WS2812 revisions and SK6812 are not claimed; live LED hardware validation remains outstanding. See [`device-ir-ws2812-acceptance.md`](device-ir-ws2812-acceptance.md). |
 | `serial_capture.py` | `ozma-node` serial provider + controller aliases | **Partial** | Explicit-device serial status/state, bounded reads/writes/SSE, buffer/text/send aliases, break/dial/control, and sanitized rotated logs are implemented. Runtime setup/reconfiguration and remaining Python-only behavior are not claimed. See §18 and [`phase4-serial-report.md`](phase4-serial-report.md). |
 | `phone_endpoint.py` | none | **Gap** | No phone/USB-C dock endpoint. |
@@ -212,7 +212,7 @@ it.
 | UI windows | `/ui/windows` (`agent/ozma_desktop_agent.py:996`) | Python agent | Rust active-scene window projection is implemented; controller proxy is read-scoped |
 | Audio graph/sweep | `GET /audio/nodes`, `POST /audio/sweep` (`controller/api.py`) | `softnode/desktop_node.py`, `softnode/soft_node.py` | Rust router-backed graph enumeration and generated sweep are implemented; unconfigured routers return typed 503s |
 | Serial panel | `/serial/*` | `node/serial_capture.py` | Rust provides an opt-in bounded serial provider: status/state, buffered read/text, SSE stream, text/hex write, legacy send, and optional DTR/RTS control, break, and dial routes, with scoped node-controller proxies. Nodes without `--serial-device` return typed `serial.not-configured`; `/serial/setup` remains the only typed 501, and live hardware/driver validation plus runtime reconfiguration remain open. |
-| RGB/current/sensors | `/rgb/*`, `/current`, `/sensors/*` | `node/rgb_leds.py`, `node/current_sensor.py`, `node/expansion_sensors.py` | RGB solid/off and breathe/chase/wave effects, opt-in INA219 current/history routes, and explicitly configured SHT31/BME280/INA226/SCD40/LIS3DH Device IR artifacts are implemented with typed unavailable responses when unconfigured; the controller provides scoped read-through for sensor/current routes plus a write-scoped `/rgb/off` proxy; other expansion sensor families and live hardware validation remain open. |
+| RGB/current/sensors | `/rgb/*`, `/current`, `/sensors/*` | `node/rgb_leds.py`, `node/current_sensor.py`, `node/expansion_sensors.py` | RGB solid/off and breathe/chase/wave effects, opt-in INA219 current/history routes, and explicitly configured SHT31/BME280/INA226/SCD40/LIS3DH/ADXL345 Device IR artifacts are implemented with typed unavailable responses when unconfigured; the controller provides scoped read-through for sensor/current routes plus a write-scoped `/rgb/off` proxy; other expansion sensor families and live hardware validation remain open. |
 | VNC screen read/OCR | `controller/api.py:3097-3158`, `agent_engine.py:382-408`, `testbench.py:364-366` | QEMU VNC via `vnc_host`/`vnc_port` | No VNC registration; snapshots work instead |
 | USB virtual media/passthrough | `/api/v1/nodes/{id}/usb` proxy | `softnode/virtual_usb.py`, `virtual_media.py` | `/usb` + NBD implemented; no dummy_hcd/passthrough/PD |
 | Mesh/Connect | controller mesh/Connect APIs | `softnode/connect_client.py`, `mesh_interface.py` | Rust mesh service exposes authenticated status, peers, events, key rotation, and node-scoped controller proxies; TUN/routing/cloud relay parity remains open |
@@ -1453,5 +1453,15 @@ sensor provider at address `0x18` (SA0 low). It checks `WHO_AM_I`, configures
 from the six auto-incremented output registers. The legacy address map listed
 LIS3DH, but the Python sampler never implemented it; this is newly enabled
 support. Transcript and provider mocks cover the chosen mode, scaling and
+allowlist. No live hardware validation was performed; frozen-tree cutover
+remains **NO-GO** for the other gates listed above.
+
+The embedded ADXL345 definition now executes through the generic Device IR
+sensor provider at address `0x53` (ALT ADDRESS low). It validates `DEVID`,
+configures 100 Hz full-resolution ±2 g measurement, and converts signed output
+counts to integer milligravity using the nominal 256 LSB/g scale with division
+truncated toward zero. The legacy address map listed ADXL345, but Python had
+no sampling implementation; this is newly enabled support. Transcript and
+provider mocks cover identity, scaling, sequential reads, and the exact
 allowlist. No live hardware validation was performed; frozen-tree cutover
 remains **NO-GO** for the other gates listed above.

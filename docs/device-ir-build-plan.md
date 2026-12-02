@@ -407,6 +407,19 @@ test checks the exact `--i2c-allow 1:0x18` entry. See
 adds a missing sensor definition rather than migrating implemented Python
 behavior; no live hardware validation is claimed.
 
+**ADXL345 declarative accelerometer:** [`examples/device/adxl345.device.json`](../examples/device/adxl345.device.json)
+enables the legacy address-map entry at `0x53`; the Python expansion sensor
+reader never implemented an ADXL345 sampling path. The Analog Devices Rev. G
+profile verifies `DEVID=0xE5`, configures 100 Hz and full-resolution ±2 g, and
+enables measurement. A six-byte I²C output read is decoded as three signed
+little-endian counts. The nominal full-resolution scale is 256 LSB/g; the
+artifact computes `raw × 1000 / 256` mg using checked integer division, which
+truncates toward zero. Transcript vectors cover signed conversion, startup
+identity rejection, and sequential reads; the generic provider verifies the
+exact `--i2c-allow 1:0x53` requirement. See
+[`docs/device-ir-adxl345-acceptance.md`](device-ir-adxl345-acceptance.md).
+This newly enables a declared sensor and has no live hardware validation.
+
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
 operator must configure an FD-capable SocketCAN link before execution. The node

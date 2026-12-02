@@ -1,0 +1,55 @@
+{
+  "ir_version": 1,
+  "id": "adxl345",
+  "name": "Analog Devices ADXL345 three-axis accelerometer",
+  "provenance": {
+    "source": "https://www.analog.com/media/en/technical-documentation/data-sheets/adxl345.pdf",
+    "revision": "ADXL345 Data Sheet Rev. G, October 2015",
+    "references": [
+      {"locator": "§6.2, Table 18, p.21: 7-bit I2C address is 0x53 when ALT ADDRESS is low", "confidence": "datasheet"},
+      {"locator": "§6.4, Table 20, p.24: DEVID register 0x00 reads 0xE5", "confidence": "datasheet"},
+      {"locator": "§6.5.4, Table 22, p.26: BW_RATE register 0x2C value 0x0A selects 100 Hz", "confidence": "datasheet"},
+      {"locator": "§6.5.5, Table 23, p.27: DATA_FORMAT 0x31 FULL_RES=1 and range bits 00 select full-resolution ±2 g mode", "confidence": "datasheet"},
+      {"locator": "§6.5.6, Table 24, p.28: POWER_CTL 0x2D MEASURE=1 enables measurement", "confidence": "datasheet"},
+      {"locator": "Table 1, p.3 and §4.3, p.13: full-resolution sensitivity is nominally 256 LSB/g (3.9 mg/LSB)", "confidence": "datasheet"},
+      {"locator": "§6.2, p.21 and §6.5.1, Table 21, p.25: output registers are sequentially readable over I2C", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [
+    {"id": "i2c", "kind": "i2c", "address": 83, "ten_bit": false}
+  ],
+  "program": {
+    "init": [
+      {"op": "write_read", "bus": "i2c", "write": [0], "read_length": 1, "into": "device_id"},
+      {"op": "let", "name": "identity", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "device_id"}, "offset": 0, "width": 1, "endian": "big", "signed": false}},
+      {"op": "assert", "condition": {"fn": "binary", "op": "equal", "left": {"fn": "var", "name": "identity"}, "right": {"fn": "const", "value": 229}}, "code": "adxl345_identity_mismatch"},
+      {"op": "write", "bus": "i2c", "data": [44, 10]},
+      {"op": "write", "bus": "i2c", "data": [49, 8]},
+      {"op": "write", "bus": "i2c", "data": [45, 8]},
+      {"op": "delay", "milliseconds": 10}
+    ],
+    "sample": [
+      {"op": "write_read", "bus": "i2c", "write": [50], "read_length": 6, "into": "xyz"},
+      {"op": "let", "name": "x_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 0, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "y_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 2, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "z_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 4, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "x_mg", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "x_raw"}, "right": {"fn": "const", "value": 1000}}, "right": {"fn": "const", "value": 256}}},
+      {"op": "let", "name": "y_mg", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "y_raw"}, "right": {"fn": "const", "value": 1000}}, "right": {"fn": "const", "value": 256}}},
+      {"op": "let", "name": "z_mg", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "z_raw"}, "right": {"fn": "const", "value": 1000}}, "right": {"fn": "const", "value": 256}}},
+      {"op": "emit", "output": "acceleration_x_mg", "value": {"fn": "var", "name": "x_mg"}},
+      {"op": "emit", "output": "acceleration_y_mg", "value": {"fn": "var", "name": "y_mg"}},
+      {"op": "emit", "output": "acceleration_z_mg", "value": {"fn": "var", "name": "z_mg"}}
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {"id": "acceleration_x_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2000, 2000], "provenance": {"source": "ADXL345 Rev. G Table 1", "references": [{"locator": "The artifact configures full-resolution ±2 g; output conversion uses the nominal 256 LSB/g scale and integer mg truncation", "confidence": "datasheet"}]}},
+    {"id": "acceleration_y_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2000, 2000], "provenance": {"source": "ADXL345 Rev. G Table 1", "references": [{"locator": "The artifact configures full-resolution ±2 g; output conversion uses the nominal 256 LSB/g scale and integer mg truncation", "confidence": "datasheet"}]}},
+    {"id": "acceleration_z_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2000, 2000], "provenance": {"source": "ADXL345 Rev. G Table 1", "references": [{"locator": "The artifact configures full-resolution ±2 g; output conversion uses the nominal 256 LSB/g scale and integer mg truncation", "confidence": "datasheet"}]}}
+  ],
+  "evidence": [
+    {"target": "/program/init", "references": [{"locator": "DEVID validation and 100 Hz full-resolution ±2 g measurement setup follow §§6.4–6.5", "confidence": "datasheet"}]},
+    {"target": "/program/sample", "references": [{"locator": "Six sequential little-endian signed output bytes are decoded using the nominal 256 LSB/g full-resolution scale", "confidence": "datasheet"}]}
+  ],
+  "limits": {"max_steps": 24, "max_total_delay_ms": 10, "max_transfer_bytes": 7, "max_repeat_count": 1, "max_variables": 12}
+}
