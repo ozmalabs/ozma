@@ -14953,6 +14953,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_trigger_fabric_router())
 
+    # Spatial Display, Lighting & Cooling Runtime (/api/v1/spatial-runtime/*)
+    try:
+        from spatial_runtime import (
+            build_spatial_runtime_router as _build_spatial_runtime_router,
+        )
+    except ImportError:
+        from .spatial_runtime import (
+            build_spatial_runtime_router as _build_spatial_runtime_router,
+        )
+    app.include_router(_build_spatial_runtime_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
