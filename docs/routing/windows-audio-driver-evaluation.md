@@ -121,6 +121,31 @@ Windows 10 1903+ or ARM64 compatibility claims. No driver was installed and no
 Windows host was available, so retail-mode trust, actual catalog membership,
 supported OS matrix, and clean installation remain open validation items.
 
+### Repeatable package verification
+
+Ozma now has [`tools/verify-windows-audio-driver-package.ps1`](../../tools/verify-windows-audio-driver-package.ps1)
+to collect repeatable Windows SDK `SignTool` evidence for one driver package.
+Run it from an elevated or non-elevated PowerShell session on a Windows audit
+host with the Windows SDK `signtool.exe` available:
+
+```powershell
+./tools/verify-windows-audio-driver-package.ps1 `
+  -PackageDirectory 'C:\audit\Virtual Audio Driver' `
+  -ReportPath 'C:\audit\vad-signature-report.json'
+```
+
+The script requires exactly one INF and one catalog name, verifies the catalog
+under kernel-mode signing policy, checks that the INF and every discovered SYS
+are members of that catalog under the same policy, and records SHA-256 hashes,
+SignTool output, OS version, and process architecture in JSON. It fails closed
+when the package contains multiple INF/catalog variants; audit each target
+architecture/build package separately. The JSON report is evidence to review
+and retain with the release candidate, not a trust decision by itself. It does
+not prove Microsoft Hardware Dev Center provenance, redistribution rights,
+catalog membership for non-INF/SYS payloads, successful installation, or
+acceptance across Windows versions. `pnputil` install/remove exercises and a
+clean retail-mode reboot remain separate gates.
+
 Those public statements do **not** establish Microsoft Hardware Dev Center
 signing, retail Windows kernel trust, WHQL/WHCP certification, or successful
 installation with Secure Boot and normal Code Integrity settings. The signing
@@ -165,6 +190,10 @@ Boot changes, or driver-signature enforcement changes.
   with kernel policy, confirm the INF is covered by the signed catalog, and
   record signer, timestamp, revocation, and trust results. Do not substitute
   the SignPath release note or embedded certificate list for this check.
+- [ ] Run `tools/verify-windows-audio-driver-package.ps1` for each exact
+  architecture/build package and retain its JSON report beside the release
+  candidate; review SignTool's signer/chain and timestamp output. This script
+  does not replace install testing or Microsoft signing-provenance review.
 - [ ] Confirm whether the package bears a Microsoft Hardware Dev Center
   signature suitable for current retail Windows and the intended deployment
   path; do not infer this from an installer signature or GitHub release text.
