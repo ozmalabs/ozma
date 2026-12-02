@@ -178,8 +178,10 @@ general output/control lifecycle integration remain unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
-added external artifact loading through the generic sensor provider. All are
-pushed to `origin/main`.
+added external artifact loading through the generic sensor provider; `d08215a`
+migrated SHT31 into the embedded catalog; `1123546` added UART operations;
+`98740b9` added the generic persistent runtime API. All are pushed to
+`origin/main`.
 
 ### 4. Datasheet-to-IR acceptance proof — complete
 
@@ -212,6 +214,18 @@ tests continue to own CRC fault and exact-sequence coverage. The test passed
 with Renode 1.17.1 using
 `OZMA_RENODE_BIN=/path/to/renode cargo test -p ozma-device-ir --test renode_si7021 -- --ignored`.
 Commit `c1f2d69` adds the independent simulator check.
+
+**BME280 proof:** [`docs/device-ir-bme280-acceptance.md`](device-ir-bme280-acceptance.md)
+records a datasheet-derived BME280 definition with cited package, pin, electrical,
+thermal, and power references. The production compiler produces a loadable
+artifact; deterministic calibration and ADC vectors exercise the Bosch fixed-
+point temperature, pressure, and humidity equations, identity rejection, and
+the zero-pressure-calibration safety boundary. An ignored test also executes
+the artifact against Renode's established `I2C.BME280` model. In Renode 1.17.1
+the model's calibration coefficients are zero, so that independent check proves
+register protocol alignment and safe rejection; it does not establish the
+compensated nominal values, which remain covered by the datasheet-derived
+vectors. Commit `afc8c36`.
 
 ### 5. Existing-driver migration and format ingestion
 
@@ -248,6 +262,12 @@ endpoints. The node build compiles it into the embedded catalog, and selecting
 `--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
 handwritten reader is no longer used by the node startup path. Commits
 `3729e47` and `d08215a`.
+
+**BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
+is a full compilable external I²C sensor definition and is accepted through
+the compiler/artifact path. The node can load it with the generic I²C sensor
+provider; it is not yet a built-in catalog entry. Its Renode calibration limit
+and vector coverage are documented above. Commit `afc8c36`.
 
 ## First proof selection
 
