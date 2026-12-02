@@ -49,13 +49,10 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             "must not be empty".into(),
         );
     }
-    if spec.buses.is_empty() {
-        fail(
-            &mut errors,
-            "buses".into(),
-            "at least one bus binding is required".into(),
-        );
-    }
+    // A control-only artifact may be entirely bus-free.  Any bus operation in
+    // such an artifact still fails below when its logical ID is resolved by
+    // `walk_steps`; rejecting an empty binding list here would unnecessarily
+    // prevent safe software-only controls and distribution-side tests.
     let mut buses = BTreeMap::new();
     for (i, binding) in spec.buses.iter().enumerate() {
         let path = format!("buses[{i}]");
