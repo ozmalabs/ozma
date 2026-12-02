@@ -1,0 +1,1 @@
+{"type":"event","data":{"event":{"type":"ended","data":{"session_id":"session-fixture","reason":"idle_timeout"}}}}

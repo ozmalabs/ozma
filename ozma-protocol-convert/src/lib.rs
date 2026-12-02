@@ -11,7 +11,7 @@
 //! format selected by `HelloAck.wire_format`.
 //!
 //! See [`convert`] for the documented lossy projections (the prepared-session
-//! view, `HelloAck` display profiles, and the missing proto `Ended` event).
+//! view and the `HelloAck` display capabilities).
 
 pub mod codec;
 pub mod convert;

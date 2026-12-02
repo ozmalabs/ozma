@@ -498,8 +498,10 @@ Wave 2 (control codec per negotiated `WireFormat`) is complete:
   real protobuf exchange plus rejection of a post-negotiation JSON frame; a
   JSON-only client test completes a session unchanged.
 - `HelloAck` display profiles and the proto prepared-session view remain lossy;
-  the documented projections are in the crate documentation. `SessionEvent::Ended`
-  has no proto variant and is emitted as `state_changed(ENDED)`.
+  the documented projections are in the crate documentation.
+- `SessionEvent::Ended` now uses the dedicated proto `SessionEnded` variant
+  (field 9), so the `EndReason` survives both encodings. The SDK tag is
+  `v0.1.0-dev.2`; `state_changed` and all earlier field numbers are unchanged.
 
 Wave 3 (version negotiation in mDNS/registration/HTTP) is next; the canonical
 files then move to `ozma-sdk` as described in `internal/specs/sdk.ozma-sdk.md`.

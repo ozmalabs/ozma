@@ -372,28 +372,46 @@ mod tests {
             }
             let encoded = encode(WireFormat::Protobuf, &message).unwrap();
             let decoded = decode(WireFormat::Protobuf, &encoded).unwrap();
-            if let ControlMessage::Event {
-                event: SessionEvent::Ended { session_id, .. },
-            } = &message
-            {
-                // The proto contract has no `ended` event. It is encoded as
-                // `state_changed(ENDED)` and the reason cannot be recovered.
-                assert_eq!(
-                    decoded,
-                    ControlMessage::Event {
-                        event: SessionEvent::StateChanged {
-                            session_id: session_id.clone(),
-                            state: SessionState::Ended,
-                        },
-                    },
-                    "the documented Ended projection changed"
-                );
-                continue;
-            }
             assert_eq!(
                 decoded, message,
                 "protobuf round-trip failed for {message:?}"
             );
+        }
+    }
+
+    #[test]
+    fn every_end_reason_round_trips_inside_ended_event() {
+        let reasons = [
+            EndReason::ClientDisconnected,
+            EndReason::IdleTimeout,
+            EndReason::ConsentDenied,
+            EndReason::ConsentTimedOut,
+            EndReason::CaptureLost,
+            EndReason::EncoderFailed,
+            EndReason::TransportLost,
+            EndReason::DisplayRemoved,
+            EndReason::Superseded,
+            EndReason::LocalUnlock,
+            EndReason::AdminTerminated,
+            EndReason::Rejected,
+            EndReason::Failed,
+        ];
+        for reason in reasons {
+            let message = ControlMessage::Event {
+                event: SessionEvent::Ended {
+                    session_id: SessionId::new("session-test"),
+                    reason,
+                },
+            };
+            for wire_format in [WireFormat::Json, WireFormat::Protobuf] {
+                let encoded = encode(wire_format, &message).unwrap();
+                assert_eq!(
+                    decode(wire_format, &encoded).unwrap(),
+                    message,
+                    "{reason:?} did not round-trip as {}",
+                    wire_format.wire_name()
+                );
+            }
         }
     }
 

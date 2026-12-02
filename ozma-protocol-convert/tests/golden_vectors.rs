@@ -18,7 +18,7 @@ use ozma_protocol::error::ApiError;
 use ozma_protocol::ids::{ClientId, SessionId};
 use ozma_protocol::input::{InputEvent, KeyModifiers};
 use ozma_protocol::permission::{Permission, PermissionSet};
-use ozma_protocol::session::{EndReason, Session, SessionSpec, SessionState};
+use ozma_protocol::session::{EndReason, Session, SessionEvent, SessionSpec, SessionState};
 use ozma_protocol::{ControlMessage, WireFormat};
 use ozma_protocol_convert::{decode, encode};
 
@@ -99,6 +99,16 @@ fn cases() -> Vec<(&'static str, ControlMessage, bool)> {
             "bye",
             ControlMessage::Bye {
                 reason: EndReason::ClientDisconnected,
+            },
+            false,
+        ),
+        (
+            "session_ended",
+            ControlMessage::Event {
+                event: SessionEvent::Ended {
+                    session_id: SessionId::new("session-fixture"),
+                    reason: EndReason::IdleTimeout,
+                },
             },
             false,
         ),

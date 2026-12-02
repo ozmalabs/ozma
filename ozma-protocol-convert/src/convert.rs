@@ -23,10 +23,8 @@
 //!   capabilities fabricates an empty revision-zero snapshot. `HelloAck` is
 //!   JSON-only on the wire, so this projection is only used by tests and
 //!   tooling.
-//! - [`session_event_to_proto`] has no proto variant for the domain
-//!   [`SessionEvent::Ended`] event. It is emitted as a `state_changed` event
-//!   with state `ENDED`, dropping the [`EndReason`]. A decoded `state_changed`
-//!   with `ENDED` stays `StateChanged`; it cannot be reconstructed as `Ended`.
+//! - [`session_event_to_proto`] emits the dedicated `session_ended` variant for
+//!   the domain [`SessionEvent::Ended`], preserving the [`EndReason`].
 //! - [`scene_commit_to_proto`] keeps only image placements, encoded as
 //!   `SceneOp::upsert` nodes with id `1 + node_id`. `NodeMove`, `Remove`,
 //!   `base_revision`, `definition_id`, and non-image content are ignored on
@@ -547,10 +545,10 @@ pub fn session_event_to_proto(event: &SessionEvent) -> Result<pb::SessionEvent, 
                 error: Some(api_error_to_proto(error)?),
             })
         }
-        SessionEvent::Ended { session_id, .. } => {
-            pb::session_event::Event::StateChanged(pb::SessionStateChanged {
+        SessionEvent::Ended { session_id, reason } => {
+            pb::session_event::Event::SessionEnded(pb::SessionEnded {
                 session_id: session_id.as_str().to_owned(),
-                state: pb::SessionState::Ended as i32,
+                reason: end_reason_to_proto(*reason) as i32,
             })
         }
     };
@@ -607,6 +605,10 @@ pub fn session_event_from_proto(event: &pb::SessionEvent) -> Result<SessionEvent
                 event: display_event_from_proto(event)?,
             }
         }
+        pb::session_event::Event::SessionEnded(ended) => SessionEvent::Ended {
+            session_id: SessionId::new(ended.session_id.clone()),
+            reason: end_reason_from_proto(ended.reason)?,
+        },
         pb::session_event::Event::Error(error) => {
             let api = error
                 .error
