@@ -63,8 +63,16 @@ Windows runtime behavior has not yet been qualified.
   not evidence of endpoint behavior on an audio-equipped machine. The run
   predates `977ee05`, so it does not validate the shared-mode mix-format code.
   Its Windows CI run [46995507044](https://github.com/ozmalabs/ozma/actions/runs/46995507044)
-  for that code is still queued. Physical hardware, driver, and end-to-end
-  routing exit gates remain open.
+  at `977ee05` completed successfully. The Windows job passed the agent and
+  node checks, Windows test-target compilation, saved-route resolver,
+  process-mute notification, and endpoint-loopback format/bounds checks; it
+  also passed `ozma-audio` and `ozma-agent` tests and built/uploaded the Windows
+  release ZIP. Its collector smoke job also passed with successful empty
+  endpoint enumeration on a headless Windows Server 2022 runner. This is
+  hosted software build/test and collector-execution evidence; it does not
+  qualify physical endpoint behavior, media-player behavior, driver install,
+  hot-plug recovery, or end-to-end routing. Physical hardware, driver, and
+  end-to-end routing exit gates remain open.
 - Hosted Windows MSVC CI run `46929470372` passed the Windows agent/node
   checks, node test-target compilation, the focused session-notification and
   endpoint-loopback helper tests, `ozma-audio` and `ozma-agent` tests, and the
@@ -366,7 +374,8 @@ Windows runtime behavior has not yet been qualified.
   role, and `core_audio=partial`. This verifies PowerShell execution, Core
   Audio enumeration, and partial-report behavior on that runner; it does not
   qualify physical endpoints or audio behavior. The separate Rust Windows job
-  in run 46993910683 is still queued.
+  in run 46993910683 also completed successfully; its checks are listed in the
+  run summary above.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
