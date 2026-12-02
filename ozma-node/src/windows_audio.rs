@@ -10,7 +10,7 @@ use ozma_audio::{
     AudioStream,
 };
 use windows::core::{Interface, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, RPC_E_CHANGED_MODE, S_OK};
+use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
     AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
@@ -31,6 +31,19 @@ const DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 const MAX_AUDIO_SESSION_STREAMS: usize = 4096;
+
+#[derive(Clone, Copy, Debug)]
+pub struct StreamControlState {
+    pub volume: f32,
+    pub muted: bool,
+}
+
+#[derive(Debug)]
+pub enum StreamControlError {
+    StaleStream,
+    Unsupported,
+    Failed(String),
+}
 
 struct ComGuard {
     should_uninitialize: bool,
@@ -74,7 +87,7 @@ pub fn discover_endpoints() -> Result<Vec<AudioEndpoint>, String> {
             .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
 
     let mut endpoints = Vec::new();
-    'flows: for (flow, direction) in [
+    for (flow, direction) in [
         (eRender, AudioDirection::Sink),
         (eCapture, AudioDirection::Source),
     ] {
@@ -104,7 +117,7 @@ pub fn discover_streams() -> Result<Vec<AudioStream>, String> {
             .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
 
     let mut streams = Vec::new();
-    for (flow, direction) in [
+    'flows: for (flow, direction) in [
         (eRender, AudioDirection::Source),
         (eCapture, AudioDirection::Sink),
     ] {
@@ -166,6 +179,140 @@ pub fn discover_streams() -> Result<Vec<AudioStream>, String> {
     Ok(streams)
 }
 
+/// Read session volume/mute for a current stream ID. The ID is resolved again
+/// against the live Core Audio inventory before accessing the session.
+pub fn read_stream_controls(stream_id: &str) -> Result<StreamControlState, StreamControlError> {
+    let _com = ComGuard::initialize().map_err(StreamControlError::Failed)?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }.map_err(
+            |error| {
+                StreamControlError::Failed(format!("Core Audio initialization failed: {error}"))
+            },
+        )?;
+    let volume = find_session_volume(&enumerator, stream_id)?;
+    read_volume_state(&volume)
+}
+
+/// Set one or both session volume/mute values after refreshing the live
+/// inventory and resolving the exact current stream ID.
+pub fn set_stream_controls(
+    stream_id: &str,
+    volume: Option<f32>,
+    muted: Option<bool>,
+) -> Result<StreamControlState, StreamControlError> {
+    if volume.is_none() && muted.is_none() {
+        return Err(StreamControlError::Failed(
+            "at least one of volume or muted must be provided".to_owned(),
+        ));
+    }
+    if volume.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value)) {
+        return Err(StreamControlError::Failed(
+            "volume must be a finite number from 0.0 through 1.0".to_owned(),
+        ));
+    }
+    let _com = ComGuard::initialize().map_err(StreamControlError::Failed)?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }.map_err(
+            |error| {
+                StreamControlError::Failed(format!("Core Audio initialization failed: {error}"))
+            },
+        )?;
+    let control = find_session_volume(&enumerator, stream_id)?;
+    if let Some(volume) = volume {
+        unsafe { control.SetMasterVolume(volume, std::ptr::null()) }.map_err(|error| {
+            StreamControlError::Failed(format!("OS rejected session volume change: {error}"))
+        })?;
+    }
+    if let Some(muted) = muted {
+        unsafe { control.SetMute(BOOL(i32::from(muted)), std::ptr::null()) }.map_err(|error| {
+            StreamControlError::Failed(format!("OS rejected session mute change: {error}"))
+        })?;
+    }
+    read_volume_state(&control)
+}
+
+fn find_session_volume(
+    enumerator: &IMMDeviceEnumerator,
+    wanted_stream_id: &str,
+) -> Result<ISimpleAudioVolume, StreamControlError> {
+    if wanted_stream_id.len() > 8192 || wanted_stream_id.chars().any(char::is_control) {
+        return Err(StreamControlError::StaleStream);
+    }
+    for (flow, direction) in [
+        (eRender, AudioDirection::Source),
+        (eCapture, AudioDirection::Sink),
+    ] {
+        let Ok(devices) = (unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) })
+        else {
+            continue;
+        };
+        let Ok(count) = (unsafe { devices.GetCount() }) else {
+            continue;
+        };
+        for index in 0..count {
+            let Ok(device) = (unsafe { devices.Item(index) }) else {
+                continue;
+            };
+            let Ok(raw_endpoint_id) = (unsafe { device.GetId() }) else {
+                continue;
+            };
+            let Ok(endpoint_id) = (unsafe { pwstr_to_string_and_free(raw_endpoint_id) }) else {
+                continue;
+            };
+            let Ok(manager): Result<IAudioSessionManager2, _> =
+                (unsafe { device.Activate(CLSCTX_ALL, None) })
+            else {
+                continue;
+            };
+            let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
+                continue;
+            };
+            let Ok(session_count) = (unsafe { sessions.GetCount() }) else {
+                continue;
+            };
+            for session_index in 0..session_count {
+                let Ok(session) = (unsafe { sessions.GetSession(session_index) }) else {
+                    continue;
+                };
+                let Ok(session): Result<IAudioSessionControl2, _> = session.cast() else {
+                    continue;
+                };
+                let Ok(state) = (unsafe { session.GetState() }) else {
+                    continue;
+                };
+                if state == AudioSessionStateExpired {
+                    continue;
+                }
+                let stream =
+                    stream_from_session(&session, &endpoint_id, direction, state, session_index);
+                if stream.id == wanted_stream_id {
+                    let volume = session
+                        .cast::<ISimpleAudioVolume>()
+                        .map_err(|_| StreamControlError::Unsupported)?;
+                    read_volume_state(&volume).map_err(|_| StreamControlError::Unsupported)?;
+                    return Ok(volume);
+                }
+            }
+        }
+    }
+    Err(StreamControlError::StaleStream)
+}
+
+fn read_volume_state(
+    volume: &ISimpleAudioVolume,
+) -> Result<StreamControlState, StreamControlError> {
+    let volume_level = unsafe { volume.GetMasterVolume() }.map_err(|error| {
+        StreamControlError::Failed(format!("could not read session volume: {error}"))
+    })?;
+    let muted = unsafe { volume.GetMute() }.map_err(|error| {
+        StreamControlError::Failed(format!("could not read session mute: {error}"))
+    })?;
+    Ok(StreamControlState {
+        volume: volume_level,
+        muted: muted.0 != 0,
+    })
+}
+
 fn stream_from_session(
     session: &IAudioSessionControl2,
     endpoint_id: &str,
@@ -173,14 +320,14 @@ fn stream_from_session(
     state: windows::Win32::Media::Audio::AudioSessionState,
     session_index: i32,
 ) -> AudioStream {
+    let process_id = unsafe { session.GetProcessId() }.unwrap_or(0);
     let raw_session_id = unsafe { session.GetSessionInstanceIdentifier() }
         .ok()
         .and_then(|value| unsafe { pwstr_to_string_and_free(value).ok() });
     let session_discriminator = raw_session_id
         .as_deref()
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("session-index-{session_index}"));
-    let process_id = unsafe { session.GetProcessId() }.unwrap_or(0);
+        .unwrap_or_else(|| format!("process-{process_id}-session-index-{session_index}"));
     let is_system_sounds = unsafe { session.IsSystemSoundsSession() } == S_OK;
     let executable_path = if is_system_sounds {
         None

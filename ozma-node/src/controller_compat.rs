@@ -43,12 +43,11 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioEndpoint, AudioError, AudioMediaCommandResult,
-    AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
-    AudioStream,
-    AudioRouter, AudioIntentDocument, AudioIntentStore, AudioSourceProfile, MediaTransportAction,
-    RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
-    DEFAULT_EQ_RATE,
+    next_eq_sink_name, validate_profile, AudioEndpoint, AudioError, AudioIntentDocument,
+    AudioIntentStore, AudioMediaCommandResult, AudioMediaSession, AudioNativeChannelConfiguration,
+    AudioPlaybackSpec, AudioProfile, AudioRouter, AudioSourceProfile, AudioStream,
+    MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
+    DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -1547,10 +1546,33 @@ pub trait AudioMediaService: Send + Sync {
 pub trait AudioEndpointService: Send + Sync {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
     async fn streams(&self) -> Result<Vec<AudioStream>, String>;
+    async fn stream_controls(
+        &self,
+        stream_id: String,
+    ) -> Result<AudioStreamControlState, AudioStreamControlError>;
+    async fn set_stream_controls(
+        &self,
+        stream_id: String,
+        volume: Option<f32>,
+        muted: Option<bool>,
+    ) -> Result<AudioStreamControlState, AudioStreamControlError>;
     async fn native_channel_configuration(
         &self,
         endpoint_id: String,
     ) -> Result<Option<AudioNativeChannelConfiguration>, String>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioStreamControlState {
+    pub volume: f32,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioStreamControlError {
+    StaleStream,
+    Unsupported,
+    Failed(String),
 }
 
 #[cfg(windows)]
@@ -1587,6 +1609,42 @@ impl AudioEndpointService for WindowsAudioEndpointService {
             .map_err(|error| format!("Windows session inventory worker failed: {error}"))?
     }
 
+    async fn stream_controls(
+        &self,
+        stream_id: String,
+    ) -> Result<AudioStreamControlState, AudioStreamControlError> {
+        tokio::task::spawn_blocking(move || crate::windows_audio::read_stream_controls(&stream_id))
+            .await
+            .map_err(|error| {
+                AudioStreamControlError::Failed(format!("Windows session worker failed: {error}"))
+            })?
+            .map(|state| AudioStreamControlState {
+                volume: state.volume,
+                muted: state.muted,
+            })
+            .map_err(map_windows_stream_control_error)
+    }
+
+    async fn set_stream_controls(
+        &self,
+        stream_id: String,
+        volume: Option<f32>,
+        muted: Option<bool>,
+    ) -> Result<AudioStreamControlState, AudioStreamControlError> {
+        tokio::task::spawn_blocking(move || {
+            crate::windows_audio::set_stream_controls(&stream_id, volume, muted)
+        })
+        .await
+        .map_err(|error| {
+            AudioStreamControlError::Failed(format!("Windows session worker failed: {error}"))
+        })?
+        .map(|state| AudioStreamControlState {
+            volume: state.volume,
+            muted: state.muted,
+        })
+        .map_err(map_windows_stream_control_error)
+    }
+
     async fn native_channel_configuration(
         &self,
         endpoint_id: String,
@@ -1596,6 +1654,23 @@ impl AudioEndpointService for WindowsAudioEndpointService {
         })
         .await
         .map_err(|error| format!("Windows channel configuration worker failed: {error}"))?
+    }
+}
+
+#[cfg(windows)]
+fn map_windows_stream_control_error(
+    error: crate::windows_audio::StreamControlError,
+) -> AudioStreamControlError {
+    match error {
+        crate::windows_audio::StreamControlError::StaleStream => {
+            AudioStreamControlError::StaleStream
+        }
+        crate::windows_audio::StreamControlError::Unsupported => {
+            AudioStreamControlError::Unsupported
+        }
+        crate::windows_audio::StreamControlError::Failed(error) => {
+            AudioStreamControlError::Failed(error)
+        }
     }
 }
 
@@ -4952,6 +5027,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/media/command", post(audio_media_command_post))
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/streams", get(audio_streams_get))
+        .route(
+            "/audio/streams/controls",
+            get(audio_stream_controls_get).post(audio_stream_controls_post),
+        )
         .route(
             "/audio/endpoints/native-channel-configuration",
             get(audio_native_channel_configuration_get),
@@ -10509,6 +10588,137 @@ async fn audio_streams_get(State(state): State<ConnectionState>) -> Response {
         }))
         .into_response(),
         Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioStreamControlQuery {
+    stream_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioStreamControlRequest {
+    stream_id: String,
+    volume: Option<f32>,
+    muted: Option<bool>,
+}
+
+async fn audio_stream_controls_get(
+    State(state): State<ConnectionState>,
+    query: Result<Query<AudioStreamControlQuery>, QueryRejection>,
+) -> Response {
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+        }
+    };
+    if !valid_audio_stream_id(&query.stream_id) {
+        return invalid_audio_stream_id();
+    }
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.stream_controls(query.stream_id.clone()).await {
+        Ok(controls) => Json(serde_json::json!({
+            "ok": true,
+            "stream_id": query.stream_id,
+            "volume": controls.volume,
+            "muted": controls.muted,
+            "scope": "per-session Core Audio volume and mute; no routing or PCM access"
+        }))
+        .into_response(),
+        Err(error) => audio_stream_control_error(error),
+    }
+}
+
+async fn audio_stream_controls_post(
+    State(state): State<ConnectionState>,
+    request: Result<Json<AudioStreamControlRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+        }
+    };
+    if !valid_audio_stream_id(&request.stream_id) {
+        return invalid_audio_stream_id();
+    }
+    if request
+        .volume
+        .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-volume-invalid",
+            "volume must be a finite number from 0.0 through 1.0",
+        );
+    }
+    if request.volume.is_none() && request.muted.is_none() {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-controls-empty",
+            "provide at least one of volume or muted",
+        );
+    }
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service
+        .set_stream_controls(request.stream_id.clone(), request.volume, request.muted)
+        .await
+    {
+        Ok(controls) => Json(serde_json::json!({
+            "ok": true,
+            "accepted": true,
+            "stream_id": request.stream_id,
+            "volume": controls.volume,
+            "muted": controls.muted,
+            "scope": "per-session Core Audio volume and mute; no routing or PCM access"
+        }))
+        .into_response(),
+        Err(error) => audio_stream_control_error(error),
+    }
+}
+
+fn valid_audio_stream_id(stream_id: &str) -> bool {
+    !stream_id.trim().is_empty()
+        && stream_id.len() <= 8192
+        && !stream_id.chars().any(char::is_control)
+}
+
+fn invalid_audio_stream_id() -> Response {
+    compat_error(
+        StatusCode::BAD_REQUEST,
+        "audio-stream-id-invalid",
+        "stream_id must be non-empty, at most 8192 bytes, and contain no control characters",
+    )
+}
+
+fn audio_stream_control_error(error: AudioStreamControlError) -> Response {
+    match error {
+        AudioStreamControlError::StaleStream => compat_error(
+            StatusCode::NOT_FOUND,
+            "audio-stream-stale",
+            "the stream_id is no longer present in the current Core Audio session inventory",
+        ),
+        AudioStreamControlError::Unsupported => compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-stream-controls-unsupported",
+            "this session does not expose Core Audio volume and mute controls",
+        ),
+        AudioStreamControlError::Failed(error) => audio_endpoint_service_unavailable(&error),
     }
 }
 
