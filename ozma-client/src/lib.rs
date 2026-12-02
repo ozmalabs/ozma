@@ -38,6 +38,7 @@ mod http;
 mod node_api;
 pub mod rdp;
 pub mod scene_render;
+pub mod service_rpc;
 mod session;
 pub mod video;
 pub mod vnc;
@@ -79,6 +80,11 @@ pub use controller::{
 pub use error::codes;
 pub use node_api::{
     fetch_transport_info, FetchedTransportInfo, NodeApiClient, NodeApiClientBuilder,
+};
+pub use service_rpc::{
+    ServiceRpcControllerSummary, ServiceRpcFrameError, ServiceRpcNodeSummary, ServiceRpcOperation,
+    ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES,
+    MAX_SERVICE_RPC_REQUEST_BYTES, MAX_SERVICE_RPC_RESPONSE_BYTES, SERVICE_RPC_CONTRACT_VERSION,
 };
 pub use session::{ClientEvent, MediaPacket, NativeClientConfig, NativeSessionClient};
 
