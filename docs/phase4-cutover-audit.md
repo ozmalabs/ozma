@@ -171,7 +171,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `ozma_desktop_agent.py`, `softnode/desktop_node.py` — desktop agent: HID, audio, screen capture, clipboard, geometry, wallpaper, metrics, room correction | `ozma-node --profile desktop` | **Partial** | Core capture/input/audio, display geometry, wallpaper provider, and one-way controller clipboard reads are implemented. Full bidirectional `ozma-clipboard` sync, room-correction sweep, backup/storage, and Windows/macOS parity remain. |
 | `ozma_agent.py` — host-side clipboard/geometry/resolution agent | `ozma-clipboard` exists, not wired | **Gap/Partial** | Controller remote clipboard reads use the desktop node API with an agent/OCR fallback, and Rust desktop nodes now accept bounded write-through requests; full bidirectional `ozma-clipboard` ring sync remains unwired. |
 | `screen_capture.py` | `ozma-capture` desktop | **Done** | Same as softnode desktop capture. |
-| `hardware_info.py` (+ `hardware_info.rs` prototype) | none | **Gap** | No hardware/chassis inventory endpoint in `ozma-node`. The new `ozma-node/src/software/` is software-source inventory only, not hardware info. |
+| `hardware_info.py` (+ `hardware_info.rs` prototype) | `ozma-hardware` + `ozma-node` hardware routes | **Partial** | Rust now exposes cached `/hardware`, `/hardware/summary`, and `/hardware/sensors` (with controller read proxies), collecting a bounded baseline of CPU, memory, GPU, storage SMART/NVMe, motherboard, fans, voltages, battery, PCIe, and network data. It is not full `hardware_info.py` parity: per-core/RAPL/SPD/XMP/report-format depth and live cross-platform validation remain incomplete. |
 | `storage_manager.py`, `storage_admin.py`, `backup.py` | none | **Gap** | No `/backup/*` or storage admin surface. Controller backup proxies (`controller/api.py:10621-10693`) would fail. |
 | `app_monitor.py` | none | **Gap** | No app monitoring. |
 | `chassis_db.py`, `chassis_models/` | none | **Gap** | No chassis database. |
@@ -788,7 +788,7 @@ step; **Gap** = no Rust path.
 | Desktop agent core (capture/input/audio/clipboard/geometry/metrics) | `ozma-node --profile desktop` | Partial | **Partial** | Capture/input/audio, display geometry, desktop wallpaper, and one-way controller clipboard reads are implemented. Full `ozma-clipboard` sync, room correction, backup/storage, app monitoring, chassis DB, tray, and Windows/macOS remain absent or partial. |
 | `multiseat/*` | `ozma-multiseat` + `ozma-node` | Partial | **Partial (substantially narrowed)** | New: explicit `seat_id` registration (`OZMA_SEAT_ID`), read-only public `GET /api/v1/seats` from a persisted plan, per-seat Xvfb private display with real X11 handshake, and a privileged `ozma-seat-input` helper (`EVIOCGRAB` + uinput, rollback/SIGTERM cleanup) with supervisor integration. `install-rust.sh` packages the binary when built/present and includes its service/env assets. Still: no node-owned seat start/stop, no DRM leasing/compositor/physical handoff, node/compositor does not consume the per-seat uinput devices, no cgroups/namespaces, and `ozma-softnode` is not integrated; privileged host installation remains operator work. |
 | `ozma_agent.py` (clipboard/geometry) | `ozma-clipboard` | Gap/Partial | **Partial** | Crate exists but no node process exposes full controller clipboard/geometry sync; controller remote clipboard now has bounded read/write coverage for Rust desktop nodes. |
-| `backup.py`, `storage_manager.py`, `storage_admin.py`, `hardware_info.py`, `app_monitor.py`, `chassis_db.py`, `tray.py` | none | Gap | **Gap** | Controller `/backup/*` proxy now receives a stable typed 501 instead of a 502, but no storage/backup/hardware-inventory provider exists. |
+| `backup.py`, `storage_manager.py`, `storage_admin.py`, `hardware_info.py`, `app_monitor.py`, `chassis_db.py`, `tray.py` | mixed Rust routes/providers | Gap | **Partial** | Controller `/backup/*` proxy now receives a stable typed 501 and storage/backup providers remain absent. A partial Rust hardware-inventory baseline is available through `/hardware`, `/hardware/summary`, and `/hardware/sensors`, but full per-core/RAPL/SPD/XMP/report-format parity and chassis-model enrichment are not implemented; app monitoring, chassis DB, and tray remain absent. |
 | `ui_hints.py` | `ozma-node /ui/hints` | Partial | **Partial** | Honest empty hint document; no window/control discovery. |
 | `service.py`, `cli.py`, installers | `scripts/install-rust.sh`, units, `install.sh` | Partial | **Partial (default switched)** | `install.sh` defaults to Rust `ozma-node`/`ozma-virtual-node` with `--dry-run`; `--legacy-python` is labelled and prints the old `uv pip install ozma-softnode`. Privileged install and tray/Windows/macOS packaging remain. |
 | `agent/*.rs` prototypes | — | Decision | **Decision outstanding** | `hardware_info.rs`, `hid_injector.rs`, `pipewire_audio.rs`, `display_geometry.rs` still present outside the workspace. |
@@ -920,7 +920,10 @@ step; **Gap** = no Rust path.
   move streams or change the default device, and has no live microphone
   validation. Read-only `/storage`, `/apps`, and `/self` plus opt-in exact-PID
   process controls provide bounded host observability/control, not the missing
-  hardware/chassis inventory or policy-based app monitoring. See
+  full hardware/chassis inventory parity or policy-based app monitoring. The
+  Rust baseline is exposed through `/hardware`, `/hardware/summary`, and
+  `/hardware/sensors`, but deeper per-core/RAPL/SPD/XMP/report-format coverage
+  and chassis-model enrichment remain open. See
   [`phase4-display-layout-report.md`](phase4-display-layout-report.md),
   [`phase4-room-eq-report.md`](phase4-room-eq-report.md), and
   [`phase4-storage-apps-report.md`](phase4-storage-apps-report.md). Remaining
@@ -1166,8 +1169,8 @@ live/frozen validation, or provider; **Gap** = no Rust path.
 - Mesh Connect cloud/CA, kernel WireGuard, key rotation, multi-hop routing.
 - VNC TLS/VeNCrypt, Tight/JPEG, resize/continuous updates, multi-source.
 - Remaining RPA element click/bitmap BIOS OCR/boot-order automation; desktop
-  audio graph/sweep, backup/storage,
-  hardware inventory, room correction, app monitor, tray; Windows/macOS.
+  audio graph/sweep, backup/storage, full hardware-inventory parity and
+  chassis-model enrichment, room correction, app monitor, tray; Windows/macOS.
 - CI formatting/clippy are still advisory; legacy Python CI jobs remain.
 
 ### 17.4 Deletion criteria status
