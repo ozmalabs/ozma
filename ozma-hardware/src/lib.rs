@@ -1380,14 +1380,8 @@ impl LinuxHardwareCollector {
                         "Size" => {
                             let mut fields = value.split_whitespace();
                             if let (Some(size_str), Some(unit)) = (fields.next(), fields.next()) {
-                                if let Ok(size) = size_str.parse::<f32>() {
-                                    let factor = match unit.to_lowercase().as_str() {
-                                        "mb" => 1.0 / 1024.0,
-                                        "gb" => 1.0,
-                                        "tb" => 1024.0,
-                                        _ => 1.0,
-                                    };
-                                    slot.size_gb = size * factor;
+                                if let Some(size_gb) = parse_memory_size_gb(size_str, unit) {
+                                    slot.size_gb = size_gb;
                                 }
                             }
                         }
@@ -2734,6 +2728,21 @@ fn read_meminfo_total_gb() -> Option<f32> {
     Some(kib as f32 / 1024.0 / 1024.0)
 }
 
+fn parse_memory_size_gb(size: &str, unit: &str) -> Option<f32> {
+    let size = size.parse::<f32>().ok()?;
+    if !size.is_finite() || size < 0.0 {
+        return None;
+    }
+    let factor = match unit.to_ascii_lowercase().as_str() {
+        "mb" => 1.0 / 1024.0,
+        "gb" => 1.0,
+        "tb" => 1024.0,
+        _ => return None,
+    };
+    let size_gb = size * factor;
+    size_gb.is_finite().then_some(size_gb)
+}
+
 fn get_hostname() -> String {
     hostname::get()
         .map(|h| h.to_string_lossy().to_string())
@@ -2861,6 +2870,14 @@ mod tests {
     fn cache_size_conversion_clamps_extreme_megabyte_values() {
         assert_eq!(parse_cache_kb("4M"), 4096);
         assert_eq!(parse_cache_kb("4294967295M"), u32::MAX);
+    }
+
+    #[test]
+    fn memory_size_parser_rejects_non_finite_and_unknown_values() {
+        assert_eq!(super::parse_memory_size_gb("2", "tb"), Some(2048.0));
+        assert_eq!(super::parse_memory_size_gb("inf", "gb"), None);
+        assert_eq!(super::parse_memory_size_gb("-1", "gb"), None);
+        assert_eq!(super::parse_memory_size_gb("4", "bytes"), None);
     }
 
     #[test]
