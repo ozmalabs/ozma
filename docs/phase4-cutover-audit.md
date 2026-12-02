@@ -155,7 +155,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `power.py` | `ozma-power` | **Partial** | QMP/libvirt power exists. The Python hardware node also drives GPIO power/reset pins; that GPIO path is not in `ozma-power`. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
 | `current_sensor.py`, `expansion_sensors.py` | none | **Gap** | No INA219/expansion sensor endpoints. |
-| `rgb_leds.py` | none | **Gap** | Rust `/rgb/*` is a typed 501 stub (`controller_compat.rs:2565-2573`). |
+| `rgb_leds.py` | `ozma-node` opt-in RGB provider | **Partial** | Rust supports bounded solid/off WS2812/SK6812 SPI output with `--rgb-led-count`, `/rgb/state`, `/rgb/set`, and `/rgb/off`; animated effects remain typed unsupported, and real LED hardware is not validated. |
 | `serial_capture.py` | `ozma-node` serial provider + controller aliases | **Partial** | Explicit-device serial status/state, bounded reads/writes/SSE, buffer/text/send aliases, break/dial/control, and sanitized rotated logs are implemented. Runtime setup/reconfiguration and remaining Python-only behavior are not claimed. See §18 and [`phase4-serial-report.md`](phase4-serial-report.md). |
 | `phone_endpoint.py` | none | **Gap** | No phone/USB-C dock endpoint. |
 | `self_management.py` | none | **Gap** | No OTA/self-management parity. |
@@ -212,7 +212,7 @@ it.
 | UI windows | `/ui/windows` (`agent/ozma_desktop_agent.py:996`) | Python agent | Rust active-scene window projection is implemented; controller proxy is read-scoped |
 | Audio graph/sweep | `GET /audio/nodes`, `POST /audio/sweep` (`controller/api.py`) | `softnode/desktop_node.py`, `softnode/soft_node.py` | Rust router-backed graph enumeration and generated sweep are implemented; unconfigured routers return typed 503s |
 | Serial panel | `/serial/*` | `node/serial_capture.py` | Typed 501 (`controller_compat.rs:2572`) |
-| RGB/current | `/rgb/*`, `/current` | `node/rgb_leds.py`, `node/current_sensor.py` | Typed 501 (`controller_compat.rs:2565-2571`) |
+| RGB/current | `/rgb/*`, `/current` | `node/rgb_leds.py`, `node/current_sensor.py` | RGB solid/off and opt-in INA219 current routes are implemented with typed unavailable responses when unconfigured; animated RGB effects, expansion sensors, and live hardware validation remain open. |
 | VNC screen read/OCR | `controller/api.py:3097-3158`, `agent_engine.py:382-408`, `testbench.py:364-366` | QEMU VNC via `vnc_host`/`vnc_port` | No VNC registration; snapshots work instead |
 | USB virtual media/passthrough | `/api/v1/nodes/{id}/usb` proxy | `softnode/virtual_usb.py`, `virtual_media.py` | `/usb` + NBD implemented; no dummy_hcd/passthrough/PD |
 | Mesh/Connect | controller mesh/Connect APIs | `softnode/connect_client.py`, `mesh_interface.py` | Rust mesh service exposes authenticated status, peers, events, key rotation, and node-scoped controller proxies; TUN/routing/cloud relay parity remains open |

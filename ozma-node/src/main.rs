@@ -70,7 +70,7 @@ use ozma_node::{
     mdns, mesh_service,
     multi_hls::{MultiConsoleHls, MultiConsoleHlsConfig},
     multi_webrtc::{MultiConsoleWebrtc, MultiConsoleWebrtcConfig},
-    platform, registration, serial, shutdown,
+    platform, registration, rgb, serial, shutdown,
     software::report::{InventoryReporter, DEFAULT_REPORT_INTERVAL},
     usb_uac2,
     webrtc::{
@@ -872,6 +872,22 @@ pub struct Args {
     /// INA219 shunt resistance in ohms (0.001..=10.0).
     #[arg(long, env = "OZMA_CURRENT_SHUNT_OHMS", default_value = "0.1")]
     pub current_shunt_ohms: f64,
+
+    /// Opt in to WS2812/SK6812 RGB output on an explicit SPI bus/device.
+    #[arg(long, env = "OZMA_RGB_LED_COUNT")]
+    pub rgb_led_count: Option<usize>,
+
+    /// SPI bus used for RGB output.
+    #[arg(long, env = "OZMA_RGB_SPI_BUS", default_value_t = 0)]
+    pub rgb_spi_bus: u16,
+
+    /// SPI chip-select used for RGB output.
+    #[arg(long, env = "OZMA_RGB_SPI_DEVICE", default_value_t = 0)]
+    pub rgb_spi_device: u16,
+
+    /// SPI clock for RGB output.
+    #[arg(long, env = "OZMA_RGB_SPI_SPEED", default_value_t = 6_400_000)]
+    pub rgb_spi_speed: u32,
 
     /// Replay a trusted local browser scene fixture in scene-capable sessions.
     #[arg(long)]
@@ -4113,6 +4129,29 @@ async fn run() -> std::process::ExitCode {
     } else {
         None
     };
+    let rgb = if let Some(led_count) = args.rgb_led_count {
+        #[cfg(target_os = "linux")]
+        {
+            match rgb::validate_led_count(led_count).and_then(|_| {
+                rgb::SpiRgbWriter::open(args.rgb_spi_bus, args.rgb_spi_device, args.rgb_spi_speed)
+                    .and_then(|writer| rgb::RgbController::new(led_count, Arc::new(writer)))
+            }) {
+                Ok(controller) => Some(Arc::new(controller)),
+                Err(error) => {
+                    error!(error = %error, "RGB configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = led_count;
+            error!("RGB SPI output is supported only on Linux");
+            std::process::exit(2);
+        }
+    } else {
+        None
+    };
     let ui_scene_provider: Option<ozma_node::ui_scene::SharedSceneProvider> =
         if args.ui_accessibility {
             Some(Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new())
@@ -4169,6 +4208,7 @@ async fn run() -> std::process::ExitCode {
             .with_bluetooth(bluetooth_service)
             .with_serial(serial_service.clone())
             .with_current_sensor(current_sensor)
+            .with_rgb(rgb)
             .with_buses(bus_state)
             .with_app_control(app_control)
             .with_browser_scene(Some(browser_scene_hub.clone()))
