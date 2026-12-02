@@ -1,0 +1,93 @@
+{
+  "ir_version": 1,
+  "id": "sht31",
+  "name": "Sensirion SHT31 temperature and relative humidity sensor",
+  "provenance": {
+    "source": "https://sensirion.com/media/documents/213E6A3B/63A5A569/Datasheet_SHT3x_DIS.pdf",
+    "revision": "SHT3x-DIS, Version 7, December 2022",
+    "references": [
+      {"locator": "§4.3, Table 9, p.10: 0x2400 high-repeatability single-shot command without clock stretching", "confidence": "datasheet"},
+      {"locator": "§4.4, pp.10-11: temperature then humidity data words, each followed by CRC", "confidence": "datasheet"},
+      {"locator": "§4.12-4.14, pp.14-15: CRC-8 and temperature/humidity conversion formulas", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [
+    {"id": "i2c", "kind": "i2c", "address": 68, "ten_bit": false}
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "write", "bus": "i2c", "data": [36, 0]},
+      {"op": "delay", "milliseconds": 20},
+      {"op": "read", "bus": "i2c", "length": 6, "into": "measurement"},
+      {"op": "let", "name": "temperature_crc_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_sensirion", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "measurement"}, "offset": 0, "length": 2}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "measurement"}, "offset": 2, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "temperature_crc_ok"}, "code": "sht31_temperature_crc_mismatch"},
+      {"op": "let", "name": "humidity_crc_ok", "value": {"fn": "binary", "op": "equal", "left": {"fn": "crc", "algorithm": "crc8_sensirion", "value": {"fn": "bytes_slice", "value": {"fn": "var", "name": "measurement"}, "offset": 3, "length": 2}}, "right": {"fn": "bytes_int", "value": {"fn": "var", "name": "measurement"}, "offset": 5, "width": 1, "endian": "big", "signed": false}}},
+      {"op": "assert", "condition": {"fn": "var", "name": "humidity_crc_ok"}, "code": "sht31_humidity_crc_mismatch"},
+      {"op": "let", "name": "temperature_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "measurement"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "temperature_centi", "value": {"fn": "binary", "op": "subtract", "left": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "temperature_raw"}, "right": {"fn": "const", "value": 17500}}, "right": {"fn": "const", "value": 65535}}, "right": {"fn": "const", "value": 4500}}},
+      {"op": "emit", "output": "temperature", "value": {"fn": "var", "name": "temperature_centi"}},
+      {"op": "let", "name": "humidity_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "measurement"}, "offset": 3, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "humidity_centi", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "humidity_raw"}, "right": {"fn": "const", "value": 10000}}, "right": {"fn": "const", "value": 65535}}},
+      {"op": "emit", "output": "relative_humidity", "value": {"fn": "var", "name": "humidity_centi"}}
+    ],
+    "controls": {}
+  },
+  "planning": {
+    "physical": {
+      "package": "8-pin DFN",
+      "dimensions_mm": null,
+      "terminal_pitch_mm": null,
+      "mounting": "Surface mount",
+      "pinout": [
+        {"number": "1", "name": "SDA", "function": "I²C data"},
+        {"number": "2", "name": "ADDR", "function": "I²C address select"},
+        {"number": "3", "name": "ALERT", "function": "Alert output"},
+        {"number": "4", "name": "SCL", "function": "I²C clock"},
+        {"number": "5", "name": "VDD", "function": "Supply"},
+        {"number": "6", "name": "nRESET", "function": "Active-low reset"},
+        {"number": "7", "name": "R", "function": "Connect to VSS"},
+        {"number": "8", "name": "VSS", "function": "Ground"}
+      ],
+      "layout_notes": ["ADDR must be tied high or low; do not leave floating.", "Leave ALERT floating if unused."]
+    },
+    "electrical": {
+      "supply_voltage_v": {"min": 2.15, "max": 5.5},
+      "logic_high_min_vdd_ratio": 0.7,
+      "logic_low_max_vdd_ratio": 0.3,
+      "interfaces": ["I2C"],
+      "max_bus_frequency_hz": 1000000
+    },
+    "thermal": {
+      "operating_temperature_c": [{"variant": "SHT31", "range": {"min": -40, "max": 125}}],
+      "storage_temperature_c": {"min": -40, "max": 150},
+      "max_reflow_temperature_c": null,
+      "junction_to_ambient_c_per_w": null,
+      "notes": []
+    },
+    "power": {
+      "current_profiles": [
+        {"mode": "idle single-shot at 25 C", "unit": "uA", "typical": 0.2, "max": 2.0, "condition": "Not measuring"},
+        {"mode": "high-repeatability measurement", "unit": "uA", "typical": 600, "max": 1500, "condition": "Measurement active"}
+      ],
+      "notes": []
+    }
+  },
+  "evidence": [
+    {"target": "/planning/physical", "references": [{"locator": "§3, Table 7, p.8: 8-pin DFN pin assignment and pin functions", "confidence": "datasheet"}]},
+    {"target": "/planning/electrical", "references": [{"locator": "§2.3, p.6: 2.15 V to 5.5 V supply; §3.2, p.8: I²C operation frequencies", "confidence": "datasheet"}]},
+    {"target": "/planning/thermal", "references": [{"locator": "§2.3, Table 6, p.7: operating and storage temperature ratings", "confidence": "datasheet"}]},
+    {"target": "/planning/power", "references": [{"locator": "§2.2, Table 3, p.6: single-shot idle and measuring current consumption", "confidence": "datasheet"}]},
+    {"target": "/buses/0", "references": [{"locator": "§3, Table 7, p.8 and §4.1: ADDR-selected I²C address 0x44 or 0x45", "confidence": "datasheet"}]},
+    {"target": "/program/sample/0", "references": [{"locator": "§4.3, Table 9, p.10: 0x2400 high-repeatability measurement command", "confidence": "datasheet"}]},
+    {"target": "/program/sample/1", "references": [{"locator": "§2.4, Table 4, p.7: high-repeatability measurement completes within 15 ms at 2.4-5.5 V", "confidence": "datasheet"}]},
+    {"target": "/program/sample/3", "references": [{"locator": "§4.12, Table 20, p.14: CRC-8 polynomial 0x31, initialization 0xff, no reflection, no final XOR", "confidence": "datasheet"}]},
+    {"target": "/program/sample/8", "references": [{"locator": "§4.13, p.14: temperature in °C = -45 + 175 * S_T / 65535", "confidence": "datasheet"}]},
+    {"target": "/program/sample/11", "references": [{"locator": "§4.13, p.14: relative humidity = 100 * S_RH / 65535", "confidence": "datasheet"}]}
+  ],
+  "outputs": [
+    {"id": "temperature", "kind": "sensor", "unit": "Cel", "decimal_places": 2, "range": [-45, 130], "provenance": {"source": "SHT3x-DIS Version 7 §4.13", "references": [{"locator": "p.14: temperature transfer function", "confidence": "datasheet"}]}},
+    {"id": "relative_humidity", "kind": "sensor", "unit": "%RH", "decimal_places": 2, "range": [0, 100], "provenance": {"source": "SHT3x-DIS Version 7 §4.13", "references": [{"locator": "p.14: relative humidity transfer function", "confidence": "datasheet"}]}}
+  ],
+  "limits": {"max_steps": 32, "max_total_delay_ms": 100, "max_transfer_bytes": 16, "max_repeat_count": 1, "max_variables": 16}
+}
