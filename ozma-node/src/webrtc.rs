@@ -1081,7 +1081,7 @@ fn verify_helper_peer_pid(
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn verify_helper_peer_pid(
     _stream: &std::os::unix::net::UnixStream,
     _expected_pid: Option<u32>,

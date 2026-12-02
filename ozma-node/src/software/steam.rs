@@ -526,7 +526,7 @@ fn windows_registry_steam_path() -> Option<PathBuf> {
         return None;
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = String::from_utf8_lossy(&stdout);
     let line = stdout.lines().find(|line| line.contains("SteamPath"))?;
     let (_, value) = line.split_once("REG_SZ")?;
     let value = value.trim();

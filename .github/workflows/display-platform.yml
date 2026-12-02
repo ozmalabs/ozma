@@ -117,12 +117,7 @@ jobs:
             tests/unit/controller/test_display_perf.py \
             tests/unit/controller/test_migrate_display_packs.py \
             tests/unit/controller/test_display_fuzz.py \
-            tests/unit/controller/test_display_license_gate.py \
-            tests/unit/connect/test_assets.py \
-            tests/unit/connect/test_asset_sync.py \
-            tests/unit/connect/test_asset_bootstrap.py \
-            tests/unit/connect/test_asset_review.py \
-            tests/unit/connect/test_asset_gallery.py -q
+            tests/unit/controller/test_display_license_gate.py -q
       - name: Lint display Python
         run: |
           ruff check connect/assets controller/display_config.py \

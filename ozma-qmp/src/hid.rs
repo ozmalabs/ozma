@@ -400,8 +400,8 @@ mod tests {
         let events = mouse.decode(&[0, 0, 0, 0, 0, 0x80]);
 
         assert_eq!(events.len(), 2 + 2 * 128);
-        assert!(events[2..].chunks_exact(2).all(|pair| pair
-            == [
+        assert!(events[2..].as_chunks::<2>().0.iter().all(|pair| pair
+            == &[
                 QmpInputEvent::button("wheel-down", true),
                 QmpInputEvent::button("wheel-down", false),
             ]));

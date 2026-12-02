@@ -284,6 +284,14 @@ unsafe fn bounded_c_string(ptr: *const c_char) -> Result<String, &'static str> {
     Err("C-ABI component output exceeds the size limit")
 }
 
+impl Drop for DynamicLibraryDriver {
+    fn drop(&mut self) {
+        if self.initialized {
+            let _ = self.shutdown();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{bounded_c_string, MAX_COMPONENT_OUTPUT_BYTES};
@@ -299,13 +307,5 @@ mod tests {
 
         let oversized = CString::new(vec![b'x'; MAX_COMPONENT_OUTPUT_BYTES]).unwrap();
         assert!(unsafe { bounded_c_string(oversized.as_ptr()) }.is_err());
-    }
-}
-
-impl Drop for DynamicLibraryDriver {
-    fn drop(&mut self) {
-        if self.initialized {
-            let _ = self.shutdown();
-        }
     }
 }

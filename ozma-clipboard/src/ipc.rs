@@ -317,6 +317,16 @@ async fn handle_connection<R, W>(
     }
 }
 
+async fn send_response<W: tokio::io::AsyncWrite + Unpin>(writer: &mut W, resp: &Response) {
+    if let Ok(mut s) = serde_json::to_string(resp) {
+        s.push('\n');
+        if let Err(e) = writer.write_all(s.as_bytes()).await {
+            debug!("IPC write error: {e}");
+        }
+        let _ = writer.flush().await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,15 +346,5 @@ mod tests {
             requested_list_limit(&serde_json::json!({"limit": u64::MAX})),
             usize::try_from(u64::MAX).unwrap_or(DEFAULT_LIST_LIMIT)
         );
-    }
-}
-
-async fn send_response<W: tokio::io::AsyncWrite + Unpin>(writer: &mut W, resp: &Response) {
-    if let Ok(mut s) = serde_json::to_string(resp) {
-        s.push('\n');
-        if let Err(e) = writer.write_all(s.as_bytes()).await {
-            debug!("IPC write error: {e}");
-        }
-        let _ = writer.flush().await;
     }
 }

@@ -29,9 +29,11 @@ fn builder_rejects_image_sizes_that_do_not_fit_usize() {
     if usize::BITS >= 64 {
         return;
     }
-    let mut options = Fat32Options::default();
-    options.max_image_bytes = u64::MAX;
-    options.total_size_bytes = Some((usize::MAX as u64).saturating_add(1));
+    let options = Fat32Options {
+        max_image_bytes: u64::MAX,
+        total_size_bytes: Some((usize::MAX as u64).saturating_add(1)),
+        ..Default::default()
+    };
     let error = Fat32ImageBuilder::new("OZMA")
         .with_options(options)
         .build()
@@ -449,8 +451,10 @@ fn synthesize_directory_entries_encodes_multiple_files_and_directories() {
 
 #[test]
 fn rejects_file_size_bounds_that_do_not_fit_fat32_directory_entries() {
-    let mut options = Fat32Options::default();
-    options.max_file_bytes = u64::from(u32::MAX) + 1;
+    let options = Fat32Options {
+        max_file_bytes: u64::from(u32::MAX) + 1,
+        ..Default::default()
+    };
     let error = options
         .validate()
         .expect_err("oversized file bound must be rejected");
