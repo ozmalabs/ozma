@@ -75,8 +75,10 @@
 //!   [`PipeWireCapture`] constructors fail with `AudioError::Unavailable`
 //!   instead of pretending to open a stream.
 //!
-//! ```no_run
-//! # #![cfg(target_os = "linux")]
+//! This ALSA-specific sketch is ignored by rustdoc on all platforms because
+//! ALSA capture is only exported on Linux.
+//!
+//! ```ignore
 //! use ozma_audio::{AlsaCapture, AlsaCaptureConfig, AudioEncoder, AudioSource, OpusEncoder};
 //! use ozma_audio::EncoderConfig;
 //!
