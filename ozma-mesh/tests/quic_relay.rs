@@ -250,12 +250,12 @@ fn manager_quic_config(
     identity: MeshTlsIdentity,
     relay: Option<MeshRelayConfig>,
 ) -> MeshQuicConfig {
-    MeshQuicConfig {
+    MeshQuicConfig::new(
         identity,
-        bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-        tunnel: QuicTunnelConfig::default(),
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        QuicTunnelConfig::default(),
         relay,
-    }
+    )
 }
 
 #[tokio::test]

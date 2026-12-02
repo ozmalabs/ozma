@@ -51,6 +51,8 @@ pub mod error;
 pub mod kernel;
 pub mod keys;
 pub mod manager;
+#[cfg(feature = "quic")]
+pub mod mesh_ca;
 pub mod node;
 pub mod pump;
 #[cfg(feature = "quic")]
@@ -110,11 +112,16 @@ pub use ztna_fleet::{
 };
 
 #[cfg(feature = "quic")]
+pub use mesh_ca::{
+    MeshCa, DEFAULT_CA_VALIDITY, DEFAULT_NODE_CERT_VALIDITY, MESH_CA_CERT_FILE, MESH_CA_KEY_FILE,
+};
+#[cfg(feature = "quic")]
 pub use quic_tunnel::{
-    mesh_quic_bind_addr_from_env, parse_mesh_quic_bind, MeshQuicConfig, MeshTlsIdentity,
-    QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
-    DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV, MESH_QUIC_CERT_FILE, MESH_QUIC_KEY_FILE,
-    MESH_QUIC_PORT_ENV, QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
+    mesh_quic_bind_addr_from_env, parse_mesh_quic_bind, MeshQuicConfig, MeshQuicTrustConfig,
+    MeshQuicTrustMode, MeshTlsIdentity, QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector,
+    QuicTunnelListener, TrustedMeshPeer, DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV,
+    MESH_QUIC_CERT_FILE, MESH_QUIC_ISSUER_FILE, MESH_QUIC_KEY_FILE, MESH_QUIC_PORT_ENV,
+    QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
 };
 #[cfg(feature = "quic")]
 pub use relay::{

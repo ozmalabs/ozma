@@ -268,18 +268,49 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   alongside `mesh_quic_port` in `_ozma._udp`/`_ozma-mesh._udp` TXT and in direct
   registration. `MeshNode` carries both with serde defaults (`0`/absent) so
   legacy peers remain WireGuard-only.
-- **Trust gap:** there is no mesh CA yet. The certificate fingerprint is the
-  root of trust, pinned from the peer record; discovery signatures authenticate
-  the node id/key record but do not yet cover the QUIC pin itself, so a
-  discovery-authorized advertiser could substitute its own pin. Both directions
-  are mandatory TLS 1.3 client certificates and an unauthenticated listener or
-  connector mode does not exist. Identity rotation is not supported in this
-  slice; replacing an identity requires re-pinning peers. The mesh-CA and
-  certificate-rotation work is tracked in the QUIC/TURN plan.
+- **Two trust modes.** With no CA configured the certificate fingerprint is the
+  pinned root of trust (`MeshQuicTrustMode::SelfSignedPin`). This is the
+  fallback and is reported explicitly, never selected implicitly when a CA is
+  configured.
+- **Mesh CA mode.** `MeshCa` loads or creates `mesh-ca.cert.der` /
+  `mesh-ca.key.der` in the mesh state directory (`0600`; the key never leaves
+  the node). `MeshTlsIdentity::load_or_create_issued` issues a 90-day node
+  certificate (configurable validity) with CN/SAN = node id, signed by the CA;
+  the certificate, key and `quic-identity.issuer.json` sidecar are persisted
+  `0600`. `MeshQuicConfig` carries `ca_certificate` (DER), `ca_path`,
+  `trusted_ca_fingerprint`, `revoked_fingerprints` and `allow_self_signed`.
+  `MeshQuicConfig::provision_with_ca(..., Some(Arc<MeshCa>))` is the explicit
+  runtime injection point; the controller/Connect distribution of the CA
+  bundle and revocation list is a follow-up.
+- **Handshake checks.** In CA mode the client verifies the chain to the CA,
+  the validity window, server-auth EKU and the expected node id as a DNS SAN;
+  the listener verifies the chain/client-auth EKU and that the leaf's SAN is a
+  trusted node id. A CA-signed certificate for the wrong node id is rejected.
+  Self-signed peers are rejected unless `allow_self_signed` is explicitly set
+  (migration only). `revoked_fingerprints` is checked in both modes. Revoked
+  and expired certificates surface as typed
+  `TunnelCertificateRevoked`/`TunnelCertificateExpired` errors where the TLS
+  alert reaches this side; other failures are `TunnelUnauthenticated` or
+  `TunnelUntrustedCa`. There is no CRL/OCSP fetch; revocation is an explicit
+  fingerprint list.
+- **Rotation.** `MeshTlsIdentity::rotate(&ca)` issues a fresh key/certificate
+  signed by the same CA and persists it atomically (`0600`).
+  `QuicTunnelListener::reload_identity` swaps the TLS server configuration for
+  new handshakes, `QuicTunnelConnector::set_identity` affects the next dial,
+  and `MeshManager::rotate_identity` performs both, updates the advertised
+  `mesh_quic_fingerprint`, and emits a secret-free `mesh.identity.rotated`
+  event. Existing QUIC links keep their established session; peers that trust
+  the CA need no re-pinning. Rotation is not attempted for a self-signed
+  identity (typed `RotationInvalid`).
 - An inbound certificate is accepted only if it is in the listener's trusted
   set (registered peers, or configured peers pre-trusted at startup). A trusted
   inbound link that arrives before the peer record is parked and adopted by
   `add_peer`, never silently dropped.
+- **Follow-ups.** Controller/Connect must distribute the CA certificate (and
+  optionally the signing key for controller-issued identities), expose the
+  revocation list and a rotation API, and Connect's relay must trust the mesh
+  CA instead of a per-device client pin. Until then the node-side config and
+  `rotate_identity` API are the integration seam.
 
 ### QUIC mesh relay (TURN)
 

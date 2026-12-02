@@ -74,6 +74,15 @@ pub enum MeshError {
     #[error("unauthenticated mesh tunnel peer: {0}")]
     TunnelUnauthenticated(String),
 
+    #[error("mesh tunnel peer certificate is revoked: {0}")]
+    TunnelCertificateRevoked(String),
+
+    #[error("mesh tunnel peer certificate is expired: {0}")]
+    TunnelCertificateExpired(String),
+
+    #[error("mesh tunnel peer certificate is not issued by a trusted mesh CA: {0}")]
+    TunnelUntrustedCa(String),
+
     #[error("mesh tunnel MTU error: {0}")]
     TunnelMtu(String),
 

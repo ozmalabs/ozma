@@ -3,11 +3,12 @@
 //! without WireGuard or a kernel module.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ozma_mesh::{
-    MeshError, MeshManager, MeshNode, MeshQuicConfig, MeshTlsIdentity, MeshTransport,
-    MeshTransportPreference, QuicTunnelConfig, WgPrivateKey,
+    MeshCa, MeshError, MeshManager, MeshNode, MeshQuicConfig, MeshQuicTrustMode, MeshTlsIdentity,
+    MeshTransport, MeshTransportPreference, QuicTunnelConfig, WgPrivateKey,
 };
 
 fn node(id: &str, mesh_ip: &str) -> (MeshNode, WgPrivateKey) {
@@ -33,12 +34,12 @@ async fn manager_with_preference(
         Vec::new(),
         None,
         preference,
-        Some(MeshQuicConfig {
+        Some(MeshQuicConfig::new(
             identity,
-            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            tunnel: QuicTunnelConfig::default(),
-            relay: None,
-        }),
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            QuicTunnelConfig::default(),
+            None,
+        )),
     )
     .await
     .expect("create QUIC mesh manager")
@@ -248,12 +249,12 @@ async fn selection_prefers_wireguard_but_quic_only_selects_quic() {
         Vec::new(),
         None,
         MeshTransportPreference::Quic,
-        Some(MeshQuicConfig {
-            identity: MeshTlsIdentity::generate("explicit").unwrap(),
-            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            tunnel: QuicTunnelConfig::default(),
-            relay: None,
-        }),
+        Some(MeshQuicConfig::new(
+            MeshTlsIdentity::generate("explicit").unwrap(),
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            QuicTunnelConfig::default(),
+            None,
+        )),
     )
     .await
     .unwrap();
@@ -328,4 +329,66 @@ fn quic_identities_are_random_and_fingerprints_are_hex() {
         .chars()
         .all(|character| character.is_ascii_hexdigit()));
     assert_ne!(first.fingerprint(), second.fingerprint());
+}
+
+#[tokio::test]
+async fn manager_rotates_a_ca_issued_identity_and_persists_it() {
+    let root = std::env::temp_dir().join(format!(
+        "ozma-mesh-manager-ca-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let ca_dir = root.join("ca");
+    let identity_dir = root.join("identity");
+    let ca = Arc::new(MeshCa::load_or_create(&ca_dir).expect("CA"));
+    let identity =
+        MeshTlsIdentity::load_or_create_issued(&identity_dir, "node-a", &ca).expect("CA identity");
+    let (node, key) = node("node-a", "10.200.82.1");
+    let mut config = MeshQuicConfig::new(
+        identity.clone(),
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        QuicTunnelConfig::default(),
+        None,
+    );
+    config.ca_certificate = Some(ca.certificate_der().to_vec());
+    config.trusted_ca_fingerprint = Some(ca.fingerprint());
+    config.signing_ca = Some(Arc::clone(&ca));
+    let manager = MeshManager::new_with_capabilities_signer_transport_and_quic(
+        node,
+        key,
+        Vec::new(),
+        None,
+        MeshTransportPreference::Quic,
+        Some(config),
+    )
+    .await
+    .expect("CA manager");
+    assert!(matches!(
+        manager.quic_trust_mode(),
+        Some(MeshQuicTrustMode::MeshCa { .. })
+    ));
+
+    let before = manager.quic_fingerprint().expect("initial fingerprint");
+    let rotated = manager.rotate_identity().expect("rotate identity");
+    assert_ne!(rotated, before);
+    assert_eq!(manager.quic_fingerprint(), Some(rotated.clone()));
+    assert_eq!(manager.node().mesh_quic_fingerprint, Some(rotated.clone()));
+    let reloaded =
+        MeshTlsIdentity::load_or_create_issued(&identity_dir, "node-a", &ca).expect("reload");
+    assert_eq!(reloaded.fingerprint(), rotated);
+
+    manager.shutdown().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn manager_rotation_requires_a_signing_ca() {
+    let (node, key) = node("node-a", "10.200.83.1");
+    let manager = manager(node, key, MeshTlsIdentity::generate("node-a").unwrap()).await;
+    let error = manager.rotate_identity().unwrap_err();
+    assert!(matches!(error, MeshError::RotationInvalid(_)));
+    manager.shutdown().await;
 }
