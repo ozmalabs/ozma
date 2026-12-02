@@ -19,6 +19,7 @@ pub mod bluetooth;
 pub mod browser_scene;
 pub mod buses;
 pub mod client_capture;
+pub mod clipboard_sync;
 pub mod config;
 pub mod connect_relay;
 pub mod controller_compat;

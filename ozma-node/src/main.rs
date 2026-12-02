@@ -316,6 +316,12 @@ pub struct Args {
     #[arg(long, env = "OZMA_VNC_CLIPBOARD")]
     pub vnc_clipboard: bool,
 
+    /// Synchronize the desktop text clipboard with explicitly same-owner nodes.
+    /// Requires `--profile desktop`, `--register-url`, and a per-node
+    /// `--api-token` provisioned in the controller. Images are not synchronized.
+    #[arg(long, env = "OZMA_CLIPBOARD_SYNC", requires = "register_url")]
+    pub clipboard_sync: bool,
+
     /// Maximum clipboard text bytes accepted from a viewer or sent to one.
     #[arg(
         long,
@@ -2959,6 +2965,31 @@ async fn run() -> std::process::ExitCode {
             .filter(|display| !display.is_empty());
         ozma_node::desktop_compat::DesktopControls::system(x11_display, wayland_display)
     });
+    if args.clipboard_sync {
+        let Some(token) = args.api_token.clone().filter(|value| !value.trim().is_empty()) else {
+            error!("--clipboard-sync requires --api-token matching this node's controller token");
+            std::process::exit(2);
+        };
+        let Some(base_url) = config.register_url.clone() else {
+            error!("--clipboard-sync requires --register-url");
+            std::process::exit(2);
+        };
+        let Some(controls) = desktop_controls.clone() else {
+            error!("--clipboard-sync requires --profile desktop");
+            std::process::exit(2);
+        };
+        background.push((
+            "clipboard-sync",
+            tokio::spawn(ozma_node::clipboard_sync::run(
+                base_url,
+                node_id.to_string(),
+                token,
+                controls,
+                shutdown.clone(),
+            )),
+        ));
+        info!("owner-scoped text clipboard synchronization enabled");
+    }
     let vnc_clipboard: Option<Arc<dyn ozma_node::vnc_server::ClipboardAccess>> =
         if args.vnc_clipboard {
             match (config.profile, desktop_controls.as_ref()) {

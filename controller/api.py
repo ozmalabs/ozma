@@ -50,6 +50,7 @@ except (ImportError, Exception):
     _GRAPHQL_AVAILABLE = False
 
 from state import AppState, NodeInfo
+from clipboard_sync import ClipboardSyncQueue, MAX_CLIPBOARD_BYTES
 import seats as seat_groups
 from node_auth import node_api_headers, node_auth_error
 from permissions import (
@@ -406,6 +407,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Bearer token for node HTTP APIs. Per-node registration tokens win; then
     # the controller-wide OZMA_NODE_API_TOKEN. Never log or serialize it.
     _node_api_token = (node_api_token or getattr(state, "node_api_token", "") or "").strip()
+    clipboard_sync = ClipboardSyncQueue()
 
     def _node_headers(node: Any | None = None) -> dict[str, str]:
         """Authorization header for a node request, or {} when unconfigured."""
@@ -458,9 +460,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             and path.startswith("/api/v1/software/hosts/")
             and path.endswith("/inventory")
         )
+        node_clipboard_sync = path.startswith("/api/v1/clipboard/sync/nodes/")
 
         # Skip auth for exempt paths, prefixes, and static files
-        if (path in _AUTH_EXEMPT or software_ingest or path.startswith("/static") or path == "/"
+        if (path in _AUTH_EXEMPT or software_ingest or node_clipboard_sync or path.startswith("/static") or path == "/"
                 or any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)):
             request.state.auth = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
@@ -9256,6 +9259,78 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     next_id = ids[0]
                 await scenarios.activate(next_id)
         return {"ok": True, "key": key, "action": action}
+
+    # --- Clipboard sync endpoints (per-node bearer; owner-scoped) ---
+
+    def _clipboard_sync_node(request: Request, node_id: str) -> Any:
+        node = state.nodes.get(node_id)
+        expected = str(getattr(node, "api_token", "") or "").strip() if node else ""
+        authorization = request.headers.get("authorization", "")
+        supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        if not expected or not supplied or not secrets.compare_digest(expected, supplied):
+            raise HTTPException(401, "Valid node bearer token required")
+        if not getattr(node, "owner_id", ""):
+            raise HTTPException(403, "Clipboard sync requires an explicitly owned node")
+        return node
+
+    @app.post("/api/v1/clipboard/sync/nodes/{node_id}")
+    async def clipboard_sync_publish(request: Request, node_id: str) -> dict[str, Any]:
+        node = _clipboard_sync_node(request, node_id)
+        # JSON can expand control characters to six ASCII bytes each.
+        max_body_bytes = MAX_CLIPBOARD_BYTES * 6 + 2048
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_body_bytes:
+                    raise HTTPException(413, "Clipboard sync request is too large")
+            except ValueError as exc:
+                raise HTTPException(400, "Clipboard sync Content-Length is invalid") from exc
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > max_body_bytes:
+                raise HTTPException(413, "Clipboard sync request is too large")
+            raw.extend(chunk)
+
+        def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            value: dict[str, Any] = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("duplicate JSON object key")
+                value[key] = item
+            return value
+
+        try:
+            body = json.loads(raw, object_pairs_hook=reject_duplicate_keys)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Clipboard sync body must be valid JSON") from exc
+        if not isinstance(body, dict) or set(body) != {"revision", "text"}:
+            raise HTTPException(400, "Clipboard sync body must contain revision and text only")
+        revision = body["revision"]
+        text = body["text"]
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise HTTPException(400, "Clipboard sync revision must be a positive integer")
+        if not isinstance(text, str):
+            raise HTTPException(400, "Clipboard sync text must be a string")
+        try:
+            cursor = clipboard_sync.publish(node.owner_id, node_id, revision, text)
+        except ValueError as exc:
+            status = 413 if "exceeds" in str(exc) else 400
+            raise HTTPException(status, str(exc)) from exc
+        return {"ok": True, "cursor": cursor}
+
+    @app.get("/api/v1/clipboard/sync/nodes/{node_id}")
+    async def clipboard_sync_poll(request: Request, node_id: str, after: int = 0) -> dict[str, Any]:
+        node = _clipboard_sync_node(request, node_id)
+        if after < 0:
+            raise HTTPException(400, "Clipboard sync cursor must be non-negative")
+        cursor, updates = clipboard_sync.poll(node.owner_id, node_id, after)
+        return {
+            "cursor": cursor,
+            "updates": [
+                {"cursor": event.cursor, "source_node": event.source_node, "text": event.text}
+                for event in updates
+            ],
+        }
 
     # --- Clipboard ring endpoints ---
 
