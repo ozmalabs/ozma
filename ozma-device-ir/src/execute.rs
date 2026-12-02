@@ -47,6 +47,9 @@ pub enum BusAction {
         frequency_hz: u32,
         duty_permille: u16,
     },
+    OneWireReadTemperature {
+        rom_id: String,
+    },
 }
 
 /// Hardware boundary for the interpreter. Implementations must apply the
@@ -359,6 +362,14 @@ impl<I: DeviceIo> Runtime<'_, I> {
                         &p,
                     )?;
                 }
+                Step::OneWireReadTemperature { bus, rom_id, into } => self.capture(
+                    bus,
+                    BusAction::OneWireReadTemperature {
+                        rom_id: rom_id.clone(),
+                    },
+                    into,
+                    &p,
+                )?,
                 Step::Delay { milliseconds } => self.io.delay_ms(*milliseconds).map_err(io_err)?,
                 Step::Let { name, value } => {
                     self.vars.insert(name.clone(), self.eval(value, &p)?);

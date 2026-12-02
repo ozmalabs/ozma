@@ -12,7 +12,7 @@ impl DeviceIo for Transcript {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        assert!(binding.id == "i2c0" || binding.id == "i2c");
+        assert!(binding.id == "i2c0" || binding.id == "i2c" || binding.id == "w1");
         assert_eq!(self.expected.first().map(|e| &e.0), Some(&action));
         Ok(self.expected.remove(0).1)
     }
@@ -177,6 +177,34 @@ fn crc_mismatch_stops_before_emitting_output() {
     };
     let error = execute_sample(&spec(), &mut io).unwrap_err();
     assert!(error.message.contains("si7021_crc_mismatch"));
+}
+
+#[test]
+fn one_wire_temperature_step_dispatches_rom_id_and_captures_integer() {
+    let mut definition = spec();
+    definition.buses = vec![BusBinding {
+        id: "w1".into(),
+        bus: Bus::OneWire {
+            bus: "sysfs".into(),
+        },
+    }];
+    definition.program.sample = vec![Step::OneWireReadTemperature {
+        bus: "w1".into(),
+        rom_id: "28-000000000001".into(),
+        into: "temperature".into(),
+    }];
+    let mut io = Transcript {
+        expected: vec![(
+            BusAction::OneWireReadTemperature {
+                rom_id: "28-000000000001".into(),
+            },
+            Some(Value::Integer(21_000)),
+        )],
+        delays: vec![],
+    };
+    let result = execute_sample(&definition, &mut io).unwrap();
+    assert!(io.expected.is_empty());
+    assert!(result.values.is_empty());
 }
 
 #[test]

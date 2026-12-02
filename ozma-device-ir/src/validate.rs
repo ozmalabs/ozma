@@ -108,6 +108,11 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
                 format!("{path}.max_hz"),
                 "must be positive".into(),
             ),
+            Bus::OneWire { bus } if bus.trim().is_empty() => fail(
+                &mut errors,
+                format!("{path}.bus"),
+                "must not be empty".into(),
+            ),
             _ => {}
         }
     }
@@ -536,6 +541,9 @@ fn typecheck_steps(
             Step::AdcRead { into, .. } => {
                 vars.insert(into.clone(), ExprType::Integer);
             }
+            Step::OneWireReadTemperature { into, .. } => {
+                vars.insert(into.clone(), ExprType::Integer);
+            }
             Step::Let { name, value } => {
                 if let Some(ty) = infer_expr(value, &format!("{p}.value"), vars, max_depth, errors)
                 {
@@ -772,6 +780,7 @@ fn walk_steps(
             | Step::GpioRead { bus, .. }
             | Step::AdcRead { bus, .. }
             | Step::PwmSet { bus, .. } => Some(bus.as_str()),
+            Step::OneWireReadTemperature { bus, .. } => Some(bus.as_str()),
             _ => None,
         };
         if let Some(id) = bus_ref {
@@ -801,6 +810,7 @@ fn walk_steps(
                             )
                             | (Step::AdcRead { .. }, Bus::Adc { .. })
                             | (Step::PwmSet { .. }, Bus::Pwm { .. })
+                            | (Step::OneWireReadTemperature { .. }, Bus::OneWire { .. })
                     );
                     if !compatible {
                         errors.push(Diagnostic {
@@ -891,6 +901,16 @@ fn walk_steps(
                 });
             }
         }
+        if let Step::OneWireReadTemperature { rom_id, .. } = step {
+            if !valid_onewire_rom_id(rom_id) {
+                errors.push(Diagnostic {
+                    path: format!("{p}.rom_id"),
+                    message:
+                        "1-Wire ROM id must be exactly FF-IIIIIIIIIIII with hexadecimal digits"
+                            .into(),
+                });
+            }
+        }
         if let Step::Delay { milliseconds } = step {
             *delay = delay.saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
         }
@@ -930,6 +950,10 @@ fn walk_steps(
             | Step::UartRead { into, .. }
             | Step::GpioRead { into, .. }
             | Step::AdcRead { into, .. } => {
+                check_id(into, &format!("{p}.into"), errors);
+                vars.insert(into.clone());
+            }
+            Step::OneWireReadTemperature { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);
                 vars.insert(into.clone());
             }
@@ -977,6 +1001,16 @@ fn walk_steps(
             _ => {}
         }
     }
+}
+
+fn valid_onewire_rom_id(raw: &str) -> bool {
+    raw.len() == 15
+        && raw.as_bytes()[2] == b'-'
+        && raw
+            .as_bytes()
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 2 || byte.is_ascii_hexdigit())
 }
 
 fn validate_expr(

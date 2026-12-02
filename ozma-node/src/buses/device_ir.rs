@@ -587,6 +587,36 @@ impl BusStateIo {
             .map_err(|error| error.to_string())?;
         Ok(None)
     }
+
+    fn onewire_transaction(
+        &self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let Bus::OneWire { bus } = &binding.bus else {
+            return Err("1-Wire adapter received a non-1-Wire binding".into());
+        };
+        if bus.trim().is_empty() {
+            return Err("1-Wire binding bus name must not be empty".into());
+        }
+        let BusAction::OneWireReadTemperature { rom_id } = action else {
+            return Err("1-Wire adapter does not support this operation kind".into());
+        };
+        let device = self
+            .state
+            .onewire_device(&rom_id)
+            .map_err(|error| error.to_string())?;
+        if device.crc_valid != Some(true) {
+            return Err(format!(
+                "1-Wire device {} did not report a valid kernel CRC",
+                device.id
+            ));
+        }
+        let temperature = device
+            .temperature_millicelsius
+            .ok_or_else(|| format!("1-Wire device {} did not report a temperature", device.id))?;
+        Ok(Some(Value::Integer(i64::from(temperature))))
+    }
 }
 
 /// A configured, persistent device-program instance backed by Ozma's bus
@@ -667,10 +697,7 @@ impl DeviceIo for BusStateIo {
             Bus::Gpio { .. } => self.gpio_transaction(binding, action),
             Bus::Adc { .. } => self.adc_transaction(binding, action),
             Bus::Pwm { .. } => self.pwm_transaction(binding, action),
-            _ => Err(format!(
-                "no Ozma device IR adapter is available for {:?}",
-                binding.bus
-            )),
+            Bus::OneWire { .. } => self.onewire_transaction(binding, action),
         }
     }
 
@@ -1158,6 +1185,82 @@ mod tests {
             )
             .unwrap_err();
         assert!(error.contains("not allowlisted"));
+    }
+
+    fn onewire_binding(bus: &str) -> BusBinding {
+        BusBinding {
+            id: "w1".into(),
+            bus: Bus::OneWire { bus: bus.into() },
+        }
+    }
+
+    #[test]
+    fn onewire_temperature_requires_valid_rom_id_and_kernel_crc() {
+        let temp = TempDir::new().unwrap();
+        let device = temp.path().join("28-000000000001");
+        fs::create_dir(&device).unwrap();
+        fs::write(device.join("w1_slave"), "aa crc=aa NO\nt=21000\n").unwrap();
+        let config = BusConfig::new().with_onewire(temp.path()).unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        let error = io
+            .perform(
+                &onewire_binding("sysfs"),
+                BusAction::OneWireReadTemperature {
+                    rom_id: "28-not-a-rom".into(),
+                },
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("must be exactly"),
+            "unexpected error: {error}"
+        );
+        let error = io
+            .perform(
+                &onewire_binding("sysfs"),
+                BusAction::OneWireReadTemperature {
+                    rom_id: "28-000000000001".into(),
+                },
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("valid kernel CRC"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn onewire_temperature_returns_millicelsius_and_rejects_unavailable_bus() {
+        let temp = TempDir::new().unwrap();
+        let device = temp.path().join("28-000000000001");
+        fs::create_dir(&device).unwrap();
+        fs::write(device.join("w1_slave"), "aa crc=aa YES\nt=21000\n").unwrap();
+        let config = BusConfig::new().with_onewire(temp.path()).unwrap();
+        let mut io = BusStateIo::new(state_with_config(config), BTreeMap::new());
+        assert_eq!(
+            io.perform(
+                &onewire_binding("sysfs"),
+                BusAction::OneWireReadTemperature {
+                    rom_id: "28-000000000001".into(),
+                },
+            )
+            .unwrap(),
+            Some(Value::Integer(21_000))
+        );
+
+        let mut unavailable =
+            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new());
+        let error = unavailable
+            .perform(
+                &onewire_binding("sysfs"),
+                BusAction::OneWireReadTemperature {
+                    rom_id: "28-000000000001".into(),
+                },
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("no bus protocol is configured"),
+            "unexpected error: {error}"
+        );
     }
 
     fn pwm_binding(device: &str, channel: &str, max_hz: u32) -> BusBinding {

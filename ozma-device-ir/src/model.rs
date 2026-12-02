@@ -281,6 +281,11 @@ pub enum Step {
         frequency_hz: u32,
         duty_permille: u16,
     },
+    OneWireReadTemperature {
+        bus: String,
+        rom_id: String,
+        into: String,
+    },
     Delay {
         milliseconds: u32,
     },
