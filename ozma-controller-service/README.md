@@ -16,9 +16,13 @@ authorization, a DataChannel listener, TURN, remote access, or a deployable
 sidecar. A new `connect_adapter` module provides an mTLS-only HTTP client for
 the private Connect pending-session, bounded signaling, consume, and lease-
 renew routes. It carries rendezvous metadata only; service bytes remain
-end-to-end encrypted between the client and adapter. It is not yet connected to
-the WebRTC transport or a controller backend. The transport test requires no
-root, TUN, or WireGuard setup.
+end-to-end encrypted between the client and adapter. The new
+`adapter_handshake` module binds an open DataChannel to the grant, checks the
+pinned signing key and client Finished MAC, waits for encrypted ClientReady,
+consumes the grant, then sends Admitted. Its lease supervisor closes both
+WebRTC objects on renewal failure. It is not yet wired to Connect signaling or
+a controller backend. The transport test requires no root, TUN, or WireGuard
+setup.
 
 The client source defines a v2 application-layer channel crypto primitive:
 adapter/client transcript authentication, ephemeral X25519, key confirmation,
@@ -26,10 +30,11 @@ and sequenced AEAD frames. Private Connect now pins the adapter signing key in
 v2 offers and verifies both signatures during atomic consume. The loopback
 test exchanges all four bounded handshake messages over its local DataChannel,
 gates its mocked consume marker on client Finished, verifies adapter Finished,
-then exchanges encrypted RPC frames. The mTLS API client now covers Connect
-signaling/consume/renew request shapes, but the local loopback still uses a
-mocked consume marker. There is no runtime answerer, selected controller-user
-authentication, or lease-driven channel teardown.
+then exchanges encrypted RPC frames. The local loopback still uses a mocked
+consume marker. The runtime admission component now calls the real Connect
+consume API and includes lease renewal, but there is no Connect signaling
+answerer, selected controller-user authentication, or authenticated RPC
+backend.
 
 The `service_rpc` module is included directly from
 `../ozma-client/src/service_rpc.rs` so this experiment exercises the exact

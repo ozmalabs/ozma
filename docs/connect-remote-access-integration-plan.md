@@ -254,8 +254,12 @@ route changes.
   The existing `ozma-controller-service` package contains a local DataChannel
   test and fixed read-only RPC framing/dispatch. It now also has an mTLS
   Connect API client for bounded pending-session discovery, SDP/ICE signaling,
-  v2 consume, and lease renewal. This client is not yet integrated with the
-  WebRTC answerer, controller-user login, RPC backend, or lease-driven teardown.
+  v2 consume, and lease renewal, plus an admission component for an already-
+  open DataChannel. The admission component checks the grant-pinned adapter
+  key and client Finished, waits for encrypted ClientReady, consumes before
+  sending Admitted, and closes both WebRTC objects when lease renewal fails.
+  It is not yet wired to the Connect signaling answerer or controller-user
+  login/authenticated RPC backend.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,

@@ -114,6 +114,7 @@ pub struct ServiceSessionLease {
 }
 
 /// mTLS-authenticated access to the private adapter endpoints.
+#[derive(Clone)]
 pub struct ConnectAdapterClient {
     base_url: Url,
     http: Client,
