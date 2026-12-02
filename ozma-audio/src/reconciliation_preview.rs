@@ -374,3 +374,179 @@ fn known_active_state(relay: &AudioRelayReconciliationObservation) -> bool {
             | "experimental_rendering_unverified"
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::AudioDirection;
+    use crate::preflight::AudioRoutePreflight;
+    use crate::routing_store::{
+        AudioIntentPlumb, AudioIntentPlumbKind, AudioIntentRoute, AudioMatchPreference,
+    };
+
+    const APP_ID: &str = "exe:c:\\apps\\player.exe";
+
+    fn route_document() -> AudioIntentDocument {
+        AudioIntentDocument {
+            schema_version: 3,
+            plumbs: vec![
+                AudioIntentPlumb {
+                    id: "app".to_owned(),
+                    name: "Player".to_owned(),
+                    kind: AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: AudioMatchPreference {
+                        application_id: Some(APP_ID.to_owned()),
+                        ..AudioMatchPreference::default()
+                    },
+                },
+                AudioIntentPlumb {
+                    id: "speaker".to_owned(),
+                    name: "Speaker".to_owned(),
+                    kind: AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: AudioMatchPreference::default(),
+                },
+            ],
+            routes: vec![AudioIntentRoute {
+                id: "route-new".to_owned(),
+                source_id: "app".to_owned(),
+                destination_id: "speaker".to_owned(),
+                enabled: true,
+                experimental_auto_reconcile: true,
+            }],
+            ..AudioIntentDocument::default()
+        }
+    }
+
+    fn eligible_preflight(endpoint: &str) -> AudioIntentPreflight {
+        AudioIntentPreflight {
+            routes: vec![AudioRoutePreflight {
+                route_id: "route-new".to_owned(),
+                source_plumb_id: "app".to_owned(),
+                destination_plumb_id: "speaker".to_owned(),
+                enabled: true,
+                status: AudioRoutePreflightStatus::UnsupportedCapability,
+                application_id: Some(APP_ID.to_owned()),
+                endpoint_stable_id: Some("stable-speaker".to_owned()),
+                application_candidates_observed: 1,
+                endpoint_candidates_observed: 1,
+                stream_id: Some("stream".to_owned()),
+                stream_backend_object_id: Some("session".to_owned()),
+                process_id: Some(4242),
+                endpoint_id: Some("stable-speaker".to_owned()),
+                endpoint_backend_object_id: Some(endpoint.to_owned()),
+                inventory_truncated: false,
+                experimental_relay_eligibility: ExperimentalRelayEligibility::Eligible,
+                experimental_relay_detail: "eligible".to_owned(),
+                detail: "route application unsupported".to_owned(),
+            }],
+        }
+    }
+
+    fn relay(
+        route_id: &str,
+        group_id: &str,
+        endpoint: &str,
+        application_id: Option<&str>,
+    ) -> AudioRelayReconciliationObservation {
+        AudioRelayReconciliationObservation {
+            relay_id: format!("relay-{route_id}"),
+            capture_group_id: group_id.to_owned(),
+            saved_route_id: Some(route_id.to_owned()),
+            origin: "automatic".to_owned(),
+            target_process_id: 4242,
+            endpoint_id: endpoint.to_owned(),
+            verified_application_id: application_id.map(str::to_owned),
+            status: "experimental_rendering_unverified".to_owned(),
+        }
+    }
+
+    fn action(relays: &[AudioRelayReconciliationObservation], max_outputs: usize) -> AudioReconciliationAction {
+        preview_audio_route_reconciliation(
+            &route_document(),
+            &eligible_preflight("backend-new"),
+            relays,
+            max_outputs,
+        )
+        .routes[0]
+            .action
+    }
+
+    #[test]
+    fn verified_group_can_add_a_distinct_endpoint() {
+        assert_eq!(
+            action(&[relay("route-old", "group-a", "backend-old", Some(APP_ID))], 16),
+            AudioReconciliationAction::WouldStart
+        );
+    }
+
+    #[test]
+    fn existing_same_endpoint_does_not_consume_another_output_slot() {
+        let relays = (0..4)
+            .map(|index| {
+                relay(
+                    &format!("route-{index}"),
+                    "group-a",
+                    if index == 0 { "backend-new" } else { "other-endpoint" },
+                    Some(APP_ID),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(action(&relays, 4), AudioReconciliationAction::WouldStart);
+    }
+
+    #[test]
+    fn same_pid_with_different_or_unverified_application_is_blocked() {
+        for application_id in [Some("exe:c:\\apps\\other.exe"), None] {
+            assert_eq!(
+                action(&[relay("route-old", "other-group", "backend-old", application_id)], 16),
+                AudioReconciliationAction::Blocked
+            );
+        }
+    }
+
+    #[test]
+    fn verified_group_and_global_output_capacity_are_enforced() {
+        let four_group_outputs = (0..4)
+            .map(|index| {
+                relay(
+                    &format!("route-{index}"),
+                    "group-a",
+                    &format!("backend-{index}"),
+                    Some(APP_ID),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            action(&four_group_outputs, 16),
+            AudioReconciliationAction::Blocked
+        );
+
+        let at_global_capacity = vec![relay(
+            "route-old",
+            "group-a",
+            "backend-old",
+            Some(APP_ID),
+        )];
+        assert_eq!(
+            action(&at_global_capacity, 1),
+            AudioReconciliationAction::Blocked
+        );
+
+        let four_groups = (0..4)
+            .map(|index| {
+                relay(
+                    &format!("route-{index}"),
+                    &format!("group-{index}"),
+                    &format!("backend-{index}"),
+                    Some(&format!("exe:c:\\apps\\other-{index}.exe")),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            action(&four_groups, 16),
+            AudioReconciliationAction::Blocked
+        );
+    }
+}
