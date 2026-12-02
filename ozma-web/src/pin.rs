@@ -9,11 +9,21 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_S
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
+/// Certificate descriptors arrive from a remote node. Keep malformed or
+/// hostile inputs from forcing large temporary strings and base64 buffers.
+pub const MAX_CERTIFICATE_INPUT_BYTES: usize = 8 * 1024 * 1024;
+
 /// Decode the node's base64 DER certificate.
 ///
 /// Accepts standard/URL-safe alphabets with or without padding, arbitrary
 /// whitespace, and the `data:` URI prefixes a proxy or browser may add.
 pub fn decode_der_base64(value: &str) -> Result<Vec<u8>, String> {
+    if value.len() > MAX_CERTIFICATE_INPUT_BYTES {
+        return Err(format!(
+            "The certificate input exceeds the {} byte limit",
+            MAX_CERTIFICATE_INPUT_BYTES
+        ));
+    }
     let trimmed = value.trim();
     let trimmed = trimmed
         .strip_prefix("data:application/pkix-cert;base64,")
@@ -110,6 +120,13 @@ mod tests {
     fn empty_and_invalid_certificates_are_rejected() {
         assert!(decode_der_base64("   ").is_err());
         assert!(decode_der_base64("not base64 !!!").is_err());
+    }
+
+    #[test]
+    fn oversized_certificate_input_is_rejected_before_decoding() {
+        let oversized = "A".repeat(MAX_CERTIFICATE_INPUT_BYTES + 1);
+        let error = decode_der_base64(&oversized).unwrap_err();
+        assert!(error.contains("byte limit"));
     }
 
     #[test]
