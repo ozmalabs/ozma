@@ -9,9 +9,12 @@ use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
 use super::pwm::PwmSetRequest;
 use super::spi::SpiTransferRequest;
 use super::{encode_hex, parse_hex_bytes, BusState};
+use crate::serial::{SerialParity, SerialService, SerialWriteRequest};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use ozma_device_ir::{
     Bus, BusAction, BusBinding, CompiledArtifact, DeviceInstance, DeviceIo, ExecutionError,
-    ExecutionResult, Value,
+    ExecutionResult, Parity, Value,
 };
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -22,6 +25,9 @@ const MAX_IR_CAN_DATA_BYTES: usize = MAX_CLASSIC_DATA_BYTES;
 /// Bound one blocking receive operation from a device program.
 const MAX_IR_CAN_RECEIVE_TIMEOUT_MS: u32 = 10_000;
 const CAN_RECEIVE_POLL_MS: u64 = 5;
+const MAX_IR_UART_DATA_BYTES: usize = 64 * 1024;
+const MAX_IR_UART_RECEIVE_TIMEOUT_MS: u32 = 10_000;
+const UART_RECEIVE_POLL_MS: u64 = 5;
 const NSEC_PER_SEC: u64 = 1_000_000_000;
 
 #[derive(Clone)]
@@ -29,6 +35,8 @@ pub struct BusStateIo {
     state: BusState,
     i2c_bus_numbers: BTreeMap<String, u16>,
     spi_device_paths: BTreeMap<String, String>,
+    serial_services: BTreeMap<String, SerialService>,
+    uart_cursors: BTreeMap<String, u64>,
     can_cursors: BTreeMap<String, u64>,
 }
 
@@ -41,6 +49,8 @@ impl BusStateIo {
             state,
             i2c_bus_numbers,
             spi_device_paths: BTreeMap::new(),
+            serial_services: BTreeMap::new(),
+            uart_cursors: BTreeMap::new(),
             can_cursors: BTreeMap::new(),
         }
     }
@@ -51,6 +61,146 @@ impl BusStateIo {
     pub fn with_spi_device_paths(mut self, paths: BTreeMap<String, String>) -> Self {
         self.spi_device_paths = paths;
         self
+    }
+
+    /// Bind logical UART IDs (or interface labels) to operator-configured
+    /// serial services. The service owns its validated absolute device path.
+    pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
+        self.serial_services = services;
+        self.uart_cursors.clear();
+        self
+    }
+
+    fn uart_service(&self, binding: &BusBinding) -> Result<SerialService, String> {
+        let Bus::Uart { interface, .. } = &binding.bus else {
+            return Err("UART adapter received a non-UART binding".into());
+        };
+        self.serial_services
+            .get(&binding.id)
+            .or_else(|| self.serial_services.get(interface))
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "logical UART bus `{}` (interface `{interface}`) is not mapped to an operator-configured serial device",
+                    binding.id
+                )
+            })
+    }
+
+    fn validate_uart_settings(binding: &BusBinding, service: &SerialService) -> Result<(), String> {
+        let Bus::Uart {
+            baud,
+            data_bits,
+            parity,
+            stop_bits,
+            ..
+        } = &binding.bus
+        else {
+            return Err("UART adapter received a non-UART binding".into());
+        };
+        let line = service.status().line;
+        let expected_parity = match parity {
+            Parity::None => SerialParity::None,
+            Parity::Even => SerialParity::Even,
+            Parity::Odd => SerialParity::Odd,
+        };
+        if line.baud_rate != *baud
+            || line.data_bits != *data_bits
+            || line.parity != expected_parity
+            || line.stop_bits != *stop_bits
+        {
+            return Err(format!(
+                "UART binding `{}` line settings do not match the operator-configured serial service",
+                binding.id
+            ));
+        }
+        Ok(())
+    }
+
+    fn uart_transaction(
+        &mut self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let service = self.uart_service(binding)?;
+        Self::validate_uart_settings(binding, &service)?;
+        match action {
+            BusAction::UartWrite(data) => {
+                if data.is_empty() || data.len() > MAX_IR_UART_DATA_BYTES {
+                    return Err(format!(
+                        "IR UART write length must be between 1 and {MAX_IR_UART_DATA_BYTES} bytes"
+                    ));
+                }
+                let max_write = service.status().limits.max_write_bytes;
+                if data.len() > max_write {
+                    return Err(format!(
+                        "IR UART write length {} exceeds configured serial limit of {max_write} bytes",
+                        data.len()
+                    ));
+                }
+                service
+                    .write(SerialWriteRequest {
+                        text: None,
+                        hex: Some(encode_hex(&data)),
+                    })
+                    .map_err(|error| error.to_string())?;
+                Ok(None)
+            }
+            BusAction::UartRead { length, timeout_ms } => {
+                let length = usize::try_from(length)
+                    .map_err(|_| "UART receive length does not fit usize".to_owned())?;
+                if length == 0 || length > MAX_IR_UART_DATA_BYTES {
+                    return Err(format!(
+                        "IR UART receive length must be between 1 and {MAX_IR_UART_DATA_BYTES} bytes"
+                    ));
+                }
+                if timeout_ms == 0 || timeout_ms > MAX_IR_UART_RECEIVE_TIMEOUT_MS {
+                    return Err(format!(
+                        "IR UART receive timeout must be between 1 and {MAX_IR_UART_RECEIVE_TIMEOUT_MS} ms"
+                    ));
+                }
+                let max_read = service.status().limits.max_read_bytes;
+                if length > max_read {
+                    return Err(format!(
+                        "IR UART receive length {length} exceeds configured serial limit of {max_read} bytes"
+                    ));
+                }
+                let cursor = self.uart_cursors.entry(binding.id.clone()).or_insert_with(|| service.status().buffer.end);
+                let cursor_value = *cursor;
+                let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+                loop {
+                    let response = service.read(Some(length), Some(cursor_value)).map_err(|error| error.to_string())?;
+                    if response.dropped {
+                        *cursor = response.offset;
+                    return Err(format!(
+                        "UART receive cursor fell behind the bounded serial buffer (advanced to {})",
+                        response.offset
+                    ));
+                    }
+                    if response.bytes >= length {
+                        let bytes = BASE64.decode(response.data).map_err(|error| {
+                            format!("serial read returned invalid base64: {error}")
+                        })?;
+                        if bytes.len() != length {
+                            return Err(format!(
+                                "serial read returned {} bytes; expected {length}",
+                                bytes.len()
+                            ));
+                        }
+                        *cursor = response.next;
+                        return Ok(Some(Value::Bytes(bytes)));
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(format!(
+                            "timed out waiting {timeout_ms} ms for {length} UART bytes"
+                        ));
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    std::thread::sleep(remaining.min(Duration::from_millis(UART_RECEIVE_POLL_MS)));
+                }
+            }
+            _ => Err("UART adapter does not support this operation kind".into()),
+        }
     }
 
     fn i2c_transaction(
@@ -466,6 +616,12 @@ impl DeviceRunner {
         self
     }
 
+    /// Bind logical UART IDs to operator-configured serial services.
+    pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
+        self.io = self.io.with_serial_services(services);
+        self
+    }
+
     /// Run the initialization phase once. Calibration values and variables
     /// remain in the instance for later samples and controls.
     pub fn initialize(&mut self) -> Result<ExecutionResult, ExecutionError> {
@@ -498,6 +654,7 @@ impl DeviceIo for BusStateIo {
             Bus::I2c { .. } => self.i2c_transaction(binding, action),
             Bus::Spi { .. } => self.spi_transaction(binding, action),
             Bus::Can { .. } => self.can_transaction(binding, action),
+            Bus::Uart { .. } => self.uart_transaction(binding, action),
             Bus::Gpio { .. } => self.gpio_transaction(binding, action),
             Bus::Adc { .. } => self.adc_transaction(binding, action),
             Bus::Pwm { .. } => self.pwm_transaction(binding, action),
@@ -735,6 +892,73 @@ mod tests {
                 ten_bit: false,
             },
         }
+    }
+
+    fn uart_binding() -> BusBinding {
+        BusBinding {
+            id: "uart".into(),
+            bus: Bus::Uart {
+                interface: "uart0".into(),
+                baud: 115_200,
+                data_bits: 8,
+                parity: Parity::None,
+                stop_bits: 1,
+            },
+        }
+    }
+
+    fn unstarted_uart_service() -> SerialService {
+        let config = crate::serial::SerialConfig::new(
+            "/dev/ozma-device-ir-test-uart",
+            115_200,
+            8,
+            SerialParity::None,
+            1,
+            Duration::from_millis(100),
+        )
+        .unwrap();
+        SerialService::new(config)
+    }
+
+    #[test]
+    fn uart_requires_explicit_operator_service_mapping() {
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new());
+        let error = io
+            .perform(
+                &uart_binding(),
+                BusAction::UartRead {
+                    length: 1,
+                    timeout_ms: 1,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("not mapped to an operator-configured serial device"));
+    }
+
+    #[test]
+    fn uart_rejects_unbounded_transfer_and_timeout_before_serial_io() {
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+            .with_serial_services(BTreeMap::from([("uart".into(), unstarted_uart_service())]));
+        let error = io
+            .perform(
+                &uart_binding(),
+                BusAction::UartRead {
+                    length: (MAX_IR_UART_DATA_BYTES as u32) + 1,
+                    timeout_ms: 1,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("between 1 and 65536 bytes"));
+        let error = io
+            .perform(
+                &uart_binding(),
+                BusAction::UartRead {
+                    length: 1,
+                    timeout_ms: MAX_IR_UART_RECEIVE_TIMEOUT_MS + 1,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("between 1 and 10000 ms"));
     }
 
     fn test_state(backend: Arc<dyn i2c::I2cBackend>) -> BusState {
