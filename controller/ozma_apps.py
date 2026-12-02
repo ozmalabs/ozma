@@ -24,11 +24,38 @@ from typing import Any, Callable
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field
 
+try:
+    from system_widgets import (
+        SYSTEM_WIDGET_TARGETS,
+        compile_system_widget,
+        detect_desktop_widget_hosts,
+        export_system_widget_bundle,
+    )
+except ImportError:
+    from .system_widgets import (
+        SYSTEM_WIDGET_TARGETS,
+        compile_system_widget,
+        detect_desktop_widget_hosts,
+        export_system_widget_bundle,
+    )
+
 APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 VALID_CATEGORIES = frozenset({"interactive", "dashboard", "console", "automation", "custom"})
 VALID_ORIGINS = frozenset({"reference", "user", "connect"})
 VALID_DELIVERY_METHODS = frozenset(
-    {"web", "android", "desktop", "display-stick", "framebuffer", "embed", "rest"}
+    {
+        "web",
+        "android",
+        "desktop",
+        "display-stick",
+        "framebuffer",
+        "embed",
+        "rest",
+        "windows-widget",
+        "macos-widget",
+        "kde-plasmoid",
+        "gnome-widget",
+    }
 )
 
 
@@ -65,7 +92,16 @@ class OzmaAppDefinition:
     author: str = "Ozma"
     interactive: bool = True
     delivery_methods: list[str] = field(
-        default_factory=lambda: ["web", "android", "desktop", "display-stick"]
+        default_factory=lambda: [
+            "web",
+            "android",
+            "desktop",
+            "display-stick",
+            "windows-widget",
+            "macos-widget",
+            "kde-plasmoid",
+            "gnome-widget",
+        ]
     )
     fabric_bindings: list[FabricBinding] = field(default_factory=list)
     widgets_ir: dict[str, Any] = field(default_factory=dict)
@@ -109,7 +145,16 @@ def _reference_apps() -> list[OzmaAppDefinition]:
             origin="reference",
             description="WizTree-style disk treemap, top files, duplicates, and virtual block savings composed from Storage Index widgets and fabric bindings.",
             interactive=True,
-            delivery_methods=["web", "android", "desktop", "display-stick"],
+            delivery_methods=[
+                "web",
+                "android",
+                "desktop",
+                "display-stick",
+                "windows-widget",
+                "macos-widget",
+                "kde-plasmoid",
+                "gnome-widget",
+            ],
             fabric_bindings=[
                 FabricBinding(
                     binding_id="treemap",
@@ -154,7 +199,16 @@ def _reference_apps() -> list[OzmaAppDefinition]:
             origin="reference",
             description="VoiceMeeter/VB-Matrix-style multi-machine audio routing, gain, mute, and room EQ composed over Ozma's audio fabric.",
             interactive=True,
-            delivery_methods=["web", "android", "desktop", "display-stick"],
+            delivery_methods=[
+                "web",
+                "android",
+                "desktop",
+                "display-stick",
+                "windows-widget",
+                "macos-widget",
+                "kde-plasmoid",
+                "gnome-widget",
+            ],
             fabric_bindings=[
                 FabricBinding(
                     binding_id="audio-nodes",
@@ -188,7 +242,17 @@ def _reference_apps() -> list[OzmaAppDefinition]:
             origin="reference",
             description="Non-interactive ambient fleet, thermal, and storage status wallboard.",
             interactive=False,
-            delivery_methods=["web", "android", "desktop", "display-stick", "framebuffer"],
+            delivery_methods=[
+                "web",
+                "android",
+                "desktop",
+                "display-stick",
+                "framebuffer",
+                "windows-widget",
+                "macos-widget",
+                "kde-plasmoid",
+                "gnome-widget",
+            ],
             fabric_bindings=[
                 FabricBinding(
                     binding_id="fleet-nodes",
@@ -221,7 +285,16 @@ def _reference_apps() -> list[OzmaAppDefinition]:
             origin="reference",
             description="Two-way camera/audio doorbell interface composed of Display IR doorbell widgets and phone uplink/downlink fabric streams.",
             interactive=True,
-            delivery_methods=["web", "android", "desktop", "display-stick"],
+            delivery_methods=[
+                "web",
+                "android",
+                "desktop",
+                "display-stick",
+                "windows-widget",
+                "macos-widget",
+                "kde-plasmoid",
+                "gnome-widget",
+            ],
             fabric_bindings=[
                 FabricBinding(
                     binding_id="doorbell-ir",
@@ -396,7 +469,19 @@ class OzmaAppRegistry:
         if origin not in ("user", "connect"):
             raise OzmaAppError("custom apps must have origin 'user' or 'connect'", code="ozma_app.invalid_origin")
         resolved_interactive = (category != "dashboard") if interactive is None else interactive
-        resolved_deliveries = list(delivery_methods or ["web", "android", "desktop", "display-stick"])
+        resolved_deliveries = list(
+            delivery_methods
+            or [
+                "web",
+                "android",
+                "desktop",
+                "display-stick",
+                "windows-widget",
+                "macos-widget",
+                "kde-plasmoid",
+                "gnome-widget",
+            ]
+        )
         self._validate_app_fields(
             app_id=app_id,
             category=category,
@@ -487,7 +572,7 @@ class OzmaAppRegistry:
                 status_code=400,
                 code="ozma_app.unsupported_delivery",
             )
-        return {
+        payload: dict[str, Any] = {
             "app_id": app.app_id,
             "name": app.name,
             "version": app.version,
@@ -497,6 +582,16 @@ class OzmaAppRegistry:
             "fabric_bindings": [b.to_dict() for b in app.fabric_bindings],
             "display_ir": app.widgets_ir,
         }
+        if delivery in SYSTEM_WIDGET_TARGETS:
+            payload["system_widget"] = compile_system_widget(app.to_dict(), delivery)
+        return payload
+
+    def export_system_widget(self, app_id: str, *, target: str, output_dir: str) -> dict[str, Any]:
+        if target not in SYSTEM_WIDGET_TARGETS:
+            raise OzmaAppError(f"unsupported system widget target '{target}'", code="ozma_app.invalid_delivery")
+        app = self.get_app(app_id)
+        files = export_system_widget_bundle(app.to_dict(), target, output_dir)
+        return {"ok": True, "app_id": app_id, "target": target, "files": files}
 
     async def publish_to_connect(self, app_id: str) -> dict[str, Any]:
         app = self.get_app(app_id)
@@ -586,6 +681,11 @@ class _InstallConnectAppRequest(BaseModel):
     connect_app_id: str = Field(..., min_length=1, max_length=128)
 
 
+class _ExportWidgetRequest(BaseModel):
+    target: str = Field(..., min_length=1, max_length=64)
+    output_dir: str = Field(..., min_length=1, max_length=4096)
+
+
 def _http_err(err: OzmaAppError) -> HTTPException:
     return HTTPException(
         status_code=err.status_code,
@@ -624,6 +724,10 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
             ).to_dict()
         except OzmaAppError as err:
             raise _http_err(err) from err
+
+    @router.get("/system-widgets/hosts")
+    def list_system_widget_hosts() -> dict[str, Any]:
+        return {"hosts": detect_desktop_widget_hosts()}
 
     @router.get("/connect/catalog")
     async def list_connect_catalog(category: str = Query("")) -> dict[str, Any]:
@@ -679,6 +783,17 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
     async def publish_app(app_id: str) -> dict[str, Any]:
         try:
             return await registry.publish_to_connect(app_id)
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/{app_id}/export-widget")
+    def export_widget(app_id: str, payload: _ExportWidgetRequest = Body(...)) -> dict[str, Any]:
+        try:
+            return registry.export_system_widget(
+                app_id,
+                target=payload.target,
+                output_dir=payload.output_dir,
+            )
         except OzmaAppError as err:
             raise _http_err(err) from err
 

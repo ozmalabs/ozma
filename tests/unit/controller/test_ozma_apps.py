@@ -153,3 +153,61 @@ def test_user_app_creation_dashboard_validation_and_connect_publish_install(tmp_
     assert client_b.get(
         "/api/v1/apps/homelab-wallboard/render", params={"delivery": "framebuffer"}
     ).status_code == 200
+
+
+def test_compile_and_export_system_widgets_windows_macos_kde_gnome(tmp_path: Path) -> None:
+    from system_widgets import detect_desktop_widget_hosts
+
+    assert detect_desktop_widget_hosts(platform_name="win32")[0]["target"] == "windows-widget"
+    assert detect_desktop_widget_hosts(platform_name="darwin")[0]["target"] == "macos-widget"
+    linux_targets = {h["target"] for h in detect_desktop_widget_hosts(platform_name="linux")}
+    assert linux_targets == {"kde-plasmoid", "gnome-widget"}
+
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry))
+    client = TestClient(app)
+
+    hosts_resp = client.get("/api/v1/apps/system-widgets/hosts")
+    assert hosts_resp.status_code == 200
+    assert isinstance(hosts_resp.json()["hosts"], list)
+
+    # Windows 11 Adaptive Card
+    win = client.get("/api/v1/apps/disk-analyzer/render", params={"delivery": "windows-widget"})
+    assert win.status_code == 200
+    card = win.json()["system_widget"]
+    assert card["type"] == "AdaptiveCard"
+    assert card["version"] == "1.5"
+    assert any(a["type"] == "Action.Submit" for a in card["actions"])
+
+    # Non-interactive dashboard has 0 Windows AdaptiveCard actions
+    win_dash = client.get("/api/v1/apps/system-dashboard/render", params={"delivery": "windows-widget"})
+    assert win_dash.status_code == 200
+    assert win_dash.json()["system_widget"]["actions"] == []
+
+    # macOS WidgetKit
+    mac = client.get("/api/v1/apps/audio-mixer/render", params={"delivery": "macos-widget"})
+    assert mac.status_code == 200
+    wk = mac.json()["system_widget"]
+    assert wk["schema"] == "org.ozma.widgetkit/1"
+    assert wk["kind"] == "labs.ozma.widget.audio-mixer"
+
+    # KDE Plasma Plasmoid bundle export
+    kde_dir = tmp_path / "kde-bundle"
+    kde_exp = client.post(
+        "/api/v1/apps/disk-analyzer/export-widget",
+        json={"target": "kde-plasmoid", "output_dir": str(kde_dir)},
+    )
+    assert kde_exp.status_code == 200
+    assert (kde_dir / "metadata.json").exists()
+    assert "PlasmoidItem" in (kde_dir / "contents" / "ui" / "main.qml").read_text(encoding="utf-8")
+
+    # GNOME Shell Extension bundle export
+    gnome_dir = tmp_path / "gnome-bundle"
+    gnome_exp = client.post(
+        "/api/v1/apps/system-dashboard/export-widget",
+        json={"target": "gnome-widget", "output_dir": str(gnome_dir)},
+    )
+    assert gnome_exp.status_code == 200
+    assert (gnome_dir / "metadata.json").exists()
+    assert "OzmaWidgetExtension" in (gnome_dir / "extension.js").read_text(encoding="utf-8")
