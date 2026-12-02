@@ -204,10 +204,11 @@ surfaces:
   #     # 258: { action: scenario.next, value: 1 }    # Right pedal
 
   # ── Windows media transport controls ─────────────────────────────────────
-  # The value is the current session_id returned by the target node's
-  # /audio/media/sessions endpoint. GSMTC session IDs are runtime identifiers;
-  # they can change when an app/session restarts, so refresh this binding when
-  # that happens. Use a registered node ID instead of @active to pin a node.
+  # Prefer value: "app:<application_id>" from /audio/media/sessions. Ozma
+  # resolves it against a fresh inventory and chooses the current matching
+  # session when available. A literal session_id also works, but is transient
+  # and may need refreshing after the app/session restarts. Use a registered
+  # node ID instead of @active to pin a node.
   # media_transport:
   #   type: evdev
   #   device: "Media Buttons"
@@ -215,23 +216,23 @@ surfaces:
   #     256:
   #       action: media.play
   #       target: "@active"
-  #       value: "<current-session-id>"
+  #       value: "app:<application_id>"
   #     257:
   #       action: media.pause
   #       target: "@active"
-  #       value: "<current-session-id>"
+  #       value: "app:<application_id>"
   #     258:
   #       action: media.toggle_play_pause
   #       target: "@active"
-  #       value: "<current-session-id>"
+  #       value: "app:<application_id>"
   #     259:
   #       action: media.previous
   #       target: "@active"
-  #       value: "<current-session-id>"
+  #       value: "app:<application_id>"
   #     260:
   #       action: media.next
   #       target: "@active"
-  #       value: "<current-session-id>"
+  #       value: "app:<application_id>"
 
   # ── Razer Tartarus / macro keypad ────────────────────────────────────────
   # tartarus:

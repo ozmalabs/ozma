@@ -79,10 +79,11 @@ Windows runtime behavior has not yet been qualified.
   `media.toggle_play_pause`, `media.next`, and `media.previous` actions. These
   proxy the selected node's `/audio/media/command` endpoint using its bearer
   token and log accepted, unsupported, and rejected outcomes without logging
-  credentials. Bindings use the current GSMTC `session_id` as their value and
-  can target `@active` or a registered node ID. Session IDs are runtime values
-  and may need refreshing after an application/session restart; command support
-  remains per-session and is reported by Windows.
+  credentials. Bindings can use `app:<application_id>` to resolve a fresh
+  session inventory, preferring the current matching session and otherwise
+  choosing a deterministic match; literal GSMTC `session_id` values remain
+  supported but are transient. They can target `@active` or a registered node
+  ID. Command support remains per-session and is reported by Windows.
 - PipeWire/PulseAudio nodes now expose the common `AudioGraph` contract using
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored

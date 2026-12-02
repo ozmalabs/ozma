@@ -475,17 +475,13 @@ class ControlManager:
             log.warning("Power %s → %s failed: %s", action, node.id, e)
 
     async def _proxy_media_command(self, target: str, session_id: str, action: str) -> None:
-        """Send a GSMTC transport action to a registered node."""
+        """Send a GSMTC transport action to a registered node.
+
+        A ``app:<application_id>`` selector is resolved against a fresh session
+        inventory; literal session IDs remain supported for direct bindings.
+        """
         import urllib.error
         import urllib.request
-
-        if (
-            not session_id
-            or len(session_id) > 1024
-            or any(unicodedata.category(c) == "Cc" for c in session_id)
-        ):
-            log.warning("media.%s: binding value must be a current media session ID", action)
-            return
 
         if target == "@active":
             node = self._state.get_active_node()
@@ -507,18 +503,16 @@ class ControlManager:
         host = node.host
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
-        body = json.dumps({"session_id": session_id, "action": action}).encode("utf-8")
-        request = urllib.request.Request(
-            f"http://{host}:{node.api_port}/audio/media/command",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                **node_api_headers_for_state(node, self._state),
-            },
-            method="POST",
-        )
+        base_url = f"http://{host}:{node.api_port}"
+        headers = node_api_headers_for_state(node, self._state)
 
-        def send() -> tuple[int, dict[str, Any]]:
+        def request_json(path: str, method: str, body: bytes | None = None) -> tuple[int, dict[str, Any]]:
+            request_headers = dict(headers)
+            if body is not None:
+                request_headers["Content-Type"] = "application/json"
+            request = urllib.request.Request(
+                f"{base_url}{path}", data=body, headers=request_headers, method=method
+            )
             try:
                 response = urllib.request.urlopen(request, timeout=10)
             except urllib.error.HTTPError as error:
@@ -531,9 +525,74 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
+        if session_id.startswith("app:"):
+            application_id = session_id[len("app:"):]
+            if (
+                not application_id
+                or len(application_id) > 1024
+                or any(unicodedata.category(c) == "Cc" for c in application_id)
+            ):
+                log.warning("media.%s: app selector has an invalid application_id", action)
+                return
+            try:
+                loop = asyncio.get_running_loop()
+                inventory_status, inventory = await loop.run_in_executor(
+                    None, request_json, "/audio/media/sessions", "GET"
+                )
+            except Exception as error:
+                log.warning(
+                    "media.%s → %s session lookup failed (%s)",
+                    action,
+                    node.id,
+                    type(error).__name__,
+                )
+                return
+            if inventory_status != 200 or inventory.get("ok") is not True:
+                code = str(inventory.get("code") or "unknown")[:96]
+                log.warning(
+                    "media.%s → %s session lookup unavailable (HTTP %d, %s)",
+                    action,
+                    node.id,
+                    inventory_status,
+                    code,
+                )
+                return
+            sessions = inventory.get("sessions")
+            if not isinstance(sessions, list):
+                log.warning("media.%s → %s returned an invalid session inventory", action, node.id)
+                return
+            matches = [
+                session
+                for session in sessions
+                if isinstance(session, dict)
+                and session.get("application_id") == application_id
+                and isinstance(session.get("id"), str)
+                and session["id"]
+            ]
+            if not matches:
+                log.info("media.%s → %s has no current session for the selected app", action, node.id)
+                return
+            # Prefer the current session; when multiple candidates have the
+            # same current status, pick the lexically first ephemeral ID.
+            selected = min(
+                matches,
+                key=lambda session: (not bool(session.get("is_current")), session["id"]),
+            )
+            session_id = selected["id"]
+        elif (
+            not session_id
+            or len(session_id) > 1024
+            or any(unicodedata.category(c) == "Cc" for c in session_id)
+        ):
+            log.warning("media.%s: binding value must be a current session ID or app:<application_id>", action)
+            return
+
+        body = json.dumps({"session_id": session_id, "action": action}).encode("utf-8")
         try:
             loop = asyncio.get_running_loop()
-            status, result = await loop.run_in_executor(None, send)
+            status, result = await loop.run_in_executor(
+                None, request_json, "/audio/media/command", "POST", body
+            )
         except Exception as error:
             log.warning(
                 "media.%s → %s request failed (%s)", action, node.id, type(error).__name__
