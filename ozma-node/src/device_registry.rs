@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Build-time validated device IR artifacts embedded in the node binary.
 
-use ozma_device_ir::{decode_artifact, ArtifactError, CompiledArtifact};
+use ozma_device_ir::{ArtifactError, CompiledArtifact, MAX_ARTIFACT_BYTES, decode_artifact};
+use std::io::Read;
+use std::path::Path;
 
 const SI7021: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/si7021.device-artifact.json"));
 
@@ -10,4 +12,61 @@ const SI7021: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/si7021.device-ar
 /// addresses have been explicitly configured.
 pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
     Ok(vec![decode_artifact(SI7021)?])
+}
+
+/// Load one explicitly configured artifact. Input is bounded before JSON
+/// decoding and every artifact is revalidated against the runtime ABI/digest.
+pub fn load_artifact_file(path: &Path) -> Result<CompiledArtifact, String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("open device IR artifact {}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take((MAX_ARTIFACT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("read device IR artifact {}: {error}", path.display()))?;
+    if bytes.len() > MAX_ARTIFACT_BYTES {
+        return Err(format!(
+            "device IR artifact {} exceeds {MAX_ARTIFACT_BYTES} bytes",
+            path.display()
+        ));
+    }
+    decode_artifact(&bytes)
+        .map_err(|error| format!("invalid device IR artifact {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "ozma-device-ir-{name}-{}-{nonce}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn loads_and_revalidates_explicit_artifact_file() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
+        let bytes = ozma_device_ir::compile(&spec).unwrap();
+        let path = temp_path("valid");
+        std::fs::write(&path, bytes).unwrap();
+        let artifact = load_artifact_file(&path).unwrap();
+        assert_eq!(artifact.device_id, "si7021");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn rejects_oversized_external_artifact_before_decode() {
+        let path = temp_path("oversized");
+        std::fs::write(&path, vec![b' '; MAX_ARTIFACT_BYTES + 1]).unwrap();
+        let error = load_artifact_file(&path).unwrap_err();
+        assert!(error.contains("exceeds"));
+        std::fs::remove_file(path).unwrap();
+    }
 }
