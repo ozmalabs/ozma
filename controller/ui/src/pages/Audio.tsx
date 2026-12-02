@@ -2158,6 +2158,10 @@ function WindowsCoreAudioPanel({
   ).length
   const preflightByRouteId = new Map(routePreflight.map((item) => [item.route_id, item]))
   const changes = graph?.changes
+  const defaultChangeObserved = Boolean(
+    changes?.system_defaults_changed
+    || changes?.notifications?.events.some((event) => event.kind === 'default_changed'),
+  )
   const visibleStreams = streams.slice(0, 40)
   const observedOutputId = graph?.defaults.system_output_id
   const observedOutputName = endpoints.find((endpoint) => endpoint.id === observedOutputId)?.name
@@ -2244,9 +2248,9 @@ function WindowsCoreAudioPanel({
               {!changes.endpoints_added.length && !changes.endpoints_removed.length && !changes.endpoint_states_changed.length && !changes.system_defaults_changed ? 'No endpoint/default changes observed' : ''}
             </p>
           )}
-          {changes?.observed && changes.system_defaults_changed && (
+          {defaultChangeObserved && (
             <p className="text-xs text-amber-200">
-              Windows changed a system default endpoint. Ozma cannot prevent or reverse this change, but you can review the new destination in{' '}
+              A system-default change was reported by Windows or observed between graph snapshots. Ozma cannot prevent or reverse this change, but you can review the current destination in{' '}
               <a
                 href="ms-settings:sound"
                 target="_blank"

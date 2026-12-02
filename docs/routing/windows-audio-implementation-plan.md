@@ -267,9 +267,10 @@ Windows runtime behavior has not yet been qualified.
   not the observed Windows default, the Windows panel offers a user-triggered
   `ms-settings:sound` link. It opens Windows Sound Settings for the user to
   select the target manually; Ozma does not change the default through this
-  action. When a default-change observation arrives, the page also offers the
-  same recovery link; active app rows link to `ms-settings:apps-volume` for
-  Windows' per-app output selection. The URIs are listed in Microsoft's
+  action. When polling or a native MMDevice callback reports a default change,
+  the page also offers the same recovery link; active app rows link to
+  `ms-settings:apps-volume` for Windows' per-app output selection. The URIs
+  are listed in Microsoft's
   [Settings URI reference](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings-app).
   MMDevice's documented enumerator supports endpoint enumeration, reading
   default endpoints, and registering endpoint notifications; it does not
