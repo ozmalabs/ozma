@@ -3,8 +3,13 @@
 
 Designed as an Ozma-native replacement for Syncthing:
 * Zero cloud required — peers sync directly over Ozma Mesh / LAN HTTP(S).
-* Content-addressed chunking (SHA-256 blocks) so edits only transfer changed blocks.
-* Versioned file state + deletion tombstones (deletes propagate cleanly).
+* FastCDC content-defined chunking (Gear rolling hash + SHA-256 blocks) so
+  edits and prepends reuse downstream blocks.
+* Vector Clock causality (`vclock`) + deletion tombstones for 3+ node sync.
+* Merkle Bucket Index for O(changed buckets) metadata diffing.
+* Stat-cache fast-path (`mtime_ns`, `inode`) to skip unchanged files on scan.
+* Multi-peer block swarming across multiple peers.
+* Non-materialized (on-demand) virtual files with 0 local blocks until read/hydrated.
 * Concurrent-edit conflict detection preserving a `.ozma-conflict-*` copy.
 * Built-in Home Directory preset with sensible exclusions (`.cache/`, Trash, tmp)
   and POSIX mode/executable bit preservation.
@@ -23,7 +28,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Awaitable, Callable
 
-from fastapi import APIRouter, Body, HTTPException, Response
+from fastapi import APIRouter, Body, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 FOLDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -32,6 +37,7 @@ BLOCK_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 DEFAULT_CHUNK_SIZE = 256 * 1024  # 256 KiB
 MAX_CHUNK_SIZE = 4 * 1024 * 1024
 MAX_FILE_SIZE_BYTES = 128 * 1024 * 1024
+MERKLE_BUCKET_COUNT = 16
 
 DEFAULT_HOME_EXCLUDES = [
     ".cache/**",
@@ -66,6 +72,12 @@ SYSTEM_DENIED_ROOTS = frozenset(
     }
 )
 
+# Deterministic 256-entry 64-bit Gear table for FastCDC rolling hash.
+_FASTCDC_GEAR_TABLE: tuple[int, ...] = tuple(
+    int.from_bytes(hashlib.sha256(f"ozma-fastcdc-gear-{i}".encode("ascii")).digest()[:8], "big")
+    for i in range(256)
+)
+
 
 class MeshSyncError(ValueError):
     """Typed Mesh Sync error with HTTP status."""
@@ -85,9 +97,14 @@ class FileEntryState:
     origin_node: str = ""
     size: int = 0
     mtime: float = 0.0
+    mtime_ns: int = 0
+    inode: int = 0
     mode: int = 0o644
     sha256: str = ""
     blocks: list[str] = field(default_factory=list)
+    vclock: dict[str, int] = field(default_factory=dict)
+    materialized: bool = True
+    source_peers: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -118,6 +135,7 @@ class SyncFolderConfig:
     chunk_size: int = DEFAULT_CHUNK_SIZE
     preserve_permissions: bool = True
     is_home_sync: bool = False
+    materialize_on_sync: bool = True
     enabled: bool = True
     created_at: float = field(default_factory=time.time)
     last_sync_at: float | None = None
@@ -130,6 +148,7 @@ class SyncFolderConfig:
 
 
 PeerFetchJsonFn = Callable[[str, str], Awaitable[dict[str, Any]]]
+PeerFetchIndexFn = Callable[[str, str, list[str] | None], Awaitable[dict[str, Any]]]
 PeerFetchBlockFn = Callable[[str, str, str], Awaitable[bytes]]
 
 
@@ -180,20 +199,128 @@ def _is_excluded(rel_path: str, excludes: list[str]) -> bool:
     return False
 
 
+def _fastcdc_cut(
+    data: memoryview,
+    start: int,
+    end: int,
+    min_size: int,
+    avg_size: int,
+    max_size: int,
+    mask_s: int,
+    mask_l: int,
+) -> int:
+    """Find the next FastCDC chunk boundary starting at `start`."""
+    remaining = end - start
+    if remaining <= min_size:
+        return end
+    limit = min(end, start + max_size)
+    normal = min(limit, start + avg_size)
+    fp = 0
+    pos = start + min_size
+    gear = _FASTCDC_GEAR_TABLE
+    while pos < normal:
+        fp = ((fp << 1) + gear[data[pos]]) & 0xFFFFFFFFFFFFFFFF
+        if (fp & mask_s) == 0:
+            return pos + 1
+        pos += 1
+    while pos < limit:
+        fp = ((fp << 1) + gear[data[pos]]) & 0xFFFFFFFFFFFFFFFF
+        if (fp & mask_l) == 0:
+            return pos + 1
+        pos += 1
+    return limit
+
+
 def _chunk_file(path: Path, chunk_size: int) -> tuple[str, list[str], dict[str, bytes]]:
-    full_hash = hashlib.sha256()
+    """Split `path` into content-defined chunks using FastCDC."""
+    raw = path.read_bytes()
+    full_hash = hashlib.sha256(raw).hexdigest()
+    total = len(raw)
+    if total == 0:
+        return full_hash, [], {}
+
+    avg_size = max(1024, int(chunk_size))
+    min_size = max(1024, avg_size // 4)
+    max_size = max(avg_size + 1, avg_size * 2)
+    bits = max(2, avg_size.bit_length() - 1)
+    mask_s = (1 << (bits + 1)) - 1
+    mask_l = (1 << max(1, bits - 1)) - 1
+
+    view = memoryview(raw)
     blocks: list[str] = []
     block_bytes: dict[str, bytes] = {}
-    with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(chunk_size)
-            if not chunk:
-                break
-            full_hash.update(chunk)
-            bhash = hashlib.sha256(chunk).hexdigest()
-            blocks.append(bhash)
-            block_bytes[bhash] = chunk
-    return full_hash.hexdigest(), blocks, block_bytes
+    offset = 0
+    while offset < total:
+        cut = _fastcdc_cut(view, offset, total, min_size, avg_size, max_size, mask_s, mask_l)
+        chunk = raw[offset:cut]
+        bhash = hashlib.sha256(chunk).hexdigest()
+        blocks.append(bhash)
+        block_bytes[bhash] = chunk
+        offset = cut
+    return full_hash, blocks, block_bytes
+
+
+def _entry_vclock(entry: FileEntryState) -> dict[str, int]:
+    if entry.vclock:
+        return {k: int(v) for k, v in entry.vclock.items() if int(v) > 0}
+    if entry.origin_node:
+        return {entry.origin_node: max(1, int(entry.version))}
+    return {}
+
+
+def _compare_vclock(a: dict[str, int], b: dict[str, int]) -> str:
+    """Compare two vector clocks: returns 'equal', 'before', 'after', or 'concurrent'."""
+    keys = set(a.keys()) | set(b.keys())
+    a_lt_b = any(a.get(k, 0) < b.get(k, 0) for k in keys)
+    a_gt_b = any(a.get(k, 0) > b.get(k, 0) for k in keys)
+    if not a_lt_b and not a_gt_b:
+        return "equal"
+    if a_lt_b and not a_gt_b:
+        return "before"
+    if a_gt_b and not a_lt_b:
+        return "after"
+    return "concurrent"
+
+
+def _merge_vclock(a: dict[str, int], b: dict[str, int]) -> dict[str, int]:
+    keys = set(a.keys()) | set(b.keys())
+    return {k: max(a.get(k, 0), b.get(k, 0)) for k in keys if max(a.get(k, 0), b.get(k, 0)) > 0}
+
+
+def _bucket_for_path(rel_path: str) -> str:
+    digest = hashlib.sha256(rel_path.encode("utf-8")).digest()
+    return f"{digest[0] % MERKLE_BUCKET_COUNT:x}"
+
+
+def _compute_merkle(index: dict[str, FileEntryState]) -> tuple[str, dict[str, str]]:
+    """Compute Merkle bucket hashes and root hash for a folder index."""
+    grouped: dict[str, list[tuple[str, FileEntryState]]] = {}
+    for rel_path, entry in index.items():
+        grouped.setdefault(_bucket_for_path(rel_path), []).append((rel_path, entry))
+
+    buckets: dict[str, str] = {}
+    for bucket_id, items in sorted(grouped.items()):
+        items.sort(key=lambda pair: pair[0])
+        canonical = [
+            [
+                rp,
+                e.deleted,
+                e.sha256,
+                e.mode,
+                sorted(_entry_vclock(e).items()),
+                e.version,
+                e.origin_node,
+            ]
+            for rp, e in items
+        ]
+        buckets[bucket_id] = hashlib.sha256(
+            json.dumps(canonical, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+    root_hash = hashlib.sha256(
+        json.dumps(sorted(buckets.items()), separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return root_hash, buckets
 
 
 class MeshSyncManager:
@@ -205,12 +332,16 @@ class MeshSyncManager:
         node_id: str = "local-node",
         state_path: str | Path | None = None,
         peer_fetch_json: PeerFetchJsonFn | None = None,
+        peer_fetch_merkle: PeerFetchJsonFn | None = None,
+        peer_fetch_index: PeerFetchIndexFn | None = None,
         peer_fetch_block: PeerFetchBlockFn | None = None,
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self.node_id = node_id
         self._state_path = Path(state_path) if state_path is not None else None
         self._peer_fetch_json = peer_fetch_json
+        self._peer_fetch_merkle = peer_fetch_merkle
+        self._peer_fetch_index = peer_fetch_index
         self._peer_fetch_block = peer_fetch_block
         self._now = now_fn
         self._folders: dict[str, SyncFolderConfig] = {}
@@ -272,6 +403,7 @@ class MeshSyncManager:
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         preserve_permissions: bool = True,
         is_home_sync: bool = False,
+        materialize_on_sync: bool = True,
     ) -> SyncFolderConfig:
         if not FOLDER_ID_RE.fullmatch(folder_id or ""):
             raise MeshSyncError("invalid folder_id", code="mesh_sync.invalid_id")
@@ -297,6 +429,7 @@ class MeshSyncManager:
             chunk_size=max(4096, min(int(chunk_size), MAX_CHUNK_SIZE)),
             preserve_permissions=preserve_permissions,
             is_home_sync=is_home_sync,
+            materialize_on_sync=materialize_on_sync,
             created_at=self._now(),
         )
         self._folders[folder_id] = cfg
@@ -313,6 +446,7 @@ class MeshSyncManager:
         home_path: str | None = None,
         peers: list[str] | None = None,
         extra_excludes: list[str] | None = None,
+        materialize_on_sync: bool = True,
     ) -> SyncFolderConfig:
         target = home_path or str(Path.home())
         excludes = list(DEFAULT_HOME_EXCLUDES) + list(extra_excludes or [])
@@ -324,6 +458,7 @@ class MeshSyncManager:
             excludes=excludes,
             preserve_permissions=True,
             is_home_sync=True,
+            materialize_on_sync=materialize_on_sync,
         )
 
     def delete_folder(self, folder_id: str) -> dict[str, Any]:
@@ -353,11 +488,48 @@ class MeshSyncManager:
             if stat.st_size > MAX_FILE_SIZE_BYTES:
                 continue
             seen.add(rel)
+            mode = stat.st_mode & 0o777
+            mtime_ns = stat.st_mtime_ns
+            inode = stat.st_ino
+            prev = index.get(rel)
+
+            # Stat-cache fast-path: skip re-reading/re-hashing unchanged files on disk
+            if (
+                prev is not None
+                and not prev.deleted
+                and prev.materialized
+                and prev.size == stat.st_size
+                and prev.mtime_ns == mtime_ns
+                and prev.inode == inode
+                and prev.mtime_ns != 0
+                and prev.sha256 != ""
+                and all(b in blocks_store for b in prev.blocks)
+            ):
+                if prev.mode != mode:
+                    new_vc = _entry_vclock(prev)
+                    new_vc[self.node_id] = new_vc.get(self.node_id, 0) + 1
+                    index[rel] = FileEntryState(
+                        rel_path=rel,
+                        deleted=False,
+                        version=sum(new_vc.values()),
+                        origin_node=self.node_id,
+                        size=stat.st_size,
+                        mtime=stat.st_mtime,
+                        mtime_ns=mtime_ns,
+                        inode=inode,
+                        mode=mode,
+                        sha256=prev.sha256,
+                        blocks=list(prev.blocks),
+                        vclock=new_vc,
+                        materialized=True,
+                        source_peers=[],
+                    )
+                continue
+
             sha256, file_blocks, chunk_map = _chunk_file(path, folder.chunk_size)
             blocks_store.update(chunk_map)
-            mode = stat.st_mode & 0o777
-            prev = index.get(rel)
             if prev is None:
+                vclock = {self.node_id: 1}
                 index[rel] = FileEntryState(
                     rel_path=rel,
                     deleted=False,
@@ -365,49 +537,95 @@ class MeshSyncManager:
                     origin_node=self.node_id,
                     size=stat.st_size,
                     mtime=stat.st_mtime,
+                    mtime_ns=mtime_ns,
+                    inode=inode,
                     mode=mode,
                     sha256=sha256,
                     blocks=file_blocks,
+                    vclock=vclock,
+                    materialized=True,
+                    source_peers=[],
                 )
-            elif prev.deleted or prev.sha256 != sha256 or prev.mode != mode:
+            elif prev.deleted or not prev.materialized or prev.sha256 != sha256 or prev.mode != mode:
+                new_vc = _entry_vclock(prev)
+                new_vc[self.node_id] = new_vc.get(self.node_id, 0) + 1
                 index[rel] = FileEntryState(
                     rel_path=rel,
                     deleted=False,
-                    version=prev.version + 1,
+                    version=sum(new_vc.values()),
                     origin_node=self.node_id,
                     size=stat.st_size,
                     mtime=stat.st_mtime,
+                    mtime_ns=mtime_ns,
+                    inode=inode,
                     mode=mode,
                     sha256=sha256,
                     blocks=file_blocks,
+                    vclock=new_vc,
+                    materialized=True,
+                    source_peers=[],
                 )
+            else:
+                # File content/mode identical, refresh stat-cache metadata
+                prev.mtime = stat.st_mtime
+                prev.mtime_ns = mtime_ns
+                prev.inode = inode
+                prev.size = stat.st_size
 
-        # Record deletion tombstones for files previously tracked and now absent
+        # Record deletion tombstones for materialized files previously tracked and now absent.
+        # Non-materialized placeholder entries have 0 local blocks on disk and are preserved.
         for rel, prev in list(index.items()):
             if rel not in seen and not prev.deleted:
+                if not prev.materialized:
+                    continue
+                new_vc = _entry_vclock(prev)
+                new_vc[self.node_id] = new_vc.get(self.node_id, 0) + 1
                 index[rel] = FileEntryState(
                     rel_path=rel,
                     deleted=True,
-                    version=prev.version + 1,
+                    version=sum(new_vc.values()),
                     origin_node=self.node_id,
                     size=0,
                     mtime=now,
+                    mtime_ns=0,
+                    inode=0,
                     mode=prev.mode,
                     sha256="",
                     blocks=[],
+                    vclock=new_vc,
+                    materialized=True,
+                    source_peers=[],
                 )
 
         folder.files_count = sum(1 for e in index.values() if not e.deleted)
         self._save_state()
         return index
 
-    def get_index(self, folder_id: str) -> dict[str, Any]:
+    def get_merkle_summary(self, folder_id: str) -> dict[str, Any]:
         self.get_folder(folder_id)
         index = self.scan_folder(folder_id)
+        root_hash, buckets = _compute_merkle(index)
         return {
             "folder_id": folder_id,
             "node_id": self.node_id,
-            "entries": {rp: e.to_dict() for rp, e in index.items()},
+            "root_hash": root_hash,
+            "buckets": buckets,
+        }
+
+    def get_index(self, folder_id: str, buckets: list[str] | None = None) -> dict[str, Any]:
+        self.get_folder(folder_id)
+        index = self.scan_folder(folder_id)
+        if buckets is not None:
+            bucket_set = set(buckets)
+            entries = {
+                rp: e.to_dict() for rp, e in index.items() if _bucket_for_path(rp) in bucket_set
+            }
+        else:
+            entries = {rp: e.to_dict() for rp, e in index.items()}
+        return {
+            "folder_id": folder_id,
+            "node_id": self.node_id,
+            "entries": entries,
         }
 
     def get_block(self, folder_id: str, block_hash: str) -> bytes:
@@ -423,8 +641,236 @@ class MeshSyncManager:
         self.get_folder(folder_id)
         return [c.to_dict() for c in self._conflicts.get(folder_id, [])]
 
+    async def _fetch_peer_entries(
+        self,
+        peer: str,
+        folder_id: str,
+        local_index: dict[str, FileEntryState],
+    ) -> tuple[str, dict[str, Any]]:
+        """Fetch remote entries from `peer`, using Merkle diff when available."""
+        if self._peer_fetch_merkle is not None:
+            remote_merkle = await self._peer_fetch_merkle(peer, folder_id)
+            local_root, local_buckets = _compute_merkle(local_index)
+            if remote_merkle.get("root_hash") == local_root:
+                return str(remote_merkle.get("node_id") or peer), {}
+            remote_buckets = remote_merkle.get("buckets", {})
+            diff_buckets = [
+                b for b, h in remote_buckets.items() if local_buckets.get(b) != h
+            ]
+            if not diff_buckets:
+                return str(remote_merkle.get("node_id") or peer), {}
+            if self._peer_fetch_index is not None:
+                payload = await self._peer_fetch_index(peer, folder_id, diff_buckets)
+                return str(payload.get("node_id") or peer), payload.get("entries", {})
+
+        if self._peer_fetch_json is None:
+            raise MeshSyncError(
+                "peer transport is not configured",
+                status_code=501,
+                code="mesh_sync.peer_transport_unavailable",
+            )
+        payload = await self._peer_fetch_json(peer, folder_id)
+        return str(payload.get("node_id") or peer), payload.get("entries", {})
+
+    async def _fetch_blocks_for_entry(
+        self,
+        folder_id: str,
+        blocks_store: dict[str, bytes],
+        block_hashes: list[str],
+        candidate_peers_fn: Callable[[int, str], list[str]],
+        blocks_per_peer: dict[str, int] | None = None,
+    ) -> tuple[bytes, int, int]:
+        """Assemble file bytes for `block_hashes`, fetching missing blocks across peers."""
+        assert self._peer_fetch_block is not None
+        assembled = bytearray()
+        blocks_fetched = 0
+        bytes_fetched = 0
+        for idx, bhash in enumerate(block_hashes):
+            chunk = blocks_store.get(bhash)
+            if chunk is None:
+                candidates = candidate_peers_fn(idx, bhash)
+                last_err: Exception | None = None
+                for peer in candidates:
+                    try:
+                        fetched = await self._peer_fetch_block(peer, folder_id, bhash)
+                    except Exception as exc:  # noqa: BLE001
+                        last_err = exc
+                        continue
+                    if hashlib.sha256(fetched).hexdigest() != bhash:
+                        raise MeshSyncError(
+                            f"block hash mismatch for {bhash}",
+                            status_code=502,
+                            code="mesh_sync.block_corrupt",
+                        )
+                    chunk = fetched
+                    blocks_store[bhash] = chunk
+                    blocks_fetched += 1
+                    bytes_fetched += len(chunk)
+                    if blocks_per_peer is not None:
+                        blocks_per_peer[peer] = blocks_per_peer.get(peer, 0) + 1
+                    break
+                if chunk is None:
+                    if isinstance(last_err, MeshSyncError):
+                        raise last_err
+                    raise MeshSyncError(
+                        f"failed to fetch block {bhash}",
+                        status_code=502,
+                        code="mesh_sync.block_fetch_failed",
+                    )
+            assembled.extend(chunk)
+        return bytes(assembled), blocks_fetched, bytes_fetched
+
+    def _write_materialized_file(
+        self,
+        folder: SyncFolderConfig,
+        target: Path,
+        content: bytes,
+        entry: FileEntryState,
+    ) -> FileEntryState:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
+        tmp.write_bytes(content)
+        if folder.preserve_permissions and entry.mode:
+            os.chmod(tmp, entry.mode)
+        tmp.replace(target)
+        st = target.stat()
+        vc = _entry_vclock(entry)
+        return FileEntryState(
+            rel_path=entry.rel_path,
+            deleted=False,
+            version=sum(vc.values()) if vc else entry.version,
+            origin_node=entry.origin_node,
+            size=st.st_size,
+            mtime=st.st_mtime,
+            mtime_ns=st.st_mtime_ns,
+            inode=st.st_ino,
+            mode=st.st_mode & 0o777,
+            sha256=entry.sha256,
+            blocks=list(entry.blocks),
+            vclock=vc,
+            materialized=True,
+            source_peers=[],
+        )
+
+    def _apply_remote_entry(
+        self,
+        *,
+        folder: SyncFolderConfig,
+        root: Path,
+        local_index: dict[str, FileEntryState],
+        clean_rel: str,
+        remote: FileEntryState,
+        remote_node: str,
+        source_peers: list[str],
+        assembled: bytes | None,
+    ) -> tuple[int, int, int]:
+        """Apply a single remote entry (or conflict copy). Returns (applied, deleted, conflicts)."""
+        local = local_index.get(clean_rel)
+        local_vc = _entry_vclock(local) if local is not None else {}
+        remote_vc = _entry_vclock(remote)
+
+        if remote.deleted:
+            if local is None:
+                local_index[clean_rel] = remote
+                return 0, 0, 0
+            cmp = _compare_vclock(local_vc, remote_vc)
+            if cmp == "before":
+                target = root / clean_rel
+                if target.exists() and target.is_file():
+                    target.unlink()
+                local_index[clean_rel] = remote
+                return 0, (1 if not local.deleted else 0), 0
+            if cmp == "concurrent" and local.deleted:
+                merged_vc = _merge_vclock(local_vc, remote_vc)
+                local.vclock = merged_vc
+                local.version = sum(merged_vc.values())
+            return 0, 0, 0
+
+        if local is not None:
+            cmp = _compare_vclock(local_vc, remote_vc)
+            if cmp in ("equal", "after"):
+                return 0, 0, 0
+            if cmp == "concurrent":
+                if not local.deleted and local.sha256 == remote.sha256:
+                    merged_vc = _merge_vclock(local_vc, remote_vc)
+                    local.vclock = merged_vc
+                    local.version = sum(merged_vc.values())
+                    return 0, 0, 0
+                if not local.deleted and assembled is not None:
+                    stem = Path(clean_rel).stem
+                    suffix = Path(clean_rel).suffix
+                    conflict_name = f"{stem}.ozma-conflict-{remote_node}-{int(self._now())}{suffix}"
+                    conflict_rel = str(Path(clean_rel).with_name(conflict_name)).replace("\\", "/")
+                    conflict_target = root / conflict_rel
+                    conflict_target.parent.mkdir(parents=True, exist_ok=True)
+                    conflict_target.write_bytes(assembled)
+                    self._conflicts.setdefault(folder.folder_id, []).append(
+                        MeshSyncConflict(
+                            conflict_id=f"cfl_{secrets.token_hex(6)}",
+                            folder_id=folder.folder_id,
+                            rel_path=clean_rel,
+                            conflict_copy_path=conflict_rel,
+                            local_origin=local.origin_node,
+                            remote_origin=remote_node,
+                            detected_at=self._now(),
+                        )
+                    )
+                    return 0, 0, 1
+                if not local.deleted and not folder.materialize_on_sync:
+                    # Even in non-materialized mode, record concurrent conflict metadata
+                    conflict_rel = f"{clean_rel}.ozma-conflict-{remote_node}-{int(self._now())}"
+                    self._conflicts.setdefault(folder.folder_id, []).append(
+                        MeshSyncConflict(
+                            conflict_id=f"cfl_{secrets.token_hex(6)}",
+                            folder_id=folder.folder_id,
+                            rel_path=clean_rel,
+                            conflict_copy_path=conflict_rel,
+                            local_origin=local.origin_node,
+                            remote_origin=remote_node,
+                            detected_at=self._now(),
+                        )
+                    )
+                    return 0, 0, 1
+
+        # Either local is None, local.deleted, or cmp == "before"
+        if not folder.materialize_on_sync:
+            target = root / clean_rel
+            if target.exists() and target.is_file():
+                target.unlink()
+            merged_sources = list(
+                dict.fromkeys(
+                    p
+                    for p in [*source_peers, *remote.source_peers]
+                    if p and p != self.node_id
+                )
+            )
+            local_index[clean_rel] = FileEntryState(
+                rel_path=clean_rel,
+                deleted=False,
+                version=sum(remote_vc.values()) if remote_vc else remote.version,
+                origin_node=remote.origin_node,
+                size=remote.size,
+                mtime=remote.mtime,
+                mtime_ns=0,
+                inode=0,
+                mode=remote.mode,
+                sha256=remote.sha256,
+                blocks=list(remote.blocks),
+                vclock=remote_vc,
+                materialized=False,
+                source_peers=merged_sources,
+            )
+            return 1, 0, 0
+
+        assert assembled is not None
+        target = root / clean_rel
+        local_index[clean_rel] = self._write_materialized_file(folder, target, assembled, remote)
+        return 1, 0, 0
+
     async def sync_with_peer(self, folder_id: str, peer: str) -> dict[str, Any]:
-        if self._peer_fetch_json is None or self._peer_fetch_block is None:
+        if (
+            self._peer_fetch_json is None and self._peer_fetch_merkle is None
+        ) or self._peer_fetch_block is None:
             raise MeshSyncError(
                 "peer transport is not configured",
                 status_code=501,
@@ -432,9 +878,7 @@ class MeshSyncManager:
             )
         folder = self.get_folder(folder_id)
         local_index = self.scan_folder(folder_id)
-        remote_payload = await self._peer_fetch_json(peer, folder_id)
-        remote_node = str(remote_payload.get("node_id") or peer)
-        raw_entries = remote_payload.get("entries", {})
+        remote_node, raw_entries = await self._fetch_peer_entries(peer, folder_id, local_index)
 
         root = Path(folder.local_path).resolve()
         blocks_store = self._blocks.setdefault(folder_id, {})
@@ -451,77 +895,35 @@ class MeshSyncManager:
             remote = FileEntryState(**remote_raw)
             local = local_index.get(clean_rel)
 
-            if remote.deleted:
-                if local is not None and not local.deleted and remote.version > local.version:
-                    target = root / clean_rel
-                    if target.exists() and target.is_file():
-                        target.unlink()
-                    local_index[clean_rel] = remote
-                    deleted_files += 1
-                elif local is None:
-                    local_index[clean_rel] = remote
-                continue
-
-            if local is not None and not local.deleted and local.sha256 == remote.sha256:
-                continue
-
-            # Concurrent modification conflict: same version from different origin or unmerged edit
-            is_conflict = (
-                local is not None
-                and not local.deleted
-                and local.origin_node != remote.origin_node
-                and local.version >= remote.version
-                and local.sha256 != remote.sha256
+            assembled: bytes | None = None
+            needs_bytes = (
+                not remote.deleted
+                and folder.materialize_on_sync
+                and self._should_fetch_content(local, remote)
             )
-
-            assembled = bytearray()
-            for bhash in remote.blocks:
-                chunk = blocks_store.get(bhash)
-                if chunk is None:
-                    chunk = await self._peer_fetch_block(peer, folder_id, bhash)
-                    if hashlib.sha256(chunk).hexdigest() != bhash:
-                        raise MeshSyncError(
-                            f"block hash mismatch for {bhash}",
-                            status_code=502,
-                            code="mesh_sync.block_corrupt",
-                        )
-                    blocks_store[bhash] = chunk
-                    blocks_fetched += 1
-                    bytes_fetched += len(chunk)
-                assembled.extend(chunk)
-
-            if is_conflict:
-                stem = Path(clean_rel).stem
-                suffix = Path(clean_rel).suffix
-                conflict_name = f"{stem}.ozma-conflict-{remote_node}-{int(self._now())}{suffix}"
-                conflict_rel = str(Path(clean_rel).with_name(conflict_name)).replace("\\", "/")
-                conflict_target = root / conflict_rel
-                conflict_target.parent.mkdir(parents=True, exist_ok=True)
-                conflict_target.write_bytes(bytes(assembled))
-                self._conflicts.setdefault(folder_id, []).append(
-                    MeshSyncConflict(
-                        conflict_id=f"cfl_{secrets.token_hex(6)}",
-                        folder_id=folder_id,
-                        rel_path=clean_rel,
-                        conflict_copy_path=conflict_rel,
-                        local_origin=local.origin_node,
-                        remote_origin=remote_node,
-                        detected_at=self._now(),
-                    )
+            if needs_bytes:
+                assembled, fetched_cnt, fetched_bytes = await self._fetch_blocks_for_entry(
+                    folder_id,
+                    blocks_store,
+                    remote.blocks,
+                    lambda _idx, _bh, p=peer: [p],
                 )
-                conflicts_detected += 1
-                continue
+                blocks_fetched += fetched_cnt
+                bytes_fetched += fetched_bytes
 
-            if local is None or local.deleted or remote.version > local.version:
-                target = root / clean_rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
-                tmp.write_bytes(bytes(assembled))
-                if folder.preserve_permissions and remote.mode:
-                    os.chmod(tmp, remote.mode)
-                tmp.replace(target)
-                local_index[clean_rel] = remote
-                applied_files += 1
+            app, dlt, cfl = self._apply_remote_entry(
+                folder=folder,
+                root=root,
+                local_index=local_index,
+                clean_rel=clean_rel,
+                remote=remote,
+                remote_node=remote_node,
+                source_peers=[peer],
+                assembled=assembled,
+            )
+            applied_files += app
+            deleted_files += dlt
+            conflicts_detected += cfl
 
         folder.last_sync_at = self._now()
         folder.files_count = sum(1 for e in local_index.values() if not e.deleted)
@@ -532,12 +934,301 @@ class MeshSyncManager:
             "ok": True,
             "folder_id": folder_id,
             "peer": peer,
+            "entries_fetched": len(raw_entries),
             "applied_files": applied_files,
             "deleted_files": deleted_files,
             "blocks_fetched": blocks_fetched,
             "bytes_fetched": bytes_fetched,
             "conflicts_detected": conflicts_detected,
             "files_count": folder.files_count,
+        }
+
+    @staticmethod
+    def _should_fetch_content(local: FileEntryState | None, remote: FileEntryState) -> bool:
+        if local is None:
+            return True
+        cmp = _compare_vclock(_entry_vclock(local), _entry_vclock(remote))
+        if cmp in ("equal", "after"):
+            return False
+        if cmp == "concurrent":
+            return not local.deleted and local.sha256 != remote.sha256
+        # cmp == "before"
+        return local.deleted or not local.materialized or local.sha256 != remote.sha256 or local.mode != remote.mode
+
+    async def sync_with_peers(
+        self, folder_id: str, peers: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Swarm-sync across multiple peers, distributing block fetches across block owners."""
+        if (
+            self._peer_fetch_json is None and self._peer_fetch_merkle is None
+        ) or self._peer_fetch_block is None:
+            raise MeshSyncError(
+                "peer transport is not configured",
+                status_code=501,
+                code="mesh_sync.peer_transport_unavailable",
+            )
+        folder = self.get_folder(folder_id)
+        active_peers = [
+            p for p in dict.fromkeys(peers if peers else folder.peers) if p and p != self.node_id
+        ]
+        if not active_peers:
+            raise MeshSyncError("no peers specified for swarm sync", code="mesh_sync.no_peers")
+
+        local_index = self.scan_folder(folder_id)
+        root = Path(folder.local_path).resolve()
+        blocks_store = self._blocks.setdefault(folder_id, {})
+
+        # Collect entries and block ownership across all peers
+        block_owners: dict[str, list[str]] = {}
+        candidates_by_path: dict[str, list[tuple[str, str, FileEntryState]]] = {}
+        entries_fetched = 0
+
+        for peer in active_peers:
+            remote_node, raw_entries = await self._fetch_peer_entries(peer, folder_id, local_index)
+            entries_fetched += len(raw_entries)
+            for rel, remote_raw in raw_entries.items():
+                clean_rel = _validate_rel_path(rel)
+                if _is_excluded(clean_rel, folder.excludes):
+                    continue
+                remote = FileEntryState(**remote_raw)
+                if not remote.deleted:
+                    for bhash in remote.blocks:
+                        owners = block_owners.setdefault(bhash, [])
+                        if peer not in owners:
+                            owners.append(peer)
+                candidates_by_path.setdefault(clean_rel, []).append((peer, remote_node, remote))
+
+        applied_files = 0
+        deleted_files = 0
+        blocks_fetched = 0
+        bytes_fetched = 0
+        conflicts_detected = 0
+        blocks_per_peer: dict[str, int] = {p: 0 for p in active_peers}
+
+        for clean_rel, peer_entries in candidates_by_path.items():
+            # Filter out entries strictly superseded by another peer's entry for the same path
+            non_dominated: list[tuple[str, str, FileEntryState]] = []
+            for i, item_i in enumerate(peer_entries):
+                vc_i = _entry_vclock(item_i[2])
+                dominated = False
+                for j, item_j in enumerate(peer_entries):
+                    if i == j:
+                        continue
+                    vc_j = _entry_vclock(item_j[2])
+                    cmp = _compare_vclock(vc_i, vc_j)
+                    if cmp == "before" or (cmp == "equal" and j < i):
+                        dominated = True
+                        break
+                if not dominated:
+                    non_dominated.append(item_i)
+
+            for peer, remote_node, remote in non_dominated:
+                local = local_index.get(clean_rel)
+                assembled: bytes | None = None
+                needs_bytes = (
+                    not remote.deleted
+                    and folder.materialize_on_sync
+                    and self._should_fetch_content(local, remote)
+                )
+                if needs_bytes:
+                    def _swarm_candidates(idx: int, bhash: str, fallback: str = peer) -> list[str]:
+                        owners = list(block_owners.get(bhash) or [fallback])
+                        if len(owners) > 1:
+                            shift = idx % len(owners)
+                            owners = owners[shift:] + owners[:shift]
+                        return owners
+
+                    assembled, fetched_cnt, fetched_bytes = await self._fetch_blocks_for_entry(
+                        folder_id,
+                        blocks_store,
+                        remote.blocks,
+                        _swarm_candidates,
+                        blocks_per_peer=blocks_per_peer,
+                    )
+                    blocks_fetched += fetched_cnt
+                    bytes_fetched += fetched_bytes
+
+                owners_for_entry = list(
+                    dict.fromkeys(
+                        [p for b in remote.blocks for p in block_owners.get(b, [])] or [peer]
+                    )
+                )
+                app, dlt, cfl = self._apply_remote_entry(
+                    folder=folder,
+                    root=root,
+                    local_index=local_index,
+                    clean_rel=clean_rel,
+                    remote=remote,
+                    remote_node=remote_node,
+                    source_peers=owners_for_entry,
+                    assembled=assembled,
+                )
+                applied_files += app
+                deleted_files += dlt
+                conflicts_detected += cfl
+
+        folder.last_sync_at = self._now()
+        folder.files_count = sum(1 for e in local_index.values() if not e.deleted)
+        folder.blocks_transferred += blocks_fetched
+        folder.bytes_transferred += bytes_fetched
+        self._save_state()
+        return {
+            "ok": True,
+            "folder_id": folder_id,
+            "peers": active_peers,
+            "entries_fetched": entries_fetched,
+            "applied_files": applied_files,
+            "deleted_files": deleted_files,
+            "blocks_fetched": blocks_fetched,
+            "bytes_fetched": bytes_fetched,
+            "blocks_per_peer": blocks_per_peer,
+            "conflicts_detected": conflicts_detected,
+            "files_count": folder.files_count,
+        }
+
+    async def read_file(self, folder_id: str, rel_path: str, *, hydrate: bool = False) -> bytes:
+        """Read a synced file. Non-materialized files stream blocks on demand without local allocation."""
+        clean_rel = _validate_rel_path(rel_path)
+        folder = self.get_folder(folder_id)
+        index = self._indices.setdefault(folder_id, {})
+        entry = index.get(clean_rel)
+        if entry is None or entry.deleted:
+            raise MeshSyncError(
+                f"file '{clean_rel}' not found",
+                status_code=404,
+                code="mesh_sync.file_not_found",
+            )
+
+        root = Path(folder.local_path).resolve()
+        target = root / clean_rel
+        if entry.materialized and target.exists() and target.is_file():
+            return target.read_bytes()
+
+        if self._peer_fetch_block is None:
+            raise MeshSyncError(
+                "peer transport is not configured",
+                status_code=501,
+                code="mesh_sync.peer_transport_unavailable",
+            )
+
+        candidates = [
+            p
+            for p in dict.fromkeys([*entry.source_peers, *folder.peers])
+            if p and p != self.node_id
+        ]
+        if not candidates:
+            raise MeshSyncError(
+                f"no source peers available for '{clean_rel}'",
+                status_code=404,
+                code="mesh_sync.no_source_peers",
+            )
+
+        blocks_store = self._blocks.setdefault(folder_id, {})
+        assembled = bytearray()
+        fetched_cnt = 0
+        fetched_bytes = 0
+
+        for idx, bhash in enumerate(entry.blocks):
+            chunk = blocks_store.get(bhash)
+            if chunk is None:
+                shift = idx % len(candidates)
+                ordered = candidates[shift:] + candidates[:shift]
+                last_err: Exception | None = None
+                for peer in ordered:
+                    try:
+                        fetched = await self._peer_fetch_block(peer, folder_id, bhash)
+                    except Exception as exc:  # noqa: BLE001
+                        last_err = exc
+                        continue
+                    if hashlib.sha256(fetched).hexdigest() != bhash:
+                        raise MeshSyncError(
+                            f"block hash mismatch for {bhash}",
+                            status_code=502,
+                            code="mesh_sync.block_corrupt",
+                        )
+                    chunk = fetched
+                    if hydrate:
+                        blocks_store[bhash] = chunk
+                        fetched_cnt += 1
+                        fetched_bytes += len(chunk)
+                    break
+                if chunk is None:
+                    if isinstance(last_err, MeshSyncError):
+                        raise last_err
+                    raise MeshSyncError(
+                        f"failed to fetch block {bhash}",
+                        status_code=502,
+                        code="mesh_sync.block_fetch_failed",
+                    )
+            assembled.extend(chunk)
+
+        content = bytes(assembled)
+        if entry.sha256 and hashlib.sha256(content).hexdigest() != entry.sha256:
+            raise MeshSyncError(
+                f"file hash mismatch for '{clean_rel}'",
+                status_code=502,
+                code="mesh_sync.file_corrupt",
+            )
+
+        if hydrate:
+            index[clean_rel] = self._write_materialized_file(folder, target, content, entry)
+            folder.blocks_transferred += fetched_cnt
+            folder.bytes_transferred += fetched_bytes
+            self._save_state()
+
+        return content
+
+    def dehydrate_file(self, folder_id: str, rel_path: str) -> dict[str, Any]:
+        """Evict local file bytes and unshared blocks, reverting to a non-materialized placeholder."""
+        clean_rel = _validate_rel_path(rel_path)
+        folder = self.get_folder(folder_id)
+        index = self._indices.setdefault(folder_id, {})
+        entry = index.get(clean_rel)
+        if entry is None or entry.deleted:
+            raise MeshSyncError(
+                f"file '{clean_rel}' not found",
+                status_code=404,
+                code="mesh_sync.file_not_found",
+            )
+
+        root = Path(folder.local_path).resolve()
+        target = root / clean_rel
+        if target.exists() and target.is_file():
+            target.unlink()
+
+        referenced: set[str] = set()
+        for rp, other in index.items():
+            if rp != clean_rel and not other.deleted and other.materialized:
+                referenced.update(other.blocks)
+
+        blocks_store = self._blocks.setdefault(folder_id, {})
+        evicted_blocks = 0
+        for bhash in entry.blocks:
+            if bhash not in referenced and bhash in blocks_store:
+                blocks_store.pop(bhash, None)
+                evicted_blocks += 1
+
+        entry.materialized = False
+        entry.mtime_ns = 0
+        entry.inode = 0
+        if not entry.source_peers:
+            entry.source_peers = [
+                p
+                for p in dict.fromkeys(
+                    [
+                        *( [entry.origin_node] if entry.origin_node and entry.origin_node != self.node_id else [] ),
+                        *folder.peers,
+                    ]
+                )
+                if p and p != self.node_id
+            ]
+        self._save_state()
+        return {
+            "ok": True,
+            "folder_id": folder_id,
+            "rel_path": clean_rel,
+            "materialized": False,
+            "evicted_blocks": evicted_blocks,
         }
 
 
@@ -550,6 +1241,7 @@ class _CreateSyncFolderRequest(BaseModel):
     chunk_size: int = Field(DEFAULT_CHUNK_SIZE, ge=4096, le=MAX_CHUNK_SIZE)
     preserve_permissions: bool = True
     is_home_sync: bool = False
+    materialize_on_sync: bool = True
 
 
 class _CreateHomeSyncRequest(BaseModel):
@@ -557,10 +1249,19 @@ class _CreateHomeSyncRequest(BaseModel):
     home_path: str | None = Field(None, max_length=4096)
     peers: list[str] = Field(default_factory=list)
     extra_excludes: list[str] = Field(default_factory=list)
+    materialize_on_sync: bool = True
 
 
 class _SyncPeerRequest(BaseModel):
     peer: str = Field(..., min_length=1, max_length=256)
+
+
+class _SwarmSyncRequest(BaseModel):
+    peers: list[str] = Field(default_factory=list)
+
+
+class _DehydrateRequest(BaseModel):
+    path: str = Field(..., min_length=1, max_length=4096)
 
 
 def _http_err(err: MeshSyncError) -> HTTPException:
@@ -590,6 +1291,7 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
                 chunk_size=payload.chunk_size,
                 preserve_permissions=payload.preserve_permissions,
                 is_home_sync=payload.is_home_sync,
+                materialize_on_sync=payload.materialize_on_sync,
             ).to_dict()
         except MeshSyncError as err:
             raise _http_err(err) from err
@@ -602,6 +1304,7 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
                 home_path=payload.home_path,
                 peers=payload.peers,
                 extra_excludes=payload.extra_excludes,
+                materialize_on_sync=payload.materialize_on_sync,
             ).to_dict()
         except MeshSyncError as err:
             raise _http_err(err) from err
@@ -620,10 +1323,25 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
         except MeshSyncError as err:
             raise _http_err(err) from err
 
-    @router.get("/folders/{folder_id}/index")
-    def get_index(folder_id: str) -> dict[str, Any]:
+    @router.get("/folders/{folder_id}/merkle")
+    def get_merkle_summary(folder_id: str) -> dict[str, Any]:
         try:
-            return manager.get_index(folder_id)
+            return manager.get_merkle_summary(folder_id)
+        except MeshSyncError as err:
+            raise _http_err(err) from err
+
+    @router.get("/folders/{folder_id}/index")
+    def get_index(folder_id: str, buckets: list[str] | None = Query(None)) -> dict[str, Any]:
+        parsed_buckets: list[str] | None = None
+        if buckets is not None:
+            parsed_buckets = []
+            for item in buckets:
+                for part in item.split(","):
+                    clean = part.strip()
+                    if clean:
+                        parsed_buckets.append(clean)
+        try:
+            return manager.get_index(folder_id, buckets=parsed_buckets)
         except MeshSyncError as err:
             raise _http_err(err) from err
 
@@ -635,10 +1353,39 @@ def build_mesh_sync_router(manager: MeshSyncManager) -> APIRouter:
         except MeshSyncError as err:
             raise _http_err(err) from err
 
+    @router.get("/folders/{folder_id}/files")
+    async def read_file(
+        folder_id: str,
+        path: str = Query(..., min_length=1),
+        hydrate: bool = Query(False),
+    ) -> Response:
+        try:
+            data = await manager.read_file(folder_id, path, hydrate=hydrate)
+            return Response(content=data, media_type="application/octet-stream")
+        except MeshSyncError as err:
+            raise _http_err(err) from err
+
+    @router.post("/folders/{folder_id}/dehydrate")
+    def dehydrate_file(folder_id: str, payload: _DehydrateRequest = Body(...)) -> dict[str, Any]:
+        try:
+            return manager.dehydrate_file(folder_id, payload.path)
+        except MeshSyncError as err:
+            raise _http_err(err) from err
+
     @router.post("/folders/{folder_id}/sync")
     async def sync_with_peer(folder_id: str, payload: _SyncPeerRequest = Body(...)) -> dict[str, Any]:
         try:
             return await manager.sync_with_peer(folder_id, payload.peer)
+        except MeshSyncError as err:
+            raise _http_err(err) from err
+
+    @router.post("/folders/{folder_id}/swarm")
+    async def sync_with_peers(
+        folder_id: str,
+        payload: _SwarmSyncRequest = Body(default_factory=_SwarmSyncRequest),
+    ) -> dict[str, Any]:
+        try:
+            return await manager.sync_with_peers(folder_id, payload.peers or None)
         except MeshSyncError as err:
             raise _http_err(err) from err
 
