@@ -32,6 +32,7 @@ pub struct AudioRelayReconciliationObservation {
     pub verified_application_id: Option<String>,
     pub gain_millidb: i32,
     pub muted: bool,
+    pub channel_map: Option<Vec<u8>>,
     pub status: String,
 }
 
@@ -225,10 +226,11 @@ pub fn preview_audio_route_reconciliation(
                             && relay.endpoint_id == endpoint_backend_object_id
                             && relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
                             && (relay.gain_millidb != saved_route.gain_millidb
-                                || relay.muted != saved_route.muted)
+                                || relay.muted != saved_route.muted
+                                || relay.channel_map != saved_route.channel_map)
                     })
                 {
-                    decision.detail = "another saved route owns this shared endpoint with different gain/mute controls".to_owned();
+                    decision.detail = "another saved route owns this shared endpoint with different gain/mute/channel-map controls".to_owned();
                     return decision;
                 }
             }
@@ -262,11 +264,14 @@ pub fn preview_audio_route_reconciliation(
                     && relay.verified_application_id.as_deref()
                         == route.application_id.as_deref()
                 {
-                    if relay.gain_millidb == saved_route.gain_millidb
+                    if relay.channel_map != saved_route.channel_map {
+                        decision.action = AudioReconciliationAction::WouldStop;
+                        decision.detail = "active relay channel map differs from saved intent; stop it before starting a replacement with the updated map".to_owned();
+                    } else if relay.gain_millidb == saved_route.gain_millidb
                         && relay.muted == saved_route.muted
                     {
                         decision.action = AudioReconciliationAction::Unchanged;
-                        decision.detail = "active relay matches the fresh target and saved gain/mute controls".to_owned();
+                        decision.detail = "active relay matches the fresh target and saved route controls".to_owned();
                     } else {
                         decision.action = AudioReconciliationAction::WouldUpdateControls;
                         decision.detail = "active relay target matches, but its experimental output controls differ from saved intent".to_owned();
@@ -442,6 +447,7 @@ mod tests {
                 experimental_auto_reconcile: true,
                 gain_millidb: 0,
                 muted: false,
+                channel_map: None,
             }],
             ..AudioIntentDocument::default()
         }
@@ -488,6 +494,7 @@ mod tests {
             verified_application_id: application_id.map(str::to_owned),
             gain_millidb: 0,
             muted: false,
+            channel_map: None,
             status: "experimental_rendering_unverified".to_owned(),
         }
     }
@@ -514,6 +521,22 @@ mod tests {
         let mut document = route_document();
         document.routes[0].gain_millidb = gain_millidb;
         document.routes[0].muted = muted;
+        preview_audio_route_reconciliation(
+            &document,
+            &eligible_preflight("backend-new"),
+            relays,
+            16,
+        )
+        .routes[0]
+            .action
+    }
+
+    fn action_with_channel_map(
+        relays: &[AudioRelayReconciliationObservation],
+        channel_map: Option<Vec<u8>>,
+    ) -> AudioReconciliationAction {
+        let mut document = route_document();
+        document.routes[0].channel_map = channel_map;
         preview_audio_route_reconciliation(
             &document,
             &eligible_preflight("backend-new"),
@@ -621,6 +644,19 @@ mod tests {
         conflicting.gain_millidb = 0;
         assert_eq!(
             action_with_controls(&[conflicting], 1_000, false),
+            AudioReconciliationAction::Blocked
+        );
+
+        let active_default_map = relay("route-new", "group-a", "backend-new", Some(APP_ID));
+        assert_eq!(
+            action_with_channel_map(&[active_default_map], Some(vec![1, 0])),
+            AudioReconciliationAction::WouldStop
+        );
+
+        let mut conflicting_map = relay("route-old", "group-a", "backend-new", Some(APP_ID));
+        conflicting_map.channel_map = Some(vec![1, 0]);
+        assert_eq!(
+            action(&[conflicting_map], 16),
             AudioReconciliationAction::Blocked
         );
     }

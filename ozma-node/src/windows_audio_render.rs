@@ -26,7 +26,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
-use ozma_audio::gain::{scale_interleaved_samples, SampleEncoding};
+use ozma_audio::gain::{map_interleaved_channels, scale_interleaved_samples, SampleEncoding};
 
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_RENDER_PACKET_FRAMES: u32 = 8192;
@@ -125,6 +125,7 @@ impl WindowsWasapiRenderConsumer {
         input_format: ProcessLoopbackFormat,
         chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
         controls: RenderGainControl,
+        channel_map: Option<Vec<u8>>,
     ) -> Result<Self, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let dropped_frames = Arc::new(AtomicU64::new(0));
@@ -166,6 +167,7 @@ impl WindowsWasapiRenderConsumer {
                     worker_last_capture_to_submit_us,
                     worker_queued_output_frames,
                     worker_queued_output_valid,
+                    channel_map,
                     startup_tx,
                     error_tx,
                 );
@@ -315,6 +317,7 @@ fn render_worker(
     last_capture_to_submit_us: Arc<AtomicU64>,
     queued_output_frames: Arc<AtomicU32>,
     queued_output_valid: Arc<AtomicBool>,
+    channel_map: Option<Vec<u8>>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
 ) {
@@ -333,6 +336,7 @@ fn render_worker(
         &last_capture_to_submit_us,
         &queued_output_frames,
         &queued_output_valid,
+        channel_map,
         &startup,
     );
     if let Err(error) = result {
@@ -356,6 +360,7 @@ fn render_loop(
     last_capture_to_submit_us: &AtomicU64,
     queued_output_frames: &AtomicU32,
     queued_output_valid: &AtomicBool,
+    channel_map: Option<Vec<u8>>,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
     let sample_encoding = identify_sample_encoding(input_format)?;
@@ -392,6 +397,22 @@ fn render_loop(
         block_align: mix.nBlockAlign,
     };
     unsafe { CoTaskMemFree(Some(mix_ptr.cast())) };
+
+    if let Some(channel_map) = &channel_map {
+        if input_format.channels != endpoint_mix.channels {
+            return Err(format!(
+                "saved channel map requires equal source and endpoint channel counts (source {}, endpoint {})",
+                input_format.channels, endpoint_mix.channels
+            ));
+        }
+        if channel_map.len() != usize::from(input_format.channels)
+            || channel_map
+                .iter()
+                .any(|&source_channel| source_channel >= input_format.channels as u8)
+        {
+            return Err("saved channel map does not match the active channel count".to_owned());
+        }
+    }
 
     let input_bytes = &input_format.wave_format_bytes;
     if input_bytes.len() < size_of::<WAVEFORMATEX>() || input_bytes.len() > MAX_FORMAT_BYTES {
@@ -458,6 +479,15 @@ fn render_loop(
                 let (gain_millidb, muted) = controls.values();
                 let mut chunk = chunk;
                 if !chunk.silent {
+                    if let Some(channel_map) = &channel_map {
+                        map_interleaved_channels(
+                            &mut chunk.data,
+                            input_format.channels,
+                            input_format.block_align,
+                            sample_encoding,
+                            channel_map,
+                        )?;
+                    }
                     scale_interleaved_samples(
                         &mut chunk.data,
                         input_format.channels,

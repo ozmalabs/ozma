@@ -53,6 +53,7 @@ pub struct WindowsProcessRelayStatus {
     pub origin: WindowsProcessRelayOrigin,
     pub gain_millidb: i32,
     pub muted: bool,
+    pub channel_map: Option<Vec<u8>>,
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub experimental: bool,
@@ -161,6 +162,7 @@ struct ProcessCaptureOutput {
     renderer: WindowsWasapiRenderConsumer,
     fanout_dropped_frames: Arc<AtomicU64>,
     gain_control: RenderGainControl,
+    channel_map: Option<Vec<u8>>,
     owners: HashMap<String, Arc<Mutex<WindowsProcessRelayStatus>>>,
 }
 
@@ -366,6 +368,7 @@ impl ProcessCaptureGroup {
         endpoint_id: String,
         gain_millidb: i32,
         muted: bool,
+        channel_map: Option<Vec<u8>>,
         status: Arc<Mutex<WindowsProcessRelayStatus>>,
     ) -> Result<(), String> {
         if self.target_pid == 0
@@ -403,9 +406,11 @@ impl ProcessCaptureGroup {
             return Err("capture group route owner is already attached".to_owned());
         }
         if let Some(output) = self.outputs.get_mut(&endpoint_id) {
-            if output.gain_control.values() != (gain_millidb, muted) {
+            if output.gain_control.values() != (gain_millidb, muted)
+                || output.channel_map != channel_map
+            {
                 return Err(
-                    "routes sharing an output endpoint must use identical gain and mute controls"
+                    "routes sharing an output endpoint must use identical gain, mute, and channel map controls"
                         .to_owned(),
                 );
             }
@@ -435,6 +440,7 @@ impl ProcessCaptureGroup {
             self.format.clone(),
             receiver,
             gain_control.clone(),
+            channel_map.clone(),
         ) {
             Ok(renderer) => renderer,
             Err(error) => {
@@ -451,6 +457,7 @@ impl ProcessCaptureGroup {
                 renderer,
                 fanout_dropped_frames,
                 gain_control,
+                channel_map,
                 owners,
             },
         );
@@ -686,6 +693,7 @@ impl WindowsProcessRelayManager {
             None,
             0,
             false,
+            None,
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -700,6 +708,7 @@ impl WindowsProcessRelayManager {
         saved_route_id: String,
         gain_millidb: i32,
         muted: bool,
+        channel_map: Option<Vec<u8>>,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if !application_id
             .strip_prefix("exe:")
@@ -722,6 +731,7 @@ impl WindowsProcessRelayManager {
             Some(saved_route_id),
             gain_millidb,
             muted,
+            channel_map,
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -735,6 +745,7 @@ impl WindowsProcessRelayManager {
         saved_route_id: String,
         gain_millidb: i32,
         muted: bool,
+        channel_map: Option<Vec<u8>>,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if !application_id
             .strip_prefix("exe:")
@@ -757,6 +768,7 @@ impl WindowsProcessRelayManager {
             Some(saved_route_id),
             gain_millidb,
             muted,
+            channel_map,
             WindowsProcessRelayOrigin::Automatic,
         )
     }
@@ -769,6 +781,7 @@ impl WindowsProcessRelayManager {
         saved_route_id: Option<String>,
         gain_millidb: i32,
         muted: bool,
+        channel_map: Option<Vec<u8>>,
         origin: WindowsProcessRelayOrigin,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if target_process_id == 0 {
@@ -776,6 +789,10 @@ impl WindowsProcessRelayManager {
         }
         if !(-60_000..=12_000).contains(&gain_millidb) {
             return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
+        }
+        if let Some(channel_map) = &channel_map {
+            ozma_audio::validate_channel_map(channel_map)
+                .map_err(|error| format!("invalid channel map: {error}"))?;
         }
         if endpoint_id.trim().is_empty()
             || endpoint_id.len() > 4096
@@ -918,6 +935,7 @@ impl WindowsProcessRelayManager {
             origin,
             gain_millidb,
             muted,
+            channel_map: channel_map.clone(),
             target_process_id,
             endpoint_id: endpoint_id.clone(),
             experimental: true,
@@ -988,6 +1006,7 @@ impl WindowsProcessRelayManager {
                     endpoint_id,
                     gain_millidb,
                     muted,
+                    channel_map.clone(),
                     Arc::clone(&status),
                 ),
                 Err(_) => Err("process capture group lock poisoned".to_owned()),
@@ -1079,6 +1098,7 @@ impl WindowsProcessRelayManager {
             endpoint_id,
             gain_millidb,
             muted,
+            channel_map,
             Arc::clone(&status),
         ) {
             let restore = group.stop();
@@ -1265,6 +1285,58 @@ impl WindowsProcessRelayManager {
                 .update_output_controls(relay_id, gain_millidb, muted)?;
         }
         Ok(owners.len())
+    }
+
+    /// Stop automatic owners before persisting a new channel map. Holding the
+    /// start gate prevents reconciliation from racing in a relay with the old
+    /// map between stop and persist. Manual owners are left untouched and make
+    /// the update fail.
+    pub fn update_saved_route_channel_map_with_persist<F>(
+        &self,
+        saved_route_id: &str,
+        channel_map: Option<&[u8]>,
+        persist: F,
+    ) -> Result<usize, String>
+    where
+        F: FnOnce() -> Result<(), String>,
+    {
+        if let Some(channel_map) = channel_map {
+            ozma_audio::validate_channel_map(channel_map)
+                .map_err(|error| format!("invalid channel map: {error}"))?;
+        }
+        let _start = self
+            .start_gate
+            .lock()
+            .map_err(|_| "process relay start lock poisoned".to_owned())?;
+        let owners = self
+            .routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?
+            .iter()
+            .filter_map(|(relay_id, record)| {
+                record.status.lock().ok().and_then(|status| {
+                    (status.saved_route_id.as_deref() == Some(saved_route_id)
+                        && status.status != "stopped"
+                        && status.status != "failed")
+                        .then(|| (relay_id.clone(), status.origin))
+                })
+            })
+            .collect::<Vec<_>>();
+        if owners
+            .iter()
+            .any(|(_, origin)| *origin == WindowsProcessRelayOrigin::Manual)
+        {
+            return Err(
+                "stop the manually started relay before changing its saved channel map".to_owned(),
+            );
+        }
+        let mut stopped = 0;
+        for (relay_id, _) in owners {
+            self.stop(&relay_id)?;
+            stopped += 1;
+        }
+        persist()?;
+        Ok(stopped)
     }
 
     pub fn stop(&self, route_id: &str) -> Result<WindowsProcessRelayStatus, String> {

@@ -225,6 +225,7 @@ interface AudioIntentRoute {
   experimental_auto_reconcile: boolean
   gain_millidb: number
   muted: boolean
+  channel_map: number[] | null
 }
 
 interface AudioIntentDocument {
@@ -272,6 +273,7 @@ interface WindowsProcessRelay {
   origin: 'manual' | 'automatic'
   gain_millidb: number
   muted: boolean
+  channel_map: number[] | null
   target_process_id: number
   endpoint_id: string
   experimental: boolean
@@ -317,6 +319,7 @@ interface WindowsRouteReconciliationDecision {
     verified_application_id: string | null
     gain_millidb: number
     muted: boolean
+    channel_map: number[] | null
     status: string
   }>
 }
@@ -578,7 +581,7 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · latest capture QPC {relay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {relay.last_capture_to_submit_us == null ? '—' : `${relay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {relay.estimated_output_queue_ms == null ? '—' : `${relay.estimated_output_queue_ms.toFixed(1)} ms`} ({relay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
+          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · source channel map {relay.channel_map ? relay.channel_map.map((channel) => channel + 1).join(', ') : 'endpoint order'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · latest capture QPC {relay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {relay.last_capture_to_submit_us == null ? '—' : `${relay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {relay.estimated_output_queue_ms == null ? '—' : `${relay.estimated_output_queue_ms.toFixed(1)} ms`} ({relay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
@@ -657,7 +660,7 @@ function WindowsSavedRouteRelay({
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
-              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · output {(latestRelay.gain_millidb / 1000).toFixed(0)} dB {latestRelay.muted ? 'muted' : 'unmuted'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · latest capture QPC {latestRelay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {latestRelay.last_capture_to_submit_us == null ? '—' : `${latestRelay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {latestRelay.estimated_output_queue_ms == null ? '—' : `${latestRelay.estimated_output_queue_ms.toFixed(1)} ms`} ({latestRelay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
+              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · output {(latestRelay.gain_millidb / 1000).toFixed(0)} dB {latestRelay.muted ? 'muted' : 'unmuted'} · source channel map {latestRelay.channel_map ? latestRelay.channel_map.map((channel) => channel + 1).join(', ') : 'endpoint order'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · latest capture QPC {latestRelay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {latestRelay.last_capture_to_submit_us == null ? '—' : `${latestRelay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {latestRelay.estimated_output_queue_ms == null ? '—' : `${latestRelay.estimated_output_queue_ms.toFixed(1)} ms`} ({latestRelay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}
@@ -697,14 +700,27 @@ function WindowsSavedRouteControls({
 }: {
   route: AudioIntentRoute
   disabled: boolean
-  onSave: (routeId: string, gainMillidb: number, muted: boolean) => void
+  onSave: (routeId: string, gainMillidb: number, muted: boolean, channelMap: number[] | null) => void
 }) {
   const [gainMillidb, setGainMillidb] = useState(route.gain_millidb)
   const [muted, setMuted] = useState(route.muted)
+  const [channelMapText, setChannelMapText] = useState(route.channel_map?.map((channel) => channel + 1).join(', ') ?? '')
+  const parsedChannelMap = (() => {
+    const text = channelMapText.trim()
+    if (!text) return null
+    const channels = text.split(',').map((part) => Number(part.trim()))
+    if (channels.length < 1 || channels.length > 8 || channels.some((channel) => !Number.isInteger(channel) || channel < 1 || channel > channels.length)) {
+      return undefined
+    }
+    return channels.map((channel) => channel - 1)
+  })()
+  const mapChanged = parsedChannelMap !== undefined
+    && JSON.stringify(parsedChannelMap) !== JSON.stringify(route.channel_map)
   useEffect(() => {
     setGainMillidb(route.gain_millidb)
     setMuted(route.muted)
-  }, [route.gain_millidb, route.muted])
+    setChannelMapText(route.channel_map?.map((channel) => channel + 1).join(', ') ?? '')
+  }, [route.gain_millidb, route.muted, route.channel_map])
   return (
     <div className="mt-3 rounded border border-white/5 bg-black/10 p-3 space-y-2">
       <p className="text-xs font-medium text-oz-text">Experimental relay output controls · saved route is not applied</p>
@@ -727,15 +743,28 @@ function WindowsSavedRouteControls({
         <input type="checkbox" checked={muted} onChange={(event) => setMuted(event.target.checked)} disabled={disabled} />
         Mute this experimental relay output
       </label>
+      <label className="flex flex-col gap-1 text-xs text-oz-muted">
+        <span>Source channels for output channels (1–8; comma separated)</span>
+        <input
+          type="text"
+          value={channelMapText}
+          onChange={(event) => setChannelMapText(event.target.value)}
+          disabled={disabled}
+          placeholder="Blank keeps the endpoint channel order"
+          className="rounded border border-white/10 bg-black/20 px-2 py-1 text-oz-text"
+          aria-label="Experimental route source channel map"
+        />
+        <span className="text-[11px]">For example, “2, 1” sends input channel 2 to output 1 and input 1 to output 2. Repeated numbers copy a channel; omitted inputs are silent. Uses generic channel numbers and does not change Windows speaker layout. A map requires equal source and endpoint channel counts.</span>
+      </label>
       <button
         type="button"
-        onClick={() => onSave(route.id, gainMillidb, muted)}
-        disabled={disabled || (gainMillidb === route.gain_millidb && muted === route.muted)}
+        onClick={() => parsedChannelMap !== undefined && onSave(route.id, gainMillidb, muted, parsedChannelMap)}
+        disabled={disabled || parsedChannelMap === undefined || (gainMillidb === route.gain_millidb && muted === route.muted && !mapChanged)}
         className="rounded bg-white/10 px-3 py-1.5 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
       >Save and update relay
       </button>
       <p className="text-[11px] text-amber-100">
-        Settings apply only to the experimental relay. Shared endpoint owners must use identical gain and mute settings; a conflicting live update is rejected. These controls do not implement or apply the saved Windows route.
+        Settings apply only to the experimental relay. A channel-map edit stops associated automatic relays before saving; they may restart on the next reconciliation cycle. Stop a manual relay before changing its map. These controls do not implement or apply the saved Windows route.
       </p>
     </div>
   )
@@ -1351,7 +1380,7 @@ function WindowsCoreAudioPanel({
     }
   }
 
-  const saveSavedRouteControls = async (routeId: string, gainMillidb: number, muted: boolean) => {
+  const saveSavedRouteControls = async (routeId: string, gainMillidb: number, muted: boolean, channelMap: number[] | null) => {
     setIntentSaving(true)
     setIntentError(null)
     setRouteControlsNotice(null)
@@ -1359,20 +1388,32 @@ function WindowsCoreAudioPanel({
       const response = await windowsAudioJson<{
         gain_millidb: number
         muted: boolean
+        channel_map: number[] | null
         live_outputs_updated: number
         live_update_status: string
+        automatic_relays_stopped?: number
+        channel_map_status?: string
       }>(`/audio/routing-intent/${encodeURIComponent(routeId)}/controls`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ node_id: selectedNodeId, gain_millidb: gainMillidb, muted }),
+        body: JSON.stringify({
+          node_id: selectedNodeId,
+          gain_millidb: gainMillidb,
+          muted,
+          ...(JSON.stringify(channelMap) !== JSON.stringify(intentDocument?.routes.find((route) => route.id === routeId)?.channel_map)
+            ? channelMap == null ? { clear_channel_map: true } : { channel_map: channelMap }
+            : {}),
+        }),
       })
       setIntentDocument((current) => current ? {
         ...current,
         routes: current.routes.map((route) => route.id === routeId
-          ? { ...route, gain_millidb: gainMillidb, muted }
+          ? { ...route, gain_millidb: gainMillidb, muted, channel_map: response.channel_map }
           : route),
       } : current)
-      setRouteControlsNotice(response.live_outputs_updated > 0
+      setRouteControlsNotice(response.automatic_relays_stopped
+        ? `Saved channel map and stopped ${response.automatic_relays_stopped} automatic relay(s); opted-in routes can restart with the new map.`
+        : response.live_outputs_updated > 0
         ? `Saved and updated ${response.live_outputs_updated} experimental output owner(s).`
         : 'Saved; these settings will be used when an experimental relay starts.')
       await refreshProcessRelays()
@@ -1436,6 +1477,7 @@ function WindowsCoreAudioPanel({
             experimental_auto_reconcile: false,
             gain_millidb: 0,
             muted: false,
+            channel_map: null,
           }]
         : intentDocument.routes
     const nextDocument: AudioIntentDocument = {
@@ -2249,7 +2291,7 @@ function WindowsCoreAudioPanel({
                       <WindowsSavedRouteControls
                         route={route}
                         disabled={intentSaving || relayActionPending}
-                        onSave={(routeId, gainMillidb, muted) => void saveSavedRouteControls(routeId, gainMillidb, muted)}
+                        onSave={(routeId, gainMillidb, muted, channelMap) => void saveSavedRouteControls(routeId, gainMillidb, muted, channelMap)}
                       />
                       <WindowsSavedRouteRelay
                         route={route}

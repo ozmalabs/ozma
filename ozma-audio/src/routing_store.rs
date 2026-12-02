@@ -17,10 +17,11 @@ use tempfile::NamedTempFile;
 use crate::error::AudioError;
 use crate::model::{AudioDefaultPolicy, AudioDirection};
 
-pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 4;
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 5;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1: u16 = 1;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2: u16 = 2;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3: u16 = 3;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V4: u16 = 4;
 pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
 pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
@@ -116,6 +117,10 @@ pub struct AudioIntentRoute {
     /// Mute this route's experimental relay output.
     #[serde(default)]
     pub muted: bool,
+    /// Optional per-output-channel source selector. Experimental relay only;
+    /// requires equal source/endpoint channel counts. Indices are zero-based.
+    #[serde(default)]
+    pub channel_map: Option<Vec<u8>>,
 }
 
 /// A bounded JSON store. Construction is opt-in; no file access occurs until
@@ -179,6 +184,7 @@ impl AudioIntentStore {
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V4
         {
             return Err(invalid(
                 "schema_version",
@@ -188,6 +194,7 @@ impl AudioIntentStore {
 
         reject_legacy_auto_reconcile_opt_in(&value)?;
         reject_legacy_route_controls(&value)?;
+        reject_legacy_channel_map(&value)?;
         let mut document: AudioIntentDocument = serde_json::from_value(value)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
         if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1 {
@@ -351,7 +358,7 @@ pub fn reject_legacy_auto_reconcile_opt_in(value: &Value) -> Result<(), AudioErr
 /// non-default values if someone inserted these newer fields without bumping
 /// the document schema.
 pub fn reject_legacy_route_controls(value: &Value) -> Result<(), AudioError> {
-    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+    if read_schema_version(value)? >= LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V4 {
         return Ok(());
     }
     let has_non_default_control =
@@ -372,6 +379,25 @@ pub fn reject_legacy_route_controls(value: &Value) -> Result<(), AudioError> {
             "route controls",
             "non-default gain or mute requires schema version 4",
         ));
+    }
+    Ok(())
+}
+
+/// Reject non-null channel maps stored under a schema predating channel maps.
+pub fn reject_legacy_channel_map(value: &Value) -> Result<(), AudioError> {
+    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    let has_legacy_channel_map = value
+        .get("routes")
+        .and_then(Value::as_array)
+        .is_some_and(|routes| {
+            routes
+                .iter()
+                .any(|route| route.get("channel_map").is_some_and(|map| !map.is_null()))
+        });
+    if has_legacy_channel_map {
+        return Err(invalid("channel_map", "requires schema version 5"));
     }
     Ok(())
 }
@@ -426,6 +452,9 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
                 "must be between -60000 and 12000 millidecibels",
             ));
         }
+        if let Some(channel_map) = &route.channel_map {
+            validate_channel_map(channel_map)?;
+        }
         if !plumb_ids.contains(route.source_id.as_str()) {
             return Err(invalid("route source_id", "references a missing Plumb"));
         }
@@ -435,6 +464,25 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
                 "references a missing Plumb",
             ));
         }
+    }
+    Ok(())
+}
+
+pub fn validate_channel_map(channel_map: &[u8]) -> Result<(), AudioError> {
+    if !(1..=8).contains(&channel_map.len()) {
+        return Err(invalid(
+            "channel_map",
+            "must contain between 1 and 8 channels",
+        ));
+    }
+    if channel_map
+        .iter()
+        .any(|&input_channel| usize::from(input_channel) >= channel_map.len())
+    {
+        return Err(invalid(
+            "channel_map",
+            "each source index must be less than the map channel count",
+        ));
     }
     Ok(())
 }
@@ -549,12 +597,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn v1_v2_and_v3_routes_migrate_gain_mute_to_defaults() {
-        for version in [1, 2, 3] {
+    fn older_routes_migrate_newer_fields_to_defaults() {
+        for version in [1, 2, 3, 4] {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("intent.json");
             let auto_reconcile = version == 3;
-            let json = serde_json::json!({
+            let mut json = serde_json::json!({
                 "schema_version": version,
                 "plumbs": [
                     {"id":"app","name":"App","kind":"application","direction":"source","matching":{"application_id":"exe:c:\\app.exe"}},
@@ -563,13 +611,65 @@ mod tests {
                 "routes": [{"id":"route-1","source_id":"app","destination_id":"sink","enabled":true,"experimental_auto_reconcile":auto_reconcile}],
                 "default_policy": "follow_system"
             });
+            if version == 4 {
+                json["routes"][0]["gain_millidb"] = serde_json::json!(-1200);
+                json["routes"][0]["muted"] = serde_json::json!(true);
+            }
             fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
             let loaded = AudioIntentStore::new(path).load().unwrap();
             assert_eq!(loaded.schema_version, AUDIO_INTENT_STORE_SCHEMA_VERSION);
-            assert_eq!(loaded.routes[0].gain_millidb, 0);
-            assert!(!loaded.routes[0].muted);
+            assert_eq!(loaded.routes[0].gain_millidb, if version == 4 { -1200 } else { 0 });
+            assert_eq!(loaded.routes[0].muted, version == 4);
+            assert_eq!(loaded.routes[0].channel_map, None);
             assert_eq!(loaded.routes[0].experimental_auto_reconcile, auto_reconcile);
         }
+    }
+
+    #[test]
+    fn channel_map_is_bounded_and_indices_are_validated() {
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: AudioMatchPreference {
+                    application_id: Some("exe:c:\\app.exe".to_owned()),
+                    ..AudioMatchPreference::default()
+                },
+            },
+            AudioIntentPlumb {
+                id: "sink".to_owned(),
+                name: "Sink".to_owned(),
+                kind: AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: AudioMatchPreference {
+                    device: Some(AudioDeviceMatch {
+                        stable_id: Some("device-1".to_owned()),
+                        ..AudioDeviceMatch::default()
+                    }),
+                    ..AudioMatchPreference::default()
+                },
+            },
+        ];
+        document.routes.push(AudioIntentRoute {
+            id: "route".to_owned(),
+            source_id: "app".to_owned(),
+            destination_id: "sink".to_owned(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: Some(vec![1, 0]),
+        });
+        assert!(validate_document(&document).is_ok());
+        document.routes[0].channel_map = Some(vec![]);
+        assert!(validate_document(&document).is_err());
+        document.routes[0].channel_map = Some(vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(validate_document(&document).is_err());
+        document.routes[0].channel_map = Some(vec![0, 2]);
+        assert!(validate_document(&document).is_err());
     }
 
     #[test]
@@ -608,6 +708,7 @@ mod tests {
             experimental_auto_reconcile: false,
             gain_millidb: -60_000,
             muted: false,
+            channel_map: None,
         });
         assert!(validate_document(&document).is_ok());
         document.routes[0].gain_millidb = 12_000;

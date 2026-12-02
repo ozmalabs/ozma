@@ -28,7 +28,7 @@ identified as limitations in the UI.
   mapping, mixing, and the Windows backend requirements. This plan turns those
   requirements into an implementation sequence.
 
-## Progress — 2026-12-02
+## Progress — 2026-12-03
 
 Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 5 have discovery/control spikes. These are implementation milestones only;
@@ -237,6 +237,20 @@ Windows runtime behavior has not yet been qualified.
   reports the initial mute-lease session count and the live number of sessions
   tracked for mute upkeep/restoration. These counts do not prove that every
   source session was discovered or continuously muted.
+- The experimental saved-route relay supports an optional persisted per-route
+  channel map (1–8 output channels selecting zero-based source channels).
+  Duplicate selections copy a source channel and omitted channels are silent;
+  there is no summing/downmix. It applies only when capture and endpoint mix
+  channel counts match, and runs before route gain/mute. The Audio editor uses
+  generic channel numbers and describes source-buffer remapping; it does not
+  infer Windows speaker names or reconfigure the endpoint layout. Map changes
+  stop automatic owners before persisting, while active manually started owners
+  reject the edit; reconciliation treats map drift as requiring stop/restart.
+  This remains experimental (`experimental: true`, `applies_routes: false`)
+  and does not claim that the saved route is realized.
+- Relay telemetry includes capture QPC timestamps, capture-to-submit age, and
+  estimated queued output frames alongside packet/frame/drop counters. These
+  are transport estimates, not acoustic latency or proof of audible output.
 - `ozma-audio` now exports a pure saved-route preflight planner over an intent
   document and a supplied common graph. It reports disabled, invalid or
   unsupported app matchers, missing/ambiguous app streams or endpoints,

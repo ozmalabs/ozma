@@ -11114,6 +11114,9 @@ async fn audio_intent_put(
     if let Err(error) = ozma_audio::routing_store::reject_legacy_route_controls(&value) {
         return audio_intent_error_response(error);
     }
+    if let Err(error) = ozma_audio::routing_store::reject_legacy_channel_map(&value) {
+        return audio_intent_error_response(error);
+    }
     let mut document: AudioIntentDocument = match serde_json::from_value(value) {
         Ok(document) => document,
         Err(error) => {
@@ -11154,10 +11157,13 @@ async fn audio_intent_put(
 struct AudioSavedRouteControlsRequest {
     gain_millidb: Option<i32>,
     muted: Option<bool>,
+    channel_map: Option<Vec<u8>>,
+    #[serde(default)]
+    clear_channel_map: bool,
 }
 
-/// Persist bounded gain/mute controls and atomically update any live
-/// experimental relay output owned by this saved route.
+/// Persist bounded gain/mute/map controls and update or restart live
+/// experimental relay outputs owned by this saved route.
 async fn audio_saved_route_controls_post(
     State(state): State<ConnectionState>,
     axum::extract::Path(route_id): axum::extract::Path<String>,
@@ -11175,12 +11181,28 @@ async fn audio_saved_route_controls_post(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
-    if payload.gain_millidb.is_none() && payload.muted.is_none() {
+    if payload.gain_millidb.is_none()
+        && payload.muted.is_none()
+        && payload.channel_map.is_none()
+        && !payload.clear_channel_map
+    {
         return compat_error(
             StatusCode::BAD_REQUEST,
             "audio-route-controls-empty",
-            "at least one of gain_millidb or muted must be supplied",
+            "at least one route control must be supplied",
         );
+    }
+    if payload.channel_map.is_some() && payload.clear_channel_map {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-route-channel-map-conflict",
+            "provide channel_map or clear_channel_map, not both",
+        );
+    }
+    if let Some(channel_map) = &payload.channel_map {
+        if let Err(error) = ozma_audio::validate_channel_map(channel_map) {
+            return audio_intent_error_response(error);
+        }
     }
     if payload.gain_millidb.is_some_and(|gain| !(-60_000..=12_000).contains(&gain)) {
         return compat_error(
@@ -11225,8 +11247,79 @@ async fn audio_saved_route_controls_post(
     let saved_route_id = route.id.clone();
     let gain_millidb = payload.gain_millidb.unwrap_or(route.gain_millidb);
     let muted = payload.muted.unwrap_or(route.muted);
+    let previous_channel_map = route.channel_map.clone();
+    let channel_map = if payload.clear_channel_map {
+        None
+    } else {
+        payload.channel_map.clone().or(previous_channel_map.clone())
+    };
+    let channel_map_changed = channel_map != previous_channel_map;
     route.gain_millidb = gain_millidb;
     route.muted = muted;
+    route.channel_map = channel_map.clone();
+    if channel_map_changed {
+        #[cfg(windows)]
+        let stopped_automatic = if let Some(manager) = control.process_relay_manager().cloned() {
+            match manager.update_saved_route_channel_map_with_persist(
+                &saved_route_id,
+                channel_map.as_deref(),
+                || {
+                    store
+                        .save(&document)
+                        .map_err(|error| format!("persist failed: {error}"))
+                },
+            ) {
+                Ok(stopped) => stopped,
+                Err(error) if error.starts_with("stop the manually started relay") => {
+                    return compat_error(
+                        StatusCode::CONFLICT,
+                        "audio-route-channel-map-manual-relay-active",
+                        &error,
+                    )
+                }
+                Err(error) if error.starts_with("persist failed:") => {
+                    return compat_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "audio-route-channel-map-persist-failed",
+                        &error,
+                    )
+                }
+                Err(error) => {
+                    return compat_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "audio-route-channel-map-relay-stop-failed",
+                        &error,
+                    )
+                }
+            }
+        } else {
+            if let Err(error) = store.save(&document) {
+                return audio_intent_error_response(error);
+            }
+            0
+        };
+        #[cfg(not(windows))]
+        let stopped_automatic = {
+            if let Err(error) = store.save(&document) {
+                return audio_intent_error_response(error);
+            }
+            0
+        };
+        return Json(serde_json::json!({
+            "ok": true,
+            "route_id": saved_route_id,
+            "gain_millidb": gain_millidb,
+            "muted": muted,
+            "channel_map": channel_map,
+            "experimental": true,
+            "applies_routes": false,
+            "live_outputs_updated": 0,
+            "live_update_status": "will_apply_on_next_relay_start",
+            "automatic_relays_stopped": stopped_automatic,
+            "channel_map_status": if stopped_automatic > 0 { "automatic_relays_stopped_for_map_change" } else { "saved_for_next_relay_start" },
+        }))
+        .into_response();
+    }
     #[cfg(windows)]
     let mut controls_persisted = false;
     #[cfg(windows)]
@@ -11294,10 +11387,12 @@ async fn audio_saved_route_controls_post(
         "route_id": saved_route_id,
         "gain_millidb": gain_millidb,
         "muted": muted,
+        "channel_map": channel_map,
         "experimental": true,
         "applies_routes": false,
         "live_outputs_updated": live_outputs_updated,
         "live_update_status": if live_outputs_updated > 0 { "updated" } else { "will_apply_on_next_relay_start" },
+        "channel_map_status": "unchanged",
     }))
     .into_response()
 }
@@ -11958,6 +12053,7 @@ async fn audio_routing_reconciliation_preview_get(
             verified_application_id: relay.verified_application_id.clone(),
             gain_millidb: relay.gain_millidb,
             muted: relay.muted,
+            channel_map: relay.channel_map.clone(),
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
@@ -12061,6 +12157,7 @@ async fn reconcile_audio_routes_once(
             verified_application_id: relay.verified_application_id.clone(),
             gain_millidb: relay.gain_millidb,
             muted: relay.muted,
+            channel_map: relay.channel_map.clone(),
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
@@ -12200,6 +12297,7 @@ async fn reconcile_audio_routes_once(
         let saved_route_id = decision.saved_route_id.clone();
         let gain_millidb = latest_route.gain_millidb;
         let muted = latest_route.muted;
+        let channel_map = latest_route.channel_map.clone();
         let start = tokio::task::spawn_blocking(move || {
             manager_for_start.start_verified_automatic(
                 process_id,
@@ -12208,6 +12306,7 @@ async fn reconcile_audio_routes_once(
                 saved_route_id,
                 gain_millidb,
                 muted,
+                channel_map,
             )
         })
         .await;
@@ -12324,6 +12423,7 @@ async fn audio_saved_route_experimental_relay_start_post(
         };
         let gain_millidb = saved_route.gain_millidb;
         let muted = saved_route.muted;
+        let channel_map = saved_route.channel_map.clone();
         let graph = match audio_graph_snapshot(control, document.clone(), false).await {
             Ok(graph) => graph,
             Err(response) => return response,
@@ -12379,6 +12479,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                 saved_route_id,
                 gain_millidb,
                 muted,
+                channel_map,
             )
         })
         .await
@@ -22001,6 +22102,17 @@ mod tests {
         state.with_audio(audio)
     }
 
+    fn audio_state_with_intent_store(store: Arc<AudioIntentStore>) -> ConnectionState {
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let audio = AudioControl::configured(
+            Arc::new(FakeAudioRouter::new()),
+            None,
+            "pipewire",
+        )
+        .with_intent_store(Some(store));
+        state.with_audio(Some(audio))
+    }
+
     fn profile_directory(label: &str) -> std::path::PathBuf {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -22010,6 +22122,135 @@ mod tests {
             "ozma-audio-profile-{label}-{}-{unique}",
             std::process::id()
         ))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_saved_route_channel_map_write_keeps_previous_intent() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = profile_directory("channel-map-write-failure");
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            ozma_audio::AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: ozma_audio::AudioMatchPreference {
+                    application_id: Some("exe:/app.exe".to_owned()),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "sink".to_owned(),
+                name: "Sink".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("device-1".to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+        ];
+        document.routes.push(ozma_audio::AudioIntentRoute {
+            id: "route-1".to_owned(),
+            source_id: "app".to_owned(),
+            destination_id: "sink".to_owned(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+        });
+        store.save(&document).unwrap();
+        let previous = store.load().unwrap();
+        let app = audio_router(audio_state_with_intent_store(Arc::clone(&store)));
+
+        let mut permissions = std::fs::metadata(&directory).unwrap().permissions();
+        permissions.set_mode(0o500);
+        std::fs::set_permissions(&directory, permissions).unwrap();
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/route-1/controls",
+            serde_json::json!({"channel_map": [1, 0]}),
+        )
+        .await;
+        let mut permissions = std::fs::metadata(&directory).unwrap().permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(&directory, permissions).unwrap();
+
+        assert!(!status.is_success(), "{body}");
+        assert_eq!(store.load().unwrap(), previous);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn saved_route_channel_map_partial_update_preserves_gain_and_mute() {
+        let directory = profile_directory("channel-map-partial-update");
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            ozma_audio::AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: ozma_audio::AudioMatchPreference {
+                    application_id: Some("exe:/app.exe".to_owned()),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "sink".to_owned(),
+                name: "Sink".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("device-1".to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+        ];
+        document.routes.push(ozma_audio::AudioIntentRoute {
+            id: "route-1".to_owned(),
+            source_id: "app".to_owned(),
+            destination_id: "sink".to_owned(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: -6000,
+            muted: true,
+            channel_map: None,
+        });
+        store.save(&document).unwrap();
+        let app = audio_router(audio_state_with_intent_store(Arc::clone(&store)));
+
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/route-1/controls",
+            serde_json::json!({"channel_map": [1, 0]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["channel_map"], serde_json::json!([1, 0]));
+        assert_eq!(body["experimental"], true);
+        assert_eq!(body["applies_routes"], false);
+        let saved = store.load().unwrap();
+        let route = &saved.routes[0];
+        assert_eq!(route.channel_map.as_deref(), Some(&[1, 0][..]));
+        assert_eq!(route.gain_millidb, -6000);
+        assert!(route.muted);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[tokio::test]

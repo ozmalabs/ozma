@@ -5280,6 +5280,40 @@ def test_audio_nodes_proxy_preserves_real_graph_json(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_saved_audio_route_controls_proxy_forwards_channel_map_fields(fake_node, tmp_path):
+    expected = {
+        "ok": True,
+        "route_id": "route-one",
+        "channel_map": [1, 0],
+        "experimental": True,
+        "applies_routes": False,
+    }
+    fake_node.responder = lambda _method, _record: (200, expected, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).post(
+        "/api/v1/audio/routing-intent/route-one/controls",
+        json={
+            "node_id": NODE_ID,
+            "gain_millidb": -3000,
+            "muted": False,
+            "channel_map": [1, 0],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    record = fake_node.requests[-1]
+    assert record["method"] == "POST"
+    assert record["path"] == "/audio/routing-intent/route-one/controls"
+    assert record["body"] == {
+        "gain_millidb": -3000,
+        "muted": False,
+        "channel_map": [1, 0],
+    }
+    assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
 def test_room_correction_routes_enforce_read_and_write_scopes(
     fake_node, tmp_path, monkeypatch
 ):
