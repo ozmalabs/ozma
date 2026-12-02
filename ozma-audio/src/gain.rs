@@ -10,52 +10,128 @@ pub enum SampleEncoding {
     Float32,
 }
 
-/// Reorder interleaved PCM channels, with each output channel selecting one
-/// input channel. This intentionally does not sum channels or change channel
-/// count; callers must also verify that the endpoint accepts this layout.
-pub fn map_interleaved_channels(
-    data: &mut [u8],
-    channels: u16,
-    block_align: u16,
+/// Build a PCM WAVEFORMATEXTENSIBLE description for a mapped output layout.
+/// The endpoint mask must name exactly one supported Windows speaker position
+/// per output channel (speaker bits 0–17).
+pub fn mapped_wave_format(
+    sample_rate_hz: u32,
+    encoding: SampleEncoding,
+    output_channels: u16,
+    endpoint_channels: u16,
+    endpoint_mask: u32,
+) -> Result<Vec<u8>, String> {
+    if output_channels == 0 || output_channels > 8 || output_channels != endpoint_channels {
+        return Err("mapped output count must match endpoint mix channels (1–8)".to_owned());
+    }
+    if endpoint_mask == 0
+        || endpoint_mask & !0x0003_ffff != 0
+        || endpoint_mask.count_ones() != u32::from(endpoint_channels)
+    {
+        return Err(
+            "endpoint channel mask is missing, malformed, or does not match its channel count"
+                .to_owned(),
+        );
+    }
+    if sample_rate_hz == 0 {
+        return Err("sample rate must be nonzero".to_owned());
+    }
+    let bits = u16::try_from(encoding.bytes_per_sample() * 8)
+        .map_err(|_| "sample width is invalid".to_owned())?;
+    let block_align = output_channels
+        .checked_mul(bits / 8)
+        .ok_or_else(|| "mapped output block alignment overflowed".to_owned())?;
+    let average = sample_rate_hz
+        .checked_mul(u32::from(block_align))
+        .ok_or_else(|| "mapped output byte rate overflowed".to_owned())?;
+    let subformat = if encoding == SampleEncoding::Float32 {
+        3_u32
+    } else {
+        1_u32
+    };
+    let mut bytes = vec![0_u8; 40];
+    bytes[0..2].copy_from_slice(&0xfffe_u16.to_le_bytes());
+    bytes[2..4].copy_from_slice(&output_channels.to_le_bytes());
+    bytes[4..8].copy_from_slice(&sample_rate_hz.to_le_bytes());
+    bytes[8..12].copy_from_slice(&average.to_le_bytes());
+    bytes[12..14].copy_from_slice(&block_align.to_le_bytes());
+    bytes[14..16].copy_from_slice(&bits.to_le_bytes());
+    bytes[16..18].copy_from_slice(&22_u16.to_le_bytes());
+    bytes[18..20].copy_from_slice(&bits.to_le_bytes());
+    bytes[20..24].copy_from_slice(&endpoint_mask.to_le_bytes());
+    bytes[24..28].copy_from_slice(&subformat.to_le_bytes());
+    bytes[28..30].copy_from_slice(&0_u16.to_le_bytes());
+    bytes[30..32].copy_from_slice(&0x0010_u16.to_le_bytes());
+    bytes[32..40].copy_from_slice(&[0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71]);
+    Ok(bytes)
+}
+
+/// Select/reorder interleaved PCM channels into a reusable output buffer.
+/// Each output selects one input channel; this does not sum channels. The map
+/// length is the output channel count and may differ from the input count.
+pub fn map_interleaved_channels_into(
+    input: &[u8],
+    input_channels: u16,
+    input_block_align: u16,
     encoding: SampleEncoding,
     output_from_input: &[u8],
+    output: &mut Vec<u8>,
 ) -> Result<(), String> {
     let bytes_per_sample = encoding.bytes_per_sample();
-    let expected_align = usize::from(channels)
+    let input_align = usize::from(input_channels)
         .checked_mul(bytes_per_sample)
         .ok_or_else(|| "PCM block alignment overflowed".to_owned())?;
-    if channels == 0
-        || channels > 8
-        || usize::from(block_align) != expected_align
-        || data.len() % expected_align != 0
+    if input_channels == 0
+        || input_channels > 8
+        || usize::from(input_block_align) != input_align
+        || input.len() % input_align != 0
     {
         return Err("PCM packet has a malformed channel or block alignment".to_owned());
     }
-    if output_from_input.len() != usize::from(channels)
+    if !(1..=8).contains(&output_from_input.len())
         || output_from_input
             .iter()
-            .any(|&input_channel| input_channel >= channels as u8)
+            .any(|&input_channel| input_channel >= input_channels as u8)
     {
         return Err(
-            "channel map must select one valid input channel per output channel".to_owned(),
+            "channel map must contain 1 to 8 outputs selecting valid input channels".to_owned(),
         );
     }
-    if output_from_input.iter().copied().eq(0..channels as u8) {
+    let output_align = output_from_input
+        .len()
+        .checked_mul(bytes_per_sample)
+        .ok_or_else(|| "PCM output block alignment overflowed".to_owned())?;
+    let frame_count = input.len() / input_align;
+    let output_bytes = frame_count
+        .checked_mul(output_align)
+        .ok_or_else(|| "PCM output packet byte count overflowed".to_owned())?;
+
+    // This fast path keeps the common identity map allocation-free.
+    if output_from_input.len() == usize::from(input_channels)
+        && output_from_input
+            .iter()
+            .copied()
+            .eq(0..input_channels as u8)
+    {
+        output.clear();
+        output.extend_from_slice(input);
         return Ok(());
     }
 
-    // Eight channels × a 32-bit sample is the maximum validated scratch size.
-    // Keep this on the stack so mapping does not allocate on the render path.
+    // Eight output channels × a 32-bit sample is the maximum scratch size.
+    // The caller reuses this Vec across packets to avoid render-path allocation.
+    output.clear();
+    if output.capacity() < output_bytes {
+        output.reserve(output_bytes);
+    }
     let mut original = [0_u8; 32];
-    for frame in data.chunks_exact_mut(expected_align) {
-        original[..expected_align].copy_from_slice(frame);
-        for (output_channel, &input_channel) in output_from_input.iter().enumerate() {
+    for frame in input.chunks_exact(input_align) {
+        original[..input_align].copy_from_slice(frame);
+        for &input_channel in output_from_input {
             let source_start = usize::from(input_channel) * bytes_per_sample;
-            let output_start = output_channel * bytes_per_sample;
-            frame[output_start..output_start + bytes_per_sample]
-                .copy_from_slice(&original[source_start..source_start + bytes_per_sample]);
+            output.extend_from_slice(&original[source_start..source_start + bytes_per_sample]);
         }
     }
+    debug_assert_eq!(output.len(), output_bytes);
     Ok(())
 }
 
@@ -228,6 +304,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mapped_wave_format_is_valid_extensible_pcm_for_endpoint_mask() {
+        let wave = mapped_wave_format(48_000, SampleEncoding::Signed16, 6, 6, 0x3f).unwrap();
+        assert_eq!(wave.len(), 40);
+        assert_eq!(u16::from_le_bytes([wave[0], wave[1]]), 0xfffe);
+        assert_eq!(u16::from_le_bytes([wave[2], wave[3]]), 6);
+        assert_eq!(u32::from_le_bytes(wave[4..8].try_into().unwrap()), 48_000);
+        assert_eq!(u16::from_le_bytes([wave[12], wave[13]]), 12);
+        assert_eq!(u16::from_le_bytes([wave[16], wave[17]]), 22);
+        assert_eq!(u32::from_le_bytes(wave[20..24].try_into().unwrap()), 0x3f);
+        assert_eq!(
+            u32::from_le_bytes(wave[8..12].try_into().unwrap()),
+            48_000 * 12
+        );
+        assert_eq!(u16::from_le_bytes([wave[18], wave[19]]), 16);
+        assert_eq!(
+            &wave[24..40],
+            &[1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+        );
+    }
+
+    #[test]
+    fn mapped_wave_format_rejects_bad_masks_and_mismatched_counts() {
+        assert!(mapped_wave_format(48_000, SampleEncoding::Signed16, 2, 2, 0).is_err());
+        assert!(mapped_wave_format(48_000, SampleEncoding::Signed16, 2, 2, 1).is_err());
+        assert!(mapped_wave_format(48_000, SampleEncoding::Signed16, 2, 2, 0x40001).is_err());
+        assert!(mapped_wave_format(48_000, SampleEncoding::Signed16, 6, 2, 0x3f).is_err());
+        assert!(mapped_wave_format(u32::MAX, SampleEncoding::Signed32, 8, 8, 0xff).is_err());
+        let float = mapped_wave_format(44_100, SampleEncoding::Float32, 2, 2, 3).unwrap();
+        assert_eq!(u32::from_le_bytes(float[24..28].try_into().unwrap()), 3);
+        assert_eq!(
+            &float[24..40],
+            &[3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+        );
+    }
+
+    #[test]
     fn gain_scales_and_saturates_signed_samples() {
         let mut pcm = [0x30, 0x75, 0x00, 0x80]; // 30000, -32768
         scale_interleaved_samples(&mut pcm, 2, 4, SampleEncoding::Signed16, 6_000, false).unwrap();
@@ -307,9 +419,18 @@ mod tests {
 
     #[test]
     fn channel_map_reorders_each_interleaved_frame_without_changing_samples() {
-        let mut pcm = [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0];
-        map_interleaved_channels(&mut pcm, 4, 8, SampleEncoding::Signed16, &[3, 2, 1, 0]).unwrap();
-        let samples = pcm
+        let input = [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0];
+        let mut output = Vec::new();
+        map_interleaved_channels_into(
+            &input,
+            4,
+            8,
+            SampleEncoding::Signed16,
+            &[3, 2, 1, 0],
+            &mut output,
+        )
+        .unwrap();
+        let samples = output
             .chunks_exact(2)
             .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
             .collect::<Vec<_>>();
@@ -317,19 +438,71 @@ mod tests {
     }
 
     #[test]
-    fn channel_map_allows_duplicate_sources_but_rejects_bad_shape_and_indices() {
-        let mut pcm = [0_u8; 8];
-        map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[1, 1]).unwrap();
-        assert!(map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[0]).is_err());
-        assert!(
-            map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[0, 2]).is_err()
+    fn channel_map_supports_mono_to_stereo_and_stereo_to_six_channels() {
+        let mono = [0xe8, 0x03, 0x18, 0xfc]; // 1000, -1000
+        let mut output = Vec::new();
+        map_interleaved_channels_into(&mono, 1, 2, SampleEncoding::Signed16, &[0, 0], &mut output)
+            .unwrap();
+        assert_eq!(output.len(), 8);
+        assert_eq!(
+            output
+                .chunks_exact(2)
+                .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+                .collect::<Vec<_>>(),
+            [1000, 1000, -1000, -1000]
         );
-        assert!(map_interleaved_channels(
-            &mut pcm,
+
+        let stereo = [1, 0, 2, 0, 3, 0, 4, 0];
+        map_interleaved_channels_into(
+            &stereo,
+            2,
+            4,
+            SampleEncoding::Signed16,
+            &[0, 0, 1, 1, 0, 1],
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(output.len(), 24);
+        assert_eq!(
+            output
+                .chunks_exact(2)
+                .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+                .collect::<Vec<_>>(),
+            [1, 1, 2, 2, 1, 2, 3, 3, 4, 4, 3, 4]
+        );
+    }
+
+    #[test]
+    fn channel_map_allows_duplicate_sources_but_rejects_bad_shape_and_indices() {
+        let pcm = [0_u8; 8];
+        let mut output = Vec::new();
+        map_interleaved_channels_into(&pcm, 2, 4, SampleEncoding::Signed16, &[1, 1], &mut output)
+            .unwrap();
+        assert!(map_interleaved_channels_into(
+            &pcm,
+            2,
+            4,
+            SampleEncoding::Signed16,
+            &[],
+            &mut output
+        )
+        .is_err());
+        assert!(map_interleaved_channels_into(
+            &pcm,
+            2,
+            4,
+            SampleEncoding::Signed16,
+            &[0, 2],
+            &mut output
+        )
+        .is_err());
+        assert!(map_interleaved_channels_into(
+            &[0_u8; 18],
             9,
             18,
             SampleEncoding::Signed16,
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8]
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            &mut output,
         )
         .is_err());
     }

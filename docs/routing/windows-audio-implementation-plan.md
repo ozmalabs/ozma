@@ -249,11 +249,15 @@ Windows runtime behavior has not yet been qualified.
   session was discovered or continuously muted.
 - The experimental saved-route relay supports an optional persisted per-route
   channel map (1–8 output channels selecting zero-based source channels).
-  Duplicate selections copy a source channel and omitted channels are silent;
-  there is no summing/downmix. It applies only when capture and endpoint mix
-  channel counts match, and runs before route gain/mute. The Audio editor uses
-  generic channel numbers and describes source-buffer remapping; it does not
-  infer Windows speaker names or reconfigure the endpoint layout. Map changes
+  The map length is the output channel count (1–8); each entry selects an
+  available zero-based source channel (0–7). Duplicate selections copy a
+  source channel and unselected inputs are omitted; there is no summing/downmix.
+  Mapped rendering is enabled only when the map length matches the endpoint
+  mix channel count and WASAPI reports a concrete valid speaker mask. Ozma
+  builds a matching PCM WAVEFORMATEXTENSIBLE description and preserves shared
+  mode rate conversion. The Audio editor uses generic channel numbers and
+  describes source-buffer remapping; it does not infer Windows speaker names or
+  reconfigure the endpoint layout. Map changes
   stop automatic owners before persisting, while active manually started owners
   reject the edit; reconciliation treats map drift as requiring stop/restart.
   This remains experimental (`experimental: true`, `applies_routes: false`)

@@ -750,7 +750,7 @@ function WindowsSavedRouteControls({
     const text = channelMapText.trim()
     if (!text) return null
     const channels = text.split(',').map((part) => Number(part.trim()))
-    if (channels.length < 1 || channels.length > 8 || channels.some((channel) => !Number.isInteger(channel) || channel < 1 || channel > channels.length)) {
+    if (channels.length < 1 || channels.length > 8 || channels.some((channel) => !Number.isInteger(channel) || channel < 1 || channel > 8)) {
       return undefined
     }
     return channels.map((channel) => channel - 1)
@@ -785,7 +785,7 @@ function WindowsSavedRouteControls({
         Mute this experimental relay output
       </label>
       <label className="flex flex-col gap-1 text-xs text-oz-muted">
-        <span>Source channels for output channels (1–8; comma separated)</span>
+        <span>Source channel for each output channel (1–8 outputs; values 1–8)</span>
         <input
           type="text"
           value={channelMapText}
@@ -795,7 +795,7 @@ function WindowsSavedRouteControls({
           className="rounded border border-white/10 bg-black/20 px-2 py-1 text-oz-text"
           aria-label="Experimental route source channel map"
         />
-        <span className="text-[11px]">For example, “2, 1” sends input channel 2 to output 1 and input 1 to output 2. Repeated numbers copy a channel; omitted inputs are silent. Uses generic channel numbers and does not change Windows speaker layout. A map requires equal source and endpoint channel counts.</span>
+        <span className="text-[11px]">Each number selects one generic source channel for that output; repeated numbers copy a channel and unselected inputs are omitted. Windows speaker layout is unchanged. The number of outputs must match the endpoint mix channel count, and source numbers must exist on the active source.</span>
       </label>
       <button
         type="button"

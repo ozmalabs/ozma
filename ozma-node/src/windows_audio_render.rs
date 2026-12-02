@@ -17,7 +17,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Media::Audio::{
     IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -27,7 +27,8 @@ use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerforma
 
 use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
 use ozma_audio::gain::{
-    map_interleaved_channels, peak_interleaved_samples, scale_interleaved_samples, SampleEncoding,
+    map_interleaved_channels_into, mapped_wave_format, peak_interleaved_samples,
+    scale_interleaved_samples, SampleEncoding,
 };
 
 const MAX_FORMAT_BYTES: usize = 256;
@@ -87,6 +88,7 @@ pub struct WasapiMixFormat {
     pub sample_rate_hz: u32,
     pub bits_per_sample: u16,
     pub block_align: u16,
+    pub channel_mask: Option<u32>,
 }
 
 /// Input-to-endpoint format negotiation performed for the shared-mode stream.
@@ -418,32 +420,51 @@ fn render_loop(
         return Err("Core Audio returned a null endpoint mix format".to_owned());
     }
     let mix = unsafe { ptr::read_unaligned(mix_ptr) };
+    let channel_mask = if mix.wFormatTag == 0xfffe && mix.cbSize >= 22 {
+        Some(unsafe { ptr::read_unaligned(mix_ptr.cast::<WAVEFORMATEXTENSIBLE>()) }.dwChannelMask)
+    } else {
+        None
+    };
     let endpoint_mix = WasapiMixFormat {
         format_tag: mix.wFormatTag,
         channels: mix.nChannels,
         sample_rate_hz: mix.nSamplesPerSec,
         bits_per_sample: mix.wBitsPerSample,
         block_align: mix.nBlockAlign,
+        channel_mask,
     };
     unsafe { CoTaskMemFree(Some(mix_ptr.cast())) };
 
-    if let Some(channel_map) = &channel_map {
-        if input_format.channels != endpoint_mix.channels {
-            return Err(format!(
-                "saved channel map requires equal source and endpoint channel counts (source {}, endpoint {})",
-                input_format.channels, endpoint_mix.channels
-            ));
-        }
-        if channel_map.len() != usize::from(input_format.channels)
+    let mut mapped_block_align = None;
+    let mapped_format_bytes = if let Some(channel_map) = &channel_map {
+        if !(1..=8).contains(&channel_map.len())
             || channel_map
                 .iter()
                 .any(|&source_channel| source_channel >= input_format.channels as u8)
         {
-            return Err("saved channel map does not match the active channel count".to_owned());
+            return Err(
+                "saved channel map does not select valid active source channels".to_owned(),
+            );
         }
-    }
+        let mask = endpoint_mix.channel_mask.ok_or_else(|| {
+            "saved channel map requires a concrete extensible endpoint channel mask".to_owned()
+        })?;
+        let bytes = mapped_wave_format(
+            input_format.sample_rate_hz,
+            sample_encoding,
+            channel_map.len() as u16,
+            endpoint_mix.channels,
+            mask,
+        )?;
+        mapped_block_align = Some((channel_map.len() * sample_encoding.bytes_per_sample()) as u16);
+        Some(bytes)
+    } else {
+        None
+    };
 
-    let input_bytes = &input_format.wave_format_bytes;
+    let input_bytes = mapped_format_bytes
+        .as_deref()
+        .unwrap_or(&input_format.wave_format_bytes);
     if input_bytes.len() < size_of::<WAVEFORMATEX>() || input_bytes.len() > MAX_FORMAT_BYTES {
         return Err("capture WAVEFORMATEX description is invalid or exceeds its bound".to_owned());
     }
@@ -489,6 +510,7 @@ fn render_loop(
         .send(Ok(negotiation))
         .map_err(|_| "WASAPI render startup receiver closed".to_owned())?;
 
+    let mut mapped_audio = Vec::new();
     let result = loop {
         if cancel.load(Ordering::Acquire) {
             break Ok(());
@@ -505,22 +527,52 @@ fn render_loop(
                     latest_capture_qpc_100ns.store(qpc_position, Ordering::Release);
                 }
                 let frame_count = chunk.frame_count;
+                if frame_count > MAX_RENDER_PACKET_FRAMES {
+                    break Err("capture packet exceeds the bounded render frame limit".to_owned());
+                }
+                let expected_input_bytes = (frame_count as usize)
+                    .checked_mul(input_format.block_align as usize)
+                    .ok_or_else(|| "capture packet byte count overflowed".to_owned())?;
+                if expected_input_bytes > MAX_RENDER_PACKET_BYTES
+                    || chunk.data.len() != expected_input_bytes
+                {
+                    break Err(
+                        "capture packet does not match the bounded input PCM format".to_owned()
+                    );
+                }
                 let (gain_millidb, muted) = controls.values();
                 let mut chunk = chunk;
-                if !chunk.silent {
+                let (audio_data, output_channels, output_block_align): (&mut [u8], u16, u16) =
                     if let Some(channel_map) = &channel_map {
-                        map_interleaved_channels(
+                        if chunk.silent {
+                            mapped_audio.clear();
+                        } else {
+                            map_interleaved_channels_into(
+                                &chunk.data,
+                                input_format.channels,
+                                input_format.block_align,
+                                sample_encoding,
+                                channel_map,
+                                &mut mapped_audio,
+                            )?;
+                        }
+                        (
+                            &mut mapped_audio,
+                            channel_map.len() as u16,
+                            mapped_block_align.unwrap_or(input_format.block_align),
+                        )
+                    } else {
+                        (
                             &mut chunk.data,
                             input_format.channels,
                             input_format.block_align,
-                            sample_encoding,
-                            channel_map,
-                        )?;
-                    }
+                        )
+                    };
+                if !chunk.silent {
                     scale_interleaved_samples(
-                        &mut chunk.data,
-                        input_format.channels,
-                        input_format.block_align,
+                        audio_data,
+                        output_channels,
+                        output_block_align,
                         sample_encoding,
                         gain_millidb,
                         muted,
@@ -530,9 +582,9 @@ fn render_loop(
                     0.0
                 } else {
                     peak_interleaved_samples(
-                        &chunk.data,
-                        input_format.channels,
-                        input_format.block_align,
+                        audio_data,
+                        output_channels,
+                        output_block_align,
                         sample_encoding,
                     )?
                 };
@@ -545,8 +597,10 @@ fn render_loop(
                     &render,
                     &client,
                     buffer_frames,
-                    input_format,
-                    chunk,
+                    output_block_align,
+                    frame_count,
+                    audio_data,
+                    chunk.silent,
                     &cancel,
                     dropped_frames,
                     queued_output_frames,
@@ -602,27 +656,29 @@ fn render_chunk(
     render: &IAudioRenderClient,
     client: &IAudioClient,
     buffer_frames: u32,
-    format: &ProcessLoopbackFormat,
-    chunk: ProcessLoopbackChunk,
+    block_align: u16,
+    frame_count: u32,
+    data: &[u8],
+    silent: bool,
     cancel: &AtomicBool,
     dropped_frames: &AtomicU64,
     queued_output_frames: &AtomicU32,
     queued_output_valid: &AtomicBool,
 ) -> Result<bool, String> {
-    if chunk.frame_count == 0 {
+    if frame_count == 0 {
         return Ok(false);
     }
-    let byte_count = (chunk.frame_count as usize)
-        .checked_mul(format.block_align as usize)
+    let byte_count = (frame_count as usize)
+        .checked_mul(block_align as usize)
         .ok_or_else(|| "render packet byte count overflowed".to_owned())?;
-    if chunk.frame_count > MAX_RENDER_PACKET_FRAMES
+    if frame_count > MAX_RENDER_PACKET_FRAMES
         || byte_count > MAX_RENDER_PACKET_BYTES
-        || chunk.data.len() != byte_count
+        || (!silent && data.len() != byte_count)
     {
         return Err("capture packet does not match the bounded negotiated PCM format".to_owned());
     }
-    if chunk.frame_count > buffer_frames {
-        dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+    if frame_count > buffer_frames {
+        dropped_frames.fetch_add(frame_count as u64, Ordering::AcqRel);
         return Ok(false);
     }
 
@@ -635,32 +691,32 @@ fn render_chunk(
             .map_err(|error| format!("could not read render buffer padding: {error}"))?;
         queued_output_frames.store(padding, Ordering::Release);
         queued_output_valid.store(true, Ordering::Release);
-        if buffer_frames.saturating_sub(padding) >= chunk.frame_count {
+        if buffer_frames.saturating_sub(padding) >= frame_count {
             break;
         }
         if Instant::now() >= deadline {
-            dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+            dropped_frames.fetch_add(frame_count as u64, Ordering::AcqRel);
             return Ok(false);
         }
         thread::sleep(Duration::from_millis(2));
     }
 
-    let output = unsafe { render.GetBuffer(chunk.frame_count) }
+    let output = unsafe { render.GetBuffer(frame_count) }
         .map_err(|error| format!("could not acquire render buffer: {error}"))?;
     if output.is_null() && byte_count > 0 {
-        let _ = unsafe { render.ReleaseBuffer(chunk.frame_count, 0) };
+        let _ = unsafe { render.ReleaseBuffer(frame_count, 0) };
         return Err("Core Audio returned a null render buffer".to_owned());
     }
-    let flags = if chunk.silent {
+    let flags = if silent {
         unsafe { std::slice::from_raw_parts_mut(output, byte_count) }.fill(0);
         AUDCLNT_BUFFERFLAGS_SILENT.0 as u32
     } else {
         unsafe {
-            ptr::copy_nonoverlapping(chunk.data.as_ptr(), output, byte_count);
+            ptr::copy_nonoverlapping(data.as_ptr(), output, byte_count);
         }
         0
     };
-    unsafe { render.ReleaseBuffer(chunk.frame_count, flags) }
+    unsafe { render.ReleaseBuffer(frame_count, flags) }
         .map_err(|error| format!("could not submit render buffer: {error}"))?;
     update_queued_output(client, queued_output_frames, queued_output_valid)?;
     Ok(true)

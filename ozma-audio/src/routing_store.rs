@@ -475,13 +475,10 @@ pub fn validate_channel_map(channel_map: &[u8]) -> Result<(), AudioError> {
             "must contain between 1 and 8 channels",
         ));
     }
-    if channel_map
-        .iter()
-        .any(|&input_channel| usize::from(input_channel) >= channel_map.len())
-    {
+    if channel_map.iter().any(|&input_channel| input_channel >= 8) {
         return Err(invalid(
             "channel_map",
-            "each source index must be less than the map channel count",
+            "each source index must be between 0 and 7",
         ));
     }
     Ok(())
@@ -669,6 +666,10 @@ mod tests {
         document.routes[0].channel_map = Some(vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
         assert!(validate_document(&document).is_err());
         document.routes[0].channel_map = Some(vec![0, 2]);
+        assert!(validate_document(&document).is_ok());
+        document.routes[0].channel_map = Some(vec![0, 7]);
+        assert!(validate_document(&document).is_ok());
+        document.routes[0].channel_map = Some(vec![0, 8]);
         assert!(validate_document(&document).is_err());
     }
 
