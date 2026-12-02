@@ -188,6 +188,33 @@ interface AudioIntentDocument {
   default_policy: 'follow_system' | 'keep_selected_routes'
 }
 
+interface WindowsRoutePreflight {
+  route_id: string
+  source_plumb_id: string
+  destination_plumb_id: string
+  enabled: boolean
+  status: string
+  application_id?: string | null
+  endpoint_stable_id?: string | null
+  application_candidates_observed: number
+  endpoint_candidates_observed: number
+  stream_id?: string | null
+  stream_backend_object_id?: string | null
+  process_id?: number | null
+  endpoint_id?: string | null
+  endpoint_backend_object_id?: string | null
+  inventory_truncated: boolean
+  detail: string
+}
+
+interface WindowsRoutePreflightResponse {
+  ok: boolean
+  backend: string
+  applies_routes: false
+  inventory_truncated: boolean
+  preflight: { routes: WindowsRoutePreflight[] }
+}
+
 interface WindowsProcessRelay {
   route_id: string
   target_process_id: number
@@ -421,11 +448,10 @@ function WindowsProcessRelayControls({
 
 function WindowsSavedRouteRelay({
   route,
-  source,
-  destination,
-  endpoint,
-  appStreams,
-  inventoryTruncated,
+  preflight,
+  endpointName,
+  preflightLoading,
+  preflightError,
   relays,
   activeRelayCount,
   pending,
@@ -433,105 +459,92 @@ function WindowsSavedRouteRelay({
   onStop,
 }: {
   route: AudioIntentRoute
-  source?: AudioIntentPlumb
-  destination?: AudioIntentPlumb
-  endpoint?: WindowsEndpoint
-  appStreams: WindowsStream[]
-  inventoryTruncated: boolean
+  preflight?: WindowsRoutePreflight
+  endpointName?: string
+  preflightLoading: boolean
+  preflightError: string | null
   relays: WindowsProcessRelay[]
   activeRelayCount: number
   pending: boolean
   onStart: (processId: number, endpointId: string) => void
   onStop: (routeId: string) => void
 }) {
-  const applicationId = source?.kind === 'application' ? source.matching.application_id : undefined
-  const endpointId = destination?.kind === 'physical_device'
-    ? destination.matching.device?.stable_id
-    : undefined
-  const processCandidates = Array.from(new Map(
-    appStreams
-      .filter((stream) => typeof stream.process_id === 'number' && Number.isInteger(stream.process_id))
-      .map((stream) => [stream.process_id as number, stream] as const)
-  ).entries()).sort(([left], [right]) => left - right)
+  const processId = preflight?.process_id
+  const endpointId = preflight?.endpoint_id
+  const processRelays = processId == null
+    ? []
+    : relays.filter((relay) => relay.target_process_id === processId)
+  const activeRelay = [...processRelays].reverse().find((relay) =>
+    relay.status !== 'stopped' && relay.status !== 'failed'
+  )
+  const isThisTarget = Boolean(activeRelay && activeRelay.endpoint_id === endpointId)
+  const activeElsewhere = Boolean(activeRelay && activeRelay.endpoint_id !== endpointId)
+  const atCapacity = !activeRelay && activeRelayCount >= 4
+  const latestRelay = activeRelay ?? [...processRelays].reverse()[0]
+  const durableTargetReady = preflight?.status === 'ready_but_unapplied'
+    || (preflight?.status === 'unsupported_capability' && /routing capability/i.test(preflight.detail))
+  const canStartRelay = Boolean(
+    route.enabled
+      && processId != null
+      && endpointId
+      && durableTargetReady
+  )
+  const preflightStatusLabel = preflight?.status.replaceAll('_', ' ')
+  const relayStateLabel = latestRelay?.status === 'experimental_starting'
+    ? 'Starting'
+    : latestRelay?.status === 'experimental_rendering_unverified'
+      ? 'Rendering · unverified'
+      : latestRelay?.status === 'failed'
+        ? 'Failed'
+        : latestRelay?.status === 'stopped'
+          ? 'Stopped'
+          : latestRelay?.status
 
   return (
     <div className="mt-3 rounded border border-white/5 bg-black/10 p-3 space-y-2">
-      <p className="text-xs font-medium text-oz-text">Experimental relay check · saved intent remains not applied</p>
-      {!route.enabled ? (
-        <p className="text-xs text-oz-muted">This saved route is disabled, so it cannot start a relay.</p>
-      ) : !applicationId ? (
-        <p className="text-xs text-oz-muted">The app Plumb has no stable application_id matcher.</p>
-      ) : destination?.kind !== 'physical_device' ? (
-        <p className="text-xs text-oz-muted">The saved output is not a physical Windows endpoint supported by this relay.</p>
-      ) : !endpointId ? (
-        <p className="text-xs text-oz-muted">The physical output Plumb has no stable device ID.</p>
-      ) : !endpoint ? (
-        <p className="text-xs text-oz-muted">The saved output endpoint is missing from the current inventory.</p>
-      ) : !endpoint.active ? (
-        <p className="text-xs text-oz-muted">The saved output endpoint is present but inactive.</p>
-      ) : appStreams.length === 0 ? (
+      <p className="text-xs font-medium text-oz-text">Saved-route preflight · this status does not apply the route</p>
+      {preflight ? (
         <p className="text-xs text-oz-muted">
-          No matching render stream is currently visible{inventoryTruncated ? ' (the inventory is truncated, so the app may be outside the visible list)' : ' (the app may not be running)'}.
+          {preflightStatusLabel}: {preflight.detail}{endpointName ? ` · output ${endpointName}` : ''}
         </p>
-      ) : processCandidates.length === 0 ? (
-        <p className="text-xs text-oz-muted">A matching app stream is present, but no transient PID is available to target.</p>
+      ) : preflightLoading ? (
+        <p className="text-xs text-oz-muted">Refreshing saved-route preflight…</p>
       ) : (
+        <p className="text-xs text-red-300">{preflightError ?? 'Preflight result is unavailable.'}</p>
+      )}
+      {preflightError && preflight && <p className="text-xs text-red-300">Preflight refresh failed: {preflightError}</p>}
+      {canStartRelay && processId != null && endpointId && (
         <>
           <p className="text-xs text-oz-muted">
-            Target: {endpoint.name}. Stable app and device IDs resolve to current streams and endpoints; each relay uses a transient PID and is not durable routing.
+            Separate experimental action targeting transient PID {processId} and this preflight-resolved endpoint. It is manual, not automatic, and does not apply or realize the saved route.
           </p>
-          {processCandidates.map(([processId, stream]) => {
-            const processRelays = relays.filter((relay) => relay.target_process_id === processId)
-            const activeRelay = [...processRelays].reverse().find((relay) =>
-              relay.status !== 'stopped' && relay.status !== 'failed'
-            )
-            const isThisTarget = Boolean(activeRelay && activeRelay.endpoint_id === endpointId)
-            const activeElsewhere = Boolean(activeRelay && activeRelay.endpoint_id !== endpointId)
-            const atCapacity = !activeRelay && activeRelayCount >= 4
-            const latestRelay = activeRelay ?? [...processRelays].reverse()[0]
-            const stateLabel = latestRelay?.status === 'experimental_starting'
-              ? 'Starting'
-              : latestRelay?.status === 'experimental_rendering_unverified'
-                ? 'Rendering · unverified'
-                : latestRelay?.status === 'failed'
-                  ? 'Failed'
-                  : latestRelay?.status === 'stopped'
-                    ? 'Stopped'
-                    : latestRelay?.status
-            return (
-              <div key={processId} className="flex flex-col gap-2 rounded bg-white/5 p-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-xs text-oz-text">{stream.name} · PID {processId}</p>
-                  {latestRelay && (
-                    <p className="text-xs text-oz-muted">
-                      {stateLabel} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} dropped
-                      {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
-                    </p>
-                  )}
-                  {latestRelay?.error && <p className="text-xs text-red-300">{latestRelay.error}</p>}
-                  {latestRelay?.detail && <p className="text-xs text-oz-muted">{latestRelay.detail}</p>}
-                  {activeElsewhere && (
-                    <p className="text-xs text-amber-100">Another relay is active for this PID on a different endpoint; stop it before starting this saved target.</p>
-                  )}
-                  {atCapacity && <p className="text-xs text-amber-100">The four-relay active limit has been reached.</p>}
-                </div>
-                {isThisTarget && activeRelay ? (
-                  <button
-                    onClick={() => onStop(activeRelay.route_id)}
-                    disabled={pending}
-                    className="shrink-0 rounded bg-white/10 px-3 py-2 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
-                  >Stop experimental relay</button>
-                ) : (
-                  <button
-                    onClick={() => onStart(processId, endpointId)}
-                    disabled={pending || Boolean(activeRelay) || atCapacity}
-                    className="shrink-0 rounded bg-amber-400/15 px-3 py-2 text-xs text-amber-100 hover:bg-amber-400/25 disabled:opacity-40"
-                  >Start experimental relay</button>
-                )}
-              </div>
-            )
-          })}
+          {latestRelay && (
+            <p className="text-xs text-oz-muted">
+              {relayStateLabel} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} dropped
+              {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
+            </p>
+          )}
+          {latestRelay?.error && <p className="text-xs text-red-300">{latestRelay.error}</p>}
+          {latestRelay?.detail && <p className="text-xs text-oz-muted">{latestRelay.detail}</p>}
+          {activeElsewhere && <p className="text-xs text-amber-100">Another relay is active for this PID on a different endpoint; stop it before starting this target.</p>}
+          {atCapacity && <p className="text-xs text-amber-100">The four-relay active limit has been reached.</p>}
+          {isThisTarget && activeRelay ? (
+            <button
+              onClick={() => onStop(activeRelay.route_id)}
+              disabled={pending}
+              className="rounded bg-white/10 px-3 py-2 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+            >Stop experimental relay</button>
+          ) : (
+            <button
+              onClick={() => onStart(processId, endpointId)}
+              disabled={pending || Boolean(activeRelay) || atCapacity}
+              className="rounded bg-amber-400/15 px-3 py-2 text-xs text-amber-100 hover:bg-amber-400/25 disabled:opacity-40"
+            >Start experimental relay</button>
+          )}
         </>
+      )}
+      {route.enabled && preflight && !canStartRelay && !preflightLoading && !preflightError && (
+        <p className="text-xs text-oz-muted">The planner did not provide an unambiguous active render stream and output endpoint suitable for a manual experimental relay.</p>
       )}
       <p className="text-xs text-oz-muted">
         Input packet/frame and Core Audio silent-flag counts are diagnostic only; samples are not inspected. Lease counts do not prove all source sessions were found or continuously muted. WASAPI frames submitted are not acoustic confirmation. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
@@ -733,6 +746,9 @@ function WindowsCoreAudioPanel({
   const [intentLoading, setIntentLoading] = useState(false)
   const [intentSaving, setIntentSaving] = useState(false)
   const [intentError, setIntentError] = useState<string | null>(null)
+  const [routePreflight, setRoutePreflight] = useState<WindowsRoutePreflight[]>([])
+  const [routePreflightLoading, setRoutePreflightLoading] = useState(false)
+  const [routePreflightError, setRoutePreflightError] = useState<string | null>(null)
   const [selectedIntentStreamId, setSelectedIntentStreamId] = useState('')
   const [selectedIntentEndpointId, setSelectedIntentEndpointId] = useState('')
   const [processRelays, setProcessRelays] = useState<WindowsProcessRelay[]>([])
@@ -755,6 +771,9 @@ function WindowsCoreAudioPanel({
   }, [activeNodeId, audioNodes, selectedNodeId])
 
   const refresh = useCallback(async () => {
+    setRoutePreflight([])
+    setRoutePreflightLoading(Boolean(selectedNodeId))
+    setRoutePreflightError(null)
     if (!selectedNodeId) {
       setGraph(null)
       setGraphNodeId('')
@@ -804,6 +823,9 @@ function WindowsCoreAudioPanel({
       setMediaError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Windows audio inventory unavailable')
+      setRoutePreflight([])
+      setRoutePreflightLoading(false)
+      setRoutePreflightError('Fresh graph inventory is unavailable')
       setChecked(true)
       onSupportedChange(false)
     } finally {
@@ -839,6 +861,34 @@ function WindowsCoreAudioPanel({
       })
     return () => { cancelled = true }
   }, [selectedGraphIsWindows, selectedNodeId])
+
+  useEffect(() => {
+    if (!selectedGraphIsWindows || !selectedNodeId || !graph || !intentDocument) {
+      setRoutePreflight([])
+      setRoutePreflightLoading(false)
+      setRoutePreflightError(null)
+      return
+    }
+    let cancelled = false
+    setRoutePreflight([])
+    setRoutePreflightLoading(true)
+    setRoutePreflightError(null)
+    const query = new URLSearchParams({ node_id: selectedNodeId })
+    windowsAudioJson<WindowsRoutePreflightResponse>(`/audio/routing-preflight?${query}`)
+      .then((response) => {
+        if (!cancelled) setRoutePreflight(response.preflight.routes ?? [])
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setRoutePreflight([])
+          setRoutePreflightError(error instanceof Error ? error.message : 'Could not preflight saved routes')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRoutePreflightLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [graph, intentDocument, selectedGraphIsWindows, selectedNodeId])
 
   const refreshProcessRelays = useCallback(async () => {
     if (!selectedGraphIsWindows || !selectedNodeId) {
@@ -1012,6 +1062,7 @@ function WindowsCoreAudioPanel({
   const activeRelayCount = processRelays.filter((relay) =>
     relay.status !== 'stopped' && relay.status !== 'failed'
   ).length
+  const preflightByRouteId = new Map(routePreflight.map((item) => [item.route_id, item]))
   const changes = graph?.changes
   const visibleStreams = streams.slice(0, 40)
   const observedOutputId = graph?.defaults.system_output_id
@@ -1294,8 +1345,9 @@ function WindowsCoreAudioPanel({
                 {intentDocument.routes.map((route) => {
                   const source = intentDocument.plumbs.find((plumb) => plumb.id === route.source_id)
                   const destination = intentDocument.plumbs.find((plumb) => plumb.id === route.destination_id)
-                  const endpointId = destination?.kind === 'physical_device'
-                    ? destination.matching.device?.stable_id
+                  const preflight = preflightByRouteId.get(route.id)
+                  const endpointName = preflight?.endpoint_id
+                    ? endpoints.find((endpoint) => endpoint.id === preflight.endpoint_id)?.name
                     : undefined
                   return (
                     <li key={route.id} className="rounded bg-black/10 px-3 py-2">
@@ -1312,25 +1364,18 @@ function WindowsCoreAudioPanel({
                           Remove
                         </button>
                       </div>
-                      {route.enabled && (
-                        <WindowsSavedRouteRelay
-                          route={route}
-                          source={source}
-                          destination={destination}
-                          endpoint={outputEndpoints.find((item) => item.id === endpointId)}
-                          appStreams={intentStreams.filter((stream) =>
-                            Boolean(source?.kind === 'application'
-                              && source.matching.application_id
-                              && stream.application_id === source.matching.application_id)
-                          )}
-                          inventoryTruncated={truncated}
-                          relays={processRelays}
-                          activeRelayCount={activeRelayCount}
-                          pending={relayActionPending}
-                          onStart={(processId, selectedEndpointId) => void startProcessRelay(processId, selectedEndpointId)}
-                          onStop={(relayId) => void stopProcessRelay(relayId)}
-                        />
-                      )}
+                      <WindowsSavedRouteRelay
+                        route={route}
+                        preflight={preflight}
+                        endpointName={endpointName}
+                        preflightLoading={routePreflightLoading}
+                        preflightError={routePreflightError}
+                        relays={processRelays}
+                        activeRelayCount={activeRelayCount}
+                        pending={relayActionPending}
+                        onStart={(processId, selectedEndpointId) => void startProcessRelay(processId, selectedEndpointId)}
+                        onStop={(relayId) => void stopProcessRelay(relayId)}
+                      />
                     </li>
                   )
                 })}

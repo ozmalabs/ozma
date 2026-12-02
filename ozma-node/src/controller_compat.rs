@@ -46,11 +46,12 @@ use ozma_audio::{
     next_eq_sink_name, validate_profile, AudioBackendState, AudioCapabilities,
     AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
     AudioEndpoint, AudioEndpointKind, AudioError, AudioGraph, AudioGraphChanges, AudioIntentDocument,
-    AudioIntentStore, AudioMediaCommandResult,
+    AudioIntentStore, AudioMediaCommandResult, AudioIntentPreflight,
     AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
-    SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
+    preflight_audio_routes, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
+    DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -5322,6 +5323,7 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/process-relays/:route_id", delete(audio_process_relay_stop_delete))
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/graph", get(audio_graph_get))
+        .route("/audio/routing-preflight", get(audio_routing_preflight_get))
         .route(
             "/audio/endpoints/controls",
             get(audio_endpoint_controls_get).post(audio_endpoint_controls_post),
@@ -11275,29 +11277,6 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     let Some(control) = state.audio.as_ref() else {
         return audio_endpoint_service_unsupported();
     };
-    if control.endpoint_service().is_none() {
-        return audio_router_graph_get(control).await;
-    }
-    let Some(endpoint_service) = control.endpoint_service() else {
-        return audio_endpoint_service_unsupported();
-    };
-    let Some(media_service) = control.media_service() else {
-        return audio_media_service_unsupported();
-    };
-    let _snapshot_guard = control.graph_snapshot_lock.lock().await;
-
-    let mut endpoints = match endpoint_service.endpoints().await {
-        Ok(endpoints) => endpoints,
-        Err(error) => return audio_endpoint_service_unavailable(&error),
-    };
-    let mut streams = match endpoint_service.streams().await {
-        Ok(streams) => streams,
-        Err(error) => return audio_endpoint_service_unavailable(&error),
-    };
-    let mut media_sessions = match media_service.sessions().await {
-        Ok(sessions) => sessions,
-        Err(error) => return audio_media_service_unavailable(&error),
-    };
     let intent_document = match control.intent_store() {
         Some(store) => match store.load() {
             Ok(document) => document,
@@ -11305,7 +11284,78 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
         },
         None => AudioIntentDocument::default(),
     };
+    let windows_backend = control.endpoint_service().is_some();
+    let route_intent_count = intent_document.routes.len();
+    let graph = match audio_graph_snapshot(control, intent_document).await {
+        Ok(graph) => graph,
+        Err(response) => return response,
+    };
+    let backend_id = graph
+        .backends
+        .first()
+        .map(|backend| backend.id.clone())
+        .unwrap_or_else(|| control.backend().to_owned());
+    if windows_backend {
+        Json(serde_json::json!({
+            "ok": true,
+            "backend": backend_id,
+            "applies_routes": false,
+            "truncated": graph.truncated,
+            "graph": graph,
+        }))
+        .into_response()
+    } else {
+        Json(serde_json::json!({
+            "ok": true,
+            "backend": backend_id,
+            "applies_routes": false,
+            "route_intent_count": route_intent_count,
+            "route_intents_applied": false,
+            "truncated": graph.truncated,
+            "graph": graph,
+        }))
+        .into_response()
+    }
+}
 
+/// Read one common graph snapshot without applying persisted route intent.
+async fn audio_graph_snapshot(
+    control: &AudioControl,
+    intent_document: AudioIntentDocument,
+) -> Result<AudioGraph, Response> {
+    if control.endpoint_service().is_none() {
+        let router = control.router().map_err(|response| response)?;
+        let snapshot = router
+            .graph()
+            .await
+            .map_err(audio_graph_error_response)?;
+        let backend_id = match control.backend() {
+            "pipewire" => "pipewire.pulse",
+            "pulseaudio" => "pulseaudio",
+            other => other,
+        };
+        return Ok(pipewire_audio_graph(snapshot, backend_id, intent_document));
+    }
+
+    let Some(endpoint_service) = control.endpoint_service() else {
+        return Err(audio_endpoint_service_unsupported());
+    };
+    let Some(media_service) = control.media_service() else {
+        return Err(audio_media_service_unsupported());
+    };
+    let _snapshot_guard = control.graph_snapshot_lock.lock().await;
+    let mut endpoints = endpoint_service
+        .endpoints()
+        .await
+        .map_err(|error| audio_endpoint_service_unavailable(&error))?;
+    let mut streams = endpoint_service
+        .streams()
+        .await
+        .map_err(|error| audio_endpoint_service_unavailable(&error))?;
+    let mut media_sessions = media_service
+        .sessions()
+        .await
+        .map_err(|error| audio_media_service_unavailable(&error))?;
     let mut defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
     let changes = control.observe_windows_graph(
         &endpoints,
@@ -11333,8 +11383,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     endpoints.truncate(MAX_AUDIO_GRAPH_ENDPOINTS);
     streams.truncate(MAX_AUDIO_GRAPH_STREAMS);
     media_sessions.truncate(MAX_AUDIO_GRAPH_MEDIA_SESSIONS);
-
-    let routes: Vec<AudioRoute> = intent_document
+    let routes = intent_document
         .routes
         .into_iter()
         .take(MAX_AUDIO_GRAPH_ROUTES)
@@ -11355,8 +11404,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
             },
         })
         .collect();
-
-    let graph = AudioGraph {
+    Ok(AudioGraph {
         schema_version: 1,
         backends: vec![
             AudioBackendState {
@@ -11395,51 +11443,42 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
         defaults,
         changes,
         truncated,
-    };
-    Json(serde_json::json!({
-        "ok": true,
-        "backend": "windows.wasapi",
-        "applies_routes": false,
-        "truncated": graph.truncated,
-        "graph": graph,
-    }))
-    .into_response()
+    })
 }
 
-/// Build the common graph from the read-only PulseAudio-compatible snapshot.
-/// `pactl` does not expose graph links, so this reports no realized routes.
-async fn audio_router_graph_get(control: &AudioControl) -> Response {
-    let router = match control.router() {
-        Ok(router) => router,
+/// `GET /audio/routing-preflight` assesses saved intent against a fresh graph.
+/// It does not apply routes or start an experimental process relay.
+async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    let document = match store.load() {
+        Ok(document) => document,
+        Err(error) => return audio_intent_error_response(error),
+    };
+    let backend = if control.endpoint_service().is_some() {
+        "windows.wasapi"
+    } else {
+        match control.backend() {
+            "pipewire" => "pipewire.pulse",
+            "pulseaudio" => "pulseaudio",
+            other => other,
+        }
+    };
+    let graph = match audio_graph_snapshot(control, document.clone()).await {
+        Ok(graph) => graph,
         Err(response) => return response,
     };
-    let snapshot = match router.graph().await {
-        Ok(snapshot) => snapshot,
-        Err(error) => return audio_graph_error_response(error),
-    };
-    let intent_document = match control.intent_store() {
-        Some(store) => match store.load() {
-            Ok(document) => document,
-            Err(error) => return audio_intent_error_response(error),
-        },
-        None => AudioIntentDocument::default(),
-    };
-
-    let backend_id = match control.backend() {
-        "pipewire" => "pipewire.pulse",
-        "pulseaudio" => "pulseaudio",
-        other => other,
-    };
-    let route_intent_count = intent_document.routes.len();
-    let graph = pipewire_audio_graph(snapshot, backend_id, intent_document);
+    let preflight: AudioIntentPreflight = preflight_audio_routes(&document, &graph);
     Json(serde_json::json!({
         "ok": true,
-        "backend": backend_id,
+        "backend": backend,
         "applies_routes": false,
-        "route_intent_count": route_intent_count,
-        "route_intents_applied": false,
-        "truncated": graph.truncated,
-        "graph": graph,
+        "inventory_truncated": graph.truncated,
+        "preflight": preflight,
     }))
     .into_response()
 }

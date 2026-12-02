@@ -3886,6 +3886,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             path = f"{path}?{urlencode(forwarded)}"
         return await _proxy_audio_node("GET", node, path)
 
+    @app.get("/api/v1/audio/routing-preflight")
+    async def proxy_audio_routing_preflight(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        return await _proxy_audio_node("GET", node, "/audio/routing-preflight")
+
     @app.get("/api/v1/audio/routing-intent")
     async def proxy_audio_routing_intent_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)

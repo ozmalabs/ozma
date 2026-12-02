@@ -144,6 +144,15 @@ Windows runtime behavior has not yet been qualified.
   returned only when each match is unique in a complete inventory. This
   assessment performs no audio mutation and never starts an experimental
   relay; `ready_but_unapplied` is not an applied route.
+- The node exposes that planner through read-only `GET
+  /audio/routing-preflight`, which loads the configured saved intent and
+  assesses it against a fresh bounded graph snapshot. The controller provides
+  an authenticated READ proxy, and the Audio page displays each planner status
+  and reason. When both sides resolve uniquely, the UI may offer a separate
+  manual experimental relay using the planner's transient PID and endpoint
+  reference; this does not apply the durable route and is never started
+  automatically. Preflight state is cleared while a new graph/intent assessment
+  is pending or when its inputs change.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
