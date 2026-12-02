@@ -95,7 +95,12 @@ Windows runtime behavior has not yet been qualified.
   presence/activity, and graph policy status. These values are desired intent
   only; Ozma does not call `SetDefault` or enforce the target after hot-plug.
   The target remains stored when missing or when policy changes. This only
-  works when that node has its optional intent store enabled.
+  works when that node has its optional intent store enabled. The Audio page
+  also groups stable app identities against output endpoints in a bounded
+  app-to-output intent matrix. Matrix cells create/re-enable or disable saved
+  routes using stable app/device Plumbs, show the read-only preflight status,
+  and remain explicitly saved/not applied; toggling a cell never starts an
+  experimental relay.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the

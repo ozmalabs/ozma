@@ -35,6 +35,7 @@ interface NodeInfo {
 interface WindowsEndpoint {
   id: string
   name: string
+  kind: 'unknown' | 'physical' | 'virtual' | 'network'
   direction: string
   active: boolean
   default_roles?: string[]
@@ -1072,33 +1073,58 @@ function WindowsCoreAudioPanel({
     }
   }
 
-  const addIntentRoute = async () => {
-    if (!intentDocument) return
-    const stream = graph?.streams.find((item) => item.id === selectedIntentStreamId)
-    const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
-    if (!stream || !endpoint || stream.application_id.startsWith('windows.session.unknown:')) return
-
-    const appPlumb = intentDocument.plumbs.find(
-      (plumb) => plumb.kind === 'application' && plumb.matching.application_id === stream.application_id
-    ) ?? {
+  const setIntentRoute = async (
+    applicationId: string,
+    applicationName: string,
+    endpointId: string,
+    endpointName: string,
+    endpointKind: WindowsEndpoint['kind'],
+    enabled: boolean,
+  ) => {
+    if (!intentDocument || applicationId.startsWith('windows.session.unknown:')) return
+    const matchingAppPlumbs = intentDocument.plumbs.filter(
+      (plumb) => plumb.kind === 'application' && plumb.matching.application_id === applicationId
+    )
+    const appPlumb = matchingAppPlumbs[0] ?? {
       id: newAudioIntentId('app'),
-      name: stream.name,
+      name: applicationName,
       kind: 'application' as const,
       direction: 'source' as const,
-      matching: { application_id: stream.application_id },
+      matching: { application_id: applicationId },
     }
-    const endpointPlumb = intentDocument.plumbs.find(
-      (plumb) => plumb.kind === 'physical_device' && plumb.matching.device?.stable_id === endpoint.id
-    ) ?? {
-      id: newAudioIntentId('device'),
-      name: endpoint.name,
-      kind: 'physical_device' as const,
-      direction: 'sink' as const,
-      matching: { device: { stable_id: endpoint.id } },
-    }
-    const existingRoute = intentDocument.routes.find(
-      (route) => route.source_id === appPlumb.id && route.destination_id === endpointPlumb.id
+    const endpointPlumbKind: AudioIntentPlumb['kind'] = endpointKind === 'virtual'
+      ? 'virtual_device'
+      : endpointKind === 'network' ? 'network' : 'physical_device'
+    const matchingEndpointPlumbs = intentDocument.plumbs.filter(
+      (plumb) => plumb.kind === endpointPlumbKind && plumb.matching.device?.stable_id === endpointId
     )
+    const endpointPlumb = matchingEndpointPlumbs[0] ?? {
+      id: newAudioIntentId('device'),
+      name: endpointName,
+      kind: endpointPlumbKind,
+      direction: 'sink' as const,
+      matching: { device: { stable_id: endpointId } },
+    }
+    const appPlumbIds = new Set(matchingAppPlumbs.map((plumb) => plumb.id))
+    appPlumbIds.add(appPlumb.id)
+    const endpointPlumbIds = new Set(matchingEndpointPlumbs.map((plumb) => plumb.id))
+    endpointPlumbIds.add(endpointPlumb.id)
+    const matchingRoutes = intentDocument.routes.filter((route) =>
+      appPlumbIds.has(route.source_id) && endpointPlumbIds.has(route.destination_id)
+    )
+    const existingRoute = matchingRoutes[0]
+    const nextRoutes = existingRoute
+      ? intentDocument.routes.map((route) => appPlumbIds.has(route.source_id) && endpointPlumbIds.has(route.destination_id)
+        ? { ...route, enabled }
+        : route)
+      : enabled
+        ? [...intentDocument.routes, {
+            id: newAudioIntentId('route'),
+            source_id: appPlumb.id,
+            destination_id: endpointPlumb.id,
+            enabled: true,
+          }]
+        : intentDocument.routes
     const nextDocument: AudioIntentDocument = {
       ...intentDocument,
       plumbs: [
@@ -1106,16 +1132,16 @@ function WindowsCoreAudioPanel({
         ...(intentDocument.plumbs.some((plumb) => plumb.id === appPlumb.id) ? [] : [appPlumb]),
         ...(intentDocument.plumbs.some((plumb) => plumb.id === endpointPlumb.id) ? [] : [endpointPlumb]),
       ],
-      routes: existingRoute
-        ? intentDocument.routes.map((route) => route.id === existingRoute.id ? { ...route, enabled: true } : route)
-        : [...intentDocument.routes, {
-            id: newAudioIntentId('route'),
-            source_id: appPlumb.id,
-            destination_id: endpointPlumb.id,
-            enabled: true,
-          }],
+      routes: nextRoutes,
     }
     await saveIntentDocument(nextDocument)
+  }
+
+  const addIntentRoute = async () => {
+    const stream = graph?.streams.find((item) => item.id === selectedIntentStreamId)
+    const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
+    if (!stream || !endpoint) return
+    await setIntentRoute(stream.application_id, stream.name, endpoint.id, endpoint.name, endpoint.kind, true)
   }
 
   const removeIntentRoute = async (routeId: string) => {
@@ -1202,6 +1228,23 @@ function WindowsCoreAudioPanel({
     (stream) => stream.direction === 'source' && !stream.application_id.startsWith('windows.session.unknown:')
   )
   const outputEndpoints = endpoints.filter((endpoint) => endpoint.direction === 'sink')
+  const matrixOutputEndpoints = outputEndpoints.filter(
+    (endpoint) => endpoint.kind === 'physical' || endpoint.kind === 'virtual'
+  )
+  const applicationsById = new Map<string, { applicationId: string; name: string; streams: WindowsStream[] }>()
+  for (const stream of intentStreams) {
+    const app = applicationsById.get(stream.application_id)
+    if (app) app.streams.push(stream)
+    else applicationsById.set(stream.application_id, {
+      applicationId: stream.application_id,
+      name: stream.name,
+      streams: [stream],
+    })
+  }
+  const matrixApplications = [...applicationsById.values()]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.applicationId.localeCompare(b.applicationId))
+  const visibleMatrixApplications = matrixApplications.slice(0, 20)
+  const visibleMatrixEndpoints = matrixOutputEndpoints.slice(0, 8)
   const mediaSessions = graph?.media_sessions ?? []
   const routes = graph?.routes ?? []
   const activeRelayCount = processRelays.filter((relay) =>
@@ -1495,6 +1538,103 @@ function WindowsCoreAudioPanel({
               <p className="text-xs text-oz-muted">
                 Policy and selected endpoint are saved intent only. Ozma does not change Windows defaults, enforce this selection after hot-plug, or keep routes active yet.
               </p>
+            </div>
+            <div className="space-y-2">
+              <div>
+                <h4 className="text-xs font-medium text-oz-text">App → physical/virtual output intent matrix</h4>
+                <p className="mt-1 text-xs text-oz-muted">
+                  Toggle a cell to save or disable a durable app/output intent. Every cell is saved intent only; no relay starts and Windows routing is not applied.
+                </p>
+              </div>
+              {matrixApplications.length === 0 || matrixOutputEndpoints.length === 0 ? (
+                <p className="text-xs text-oz-muted">
+                  The matrix needs an app session with stable identity and at least one physical or virtual output endpoint.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded border border-white/5">
+                  <table className="min-w-full border-collapse text-left text-xs">
+                    <thead className="bg-black/10">
+                      <tr>
+                        <th className="sticky left-0 min-w-48 bg-oz-surface px-3 py-2 font-medium text-oz-muted">Application</th>
+                        {visibleMatrixEndpoints.map((endpoint) => (
+                          <th key={endpoint.id} className="min-w-36 px-3 py-2 font-medium text-oz-muted" title={endpoint.id}>
+                            {endpoint.name}{endpoint.active ? '' : ' · inactive'}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleMatrixApplications.map((app) => {
+                        const appPlumbs = intentDocument.plumbs.filter((plumb) =>
+                          plumb.kind === 'application' && plumb.matching.application_id === app.applicationId
+                        )
+                        return (
+                          <tr key={app.applicationId} className="border-t border-white/5">
+                            <th className="sticky left-0 bg-oz-surface px-3 py-2 font-medium text-oz-text" title={app.applicationId}>
+                              <span className="block">{app.name}</span>
+                              <span className="block max-w-56 truncate text-[10px] font-normal text-oz-muted">
+                                {app.applicationId} · {app.streams.length} session{app.streams.length === 1 ? '' : 's'}
+                              </span>
+                            </th>
+                            {visibleMatrixEndpoints.map((endpoint) => {
+                              const endpointPlumbs = intentDocument.plumbs.filter((plumb) =>
+                                (plumb.kind === (endpoint.kind === 'virtual' ? 'virtual_device' : 'physical_device'))
+                                && plumb.matching.device?.stable_id === endpoint.id
+                              )
+                              const appPlumbIds = new Set(appPlumbs.map((plumb) => plumb.id))
+                              const endpointPlumbIds = new Set(endpointPlumbs.map((plumb) => plumb.id))
+                              const matchingRoutes = intentDocument.routes.filter((route) =>
+                                appPlumbIds.has(route.source_id) && endpointPlumbIds.has(route.destination_id)
+                              )
+                              const route = matchingRoutes.find((item) => item.enabled) ?? matchingRoutes[0]
+                              const enabled = matchingRoutes.some((item) => item.enabled)
+                              const preflight = route ? preflightByRouteId.get(route.id) : undefined
+                              const cellLabel = enabled ? 'Saved · not applied' : route ? 'Disabled · not applied' : 'Not saved'
+                              const detail = preflight
+                                ? `${preflight.status.replaceAll('_', ' ')}: ${preflight.detail}`
+                                : routePreflightLoading ? 'Refreshing route preflight' : 'No route preflight available'
+                              return (
+                                <td key={endpoint.id} className="px-2 py-2 align-top">
+                                  <button
+                                    type="button"
+                                    aria-label={`${enabled ? 'Disable' : 'Save'} saved route for ${app.name} to ${endpoint.name}`}
+                                    aria-pressed={enabled}
+                                    title={detail}
+                                    onClick={() => void setIntentRoute(
+                                      app.applicationId,
+                                      app.name,
+                                      endpoint.id,
+                                      endpoint.name,
+                                      endpoint.kind,
+                                      !enabled,
+                                    )}
+                                    disabled={intentSaving}
+                                    className={`w-full rounded px-2 py-2 text-left disabled:opacity-40 ${enabled ? 'bg-emerald-900/30 text-emerald-200' : 'bg-white/5 text-oz-muted hover:bg-white/10'}`}
+                                  >
+                                    <span className="block">{cellLabel}</span>
+                                    <span className="mt-1 block max-w-44 truncate text-[10px] opacity-80">{detail}</span>
+                                  </button>
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {(matrixApplications.length > visibleMatrixApplications.length
+                || matrixOutputEndpoints.length > visibleMatrixEndpoints.length) && (
+                <p className="text-xs text-oz-muted">
+                  Matrix is bounded to {visibleMatrixApplications.length} of {matrixApplications.length} applications and {visibleMatrixEndpoints.length} of {matrixOutputEndpoints.length} physical/virtual outputs.
+                </p>
+              )}
+              {graph?.truncated && (
+                <p className="text-xs text-amber-200">
+                  The node graph inventory is truncated; additional apps or outputs may be absent from this matrix.
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
