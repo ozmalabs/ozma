@@ -58,6 +58,9 @@ pub struct WindowsWasapiRenderConsumer {
     worker: Option<JoinHandle<()>>,
     dropped_frames: Arc<AtomicU64>,
     rendered_frames: Arc<AtomicU64>,
+    input_packets_received: Arc<AtomicU64>,
+    input_frames_received: Arc<AtomicU64>,
+    silent_packets_received: Arc<AtomicU64>,
     /// Source-to-endpoint format information returned by WASAPI at startup.
     pub negotiation: WasapiRenderNegotiation,
     /// A terminal render error, if the worker stopped because of one.
@@ -78,9 +81,15 @@ impl WindowsWasapiRenderConsumer {
         let cancel = Arc::new(AtomicBool::new(false));
         let dropped_frames = Arc::new(AtomicU64::new(0));
         let rendered_frames = Arc::new(AtomicU64::new(0));
+        let input_packets_received = Arc::new(AtomicU64::new(0));
+        let input_frames_received = Arc::new(AtomicU64::new(0));
+        let silent_packets_received = Arc::new(AtomicU64::new(0));
         let worker_cancel = Arc::clone(&cancel);
         let worker_dropped_frames = Arc::clone(&dropped_frames);
         let worker_rendered_frames = Arc::clone(&rendered_frames);
+        let worker_input_packets_received = Arc::clone(&input_packets_received);
+        let worker_input_frames_received = Arc::clone(&input_frames_received);
+        let worker_silent_packets_received = Arc::clone(&silent_packets_received);
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let (error_tx, error_rx) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -93,6 +102,9 @@ impl WindowsWasapiRenderConsumer {
                     worker_cancel,
                     worker_dropped_frames,
                     worker_rendered_frames,
+                    worker_input_packets_received,
+                    worker_input_frames_received,
+                    worker_silent_packets_received,
                     startup_tx,
                     error_tx,
                 );
@@ -116,6 +128,9 @@ impl WindowsWasapiRenderConsumer {
             worker: Some(worker),
             dropped_frames,
             rendered_frames,
+            input_packets_received,
+            input_frames_received,
+            silent_packets_received,
             negotiation,
             errors: error_rx,
         })
@@ -129,6 +144,21 @@ impl WindowsWasapiRenderConsumer {
     /// Total frames submitted to the WASAPI render client.
     pub fn rendered_frames(&self) -> u64 {
         self.rendered_frames.load(Ordering::Acquire)
+    }
+
+    /// Process-loopback packets received by the render worker.
+    pub fn input_packets_received(&self) -> u64 {
+        self.input_packets_received.load(Ordering::Acquire)
+    }
+
+    /// Process-loopback frames received, including packets flagged silent.
+    pub fn input_frames_received(&self) -> u64 {
+        self.input_frames_received.load(Ordering::Acquire)
+    }
+
+    /// Input packets flagged silent by Core Audio.
+    pub fn silent_packets_received(&self) -> u64 {
+        self.silent_packets_received.load(Ordering::Acquire)
     }
 
     /// Whether the render worker has terminated without an explicit stop.
@@ -179,6 +209,9 @@ fn render_worker(
     cancel: Arc<AtomicBool>,
     dropped_frames: Arc<AtomicU64>,
     rendered_frames: Arc<AtomicU64>,
+    input_packets_received: Arc<AtomicU64>,
+    input_frames_received: Arc<AtomicU64>,
+    silent_packets_received: Arc<AtomicU64>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
 ) {
@@ -189,6 +222,9 @@ fn render_worker(
         cancel,
         &dropped_frames,
         &rendered_frames,
+        &input_packets_received,
+        &input_frames_received,
+        &silent_packets_received,
         &startup,
     );
     if let Err(error) = result {
@@ -204,6 +240,9 @@ fn render_loop(
     cancel: Arc<AtomicBool>,
     dropped_frames: &AtomicU64,
     rendered_frames: &AtomicU64,
+    input_packets_received: &AtomicU64,
+    input_frames_received: &AtomicU64,
+    silent_packets_received: &AtomicU64,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
     let _com = ComGuard::initialize()?;
@@ -293,6 +332,11 @@ fn render_loop(
         }
         match chunks.recv_timeout(INPUT_WAIT) {
             Ok(Ok(chunk)) => {
+                input_packets_received.fetch_add(1, Ordering::AcqRel);
+                input_frames_received.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+                if chunk.silent {
+                    silent_packets_received.fetch_add(1, Ordering::AcqRel);
+                }
                 let frame_count = chunk.frame_count;
                 match render_chunk(
                     &render,

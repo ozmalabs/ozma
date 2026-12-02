@@ -196,6 +196,9 @@ interface WindowsProcessRelay {
   applies_routes: boolean
   duplicate_prevention_guaranteed: boolean
   status: 'experimental_starting' | 'experimental_rendering_unverified' | 'failed' | 'stopped' | string
+  input_packets_received?: number
+  input_frames_received?: number
+  silent_packets_received?: number
   rendered_frames: number
   dropped_frames: number
   source_session_poll_interval_ms: number
@@ -404,12 +407,12 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · {relay.rendered_frames} frames submitted · {relay.dropped_frames} dropped
+          State: {statusLabel} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · {relay.rendered_frames} frames submitted / {relay.dropped_frames} dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
       {relay?.detail && <p className="text-xs text-oz-muted">{relay.detail}</p>}
-      <p className="text-xs text-oz-muted">This controls a transient process relay only; it does not create a durable or applied route.</p>
+      <p className="text-xs text-oz-muted">Input counters reflect received packets and Core Audio silent flags; samples are not inspected. Frames submitted to WASAPI do not confirm acoustic output. This is transient and not an applied route.</p>
     </div>
   )
 }
@@ -499,7 +502,7 @@ function WindowsSavedRouteRelay({
                   <p className="text-xs text-oz-text">{stream.name} · PID {processId}</p>
                   {latestRelay && (
                     <p className="text-xs text-oz-muted">
-                      {stateLabel} · {latestRelay.rendered_frames} frames submitted · {latestRelay.dropped_frames} dropped
+                      {stateLabel} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} dropped
                       {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
                     </p>
                   )}
@@ -529,7 +532,7 @@ function WindowsSavedRouteRelay({
         </>
       )}
       <p className="text-xs text-oz-muted">
-        Experimental and transient only. The 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
+        Input packet/frame and Core Audio silent-flag counts are diagnostic only; samples are not inspected. WASAPI frames submitted are not acoustic confirmation. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
       </p>
     </div>
   )

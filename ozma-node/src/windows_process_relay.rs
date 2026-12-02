@@ -32,6 +32,9 @@ pub struct WindowsProcessRelayStatus {
     pub applies_routes: bool,
     pub duplicate_prevention_guaranteed: bool,
     pub status: String,
+    pub input_packets_received: u64,
+    pub input_frames_received: u64,
+    pub silent_packets_received: u64,
     pub rendered_frames: u64,
     pub dropped_frames: u64,
     pub source_session_poll_interval_ms: u64,
@@ -175,6 +178,9 @@ impl WindowsProcessRelayManager {
             applies_routes: false,
             duplicate_prevention_guaranteed: false,
             status: "experimental_starting".to_owned(),
+            input_packets_received: 0,
+            input_frames_received: 0,
+            silent_packets_received: 0,
             rendered_frames: 0,
             dropped_frames: 0,
             source_session_poll_interval_ms: 500,
@@ -292,11 +298,14 @@ fn supervise_relay(
         }
         if let Some(render) = workers.renderer.as_ref() {
             if let Ok(mut snapshot) = status.lock() {
+                snapshot.input_packets_received = render.input_packets_received();
+                snapshot.input_frames_received = render.input_frames_received();
+                snapshot.silent_packets_received = render.silent_packets_received();
                 snapshot.rendered_frames = render.rendered_frames();
                 snapshot.dropped_frames = render.dropped_frames();
                 if snapshot.rendered_frames > 0 {
                     snapshot.status = "experimental_rendering_unverified".to_owned();
-                    snapshot.detail = Some("Frames reached the WASAPI render client. Audible output and interaction with source-session mute have not been validated.".to_owned());
+                    snapshot.detail = Some("Frames were submitted to the WASAPI render client; this is not confirmation of acoustic output. Input packet/frame and Core Audio silent-flag counts are diagnostic only. Interaction with source-session mute has not been validated.".to_owned());
                 }
             }
         }

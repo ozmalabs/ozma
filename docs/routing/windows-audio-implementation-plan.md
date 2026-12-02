@@ -125,6 +125,11 @@ Windows runtime behavior has not yet been qualified.
   and submitted/dropped frame counts, another active relay on the PID, and the
   four-relay limit. Starting from a saved row still uses a transient PID; the
   durable intent remains saved and unapplied.
+- Experimental relay diagnostics now count received process-loopback packets
+  and frames plus packets marked silent by Core Audio, alongside submitted and
+  dropped render frames. The UI labels these as transport diagnostics only:
+  packet flags are counted without inspecting samples, and successful WASAPI
+  buffer submission is not confirmation of acoustic output.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
