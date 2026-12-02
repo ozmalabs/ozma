@@ -54,6 +54,7 @@ use ozma_audio::{
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
     preflight_audio_routes_with_experimental_relay, SweepOutcome, SweepProfile, SweepRequest,
     DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
+    reject_legacy_auto_reconcile_opt_in,
 };
 use ozma_audio::reconciliation_preview::{
     preview_audio_route_reconciliation, AudioRelayReconciliationObservation,
@@ -11064,6 +11065,9 @@ async fn audio_intent_put(
         Ok(payload) => payload,
         Err(error) => return json_rejection(error),
     };
+    if let Err(error) = reject_legacy_auto_reconcile_opt_in(&value) {
+        return audio_intent_error_response(error);
+    }
     let mut document: AudioIntentDocument = match serde_json::from_value(value) {
         Ok(document) => document,
         Err(error) => return audio_intent_error_response(AudioError::InvalidSpec {
@@ -11071,13 +11075,13 @@ async fn audio_intent_put(
             reason: format!("invalid document JSON: {error}"),
         }),
     };
-    if document.schema_version == 1 {
-        if document.selected_output_id.is_some() {
-            return audio_intent_error_response(AudioError::InvalidSpec {
-                field: "routing intent schema_version".to_owned(),
-                reason: "selected_output_id requires schema_version 2".to_owned(),
-            });
-        }
+    if document.schema_version == 1 && document.selected_output_id.is_some() {
+        return audio_intent_error_response(AudioError::InvalidSpec {
+            field: "routing intent schema_version".to_owned(),
+            reason: "selected_output_id requires schema_version 2 or newer".to_owned(),
+        });
+    }
+    if document.schema_version == 1 || document.schema_version == 2 {
         document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
     }
     match store.save(&document) {

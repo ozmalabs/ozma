@@ -2,8 +2,9 @@
 //! Opt-in persistence for durable audio routing intent.
 //!
 //! Only Plumb identities, matching preferences, desired routes, default policy,
-//! and an optional selected output endpoint identity are stored. Runtime
-//! object IDs, meters, and current state are not.
+//! an optional selected output endpoint identity, and explicitly opted-in
+//! reconciliation intent are stored. Runtime object IDs, meters, and current
+//! state are not.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -16,8 +17,9 @@ use tempfile::NamedTempFile;
 use crate::error::AudioError;
 use crate::model::{AudioDefaultPolicy, AudioDirection};
 
-pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 2;
-const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 1;
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 3;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1: u16 = 1;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2: u16 = 2;
 pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
 pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
@@ -102,6 +104,10 @@ pub struct AudioIntentRoute {
     pub source_id: String,
     pub destination_id: String,
     pub enabled: bool,
+    /// Durable opt-in for future automatic route reconciliation. This is
+    /// persisted default-off intent only; no worker currently applies it.
+    #[serde(default)]
+    pub experimental_auto_reconcile: bool,
 }
 
 /// A bounded JSON store. Construction is opt-in; no file access occurs until
@@ -149,7 +155,9 @@ impl AudioIntentStore {
             .map_err(|error| self.io_error("read", error))?;
         check_size(&self.path, bytes.len() as u64)?;
 
-        let version = read_schema_version(&bytes)?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
+        let version = read_schema_version(&value)?;
         if version > AUDIO_INTENT_STORE_SCHEMA_VERSION {
             return Err(AudioError::Unsupported {
                 feature: format!("audio intent schema version {version}"),
@@ -160,7 +168,8 @@ impl AudioIntentStore {
             });
         }
         if version != AUDIO_INTENT_STORE_SCHEMA_VERSION
-            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2
         {
             return Err(invalid(
                 "schema_version",
@@ -168,15 +177,18 @@ impl AudioIntentStore {
             ));
         }
 
-        let mut document: AudioIntentDocument = serde_json::from_slice(&bytes)
+        reject_legacy_auto_reconcile_opt_in(&value)?;
+        let mut document: AudioIntentDocument = serde_json::from_value(value)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
-        if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1 {
             if document.selected_output_id.is_some() {
                 return Err(invalid(
                     "selected_output_id",
                     "requires schema version 2",
                 ));
             }
+        }
+        if version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
             document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
         }
         validate_document(&document)?;
@@ -293,14 +305,39 @@ fn check_size(path: &Path, size: u64) -> Result<(), AudioError> {
     Ok(())
 }
 
-fn read_schema_version(bytes: &[u8]) -> Result<u16, AudioError> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
+fn read_schema_version(value: &Value) -> Result<u16, AudioError> {
     let version = value
         .get("schema_version")
         .and_then(Value::as_u64)
         .ok_or_else(|| invalid("schema_version", "must be an unsigned integer"))?;
     u16::try_from(version).map_err(|_| invalid("schema_version", "is out of range"))
+}
+
+/// Reject an explicit opt-in stored under a schema version that predates the
+/// field, while allowing absent and explicit-false values to migrate safely.
+pub fn reject_legacy_auto_reconcile_opt_in(value: &Value) -> Result<(), AudioError> {
+    let schema_version = read_schema_version(value)?;
+    if schema_version >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    let has_legacy_opt_in = value
+        .get("routes")
+        .and_then(Value::as_array)
+        .is_some_and(|routes| {
+            routes.iter().any(|route| {
+                route
+                    .get("experimental_auto_reconcile")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+            })
+        });
+    if has_legacy_opt_in {
+        return Err(invalid(
+            "experimental_auto_reconcile",
+            "true requires schema version 3",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {

@@ -35,10 +35,14 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 Windows runtime behavior has not yet been qualified.
 
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
-  and a durable intent store. Store schema v2 adds an optional stable selected
-  output endpoint ID; existing v1 files load through validation and migrate
-  in memory with no target selected, then persist as v2 on the next write. The
-  Windows graph reports whether that target is present and active, or unknown
+  and a durable intent store. Store schema v3 persists a default-off
+  `experimental_auto_reconcile` flag per route; the reconciliation worker and
+  user-facing opt-in are still pending, so the flag has no runtime effect yet.
+  Existing v1 and v2 documents load through validation and migrate in memory
+  with this flag false. V1 still cannot carry `selected_output_id`, while v2's
+  selected output is preserved; migrated documents persist as v3 on the next
+  write. Explicit `experimental_auto_reconcile: true` under v1/v2 is rejected.
+  The Windows graph reports whether that target is present and active, or unknown
   when the bounded endpoint inventory cannot establish absence. The ID is
   retained while the endpoint is unplugged or policy changes. Windows
   `GET /audio/graph` combines endpoint,
