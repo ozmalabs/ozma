@@ -3,6 +3,39 @@
 **Status:** Evaluation required
 **Related:** [Audio Routing](audio.md) · [Windows Audio Implementation Plan](windows-audio-implementation-plan.md)
 
+## Candidate clearance snapshot — 2026-12-03
+
+No candidate currently clears the combination of Microsoft kernel policy,
+Ozma redistribution rights, and clean install/update/rollback/removal. Published
+vendor claims and release labels are useful screening evidence, but they do
+not substitute for inspecting and testing the exact redistributable package.
+
+| Candidate and exact version | Microsoft kernel policy | Redistribution | Install/update/remove | Current disposition |
+|---|---|---|---|---|
+| VDC/VAD 25.7.23 | **Failed:** hosted Windows SDK SignTool `/kp` audit failed catalog chain to Microsoft Root Cert ([run 46933265018](https://github.com/ozmalabs/ozma/actions/runs/46933265018)). | Open; not established by the signature audit. | Not tested. | Reject this package for normal-security retail integration/distribution. |
+| Virtual Audio Driver 25.7.14 | **Failed:** hosted `/kp` audit rejected catalog chain; timestamp and zero files verified, membership checks not reached ([run 46933498200](https://github.com/ozmalabs/ozma/actions/runs/46933498200)). | Open; upstream source license does not by itself establish binary package rights. | Not tested. | Reject this package for normal-security retail integration/distribution. |
+| [Thesycon TVirtAudio 2.10](https://thesycon.de/eng/virtual_audiodriver.shtml) | Exact evaluation/production package not obtained; current package signatures and Microsoft policy result unknown. | The vendor says pricing and license agreement are available by inquiry; exact Ozma redistribution terms are not published. | Vendor lists an installer/uninstaller utility, but no Ozma install, update, rollback, or removal test exists. The page lists a free 90-day evaluation, renewable on request. | Priority 1 evaluation candidate; no qualification. |
+| [Virtual Audio Streaming SDK](https://www.virtualaudiostreaming.net/sdk-license.html) (version not stated on SDK license page) | Vendor claims elsewhere that its driver is signed; exact SDK package, signer chain, and `/kp` result are unverified. | Vendor claims redistribution under a one-time, no-royalty SDK license; complete terms not reviewed. | Vendor describes install/uninstall APIs/tools; exact package lifecycle behavior is untested. | Conditional comparison candidate; no qualification. |
+| Scream 4.0 | Exact release package not inspected or tested under `/kp`; the README's Windows 11 instructions require disabling Secure Boot and enabling test signing for its documented path. | Repository identifies MS-PL; release packaging rights and exact package contents still need review. | Retail-mode install/update/removal not tested. | Reject as an Ozma local endpoint candidate on current evidence. |
+
+Repository packaging inspection on this date found no tracked `.inf`, `.cat`,
+`.sys`, or `.cab` files. The reviewed Ozma installer/package paths do not
+contain an audio-driver package or install/update/remove integration. This is
+a source-tree observation, not evidence about a built artifact outside the
+repository. No unqualified candidate has been integrated or installed by
+Ozma.
+
+**Next verification step:** obtain Thesycon's current evaluation package and
+license text through the normal owner/vendor process (no vendor contact was
+made for this review). On clean Windows 11 x64 and ARM64 hosts, record exact
+package hashes and inspect every driver binary/catalog with Windows SDK
+SignTool `/kp`; verify retail Code Integrity with Secure Boot and normal
+security settings; review redistribution terms; then test elevated install,
+upgrade, rollback, and clean removal. SignTool `/kp` is necessary evidence,
+not a substitute for the live Code Integrity and lifecycle test. This
+prioritizes evaluation but does not change any implementation-plan exit gate
+or the driver go/no-go.
+
 ## Decision summary
 
 Prioritize an evaluation of Thesycon's [TVirtAudio SDK](https://thesycon.de/eng/virtual_audiodriver.shtml)

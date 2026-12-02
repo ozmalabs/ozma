@@ -67,21 +67,29 @@ Windows runtime behavior has not yet been qualified.
   `ozma-audio` tests, and the release ZIP build. These runs validate hosted
   software compilation, tests, and packaging only; they do not qualify physical
   device behavior, driver trust/install, or end-to-end routing.
+- Commit `592b5d3` adds an explicitly started experimental Windows relay for
+  saved multi-source buses. It connects concurrent process-loopback captures
+  to the saved bus graph and renders the mixed output to the selected endpoint.
+  Hosted Windows CI run
+  [`46960601940`](https://github.com/ozmalabs/ozma/actions/runs/46960601940)
+  passed. This is software CI evidence, not live hardware qualification; the
+  relay remains experimental, and `applies_routes` and
+  `duplicate_prevention_guaranteed` remain false. Do not infer automatic route
+  realization or a no-duplicate guarantee from the relay being available.
 - `ozma-audio` now has a preallocated multi-source PCM synchronizer. It maps
   capture QPC positions to a shared sample-frame clock, bounds per-source
   packet and sample queues, zero-fills and counts underruns, drops/counts late
   frames, and feeds aligned inputs into the saved graph workspace. The
   `MultiSourceMixBusPcmBlockProcessor` queues timestamped encoded packets by
   stable Plumb ID, supports per-source PCM encoding and the bus's declared
-  output encoding, and reuses decode, render, and output buffers. Crate tests
-  passed (179 passed, 1 ignored) in this cycle. It does not resample or correct
-  clock drift and is not yet wired to concurrent Windows capture workers.
-- Saved one-source mix-bus-to-output routes can use the existing explicitly
-  opted-in Windows experimental reconciler. It resolves the stable app and
-  endpoint from a fresh complete graph, tracks saved bus configuration, and
-  handles opt-out, target drift, controls, retry, and shutdown. The read-only
-  preview now reports mix-bus eligibility and planned actions with capacity
-  and process-conflict checks. Both paths keep `applies_routes: false` and
+  output encoding, and reuses decode, render, and output buffers. The
+  multi-source processor is now used by the experimental Windows relay. It
+  does not resample or correct clock drift.
+- The explicitly opted-in Windows experimental relay now handles saved
+  multi-source mix-bus-to-output paths. It resolves source processes and the
+  endpoint from a fresh complete graph and exposes start/stop controls. The
+  read-only preview reports eligibility and planned actions with capacity and
+  process-conflict checks. Both paths keep `applies_routes: false` and
   `duplicate_prevention_guaranteed: false`; hardware behavior is unqualified.
 - The custom Sysvad-derived driver gate now has a planning-only cost envelope
   in the [driver evaluation](windows-audio-driver-evaluation.md): engineering
@@ -106,9 +114,10 @@ Windows runtime behavior has not yet been qualified.
   bus format, master gain/mute, input source/gain/pan/mute/solo/phase and
   channel routing, plus saved bus-to-endpoint routes. The editor enforces the
   schema's size limits and rejects duplicate or cyclic bus graphs. Controls and
-  route rows label changes as saved/not applied. This is a saved-intent editor,
-  not a realized mixer UI: neither Windows nor PipeWire currently realizes
-  these buses, and no active runtime status is claimed.
+  route rows label changes as saved/not applied. This remains a saved-intent
+  editor rather than a realized mixer UI. Windows has an explicitly started
+  experimental relay for eligible bus-to-output routes; automatic realization
+  and an active applied-route status are not claimed.
 - `ozma-audio` now provides a bounded block-level float PCM mix primitive for
   saved bus inputs. It validates bus/sample-rate/channel/frame bounds, honors
   gain, pan, mute, solo, phase inversion, and explicit channel routing, and
@@ -569,27 +578,23 @@ Windows runtime behavior has not yet been qualified.
 
 The following are not yet implemented or validated:
 
-- General capture-to-render app routing and automatic saved-route realization.
-  An explicitly started experimental relay can now take one active stable
-  `exe:` source, process it through a saved one-source mix bus, and render it
-  to that bus route's selected endpoint when the captured format matches
-  exactly. The controller reports the relay and bus ID, and the UI exposes
-  start/stop actions. The live path does not yet support multiple sources,
-  resampling, virtual capture outputs, normal route application, or a
-  no-duplicate guarantee.
+- Automatic saved-route realization and normal route application. An
+  explicitly started experimental relay can take multiple active stable
+  `exe:` sources, process them through a saved multi-source bus graph, and
+  render the mix to the bus route's selected endpoint. The controller reports
+  relay and bus state, and the UI exposes start/stop actions. This relay is not
+  automatic policy enforcement and does not imply that arbitrary stored routes
+  are applied. It does not yet support resampling, virtual capture outputs, or
+  a no-duplicate guarantee.
   The relay starts process-loopback capture and then acquires a verified
   process-tree session mute lease, which restores prior mute state at teardown.
   Capture can begin before the lease is acquired, and session discovery/mute
   updates are not atomic with playback, so the lease does not guarantee
-  duplicate-free playback or reassign an app's existing stream. The reusable
-  audio crate now provides bounded timestamp queues, common-frame alignment,
-  explicit underrun/format errors, and multi-source graph processing. The live
-  relay manager still captures one process per relay group and feeds that
-  source directly to one render worker; it does not yet fan in multiple process
-  captures, coordinate their mute leases, or schedule aligned output windows.
-  Integrating those pieces and qualifying startup, drift, underruns, and source
-  restoration on Windows remain required before multi-source relay can be
-  enabled or reported as an applied route.
+  duplicate-free playback or reassign an app's existing stream. The live
+  multi-source relay fans in process captures and renders aligned output
+  windows through the saved graph, but startup timing, drift, underruns,
+  capture/mute ordering, and source restoration still require live Windows
+  qualification before this can be reported as an applied route.
 - Enforcement of `Follow Windows default` or `Keep my routes` during default
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
