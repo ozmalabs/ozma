@@ -68,8 +68,18 @@ class ControlBinding:
     value: Any = None    # Fixed value for buttons (e.g. scenario_id, +1/-1)
     session: str | None = None  # GSMTC selector for media.seek, separate from continuous value
     selector: str | None = None  # Explicit endpoint/session selector for Core Audio controls
+    destination_id: str | None = None  # Stable destination Plumb ID for audio.route.output
     to_target: Callable[[Any], Any] | None = None     # e.g. MIDI 0-127 → float 0-1
     from_target: Callable[[Any], Any] | None = None   # e.g. float 0-1 → MIDI 0-127
+
+    def __post_init__(self) -> None:
+        if self.destination_id is not None and (
+            not isinstance(self.destination_id, str)
+            or not self.destination_id.strip()
+            or len(self.destination_id.encode("utf-8")) > 128
+            or any(unicodedata.category(char) == "Cc" for char in self.destination_id)
+        ):
+            raise ValueError("destination_id must be a stable Plumb ID of at most 128 UTF-8 bytes")
 
 
 @dataclass
@@ -152,6 +162,7 @@ class ControlSurface:
                     "target": c.binding.target if c.binding else None,
                     "session": c.binding.session if c.binding else None,
                     "selector": c.binding.selector if c.binding else None,
+                    "destination_id": c.binding.destination_id if c.binding else None,
                 }
                 for name, c in self.controls.items()
             },
@@ -262,6 +273,7 @@ class ControlManager:
                 action_value,
                 session=binding.session,
                 selector=binding.selector,
+                destination_id=binding.destination_id,
             )
 
     async def _start_rust_driver_reader(self) -> None:

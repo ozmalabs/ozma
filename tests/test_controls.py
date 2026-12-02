@@ -145,6 +145,40 @@ class TestControlManager(unittest.TestCase):
             json.loads(request.data), {"destination_id": "output-plumb-1"}
         )
 
+    def test_physical_control_binding_invokes_saved_route_output(self):
+        surface = ControlSurface("streamdeck")
+        surface.controls["route_output"] = Control(
+            name="route_output",
+            surface_id="streamdeck",
+            binding=ControlBinding(
+                action="audio.route.output",
+                target="node1",
+                selector="route-1",
+                destination_id="output-plumb-1",
+            ),
+        )
+        self.mgr.register_surface(surface)
+        with patch.object(
+            self.mgr,
+            "_proxy_saved_route_control",
+            new=AsyncMock(return_value={"ok": True, "saved_only": True}),
+        ) as proxy:
+            self._run(self.mgr.on_control_changed("streamdeck", "route_output", True))
+
+        proxy.assert_awaited_once_with(
+            "node1",
+            "route-1",
+            "audio.route.output",
+            True,
+            destination_id="output-plumb-1",
+        )
+        serialized = surface.to_dict()["controls"]["route_output"]["destination_id"]
+        self.assertEqual(serialized, "output-plumb-1")
+
+    def test_control_binding_rejects_invalid_destination_id(self):
+        with self.assertRaises(ValueError):
+            ControlBinding(action="audio.route.output", destination_id="bad\noutput")
+
     def test_saved_route_toggle_rejects_stale_route_without_post(self):
         node = self.state.nodes["node1"]
         node.host = "127.0.0.1"

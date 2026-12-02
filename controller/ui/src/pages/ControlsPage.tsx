@@ -6,6 +6,7 @@ interface ControlBinding {
   value: any
   session?: string | null
   selector?: string | null
+  destination_id?: string | null
 }
 
 interface Control {

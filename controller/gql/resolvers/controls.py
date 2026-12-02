@@ -80,6 +80,7 @@ async def _resolve_control_surfaces_impl(info: Info) -> list[ControlSurfaceType]
                             value=binding_data.get("value"),
                             session=str(binding_data.get("session")) if binding_data.get("session") is not None else None,
                             selector=str(binding_data.get("selector")) if binding_data.get("selector") is not None else None,
+                            destination_id=str(binding_data.get("destination_id")) if binding_data.get("destination_id") is not None else None,
                         )
                 elif isinstance(binding_data, str):
                     # Fallback for string format

@@ -568,7 +568,7 @@ Windows runtime behavior has not yet been qualified.
   node control API accepts partial gain or mute updates to avoid overwriting
   the other field. These actions still report `experimental: true` and
   `applies_routes: false`, including when they also update an active relay.
-- Ozma widgets/control surfaces can select a saved route's output with the
+- Ozma widgets and physical control bindings can select a saved route's output with the
   explicit `audio.route.output` action. The descriptor names both the stable
   route ID and the destination Plumb ID. The node checks that the saved Plumb
   is a physical/virtual sink, that its stable endpoint appears exactly once in

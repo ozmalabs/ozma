@@ -100,6 +100,7 @@ class EvdevSurface(ControlSurface):
                 value=binding_cfg.get("value"),
                 session=binding_cfg.get("session"),
                 selector=binding_cfg.get("selector"),
+                destination_id=binding_cfg.get("destination_id"),
             )
             self._button_map[code] = (name, binding)
             self.controls[name] = Control(name=name, surface_id=self.id, binding=binding)
@@ -114,6 +115,7 @@ class EvdevSurface(ControlSurface):
                 target=axis_cfg.get("target", ""),
                 session=axis_cfg.get("session"),
                 selector=axis_cfg.get("selector"),
+                destination_id=axis_cfg.get("destination_id"),
             )
             min_val = axis_cfg.get("min", 0)
             max_val = axis_cfg.get("max", 255)
@@ -130,6 +132,7 @@ class EvdevSurface(ControlSurface):
                 target=rel_cfg.get("target", ""),
                 session=rel_cfg.get("session"),
                 selector=rel_cfg.get("selector"),
+                destination_id=rel_cfg.get("destination_id"),
             )
             self._rel_map[code] = (name, binding)
             self.controls[name] = Control(name=name, surface_id=self.id, binding=binding)
