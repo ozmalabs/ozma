@@ -81,6 +81,12 @@ Windows runtime behavior has not yet been qualified.
   and packet drops. It is not wired into a route API and does not mute or
   reassign source sessions; using it alone would duplicate source playback.
   Source-session handling and end-to-end routing remain unimplemented.
+- A bounded Windows discovery primitive now snapshots the current target
+  process tree and matches active render sessions by PID. It caps process,
+  endpoint, and session counts and is not wired to routing. It does not mute
+  sessions, restore prior controls, or track child processes/sessions created
+  after its snapshot; it therefore provides no duplicate-audio guarantee. A
+  reversible, worker-owned mute lease remains a separate unimplemented step.
 
 The following are not yet implemented or validated:
 
