@@ -314,7 +314,7 @@ impl AudioReframer {
                 self.channels,
                 samples,
             )?);
-            self.next_sequence += 1;
+            self.next_sequence = self.next_sequence.saturating_add(1);
             self.next_pts_micros = self
                 .next_pts_micros
                 .saturating_add(u64::from(self.frame_micros));
@@ -338,7 +338,7 @@ impl AudioReframer {
             samples,
         )
         .ok()?;
-        self.next_sequence += 1;
+        self.next_sequence = self.next_sequence.saturating_add(1);
         self.next_pts_micros = self
             .next_pts_micros
             .saturating_add(u64::from(self.frame_micros));
@@ -385,5 +385,15 @@ mod reframer_tests {
     fn rejects_a_sample_rate_change() {
         let mut reframer = AudioReframer::new(48_000, 2, 20_000).unwrap();
         assert!(reframer.push(frame(44_100, 2, vec![0; 882], 0)).is_err());
+    }
+
+    #[test]
+    fn sequence_stays_monotonic_at_u64_max() {
+        let mut reframer = AudioReframer::new(48_000, 2, 20_000).unwrap();
+        reframer.next_sequence = u64::MAX;
+        let frames = reframer.push(frame(48_000, 2, vec![0; 1_920], 0)).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].sequence, u64::MAX);
+        assert_eq!(reframer.next_sequence, u64::MAX);
     }
 }
