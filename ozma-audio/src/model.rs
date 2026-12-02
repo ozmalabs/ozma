@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Backend-neutral audio graph values.
+//!
+//! These DTOs separate durable Ozma IDs from transient IDs assigned by an
+//! operating-system audio backend. They describe observed state and desired
+//! route intent; they do not create or mutate an audio graph.
+
+use serde::{Deserialize, Serialize};
+
+/// A snapshot of one or more audio backends in the Ozma graph.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioGraph {
+    /// Version of this serialized graph contract.
+    pub schema_version: u16,
+    /// Backends that contribute objects to this graph and their health.
+    pub backends: Vec<AudioBackendState>,
+    /// Discovered physical, virtual, and network audio endpoints.
+    pub endpoints: Vec<AudioEndpoint>,
+    /// Discovered application streams.
+    pub streams: Vec<AudioStream>,
+    /// Desired routes and their current runtime realization.
+    pub routes: Vec<AudioRoute>,
+    /// System defaults and Ozma's policy for handling default changes.
+    pub defaults: AudioDefaultDevices,
+    /// True when the snapshot was bounded and some objects were omitted.
+    pub truncated: bool,
+}
+
+/// Health and broad capabilities of one graph adapter.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioBackendState {
+    /// Stable, namespaced backend ID such as `windows.wasapi`.
+    pub id: String,
+    /// Human-facing backend name.
+    pub name: String,
+    /// Backend health and availability.
+    pub runtime: AudioRuntime,
+    /// Operations this backend can provide in general.
+    pub capabilities: AudioCapabilities,
+}
+
+/// A durable Ozma endpoint backed by a runtime audio object when available.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioEndpoint {
+    /// Stable Ozma identity. Never use a backend's transient object index here.
+    pub id: String,
+    /// User-facing endpoint name.
+    pub name: String,
+    /// Physical, virtual, or network endpoint kind.
+    pub kind: AudioEndpointKind,
+    /// Signal direction supported by this endpoint.
+    pub direction: AudioDirection,
+    /// Operations exposed by the active backend for this endpoint.
+    pub capabilities: AudioCapabilities,
+    /// Current backend object and realization state, if present.
+    pub runtime: AudioRuntime,
+}
+
+/// A durable Ozma identity for an application's audio stream.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioStream {
+    /// Stable Ozma identity for this application stream role.
+    pub id: String,
+    /// Stable application identity, such as a package ID or executable rule.
+    pub application_id: String,
+    /// User-facing application or stream name.
+    pub name: String,
+    /// Signal direction relative to the application.
+    pub direction: AudioDirection,
+    /// Endpoint currently carrying this stream, if any.
+    pub endpoint_id: Option<String>,
+    /// Operations exposed for this stream by the active backend.
+    pub capabilities: AudioCapabilities,
+    /// Current backend stream and realization state, if present.
+    pub runtime: AudioRuntime,
+}
+
+/// A durable connection intent between two Ozma endpoints or streams.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioRoute {
+    /// Stable Ozma identity for the route.
+    pub id: String,
+    /// Stable Ozma ID of the source endpoint or stream.
+    pub source_id: String,
+    /// Stable Ozma ID of the destination endpoint or stream.
+    pub destination_id: String,
+    /// Whether Ozma should currently realize this route.
+    pub enabled: bool,
+    /// Current realization status.
+    pub status: AudioRouteStatus,
+    /// Backend link or route object, when one exists.
+    pub runtime: AudioRuntime,
+}
+
+/// Endpoint operations supported by the active backend.
+///
+/// A false value means the operation is not supported for this object; it
+/// does not imply that the operation is globally unavailable on the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioCapabilities {
+    /// The object can provide captured audio.
+    pub capture: bool,
+    /// The object can accept rendered audio.
+    pub playback: bool,
+    /// Ozma can change its graph connection or destination.
+    pub routing: bool,
+    /// Ozma can read or set its volume.
+    pub volume: bool,
+    /// Ozma can read or set its mute state.
+    pub mute: bool,
+    /// The endpoint can expose or change its native channel configuration.
+    pub channel_configuration: bool,
+    /// A cooperating application exposes media transport controls.
+    pub media_controls: bool,
+}
+
+/// System defaults and Ozma's handling policy for endpoint changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioDefaultDevices {
+    /// Whether Ozma follows current system defaults or preserves user routes.
+    pub policy: AudioDefaultPolicy,
+    /// Current system render endpoint's stable Ozma ID, when known.
+    pub system_output_id: Option<String>,
+    /// Current system capture endpoint's stable Ozma ID, when known.
+    pub system_input_id: Option<String>,
+    /// Ozma's selected physical or virtual render target, when pinned.
+    pub selected_output_id: Option<String>,
+    /// Ozma's selected capture target, when pinned.
+    pub selected_input_id: Option<String>,
+    /// State of the selected policy against the current system defaults.
+    pub status: AudioDefaultStatus,
+}
+
+/// Policy for system default endpoint changes, including hot-plug events.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioDefaultPolicy {
+    /// Follow the operating system's current default endpoints.
+    #[default]
+    FollowSystem,
+    /// Keep the selected Ozma targets and existing application routes.
+    KeepSelectedRoutes,
+}
+
+/// Whether the default-device policy currently has its intended effect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioDefaultStatus {
+    /// Ozma is following the system defaults.
+    #[default]
+    FollowingSystem,
+    /// Pinned selections are active and available.
+    Pinned,
+    /// The OS default changed while Ozma is preserving pinned routes.
+    SystemChanged,
+    /// A pinned endpoint is absent or unavailable.
+    PinnedUnavailable,
+}
+
+/// Broad endpoint class independent of the backend's naming convention.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioEndpointKind {
+    Physical,
+    Virtual,
+    Network,
+}
+
+/// Audio signal direction relative to an endpoint or application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioDirection {
+    /// The endpoint or application provides audio to the graph.
+    Source,
+    /// The endpoint or application consumes audio from the graph.
+    Sink,
+    Bidirectional,
+}
+
+/// Current state of a desired route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioRouteStatus {
+    /// Route is configured and active in a backend.
+    Active,
+    /// A required source, destination, or backend object is not present.
+    #[default]
+    Absent,
+    /// Backend has not finished applying the route.
+    Pending,
+    /// Backend could not realize the route.
+    Unavailable,
+    /// This backend does not implement the requested route behavior.
+    Unsupported,
+}
+
+/// Current runtime realization of a durable Ozma object.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioRuntime {
+    /// Current presence and health of the runtime object.
+    pub status: AudioRuntimeStatus,
+    /// Namespaced backend identifier, for example windows.wasapi.
+    pub backend: Option<String>,
+    /// Transient backend object ID; never use as the durable Ozma ID.
+    pub backend_object_id: Option<String>,
+    /// Human-readable detail for unavailable, degraded, or unsupported state.
+    pub detail: Option<String>,
+}
+
+/// Presence and health of an endpoint, stream, or backend route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioRuntimeStatus {
+    /// The configured object has no current backend realization.
+    #[default]
+    Absent,
+    /// The backend has discovered the object but it is not carrying audio.
+    Discovered,
+    /// The object is currently active.
+    Active,
+    /// The object is present but idle.
+    Idle,
+    /// The backend could not create or maintain the object.
+    Unavailable,
+    /// The object is only partially functioning.
+    Degraded,
+    /// The backend does not support the requested object or operation.
+    Unsupported,
+}

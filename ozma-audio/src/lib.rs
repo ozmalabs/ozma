@@ -99,6 +99,7 @@ pub mod error;
 pub mod fake;
 pub mod frame;
 pub mod graph;
+pub mod model;
 pub mod opus;
 pub mod pipewire;
 pub mod room;
@@ -128,6 +129,11 @@ pub use frame::{
 pub use graph::{
     read_graph, AudioGraphLink, AudioGraphNode, AudioGraphSnapshot, AudioGraphStream,
     GRAPH_TIMEOUT, MAX_GRAPH_NODES, MAX_GRAPH_STREAMS,
+};
+pub use model::{
+    AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
+    AudioDefaultStatus, AudioDirection, AudioEndpoint, AudioEndpointKind, AudioGraph, AudioRoute,
+    AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioStream,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pipewire::PipeWireCapture;
