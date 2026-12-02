@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -22,6 +22,7 @@ use crate::windows_process_mute_lease::WindowsProcessMuteLease;
 const MAX_ACTIVE_RELAYS: usize = 4;
 const MAX_RETAINED_RELAYS: usize = 64;
 const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(100);
+const SOURCE_AUDIO_STATUS_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Serialize)]
 pub struct WindowsProcessRelayStatus {
@@ -427,6 +428,7 @@ fn supervise_relay(
 ) {
     let mut terminal_error = None;
     let mut stopped_by_request = false;
+    let initialized_at = Instant::now();
 
     loop {
         if stop.try_recv().is_ok() {
@@ -483,6 +485,12 @@ fn supervise_relay(
                 if snapshot.rendered_frames > 0 {
                     snapshot.status = "experimental_rendering_unverified".to_owned();
                     snapshot.detail = Some("Frames were submitted to the WASAPI render client; this is not confirmation of acoustic output. Input packet/frame and Core Audio silent-flag counts are diagnostic only. Interaction with source-session mute has not been validated.".to_owned());
+                } else if snapshot.input_packets_received > 0 {
+                    snapshot.status = "experimental_waiting_for_render".to_owned();
+                    snapshot.detail = Some("Source packets were received, but no frames have been submitted to WASAPI yet. Render output has not been confirmed.".to_owned());
+                } else if initialized_at.elapsed() >= SOURCE_AUDIO_STATUS_GRACE {
+                    snapshot.status = "experimental_waiting_for_source_audio".to_owned();
+                    snapshot.detail = Some("Workers remain active, but no process-loopback source packets arrived during the initial 2 second observation window. This does not establish route or endpoint health.".to_owned());
                 }
             }
         }

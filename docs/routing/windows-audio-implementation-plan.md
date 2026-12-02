@@ -169,9 +169,14 @@ Windows runtime behavior has not yet been qualified.
   the refreshing source-session mute lease, and WASAPI rendering to one
   explicitly selected endpoint. It is limited to four active transient-PID
   relays, supports start/list/stop, and monitors render and mute-lease worker
-  termination. Status distinguishes startup, unverified frame submission,
-  failure, and stop; it never reports `applies_routes: true` or a healthy/applied
-  graph route. The PID is not persisted. Dropping the manager signals and joins
+  termination. After worker initialization, status reports
+  `experimental_waiting_for_source_audio` if no process-loopback packets arrive
+  within two seconds, or `experimental_waiting_for_render` when packets arrive
+  but no render frames have yet been submitted. Submitted frames transition to
+  `experimental_rendering_unverified`; this is not confirmation of acoustic
+  output. Status also distinguishes startup, failure, and stop; it never reports
+  `applies_routes: true` or a healthy/applied graph route. The PID is not
+  persisted. Dropping the manager signals and joins
   remaining relay supervisors so graceful node shutdown waits for renderer,
   capture, and best-effort mute restoration; abrupt process termination still
   cannot guarantee OS-level restoration. Starts are serialized by a separate

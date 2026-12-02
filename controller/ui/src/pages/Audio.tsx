@@ -268,7 +268,7 @@ interface WindowsProcessRelay {
   experimental: boolean
   applies_routes: boolean
   duplicate_prevention_guaranteed: boolean
-  status: 'experimental_starting' | 'experimental_rendering_unverified' | 'failed' | 'stopped' | string
+  status: 'experimental_starting' | 'experimental_waiting_for_source_audio' | 'experimental_waiting_for_render' | 'experimental_rendering_unverified' | 'failed' | 'stopped' | string
   input_packets_received?: number
   input_frames_received?: number
   silent_packets_received?: number
@@ -279,6 +279,18 @@ interface WindowsProcessRelay {
   source_session_poll_interval_ms: number
   detail?: string | null
   error?: string | null
+}
+
+function windowsRelayStatusLabel(status?: string): string | undefined {
+  switch (status) {
+    case 'experimental_starting': return 'Starting'
+    case 'experimental_waiting_for_source_audio': return 'Waiting for source audio'
+    case 'experimental_waiting_for_render': return 'Source received · awaiting render'
+    case 'experimental_rendering_unverified': return 'Rendering · unverified'
+    case 'failed': return 'Failed'
+    case 'stopped': return 'Stopped'
+    default: return status
+  }
 }
 
 function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
@@ -438,15 +450,7 @@ function WindowsProcessRelayControls({
     candidate.status !== 'stopped' && candidate.status !== 'failed'
   ) ?? [...relays].reverse()[0]
   const active = Boolean(relay && relay.status !== 'stopped' && relay.status !== 'failed')
-  const statusLabel = relay?.status === 'experimental_starting'
-    ? 'Starting'
-    : relay?.status === 'experimental_rendering_unverified'
-      ? 'Rendering · unverified'
-      : relay?.status === 'failed'
-        ? 'Failed'
-        : relay?.status === 'stopped'
-          ? 'Stopped'
-          : relay?.status
+  const statusLabel = windowsRelayStatusLabel(relay?.status)
 
   return (
     <div className="mt-3 rounded border border-amber-400/15 bg-amber-400/5 p-3 space-y-2">
@@ -534,15 +538,7 @@ function WindowsSavedRouteRelay({
       && preflight?.experimental_relay_eligibility === 'eligible'
   )
   const preflightStatusLabel = preflight?.status.replaceAll('_', ' ')
-  const relayStateLabel = latestRelay?.status === 'experimental_starting'
-    ? 'Starting'
-    : latestRelay?.status === 'experimental_rendering_unverified'
-      ? 'Rendering · unverified'
-      : latestRelay?.status === 'failed'
-        ? 'Failed'
-        : latestRelay?.status === 'stopped'
-          ? 'Stopped'
-          : latestRelay?.status
+  const relayStateLabel = windowsRelayStatusLabel(latestRelay?.status)
 
   return (
     <div className="mt-3 rounded border border-white/5 bg-black/10 p-3 space-y-2">
