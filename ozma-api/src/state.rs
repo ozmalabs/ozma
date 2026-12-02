@@ -16,6 +16,11 @@ use ozma_protocol::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
+/// Maximum number of sessions retained by the in-memory backend. The API can
+/// be reached by an authenticated client repeatedly creating sessions; keep
+/// abandoned records from growing memory without bound.
+pub const MAX_MEMORY_SESSIONS: usize = 256;
+
 /// An ingest failure the browser WebSocket can report without tearing down the
 /// connection. Implementations choose stable, snake-case codes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,11 +339,15 @@ impl NodeBackend for MemoryBackend {
         let id = SessionId::new(self.next_id("session"));
         let permissions = ozma_protocol::PermissionSet::all();
         let session = Session::new(id.clone(), spec, permissions, now);
-        self.inner
-            .lock()
-            .expect("backend lock")
-            .sessions
-            .insert(id, session.clone());
+        let mut state = self.inner.lock().expect("backend lock");
+        if state.sessions.len() >= MAX_MEMORY_SESSIONS {
+            return Err(ApiError::new(
+                ozma_protocol::error::codes::CONFLICT,
+                "The in-memory session limit has been reached",
+            )
+            .with_details(serde_json::json!({"limit": MAX_MEMORY_SESSIONS})));
+        }
+        state.sessions.insert(id, session.clone());
         let _ = self.events.send(SessionEvent::StateChanged {
             session_id: session.id.clone(),
             state: session.state,
@@ -500,5 +509,37 @@ impl NodeBackend for MemoryBackend {
 
     fn subscribe(&self) -> broadcast::Receiver<SessionEvent> {
         self.events.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(index: usize) -> SessionSpec {
+        SessionSpec {
+            client_id: ozma_protocol::ClientId::new(format!("client-{index}")),
+            principal: "test".to_owned(),
+            tracks: Vec::new(),
+            audio: Default::default(),
+            input: Default::default(),
+            privacy: Default::default(),
+            transport: Default::default(),
+            quality: None,
+            ttl_seconds: 3_600,
+        }
+    }
+
+    #[test]
+    fn memory_backend_rejects_unbounded_session_growth() {
+        let backend = MemoryBackend::fake();
+        for index in 0..MAX_MEMORY_SESSIONS {
+            backend.create_session(spec(index)).expect("session fits");
+        }
+        let error = backend
+            .create_session(spec(MAX_MEMORY_SESSIONS))
+            .unwrap_err();
+        assert_eq!(error.code, ozma_protocol::error::codes::CONFLICT);
+        assert_eq!(backend.list_sessions().len(), MAX_MEMORY_SESSIONS);
     }
 }
