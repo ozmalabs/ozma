@@ -21,8 +21,8 @@ struct Reading {
     timestamp: f64,
 }
 
-struct State<'a> {
-    runner: DeviceRunner<'a>,
+struct State {
+    runner: DeviceRunner,
     initialized: bool,
     latest: Option<Reading>,
     history: VecDeque<Reading>,
@@ -30,18 +30,18 @@ struct State<'a> {
 
 /// Runs a compiled IR sensor through Ozma's allowlisted bus service and exposes
 /// its declared output names and units through the existing sensor API.
-pub struct DeviceIrSensor<'a> {
+pub struct DeviceIrSensor {
     address: u8,
     device_id: String,
     outputs: BTreeMap<String, Output>,
-    state: Mutex<State<'a>>,
+    state: Mutex<State>,
 }
 
-impl<'a> DeviceIrSensor<'a> {
+impl DeviceIrSensor {
     /// Construct from a decoded artifact and explicitly configured node bus
     /// mappings. The artifact must already have passed `decode_artifact`.
     pub fn new(
-        artifact: &'a CompiledArtifact,
+        artifact: &CompiledArtifact,
         bus_state: BusState,
         i2c_bus_numbers: BTreeMap<String, u16>,
         spi_device_paths: BTreeMap<String, String>,
@@ -157,7 +157,7 @@ impl<'a> DeviceIrSensor<'a> {
     }
 }
 
-impl ExpansionSensor for DeviceIrSensor<'_> {
+impl ExpansionSensor for DeviceIrSensor {
     fn address(&self) -> u8 {
         self.address
     }

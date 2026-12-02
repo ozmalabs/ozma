@@ -53,7 +53,7 @@ pub enum BusAction {
 /// platform's configured allowlists and timeouts before touching a device.
 pub trait DeviceIo {
     fn perform(&mut self, binding: &BusBinding, action: BusAction)
-        -> Result<Option<Value>, String>;
+    -> Result<Option<Value>, String>;
     fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String>;
 }
 
@@ -65,15 +65,15 @@ pub struct ExecutionResult {
 /// Stateful program instance. Values written during initialization remain
 /// available to later samples and controls, which supports devices that load
 /// calibration coefficients once and reuse them for each measurement.
-pub struct DeviceInstance<'a> {
-    spec: &'a DeviceSpec,
+pub struct DeviceInstance {
+    spec: DeviceSpec,
     vars: BTreeMap<String, Value>,
     values: BTreeMap<String, Value>,
     initialized: bool,
 }
 
-impl<'a> DeviceInstance<'a> {
-    pub fn new(spec: &'a DeviceSpec) -> Result<Self, ExecutionError> {
+impl DeviceInstance {
+    pub fn new(spec: &DeviceSpec) -> Result<Self, ExecutionError> {
         validate(spec, ValidationLimits::default()).map_err(|diagnostics| ExecutionError {
             path: "spec".into(),
             message: diagnostics
@@ -83,7 +83,7 @@ impl<'a> DeviceInstance<'a> {
                 .join("; "),
         })?;
         Ok(Self {
-            spec,
+            spec: spec.clone(),
             vars: BTreeMap::new(),
             values: BTreeMap::new(),
             initialized: false,
@@ -101,7 +101,7 @@ impl<'a> DeviceInstance<'a> {
             });
         }
         run_steps(
-            self.spec,
+            &self.spec,
             &self.spec.program.init,
             "program.init",
             io,
@@ -117,7 +117,7 @@ impl<'a> DeviceInstance<'a> {
     pub fn sample(&mut self, io: &mut impl DeviceIo) -> Result<ExecutionResult, ExecutionError> {
         self.ensure_initialized()?;
         run_steps(
-            self.spec,
+            &self.spec,
             &self.spec.program.sample,
             "program.sample",
             io,
@@ -145,7 +145,7 @@ impl<'a> DeviceInstance<'a> {
                 message: "unknown control".into(),
             })?;
         run_steps(
-            self.spec,
+            &self.spec,
             steps,
             &format!("program.controls.{name}"),
             io,

@@ -49,7 +49,7 @@ fn transcript(frame: Vec<u8>) -> Transcript {
     }
 }
 
-fn initialize(instance: &mut DeviceInstance<'_>) {
+fn initialize(instance: &mut DeviceInstance) {
     let mut io = Transcript {
         expected: VecDeque::new(),
         delays: Vec::new(),
