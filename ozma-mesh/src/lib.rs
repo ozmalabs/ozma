@@ -12,6 +12,8 @@
 //! | [`discovery`] | mDNS browse, advertisement validation, dedupe/expiry |
 //! | [`manager`] | [`MeshManager`] — userspace lifecycle, peer table, mDNS |
 //! | [`kernel`] | [`KernelWireguard`] — Linux `wireguard` link, peers, routes, `wg` status |
+//! | [`transport`] | [`MeshTransport`], [`MeshLink`], selection and single-active guard |
+//! | [`quic_tunnel`] | IP-over-QUIC datagram tunnel, TLS 1.3 mutual certificate pinning |
 //!
 //! ## Quick start
 //!
@@ -50,7 +52,12 @@ pub mod keys;
 pub mod manager;
 pub mod node;
 pub mod pump;
+#[cfg(feature = "quic")]
+pub mod quic_tunnel;
 pub mod rotation;
+pub mod transport;
+#[cfg(all(target_os = "linux", feature = "tun"))]
+pub mod tun_bridge;
 pub mod tunnel;
 pub mod ztna_fleet;
 
@@ -90,4 +97,17 @@ pub use rotation::{
     RotationStatus, DEFAULT_GRACE, DEFAULT_ROTATE_JITTER_SECS, MAX_GRACE, MAX_ROTATE_HOURS,
     MAX_ROTATE_JITTER_SECS, MIN_GRACE, MIN_ROTATE_HOURS,
 };
+pub use transport::{
+    compiled_transports, format_certificate_fingerprint, format_transport_list,
+    parse_certificate_fingerprint, parse_transport_list, MeshLink, MeshLinkStats, MeshTransport,
+    MeshTransportGuard, MeshTransportPreference, TunnelDescriptor, WgMeshLink, DEFAULT_MESH_ALPN,
+    DEFAULT_QUIC_TUNNEL_MTU, MAX_QUIC_TUNNEL_MTU, MESH_TRANSPORT_ENV, MIN_QUIC_TUNNEL_MTU,
+    WG_INNER_MTU,
+};
 pub use tunnel::WgTunnel;
+
+#[cfg(feature = "quic")]
+pub use quic_tunnel::{
+    MeshTlsIdentity, QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector, QuicTunnelListener,
+    TrustedMeshPeer, QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
+};

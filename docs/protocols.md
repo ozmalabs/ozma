@@ -144,11 +144,69 @@ logs or session events. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
+## Mesh transports (QUIC alternative to WireGuard)
+
+The mesh overlay (`10.200.0.0/16`, routes, DNS and policy) can be carried by
+either WireGuard or a QUIC tunnel. Addressing and routing are identical; only
+the encrypted link changes. A peer has exactly one active transport at a time
+and never runs both simultaneously.
+
+The SDK schema is additive:
+
+- `ozma.v1.MeshTransport` — `MESH_TRANSPORT_WIREGUARD` or
+  `MESH_TRANSPORT_QUIC`.
+- `ozma.v1.TunnelDescriptor` — transport, endpoint, optional certificate
+  fingerprint and ALPN, and the inner MTU.
+
+`ozma-mesh` exposes the runtime model:
+
+- `MeshTransport` (serde `wireguard`/`quic`) and `TunnelDescriptor` mirror the
+  proto. QUIC descriptors require a certificate fingerprint.
+- `MeshLink` is the common link contract: establish/close, send/receive
+  complete inner IP packets, peer identity, MTU and stats. `WgMeshLink` wraps
+  the existing boringtun tunnel without changing the manager/dataplane path;
+  `QuicMeshLink` implements the QUIC tunnel.
+- `MeshTransportGuard` rejects a second transport for a peer; switching
+  requires draining and deactivating the old link first.
+
+Selection uses `OZMA_MESH_TRANSPORT`:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | WireGuard when both peers advertise it, otherwise QUIC |
+| `wg` / `wireguard` | Require WireGuard; typed error if either side lacks it |
+| `quic` | Require the QUIC tunnel; typed error if either side lacks it |
+
+Explicit values never silently fall back. Controller/Connect advertisement of
+`mesh.transports=wg,quic` is the next slice; this slice implements local
+selection and the single-active guard.
+
+### QUIC tunnel dataplane
+
+- ALPN `ozma-mesh/1`, TLS 1.3 only. No custom cryptography.
+- Each QUIC DATAGRAM carries `[version: u8 = 1][inner IP packet]`.
+  MASQUE CONNECT-IP (RFC 9484) is the target; the compact datagram frame is
+  the documented fallback until a vetted MASQUE/HTTP-3 implementation lands
+  behind the same `MeshLink` contract.
+- The inner MTU is 1280 or lower and is lowered further to the connection's
+  datagram budget. Oversized packets get a typed
+  `MeshError::TunnelPacketTooLarge` before they reach QUIC, so a narrow path
+  cannot black-hole large packets. The TUN MTU must be set from the
+  established link's MTU; MSS clamping remains dataplane work.
+- Authentication is mutual certificate pinning: the client pins the server
+  certificate SHA-256 from the mesh record, and the listener requires a client
+  certificate from its trusted set. An unauthenticated listener/client mode
+  does not exist. The shared mesh CA is not provisioned yet, so fingerprints
+  are the current root of trust; this gap and the controller/Connect QUIC
+  relay work are tracked in the QUIC/TURN plan.
+- Linux TUN attachment reuses the existing bounded packet pump behind the
+  `tun` crate feature. Tests use in-memory endpoints and require no root.
+
 ---
 
 ## Security Envelope
 
-All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. No individual protocol needs its own encryption layer.
+All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. No individual protocol needs its own encryption layer.
 
 See [security.md](security.md) for the full security architecture.
 
@@ -169,6 +227,10 @@ Port 51820 is the only port exposed on the physical network. All other ports are
 | 7381 | TCP | Any → Controller | MCP server (AI agent interface) |
 | 7382 | TCP | Node → Controller | Node HTTP API |
 | 443 | TCP | Any → Controller | HTTPS (service proxy, when certs available) |
+
+When `OZMA_MESH_TRANSPORT=quic` (or `auto` selects the QUIC tunnel), the mesh
+link listens on its own configurable UDP port instead of 51820. WireGuard's
+port remains 51820 and the two transports are never active to the same peer.
 
 ---
 

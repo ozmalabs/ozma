@@ -9,6 +9,7 @@
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use boringtun::noise::{Tunn, TunnResult};
 use tokio::net::UdpSocket;
@@ -152,6 +153,69 @@ impl WgTunnel {
             }
             TunnResult::Done => Ok(None),
         }
+    }
+
+    /// Send a WireGuard handshake initiation to the peer.
+    ///
+    /// The response is consumed by [`WgTunnel::recv_plaintext`] or
+    /// [`WgTunnel::receive_packet`]; callers that use this standalone link
+    /// must keep receiving.
+    pub async fn initiate_handshake(&mut self) -> Result<(), MeshError> {
+        let mut out = vec![0u8; 148];
+        let result = {
+            self.inner
+                .lock()
+                .unwrap()
+                .format_handshake_initiation(&mut out, false)
+        };
+        match result {
+            TunnResult::WriteToNetwork(packet) => {
+                self.socket.send_to(packet, self.peer_addr).await?;
+                debug!(peer = %self.peer.id, "WG handshake initiation sent");
+            }
+            TunnResult::Err(error) => {
+                return Err(MeshError::TunnelError(format!(
+                    "format_handshake_initiation: {error:?}"
+                )));
+            }
+            other => {
+                debug!(peer = %self.peer.id, result = ?other,
+                       "WG handshake initiation produced no packet");
+            }
+        }
+        Ok(())
+    }
+
+    /// Read one UDP datagram for this peer and decapsulate it.
+    ///
+    /// Datagrams from other source addresses are ignored (`Ok(None)`) so a
+    /// standalone link cannot be fed by an unrelated sender. Handshake replies
+    /// are sent internally, exactly as [`WgTunnel::receive_packet`].
+    pub async fn recv_plaintext(&mut self) -> Result<Option<Vec<u8>>, MeshError> {
+        let mut buffer = vec![0u8; WG_BUF_SIZE];
+        let (length, source) = self.socket.recv_from(&mut buffer).await?;
+        if source != self.peer_addr {
+            trace!(peer = %self.peer.id, %source, "WG ignored datagram from unexpected source");
+            return Ok(None);
+        }
+        self.receive_packet(&buffer[..length]).await
+    }
+
+    /// Boringtun tunnel statistics.
+    ///
+    /// Returns `(last_handshake_age, tx_bytes, rx_bytes, loss, rtt_ms)`.
+    pub fn stats(&self) -> (Option<Duration>, usize, usize, f32, Option<u32>) {
+        self.inner.lock().unwrap().stats()
+    }
+
+    /// Remote UDP endpoint for this peer.
+    pub fn peer_addr(&self) -> SocketAddr {
+        self.peer_addr
+    }
+
+    /// Shared UDP socket used by this tunnel.
+    pub fn socket(&self) -> Arc<UdpSocket> {
+        Arc::clone(&self.socket)
     }
 
     /// Drive boringtun's timer (call periodically, e.g. every 100 ms).

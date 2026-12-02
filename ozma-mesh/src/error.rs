@@ -53,6 +53,27 @@ pub enum MeshError {
     #[error("Mesh packet pump error: {0}")]
     Pump(String),
 
+    #[error("mesh transport is not compiled or configured: {0}")]
+    TransportUnavailable(String),
+
+    #[error("mesh transport is not supported by the peer: {0}")]
+    TransportUnsupported(String),
+
+    #[error("invalid mesh transport configuration: {0}")]
+    TransportInvalid(String),
+
+    #[error("mesh transport conflict: {0}")]
+    TransportConflict(String),
+
+    #[error("unauthenticated mesh tunnel peer: {0}")]
+    TunnelUnauthenticated(String),
+
+    #[error("mesh tunnel MTU error: {0}")]
+    TunnelMtu(String),
+
+    #[error("mesh tunnel packet of {size} bytes exceeds the {limit}-byte limit")]
+    TunnelPacketTooLarge { size: usize, limit: usize },
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
