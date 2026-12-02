@@ -82,7 +82,8 @@ pub use node_api::{
     fetch_transport_info, FetchedTransportInfo, NodeApiClient, NodeApiClientBuilder,
 };
 pub use service_rpc::{
-    ServiceRpcControllerSummary, ServiceRpcFrameError, ServiceRpcNodeSummary, ServiceRpcOperation,
+    ServiceRpcControllerSummary, ServiceRpcErrorCode, ServiceRpcErrorResponse,
+    ServiceRpcFrameError, ServiceRpcNodeSummary, ServiceRpcOperation, ServiceRpcReply,
     ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES,
     MAX_SERVICE_RPC_REQUEST_BYTES, MAX_SERVICE_RPC_RESPONSE_BYTES, SERVICE_RPC_CONTRACT_VERSION,
 };
