@@ -23,10 +23,12 @@ pub enum AudioReconciliationAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioRelayReconciliationObservation {
     pub relay_id: String,
+    pub capture_group_id: String,
     pub saved_route_id: Option<String>,
     pub origin: String,
     pub target_process_id: u32,
     pub endpoint_id: String,
+    pub verified_application_id: Option<String>,
     pub status: String,
 }
 
@@ -50,6 +52,7 @@ pub struct AudioRouteReconciliationDecision {
 pub struct AudioOrphanedRelayDecision {
     pub saved_route_id: String,
     pub relay_id: String,
+    pub capture_group_id: String,
     pub target_process_id: u32,
     pub endpoint_id: String,
     pub relay_status: String,
@@ -80,7 +83,15 @@ pub fn preview_audio_route_reconciliation(
         .iter()
         .map(|route| route.id.clone())
         .collect::<HashSet<_>>();
-    let active_relay_count = relays.iter().filter(|relay| is_active(relay)).count();
+    let active_outputs = relays
+        .iter()
+        .filter(|relay| is_active(relay))
+        .map(|relay| (relay.capture_group_id.clone(), relay.endpoint_id.clone()))
+        .collect::<HashSet<_>>();
+    let active_group_ids = active_outputs
+        .iter()
+        .map(|(group_id, _)| group_id.clone())
+        .collect::<HashSet<_>>();
 
     let routes = document
         .routes
@@ -196,6 +207,12 @@ pub fn preview_audio_route_reconciliation(
                     "eligible preflight did not include a process and endpoint target".to_owned();
                 return decision;
             };
+            let matching_verified_group = relays.iter().find(|relay| {
+                is_active(relay)
+                    && relay.target_process_id == process_id
+                    && relay.verified_application_id.as_deref() == route.application_id.as_deref()
+                    && relay.verified_application_id.is_some()
+            });
 
             if associated
                 .iter()
@@ -223,10 +240,11 @@ pub fn preview_audio_route_reconciliation(
             if let Some(relay) = active_associated.first() {
                 if relay.target_process_id == process_id
                     && relay.endpoint_id.as_str() == endpoint_backend_object_id
+                    && relay.verified_application_id.as_deref()
+                        == route.application_id.as_deref()
                 {
                     decision.action = AudioReconciliationAction::Unchanged;
-                    decision.detail =
-                        "one active associated relay matches the fresh process and endpoint".to_owned();
+                    decision.detail = "one active associated relay matches the fresh process, verified application identity, and endpoint".to_owned();
                 } else {
                     decision.action = AudioReconciliationAction::WouldStop;
                     decision.detail =
@@ -237,15 +255,17 @@ pub fn preview_audio_route_reconciliation(
 
             if relays.iter().any(|relay| {
                 is_active(relay)
-                    && (relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
-                        || relay.origin != "automatic")
                     && relay.target_process_id == process_id
+                    && (route.application_id.as_deref().is_none_or(|application_id| {
+                        relay.verified_application_id.as_deref() != Some(application_id)
+                    }) || relay.verified_application_id.is_none())
             }) {
                 let conflict = relays.iter().find(|relay| {
                     is_active(relay)
-                        && (relay.saved_route_id.as_deref() != Some(saved_route.id.as_str())
-                            || relay.origin != "automatic")
                         && relay.target_process_id == process_id
+                        && (route.application_id.as_deref().is_none_or(|application_id| {
+                            relay.verified_application_id.as_deref() != Some(application_id)
+                        }) || relay.verified_application_id.is_none())
                 });
                 decision.detail = conflict.map_or_else(
                     || "another active relay already uses this transient PID".to_owned(),
@@ -258,9 +278,26 @@ pub fn preview_audio_route_reconciliation(
                 );
                 return decision;
             }
-            if active_relay_count >= max_active_relays {
+            let matching_group_id = matching_verified_group.map(|relay| relay.capture_group_id.as_str());
+            let same_output_exists = matching_group_id.is_some_and(|group_id| {
+                active_outputs.contains(&(group_id.to_owned(), endpoint_backend_object_id.to_owned()))
+            });
+            let group_output_count = matching_group_id.map_or(0, |group_id| {
+                active_outputs
+                    .iter()
+                    .filter(|(active_group_id, _)| active_group_id == group_id)
+                    .count()
+            });
+            let group_limit_reached =
+                matching_group_id.is_some() && group_output_count >= 4 && !same_output_exists;
+            let new_group_limit_reached =
+                matching_group_id.is_none() && active_group_ids.len() >= 4;
+            if group_limit_reached
+                || new_group_limit_reached
+                || (!same_output_exists && active_outputs.len() >= max_active_relays)
+            {
                 decision.detail = format!(
-                    "active relay limit is reached ({max_active_relays}); active relay IDs: {}",
+                    "active process-group/output limit is reached ({max_active_relays}); active relay IDs: {}",
                     relays
                         .iter()
                         .filter(|relay| is_active(relay))
@@ -289,6 +326,7 @@ pub fn preview_audio_route_reconciliation(
             Some(AudioOrphanedRelayDecision {
                 saved_route_id: saved_route_id.to_owned(),
                 relay_id: relay.relay_id.clone(),
+                capture_group_id: relay.capture_group_id.clone(),
                 target_process_id: relay.target_process_id,
                 endpoint_id: relay.endpoint_id.clone(),
                 relay_status: relay.status.clone(),

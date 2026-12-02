@@ -264,6 +264,8 @@ interface WindowsRoutePreflightResponse {
 
 interface WindowsProcessRelay {
   route_id: string
+  capture_group_id: string
+  verified_application_id?: string | null
   saved_route_id?: string | null
   origin: 'manual' | 'automatic'
   target_process_id: number
@@ -299,10 +301,12 @@ interface WindowsRouteReconciliationDecision {
   endpoint_backend_object_id: string | null
   associated_relays: Array<{
     relay_id: string
+    capture_group_id: string
     saved_route_id: string | null
     origin: 'manual' | 'automatic'
     target_process_id: number
     endpoint_id: string
+    verified_application_id: string | null
     status: string
   }>
 }
@@ -310,6 +314,7 @@ interface WindowsRouteReconciliationDecision {
 interface WindowsOrphanedRelayDecision {
   saved_route_id: string
   relay_id: string
+  capture_group_id: string
   target_process_id: number
   endpoint_id: string
   relay_status: string
@@ -563,7 +568,7 @@ function WindowsProcessRelayControls({
       </div>
       {relay && (
         <p className="text-xs text-oz-muted">
-          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
+          State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
         </p>
       )}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
@@ -642,7 +647,7 @@ function WindowsSavedRouteRelay({
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
-              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
+              {relayStateLabel} · {latestRelay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {latestRelay.capture_group_id} · {latestRelay.verified_application_id ? `verified ${latestRelay.verified_application_id}` : 'raw PID'} · Relay ID {latestRelay.route_id} · Saved route ID {latestRelay.saved_route_id ?? 'none'} · input {latestRelay.input_packets_received ?? '—'} packets / {latestRelay.input_frames_received ?? '—'} frames · Core Audio silent-marked {latestRelay.silent_packets_received ?? '—'} packets · mute lease {latestRelay.source_sessions_tracked ?? '—'} tracked / {latestRelay.source_sessions_initial ?? '—'} initial · {latestRelay.rendered_frames} frames submitted / {latestRelay.dropped_frames} renderer-dropped / {latestRelay.fanout_dropped_frames ?? 0} fan-out-dropped
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}
@@ -1620,14 +1625,14 @@ function WindowsCoreAudioPanel({
                     {decision.target_process_id != null ? ` · PID ${decision.target_process_id}` : ''}
                     {decision.endpoint_id ? ` · endpoint ${decision.endpoint_id}` : ''}
                     {decision.associated_relays.length
-                      ? ` · relays ${decision.associated_relays.map((relay) => `${relay.relay_id} (${relay.origin}, ${relay.status}, PID ${relay.target_process_id}, endpoint ${relay.endpoint_id})`).join('; ')}`
+                      ? ` · relays ${decision.associated_relays.map((relay) => `${relay.relay_id} (group ${relay.capture_group_id}, ${relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'}, ${relay.origin}, ${relay.status}, PID ${relay.target_process_id}, endpoint ${relay.endpoint_id})`).join('; ')}`
                       : ''}
                     {' · '}{decision.detail}
                   </p>
                 ))}
                 {routeReconciliationPreview.orphaned_relays.map((orphan) => (
                   <p key={`${orphan.saved_route_id}:${orphan.relay_id}`}>
-                    Orphan relay {orphan.relay_id} · {orphan.origin} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
+                    Orphan relay {orphan.relay_id} · group {orphan.capture_group_id} · {orphan.origin} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
                   </p>
                 ))}
                 {!routeReconciliationPreview.routes.length && !routeReconciliationPreview.orphaned_relays.length && (

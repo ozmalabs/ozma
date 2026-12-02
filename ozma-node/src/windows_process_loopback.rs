@@ -77,6 +77,29 @@ pub struct WindowsProcessLoopbackCapture {
 }
 
 impl WindowsProcessLoopbackCapture {
+    /// Confirm that a route joining an existing capture group still resolves
+    /// to the same verified executable identity and a live process.
+    pub fn verify_running_identity(
+        target_pid: u32,
+        expected_application_id: &str,
+    ) -> Result<(), String> {
+        if target_pid == 0 {
+            return Err("target PID must be nonzero".to_owned());
+        }
+        let expected_path = expected_image_path(expected_application_id)?;
+        let process = ProcessGuard(
+            unsafe {
+                OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                    false,
+                    target_pid,
+                )
+            }
+            .map_err(|error| format!("target PID {target_pid} is not accessible: {error}"))?,
+        );
+        verify_process_image_handle(process.0, &expected_path)
+    }
+
     /// Start capture for a currently running process. Queue capacity is fixed
     /// and packets are dropped when the consumer cannot keep up.
     pub fn start(target_pid: u32) -> Result<Self, String> {

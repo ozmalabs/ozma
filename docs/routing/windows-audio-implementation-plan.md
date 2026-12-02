@@ -268,16 +268,22 @@ Windows runtime behavior has not yet been qualified.
   transient-PID relay endpoint remains for compatibility. This relay still
   does not apply the durable route and remains subject to the documented
   duplication and acoustic-output limitations.
-- Relay internals now represent one source as a `ProcessCaptureGroup`: one
-  process-loopback capture feeds a bounded nonblocking dispatcher, one mute
-  lease is held for that source, and renderer outputs have independent bounded
-  queues. A slow output increments its own fan-out-drop counter instead of
-  blocking other outputs. Existing manager behavior still allows only one
-  output/relay per PID, so this is lifecycle groundwork only; generic raw-PID
-  starts stay isolated and cannot join a verified group. Per-output
-  attach/detach remains internal until the next multi-destination cycle.
-  Teardown stops renderers, then dispatcher/capture, then restores the source
-  mute lease.
+- Relay internals represent one verified source as a `ProcessCaptureGroup`:
+  one process-loopback capture feeds a bounded nonblocking dispatcher, one
+  mute lease is held for that source, and each distinct endpoint renderer has
+  an independent bounded queue. Multiple route owners can share the same
+  `(PID, exe application_id)` group, including owners for the same endpoint;
+  they retain independent relay IDs and statuses. Stopping one owner detaches
+  only that owner, stopping a shared endpoint renderer only after its last
+  owner leaves, and restoring the source mute lease only after the last group
+  output leaves. A slow output increments its own fan-out-drop counter instead
+  of blocking other outputs; renderer failure retires that endpoint's owners,
+  while capture/dispatcher/mute failure stops the whole group. Generic raw-PID
+  starts remain isolated and cannot join a verified group. Group/endpoint
+  output caps and an operation gate bound resources and serialize attach versus
+  stop. This is still an experimental relay rather than a realized saved route:
+  `routing:false` and `applies_routes:false` remain explicit. Teardown stops
+  renderers, then dispatcher/capture, then restores the source mute lease.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `unchanged`, or `blocked`,

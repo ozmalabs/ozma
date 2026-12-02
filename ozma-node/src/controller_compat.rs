@@ -11751,6 +11751,7 @@ async fn audio_routing_reconciliation_preview_get(
         .iter()
         .map(|relay| AudioRelayReconciliationObservation {
             relay_id: relay.route_id.clone(),
+            capture_group_id: relay.capture_group_id.clone(),
             saved_route_id: relay.saved_route_id.clone(),
             origin: match relay.origin {
                 crate::windows_process_relay::WindowsProcessRelayOrigin::Manual => "manual",
@@ -11759,6 +11760,7 @@ async fn audio_routing_reconciliation_preview_get(
             .to_owned(),
             target_process_id: relay.target_process_id,
             endpoint_id: relay.endpoint_id.clone(),
+            verified_application_id: relay.verified_application_id.clone(),
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
@@ -11768,7 +11770,7 @@ async fn audio_routing_reconciliation_preview_get(
         &document,
         &preflight,
         &relay_observations,
-        4,
+        16,
     );
     let backend = if control.endpoint_service().is_some() {
         "windows.wasapi"
@@ -11854,6 +11856,7 @@ async fn reconcile_audio_routes_once(
         .iter()
         .map(|relay| AudioRelayReconciliationObservation {
             relay_id: relay.route_id.clone(),
+            capture_group_id: relay.capture_group_id.clone(),
             saved_route_id: relay.saved_route_id.clone(),
             origin: match relay.origin {
                 crate::windows_process_relay::WindowsProcessRelayOrigin::Manual => "manual",
@@ -11862,6 +11865,7 @@ async fn reconcile_audio_routes_once(
             .to_owned(),
             target_process_id: relay.target_process_id,
             endpoint_id: relay.endpoint_id.clone(),
+            verified_application_id: relay.verified_application_id.clone(),
             status: relay.status.clone(),
         })
         .collect::<Vec<_>>();
@@ -11880,7 +11884,7 @@ async fn reconcile_audio_routes_once(
     let relay_available = crate::windows_process_loopback::check_runtime_support().is_ok();
     let preflight =
         preflight_audio_routes_with_experimental_relay(&document, &graph, relay_available);
-    let preview = preview_audio_route_reconciliation(&document, &preflight, &observations, 4);
+    let preview = preview_audio_route_reconciliation(&document, &preflight, &observations, 16);
 
     // A global truncation means absence from the graph is not reliable. Avoid
     // both starts and stops until a complete inventory is available.

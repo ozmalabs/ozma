@@ -23,6 +23,7 @@ use crate::windows_process_mute_lease::WindowsProcessMuteLease;
 
 const MAX_ACTIVE_RELAYS: usize = 4;
 const MAX_RETAINED_RELAYS: usize = 64;
+const MAX_ACTIVE_OUTPUT_OWNERS: usize = 16;
 const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(100);
 const SOURCE_AUDIO_STATUS_GRACE: Duration = Duration::from_secs(2);
 const MAX_FANOUT_OUTPUTS: usize = 4;
@@ -41,6 +42,10 @@ pub enum WindowsProcessRelayOrigin {
 pub struct WindowsProcessRelayStatus {
     /// Generated transient relay handle used by this manager's list/stop API.
     pub route_id: String,
+    /// Transient process capture/mute group shared by verified outputs.
+    pub capture_group_id: String,
+    /// Present only for groups started through durable `exe:` verification.
+    pub verified_application_id: Option<String>,
     /// Durable saved intent ID associated with a route-scoped start, if any.
     /// Identifies the durable route; reconciliation still requires its
     /// separately persisted, default-off opt-in.
@@ -68,25 +73,81 @@ pub struct WindowsProcessRelayStatus {
 
 struct RelayRecord {
     status: Arc<Mutex<WindowsProcessRelayStatus>>,
+    group_id: String,
     stop: Sender<()>,
-    worker: Option<JoinHandle<()>>,
 }
 
-impl Drop for RelayRecord {
-    fn drop(&mut self) {
-        // Dropping the manager or pruning a terminal record must not detach an
-        // active supervisor: it owns the renderer, capture worker, and mute
-        // lease whose cleanup restores the source sessions.
+struct GroupSupervisor {
+    group_id: String,
+    target_pid: u32,
+    verified_application_id: Option<String>,
+    group: Arc<Mutex<ProcessCaptureGroup>>,
+    stop: Sender<()>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    terminal_error: Arc<Mutex<Option<String>>>,
+    operation_gate: Mutex<()>,
+}
+
+impl GroupSupervisor {
+    fn start(
+        group_id: String,
+        target_pid: u32,
+        verified_application_id: Option<String>,
+        group: ProcessCaptureGroup,
+    ) -> Result<Arc<Self>, String> {
+        let group = Arc::new(Mutex::new(group));
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let terminal_error = Arc::new(Mutex::new(None));
+        let worker_group = Arc::clone(&group);
+        let worker_terminal_error = Arc::clone(&terminal_error);
+        let worker = thread::Builder::new()
+            .name(format!("ozma-process-capture-group-{target_pid}"))
+            .spawn(move || {
+                supervise_group(target_pid, worker_group, stop_rx, worker_terminal_error)
+            })
+            .map_err(|error| format!("could not start capture group supervisor: {error}"))?;
+        Ok(Arc::new(Self {
+            group_id,
+            target_pid,
+            verified_application_id,
+            group,
+            stop: stop_tx,
+            worker: Mutex::new(Some(worker)),
+            terminal_error,
+            operation_gate: Mutex::new(()),
+        }))
+    }
+
+    fn stop_and_join(&self) {
         let _ = self.stop.send(());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Ok(mut worker) = self.worker.lock() {
+            if let Some(worker) = worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    fn terminal_error(&self) -> Option<String> {
+        self.terminal_error.lock().ok().and_then(|error| error.clone())
+    }
+}
+
+impl Drop for GroupSupervisor {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Ok(worker) = self.worker.get_mut() {
+            if let Some(worker) = worker.take() {
+                let _ = worker.join();
+            }
         }
     }
 }
 
 struct ProcessCaptureOutput {
+    endpoint_id: String,
     renderer: WindowsWasapiRenderConsumer,
     fanout_dropped_frames: Arc<AtomicU64>,
+    owners: HashMap<String, Arc<Mutex<WindowsProcessRelayStatus>>>,
 }
 
 enum FanoutCommand {
@@ -236,6 +297,7 @@ pub(crate) struct ProcessCaptureGroup {
     format: ProcessLoopbackFormat,
     dispatcher: Option<ChunkDispatcher>,
     outputs: HashMap<String, ProcessCaptureOutput>,
+    owner_endpoints: HashMap<String, String>,
     mute_lease: Option<WindowsProcessMuteLease>,
 }
 
@@ -280,6 +342,7 @@ impl ProcessCaptureGroup {
             format,
             dispatcher: Some(dispatcher),
             outputs: HashMap::new(),
+            owner_endpoints: HashMap::new(),
             mute_lease: Some(mute_lease),
         })
     }
@@ -288,6 +351,7 @@ impl ProcessCaptureGroup {
         &mut self,
         output_id: String,
         endpoint_id: String,
+        status: Arc<Mutex<WindowsProcessRelayStatus>>,
     ) -> Result<(), String> {
         if self.target_pid == 0
             || self
@@ -304,8 +368,26 @@ impl ProcessCaptureGroup {
         }) {
             return Err("verified capture group has an invalid application identity".to_owned());
         }
-        if self.outputs.contains_key(&output_id) {
-            return Err("capture group output ID is already attached".to_owned());
+        if let Ok(mut status) = status.lock() {
+            status.source_sessions_initial = self
+                .mute_lease
+                .as_ref()
+                .map(|lease| lease.info.initial_session_count as u64)
+                .unwrap_or(0);
+            status.source_sessions_tracked = self
+                .mute_lease
+                .as_ref()
+                .map(|lease| lease.tracked_session_count() as u64)
+                .unwrap_or(0);
+        }
+        if self.owner_endpoints.contains_key(&output_id) {
+            return Err("capture group route owner is already attached".to_owned());
+        }
+        if let Some(output) = self.outputs.get_mut(&endpoint_id) {
+            output.owners.insert(output_id.clone(), status);
+            self.owner_endpoints
+                .insert(output_id, endpoint_id);
+            return Ok(());
         }
         if self.outputs.len() >= MAX_FANOUT_OUTPUTS {
             return Err(format!("capture group output limit reached ({MAX_FANOUT_OUTPUTS})"));
@@ -317,7 +399,7 @@ impl ProcessCaptureGroup {
             .as_ref()
             .ok_or_else(|| "process capture fan-out is stopped".to_owned())?;
         dispatcher.attach(
-            output_id.clone(),
+            endpoint_id.clone(),
             sender,
             Arc::clone(&fanout_dropped_frames),
         )?;
@@ -328,32 +410,124 @@ impl ProcessCaptureGroup {
         ) {
             Ok(renderer) => renderer,
             Err(error) => {
-                dispatcher.detach(output_id);
+                dispatcher.detach(endpoint_id);
                 return Err(error);
             }
         };
+        let mut owners = HashMap::new();
+        owners.insert(output_id.clone(), status);
         self.outputs.insert(
-            output_id,
+            endpoint_id.clone(),
             ProcessCaptureOutput {
+                endpoint_id: endpoint_id.clone(),
                 renderer,
                 fanout_dropped_frames,
+                owners,
             },
         );
+        self.owner_endpoints.insert(output_id, endpoint_id);
         Ok(())
     }
 
     #[allow(dead_code)] // Used by the next manager fan-out integration cycle.
     pub(crate) fn detach_output(&mut self, output_id: &str) {
-        if let Some(output) = self.outputs.remove(output_id) {
-            output.renderer.stop();
-            if let Some(dispatcher) = self.dispatcher.as_ref() {
-                dispatcher.detach(output_id.to_owned());
+        if let Some(endpoint_id) = self.owner_endpoints.remove(output_id) {
+            let mut remove_output = false;
+            if let Some(output) = self.outputs.get_mut(&endpoint_id) {
+                if let Some(status) = output.owners.remove(output_id) {
+                    if let Ok(mut status) = status.lock() {
+                        status.status = "stopped".to_owned();
+                        status.detail = Some(
+                            "This route owner detached; a shared output may remain active for another route.".to_owned(),
+                        );
+                    }
+                }
+                remove_output = output.owners.is_empty();
+            }
+            if remove_output {
+                if let Some(output) = self.outputs.remove(&endpoint_id) {
+                    output.renderer.stop();
+                }
+                if let Some(dispatcher) = self.dispatcher.as_ref() {
+                    dispatcher.detach(endpoint_id);
+                }
             }
         }
     }
 
-    fn output(&self, output_id: &str) -> Option<&ProcessCaptureOutput> {
-        self.outputs.get(output_id)
+    fn output_ids(&self) -> Vec<String> {
+        self.outputs.keys().cloned().collect()
+    }
+
+    fn has_outputs(&self) -> bool {
+        !self.outputs.is_empty()
+    }
+
+    fn fail_output(&mut self, endpoint_id: &str, error: String) {
+        if let Some(output) = self.outputs.remove(endpoint_id) {
+            if let Some(dispatcher) = self.dispatcher.as_ref() {
+                dispatcher.detach(endpoint_id.to_owned());
+            }
+            for (owner_id, status) in output.owners {
+                self.owner_endpoints.remove(&owner_id);
+                if let Ok(mut status) = status.lock() {
+                    status.status = "failed".to_owned();
+                    status.error = Some(error.clone());
+                    status.detail = Some("This output renderer failed; other group outputs are unaffected.".to_owned());
+                }
+            }
+            output.renderer.stop();
+        }
+    }
+
+    fn update_output_statuses(&self, initialized_for: Duration) {
+        for output in self.outputs.values() {
+            for status in output.owners.values() {
+                if let Ok(mut snapshot) = status.lock() {
+                    snapshot.input_packets_received = output.renderer.input_packets_received();
+                    snapshot.input_frames_received = output.renderer.input_frames_received();
+                    snapshot.silent_packets_received = output.renderer.silent_packets_received();
+                    snapshot.rendered_frames = output.renderer.rendered_frames();
+                    snapshot.dropped_frames = output.renderer.dropped_frames();
+                    snapshot.fanout_dropped_frames =
+                        output.fanout_dropped_frames.load(Ordering::Acquire);
+                    snapshot.source_sessions_tracked = self
+                        .mute_lease
+                        .as_ref()
+                        .map(|lease| lease.tracked_session_count() as u64)
+                        .unwrap_or(0);
+                    if snapshot.rendered_frames > 0 {
+                        snapshot.status = "experimental_rendering_unverified".to_owned();
+                        snapshot.detail = Some("Frames were submitted to the WASAPI render client; this is not confirmation of acoustic output. Interaction with source-session mute has not been validated.".to_owned());
+                    } else if snapshot.input_packets_received > 0 {
+                        snapshot.status = "experimental_waiting_for_render".to_owned();
+                        snapshot.detail = Some(
+                            "Source packets reached this endpoint queue, but no frames have been submitted yet.".to_owned(),
+                        );
+                    } else if initialized_for >= SOURCE_AUDIO_STATUS_GRACE {
+                        snapshot.status = "experimental_waiting_for_source_audio".to_owned();
+                        snapshot.detail = Some("The process group remains active, but no source packets arrived during the initial observation window.".to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    fn fail_all(&mut self, error: String) {
+        for (_, output) in self.outputs.drain() {
+            if let Some(dispatcher) = self.dispatcher.as_ref() {
+                dispatcher.detach(output.endpoint_id.clone());
+            }
+            for (owner_id, status) in output.owners {
+                self.owner_endpoints.remove(&owner_id);
+                if let Ok(mut status) = status.lock() {
+                    status.status = "failed".to_owned();
+                    status.error = Some(error.clone());
+                    status.detail = Some("Capture group failed; all outputs were stopped and source restoration was attempted.".to_owned());
+                }
+            }
+            output.renderer.stop();
+        }
     }
 
     fn take_dispatcher_error(&self) -> Option<String> {
@@ -365,7 +539,20 @@ impl ProcessCaptureGroup {
     pub(crate) fn stop(&mut self) -> Option<Result<(), String>> {
         for (_, output) in self.outputs.drain() {
             output.renderer.stop();
+            for status in output.owners.into_values() {
+                if let Ok(mut status) = status.lock() {
+                    status.source_sessions_tracked = 0;
+                    if status.status == "experimental_starting"
+                        || status.status.starts_with("experimental_waiting")
+                        || status.status == "experimental_rendering_unverified"
+                    {
+                        status.status = "stopped".to_owned();
+                        status.detail = Some("Capture group stopped; source mute restoration was attempted.".to_owned());
+                    }
+                }
+            }
         }
+        self.owner_endpoints.clear();
         if let Some(mut dispatcher) = self.dispatcher.take() {
             dispatcher.stop();
         }
@@ -387,8 +574,10 @@ impl Drop for ProcessCaptureGroup {
 #[derive(Default)]
 pub struct WindowsProcessRelayManager {
     routes: Mutex<HashMap<String, RelayRecord>>,
+    groups: Mutex<HashMap<String, Arc<GroupSupervisor>>>,
     start_gate: Mutex<()>,
     next_id: AtomicU64,
+    next_group_id: AtomicU64,
 }
 
 impl WindowsProcessRelayManager {
@@ -492,12 +681,128 @@ impl WindowsProcessRelayManager {
             .start_gate
             .lock()
             .map_err(|_| "process relay start lock poisoned".to_owned())?;
+        let mut retired_routes = Vec::new();
+        {
+            let mut routes = self
+                .routes
+                .lock()
+                .map_err(|_| "process relay registry lock poisoned".to_owned())?;
+            let terminal_ids = routes
+                .iter()
+                .filter_map(|(id, record)| {
+                    record.status.lock().ok().filter(|status| {
+                        status.status == "stopped" || status.status == "failed"
+                    }).map(|_| id.clone())
+                })
+                .collect::<Vec<_>>();
+            for id in terminal_ids {
+                if let Some(record) = routes.remove(&id) {
+                    retired_routes.push(record);
+                }
+            }
+            if routes.len() >= MAX_RETAINED_RELAYS {
+                return Err(format!(
+                    "process relay registry is full (limit {MAX_RETAINED_RELAYS})"
+                ));
+            }
+        }
+        drop(retired_routes);
+
+        let mut retired_groups = Vec::new();
+        let existing_group = {
+            let mut groups = self
+                .groups
+                .lock()
+                .map_err(|_| "process relay group registry lock poisoned".to_owned())?;
+            let terminal_ids = groups
+                .iter()
+                .filter_map(|(id, group)| {
+                    group
+                        .worker
+                        .lock()
+                        .ok()
+                        .is_some_and(|worker| worker.as_ref().is_none_or(JoinHandle::is_finished))
+                        .then(|| id.clone())
+                })
+                .collect::<Vec<_>>();
+            for id in terminal_ids {
+                if let Some(group) = groups.remove(&id) {
+                    retired_groups.push(group);
+                }
+            }
+            if let Some(application_id) = expected_application_id.as_deref() {
+                groups
+                    .values()
+                    .find(|group| {
+                        group.target_pid == target_process_id
+                            && group.verified_application_id.as_deref() == Some(application_id)
+                    })
+                    .cloned()
+            } else {
+                None
+            }
+        };
+        drop(retired_groups);
+
+        let active_same_pid = self
+            .routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?
+            .values()
+            .filter(|record| {
+                record
+                    .status
+                    .lock()
+                    .is_ok_and(|status| status.target_process_id == target_process_id
+                        && status.status != "stopped"
+                        && status.status != "failed")
+            })
+            .map(|record| record.group_id.clone())
+            .collect::<Vec<_>>();
+        if active_same_pid.iter().any(|group_id| {
+            existing_group
+                .as_ref()
+                .is_none_or(|group| group.group_id != *group_id)
+        }) {
+            return Err("an unrelated relay group already owns this PID".to_owned());
+        }
+
+        let group_id = existing_group.as_ref().map_or_else(
+            || {
+                format!(
+                    "windows-process-group-{}",
+                    self.next_group_id.fetch_add(1, Ordering::Relaxed) + 1
+                )
+            },
+            |group| group.group_id.clone(),
+        );
+        if existing_group.is_none() {
+            let active_groups = self
+                .groups
+                .lock()
+                .map_err(|_| "process relay group registry lock poisoned".to_owned())?
+                .values()
+                .filter(|group| {
+                    group
+                        .worker
+                        .lock()
+                        .is_ok_and(|worker| worker.as_ref().is_some_and(|worker| !worker.is_finished()))
+                })
+                .count();
+            if active_groups >= MAX_ACTIVE_RELAYS {
+                return Err(format!(
+                    "active process capture group limit reached ({MAX_ACTIVE_RELAYS})"
+                ));
+            }
+        }
         let route_id = format!(
             "windows-process-relay-{}",
             self.next_id.fetch_add(1, Ordering::Relaxed) + 1
         );
-        let initial_status = WindowsProcessRelayStatus {
+        let status = Arc::new(Mutex::new(WindowsProcessRelayStatus {
             route_id: route_id.clone(),
+            capture_group_id: group_id.clone(),
+            verified_application_id: expected_application_id.clone(),
             saved_route_id,
             origin,
             target_process_id,
@@ -515,65 +820,73 @@ impl WindowsProcessRelayManager {
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
-            detail: Some("Reserving process and initializing relay workers.".to_owned()),
+            detail: Some("Reserving a shared process capture group and output renderer.".to_owned()),
             error: None,
-        };
-        let status = Arc::new(Mutex::new(initial_status));
+        }));
         let (stop_tx, stop_rx) = mpsc::channel();
-        let mut retired = Vec::new();
         {
             let mut routes = self
                 .routes
                 .lock()
                 .map_err(|_| "process relay registry lock poisoned".to_owned())?;
-            let terminal_ids = routes
-                .iter()
-                .filter_map(|(id, record)| {
-                    record
-                        .status
-                        .lock()
-                        .ok()
-                        .filter(|status| {
-                            status.status == "stopped" || status.status == "failed"
-                        })
-                        .map(|_| id.clone())
-                })
-                .collect::<Vec<_>>();
-            for id in terminal_ids {
-                if let Some(record) = routes.remove(&id) {
-                    retired.push(record);
-                }
-            }
-            if routes.len() >= MAX_RETAINED_RELAYS {
+            if routes.len() >= MAX_ACTIVE_OUTPUT_OWNERS {
                 return Err(format!(
-                    "process relay registry is full (limit {MAX_RETAINED_RELAYS})"
-                ));
-            }
-            if routes.values().any(|record| {
-                record
-                    .status
-                    .lock()
-                    .is_ok_and(|status| status.target_process_id == target_process_id)
-            }) {
-                return Err("a process relay for this PID is already active".to_owned());
-            }
-            if routes.len() >= MAX_ACTIVE_RELAYS {
-                return Err(format!(
-                    "active process relay limit reached ({MAX_ACTIVE_RELAYS})"
+                    "active relay output owner limit reached ({MAX_ACTIVE_OUTPUT_OWNERS})"
                 ));
             }
             routes.insert(
                 route_id.clone(),
                 RelayRecord {
                     status: Arc::clone(&status),
+                    group_id: group_id.clone(),
                     stop: stop_tx.clone(),
-                    worker: None,
                 },
             );
         }
-        // A terminal supervisor may still be joining after publishing status;
-        // drop it outside the registry lock.
-        drop(retired);
+
+        if let Some(group) = existing_group {
+            let application_id = expected_application_id
+                .as_deref()
+                .ok_or_else(|| "unverified starts cannot join a process capture group".to_owned())?;
+            WindowsProcessLoopbackCapture::verify_running_identity(
+                target_process_id,
+                application_id,
+            )
+            .map_err(|error| {
+                self.remove_starting_record(&route_id);
+                error
+            })?;
+            let _operation = match group.operation_gate.lock() {
+                Ok(operation) => operation,
+                Err(_) => {
+                    self.remove_starting_record(&route_id);
+                    return Err("process capture group operation lock poisoned".to_owned());
+                }
+            };
+            let attach = match group.group.lock() {
+                Ok(mut group_state) => group_state.attach_output(
+                    route_id.clone(),
+                    endpoint_id,
+                    Arc::clone(&status),
+                ),
+                Err(_) => Err("process capture group lock poisoned".to_owned()),
+            };
+            if let Err(error) = attach {
+                self.remove_starting_record(&route_id);
+                return Err(error);
+            }
+            if stop_was_requested(&stop_rx) {
+                if let Ok(mut group_state) = group.group.lock() {
+                    group_state.detach_output(&route_id);
+                }
+                self.remove_starting_record(&route_id);
+                return Err("process relay startup was cancelled".to_owned());
+            }
+            return status
+                .lock()
+                .map(|current| current.clone())
+                .map_err(|_| "process relay status lock poisoned".to_owned());
+        }
 
         let mut capture = match expected_application_id.as_ref() {
             Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
@@ -639,7 +952,11 @@ impl WindowsProcessRelayManager {
                 return Err(format!("could not initialize process capture group: {error}"));
             }
         };
-        if let Err(error) = group.attach_output(route_id.clone(), endpoint_id) {
+        if let Err(error) = group.attach_output(
+            route_id.clone(),
+            endpoint_id,
+            Arc::clone(&status),
+        ) {
             let restore = group.stop();
             self.remove_starting_record(&route_id);
             return Err(match restore {
@@ -666,45 +983,30 @@ impl WindowsProcessRelayManager {
                     .to_owned(),
             );
         }
-        let worker_status = Arc::clone(&status);
-        let worker_output_id = route_id.clone();
-        let workers = group;
-        let worker = thread::Builder::new()
-            .name(format!("ozma-process-relay-{target_process_id}"))
-            .spawn(move || {
-                supervise_relay(
-                    target_process_id,
-                    worker_output_id,
-                    workers,
-                    stop_rx,
-                    worker_status,
-                )
-            });
-        let worker = match worker {
-            Ok(worker) => worker,
+        if stop_was_requested(&stop_rx) {
+            let _ = group.stop();
+            self.remove_starting_record(&route_id);
+            return Err("process relay startup was cancelled".to_owned());
+        }
+        let supervisor = match GroupSupervisor::start(
+            group_id.clone(),
+            target_process_id,
+            expected_application_id,
+            group,
+        ) {
+            Ok(supervisor) => supervisor,
             Err(error) => {
-                // The failed spawn drops the capture group, whose Drop stops
-                // renderers, fan-out, capture, and restores the mute lease.
                 self.remove_starting_record(&route_id);
-                return Err(format!("could not start relay supervisor: {error}"));
+                return Err(error);
             }
         };
-        let mut worker = Some(worker);
-        let attached = match self.routes.lock() {
-            Ok(mut routes) => routes.get_mut(&route_id).is_some_and(|record| {
-                record.worker = worker.take();
-                true
-            }),
-            Err(_) => false,
-        };
-        if !attached {
-            let _ = stop_tx.send(());
-            // Never detach an already-running supervisor if the reservation
-            // unexpectedly disappeared or the registry became poisoned.
-            if let Some(worker) = worker {
-                let _ = worker.join();
-            }
-            return Err("process relay reservation disappeared during startup".to_owned());
+        self.groups
+            .lock()
+            .map_err(|_| "process relay group registry lock poisoned".to_owned())?
+            .insert(group_id, supervisor);
+        if stop_was_requested(&stop_rx) {
+            let _ = self.stop(&route_id);
+            return Err("process relay startup was cancelled".to_owned());
         }
         status
             .lock()
@@ -735,21 +1037,49 @@ impl WindowsProcessRelayManager {
     }
 
     pub fn stop(&self, route_id: &str) -> Result<WindowsProcessRelayStatus, String> {
-        let (status, worker) = {
-            let mut routes = self
+        let (status, group_id) = {
+            let routes = self
                 .routes
                 .lock()
                 .map_err(|_| "process relay registry lock poisoned".to_owned())?;
             let record = routes
-                .get_mut(route_id)
+                .get(route_id)
                 .ok_or_else(|| "process relay was not found".to_owned())?;
             let _ = record.stop.send(());
-            (Arc::clone(&record.status), record.worker.take())
+            (Arc::clone(&record.status), record.group_id.clone())
         };
-        if let Some(worker) = worker {
-            worker
-                .join()
-                .map_err(|_| "process relay supervisor panicked during stop".to_owned())?;
+        let group = self
+            .groups
+            .lock()
+            .map_err(|_| "process relay group registry lock poisoned".to_owned())?
+            .get(&group_id)
+            .cloned();
+        if let Some(group) = group {
+            let _operation = group
+                .operation_gate
+                .lock()
+                .map_err(|_| "process capture group operation lock poisoned".to_owned())?;
+            let no_outputs = {
+                let mut group_state = group
+                    .group
+                    .lock()
+                    .map_err(|_| "process capture group lock poisoned".to_owned())?;
+                group_state.detach_output(route_id);
+                !group_state.has_outputs()
+            };
+            if no_outputs {
+                group.stop_and_join();
+                if let Some(error) = group.terminal_error() {
+                    if let Ok(mut status) = status.lock() {
+                        status.status = "failed".to_owned();
+                        status.error = Some(error.clone());
+                        status.detail = Some(
+                            "Last output stopped; capture group source restoration reported an error."
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
         }
         status
             .lock()
@@ -762,12 +1092,11 @@ fn stop_was_requested(stop: &Receiver<()>) -> bool {
     matches!(stop.try_recv(), Ok(()) | Err(TryRecvError::Disconnected))
 }
 
-fn supervise_relay(
+fn supervise_group(
     target_process_id: u32,
-    output_id: String,
-    mut workers: ProcessCaptureGroup,
+    group: Arc<Mutex<ProcessCaptureGroup>>,
     stop: Receiver<()>,
-    status: Arc<Mutex<WindowsProcessRelayStatus>>,
+    terminal_error_slot: Arc<Mutex<Option<String>>>,
 ) {
     let mut terminal_error = None;
     let mut stopped_by_request = false;
@@ -778,75 +1107,58 @@ fn supervise_relay(
             stopped_by_request = true;
             break;
         }
-        if let Some(error) = workers.take_dispatcher_error() {
-            terminal_error = Some(error);
-            break;
-        }
-        let Some(output) = workers.output(&output_id) else {
-            terminal_error = Some("process capture group output disappeared".to_owned());
-            break;
-        };
-        let render = &output.renderer;
-        {
-            match render.errors.try_recv() {
-                Ok(error) => {
-                    terminal_error = Some(format!("render worker failed: {error}"));
-                    break;
-                }
-                Err(mpsc::TryRecvError::Disconnected) if render.worker_finished() => {
-                    terminal_error = Some("render worker stopped unexpectedly".to_owned());
-                    break;
-                }
-                Err(_) if render.worker_finished() => {
-                    terminal_error = Some("render worker stopped unexpectedly".to_owned());
-                    break;
-                }
-                Err(_) => {}
-            }
-            if render.worker_finished() {
-                terminal_error = Some("render worker stopped unexpectedly".to_owned());
+        let mut group_state = match group.lock() {
+            Ok(group_state) => group_state,
+            Err(_) => {
+                terminal_error = Some("process capture group lock was poisoned".to_owned());
                 break;
             }
+        };
+        if let Some(error) = group_state.take_dispatcher_error() {
+            terminal_error = Some(error.clone());
+            group_state.fail_all(error);
+            break;
         }
-        if workers
+        if group_state
             .mute_lease
             .as_ref()
             .is_some_and(WindowsProcessMuteLease::worker_finished)
         {
-            let error = workers
+            let restore_error = group_state
                 .mute_lease
                 .take()
                 .and_then(|lease| lease.restore().err());
-            terminal_error = Some(
-                error.unwrap_or_else(|| "source mute lease worker stopped unexpectedly".to_owned()),
-            );
+            let error = restore_error.unwrap_or_else(|| {
+                "source mute lease worker stopped unexpectedly".to_owned()
+            });
+            terminal_error = Some(error.clone());
+            group_state.fail_all(error);
             break;
         }
-        {
-            if let Ok(mut snapshot) = status.lock() {
-                snapshot.input_packets_received = render.input_packets_received();
-                snapshot.input_frames_received = render.input_frames_received();
-                snapshot.silent_packets_received = render.silent_packets_received();
-                snapshot.rendered_frames = render.rendered_frames();
-                snapshot.dropped_frames = render.dropped_frames();
-                snapshot.fanout_dropped_frames =
-                    output.fanout_dropped_frames.load(Ordering::Acquire);
-                snapshot.source_sessions_tracked = workers
-                    .mute_lease
-                    .as_ref()
-                    .map(|lease| lease.tracked_session_count() as u64)
-                    .unwrap_or(0);
-                if snapshot.rendered_frames > 0 {
-                    snapshot.status = "experimental_rendering_unverified".to_owned();
-                    snapshot.detail = Some("Frames were submitted to the WASAPI render client; this is not confirmation of acoustic output. Input packet/frame and Core Audio silent-flag counts are diagnostic only. Interaction with source-session mute has not been validated.".to_owned());
-                } else if snapshot.input_packets_received > 0 {
-                    snapshot.status = "experimental_waiting_for_render".to_owned();
-                    snapshot.detail = Some("Source packets were received, but no frames have been submitted to WASAPI yet. Render output has not been confirmed.".to_owned());
-                } else if initialized_at.elapsed() >= SOURCE_AUDIO_STATUS_GRACE {
-                    snapshot.status = "experimental_waiting_for_source_audio".to_owned();
-                    snapshot.detail = Some("Workers remain active, but no process-loopback source packets arrived during the initial 2 second observation window. This does not establish route or endpoint health.".to_owned());
+
+        for endpoint_id in group_state.output_ids() {
+            let failure = group_state.outputs.get_mut(&endpoint_id).and_then(|output| {
+                match output.renderer.errors.try_recv() {
+                    Ok(error) => Some(format!("render worker failed: {error}")),
+                    Err(TryRecvError::Disconnected) if output.renderer.worker_finished() => {
+                        Some("render worker stopped unexpectedly".to_owned())
+                    }
+                    Err(_) if output.renderer.worker_finished() => {
+                        Some("render worker stopped unexpectedly".to_owned())
+                    }
+                    Err(_) => None,
                 }
+            });
+            if let Some(error) = failure {
+                group_state.fail_output(&endpoint_id, error);
             }
+        }
+        group_state.update_output_statuses(initialized_at.elapsed());
+        let no_outputs = !group_state.has_outputs();
+        drop(group_state);
+        if no_outputs {
+            stopped_by_request = true;
+            break;
         }
         match stop.recv_timeout(SUPERVISOR_INTERVAL) {
             Ok(()) => {
@@ -861,30 +1173,36 @@ fn supervise_relay(
         }
     }
 
-    // Teardown order matters: stop every output before the dispatcher and
-    // capture, then restore source sessions.
-    let restore_result = workers.stop();
+    // Teardown order matters: stop all outputs before the dispatcher/capture,
+    // then restore the one shared source mute lease.
+    let mut group_state = match group.lock() {
+        Ok(group_state) => group_state,
+        Err(_) => {
+            terminal_error = Some("process capture group lock was poisoned during stop".to_owned());
+            if let Ok(mut terminal) = terminal_error_slot.lock() {
+                *terminal = terminal_error;
+            }
+            return;
+        }
+    };
+    if let Some(error) = terminal_error.as_ref() {
+        group_state.fail_all(error.clone());
+    }
+    let restore_result = group_state.stop();
     if let Some(Err(error)) = restore_result {
         terminal_error = Some(match terminal_error {
             Some(previous) => format!("{previous}; source-session restoration failed: {error}"),
             None => format!("source-session restoration failed: {error}"),
         });
     }
-    if let Ok(mut snapshot) = status.lock() {
-        snapshot.source_sessions_tracked = 0;
-        if let Some(error) = terminal_error {
-            snapshot.status = "failed".to_owned();
-            snapshot.error = Some(error.clone());
-            snapshot.detail =
-                Some("Relay workers stopped; source-session restoration was attempted.".to_owned());
-        } else if stopped_by_request {
-            snapshot.status = "stopped".to_owned();
-            snapshot.detail =
-                Some("Relay stopped and source mute states were restored.".to_owned());
-        } else {
-            snapshot.status = "failed".to_owned();
-            snapshot.error = Some(format!(
-                "relay supervisor for process {target_process_id} ended unexpectedly"
+    if let Some(error) = terminal_error {
+        if let Ok(mut terminal) = terminal_error_slot.lock() {
+            *terminal = Some(error);
+        }
+    } else if !stopped_by_request {
+        if let Ok(mut terminal) = terminal_error_slot.lock() {
+            *terminal = Some(format!(
+                "capture group supervisor for process {target_process_id} ended unexpectedly"
             ));
         }
     }
