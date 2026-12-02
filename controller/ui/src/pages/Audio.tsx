@@ -337,6 +337,35 @@ function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
   return `ozma.${kind}.${random.replaceAll('-', '')}`
 }
 
+function windowsExecutableApplicationId(input: string): { applicationId?: string; error?: string } {
+  const path = input.trim().replaceAll('/', '\\')
+  if (!path) return { error: 'Enter a full Windows executable path.' }
+  if (/\p{Cc}/u.test(path)) return { error: 'The executable path cannot contain control characters.' }
+  if (new TextEncoder().encode(path).length > 508) {
+    return { error: 'The path is too long for a stable executable identity (maximum 508 UTF-8 bytes).' }
+  }
+
+  let components: string[]
+  if (/^[a-zA-Z]:\\/.test(path)) {
+    components = path.slice(3).split('\\')
+  } else if (path.startsWith('\\\\')) {
+    components = path.slice(2).split('\\')
+    if (
+      components.length < 3
+      || components.slice(0, 2).some((component) => !component || component === '.' || component === '..')
+    ) {
+      return { error: 'Use a full UNC path including server, share, and executable.' }
+    }
+    components = components.slice(2)
+  } else {
+    return { error: 'Use an absolute drive path (for example C:\\Apps\\Player\\player.exe) or full UNC path.' }
+  }
+  if (components.length === 0 || components.some((component) => !component || component === '.' || component === '..')) {
+    return { error: 'The path must identify a full file path without empty, . or .. components.' }
+  }
+  return { applicationId: `exe:${path.toLowerCase()}` }
+}
+
 async function windowsAudioJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(`${API}${path}`, init)
   if (!response.ok) {
@@ -908,6 +937,7 @@ function WindowsCoreAudioPanel({
   const [routePreflightError, setRoutePreflightError] = useState<string | null>(null)
   const [selectedIntentStreamId, setSelectedIntentStreamId] = useState('')
   const [selectedIntentEndpointId, setSelectedIntentEndpointId] = useState('')
+  const [dormantExecutablePath, setDormantExecutablePath] = useState('')
   const [processRelays, setProcessRelays] = useState<WindowsProcessRelay[]>([])
   const [relayError, setRelayError] = useState<string | null>(null)
   const [routeReconciliationPreview, setRouteReconciliationPreview] = useState<WindowsRouteReconciliationPreview | null>(null)
@@ -1315,6 +1345,21 @@ function WindowsCoreAudioPanel({
     await setIntentRoute(stream.application_id, stream.name, endpoint.id, endpoint.name, endpoint.kind, true)
   }
 
+  const addDormantIntentRoute = async () => {
+    const matcher = windowsExecutableApplicationId(dormantExecutablePath)
+    if (!matcher.applicationId) return
+    const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
+    if (!endpoint) return
+    await setIntentRoute(
+      matcher.applicationId,
+      'Executable path application',
+      endpoint.id,
+      endpoint.name,
+      endpoint.kind,
+      true,
+    )
+  }
+
   const removeIntentRoute = async (routeId: string) => {
     if (!intentDocument) return
     await saveIntentDocument({
@@ -1412,10 +1457,30 @@ function WindowsCoreAudioPanel({
       streams: [stream],
     })
   }
+  for (const plumb of intentDocument?.plumbs ?? []) {
+    const applicationId = plumb.kind === 'application' ? plumb.matching.application_id : null
+    if (!applicationId || applicationId.startsWith('windows.session.unknown:')) continue
+    if (!applicationsById.has(applicationId)) {
+      applicationsById.set(applicationId, {
+        applicationId,
+        name: plumb.name || 'Saved application',
+        streams: [],
+      })
+    }
+  }
+  const savedApplicationIds = new Set(
+    (intentDocument?.plumbs ?? [])
+      .filter((plumb) => plumb.kind === 'application')
+      .map((plumb) => plumb.matching.application_id)
+      .filter((applicationId): applicationId is string => Boolean(applicationId)),
+  )
   const matrixApplications = [...applicationsById.values()]
-    .sort((a, b) => a.name.localeCompare(b.name) || a.applicationId.localeCompare(b.applicationId))
+    .sort((a, b) => Number(savedApplicationIds.has(b.applicationId)) - Number(savedApplicationIds.has(a.applicationId))
+      || a.name.localeCompare(b.name)
+      || a.applicationId.localeCompare(b.applicationId))
   const visibleMatrixApplications = matrixApplications.slice(0, 20)
   const visibleMatrixEndpoints = matrixOutputEndpoints.slice(0, 8)
+  const dormantPathValidation = windowsExecutableApplicationId(dormantExecutablePath)
   const mediaSessions = graph?.media_sessions ?? []
   const routes = graph?.routes ?? []
   const activeRelayCount = processRelays.filter((relay) =>
@@ -1829,12 +1894,12 @@ function WindowsCoreAudioPanel({
               <div>
                 <h4 className="text-xs font-medium text-oz-text">App → physical/virtual output intent matrix</h4>
                 <p className="mt-1 text-xs text-oz-muted">
-                  Toggle a cell to save or disable a durable app/output intent. Every cell is saved intent only; no relay starts and Windows routing is not applied.
+                  Toggle a cell to save or disable a durable app/output intent. Dormant apps can be added by an explicit full executable path; they stay application missing in preflight until Windows reports a matching stream. Every cell is saved intent only; no relay starts and Windows routing is not applied.
                 </p>
               </div>
               {matrixApplications.length === 0 || matrixOutputEndpoints.length === 0 ? (
                 <p className="text-xs text-oz-muted">
-                  The matrix needs an app session with stable identity and at least one physical or virtual output endpoint.
+                  The matrix needs a stable app identity or saved app Plumb and at least one physical or virtual output endpoint.
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded border border-white/5">
@@ -1859,7 +1924,9 @@ function WindowsCoreAudioPanel({
                             <th className="sticky left-0 bg-oz-surface px-3 py-2 font-medium text-oz-text" title={app.applicationId}>
                               <span className="block">{app.name}</span>
                               <span className="block max-w-56 truncate text-[10px] font-normal text-oz-muted">
-                                {app.applicationId} · {app.streams.length} session{app.streams.length === 1 ? '' : 's'}
+                                {app.applicationId} · {app.streams.length === 0
+                                  ? 'Dormant · no current stream'
+                                  : `${app.streams.length} session${app.streams.length === 1 ? '' : 's'}`}
                               </span>
                             </th>
                             {visibleMatrixEndpoints.map((endpoint) => {
@@ -1875,7 +1942,8 @@ function WindowsCoreAudioPanel({
                               const route = matchingRoutes.find((item) => item.enabled) ?? matchingRoutes[0]
                               const enabled = matchingRoutes.some((item) => item.enabled)
                               const preflight = route ? preflightByRouteId.get(route.id) : undefined
-                              const cellLabel = enabled ? 'Saved · not applied' : route ? 'Disabled · not applied' : 'Not saved'
+                              const dormantLabel = app.streams.length === 0 ? 'Dormant · ' : ''
+                              const cellLabel = `${dormantLabel}${enabled ? 'Saved · not applied' : route ? 'Disabled · not applied' : 'Not saved'}`
                               const detail = preflight
                                 ? `${preflight.status.replaceAll('_', ' ')}: ${preflight.detail}`
                                 : routePreflightLoading ? 'Refreshing route preflight' : 'No route preflight available'
@@ -1883,7 +1951,7 @@ function WindowsCoreAudioPanel({
                                 <td key={endpoint.id} className="px-2 py-2 align-top">
                                   <button
                                     type="button"
-                                    aria-label={`${enabled ? 'Disable' : 'Save'} saved route for ${app.name} to ${endpoint.name}`}
+                                    aria-label={`${enabled ? 'Disable' : 'Save'} ${app.streams.length === 0 ? 'dormant ' : ''}saved route for ${app.name} to ${endpoint.name}`}
                                     aria-pressed={enabled}
                                     title={detail}
                                     onClick={() => void setIntentRoute(
@@ -1957,8 +2025,35 @@ function WindowsCoreAudioPanel({
                 Save route intent
               </button>
             </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
+                Dormant Windows executable path
+                <input
+                  type="text"
+                  value={dormantExecutablePath}
+                  onChange={(event) => setDormantExecutablePath(event.target.value)}
+                  placeholder="C:\\Program Files\\Player\\player.exe"
+                  maxLength={508}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text"
+                />
+                <span>Stores an explicit `exe:&lt;lowercase full path&gt;` identity; no process is launched or inferred by name.</span>
+                {dormantExecutablePath && dormantPathValidation.error && (
+                  <span className="text-amber-200">{dormantPathValidation.error}</span>
+                )}
+              </label>
+              <button
+                type="button"
+                onClick={() => void addDormantIntentRoute()}
+                disabled={intentSaving || !intentDocument || !selectedIntentEndpointId || !dormantPathValidation.applicationId}
+                className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+              >
+                Save dormant app route
+              </button>
+            </div>
             {intentStreams.length === 0 && (
-              <p className="text-xs text-oz-muted">No session with a stable application identity is available. Unknown session IDs cannot be saved as app matchers.</p>
+              <p className="text-xs text-oz-muted">No live app session with a stable identity is available. You can still add a dormant app above by entering its full executable path; unknown session IDs cannot be saved as app matchers.</p>
             )}
             {outputEndpoints.length === 0 && (
               <p className="text-xs text-oz-muted">No output endpoints are currently available.</p>

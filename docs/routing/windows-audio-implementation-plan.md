@@ -117,7 +117,13 @@ Windows runtime behavior has not yet been qualified.
   app-to-output intent matrix. Matrix cells create/re-enable or disable saved
   routes using stable app/device Plumbs, show the read-only preflight status,
   and remain explicitly saved/not applied; toggling a cell never starts an
-  experimental relay. When the selected target is present and active but is
+  experimental relay. A separate input saves dormant application routes from
+  an explicitly supplied, bounded absolute Windows executable path, normalized
+  as `exe:<lowercase full path>`; the UI never guesses from a process name or
+  basename. Saved application Plumbs remain visible in the bounded matrix when
+  no matching stream is currently observed and are labeled dormant. Their
+  preflight remains `application_missing` until the graph reports a matching
+  application identity. When the selected target is present and active but is
   not the observed Windows default, the Windows panel offers a user-triggered
   `ms-settings:sound` link. It opens Windows Sound Settings for the user to
   select the target manually; Ozma does not change the default through this
