@@ -893,7 +893,7 @@ pub struct Args {
     #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
     pub device_ir_i2c_map: Vec<String>,
 
-    /// SHT31 7-bit address (the IR sensor address comes from its device spec).
+    /// SHT31 7-bit address override (must be 0x44 or 0x45).
     #[arg(
         long,
         env = "OZMA_EXPANSION_SENSOR_I2C_ADDRESS",
@@ -4118,10 +4118,14 @@ async fn run() -> std::process::ExitCode {
                         .find(|artifact| artifact.device_id == "sht31")
                         .ok_or_else(|| "embedded SHT31 device IR artifact is missing".to_owned())
                         .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                            let address = expansion_sensors::validate_address(
+                                args.expansion_sensor_i2c_address,
+                            )?;
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
                                 artifact,
                                 bus_state.clone(),
                                 bus,
+                                u16::from(address),
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),

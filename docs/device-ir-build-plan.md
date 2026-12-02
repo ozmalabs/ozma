@@ -300,8 +300,11 @@ fixed-point conversion, and outputs without device-specific runtime code.
 `ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
 endpoints. The node build compiles it into the embedded catalog, and selecting
 `--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
-handwritten reader is no longer used by the node startup path. Commits
-`3729e47` and `d08215a`.
+handwritten node register reader and conversion path have been removed. The
+generic sensor interface reports the artifact ID and the configured SHT31
+address override is checked against the node I²C allowlist. Commits `3729e47`
+and `d08215a` introduced the IR migration; this checkpoint removes the legacy
+driver implementation.
 
 **INA219 migration:** [`examples/device/ina219.device.json`](../examples/device/ina219.device.json)
 expresses the big-endian register transcript, signed shunt decoding, bus and

@@ -156,18 +156,22 @@ impl DeviceIrSensor {
         i2c_addresses: BTreeMap<String, u16>,
         spi_device_paths: BTreeMap<String, String>,
     ) -> Result<Self, String> {
-        let address = artifact
+        let (binding_id, declared_address) = artifact
             .spec
             .buses
             .iter()
             .find_map(|binding| match &binding.bus {
-                ozma_device_ir::Bus::I2c { address, .. } => Some(*address),
+                ozma_device_ir::Bus::I2c { address, .. } => Some((&binding.id, *address)),
                 _ => None,
             })
             .ok_or_else(|| {
                 "ExpansionSensor adapter requires a device definition with an I²C address"
                     .to_owned()
             })?;
+        let address = i2c_addresses
+            .get(binding_id)
+            .copied()
+            .unwrap_or(declared_address);
         let address = u8::try_from(address)
             .map_err(|_| "ExpansionSensor adapter requires an 8-bit I²C address".to_owned())?;
 
@@ -293,8 +297,8 @@ impl ExpansionSensor for DeviceIrSensor {
         self.address
     }
 
-    fn sensor_type(&self) -> &'static str {
-        "device_ir"
+    fn sensor_type(&self) -> &str {
+        &self.device_id
     }
 
     fn sample(&self) -> Result<(), String> {
@@ -621,11 +625,30 @@ mod tests {
         let bus_state =
             BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
         let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
+        assert_eq!(sensor.sensor_type(), "sht31");
+        assert_eq!(sensor.address(), 0x44);
 
         ExpansionSensor::sample(&sensor).unwrap();
         let latest = sensor.latest_json().unwrap();
         assert_eq!(latest["values"]["temperature"], 25.0);
         assert_eq!(latest["values"]["relative_humidity"], 50.0);
+    }
+
+    #[test]
+    fn sht31_address_override_is_allowlisted_and_reported() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/sht31.device.json")).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x45".to_owned()])
+            .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
+        let sensor =
+            DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x45).unwrap();
+        assert_eq!(sensor.address(), 0x45);
+        assert_eq!(sensor.sensor_type(), "sht31");
     }
 
     #[test]

@@ -17919,20 +17919,38 @@ mod tests {
         assert_eq!(body["samples"].as_array().unwrap().len(), 1);
     }
 
-    struct FakeSht31Reader;
+    struct FakeExpansionSensor;
 
-    impl crate::expansion_sensors::Sht31Reader for FakeSht31Reader {
-        fn read_bytes(&self) -> Result<[u8; 6], String> {
-            let temperature = 32_768_u16.to_be_bytes();
-            let humidity = 32_768_u16.to_be_bytes();
-            Ok([
-                temperature[0],
-                temperature[1],
-                crate::expansion_sensors::crc8(&temperature),
-                humidity[0],
-                humidity[1],
-                crate::expansion_sensors::crc8(&humidity),
-            ])
+    impl crate::expansion_sensors::ExpansionSensor for FakeExpansionSensor {
+        fn address(&self) -> u8 {
+            0x44
+        }
+
+        fn sensor_type(&self) -> &str {
+            "sht31"
+        }
+
+        fn sample(&self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn latest_json(&self) -> Option<Value> {
+            Some(serde_json::json!({
+                "values": {"temperature": 42.5, "humidity": 50.0},
+                "units": {"temperature": "°C", "humidity": "%"},
+                "timestamp": 1.0
+            }))
+        }
+
+        fn history_json(&self) -> Vec<Value> {
+            vec![self.latest_json().unwrap()]
+        }
+
+        fn metrics_json(&self) -> Option<Value> {
+            Some(serde_json::json!({
+                "sensor.sht31.temperature": 42.5,
+                "sensor.sht31.humidity": 50.0
+            }))
         }
     }
 
@@ -17943,10 +17961,7 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["code"], "sensors.not_configured");
 
-        let sensor = Arc::new(
-            crate::expansion_sensors::Sht31Sensor::new(Arc::new(FakeSht31Reader), 0x44).unwrap(),
-        );
-        sensor.sample().unwrap();
+        let sensor = Arc::new(FakeExpansionSensor);
         let (state, _) = input_state(SINK_FAKE_RECORDING);
         let app = legacy_router(state.with_expansion_sensor(Some(sensor)));
         let (status, body) = get_json(&app, "/sensors").await;
