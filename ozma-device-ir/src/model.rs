@@ -203,6 +203,17 @@ pub enum Bus {
     OneWire {
         bus: String,
     },
+    /// Fixed, read-only Linux Type-C class ABI. The operator supplies one
+    /// explicit portN binding at runtime; specs cannot name sysfs paths.
+    Typec {},
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TypecField {
+    Connected,
+    PowerRole,
+    DataRole,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -380,6 +391,12 @@ pub enum Step {
     OneWireReadTemperature {
         bus: String,
         rom_id: String,
+        into: String,
+    },
+    /// Read one field from the fixed, read-only Linux Type-C class ABI.
+    TypecRead {
+        bus: String,
+        field: TypecField,
         into: String,
     },
     Delay {

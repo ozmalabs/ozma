@@ -15,6 +15,8 @@ const LIS3DH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lis3dh.device-ar
 const ADXL345: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/adxl345.device-artifact.json"));
 const WS2812: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ws2812.device-artifact.json"));
 const STUSB4500: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stusb4500.device-artifact.json"));
+const LINUX_TYPEC_PORT: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/linux-typec-port.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
 /// opened; callers may select a definition only after bus capabilities and
@@ -31,6 +33,7 @@ pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
         decode_artifact(ADXL345)?,
         decode_artifact(WS2812)?,
         decode_artifact(STUSB4500)?,
+        decode_artifact(LINUX_TYPEC_PORT)?,
     ])
 }
 
@@ -110,6 +113,9 @@ mod tests {
                 .any(|artifact| artifact.device_id == "ws2812")
         );
         assert!(catalog.iter().any(|artifact| artifact.device_id == "stusb4500"));
+        assert!(catalog
+            .iter()
+            .any(|artifact| artifact.device_id == "linux-typec-port"));
     }
 
     #[test]

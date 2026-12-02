@@ -7,6 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use ozma_device_ir::{
+    Bus, BusAction, BusBinding, CompiledArtifact, DeviceInstance, DeviceIo, TypecField, Value,
+};
 use serde::Serialize;
 
 const DEFAULT_ROOT: &str = "/sys/class/typec";
@@ -17,6 +20,7 @@ const ALLOWED_ATTRIBUTES: [&str; 2] = ["power_role", "data_role"];
 pub struct TypecSysfs {
     root: PathBuf,
     port: String,
+    artifact: CompiledArtifact,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -75,7 +79,16 @@ impl TypecSysfs {
         let port = port.into();
         validate_root(&root)?;
         validate_port_name(&port)?;
-        Ok(Self { root, port })
+        let artifact = crate::device_registry::embedded_catalog()
+            .map_err(|error| format!("load embedded Type-C device artifact: {error}"))?
+            .into_iter()
+            .find(|artifact| artifact.device_id == "linux-typec-port")
+            .ok_or_else(|| "embedded linux-typec-port artifact is missing".to_owned())?;
+        Ok(Self {
+            root,
+            port,
+            artifact,
+        })
     }
 
     pub fn system(port: impl Into<String>) -> Result<Self, String> {
@@ -102,21 +115,38 @@ impl TypecSysfs {
                     Some("configured Type-C port is unavailable".into()),
                 );
             }
-            let partner_path = port_path.join(format!("{}-partner", self.port));
-            let connected = partner_path.exists();
-            let role = if connected {
-                self.read_attribute("power_role", &port_path)
-                    .as_deref()
-                    .and_then(normalize_power_role)
-                    .unwrap_or("none")
-                    .to_owned()
-            } else {
-                "none".to_owned()
+            let mut instance = match DeviceInstance::new(&self.artifact.spec) {
+                Ok(instance) => instance,
+                Err(error) => {
+                    return TypecState::unavailable(
+                        Some(self.port.clone()),
+                        Some(error.to_string()),
+                    );
+                }
             };
-            let data_role = connected
-                .then(|| self.read_attribute("data_role", &port_path))
-                .flatten()
-                .and_then(|value| normalize_data_role(&value).map(str::to_owned));
+            let mut io = TypecDeviceIo {
+                root: &self.root,
+                port: &self.port,
+            };
+            if let Err(error) = instance
+                .initialize(&mut io)
+                .and_then(|_| instance.sample(&mut io))
+            {
+                return TypecState::unavailable(Some(self.port.clone()), Some(error.to_string()));
+            }
+            let values = instance.values();
+            let connected = matches!(values.get("connected"), Some(Value::Boolean(true)));
+            let role = match values.get("power_role") {
+                Some(Value::Integer(1)) => "source",
+                Some(Value::Integer(2)) => "sink",
+                _ => "none",
+            }
+            .to_owned();
+            let data_role = match values.get("data_role") {
+                Some(Value::Integer(1)) => Some("host".to_owned()),
+                Some(Value::Integer(2)) => Some("device".to_owned()),
+                _ => None,
+            };
             TypecState {
                 available: true,
                 connected,
@@ -137,14 +167,65 @@ impl TypecSysfs {
             }
         }
     }
+}
 
+struct TypecDeviceIo<'a> {
+    root: &'a Path,
+    port: &'a str,
+}
+
+impl DeviceIo for TypecDeviceIo<'_> {
+    fn perform(
+        &mut self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        if !matches!(binding.bus, Bus::Typec {}) {
+            return Err("Type-C IR adapter received a non-Type-C binding".into());
+        }
+        let BusAction::TypecRead { field } = action else {
+            return Err("Type-C IR adapter supports read-only typed fields".into());
+        };
+        let port_path = self.root.join(self.port);
+        if !port_path.is_dir() {
+            return Err("configured Type-C port is unavailable".into());
+        }
+        let connected = partner_present(&port_path, self.port);
+        let value = match field {
+            TypecField::Connected => Value::Boolean(connected),
+            TypecField::PowerRole => Value::Integer(if connected {
+                self.read_attribute("power_role", &port_path)
+                    .as_deref()
+                    .and_then(normalize_power_role)
+                    .map(power_role_code)
+                    .unwrap_or(0)
+            } else {
+                0
+            }),
+            TypecField::DataRole => Value::Integer(if connected {
+                self.read_attribute("data_role", &port_path)
+                    .as_deref()
+                    .and_then(normalize_data_role)
+                    .map(data_role_code)
+                    .unwrap_or(0)
+            } else {
+                0
+            }),
+        };
+        Ok(Some(value))
+    }
+
+    fn delay_ms(&mut self, _milliseconds: u32) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl TypecDeviceIo<'_> {
     fn read_attribute(&self, attribute: &str, port_path: &Path) -> Option<String> {
         if !ALLOWED_ATTRIBUTES.contains(&attribute) {
             return None;
         }
         let path = port_path.join(attribute);
-        // Reject a final-component symlink so a test root or unexpected ABI
-        // entry cannot redirect a fixed attribute read outside its port.
         if std::fs::symlink_metadata(&path)
             .ok()?
             .file_type()
@@ -163,6 +244,29 @@ impl TypecSysfs {
         }
         let value = std::str::from_utf8(&bytes).ok()?.trim();
         (!value.is_empty() && value.len() <= MAX_ATTRIBUTE_BYTES).then(|| value.to_owned())
+    }
+}
+
+fn partner_present(port_path: &Path, port: &str) -> bool {
+    let partner = port_path.join(format!("{port}-partner"));
+    // Kernel class links are commonly symlinks. Presence is the only fact
+    // consumed; the link target is never opened or traversed by this check.
+    std::fs::symlink_metadata(partner).is_ok()
+}
+
+fn power_role_code(role: &str) -> i64 {
+    match role {
+        "source" => 1,
+        "sink" => 2,
+        _ => 0,
+    }
+}
+
+fn data_role_code(role: &str) -> i64 {
+    match role {
+        "host" => 1,
+        "device" => 2,
+        _ => 0,
     }
 }
 
@@ -238,6 +342,20 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(target_os = "linux", unix))]
+    fn partner_class_symlink_counts_as_present() {
+        use std::os::unix::fs::symlink;
+        let (_temp, sysfs, port) = fixture();
+        fs::remove_dir(port.join("port0-partner")).unwrap();
+        fs::create_dir(port.join("partner-target")).unwrap();
+        symlink(port.join("partner-target"), port.join("port0-partner")).unwrap();
+        let state = sysfs.read_state();
+        assert!(state.connected);
+        assert_eq!(state.role, "source");
+        assert_eq!(state.data_role.as_deref(), Some("host"));
+    }
+
+    #[test]
     #[cfg(target_os = "linux")]
     fn disconnect_clears_connection_scoped_roles() {
         let (_temp, sysfs, port) = fixture();
@@ -245,6 +363,18 @@ mod tests {
         let state = sysfs.read_state();
         assert!(state.available);
         assert!(!state.connected);
+        assert_eq!(state.role, "none");
+        assert_eq!(state.data_role, None);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn unknown_role_text_maps_to_zero_codes() {
+        let (_temp, sysfs, port) = fixture();
+        fs::write(port.join("power_role"), "future-role\n").unwrap();
+        fs::write(port.join("data_role"), "future-role\n").unwrap();
+        let state = sysfs.read_state();
+        assert!(state.connected);
         assert_eq!(state.role, "none");
         assert_eq!(state.data_role, None);
     }

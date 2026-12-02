@@ -445,6 +445,19 @@ migration of `node/usb_pd.py`'s Linux Type-C sysfs reader; USB-PD parity remains
 open. See [`docs/device-ir-stusb4500-acceptance.md`](device-ir-stusb4500-acceptance.md).
 No live hardware validation is claimed.
 
+**Linux Type-C status through Device IR:**
+[`examples/device/linux-typec-port.device.json`](../examples/device/linux-typec-port.device.json)
+declares partner presence and the fixed kernel `power_role`/`data_role`
+enums. The kernel adapter supplies only those typed reads for one explicit
+`portN`; the common interpreter executes the embedded artifact, and
+`/pd/state` keeps its existing response/auth projection. Enum values are
+explicitly `0=unknown`, power `1=source`/`2=sink`, and data `1=host`/`2=device`;
+disconnects reset both role values to zero. Unsupported PD contract and
+measured telemetry remains unknown. See
+[`device-ir-linux-typec-acceptance.md`](device-ir-linux-typec-acceptance.md).
+This typed Type-C bus/read operation increments the serialized runtime ABI to
+6 so earlier runtimes reject artifacts they cannot execute.
+
 **GPIO power/reset compatibility:**
 [`examples/device/gpio-power.template.device.json`](../examples/device/gpio-power.template.device.json)
 defines a control-only power profile over generic GPIO IR operations. Its

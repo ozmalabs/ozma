@@ -1,0 +1,31 @@
+{
+  "ir_version": 1,
+  "id": "linux-typec-port",
+  "name": "Linux Type-C port status",
+  "provenance": {
+    "source": "Linux Type-C class sysfs ABI",
+    "revision": "fixed read-only attributes: power_role, data_role and partner presence",
+    "references": [
+      {"locator": "Linux kernel Type-C connector class ABI", "confidence": "inferred"}
+    ]
+  },
+  "buses": [{"id": "typec", "kind": "typec"}],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "typec_read", "bus": "typec", "field": "connected", "into": "connected"},
+      {"op": "typec_read", "bus": "typec", "field": "power_role", "into": "power_role"},
+      {"op": "typec_read", "bus": "typec", "field": "data_role", "into": "data_role"},
+      {"op": "emit", "output": "connected", "value": {"fn": "var", "name": "connected"}},
+      {"op": "emit", "output": "power_role", "value": {"fn": "var", "name": "power_role"}},
+      {"op": "emit", "output": "data_role", "value": {"fn": "var", "name": "data_role"}}
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {"id": "connected", "kind": "binary_sensor", "unit": "boolean", "provenance": {"source": "presence of the explicitly selected port partner", "references": [{"locator": "<portN>-partner entry presence in the Linux Type-C class ABI", "confidence": "inferred"}]}},
+    {"id": "power_role", "kind": "state", "unit": "enum: 0 unknown, 1 source, 2 sink", "range": [0, 2], "provenance": {"source": "Type-C power_role; unknown or disconnected encodes 0", "references": [{"locator": "power_role attribute of the selected Linux Type-C port", "confidence": "inferred"}]}},
+    {"id": "data_role", "kind": "state", "unit": "enum: 0 unknown, 1 host, 2 device", "range": [0, 2], "provenance": {"source": "Type-C data_role; unknown or disconnected encodes 0", "references": [{"locator": "data_role attribute of the selected Linux Type-C port", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 8, "max_total_delay_ms": 0, "max_transfer_bytes": 1, "max_repeat_count": 1, "max_variables": 4, "minimum_sampling_interval_ms": 2000}
+}

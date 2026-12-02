@@ -692,6 +692,16 @@ fn typecheck_steps(
             Step::OneWireReadTemperature { into, .. } => {
                 vars.insert(into.clone(), ExprType::Integer);
             }
+            Step::TypecRead { field, into, .. } => {
+                vars.insert(
+                    into.clone(),
+                    if *field == crate::TypecField::Connected {
+                        ExprType::Boolean
+                    } else {
+                        ExprType::Integer
+                    },
+                );
+            }
             Step::Let { name, value } => {
                 if let Some(ty) = infer_expr(value, &format!("{p}.value"), vars, max_depth, errors)
                 {
@@ -968,7 +978,9 @@ fn walk_steps(
             | Step::GpioRead { bus, .. }
             | Step::AdcRead { bus, .. }
             | Step::PwmSet { bus, .. } => Some(bus.as_str()),
-            Step::OneWireReadTemperature { bus, .. } => Some(bus.as_str()),
+            Step::OneWireReadTemperature { bus, .. } | Step::TypecRead { bus, .. } => {
+                Some(bus.as_str())
+            }
             Step::SpiWriteExpr { bus, .. } => Some(bus.as_str()),
             _ => None,
         };
@@ -1002,6 +1014,7 @@ fn walk_steps(
                         ) | (Step::AdcRead { .. }, Bus::Adc { .. })
                             | (Step::PwmSet { .. }, Bus::Pwm { .. })
                             | (Step::OneWireReadTemperature { .. }, Bus::OneWire { .. })
+                            | (Step::TypecRead { .. }, Bus::Typec { .. })
                     );
                     if !compatible {
                         errors.push(Diagnostic {
@@ -1244,6 +1257,10 @@ fn walk_steps(
                 vars.insert(into.clone());
             }
             Step::OneWireReadTemperature { into, .. } => {
+                check_id(into, &format!("{p}.into"), errors);
+                vars.insert(into.clone());
+            }
+            Step::TypecRead { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);
                 vars.insert(into.clone());
             }

@@ -783,6 +783,7 @@ impl DeviceIo for BusStateIo {
             Bus::Adc { .. } => self.adc_transaction(binding, action),
             Bus::Pwm { .. } => self.pwm_transaction(binding, action),
             Bus::OneWire { .. } => self.onewire_transaction(binding, action),
+            Bus::Typec {} => Err("Type-C binding requires the fixed Linux Type-C sysfs adapter".into()),
         }
     }
 

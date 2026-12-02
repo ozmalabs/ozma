@@ -57,6 +57,9 @@ pub enum BusAction {
     OneWireReadTemperature {
         rom_id: String,
     },
+    TypecRead {
+        field: TypecField,
+    },
 }
 
 /// Hardware boundary for the interpreter. Implementations must apply the
@@ -528,6 +531,12 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     BusAction::OneWireReadTemperature {
                         rom_id: rom_id.clone(),
                     },
+                    into,
+                    &p,
+                )?,
+                Step::TypecRead { bus, field, into } => self.capture(
+                    bus,
+                    BusAction::TypecRead { field: *field },
                     into,
                     &p,
                 )?,

@@ -6,7 +6,7 @@ use thiserror::Error;
 pub const DEVICE_ARTIFACT_VERSION: u32 = 1;
 /// Bump when runtime execution semantics or the serialized spec contract
 /// changes incompatibly.
-pub const DEVICE_RUNTIME_ABI: u32 = 5;
+pub const DEVICE_RUNTIME_ABI: u32 = 6;
 pub const MAX_ARTIFACT_BYTES: usize = 1_048_576;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

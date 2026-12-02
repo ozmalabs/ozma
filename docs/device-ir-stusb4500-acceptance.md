@@ -28,6 +28,9 @@ Primary references:
 
 Transcript/provider coverage checks the three register reads, decoded fields,
 2000 ms sampling interval, address override, and rejection without the exact
-allowlist. No live STUSB4500 hardware validation is claimed. The legacy
-`/pd/state` sysfs monitoring path and broader USB-PD/controller parity remain
-separate cutover gaps.
+allowlist. No live STUSB4500 hardware validation is claimed. Linux Type-C
+class status is declared separately by
+[`linux-typec-port.device.json`](../examples/device/linux-typec-port.device.json)
+and executed through the shared Device IR interpreter; it does not imply
+STUSB4500 register telemetry or negotiated PD contract values. Broader
+USB-PD I²C detection, profile control, and emulation remain unsupported.
