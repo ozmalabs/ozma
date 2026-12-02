@@ -3,11 +3,20 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let spec_path = manifest_dir.join("../examples/device/si7021.device.json");
-    println!("cargo:rerun-if-changed={}", spec_path.display());
-    let spec_bytes = fs::read(&spec_path).expect("read Si7021 device IR");
-    let spec: ozma_device_ir::DeviceSpec = serde_json::from_slice(&spec_bytes).expect("parse Si7021 device IR");
-    let artifact = ozma_device_ir::compile(&spec).expect("validate and compile Si7021 device IR");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("build output dir"));
-    fs::write(out_dir.join("si7021.device-artifact.json"), artifact).expect("write compiled Si7021 artifact");
+    for device_id in ["si7021", "sht31"] {
+        let spec_path = manifest_dir.join(format!("../examples/device/{device_id}.device.json"));
+        println!("cargo:rerun-if-changed={}", spec_path.display());
+        let spec_bytes = fs::read(&spec_path)
+            .unwrap_or_else(|error| panic!("read {device_id} device IR: {error}"));
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_slice(&spec_bytes)
+            .unwrap_or_else(|error| panic!("parse {device_id} device IR: {error}"));
+        let artifact = ozma_device_ir::compile(&spec)
+            .unwrap_or_else(|error| panic!("validate and compile {device_id} device IR: {error}"));
+        fs::write(
+            out_dir.join(format!("{device_id}.device-artifact.json")),
+            artifact,
+        )
+        .unwrap_or_else(|error| panic!("write compiled {device_id} artifact: {error}"));
+    }
 }

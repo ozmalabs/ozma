@@ -4580,6 +4580,8 @@ pub struct ConnectionState {
     /// Opt-in expansion sensor. `None` keeps `/sensors/*` typed
     /// unavailable and never opens or scans an I²C device.
     pub expansion_sensor: Option<Arc<dyn ExpansionSensor>>,
+    /// Optional guarded HTTP service for a loaded control-capable device-IR artifact.
+    pub device_ir_control: Option<crate::device_ir_control::DeviceIrControlService>,
     /// Opt-in WS2812/SK6812 SPI output. `None` keeps `/rgb/*` typed unavailable.
     pub rgb: Option<Arc<RgbController>>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
@@ -4687,6 +4689,7 @@ impl ConnectionState {
             serial: None,
             current_sensor: None,
             expansion_sensor: None,
+            device_ir_control: None,
             rgb: None,
             buses: crate::buses::BusState::default(),
             scene_provider: None,
@@ -4714,6 +4717,15 @@ impl ConnectionState {
     /// Attach the explicitly configured SHT31 expansion sensor provider.
     pub fn with_expansion_sensor(mut self, sensor: Option<Arc<dyn ExpansionSensor>>) -> Self {
         self.expansion_sensor = sensor;
+        self
+    }
+
+    /// Attach the guarded control surface for an externally loaded device-IR artifact.
+    pub fn with_device_ir_control(
+        mut self,
+        service: Option<crate::device_ir_control::DeviceIrControlService>,
+    ) -> Self {
+        self.device_ir_control = service;
         self
     }
 
@@ -5180,6 +5192,7 @@ pub fn compat_router(state: ConnectionState) -> Router {
         .merge(bluetooth_compat_router(state.clone()))
         .merge(crate::serial::router(state.serial.clone()))
         .merge(crate::buses::router(state.buses.clone()))
+        .merge(crate::device_ir_control::DeviceIrControlService::router(state.device_ir_control.clone()))
         .merge(legacy_router(state))
 }
 

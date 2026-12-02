@@ -12,7 +12,7 @@ impl DeviceIo for Transcript {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        assert!(binding.id == "i2c0" || binding.id == "i2c");
+        assert!(binding.id == "i2c0" || binding.id == "i2c" || binding.id == "w1");
         assert_eq!(self.expected.first().map(|e| &e.0), Some(&action));
         Ok(self.expected.remove(0).1)
     }
@@ -177,6 +177,96 @@ fn crc_mismatch_stops_before_emitting_output() {
     };
     let error = execute_sample(&spec(), &mut io).unwrap_err();
     assert!(error.message.contains("si7021_crc_mismatch"));
+}
+
+#[test]
+fn control_parameters_are_typed_bounded_and_available_to_expressions() {
+    let mut device = spec();
+    device.outputs[0].unit = "raw".into();
+    device.program.controls.insert(
+        "set_level".into(),
+        Control::Definition {
+            parameters: [(
+                "level".into(),
+                ControlParameter {
+                    ty: ParameterType::Integer,
+                    required: true,
+                    default: None,
+                    min: Some(0),
+                    max: Some(1000),
+                    max_bytes: None,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            steps: vec![Step::Emit {
+                output: "humidity_raw".into(),
+                value: Expr::Var {
+                    name: "level".into(),
+                },
+            }],
+        },
+    );
+    let mut instance = DeviceInstance::new(&device).unwrap();
+    let mut io = Transcript {
+        expected: vec![],
+        delays: vec![],
+    };
+    instance.initialize(&mut io).unwrap();
+    let values = [("level".into(), Value::Integer(250))]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        instance
+            .control_with_params("set_level", &values, &mut io)
+            .unwrap()
+            .values["humidity_raw"],
+        Value::Integer(250)
+    );
+    let bad = [("level".into(), Value::Integer(1001))]
+        .into_iter()
+        .collect();
+    assert!(instance
+        .control_with_params("set_level", &bad, &mut io)
+        .is_err());
+    let wrong = [("level".into(), Value::Boolean(true))]
+        .into_iter()
+        .collect();
+    assert!(instance
+        .control_with_params("set_level", &wrong, &mut io)
+        .is_err());
+    let unknown = [("other".into(), Value::Integer(1))].into_iter().collect();
+    assert!(instance
+        .control_with_params("set_level", &unknown, &mut io)
+        .is_err());
+}
+
+#[test]
+fn one_wire_temperature_step_dispatches_rom_id_and_captures_integer() {
+    let mut definition = spec();
+    definition.buses = vec![BusBinding {
+        id: "w1".into(),
+        bus: Bus::OneWire {
+            bus: "sysfs".into(),
+        },
+    }];
+    definition.program.sample = vec![Step::OneWireReadTemperature {
+        bus: "w1".into(),
+        rom_id: "28-000000000001".into(),
+        into: "temperature".into(),
+    }];
+    let mut io = Transcript {
+        expected: vec![(
+            BusAction::OneWireReadTemperature {
+                rom_id: "28-000000000001".into(),
+            },
+            Some(Value::Integer(21_000)),
+        )],
+        delays: vec![],
+    };
+    let result = execute_sample(&definition, &mut io).unwrap();
+    assert!(io.expected.is_empty());
+    assert!(result.values.is_empty());
 }
 
 #[test]
