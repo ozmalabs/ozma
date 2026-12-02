@@ -147,7 +147,6 @@ pub fn preflight_audio_routes_with_experimental_relay(
         let source_is_active = route.stream_id.as_deref().is_some_and(|stream_id| {
             graph.streams.iter().any(|stream| {
                 stream.id == stream_id
-                    && stream.active
                     && stream.runtime.status == AudioRuntimeStatus::Active
             })
         });
