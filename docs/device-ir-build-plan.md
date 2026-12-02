@@ -179,6 +179,13 @@ reports.
 **Exit:** migrated providers use shared execution primitives; imported partial
 definitions remain explicitly partial until completed and validated.
 
+**First migration fixture:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
+expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
+fixed-point conversion, and outputs without device-specific runtime code.
+`ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
+endpoints. This establishes an IR parity fixture only; the existing node SHT31
+provider has not yet been replaced by the shared runner. Commit `3729e47`.
+
 ## First proof selection
 
 Select the first unsupported target after the inventory checkpoint. Prefer a
