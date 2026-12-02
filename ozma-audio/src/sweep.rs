@@ -1200,6 +1200,10 @@ fn dbfs(value: f32) -> f32 {
 }
 
 fn write_sweep_wav(path: &Path, request: &SweepRequest) -> Result<(), AudioError> {
+    // Keep this low-level writer safe when called independently of `run_sweep`:
+    // malformed rates or channel counts must not reach the header arithmetic
+    // or the potentially enormous sample loop below.
+    request.validate()?;
     let sample_rate = request.sample_rate;
     let frames = (f64::from(sample_rate) * request.duration_secs).round() as u32;
     let bytes = frames.saturating_mul(2);
@@ -1622,6 +1626,20 @@ mod tests {
         assert_eq!(rate, 48_000);
         assert_eq!(channels, 1);
         assert_eq!(data, 48_000);
+    }
+
+    #[test]
+    fn wav_writer_rejects_invalid_rate_before_creating_output() {
+        let workspace = Workspace::new().unwrap();
+        let path = workspace.path().join("invalid.wav");
+        let mut request = test_request();
+        request.sample_rate = u32::MAX;
+
+        let error = write_sweep_wav(&path, &request).unwrap_err();
+        assert!(
+            matches!(error, AudioError::InvalidSpec { field, .. } if field == "sweep sample_rate")
+        );
+        assert!(!path.exists());
     }
 
     #[test]
