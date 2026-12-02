@@ -30,6 +30,11 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Domain separator so these MACs cannot be confused with another protocol.
 const MAC_DOMAIN: &[u8] = b"ozma-session-token-v1";
+/// Maximum encoded token size accepted from an untrusted caller.
+///
+/// Session claims are intentionally small; bounding the complete token keeps
+/// verification from spending unbounded CPU and memory on malformed input.
+pub const MAX_TOKEN_BYTES: usize = 64 * 1024;
 
 /// The signed payload of a session token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,6 +202,9 @@ impl TokenVerifier {
 
     /// Verify the signature, claims shape, and expiry.
     pub fn verify(&self, token: &str, now: u64) -> Result<TokenClaims> {
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(invalid("Session token exceeds the size limit"));
+        }
         let (payload, signature_b64) = token
             .split_once('.')
             .ok_or_else(|| invalid("Session token is missing its signature segment"))?;
@@ -386,6 +394,14 @@ mod tests {
             let error = verifier.verify(token, 1_100).unwrap_err();
             assert_eq!(error.code, codes::TOKEN_INVALID, "token: {token:?}");
         }
+    }
+
+    #[test]
+    fn rejects_oversized_tokens_before_decoding() {
+        let verifier = TokenVerifier::new(SECRET);
+        let oversized = "x".repeat(MAX_TOKEN_BYTES + 1);
+        let error = verifier.verify(&oversized, 1_100).unwrap_err();
+        assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
