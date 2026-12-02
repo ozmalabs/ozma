@@ -177,6 +177,104 @@ def test_build_definition_field_ids_and_tables_are_stable():
     ]
 
 
+def test_rebuild_preserves_existing_field_and_action_ids():
+    layout = {
+        "fields": {
+            "m.middle": {"type": "real"},
+            "z.last": {"type": "bool"},
+        },
+        "actions": {"z.action": {}},
+        "widgets": [
+            {"type": "gauge", "metric": "m.middle"},
+            {"type": "icon", "metric": "z.last"},
+            {"type": "button", "action": "z.action"},
+        ],
+    }
+    first = dp.build_definition(layout, "screen-1", 1)
+    first_fields = {field.key: field.id for field in first.fields}
+    first_actions = {action.key: action.id for action in first.actions}
+
+    # Insert keys that sort before every existing key.
+    updated = {
+        "fields": {
+            "a.first": {"type": "real"},
+            **layout["fields"],
+        },
+        "actions": {
+            "a.action": {},
+            **layout["actions"],
+        },
+        "widgets": [
+            {"type": "gauge", "metric": "a.first"},
+            *layout["widgets"],
+            {"type": "button", "action": "a.action"},
+        ],
+    }
+    second = dp.build_definition(
+        updated,
+        "screen-1",
+        2,
+        previous_field_ids=first_fields,
+        previous_action_ids=first_actions,
+    )
+    second_fields = {field.key: field.id for field in second.fields}
+    second_actions = {action.key: action.id for action in second.actions}
+
+    for key, field_id in first_fields.items():
+        assert second_fields[key] == field_id
+    for key, action_id in first_actions.items():
+        assert second_actions[key] == action_id
+
+    # Only the new keys receive fresh IDs, above the previous maximum.
+    assert second_fields["a.first"] == max(first_fields.values()) + 1
+    assert second_actions["a.action"] == max(first_actions.values()) + 1
+
+
+def test_explicit_field_and_action_ids_are_reserved_and_conflicts_rejected():
+    layout = {
+        "fields": {
+            "alpha": {"type": "real", "id": 5},
+            "beta": {"type": "bool", "id": 9},
+            "gamma": {"type": "real"},
+        },
+        "actions": {
+            "act.alpha": {"id": 4},
+            "act.beta": {},
+        },
+    }
+    definition = dp.build_definition(layout, "screen-1", 1)
+    assert {field.key: field.id for field in definition.fields} == {
+        "alpha": 5,
+        "beta": 9,
+        "gamma": 10,
+    }
+    assert {action.key: action.id for action in definition.actions} == {
+        "act.alpha": 4,
+        "act.beta": 5,
+    }
+
+    with pytest.raises(dp.DisplayProtocolError):
+        dp.build_definition(
+            {"fields": {"alpha": {"type": "real", "id": 5},
+                        "beta": {"type": "real", "id": 5}}},
+            "screen-1",
+            1,
+        )
+    with pytest.raises(dp.DisplayProtocolError):
+        dp.build_definition(
+            {"actions": {"act.alpha": {"id": 3}, "act.beta": {"id": 3}}},
+            "screen-1",
+            1,
+        )
+    with pytest.raises(dp.DisplayProtocolError, match="conflicts"):
+        dp.build_definition(
+            {"fields": {"alpha": {"type": "real", "id": 6}}},
+            "screen-1",
+            2,
+            previous_field_ids={"alpha": 5},
+        )
+
+
 def test_build_data_update_only_includes_requested_fields_and_types():
     layout = {
         "fields": {

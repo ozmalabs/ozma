@@ -31,10 +31,15 @@ fn document_v1() -> DisplayDefinitionDocument {
 }
 
 fn definition_message(version: u32) -> proto::DisplayDefinition {
-    let document = if version == 1 {
+    definition_message_for("org.ozma.test/session", version)
+}
+
+fn definition_message_for(id: &str, version: u32) -> proto::DisplayDefinition {
+    let document = if id == "org.ozma.test/session" && version == 1 {
         document_v1()
     } else {
         let mut value: Value = serde_json::from_slice(DEFINITION_V1).expect("JSON object");
+        value["id"] = json!(id);
         value["version"] = json!(version);
         DisplayDefinitionDocument::parse(&serde_json::to_vec(&value).expect("JSON bytes"))
             .expect("valid definition")
@@ -187,6 +192,109 @@ fn wrong_hash_definition_is_rejected_without_replacing_state() {
     ));
     assert_eq!(session.definition_version(), Some(1));
     assert_eq!(session.field_value(1), Some(&json!(2000)));
+}
+
+#[test]
+fn stale_and_equal_definition_versions_are_rejected() {
+    let mut session = DisplaySession::new(1024 * 1024);
+    apply_definition(&mut session, 2);
+
+    let current = definition_message(2);
+    let document = DisplayDefinitionDocument::parse(&current.definition_json).expect("document");
+    let update = data_update(&document, 2, vec![field_value(&document, 1, json!(21.0))]);
+    session
+        .apply(DisplayMessage::DataUpdate(update))
+        .expect("apply data update");
+    assert_eq!(session.field_value(1), Some(&json!(2100)));
+
+    for stale in [1u32, 2] {
+        let event = session
+            .apply(DisplayMessage::Definition(definition_message(stale)))
+            .expect("version rejection is an event");
+        assert!(matches!(
+            event,
+            DisplayEvent::DefinitionRejected {
+                id,
+                version,
+                reason,
+            } if id == "org.ozma.test/session"
+                && version == stale
+                && reason.contains("not newer")
+        ));
+    }
+
+    assert_eq!(session.definition_version(), Some(2));
+    assert_eq!(session.field_value(1), Some(&json!(2100)));
+}
+
+#[test]
+fn newer_definition_is_applied_and_resets_field_values() {
+    let document = document_v1();
+    let mut session = DisplaySession::new(1024 * 1024);
+    apply_definition(&mut session, 1);
+
+    let update = data_update(&document, 1, vec![field_value(&document, 1, json!(30.0))]);
+    session
+        .apply(DisplayMessage::DataUpdate(update))
+        .expect("apply data update");
+    assert_eq!(session.field_value(1), Some(&json!(3000)));
+
+    apply_definition(&mut session, 2);
+    assert_eq!(session.definition_version(), Some(2));
+    assert!(session.field_values().is_empty());
+    assert_eq!(session.last_data_sequence(), None);
+}
+
+#[test]
+fn a_different_definition_id_may_start_at_a_lower_version() {
+    let mut session = DisplaySession::new(1024 * 1024);
+    apply_definition(&mut session, 4);
+
+    let event = session
+        .apply(DisplayMessage::Definition(definition_message_for(
+            "org.ozma.test/other",
+            1,
+        )))
+        .expect("different id is an event");
+    assert_eq!(
+        event,
+        DisplayEvent::DefinitionApplied {
+            id: "org.ozma.test/other".to_string(),
+            version: 1,
+        }
+    );
+    assert_eq!(session.definition_id(), Some("org.ozma.test/other"));
+    assert_eq!(session.definition_version(), Some(1));
+}
+
+#[test]
+fn patch_cannot_regress_the_definition_version() {
+    let document = document_v1();
+    let patch_json = br#"[{"op":"replace","path":"/version","value":1}]"#;
+    let patched = document.apply_patch(patch_json).expect("apply patch");
+
+    let mut session = DisplaySession::new(1024 * 1024);
+    apply_definition(&mut session, 1);
+
+    let event = session
+        .apply(DisplayMessage::DefinitionPatch(proto::DefinitionPatch {
+            definition_id: document.id().to_string(),
+            base_version: 1,
+            version: 1,
+            patch_json: patch_json.to_vec(),
+            hash: patched.hash().to_vec(),
+            patch_zstd: None,
+        }))
+        .expect("patch rejection is an event");
+    assert!(matches!(
+        event,
+        DisplayEvent::DefinitionRejected {
+            id,
+            version: 1,
+            reason,
+        } if id == "org.ozma.test/session" && reason.contains("not newer")
+    ));
+    assert_eq!(session.definition_version(), Some(1));
 }
 
 #[test]

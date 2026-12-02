@@ -709,24 +709,67 @@ def _collect_action_specs(layout: Mapping[str, Any] | None) -> dict[str, dict[st
     return actions
 
 
-def _field_entries(specs: Mapping[str, Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[data_pb2.FieldDef]]:
-    """Assign stable IDs and build document/proto field tables.
+def _assign_ids(
+    specs: Mapping[str, Mapping[str, Any]],
+    previous_ids: Mapping[str, int] | None,
+) -> dict[str, int]:
+    """Assign stable ``key -> id`` entries for one compiled table.
 
-    Keys are sorted explicitly so ID assignment does not depend on Python dict
-    insertion order.  The allocator is the source of numeric IDs.
+    When ``previous_ids`` is supplied, every key it names keeps its previous
+    ID even if it sorts differently now, and new automatic IDs start above the
+    previous maximum.  Explicitly authored IDs are reserved first and may not
+    collide with a previous or explicit ID.  Without a previous table the
+    sorted-key allocation matches the original behaviour.
     """
     allocator = IdAllocator()
+    previous: dict[str, int] = {}
+    if previous_ids is not None:
+        for key, value in previous_ids.items():
+            if not isinstance(key, str) or not key:
+                raise DisplayProtocolError(f"invalid previous id key {key!r}")
+            previous[key] = allocator.reserve(value)
+
     ordered_keys = sorted(specs)
-    # Reserve explicitly-authored IDs first so they are never duplicated.
     assigned: dict[str, int] = {}
+    # Reserve explicitly-authored IDs first so automatic allocation cannot take
+    # them, and reject an explicit ID that disagrees with the previous table.
     for key in ordered_keys:
         explicit_id = specs[key].get("id")
+        previous_id = previous.get(key)
         if explicit_id is not None:
-            assigned[key] = allocator.reserve(int(explicit_id))
-    # Allocate the remaining IDs in explicit sorted-key order.
+            explicit_id = int(explicit_id)
+            if previous_id is not None:
+                if explicit_id != previous_id:
+                    raise DisplayProtocolError(
+                        f"explicit id {explicit_id} for {key!r} conflicts with "
+                        f"previous id {previous_id}"
+                    )
+            else:
+                allocator.reserve(explicit_id)
+        if previous_id is not None:
+            assigned[key] = previous_id
+        elif explicit_id is not None:
+            assigned[key] = explicit_id
+
+    # Allocate only for genuinely new keys, in explicit sorted-key order.
     for key in ordered_keys:
         if key not in assigned:
             assigned[key] = allocator.allocate()
+    return assigned
+
+
+def _field_entries(
+    specs: Mapping[str, Mapping[str, Any]],
+    previous_ids: Mapping[str, int] | None = None,
+) -> tuple[list[dict[str, Any]], list[data_pb2.FieldDef]]:
+    """Assign stable IDs and build document/proto field tables.
+
+    Keys are sorted explicitly so ID assignment does not depend on Python dict
+    insertion order.  ``previous_ids`` preserves the IDs of keys that already
+    existed in an earlier build; only new keys receive fresh IDs.
+    """
+    ordered_keys = sorted(specs)
+    assigned = _assign_ids(specs, previous_ids)
 
     document_entries: list[dict[str, Any]] = []
     proto_entries: list[data_pb2.FieldDef] = []
@@ -759,18 +802,17 @@ def _field_entries(specs: Mapping[str, Mapping[str, Any]]) -> tuple[list[dict[st
     return document_entries, proto_entries
 
 
-def _action_entries(specs: Mapping[str, Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[action_pb2.ActionDef]]:
-    """Assign stable action IDs and build document/proto action tables."""
-    allocator = IdAllocator()
+def _action_entries(
+    specs: Mapping[str, Mapping[str, Any]],
+    previous_ids: Mapping[str, int] | None = None,
+) -> tuple[list[dict[str, Any]], list[action_pb2.ActionDef]]:
+    """Assign stable action IDs and build document/proto action tables.
+
+    ``previous_ids`` preserves IDs from an earlier build; see
+    :func:`_field_entries`.
+    """
     ordered_keys = sorted(specs)
-    assigned: dict[str, int] = {}
-    for key in ordered_keys:
-        explicit_id = specs[key].get("id")
-        if explicit_id is not None:
-            assigned[key] = allocator.reserve(int(explicit_id))
-    for key in ordered_keys:
-        if key not in assigned:
-            assigned[key] = allocator.allocate()
+    assigned = _assign_ids(specs, previous_ids)
 
     document_entries: list[dict[str, Any]] = []
     proto_entries: list[action_pb2.ActionDef] = []
@@ -834,13 +876,20 @@ def build_definition(
     layout: Mapping[str, Any] | None,
     screen_id: str,
     version: int,
+    *,
+    previous_field_ids: Mapping[str, int] | None = None,
+    previous_action_ids: Mapping[str, int] | None = None,
 ) -> data_pb2.DisplayDefinition:
     """Build a ``DisplayDefinition`` from a screen layout document.
 
     The compiled field and action tables are derived from the layout's metric
-    and action references.  Numeric IDs come from explicit monotonic
-    allocators and are assigned in an explicitly sorted key order, so the same
-    logical layout always yields the same table regardless of dict order.
+    and action references.  Numeric IDs are assigned in an explicitly sorted
+    key order, so the same logical layout always yields the same table
+    regardless of dict order.
+
+    Pass the previous definition's ``key -> id`` maps to keep IDs stable when
+    the layout changes: existing keys keep their IDs, new keys receive IDs
+    above the previous maximum, and explicitly authored IDs stay reserved.
     """
     if not isinstance(layout, Mapping):
         raise TypeError("layout must be a mapping")
@@ -852,8 +901,8 @@ def build_definition(
 
     field_specs = collect_field_specs(layout)
     action_specs = _collect_action_specs(layout)
-    field_doc, field_proto = _field_entries(field_specs)
-    action_doc, action_proto = _action_entries(action_specs)
+    field_doc, field_proto = _field_entries(field_specs, previous_field_ids)
+    action_doc, action_proto = _action_entries(action_specs, previous_action_ids)
 
     document = {
         "id": screen_id,

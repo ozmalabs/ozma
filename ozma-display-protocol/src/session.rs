@@ -340,6 +340,22 @@ impl DisplaySession {
             );
         }
 
+        // Definition versions are monotonic per id. A replayed or regressed
+        // full definition must not roll the device back to older field IDs or
+        // layout content; a different id may legitimately start at any version.
+        if let Some(cached) = self.definition.as_ref() {
+            if cached.id() == id && version <= cached.version() {
+                return rejected(
+                    &id,
+                    version,
+                    format!(
+                        "definition version {version} is not newer than cached version {} for id `{id}`",
+                        cached.version()
+                    ),
+                );
+            }
+        }
+
         if let Err(reason) = check_proto_tables(&document, &fields, &actions) {
             return rejected(&id, version, reason);
         }
@@ -456,6 +472,17 @@ impl DisplaySession {
                 format!(
                     "patched definition version {} does not match patch version {version}",
                     patched.version()
+                ),
+            );
+        }
+        // A patch is a definition change: it may advance the version, never
+        // keep it or move it backwards.
+        if version <= from {
+            return rejected(
+                &definition_id,
+                version,
+                format!(
+                    "patched definition version {version} is not newer than base version {from} for id `{definition_id}`"
                 ),
             );
         }

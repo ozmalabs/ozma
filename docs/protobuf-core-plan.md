@@ -220,6 +220,16 @@ Rules:
 
 - Field IDs are declared in the JSON definition, assigned once, and never
   reused. Do not derive IDs from sorted key order.
+- Rebuilds preserve IDs: the controller passes the previous definition's
+  `key -> id` maps into the builder, so existing keys keep their IDs even when
+  new keys sort before them. Only genuinely new keys are allocated, above the
+  previous maximum. Explicitly authored IDs are reserved, and duplicate or
+  conflicting explicit/previous IDs are rejected.
+- Definition versions are monotonic per definition id. A client rejects a full
+  `DisplayDefinition` whose version is not greater than the cached version for
+  the same id, and a `DefinitionPatch` may only advance the version. A
+  different definition id starts at whatever version it carries. Accepting a
+  newer definition resets cached field values, as before.
 - Values are sent only when changed, subject to `max_update_rate_hz` and a
   schema-declared deadband.
 - Use scaled integers and enums where possible; avoid floats for fixed

@@ -213,7 +213,22 @@ class NativeRenderProtobufDriver(NativeRenderDriver):
             version = int(layout.get("version", 1) or 1)
             if self._definition is not None:
                 version = max(version, self._definition.version + 1)
-            definition = protocol.build_definition(layout, self.device_id, version)
+            previous_fields = None
+            previous_actions = None
+            if self._definition is not None:
+                previous_fields = {
+                    field.key: field.id for field in self._definition.fields
+                }
+                previous_actions = {
+                    action.key: action.id for action in self._definition.actions
+                }
+            definition = protocol.build_definition(
+                layout,
+                self.device_id,
+                version,
+                previous_field_ids=previous_fields,
+                previous_action_ids=previous_actions,
+            )
             await self._ws.send(protocol.encode_frame(protocol.TAG_DEFINITION, definition))
             self._definition = definition
             self._layout_token = token
