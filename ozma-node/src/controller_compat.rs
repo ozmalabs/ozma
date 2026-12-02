@@ -139,6 +139,9 @@ pub const SINK_FAKE_RECORDING: &str = "fake-recording";
 
 /// Largest text accepted by `POST /input/type`, in Unicode scalar values.
 pub const MAX_TYPE_TEXT_CHARS: usize = 4096;
+/// Maximum UTF-8 JSON message accepted by the legacy real-time input socket.
+const MAX_INPUT_WS_MESSAGE_BYTES: usize = 4096;
+const MAX_INPUT_WS_HELD_KEYS: usize = 16;
 /// Delay between typed characters so the guest sees separate keystrokes.
 pub const TYPE_CHAR_DELAY: Duration = Duration::from_millis(15);
 /// Minimum time a key is held down while typing.
@@ -4639,6 +4642,7 @@ pub struct ConnectionState {
     pub hls_control: Option<HlsController>,
     /// The one sink shared with session input and the UDP HID listener.
     pub input_sink: Option<SharedSink>,
+    input_ws_active: Arc<AtomicBool>,
     /// Guest keyboard layout used by `POST /input/type`.
     pub keyboard_layout: KeyboardLayout,
     /// Base status derived from the advertised capabilities. When a
@@ -4811,6 +4815,7 @@ impl ConnectionState {
             hls: None,
             hls_control: None,
             input_sink: None,
+            input_ws_active: Arc::new(AtomicBool::new(false)),
             keyboard_layout: KeyboardLayout::Us,
             codecs: CodecStatus::not_configured(),
             codec_control: None,
@@ -5440,7 +5445,218 @@ pub fn input_router(state: ConnectionState) -> Router {
         .route("/input/key", post(input_key))
         .route("/input/mouse", post(input_mouse))
         .route("/input/type", post(input_type))
+        .route("/input/ws", get(input_ws))
         .with_state(state)
+}
+
+/// The supported subset of the legacy soft-node `/input/ws` contract.
+///
+/// Events use the numeric Linux evdev keycodes and pointer button semantics
+/// accepted by the Python node. The controller's richer keysym/type messages
+/// are not part of this node-facing compatibility socket.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+enum InputWsEvent {
+    Key {
+        keycode: i64,
+        #[serde(default = "default_down")]
+        down: bool,
+    },
+    Pointer {
+        x: i64,
+        y: i64,
+        #[serde(default = "default_pointer_buttons")]
+        buttons: i64,
+        #[serde(default)]
+        was_pressed: bool,
+    },
+    Click {
+        x: i64,
+        y: i64,
+        #[serde(default)]
+        button: i64,
+    },
+}
+
+fn default_pointer_buttons() -> i64 {
+    -1
+}
+
+async fn input_ws(State(state): State<ConnectionState>, websocket: WebSocketUpgrade) -> Response {
+    if require_input_sink(&state).is_err() {
+        return compat_error_with_remediation(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "input-unavailable",
+            "input sink is unavailable",
+            Some("Configure an input sink and retry; see /api/v1/connection.input."),
+        );
+    }
+    if state
+        .input_ws_active
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return compat_error_with_remediation(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "input.websocket_busy",
+            "another real-time input WebSocket is active",
+            Some("Close the existing /input/ws connection and retry."),
+        );
+    }
+    let guard = InputWsGuard(state.input_ws_active.clone());
+    websocket
+        .max_message_size(MAX_INPUT_WS_MESSAGE_BYTES)
+        .on_upgrade(move |socket| serve_input_ws(socket, state, guard))
+        .into_response()
+}
+
+struct InputWsGuard(Arc<AtomicBool>);
+
+impl Drop for InputWsGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+async fn serve_input_ws(mut socket: WebSocket, state: ConnectionState, _guard: InputWsGuard) {
+    let mut held_keys = std::collections::BTreeSet::new();
+    let mut left_button_held = false;
+    while let Some(message) = socket.recv().await {
+        let event = match message {
+            Ok(Message::Text(text)) if text.len() <= MAX_INPUT_WS_MESSAGE_BYTES => {
+                match serde_json::from_str::<InputWsEvent>(&text) {
+                    Ok(event) => event,
+                    Err(_) => break,
+                }
+            }
+            // Binary, oversized, close, and transport-error frames end the
+            // session. Axum enforces the same byte cap during frame assembly.
+            _ => break,
+        };
+
+        let response = match event {
+            InputWsEvent::Key { keycode, down } => {
+                if down
+                    && !held_keys.contains(&keycode)
+                    && held_keys.len() >= MAX_INPUT_WS_HELD_KEYS
+                {
+                    break;
+                }
+                let response = input_key(
+                    State(state.clone()),
+                    Ok(Json(KeyRequest {
+                        keycode: Some(keycode),
+                        down,
+                    })),
+                )
+                .await;
+                if response.status().is_success() {
+                    if down {
+                        held_keys.insert(keycode);
+                    } else {
+                        held_keys.remove(&keycode);
+                    }
+                }
+                response
+            }
+            InputWsEvent::Pointer {
+                x,
+                y,
+                buttons,
+                was_pressed,
+            } => {
+                if !matches!(buttons, -1..=1) {
+                    break;
+                }
+                let movement = input_mouse(
+                    State(state.clone()),
+                    Ok(Json(MouseRequest {
+                        x: Some(x),
+                        y: Some(y),
+                        action: MouseAction::Move,
+                        button: Some(0),
+                    })),
+                )
+                .await;
+                if !movement.status().is_success() {
+                    movement
+                } else {
+                    let desired = match (buttons, was_pressed) {
+                        (1, _) => Some(true),
+                        (0, true) => Some(false),
+                        _ => None,
+                    };
+                    if let Some(down) = desired.filter(|down| *down != left_button_held) {
+                        let action = if down {
+                            MouseAction::Press
+                        } else {
+                            MouseAction::Release
+                        };
+                        let response = input_mouse(
+                            State(state.clone()),
+                            Ok(Json(MouseRequest {
+                                x: Some(x),
+                                y: Some(y),
+                                action,
+                                button: Some(1),
+                            })),
+                        )
+                        .await;
+                        if response.status().is_success() {
+                            left_button_held = down;
+                        }
+                        response
+                    } else {
+                        movement
+                    }
+                }
+            }
+            InputWsEvent::Click { x, y, button } => {
+                let response = input_mouse(
+                    State(state.clone()),
+                    Ok(Json(MouseRequest {
+                        x: Some(x),
+                        y: Some(y),
+                        action: MouseAction::Click,
+                        button: Some(button),
+                    })),
+                )
+                .await;
+                if response.status().is_success() && matches!(button, 0 | 1) {
+                    left_button_held = false;
+                }
+                response
+            }
+        };
+        if !response.status().is_success() {
+            break;
+        }
+    }
+
+    // Release only state this connection owns; other authenticated input
+    // clients may be active on the shared sink.
+    for keycode in held_keys {
+        let _ = input_key(
+            State(state.clone()),
+            Ok(Json(KeyRequest {
+                keycode: Some(keycode),
+                down: false,
+            })),
+        )
+        .await;
+    }
+    if left_button_held {
+        let _ = input_mouse(
+            State(state),
+            Ok(Json(MouseRequest {
+                x: Some(0),
+                y: Some(0),
+                action: MouseAction::Release,
+                button: Some(1),
+            })),
+        )
+        .await;
+    }
 }
 
 /// Controller RPA routes backed by the real node primitives.
@@ -19020,6 +19236,184 @@ mod tests {
         ));
         reopened.close(None).await.unwrap();
         wait_for_video_idle(&streams).await;
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn input_ws_requires_bearer_and_releases_connection_owned_state() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as ClientMessage;
+
+        let (state, recording) = input_state(SINK_FAKE_RECORDING);
+        let (address, server) = serve_compat_ws_app(state).await;
+        let url = format!("ws://{address}/input/ws");
+
+        let denied = tokio_tungstenite::connect_async(url.as_str())
+            .await
+            .expect_err("input WebSocket requires bearer auth");
+        assert!(
+            matches!(denied, tokio_tungstenite::tungstenite::Error::Http(response)
+            if response.status() == StatusCode::UNAUTHORIZED)
+        );
+
+        let (mut socket, _) = tokio_tungstenite::connect_async(bearer_ws_request(url.clone()))
+            .await
+            .expect("authorized input WebSocket connects");
+        socket
+            .send(ClientMessage::Text(
+                serde_json::json!({"type":"key", "keycode":30, "down":true})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        socket
+            .send(ClientMessage::Text(
+                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !recording.held().has_key(0x04)
+                || !recording.held().has_button(PointerButton::Left)
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("key and button events reached the sink");
+        assert_eq!(recording.held().pointer.unwrap().x, 100);
+
+        let busy = tokio_tungstenite::connect_async(bearer_ws_request(url.clone()))
+            .await
+            .expect_err("only one state-owning input socket may be active");
+        assert!(
+            matches!(busy, tokio_tungstenite::tungstenite::Error::Http(response)
+            if response.status() == StatusCode::SERVICE_UNAVAILABLE)
+        );
+
+        socket.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !recording.held().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("disconnect releases held key and button");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn input_ws_rejects_malformed_oversized_binary_and_unsupported_events() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as ClientMessage;
+
+        for (payload, binary) in vec![
+            ("{bad json".to_owned(), false),
+            (
+                r#"{"type":"type","text":"ignored by legacy node"}"#.to_owned(),
+                false,
+            ),
+            (
+                format!(
+                    "{{\"type\":\"key\",\"keycode\":30,\"padding\":\"{}\"}}",
+                    "x".repeat(MAX_INPUT_WS_MESSAGE_BYTES)
+                ),
+                false,
+            ),
+            ("{}".to_owned(), true),
+        ] {
+            let (state, recording) = input_state(SINK_FAKE_RECORDING);
+            let (address, server) = serve_compat_ws_app(state).await;
+            let (mut socket, _) = tokio_tungstenite::connect_async(bearer_ws_request(format!(
+                "ws://{address}/input/ws"
+            )))
+            .await
+            .unwrap();
+            let frame = if binary {
+                ClientMessage::Binary(payload.as_bytes().to_vec().into())
+            } else {
+                ClientMessage::Text(payload.into())
+            };
+            let _ = socket.send(frame).await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !recording.held().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("invalid message leaves no held state");
+            server.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn input_ws_click_event_and_missing_sink_are_handled() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as ClientMessage;
+
+        let (state, recording) = input_state(SINK_FAKE_RECORDING);
+        let (address, server) = serve_compat_ws_app(state).await;
+        let (mut socket, _) =
+            tokio_tungstenite::connect_async(bearer_ws_request(format!("ws://{address}/input/ws")))
+                .await
+                .unwrap();
+        socket
+            .send(ClientMessage::Text(
+                serde_json::json!({"type":"click", "x":17, "y":29, "button":0})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while recording.events().len() < 3 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("click emits pointer, press, and release");
+        assert_eq!(
+            recording.take_events(),
+            vec![
+                absolute(17, 29),
+                InputEvent::Button {
+                    button: PointerButton::Left,
+                    down: true,
+                },
+                InputEvent::Button {
+                    button: PointerButton::Left,
+                    down: false,
+                },
+            ]
+        );
+        assert!(recording.held().is_empty());
+        socket.close(None).await.unwrap();
+        server.abort();
+
+        let state = ConnectionState::new(
+            ConnectionInfo::new(
+                "node-a._ozma._udp.local.",
+                "hardware",
+                7382,
+                7384,
+                7331,
+                SINK_FAKE_RECORDING,
+            ),
+            CompatStats::default(),
+        );
+        let (address, server) = serve_compat_ws_app(state).await;
+        let rejected =
+            tokio_tungstenite::connect_async(bearer_ws_request(format!("ws://{address}/input/ws")))
+                .await
+                .expect_err("missing sink is rejected before upgrade");
+        assert!(
+            matches!(rejected, tokio_tungstenite::tungstenite::Error::Http(response)
+            if response.status() == StatusCode::SERVICE_UNAVAILABLE)
+        );
         server.abort();
     }
 
