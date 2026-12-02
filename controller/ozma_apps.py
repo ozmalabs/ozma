@@ -1,0 +1,685 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Ozma Apps: composable widget + fabric interface definitions.
+
+In Ozma, an "app" is not a siloed binary—it is a declarative composition of:
+  1. Display IR widgets (rendered identically on web, desktop, Android, display
+     sticks, or raw framebuffers),
+  2. Fabric connections (read/action bindings into Ozma's storage, audio, mesh,
+     telemetry, and node capabilities),
+  3. An app category (e.g. ``interactive`` tool, ``dashboard`` with zero
+     interaction, ``console``, ``automation``, ``custom``), and
+  4. Delivery metadata supporting any target surface, with Ozma Connect
+     publishing and installation.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter, Body, HTTPException, Query
+from pydantic import BaseModel, Field
+
+APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+VALID_CATEGORIES = frozenset({"interactive", "dashboard", "console", "automation", "custom"})
+VALID_ORIGINS = frozenset({"reference", "user", "connect"})
+VALID_DELIVERY_METHODS = frozenset(
+    {"web", "android", "desktop", "display-stick", "framebuffer", "embed", "rest"}
+)
+
+
+class OzmaAppError(ValueError):
+    """Typed Ozma App registry error."""
+
+    def __init__(self, message: str, *, status_code: int = 400, code: str = "ozma_app.invalid"):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code = code
+
+
+@dataclass
+class FabricBinding:
+    binding_id: str
+    capability: str
+    source_endpoint: str
+    action_endpoint: str = ""
+    refresh_ms: int = 5000
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class OzmaAppDefinition:
+    app_id: str
+    name: str
+    version: str
+    category: str
+    origin: str  # "reference" | "user" | "connect"
+    description: str
+    author: str = "Ozma"
+    interactive: bool = True
+    delivery_methods: list[str] = field(
+        default_factory=lambda: ["web", "android", "desktop", "display-stick"]
+    )
+    fabric_bindings: list[FabricBinding] = field(default_factory=list)
+    widgets_ir: dict[str, Any] = field(default_factory=dict)
+    connect_app_id: str | None = None
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["fabric_bindings"] = [b.to_dict() for b in self.fabric_bindings]
+        return data
+
+
+def _ir_scene(scene_id: str, title: str, widgets: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "schema": "org.ozma.physical-scene/1",
+        "scene_id": scene_id,
+        "viewport": {"x": 0, "y": 0, "width": 1080, "height": 1920},
+        "nodes": [
+            {
+                "id": f"{scene_id}-root",
+                "role": "card",
+                "label": title,
+                "x": 0,
+                "y": 0,
+                "width": 1080,
+                "height": 1920,
+                "children": widgets,
+            }
+        ],
+    }
+
+
+def _reference_apps() -> list[OzmaAppDefinition]:
+    return [
+        OzmaAppDefinition(
+            app_id="disk-analyzer",
+            name="Disk Analyzer",
+            version="1.0.0",
+            category="interactive",
+            origin="reference",
+            description="WizTree-style disk treemap, top files, duplicates, and virtual block savings composed from Storage Index widgets and fabric bindings.",
+            interactive=True,
+            delivery_methods=["web", "android", "desktop", "display-stick"],
+            fabric_bindings=[
+                FabricBinding(
+                    binding_id="treemap",
+                    capability="storage.index.treemap",
+                    source_endpoint="/api/v1/storage/index/roots/{root_id}/treemap",
+                    action_endpoint="/api/v1/storage/index/roots/{root_id}/scan",
+                    refresh_ms=10000,
+                ),
+                FabricBinding(
+                    binding_id="top-files",
+                    capability="storage.index.top_files",
+                    source_endpoint="/api/v1/storage/index/roots/{root_id}/top-files",
+                ),
+                FabricBinding(
+                    binding_id="extensions",
+                    capability="storage.index.extensions",
+                    source_endpoint="/api/v1/storage/index/roots/{root_id}/extensions",
+                ),
+                FabricBinding(
+                    binding_id="duplicates",
+                    capability="storage.index.duplicates",
+                    source_endpoint="/api/v1/storage/index/roots/{root_id}/duplicates",
+                ),
+            ],
+            widgets_ir=_ir_scene(
+                "disk-analyzer",
+                "Disk Analyzer",
+                [
+                    {"id": "storage-treemap-card", "role": "card", "label": "Directory Treemap"},
+                    {"id": "storage-top-files-card", "role": "card", "label": "Largest Files"},
+                    {"id": "storage-extensions-card", "role": "card", "label": "File Types"},
+                    {"id": "storage-duplicates-card", "role": "card", "label": "Duplicates"},
+                    {"id": "storage-scan-btn", "role": "button", "label": "Rescan", "action_id": "storage-scan"},
+                ],
+            ),
+        ),
+        OzmaAppDefinition(
+            app_id="audio-mixer",
+            name="Audio Mixer",
+            version="1.0.0",
+            category="interactive",
+            origin="reference",
+            description="VoiceMeeter/VB-Matrix-style multi-machine audio routing, gain, mute, and room EQ composed over Ozma's audio fabric.",
+            interactive=True,
+            delivery_methods=["web", "android", "desktop", "display-stick"],
+            fabric_bindings=[
+                FabricBinding(
+                    binding_id="audio-nodes",
+                    capability="audio.nodes",
+                    source_endpoint="/api/v1/audio/nodes",
+                    action_endpoint="/api/v1/audio/routes",
+                    refresh_ms=2000,
+                ),
+                FabricBinding(
+                    binding_id="room-eq",
+                    capability="audio.room_eq",
+                    source_endpoint="/api/v1/audio/eq",
+                    action_endpoint="/api/v1/audio/eq",
+                ),
+            ],
+            widgets_ir=_ir_scene(
+                "audio-mixer",
+                "Audio Mixer",
+                [
+                    {"id": "mixer-master-fader", "role": "metric", "label": "Master Gain", "value": "0.0 dB"},
+                    {"id": "mixer-channels", "role": "card", "label": "Mesh Audio Channels"},
+                    {"id": "mixer-mute-btn", "role": "button", "label": "Mute Master", "action_id": "audio-mute-master"},
+                ],
+            ),
+        ),
+        OzmaAppDefinition(
+            app_id="system-dashboard",
+            name="System Telemetry Dashboard",
+            version="1.0.0",
+            category="dashboard",
+            origin="reference",
+            description="Non-interactive ambient fleet, thermal, and storage status wallboard.",
+            interactive=False,
+            delivery_methods=["web", "android", "desktop", "display-stick", "framebuffer"],
+            fabric_bindings=[
+                FabricBinding(
+                    binding_id="fleet-nodes",
+                    capability="fleet.nodes",
+                    source_endpoint="/api/v1/nodes",
+                    refresh_ms=5000,
+                ),
+                FabricBinding(
+                    binding_id="metrics",
+                    capability="telemetry.prometheus",
+                    source_endpoint="/metrics",
+                    refresh_ms=5000,
+                ),
+            ],
+            widgets_ir=_ir_scene(
+                "system-dashboard",
+                "System Telemetry Dashboard",
+                [
+                    {"id": "dash-fleet-health", "role": "text", "label": "Fleet Status", "value": "Online"},
+                    {"id": "dash-thermals", "role": "metric", "label": "Peak Thermal", "value": "54 C"},
+                    {"id": "dash-storage-savings", "role": "metric", "label": "Virtual Savings", "value": "0 B"},
+                ],
+            ),
+        ),
+        OzmaAppDefinition(
+            app_id="video-doorbell",
+            name="Two-Way Video Doorbell",
+            version="1.0.0",
+            category="console",
+            origin="reference",
+            description="Two-way camera/audio doorbell interface composed of Display IR doorbell widgets and phone uplink/downlink fabric streams.",
+            interactive=True,
+            delivery_methods=["web", "android", "desktop", "display-stick"],
+            fabric_bindings=[
+                FabricBinding(
+                    binding_id="doorbell-ir",
+                    capability="doorbell.display_ir",
+                    source_endpoint="/api/v1/nodes/{node_id}/display-ir",
+                    action_endpoint="/api/v1/display/ir/action",
+                    refresh_ms=1000,
+                ),
+                FabricBinding(
+                    binding_id="doorbell-video-in",
+                    capability="phone.video_uplink",
+                    source_endpoint="/api/v1/nodes/{node_id}/phone-video-uplink/latest",
+                ),
+                FabricBinding(
+                    binding_id="doorbell-audio-out",
+                    capability="phone.audio_downlink",
+                    source_endpoint="/api/v1/nodes/{node_id}/phone-audio-downlink/latest",
+                    action_endpoint="/api/v1/nodes/{node_id}/phone-audio-downlink",
+                ),
+            ],
+            widgets_ir=_ir_scene(
+                "video-doorbell",
+                "Two-Way Video Doorbell",
+                [
+                    {"id": "doorbell-status", "role": "text", "label": "Doorbell", "value": "Idle"},
+                    {"id": "doorbell-answer-btn", "role": "button", "label": "Answer", "action_id": "doorbell-answer"},
+                    {"id": "doorbell-talk-btn", "role": "button", "label": "Push-to-Talk", "action_id": "doorbell-talk"},
+                    {"id": "doorbell-unlock-btn", "role": "button", "label": "Unlock", "action_id": "doorbell-unlock"},
+                ],
+            ),
+        ),
+        OzmaAppDefinition(
+            app_id="mesh-sync",
+            name="Mesh Sync",
+            version="1.0.0",
+            category="interactive",
+            origin="reference",
+            description="Zero-cloud FastCDC + VectorClock P2P folder & home directory sync interface.",
+            interactive=True,
+            delivery_methods=["web", "android", "desktop"],
+            fabric_bindings=[
+                FabricBinding(
+                    binding_id="sync-folders",
+                    capability="mesh_sync.folders",
+                    source_endpoint="/api/v1/mesh-sync/folders",
+                    action_endpoint="/api/v1/mesh-sync/folders/{folder_id}/sync",
+                    refresh_ms=5000,
+                ),
+            ],
+            widgets_ir=_ir_scene(
+                "mesh-sync",
+                "Mesh Sync",
+                [
+                    {"id": "mesh-sync-folders", "role": "card", "label": "Synced Folders"},
+                    {"id": "mesh-sync-now-btn", "role": "button", "label": "Sync Now", "action_id": "mesh-sync-now"},
+                ],
+            ),
+        ),
+    ]
+
+
+class OzmaAppRegistry:
+    """Registry for reference, user-authored, and Connect-installed Ozma Apps."""
+
+    def __init__(
+        self,
+        *,
+        state_path: str | Path | None = None,
+        connect_client: Any | None = None,
+        now_fn: Callable[[], float] = time.time,
+    ) -> None:
+        self._state_path = Path(state_path) if state_path is not None else None
+        self._connect_client = connect_client
+        self._now = now_fn
+        self._apps: dict[str, OzmaAppDefinition] = {
+            app.app_id: app for app in _reference_apps()
+        }
+        if self._state_path is not None and self._state_path.exists():
+            self._load_state()
+
+    def _save_state(self) -> None:
+        if self._state_path is None:
+            return
+        self._state_path.parent.mkdir(parents=True, exist_ok=True)
+        custom = {
+            app_id: app.to_dict()
+            for app_id, app in self._apps.items()
+            if app.origin != "reference"
+        }
+        tmp = self._state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"apps": custom}, indent=2), encoding="utf-8")
+        tmp.replace(self._state_path)
+
+    def _load_state(self) -> None:
+        assert self._state_path is not None
+        raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+        for app_id, item in raw.get("apps", {}).items():
+            bindings = [FabricBinding(**b) for b in item.get("fabric_bindings", [])]
+            item_copy = dict(item)
+            item_copy["fabric_bindings"] = bindings
+            self._apps[app_id] = OzmaAppDefinition(**item_copy)
+
+    def list_apps(
+        self,
+        *,
+        category: str | None = None,
+        origin: str | None = None,
+        delivery: str | None = None,
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for app in self._apps.values():
+            if category and app.category != category:
+                continue
+            if origin and app.origin != origin:
+                continue
+            if delivery and delivery not in app.delivery_methods:
+                continue
+            results.append(app.to_dict())
+        return results
+
+    def get_app(self, app_id: str) -> OzmaAppDefinition:
+        app = self._apps.get(app_id)
+        if app is None:
+            raise OzmaAppError(f"app '{app_id}' not found", status_code=404, code="ozma_app.not_found")
+        return app
+
+    @staticmethod
+    def _validate_app_fields(
+        *,
+        app_id: str,
+        category: str,
+        delivery_methods: list[str],
+        interactive: bool,
+    ) -> None:
+        if not APP_ID_RE.fullmatch(app_id or ""):
+            raise OzmaAppError("invalid app_id", code="ozma_app.invalid_id")
+        if category not in VALID_CATEGORIES:
+            raise OzmaAppError(f"invalid category '{category}'", code="ozma_app.invalid_category")
+        if not delivery_methods or any(m not in VALID_DELIVERY_METHODS for m in delivery_methods):
+            raise OzmaAppError(
+                "delivery_methods must contain valid delivery targets",
+                code="ozma_app.invalid_delivery",
+            )
+        if category == "dashboard" and interactive:
+            raise OzmaAppError(
+                "dashboard category apps must have interactive=False",
+                code="ozma_app.invalid_dashboard",
+            )
+
+    def create_app(
+        self,
+        *,
+        app_id: str,
+        name: str,
+        version: str = "1.0.0",
+        category: str = "interactive",
+        origin: str = "user",
+        description: str = "",
+        author: str = "user",
+        interactive: bool | None = None,
+        delivery_methods: list[str] | None = None,
+        fabric_bindings: list[dict[str, Any]] | None = None,
+        widgets_ir: dict[str, Any] | None = None,
+        connect_app_id: str | None = None,
+    ) -> OzmaAppDefinition:
+        if app_id in self._apps:
+            raise OzmaAppError(
+                f"app '{app_id}' already exists",
+                status_code=409,
+                code="ozma_app.already_exists",
+            )
+        if origin not in ("user", "connect"):
+            raise OzmaAppError("custom apps must have origin 'user' or 'connect'", code="ozma_app.invalid_origin")
+        resolved_interactive = (category != "dashboard") if interactive is None else interactive
+        resolved_deliveries = list(delivery_methods or ["web", "android", "desktop", "display-stick"])
+        self._validate_app_fields(
+            app_id=app_id,
+            category=category,
+            delivery_methods=resolved_deliveries,
+            interactive=resolved_interactive,
+        )
+        bindings = [FabricBinding(**b) for b in (fabric_bindings or [])]
+        now = self._now()
+        app_def = OzmaAppDefinition(
+            app_id=app_id,
+            name=(name or app_id).strip(),
+            version=(version or "1.0.0").strip(),
+            category=category,
+            origin=origin,
+            description=description,
+            author=author,
+            interactive=resolved_interactive,
+            delivery_methods=resolved_deliveries,
+            fabric_bindings=bindings,
+            widgets_ir=dict(widgets_ir or _ir_scene(app_id, name or app_id, [])),
+            connect_app_id=connect_app_id,
+            created_at=now,
+            updated_at=now,
+        )
+        self._apps[app_id] = app_def
+        self._save_state()
+        return app_def
+
+    def update_app(
+        self,
+        app_id: str,
+        *,
+        name: str | None = None,
+        version: str | None = None,
+        description: str | None = None,
+        delivery_methods: list[str] | None = None,
+        fabric_bindings: list[dict[str, Any]] | None = None,
+        widgets_ir: dict[str, Any] | None = None,
+    ) -> OzmaAppDefinition:
+        existing = self.get_app(app_id)
+        if existing.origin == "reference":
+            raise OzmaAppError(
+                "built-in reference apps cannot be overwritten in-place",
+                status_code=403,
+                code="ozma_app.reference_immutable",
+            )
+        next_deliveries = list(delivery_methods) if delivery_methods is not None else existing.delivery_methods
+        self._validate_app_fields(
+            app_id=app_id,
+            category=existing.category,
+            delivery_methods=next_deliveries,
+            interactive=existing.interactive,
+        )
+        if name is not None:
+            existing.name = name.strip()
+        if version is not None:
+            existing.version = version.strip()
+        if description is not None:
+            existing.description = description
+        existing.delivery_methods = next_deliveries
+        if fabric_bindings is not None:
+            existing.fabric_bindings = [FabricBinding(**b) for b in fabric_bindings]
+        if widgets_ir is not None:
+            existing.widgets_ir = dict(widgets_ir)
+        existing.updated_at = self._now()
+        self._save_state()
+        return existing
+
+    def delete_app(self, app_id: str) -> dict[str, Any]:
+        existing = self.get_app(app_id)
+        if existing.origin == "reference":
+            raise OzmaAppError(
+                "built-in reference apps cannot be deleted",
+                status_code=403,
+                code="ozma_app.reference_immutable",
+            )
+        self._apps.pop(app_id, None)
+        self._save_state()
+        return {"ok": True, "deleted": app_id}
+
+    def render_app(self, app_id: str, *, delivery: str = "web") -> dict[str, Any]:
+        if delivery not in VALID_DELIVERY_METHODS:
+            raise OzmaAppError(f"unsupported delivery method '{delivery}'", code="ozma_app.invalid_delivery")
+        app = self.get_app(app_id)
+        if delivery not in app.delivery_methods:
+            raise OzmaAppError(
+                f"app '{app_id}' does not support delivery '{delivery}'",
+                status_code=400,
+                code="ozma_app.unsupported_delivery",
+            )
+        return {
+            "app_id": app.app_id,
+            "name": app.name,
+            "version": app.version,
+            "category": app.category,
+            "interactive": app.interactive,
+            "delivery": delivery,
+            "fabric_bindings": [b.to_dict() for b in app.fabric_bindings],
+            "display_ir": app.widgets_ir,
+        }
+
+    async def publish_to_connect(self, app_id: str) -> dict[str, Any]:
+        app = self.get_app(app_id)
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise OzmaAppError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="ozma_app.connect_unauthenticated",
+            )
+        res = await self._connect_client.publish_app(app.to_dict())
+        if not res or not res.get("ok"):
+            raise OzmaAppError(
+                "failed to publish app to Ozma Connect",
+                status_code=502,
+                code="ozma_app.connect_publish_failed",
+            )
+        app.connect_app_id = str(res.get("connect_app_id") or app.app_id)
+        app.updated_at = self._now()
+        self._save_state()
+        return {"ok": True, "app_id": app.app_id, "connect_app_id": app.connect_app_id}
+
+    async def list_connect_catalog(self, category: str = "") -> list[dict[str, Any]]:
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise OzmaAppError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="ozma_app.connect_unauthenticated",
+            )
+        return await self._connect_client.list_connect_apps(category=category)
+
+    async def install_from_connect(self, connect_app_id: str) -> OzmaAppDefinition:
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise OzmaAppError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="ozma_app.connect_unauthenticated",
+            )
+        manifest = await self._connect_client.fetch_connect_app(connect_app_id)
+        if not manifest:
+            raise OzmaAppError(
+                f"Connect app '{connect_app_id}' not found",
+                status_code=404,
+                code="ozma_app.connect_not_found",
+            )
+        app_id = str(manifest.get("app_id") or connect_app_id)
+        if app_id in self._apps and self._apps[app_id].origin != "reference":
+            self._apps.pop(app_id, None)
+        return self.create_app(
+            app_id=app_id,
+            name=str(manifest.get("name") or app_id),
+            version=str(manifest.get("version") or "1.0.0"),
+            category=str(manifest.get("category") or "interactive"),
+            origin="connect",
+            description=str(manifest.get("description") or ""),
+            author=str(manifest.get("author") or "connect"),
+            interactive=manifest.get("interactive"),
+            delivery_methods=manifest.get("delivery_methods"),
+            fabric_bindings=manifest.get("fabric_bindings"),
+            widgets_ir=manifest.get("widgets_ir"),
+            connect_app_id=connect_app_id,
+        )
+
+
+class _CreateAppRequest(BaseModel):
+    app_id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field("", max_length=128)
+    version: str = Field("1.0.0", max_length=32)
+    category: str = Field("interactive", max_length=32)
+    description: str = Field("", max_length=1024)
+    author: str = Field("user", max_length=128)
+    interactive: bool | None = None
+    delivery_methods: list[str] | None = None
+    fabric_bindings: list[dict[str, Any]] = Field(default_factory=list)
+    widgets_ir: dict[str, Any] | None = None
+
+
+class _UpdateAppRequest(BaseModel):
+    name: str | None = Field(None, max_length=128)
+    version: str | None = Field(None, max_length=32)
+    description: str | None = Field(None, max_length=1024)
+    delivery_methods: list[str] | None = None
+    fabric_bindings: list[dict[str, Any]] | None = None
+    widgets_ir: dict[str, Any] | None = None
+
+
+class _InstallConnectAppRequest(BaseModel):
+    connect_app_id: str = Field(..., min_length=1, max_length=128)
+
+
+def _http_err(err: OzmaAppError) -> HTTPException:
+    return HTTPException(
+        status_code=err.status_code,
+        detail={"code": err.code, "message": err.message},
+    )
+
+
+def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
+    """Build FastAPI router for Ozma Apps (`/api/v1/apps/*`)."""
+    router = APIRouter(prefix="/api/v1/apps", tags=["apps"])
+
+    @router.get("")
+    def list_apps(
+        category: str | None = Query(None),
+        origin: str | None = Query(None),
+        delivery: str | None = Query(None),
+    ) -> dict[str, Any]:
+        return {
+            "apps": registry.list_apps(category=category, origin=origin, delivery=delivery),
+        }
+
+    @router.post("", status_code=201)
+    def create_app(payload: _CreateAppRequest = Body(...)) -> dict[str, Any]:
+        try:
+            return registry.create_app(
+                app_id=payload.app_id,
+                name=payload.name,
+                version=payload.version,
+                category=payload.category,
+                description=payload.description,
+                author=payload.author,
+                interactive=payload.interactive,
+                delivery_methods=payload.delivery_methods,
+                fabric_bindings=payload.fabric_bindings,
+                widgets_ir=payload.widgets_ir,
+            ).to_dict()
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.get("/connect/catalog")
+    async def list_connect_catalog(category: str = Query("")) -> dict[str, Any]:
+        try:
+            return {"apps": await registry.list_connect_catalog(category=category)}
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/connect/install", status_code=201)
+    async def install_connect_app(payload: _InstallConnectAppRequest = Body(...)) -> dict[str, Any]:
+        try:
+            return (await registry.install_from_connect(payload.connect_app_id)).to_dict()
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.get("/{app_id}")
+    def get_app(app_id: str) -> dict[str, Any]:
+        try:
+            return registry.get_app(app_id).to_dict()
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.put("/{app_id}")
+    def update_app(app_id: str, payload: _UpdateAppRequest = Body(...)) -> dict[str, Any]:
+        try:
+            return registry.update_app(
+                app_id,
+                name=payload.name,
+                version=payload.version,
+                description=payload.description,
+                delivery_methods=payload.delivery_methods,
+                fabric_bindings=payload.fabric_bindings,
+                widgets_ir=payload.widgets_ir,
+            ).to_dict()
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.delete("/{app_id}")
+    def delete_app(app_id: str) -> dict[str, Any]:
+        try:
+            return registry.delete_app(app_id)
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.get("/{app_id}/render")
+    def render_app(app_id: str, delivery: str = Query("web")) -> dict[str, Any]:
+        try:
+            return registry.render_app(app_id, delivery=delivery)
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/{app_id}/publish")
+    async def publish_app(app_id: str) -> dict[str, Any]:
+        try:
+            return await registry.publish_to_connect(app_id)
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    return router

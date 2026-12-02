@@ -992,6 +992,39 @@ class OzmaConnect:
             },
         )
 
+    # ── Ozma Connect App Catalog ────────────────────────────────────────────
+
+    async def publish_app(self, app_manifest: dict) -> dict | None:
+        """Publish a user-authored Ozma App composition to Ozma Connect."""
+        if not self._authenticated:
+            return None
+        return await self._api_post("/apps/publish", {"app": app_manifest})
+
+    async def list_connect_apps(self, category: str = "") -> list[dict]:
+        """List apps available in the Ozma Connect catalog."""
+        if not self._authenticated:
+            return []
+        import urllib.parse
+
+        qs = urllib.parse.urlencode({"category": category})
+        result = await self._api_get(f"/apps/catalog?{qs}")
+        if not result:
+            return []
+        apps = result.get("apps", [])
+        return list(apps) if isinstance(apps, list) else []
+
+    async def fetch_connect_app(self, connect_app_id: str) -> dict | None:
+        """Fetch an app definition from Ozma Connect by ID."""
+        if not self._authenticated:
+            return None
+        import urllib.parse
+
+        encoded = urllib.parse.quote(connect_app_id.strip(), safe="")
+        result = await self._api_get(f"/apps/catalog/{encoded}")
+        if not result:
+            return None
+        return result.get("app") or result
+
     # ── API helpers ─────────────────────────────────────────────────────────
 
     async def _api_get_public(self, path: str) -> dict | None:
