@@ -4129,6 +4129,15 @@ async fn run() -> std::process::ExitCode {
     } else {
         None
     };
+    if let Some(sensor) = current_sensor.clone() {
+        let sampler_shutdown = shutdown.clone();
+        background.push((
+            "current-sensor",
+            tokio::spawn(async move {
+                sensor.run_sampler(sampler_shutdown).await;
+            }),
+        ));
+    }
     let rgb = if let Some(led_count) = args.rgb_led_count {
         #[cfg(target_os = "linux")]
         {

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Opt-in INA219 USB power/current monitoring.
 //!
-//! The provider is deliberately pull-based: a sample is read when the
-//! compatibility endpoint is requested and retained in a bounded history.
-//! No I²C device is opened unless the operator supplies the explicit CLI bus
-//! option.
+//! The provider is opt-in and samples once per second while the node runs,
+//! retaining a bounded history. No I²C device is opened unless the operator
+//! supplies the explicit CLI bus option.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use tokio::time::{self, Duration};
+use tokio_util::sync::CancellationToken;
 
 pub const HISTORY_CAPACITY: usize = 300;
 pub const MIN_SHUNT_OHMS: f64 = 0.001;
@@ -115,6 +116,26 @@ impl CurrentSensor {
                 .copied()
                 .collect(),
             interval_ms: 1_000,
+        }
+    }
+
+    /// Sample immediately, then continue at the compatibility history's
+    /// advertised one-second cadence until the node requests shutdown.
+    pub async fn run_sampler(&self, shutdown: CancellationToken) {
+        self.run_sampler_at(shutdown, Duration::from_secs(1)).await;
+    }
+
+    async fn run_sampler_at(&self, shutdown: CancellationToken, interval: Duration) {
+        let mut ticker = time::interval(interval);
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => break,
+                _ = ticker.tick() => {
+                    if let Err(error) = self.sample() {
+                        tracing::debug!(error = %error, "INA219 current sample unavailable");
+                    }
+                }
+            }
         }
     }
 }
@@ -226,11 +247,27 @@ impl CurrentReader for I2cCurrentReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Fake(RawIna219);
     impl CurrentReader for Fake {
         fn read_registers(&self) -> Result<RawIna219, String> {
             Ok(self.0.clone())
+        }
+    }
+
+    struct CountingFake {
+        reads: AtomicUsize,
+    }
+
+    impl CurrentReader for CountingFake {
+        fn read_registers(&self) -> Result<RawIna219, String> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            Ok(RawIna219 {
+                shunt_raw: 1,
+                bus_raw: 1,
+                power_raw: 1,
+            })
         }
     }
 
@@ -274,5 +311,49 @@ mod tests {
             sensor.sample().unwrap();
         }
         assert_eq!(sensor.history().samples.len(), HISTORY_CAPACITY);
+    }
+
+    #[tokio::test]
+    async fn sampler_records_immediately_and_at_interval() {
+        let reader = Arc::new(CountingFake {
+            reads: AtomicUsize::new(0),
+        });
+        let sensor = CurrentSensor::new(reader.clone(), 0.1).unwrap();
+        let shutdown = CancellationToken::new();
+        let task_sensor = sensor.clone();
+        let task_shutdown = shutdown.clone();
+        let task = tokio::spawn(async move {
+            task_sensor
+                .run_sampler_at(task_shutdown, Duration::from_millis(5))
+                .await;
+        });
+        tokio::time::sleep(Duration::from_millis(18)).await;
+        assert!(sensor.latest().is_some());
+        assert!(sensor.history().samples.len() >= 3);
+        assert!(reader.reads.load(Ordering::Relaxed) >= 3);
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sampler_cancellation_stops_reads() {
+        let reader = Arc::new(CountingFake {
+            reads: AtomicUsize::new(0),
+        });
+        let sensor = CurrentSensor::new(reader.clone(), 0.1).unwrap();
+        let shutdown = CancellationToken::new();
+        let task_sensor = sensor.clone();
+        let task_shutdown = shutdown.clone();
+        let task = tokio::spawn(async move {
+            task_sensor
+                .run_sampler_at(task_shutdown, Duration::from_millis(5))
+                .await;
+        });
+        tokio::time::sleep(Duration::from_millis(8)).await;
+        shutdown.cancel();
+        task.await.unwrap();
+        let reads = reader.reads.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        assert_eq!(reader.reads.load(Ordering::Relaxed), reads);
     }
 }

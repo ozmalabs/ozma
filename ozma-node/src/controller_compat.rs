@@ -5478,9 +5478,12 @@ async fn current_handler(State(state): State<ConnectionState>) -> Response {
             "Current sensor is not configured; supply --current-i2c-bus",
         );
     };
-    match sensor.sample() {
-        Ok(reading) => Json(reading).into_response(),
-        Err(error) => current_unavailable_response("power.current_unavailable", &error),
+    match sensor.latest() {
+        Some(reading) => Json(reading).into_response(),
+        None => current_unavailable_response(
+            "power.current_unavailable",
+            "Current sensor has not produced a sample yet",
+        ),
     }
 }
 
@@ -16955,6 +16958,7 @@ mod tests {
         let sensor = Arc::new(
             crate::current_sensor::CurrentSensor::new(Arc::new(FakeCurrentReader), 0.1).unwrap(),
         );
+        sensor.sample().unwrap();
         let (state, _) = input_state(SINK_FAKE_RECORDING);
         let app = legacy_router(state.with_current_sensor(Some(sensor)));
         let (status, body) = get_json(&app, "/current").await;
