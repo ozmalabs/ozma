@@ -48,6 +48,12 @@ fn acceptable_audio_frames(frames: u32, channels: u32) -> bool {
     frames > 0 && channels > 0 && frames <= MAX_AUDIO_FRAMES && channels <= MAX_AUDIO_CHANNELS
 }
 
+fn audio_plane_bytes(frames: u32) -> Option<usize> {
+    usize::try_from(frames)
+        .ok()?
+        .checked_mul(std::mem::size_of::<f32>())
+}
+
 pub struct AudioPipeline {
     context: AudioContext,
     analyser: AnalyserNode,
@@ -270,7 +276,14 @@ impl Playback {
         for channel in 0..channels {
             let options = AudioDataCopyToOptions::new(channel);
             options.set_format(AudioSampleFormat::F32Planar);
-            let mut raw = vec![0u8; frames as usize * std::mem::size_of::<f32>()];
+            let Some(plane_bytes) = audio_plane_bytes(frames) else {
+                self.stats
+                    .audio_dropped
+                    .set(self.stats.audio_dropped.get() + 1);
+                data.close();
+                return;
+            };
+            let mut raw = vec![0u8; plane_bytes];
             if data.copy_to_with_u8_slice(&mut raw, &options).is_err() {
                 self.stats
                     .audio_dropped
@@ -372,5 +385,13 @@ mod tests {
         assert!(!acceptable_audio_frames(MAX_AUDIO_FRAMES + 1, 2));
         assert!(acceptable_audio_frames(1, MAX_AUDIO_CHANNELS));
         assert!(!acceptable_audio_frames(1, MAX_AUDIO_CHANNELS + 1));
+    }
+
+    #[test]
+    fn audio_plane_bytes_checks_conversion_and_multiplication() {
+        assert_eq!(super::audio_plane_bytes(48_000), Some(48_000 * 4));
+        if usize::BITS < u32::BITS {
+            assert!(super::audio_plane_bytes(u32::MAX).is_none());
+        }
     }
 }
