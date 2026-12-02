@@ -105,6 +105,7 @@ pub mod gain;
 pub mod graph;
 pub mod mix_bus;
 pub mod model;
+pub mod multi_source_sync;
 pub mod opus;
 pub mod pcm_convert;
 pub mod pipewire;
@@ -152,6 +153,10 @@ pub use model::{
     AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute,
     AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream,
     MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+};
+pub use multi_source_sync::{
+    MultiSourcePcmSynchronizer, SourceSyncStats, SyncError, MAX_SYNC_BLOCK_FRAMES,
+    MAX_SYNC_QUEUE_BYTES, MAX_SYNC_SEGMENTS_PER_SOURCE, MAX_SYNC_SOURCES,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pcm_convert::{decode_pcm, encode_pcm};

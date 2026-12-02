@@ -1,0 +1,521 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Bounded alignment of independent Float32 capture blocks on a shared QPC clock.
+//!
+//! Callers push capture packets with their start QPC position and pull aligned
+//! source blocks for a render window. Storage is allocated at construction;
+//! push and render do not grow queues or allocate. There is no resampling or
+//! clock-drift correction: callers must reject sources that do not share the
+//! configured rate and channel layout, and must treat repeated underruns as a
+//! reason to stop or reconfigure the live route. `qpc_frequency` describes the
+//! units used by both timestamps and the pull window. WASAPI's
+//! `IAudioCaptureClient::GetBuffer` QPC timestamp is already in 10 MHz (100 ns)
+//! units, so use `10_000_000` for those values. Raw QueryPerformanceCounter
+//! values can use the value returned by QueryPerformanceFrequency, provided all
+//! sources and render windows use that same counter representation.
+
+use std::fmt;
+
+pub const MAX_SYNC_SOURCES: usize = 32;
+pub const MAX_SYNC_BLOCK_FRAMES: usize = 8192;
+pub const MAX_SYNC_QUEUE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_SYNC_SEGMENTS_PER_SOURCE: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncError {
+    InvalidConfiguration,
+    InvalidSource,
+    InvalidBlock,
+    FormatMismatch,
+    NonFiniteSample,
+    QueueFull,
+    SegmentQueueFull,
+    OutOfOrderBlock,
+    TimestampOverflow,
+    OutputTooLarge,
+}
+
+impl fmt::Display for SyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidConfiguration => "multi-source synchronizer configuration is invalid",
+            Self::InvalidSource => "source ID is invalid or duplicated",
+            Self::InvalidBlock => "capture block format or frame count is invalid",
+            Self::FormatMismatch => "capture source format does not match the synchronizer",
+            Self::NonFiniteSample => "capture block contains a non-finite sample",
+            Self::QueueFull => "capture source queue is full",
+            Self::SegmentQueueFull => "capture source segment queue is full",
+            Self::OutOfOrderBlock => "capture blocks overlap or arrive out of order",
+            Self::TimestampOverflow => "QPC position cannot be represented on the sample clock",
+            Self::OutputTooLarge => "render block exceeds the configured frame bound",
+        })
+    }
+}
+
+impl std::error::Error for SyncError {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SourceSyncStats {
+    /// Frames that were unavailable and therefore zero-filled in this render.
+    pub underrun_frames: usize,
+    /// Queued frames that arrived too late for this render window and were dropped.
+    pub late_frames: usize,
+    /// Frames still waiting after this render block.
+    pub queued_frames: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Segment {
+    start_frame: u64,
+    frames: usize,
+}
+
+struct SourceQueue {
+    samples: Vec<f32>,
+    sample_head: usize,
+    queued_frames: usize,
+    segments: Vec<Segment>,
+    segment_head: usize,
+    segment_len: usize,
+    aligned: Vec<f32>,
+    stats: SourceSyncStats,
+}
+
+impl SourceQueue {
+    fn new(
+        capacity_frames: usize,
+        segment_capacity: usize,
+        max_block_frames: usize,
+        channels: u8,
+    ) -> Self {
+        Self {
+            samples: vec![0.0; capacity_frames * usize::from(channels)],
+            sample_head: 0,
+            queued_frames: 0,
+            segments: vec![
+                Segment {
+                    start_frame: 0,
+                    frames: 0
+                };
+                segment_capacity
+            ],
+            segment_head: 0,
+            segment_len: 0,
+            aligned: vec![0.0; max_block_frames * usize::from(channels)],
+            stats: SourceSyncStats::default(),
+        }
+    }
+
+    fn capacity_frames(&self, channels: u8) -> usize {
+        self.samples.len() / usize::from(channels)
+    }
+
+    fn push(
+        &mut self,
+        start_frame: u64,
+        frames: usize,
+        samples: &[f32],
+        channels: u8,
+    ) -> Result<(), SyncError> {
+        if frames == 0
+            || frames > MAX_SYNC_BLOCK_FRAMES
+            || samples.len() != frames * usize::from(channels)
+        {
+            return Err(SyncError::InvalidBlock);
+        }
+        if samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(SyncError::NonFiniteSample);
+        }
+        let end_frame = start_frame
+            .checked_add(frames as u64)
+            .ok_or(SyncError::TimestampOverflow)?;
+        if self.segment_len > 0 {
+            let last_index = (self.segment_head + self.segment_len - 1) % self.segments.len();
+            let last = self.segments[last_index];
+            let last_end = last
+                .start_frame
+                .checked_add(last.frames as u64)
+                .ok_or(SyncError::TimestampOverflow)?;
+            if start_frame < last_end {
+                return Err(SyncError::OutOfOrderBlock);
+            }
+        }
+        let capacity = self.capacity_frames(channels);
+        if frames > capacity - self.queued_frames {
+            return Err(SyncError::QueueFull);
+        }
+        if self.segment_len == self.segments.len() {
+            return Err(SyncError::SegmentQueueFull);
+        }
+
+        let write_frame = (self.sample_head + self.queued_frames) % capacity;
+        let channels_usize = usize::from(channels);
+        let first_frames = frames.min(capacity - write_frame);
+        let first_samples = first_frames * channels_usize;
+        let write_sample = write_frame * channels_usize;
+        self.samples[write_sample..write_sample + first_samples]
+            .copy_from_slice(&samples[..first_samples]);
+        if first_frames < frames {
+            let remaining_samples = (frames - first_frames) * channels_usize;
+            self.samples[..remaining_samples].copy_from_slice(&samples[first_samples..]);
+        }
+        let segment_index = (self.segment_head + self.segment_len) % self.segments.len();
+        self.segments[segment_index] = Segment {
+            start_frame,
+            frames,
+        };
+        self.segment_len += 1;
+        self.queued_frames += frames;
+        let _ = end_frame;
+        Ok(())
+    }
+
+    fn render(&mut self, start_frame: u64, frames: usize, channels: u8) -> Result<(), SyncError> {
+        let end_frame = start_frame
+            .checked_add(frames as u64)
+            .ok_or(SyncError::TimestampOverflow)?;
+        let channels_usize = usize::from(channels);
+        let output_samples = frames * channels_usize;
+        self.aligned[..output_samples].fill(0.0);
+        self.stats = SourceSyncStats::default();
+        let mut covered_until = start_frame;
+
+        while self.segment_len > 0 {
+            let segment = self.segments[self.segment_head];
+            let segment_end = segment
+                .start_frame
+                .checked_add(segment.frames as u64)
+                .ok_or(SyncError::TimestampOverflow)?;
+            if segment_end <= start_frame {
+                self.consume(segment.frames, channels);
+                self.stats.late_frames += segment.frames;
+                continue;
+            }
+            if segment.start_frame >= end_frame {
+                break;
+            }
+
+            let overlap_start = segment.start_frame.max(start_frame);
+            let overlap_end = segment_end.min(end_frame);
+            if overlap_start > covered_until {
+                self.stats.underrun_frames += (overlap_start - covered_until) as usize;
+            }
+            let source_offset = (overlap_start - segment.start_frame) as usize;
+            let copy_frames = (overlap_end - overlap_start) as usize;
+            let destination_offset = (overlap_start - start_frame) as usize;
+            self.stats.late_frames += source_offset;
+            self.copy_to_aligned(source_offset, destination_offset, copy_frames, channels);
+            let consumed_before = source_offset;
+            let consumed_now = copy_frames;
+            self.consume(consumed_before + consumed_now, channels);
+            covered_until = overlap_end;
+            if overlap_end == segment_end {
+                // Any unconsumed tail is zero here; `consume` has removed the whole segment.
+                continue;
+            }
+            break;
+        }
+        if covered_until < end_frame {
+            self.stats.underrun_frames += (end_frame - covered_until) as usize;
+        }
+        self.stats.queued_frames = self.queued_frames;
+        Ok(())
+    }
+
+    fn copy_to_aligned(
+        &mut self,
+        source_offset: usize,
+        destination_offset: usize,
+        frames: usize,
+        channels: u8,
+    ) {
+        let capacity = self.capacity_frames(channels);
+        let channels = usize::from(channels);
+        let source_frame = (self.sample_head + source_offset) % capacity;
+        let first_frames = frames.min(capacity - source_frame);
+        let first_samples = first_frames * channels;
+        let source_sample = source_frame * channels;
+        let destination_sample = destination_offset * channels;
+        self.aligned[destination_sample..destination_sample + first_samples]
+            .copy_from_slice(&self.samples[source_sample..source_sample + first_samples]);
+        if first_frames < frames {
+            let remaining_samples = (frames - first_frames) * channels;
+            let destination = destination_sample + first_samples;
+            self.aligned[destination..destination + remaining_samples]
+                .copy_from_slice(&self.samples[..remaining_samples]);
+        }
+    }
+
+    fn consume(&mut self, frames: usize, channels: u8) {
+        let mut remaining = frames;
+        let capacity = self.capacity_frames(channels);
+        while remaining > 0 && self.segment_len > 0 {
+            let current = &mut self.segments[self.segment_head];
+            let consumed = remaining.min(current.frames);
+            current.start_frame += consumed as u64;
+            current.frames -= consumed;
+            self.sample_head = (self.sample_head + consumed) % capacity;
+            self.queued_frames -= consumed;
+            remaining -= consumed;
+            if current.frames == 0 {
+                self.segment_head = (self.segment_head + 1) % self.segments.len();
+                self.segment_len -= 1;
+            }
+        }
+    }
+}
+
+/// Fixed-capacity capture queues and output scratch for a common QPC/sample clock.
+pub struct MultiSourcePcmSynchronizer {
+    source_ids: Vec<String>,
+    queues: Vec<SourceQueue>,
+    sample_rate_hz: u32,
+    channels: u8,
+    qpc_frequency: u64,
+    max_block_frames: usize,
+}
+
+impl MultiSourcePcmSynchronizer {
+    /// Allocate synchronizer buffers. `queue_frames_per_source` and
+    /// `segments_per_source` bound all future packet storage. `qpc_frequency`
+    /// is the number of timestamp units per second.
+    pub fn new(
+        source_ids: &[String],
+        sample_rate_hz: u32,
+        channels: u8,
+        qpc_frequency: u64,
+        max_block_frames: usize,
+        queue_frames_per_source: usize,
+        segments_per_source: usize,
+    ) -> Result<Self, SyncError> {
+        if source_ids.is_empty()
+            || source_ids.len() > MAX_SYNC_SOURCES
+            || !(8_000..=192_000).contains(&sample_rate_hz)
+            || !(1..=8).contains(&channels)
+            || qpc_frequency == 0
+            || max_block_frames == 0
+            || max_block_frames > MAX_SYNC_BLOCK_FRAMES
+            || queue_frames_per_source < max_block_frames
+            || segments_per_source == 0
+            || segments_per_source > MAX_SYNC_SEGMENTS_PER_SOURCE
+        {
+            return Err(SyncError::InvalidConfiguration);
+        }
+        for (index, id) in source_ids.iter().enumerate() {
+            if id.trim().is_empty() || source_ids[..index].iter().any(|previous| previous == id) {
+                return Err(SyncError::InvalidSource);
+            }
+        }
+        let sample_bytes = source_ids
+            .len()
+            .checked_mul(queue_frames_per_source)
+            .and_then(|frames| frames.checked_mul(usize::from(channels)))
+            .and_then(|samples| samples.checked_mul(std::mem::size_of::<f32>()))
+            .ok_or(SyncError::InvalidConfiguration)?;
+        let output_bytes = source_ids
+            .len()
+            .checked_mul(max_block_frames)
+            .and_then(|frames| frames.checked_mul(usize::from(channels)))
+            .and_then(|samples| samples.checked_mul(std::mem::size_of::<f32>()))
+            .ok_or(SyncError::InvalidConfiguration)?;
+        if sample_bytes
+            .checked_add(output_bytes)
+            .is_none_or(|bytes| bytes > MAX_SYNC_QUEUE_BYTES)
+        {
+            return Err(SyncError::InvalidConfiguration);
+        }
+        Ok(Self {
+            source_ids: source_ids.to_vec(),
+            queues: (0..source_ids.len())
+                .map(|_| {
+                    SourceQueue::new(
+                        queue_frames_per_source,
+                        segments_per_source,
+                        max_block_frames,
+                        channels,
+                    )
+                })
+                .collect(),
+            sample_rate_hz,
+            channels,
+            qpc_frequency,
+            max_block_frames,
+        })
+    }
+
+    pub fn source_ids(&self) -> &[String] {
+        &self.source_ids
+    }
+
+    pub fn sample_rate_hz(&self) -> u32 {
+        self.sample_rate_hz
+    }
+    pub fn channels(&self) -> u8 {
+        self.channels
+    }
+
+    /// Queue one packet. `start_qpc` is the timestamp of its first frame.
+    /// A full queue is reported immediately; callers should
+    /// drop that packet and surface the overrun rather than block a capture thread.
+    pub fn push(
+        &mut self,
+        source_index: usize,
+        start_qpc: u64,
+        sample_rate_hz: u32,
+        channels: u8,
+        samples: &[f32],
+    ) -> Result<(), SyncError> {
+        if sample_rate_hz != self.sample_rate_hz || channels != self.channels {
+            return Err(SyncError::FormatMismatch);
+        }
+        if samples.is_empty() || samples.len() % usize::from(channels) != 0 {
+            return Err(SyncError::InvalidBlock);
+        }
+        let frames = samples.len() / usize::from(channels);
+        if frames > self.max_block_frames {
+            return Err(SyncError::InvalidBlock);
+        }
+        let start_frame = self.qpc_to_frame(start_qpc)?;
+        let queue = self
+            .queues
+            .get_mut(source_index)
+            .ok_or(SyncError::InvalidSource)?;
+        queue.push(start_frame, frames, samples, channels)
+    }
+
+    /// Align every source to the render start QPC. Missing intervals are
+    /// zero-filled and reported; stale queued audio is discarded and counted.
+    pub fn render(&mut self, start_qpc: u64, frames: usize) -> Result<(), SyncError> {
+        if frames == 0 || frames > self.max_block_frames {
+            return Err(SyncError::OutputTooLarge);
+        }
+        let start_frame = self.qpc_to_frame(start_qpc)?;
+        for queue in &mut self.queues {
+            queue.render(start_frame, frames, self.channels)?;
+        }
+        Ok(())
+    }
+
+    /// Aligned interleaved Float32 source block from the most recent render.
+    pub fn source_samples(&self, source_index: usize, frames: usize) -> Option<&[f32]> {
+        let queue = self.queues.get(source_index)?;
+        let sample_count = frames.checked_mul(usize::from(self.channels))?;
+        if frames > self.max_block_frames {
+            return None;
+        }
+        Some(&queue.aligned[..sample_count])
+    }
+
+    pub fn source_stats(&self, source_index: usize) -> Option<SourceSyncStats> {
+        self.queues.get(source_index).map(|queue| queue.stats)
+    }
+
+    fn qpc_to_frame(&self, qpc: u64) -> Result<u64, SyncError> {
+        let frame = u128::from(qpc)
+            .checked_mul(u128::from(self.sample_rate_hz))
+            .ok_or(SyncError::TimestampOverflow)?
+            / u128::from(self.qpc_frequency);
+        u64::try_from(frame).map_err(|_| SyncError::TimestampOverflow)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synchronizer(ids: &[&str]) -> MultiSourcePcmSynchronizer {
+        let ids = ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        MultiSourcePcmSynchronizer::new(&ids, 8_000, 1, 8_000, 8, 16, 8).unwrap()
+    }
+
+    #[test]
+    fn independent_sources_are_aligned_to_qpc_window_and_gaps_zero_filled() {
+        let mut sync = synchronizer(&["a", "b"]);
+        sync.push(0, 10, 8_000, 1, &[1.0, 2.0, 3.0, 4.0]).unwrap();
+        sync.push(1, 12, 8_000, 1, &[10.0, 20.0]).unwrap();
+        sync.render(10, 4).unwrap();
+
+        assert_eq!(sync.source_samples(0, 4).unwrap(), &[1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(sync.source_samples(1, 4).unwrap(), &[0.0, 0.0, 10.0, 20.0]);
+        assert_eq!(sync.source_stats(0).unwrap().underrun_frames, 0);
+        assert_eq!(sync.source_stats(1).unwrap().underrun_frames, 2);
+        assert_eq!(sync.source_stats(1).unwrap().queued_frames, 0);
+    }
+
+    #[test]
+    fn late_frames_are_dropped_and_counted_before_aligned_copy() {
+        let mut sync = synchronizer(&["a"]);
+        sync.push(0, 10, 8_000, 1, &[1.0, 2.0, 3.0, 4.0]).unwrap();
+        sync.render(12, 2).unwrap();
+        assert_eq!(sync.source_samples(0, 2).unwrap(), &[3.0, 4.0]);
+        assert_eq!(sync.source_stats(0).unwrap().late_frames, 2);
+        assert_eq!(sync.source_stats(0).unwrap().underrun_frames, 0);
+    }
+
+    #[test]
+    fn bounded_queue_reports_overrun_and_rejects_overlapping_packets() {
+        let ids = vec!["a".to_owned()];
+        let mut sync = MultiSourcePcmSynchronizer::new(&ids, 8_000, 1, 8_000, 4, 4, 2).unwrap();
+        sync.push(0, 0, 8_000, 1, &[1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(sync.push(0, 4, 8_000, 1, &[5.0]), Err(SyncError::QueueFull));
+        assert_eq!(
+            sync.push(0, 3, 8_000, 1, &[5.0]),
+            Err(SyncError::OutOfOrderBlock)
+        );
+    }
+
+    #[test]
+    fn partial_render_and_ring_wrap_preserve_frame_order() {
+        let ids = vec!["a".to_owned()];
+        let mut sync = MultiSourcePcmSynchronizer::new(&ids, 8_000, 1, 8_000, 4, 4, 4).unwrap();
+        sync.push(0, 0, 8_000, 1, &[1.0, 2.0, 3.0]).unwrap();
+        sync.render(0, 2).unwrap();
+        assert_eq!(sync.source_samples(0, 2).unwrap(), &[1.0, 2.0]);
+        assert_eq!(sync.source_stats(0).unwrap().queued_frames, 1);
+
+        sync.push(0, 3, 8_000, 1, &[4.0, 5.0, 6.0]).unwrap();
+        sync.render(2, 4).unwrap();
+        assert_eq!(sync.source_samples(0, 4).unwrap(), &[3.0, 4.0, 5.0, 6.0]);
+        assert_eq!(sync.source_stats(0).unwrap().queued_frames, 0);
+    }
+
+    #[test]
+    fn rejects_format_mismatch_and_invalid_samples() {
+        let mut sync = synchronizer(&["a"]);
+        assert_eq!(
+            sync.push(0, 0, 48_000, 1, &[1.0]),
+            Err(SyncError::FormatMismatch)
+        );
+        assert_eq!(
+            sync.push(0, 0, 8_000, 1, &[f32::NAN]),
+            Err(SyncError::NonFiniteSample)
+        );
+    }
+
+    #[test]
+    fn rejects_unbounded_segment_and_memory_configuration() {
+        let ids = vec!["a".to_owned()];
+        assert_eq!(
+            MultiSourcePcmSynchronizer::new(
+                &ids,
+                48_000,
+                2,
+                10_000_000,
+                4,
+                8,
+                MAX_SYNC_SEGMENTS_PER_SOURCE + 1,
+            )
+            .err()
+            .unwrap(),
+            SyncError::InvalidConfiguration
+        );
+        let many_ids = (0..MAX_SYNC_SOURCES)
+            .map(|index| format!("source-{index}"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            MultiSourcePcmSynchronizer::new(&many_ids, 192_000, 8, 10_000_000, 8_192, 32_768, 8)
+                .err()
+                .unwrap(),
+            SyncError::InvalidConfiguration
+        );
+    }
+}

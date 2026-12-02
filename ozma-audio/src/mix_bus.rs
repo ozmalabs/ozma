@@ -117,6 +117,14 @@ pub struct MixGraphSourcePcm<'a> {
     pub samples: &'a [f32],
 }
 
+#[derive(Clone, Copy)]
+struct SourcePcmBlock<'a> {
+    source_id: &'a str,
+    sample_rate_hz: u32,
+    channels: u8,
+    samples: &'a [f32],
+}
+
 /// Interleaved little-endian PCM for one non-bus source in a mix graph.
 #[derive(Clone, Copy, Debug)]
 pub struct MixGraphSourceBytes<'a> {
@@ -584,6 +592,91 @@ impl MixGraphWorkspace {
         sources: &[MixGraphSourcePcm<'_>],
         frames: usize,
     ) -> Result<(), String> {
+        self.render_source_blocks(frames, sources.len(), |index| {
+            let source = sources[index];
+            SourcePcmBlock {
+                source_id: source.source_id,
+                sample_rate_hz: source.sample_rate_hz,
+                channels: source.channels,
+                samples: source.samples,
+            }
+        })
+    }
+
+    /// Align capture blocks on the configured QPC clock and feed them directly
+    /// into this prepared graph without allocating a per-render source vector.
+    pub fn render_synchronized(
+        &mut self,
+        synchronizer: &mut crate::multi_source_sync::MultiSourcePcmSynchronizer,
+        start_qpc: u64,
+        frames: usize,
+    ) -> Result<(), String> {
+        if synchronizer.source_ids() != self.source_ids() {
+            return Err("synchronized source order does not match the prepared graph".to_owned());
+        }
+        if frames == 0 || frames > self.max_frames {
+            return Err(format!(
+                "synchronized mix block exceeds workspace frame limit {}",
+                self.max_frames
+            ));
+        }
+        for bus in &self.buses {
+            for (input, binding) in bus.config.inputs.iter().zip(&bus.inputs) {
+                if !matches!(binding, WorkspaceInput::Source(_)) {
+                    continue;
+                }
+                if bus.config.output_format.sample_rate_hz != synchronizer.sample_rate_hz() {
+                    return Err(format!(
+                        "synchronized source sample rate does not match bus {}",
+                        bus.config.id
+                    ));
+                }
+                match input.channel_routing.as_deref() {
+                    Some(map)
+                        if map.len() == usize::from(bus.config.output_format.channels)
+                            && map.iter().all(|channel| *channel < synchronizer.channels()) => {}
+                    Some(_) => {
+                        return Err(format!(
+                            "synchronized source channel routing is invalid for input {}",
+                            input.id
+                        ));
+                    }
+                    None if synchronizer.channels() == bus.config.output_format.channels => {}
+                    None => {
+                        return Err(format!(
+                            "synchronized source needs explicit channel routing for input {}",
+                            input.id
+                        ));
+                    }
+                }
+            }
+        }
+        synchronizer
+            .render(start_qpc, frames)
+            .map_err(|error| error.to_string())?;
+        let source_count = synchronizer.source_ids().len();
+        let rate = synchronizer.sample_rate_hz();
+        let channels = synchronizer.channels();
+        let ids = synchronizer.source_ids();
+        self.render_source_blocks(frames, source_count, |index| SourcePcmBlock {
+            source_id: ids[index].as_str(),
+            sample_rate_hz: rate,
+            channels,
+            samples: synchronizer
+                .source_samples(index, frames)
+                .expect("synchronizer rendered a bounded source block"),
+        })
+    }
+
+    fn render_source_blocks<'source, F>(
+        &mut self,
+        frames: usize,
+        source_count: usize,
+        mut source_at: F,
+    ) -> Result<(), String>
+    where
+        F: FnMut(usize) -> SourcePcmBlock<'source>,
+    {
         self.has_output = false;
         if frames > self.max_frames {
             return Err(format!(
@@ -591,11 +684,12 @@ impl MixGraphWorkspace {
                 self.max_frames
             ));
         }
-        if sources.len() != self.source_ids.len() {
+        if source_count != self.source_ids.len() {
             return Err("PCM source count does not match the prepared graph".to_owned());
         }
         let mut total_source_bytes = 0usize;
-        for (index, source) in sources.iter().enumerate() {
+        for index in 0..source_count {
+            let source = source_at(index);
             let expected_id = &self.source_ids[index];
             if source.source_id != expected_id {
                 return Err(format!(
@@ -657,7 +751,7 @@ impl MixGraphWorkspace {
                         )
                     }
                     WorkspaceInput::Source(source_position) => {
-                        let source = &sources[source_position];
+                        let source = source_at(source_position);
                         (source.sample_rate_hz, source.channels, source.samples)
                     }
                 };
@@ -1237,6 +1331,32 @@ mod tests {
         assert_eq!(blocks["inner"], vec![0.5, 0.25]);
         assert!((blocks["output"][0] - 0.251).abs() < 0.002);
         assert!((blocks["output"][1] - 0.125).abs() < 0.002);
+    }
+
+    #[test]
+    fn synchronized_capture_blocks_feed_prepared_graph_output() {
+        let mut bus = bus(vec![config("a"), config("b")]);
+        bus.inputs[0].source_id = "app:a".to_owned();
+        bus.inputs[1].source_id = "app:b".to_owned();
+        let mut workspace = MixGraphWorkspace::new(&[bus], 4).unwrap();
+        let ids = vec!["app:a".to_owned(), "app:b".to_owned()];
+        let mut synchronizer =
+            crate::MultiSourcePcmSynchronizer::new(&ids, 48_000, 2, 48_000, 4, 8, 4).unwrap();
+        synchronizer
+            .push(0, 0, 48_000, 2, &[1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0])
+            .unwrap();
+        synchronizer
+            .push(1, 2, 48_000, 2, &[10.0, 10.0, 20.0, 20.0])
+            .unwrap();
+
+        workspace
+            .render_synchronized(&mut synchronizer, 0, 4)
+            .unwrap();
+        assert_eq!(
+            workspace.output_samples("bus").unwrap(),
+            &[1.0, 1.0, 2.0, 2.0, 13.0, 13.0, 24.0, 24.0]
+        );
+        assert_eq!(synchronizer.source_stats(1).unwrap().underrun_frames, 2);
     }
 
     #[test]
