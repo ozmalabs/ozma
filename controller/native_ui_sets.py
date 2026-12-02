@@ -14,7 +14,9 @@ each platform's native UI toolkit/set with:
 
 from __future__ import annotations
 
+import copy
 import json
+import re
 import time
 from typing import Any
 
@@ -103,18 +105,198 @@ def _flatten_nodes(ir_scene: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+_BINDING_RE = re.compile(r"\$\{([^}]+)\}")
+
+
+def _format_bytes(val: Any) -> str:
+    try:
+        n = float(val)
+    except (TypeError, ValueError):
+        return str(val)
+    units = ("B", "KB", "MB", "GB", "TB", "PB")
+    idx = 0
+    while abs(n) >= 1024.0 and idx < len(units) - 1:
+        n /= 1024.0
+        idx += 1
+    if idx == 0:
+        return f"{int(n)} B"
+    return f"{n:.1f} {units[idx]}"
+
+
+def eval_binding_template(template: str, context: dict[str, Any]) -> str:
+    """Evaluate ``${a.b}`` data-binding expressions with ``formatBytes``, ``upper``, ``lower`` filters."""
+
+    def _replace(match: re.Match[str]) -> str:
+        expr = match.group(1)
+        parts = [p.strip() for p in expr.split("|")]
+        path = parts[0]
+        filters = parts[1:]
+
+        cur: Any = context
+        for key in path.split("."):
+            if isinstance(cur, dict) and key in cur:
+                cur = cur[key]
+            else:
+                return match.group(0)
+
+        for flt in filters:
+            if flt == "formatBytes":
+                cur = _format_bytes(cur)
+            elif flt == "upper":
+                cur = str(cur).upper()
+            elif flt == "lower":
+                cur = str(cur).lower()
+        return str(cur)
+
+    return _BINDING_RE.sub(_replace, template)
+
+
+def bind_ir_nodes(nodes: list[dict[str, Any]], context: dict[str, Any]) -> list[dict[str, Any]]:
+    """Recursively evaluate data-binding expressions across IR nodes without mutating inputs."""
+
+    def _bind_node(node: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            if k == "children" and isinstance(v, list):
+                out[k] = [_bind_node(c) if isinstance(c, dict) else copy.deepcopy(c) for c in v]
+            elif isinstance(v, str) and "${" in v:
+                out[k] = eval_binding_template(v, context)
+            else:
+                out[k] = copy.deepcopy(v)
+        return out
+
+    return [_bind_node(n) if isinstance(n, dict) else copy.deepcopy(n) for n in nodes]
+
+
+def diff_ir_nodes(
+    base_nodes: list[dict[str, Any]],
+    next_nodes: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Compute incremental node patch ops (``replace`` | ``insert`` | ``remove``) by node ``id``."""
+    base_by_id = {n["id"]: n for n in base_nodes if isinstance(n, dict) and "id" in n}
+    next_by_id = {n["id"]: n for n in next_nodes if isinstance(n, dict) and "id" in n}
+    ops: list[dict[str, Any]] = []
+
+    for node in base_nodes:
+        if not isinstance(node, dict) or "id" not in node:
+            continue
+        nid = node["id"]
+        if nid not in next_by_id:
+            ops.append({"op": "remove", "id": nid})
+
+    for idx, node in enumerate(next_nodes):
+        if not isinstance(node, dict) or "id" not in node:
+            continue
+        nid = node["id"]
+        if nid not in base_by_id:
+            ops.append({"op": "insert", "id": nid, "index": idx, "node": copy.deepcopy(node)})
+        elif base_by_id[nid] != node:
+            ops.append({"op": "replace", "id": nid, "node": copy.deepcopy(node)})
+
+    return ops
+
+
+def apply_ir_patch(
+    base_nodes: list[dict[str, Any]],
+    ops: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Apply incremental IR patch ops to ``base_nodes`` to reconstruct the target node list."""
+    result: list[dict[str, Any]] = copy.deepcopy(list(base_nodes))
+    for op in ops:
+        kind = op.get("op")
+        nid = op.get("id")
+        if kind == "remove":
+            result = [n for n in result if not (isinstance(n, dict) and n.get("id") == nid)]
+        elif kind == "replace":
+            new_node = copy.deepcopy(op["node"])
+            replaced = False
+            for idx, existing in enumerate(result):
+                if isinstance(existing, dict) and existing.get("id") == nid:
+                    result[idx] = new_node
+                    replaced = True
+                    break
+            if not replaced:
+                result.append(new_node)
+        elif kind == "insert":
+            new_node = copy.deepcopy(op["node"])
+            idx = op.get("index")
+            if isinstance(idx, int) and 0 <= idx <= len(result):
+                result.insert(idx, new_node)
+            else:
+                result.append(new_node)
+    return result
+
+
+def negotiate_display_capabilities(
+    app_dict: dict[str, Any],
+    capabilities: dict[str, Any],
+) -> dict[str, Any]:
+    """Negotiate display capabilities, adapting interactivity, viewport, and hints."""
+    native_set = str(capabilities.get("native_set") or "remote-display-ir")
+    hints = resolve_set_hints(app_dict, native_set)
+
+    input_caps = capabilities.get("input")
+    if input_caps is None:
+        effective_interactive = bool(app_dict.get("interactive", True))
+    else:
+        normalized_inputs = [str(item).strip().lower() for item in input_caps if str(item).strip()]
+        if not normalized_inputs or all(item == "none" for item in normalized_inputs):
+            effective_interactive = False
+        else:
+            effective_interactive = bool(app_dict.get("interactive", True))
+
+    adapted_app = copy.deepcopy(app_dict)
+    adapted_app["interactive"] = effective_interactive
+
+    widgets_ir = adapted_app.setdefault("widgets_ir", {})
+    viewport = dict(widgets_ir.get("viewport") or {"x": 0, "y": 0, "width": 1080, "height": 1920})
+    if capabilities.get("width") is not None:
+        viewport["width"] = int(capabilities["width"])
+    if capabilities.get("height") is not None:
+        viewport["height"] = int(capabilities["height"])
+    widgets_ir["viewport"] = viewport
+
+    color_scheme = capabilities.get("color_scheme")
+    dpi = capabilities.get("dpi")
+    if color_scheme is not None:
+        hints["color_scheme"] = color_scheme
+    if dpi is not None:
+        hints["dpi"] = int(dpi)
+
+    set_hints = adapted_app.setdefault("set_hints", {})
+    for target_set in {native_set, "remote-display-ir"}:
+        target_hints = dict(set_hints.get(target_set) or {})
+        if color_scheme is not None:
+            target_hints["color_scheme"] = color_scheme
+        if dpi is not None:
+            target_hints["dpi"] = int(dpi)
+        set_hints[target_set] = target_hints
+
+    return {
+        "app_id": app_dict["app_id"],
+        "native_set": native_set,
+        "effective_interactive": effective_interactive,
+        "viewport": viewport,
+        "hints": hints,
+        "adapted_app": adapted_app,
+    }
+
+
 def compile_remote_display_ir_frame(
     app_dict: dict[str, Any],
     *,
     frame_seq: int = 1,
     overlay_mode: str | None = None,
+    base_seq: int | None = None,
+    base_nodes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Package an Ozma App's UI IR as a transmissible Remote Display IR frame."""
+    """Package an Ozma App's UI IR as a transmissible Remote Display IR keyframe or delta frame."""
     hints = resolve_set_hints(app_dict, "remote-display-ir")
     if overlay_mode is not None:
         hints["overlay_mode"] = overlay_mode
     widgets_ir = app_dict.get("widgets_ir", {})
-    return {
+    nodes = widgets_ir.get("nodes", [])
+    frame: dict[str, Any] = {
         "schema": "org.ozma.remote-display-ir/1",
         "frame_seq": frame_seq,
         "transmitted_at": time.time(),
@@ -124,9 +306,16 @@ def compile_remote_display_ir_frame(
         "interactive": bool(app_dict.get("interactive", True)),
         "hints": hints,
         "viewport": widgets_ir.get("viewport", {"x": 0, "y": 0, "width": 1080, "height": 1920}),
-        "nodes": widgets_ir.get("nodes", []),
         "fabric_bindings": app_dict.get("fabric_bindings", []),
     }
+    if base_nodes is not None:
+        frame["frame_type"] = "delta"
+        frame["base_seq"] = base_seq
+        frame["patch"] = diff_ir_nodes(base_nodes, nodes)
+    else:
+        frame["frame_type"] = "keyframe"
+        frame["nodes"] = copy.deepcopy(nodes)
+    return frame
 
 
 def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dict[str, Any]:
@@ -154,11 +343,22 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
         for node in flat:
             role = str(node.get("role") or "")
             label = str(node.get("label") or node.get("id") or "")
+            a11y_role = str(node.get("a11y_role") or "")
+            a11y_label = str(node.get("a11y_label") or "")
+            shortcut = str(node.get("shortcut") or "")
+            a11y_parts: list[str] = []
+            if a11y_role:
+                a11y_parts.append(f"Accessible.role: {json.dumps(a11y_role)}")
+            if a11y_label:
+                a11y_parts.append(f"Accessible.name: {json.dumps(a11y_label)}")
+            if shortcut:
+                a11y_parts.append(f"Shortcut {{ sequence: {json.dumps(shortcut)} }}")
+            extra = ("; " + "; ".join(a11y_parts)) if a11y_parts else ""
             if role in ("text", "metric", "card") and label and label != app_dict["name"]:
                 text = f"{label}: {node['value']}" if node.get("value") is not None else label
-                lines.append(f"            QQC2.Label {{ text: {json.dumps(text)} }}")
+                lines.append(f"            QQC2.Label {{ text: {json.dumps(text)}{extra} }}")
             elif role == "button" and app_dict.get("interactive", True):
-                lines.append(f"            QQC2.Button {{ text: {json.dumps(label)} }}")
+                lines.append(f"            QQC2.Button {{ text: {json.dumps(label)}{extra} }}")
         lines.extend(["        }", "    }", "}"])
         return {
             "schema": "org.ozma.native-app.kde-kirigami/1",
@@ -176,6 +376,9 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
                 "title": str(n.get("label") or n.get("id") or ""),
                 "subtitle": str(n.get("value") or ""),
                 "action_id": str(n.get("action_id") or "") if app_dict.get("interactive", True) else "",
+                "a11y_role": str(n.get("a11y_role") or ""),
+                "a11y_label": str(n.get("a11y_label") or ""),
+                "shortcut": str(n.get("shortcut") or ""),
             }
             for n in flat
             if n.get("role") in ("text", "metric", "card", "button")
@@ -202,6 +405,9 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
                     "text": str(n.get("label") or ""),
                     "value": n.get("value"),
                     "enabled": bool(app_dict.get("interactive", True)) if n.get("role") == "button" else True,
+                    "a11y_role": str(n.get("a11y_role") or ""),
+                    "a11y_label": str(n.get("a11y_label") or ""),
+                    "shortcut": str(n.get("shortcut") or ""),
                 }
                 for n in flat
                 if n.get("role") in ("text", "metric", "card", "button")
@@ -221,6 +427,9 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
                     "id": str(n.get("id") or ""),
                     "label": str(n.get("label") or ""),
                     "value": str(n.get("value") or ""),
+                    "a11y_role": str(n.get("a11y_role") or ""),
+                    "a11y_label": str(n.get("a11y_label") or ""),
+                    "shortcut": str(n.get("shortcut") or ""),
                 }
                 for n in flat
                 if n.get("role") in ("text", "metric", "card", "button")
