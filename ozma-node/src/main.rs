@@ -10,6 +10,7 @@
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
 use std::fs::File;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -874,12 +875,25 @@ pub struct Args {
     #[arg(long, env = "OZMA_CURRENT_SHUNT_OHMS", default_value = "0.1")]
     pub current_shunt_ohms: f64,
 
-    /// Opt in to the bounded SHT31 expansion sensor on an explicit I²C bus.
+    /// Opt in to an expansion sensor on an explicit I²C bus.
     /// No I²C device is opened or scanned unless this is supplied.
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// SHT31 7-bit address; only 0x44 and 0x45 are supported.
+    /// Expansion sensor implementation (`sht31`, embedded `si7021`, or external `device-ir`).
+    #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
+    pub expansion_sensor_type: String,
+
+    /// Validated Ozma device IR artifact JSON to run with `--expansion-sensor-type device-ir`.
+    #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
+    pub device_ir_artifact: Option<PathBuf>,
+
+    /// Bind an external artifact's logical I²C IDs to physical buses (ID:BUS).
+    /// Required for control-only artifacts; sensor mode may use its expansion bus.
+    #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
+    pub device_ir_i2c_map: Vec<String>,
+
+    /// SHT31 7-bit address (the IR sensor address comes from its device spec).
     #[arg(
         long,
         env = "OZMA_EXPANSION_SENSOR_I2C_ADDRESS",
@@ -2101,6 +2115,28 @@ async fn run() -> std::process::ExitCode {
         }
     };
     info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
+    let external_device_ir = match args.device_ir_artifact.as_deref() {
+        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Ok(artifact) => {
+                info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
+                Some(artifact)
+            }
+            Err(error) => {
+                error!(error = %error, "external device IR artifact rejected");
+                return std::process::ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+    let wants_external_device_ir = args.expansion_sensor_type.eq_ignore_ascii_case("device-ir");
+    if wants_external_device_ir && external_device_ir.is_none() {
+        error!("--device-ir-artifact is required when --expansion-sensor-type device-ir is selected");
+        return std::process::ExitCode::FAILURE;
+    }
+    if wants_external_device_ir && args.expansion_sensor_i2c_bus.is_none() {
+        error!("--expansion-sensor-i2c-bus is required to run a device IR sensor");
+        return std::process::ExitCode::FAILURE;
+    }
 
     let ui_scene_requested =
         args.ui_accessibility || args.ui_vision || args.ui_cdp_endpoint.is_some();
@@ -4075,24 +4111,60 @@ async fn run() -> std::process::ExitCode {
     let expansion_sensor = if let Some(bus) = args.expansion_sensor_i2c_bus {
         #[cfg(target_os = "linux")]
         {
-            match expansion_sensors::I2cSht31Reader::new(bus, args.expansion_sensor_i2c_address)
-                .and_then(|reader| {
-                    expansion_sensors::Sht31Sensor::new(
-                        Arc::new(reader),
-                        args.expansion_sensor_i2c_address,
-                    )
-                }) {
+            let sensor: Result<Arc<dyn expansion_sensors::ExpansionSensor>, String> =
+                match args.expansion_sensor_type.to_ascii_lowercase().as_str() {
+                    "sht31" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "sht31")
+                        .ok_or_else(|| "embedded SHT31 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
+                    "si7021" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "si7021")
+                        .ok_or_else(|| "embedded Si7021 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
+                    "device-ir" => external_device_ir
+                        .as_ref()
+                        .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
+                    other => Err(format!(
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, or device-ir"
+                    )),
+                };
+            match sensor {
                 Ok(sensor) => {
                     info!(
                         bus,
-                        address = args.expansion_sensor_i2c_address,
-                        "SHT31 expansion sensor configured"
+                        address = sensor.address(),
+                        sensor_type = sensor.sensor_type(),
+                        "expansion sensor configured"
                     );
                     set_capability(&mut args, &mut config, "sensors", true);
-                    Some(Arc::new(sensor))
+                    Some(sensor)
                 }
                 Err(error) => {
-                    error!(error = %error, "SHT31 expansion sensor configuration rejected");
+                    error!(error = %error, "expansion sensor configuration rejected");
                     std::process::exit(2);
                 }
             }
@@ -4100,12 +4172,43 @@ async fn run() -> std::process::ExitCode {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = bus;
-            error!("SHT31 expansion sensor is supported only on Linux");
+            error!("I²C expansion sensors are supported only on Linux");
             std::process::exit(2);
         }
     } else {
         None
     };
+    let device_ir_control = (!wants_external_device_ir).then_some(()).and(external_device_ir.as_ref()).filter(|artifact| !artifact.spec.program.controls.is_empty()).and_then(|artifact| {
+        let fallback_bus = args.expansion_sensor_i2c_bus;
+        let i2c_maps = match parse_device_ir_i2c_maps(&args.device_ir_i2c_map) {
+            Ok(maps) if !maps.is_empty() => maps,
+            Ok(_) if wants_external_device_ir => artifact.spec.buses.iter().filter_map(|binding| {
+                matches!(binding.bus, ozma_device_ir::Bus::I2c { .. })
+                    .then(|| fallback_bus.map(|bus| (binding.id.clone(), bus)))
+                    .flatten()
+            }).collect::<BTreeMap<_, _>>(),
+            Ok(_) => BTreeMap::new(),
+            Err(error) => { error!(error = %error, "invalid device IR I²C mapping"); return None; }
+        };
+        match ozma_node::device_ir_runtime::DeviceIrRuntime::new(
+            artifact,
+            bus_state.clone(),
+            i2c_maps,
+            BTreeMap::new(),
+        ) {
+            Ok(runtime) => match runtime.initialize() {
+                Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
+                Err(error) => {
+                    error!(error = %error, "external device IR control initialization failed; controls disabled");
+                    None
+                }
+            },
+            Err(error) => {
+                error!(error = %error, "external device IR control service rejected artifact");
+                None
+            }
+        }
+    });
     // Opt-in application control. Nothing is signalled unless this flag is
     // present; without it the routes stay mounted and return a typed 503.
     let app_control = args.app_control.then(|| {
@@ -4202,7 +4305,7 @@ async fn run() -> std::process::ExitCode {
         background.push((
             "expansion-sensor",
             tokio::spawn(async move {
-                sensor.run_sampler(sampler_shutdown).await;
+                expansion_sensors::run_sampler(sensor, sampler_shutdown).await;
             }),
         ));
     }
@@ -4290,6 +4393,7 @@ async fn run() -> std::process::ExitCode {
             .with_serial(serial_service.clone())
             .with_current_sensor(current_sensor)
             .with_expansion_sensor(expansion_sensor)
+            .with_device_ir_control(device_ir_control)
             .with_rgb(rgb)
             .with_buses(bus_state)
             .with_app_control(app_control)
@@ -5016,6 +5120,27 @@ async fn run() -> std::process::ExitCode {
 
     info!("Ozma node shutting down");
     std::process::ExitCode::SUCCESS
+}
+
+fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>, String> {
+    let mut maps = BTreeMap::new();
+    for entry in entries {
+        let (id, bus) = entry
+            .split_once(':')
+            .ok_or_else(|| format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS"))?;
+        let id = id.trim();
+        if id.is_empty() {
+            return Err("device IR I²C logical ID must not be empty".into());
+        }
+        let bus = bus
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| format!("invalid I²C bus in --device-ir-i2c-map {entry:?}"))?;
+        if maps.insert(id.to_owned(), bus).is_some() {
+            return Err(format!("duplicate device IR I²C mapping for `{id}`"));
+        }
+    }
+    Ok(maps)
 }
 
 /// Default HLS output directory, with a filesystem-safe node name.

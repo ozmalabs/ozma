@@ -1,0 +1,32 @@
+{
+  "ir_version": 1,
+  "id": "can-telemetry",
+  "name": "Classic CAN engine telemetry frame",
+  "provenance": {
+    "source": "https://www.csselectronics.com/pages/j1939-explained-simple-intro-tutorial",
+    "revision": "Example proprietary telemetry profile",
+    "references": [
+      {"locator": "CAN 2.0 classic frame profile: 11-bit identifier 0x180, eight-byte payload", "confidence": "inferred"},
+      {"locator": "Application profile: bytes 0..1 little-endian engine speed in rpm; byte 2 signed coolant temperature in °C", "confidence": "inferred"}
+    ]
+  },
+  "buses": [
+    {"id": "can0", "kind": "can", "interface": "can0", "bitrate": 500000, "extended": false}
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "can_receive", "bus": "can0", "filter": {"id": 384, "mask": 2047, "extended": false}, "length": 8, "timeout_ms": 100, "into": "frame"},
+      {"op": "let", "name": "engine_speed_rpm", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "frame"}, "offset": 0, "width": 2, "endian": "little", "signed": false}},
+      {"op": "emit", "output": "engine_speed", "value": {"fn": "var", "name": "engine_speed_rpm"}},
+      {"op": "let", "name": "coolant_temperature_c", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "frame"}, "offset": 2, "width": 1, "endian": "little", "signed": true}},
+      {"op": "emit", "output": "coolant_temperature", "value": {"fn": "var", "name": "coolant_temperature_c"}}
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {"id": "engine_speed", "kind": "can_signal", "unit": "rpm", "decimal_places": 0, "range": [0, 65535], "provenance": {"source": "CAN telemetry application profile", "references": [{"locator": "payload bytes 0..1, unsigned little-endian rpm", "confidence": "inferred"}]}},
+    {"id": "coolant_temperature", "kind": "can_signal", "unit": "Cel", "decimal_places": 0, "range": [-128, 127], "provenance": {"source": "CAN telemetry application profile", "references": [{"locator": "payload byte 2, signed Celsius value", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 8, "max_total_delay_ms": 0, "max_transfer_bytes": 8, "max_repeat_count": 1, "max_variables": 8}
+}
