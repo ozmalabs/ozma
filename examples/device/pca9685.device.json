@@ -1,0 +1,190 @@
+{
+  "ir_version": 1,
+  "id": "pca9685",
+  "name": "NXP PCA9685 16-channel 12-bit PWM LED controller",
+  "provenance": {
+    "source": "https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf",
+    "revision": "Rev. 4, 16 April 2015",
+    "references": [
+      {
+        "locator": "§1-2, pp.1-3: 16-channel 12-bit PWM Fm+ I²C-bus LED controller, 25 MHz oscillator, 2.3 V to 5.5 V supply",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§7.1.1, p.7: regular slave address with six hardware address inputs; A0..A5 low gives 0x40",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§7.3.1 and §7.3.1.1, pp.14-15: MODE1 SLEEP/RESTART sequence and 500 µs oscillator settling time",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "i2c",
+      "kind": "i2c",
+      "address": 64,
+      "ten_bit": false
+    }
+  ],
+  "program": {
+    "init": [
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [0, 17]
+      },
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [254, 30]
+      },
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [0, 1]
+      },
+      {
+        "op": "delay",
+        "milliseconds": 1
+      },
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [0, 129]
+      }
+    ],
+    "sample": [],
+    "controls": {
+      "led0_brightness": {
+        "parameters": {
+          "brightness": {"type": "integer", "required": true, "min": 1, "max": 4095}
+        },
+        "steps": [
+          {
+            "op": "write_expr",
+            "bus": "i2c",
+            "max_length": 5,
+            "data": {"fn": "bytes_concat", "values": [
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 6}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 0}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 0}, "width": 1, "endian": "big", "signed": false},
+              {"fn": "integer_to_bytes", "value": {"fn": "var", "name": "brightness"}, "width": 2, "endian": "little", "signed": false}
+            ]}
+          },
+          {"op": "emit", "output": "led0", "value": {"fn": "var", "name": "brightness"}}
+        ]
+      }
+    }
+  },
+  "planning": {
+    "physical": {
+      "package": "TSSOP28, SOT361-1 (PCA9685PW)",
+      "dimensions_mm": {
+        "length": {"min": 9.6, "typical": null, "max": 9.8},
+        "width": {"min": 4.3, "typical": null, "max": 4.5},
+        "height": {"min": 0.8, "typical": 0.95, "max": 1.1}
+      },
+      "terminal_pitch_mm": 0.65,
+      "mounting": "Surface mount",
+      "pinout": [
+        {"number": "1", "name": "A0", "function": "I²C address input"},
+        {"number": "2", "name": "A1", "function": "I²C address input"},
+        {"number": "3", "name": "A2", "function": "I²C address input"},
+        {"number": "4", "name": "A3", "function": "I²C address input"},
+        {"number": "5", "name": "A4", "function": "I²C address input"},
+        {"number": "6", "name": "LED0", "function": "LED driver 0"},
+        {"number": "7", "name": "LED1", "function": "LED driver 1"},
+        {"number": "8", "name": "LED2", "function": "LED driver 2"},
+        {"number": "9", "name": "LED3", "function": "LED driver 3"},
+        {"number": "10", "name": "LED4", "function": "LED driver 4"},
+        {"number": "11", "name": "LED5", "function": "LED driver 5"},
+        {"number": "12", "name": "LED6", "function": "LED driver 6"},
+        {"number": "13", "name": "LED7", "function": "LED driver 7"},
+        {"number": "14", "name": "VSS", "function": "Supply ground"},
+        {"number": "15", "name": "LED8", "function": "LED driver 8"},
+        {"number": "16", "name": "LED9", "function": "LED driver 9"},
+        {"number": "17", "name": "LED10", "function": "LED driver 10"},
+        {"number": "18", "name": "LED11", "function": "LED driver 11"},
+        {"number": "19", "name": "LED12", "function": "LED driver 12"},
+        {"number": "20", "name": "LED13", "function": "LED driver 13"},
+        {"number": "21", "name": "LED14", "function": "LED driver 14"},
+        {"number": "22", "name": "LED15", "function": "LED driver 15"},
+        {"number": "23", "name": "OE", "function": "Active-low output enable"},
+        {"number": "24", "name": "A5", "function": "I²C address input"},
+        {"number": "25", "name": "EXTCLK", "function": "External clock input"},
+        {"number": "26", "name": "SCL", "function": "I²C serial clock"},
+        {"number": "27", "name": "SDA", "function": "I²C serial data"},
+        {"number": "28", "name": "VDD", "function": "Supply voltage"}
+      ],
+      "layout_notes": [
+        "Tie A0..A5 to the intended logic levels; all six low selects the 0x40 regular address.",
+        "Ground EXTCLK when the external clock feature is unused.",
+        "Keep the OE active-low control accessible; it requires a pull-up when driven by an open-drain master.",
+        "The alternate HVQFN28 SOT788-1 package is also supported by the datasheet; this fixture describes the TSSOP28 variant."
+      ]
+    },
+    "electrical": {
+      "supply_voltage_v": {"min": 2.3, "typical": null, "max": 5.5},
+      "logic_high_min_vdd_ratio": 0.7,
+      "logic_low_max_vdd_ratio": 0.3,
+      "interfaces": ["I²C Fm+", "12-bit PWM LED outputs"],
+      "max_bus_frequency_hz": 1000000
+    },
+    "thermal": {
+      "operating_temperature_c": [
+        {"variant": "PCA9685", "range": {"min": -40, "typical": null, "max": 85}}
+      ],
+      "storage_temperature_c": {"min": -65, "typical": null, "max": 150},
+      "max_reflow_temperature_c": null,
+      "junction_to_ambient_c_per_w": null,
+      "notes": [
+        "The datasheet specifies operating and storage ambient limits; package-specific junction-to-ambient and a reflow peak are not specified here (unknown)."
+      ]
+    },
+    "power": {
+      "current_profiles": [
+        {"mode": "operating, no load", "unit": "mA", "typical": 6.0, "max": 10.0, "condition": "fSCL = 1 MHz; VDD = 2.3 V to 5.5 V"},
+        {"mode": "standby, no load", "unit": "uA", "typical": 2.2, "max": 15.5, "condition": "fSCL = 0 Hz; VI = VDD or VSS; VDD = 2.3 V to 5.5 V"},
+        {"mode": "one LED output sink", "unit": "mA", "typical": null, "max": 25.0, "condition": "Absolute maximum per LEDn output"}
+      ],
+      "notes": [
+        "The datasheet limits total package ground/output current to 400 mA; LED current and thermal design remain board-level responsibilities."
+      ]
+    }
+  },
+  "evidence": [
+    {"target": "/planning/physical", "references": [{"locator": "§4, Table 1, p.4 and §15, Fig. 36, p.44: TSSOP28 SOT361-1 dimensions; §6.2, pp.6-7: pin functions", "confidence": "datasheet"}]},
+    {"target": "/planning/electrical", "references": [{"locator": "§2, p.3 and §12, Table 14, p.42: 2.3 V to 5.5 V supply and 0.7 VDD/0.3 VDD input thresholds; §2, p.2: 1 MHz Fm+ I²C", "confidence": "datasheet"}]},
+    {"target": "/planning/thermal", "references": [{"locator": "§11, Table 13, p.41: −40 °C to +85 °C ambient operation and −65 °C to +150 °C storage", "confidence": "datasheet"}]},
+    {"target": "/planning/power", "references": [{"locator": "§11-12, Tables 13-14, pp.41-42: 6 mA typical/10 mA maximum no-load supply current, 2.2 µA typical/15.5 µA maximum standby current, 25 mA LED output limit", "confidence": "datasheet"}]},
+    {"target": "/buses/0", "references": [{"locator": "§7.1.1, p.7: 1010 A5 A4 A3 A2 A1 A0x regular address; all address inputs low selects 0x40", "confidence": "datasheet"}]},
+    {"target": "/program/init/0", "references": [{"locator": "§7.3.1, Table 5, p.14: MODE1 SLEEP bit; power-on defaults include SLEEP and ALLCALL", "confidence": "datasheet"}]},
+    {"target": "/program/init/1", "references": [{"locator": "§7.3.5, p.20, Eq. 2: PRE_SCALE 0x1E gives the documented 200 Hz refresh rate for a 25 MHz oscillator", "confidence": "datasheet"}]},
+    {"target": "/program/init/2", "references": [{"locator": "§7.3.1.1, pp.14-15: clear SLEEP before restarting PWM channels", "confidence": "datasheet"}]},
+    {"target": "/program/init/3", "references": [{"locator": "§7.3.1, p.14: allow up to 500 µs for the oscillator to stabilize after clearing SLEEP", "confidence": "datasheet"}]},
+    {"target": "/program/init/4", "references": [{"locator": "§7.3.1.1, p.15: write RESTART after SLEEP is low and oscillator has stabilized", "confidence": "datasheet"}]},
+    {"target": "/program/controls/led0_half_brightness/0", "references": [{"locator": "§7.3.3, Table 4, pp.10-11 and §7.3.4, pp.18-19: LED0 registers 06h..09h, 12-bit ON/OFF counts", "confidence": "datasheet"}]}
+  ],
+  "outputs": [
+    {
+      "id": "led0",
+      "kind": "led",
+      "unit": "pwm_count",
+      "decimal_places": 0,
+      "range": [0, 4095],
+      "provenance": {
+        "source": "PCA9685 Rev. 4 §7.3.4",
+        "references": [{"locator": "pp.18-19: each LED output has a 12-bit ON/OFF PWM count", "confidence": "datasheet"}]
+      }
+    }
+  ],
+  "limits": {
+    "max_steps": 8,
+    "max_total_delay_ms": 1,
+    "max_transfer_bytes": 5,
+    "max_repeat_count": 1,
+    "max_variables": 4
+  }
+}
