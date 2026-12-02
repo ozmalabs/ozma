@@ -61,6 +61,12 @@ Windows runtime behavior has not yet been qualified.
   packaging. This does not test installation, redistribution, WHQL, revocation,
   or OS compatibility. The Thesycon and other candidate reviews and the Sysvad
   decision gate remain open.
+- Hosted Windows Rust CI passed sample-format conversion in run
+  `46935325492`, the encoded mix graph in `46935533307`, and route/mix-bus widget
+  controls plus node APIs in `46938155301`, including Windows node checks,
+  `ozma-audio` tests, and the release ZIP build. These runs validate hosted
+  software compilation, tests, and packaging only; they do not qualify physical
+  device behavior, driver trust/install, or end-to-end routing.
 - Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
   must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
   carry output PCM format, master gain/mute, and bounded input refs with gain,
@@ -96,6 +102,25 @@ Windows runtime behavior has not yet been qualified.
   Source and output byte storage are each capped at 8 MiB. It still does not
   capture app streams, resample, schedule real-time work, or apply routes to
   Windows or PipeWire devices.
+- `ozma-audio` now exposes an immutable `MixGraphWorkspace` for repeated
+  Float32 block rendering. It validates and orders the saved graph once,
+  preallocates output buffers under the 8 MiB cap, and reuses those buffers for
+  subsequent blocks. Sources are supplied in the workspace's stable declared
+  order; graph edits require constructing a new workspace. It does not own a
+  callback, capture/render device I/O, or apply routes, and is not evidence of
+  real-time performance.
+- `ozma-audio` now also offers an immutable `MixGraphWorkspace` for repeated
+  Float32 block rendering. It validates the graph once, fixes dependency order,
+  preallocates all bus output storage under the existing 8 MiB cap, and requires
+  source blocks in a documented stable order. Repeated renders reuse those
+  buffers; graph edits require constructing a new workspace. This is preparation
+  for a real-time owner, not a real-time scheduler or device route engine.
+- Hosted Windows Rust CI passed audio format conversion in run
+  `46935325492`, the encoded graph in `46935533307`, and route/mix-bus widget
+  controls plus node APIs in `46938155301`, including the Windows agent/node
+  checks, `ozma-audio` tests, and release ZIP build. These runs validate hosted
+  software compilation/tests and packaging only; they do not qualify audio
+  behavior on physical devices, a driver, or the end-to-end routing gates.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a

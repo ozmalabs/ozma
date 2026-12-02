@@ -288,6 +288,417 @@ fn visit_bus(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+enum WorkspaceInput {
+    Bus(usize),
+    Source(usize),
+}
+
+struct WorkspaceBus {
+    config: AudioIntentMixBus,
+    declared_output_format: crate::routing_store::AudioIntentBusFormat,
+    inputs: Vec<WorkspaceInput>,
+}
+
+/// Reusable single-threaded storage for repeated Float32 mix-graph blocks.
+///
+/// Construction validates and copies the graph, computes its dependency order,
+/// and allocates Float32 storage for every bus up to `max_frames`. The original
+/// saved format remains available through [`Self::output_format`] for final
+/// encoding. `render` accepts source
+/// blocks in the order returned by [`MixGraphWorkspace::source_ids`] and
+/// reuses those output buffers. It does not schedule real-time callbacks, do
+/// device I/O, or apply saved routes.
+pub struct MixGraphWorkspace {
+    buses: Vec<WorkspaceBus>,
+    source_ids: Vec<String>,
+    bus_positions: HashMap<String, usize>,
+    outputs: Vec<Vec<f32>>,
+    max_frames: usize,
+    last_frames: usize,
+    has_output: bool,
+}
+
+impl MixGraphWorkspace {
+    /// Validate a graph and preallocate bounded Float32 output blocks.
+    pub fn new(buses: &[AudioIntentMixBus], max_frames: usize) -> Result<Self, String> {
+        if buses.len() > MAX_AUDIO_INTENT_MIX_BUSES {
+            return Err(format!(
+                "mix graph exceeds {MAX_AUDIO_INTENT_MIX_BUSES} buses"
+            ));
+        }
+        if max_frames > MAX_MIX_BLOCK_FRAMES {
+            return Err(format!(
+                "mix graph workspace exceeds {MAX_MIX_BLOCK_FRAMES} frames"
+            ));
+        }
+
+        let mut input_ids = Vec::with_capacity(buses.len());
+        let mut bus_indices = HashMap::with_capacity(buses.len());
+        let mut bus_ids = HashSet::with_capacity(buses.len());
+        for (index, bus) in buses.iter().enumerate() {
+            let mut float_config = bus.clone();
+            float_config.output_format.sample_format = AudioIntentBusSampleFormat::Float32;
+            validate_bus(&float_config)?;
+            if bus.id.is_empty() || !bus_ids.insert(bus.id.as_str()) {
+                return Err("mix graph contains an empty or duplicate bus ID".to_owned());
+            }
+            let mut local_input_ids = HashSet::with_capacity(bus.inputs.len());
+            for input in &bus.inputs {
+                if input.id.is_empty()
+                    || input.source_id.is_empty()
+                    || !local_input_ids.insert(input.id.as_str())
+                {
+                    return Err(format!(
+                        "mix graph bus {} contains an empty source/input ID or duplicate input ID",
+                        bus.id
+                    ));
+                }
+                if !(-60_000..=12_000).contains(&input.gain_millidb)
+                    || !(-1000..=1000).contains(&input.pan_milli)
+                {
+                    return Err(format!(
+                        "mix graph bus {} has input controls outside saved bounds",
+                        bus.id
+                    ));
+                }
+            }
+            bus_indices.insert(bus.id.as_str(), index);
+        }
+
+        let mut visit = vec![0u8; buses.len()];
+        let mut order = Vec::with_capacity(buses.len());
+        for index in 0..buses.len() {
+            visit_bus(index, buses, &bus_indices, &mut visit, &mut order)?;
+        }
+
+        let mut source_indices = HashMap::<String, usize>::new();
+        for &bus_index in &order {
+            for input in &buses[bus_index].inputs {
+                if !bus_indices.contains_key(input.source_id.as_str())
+                    && !source_indices.contains_key(&input.source_id)
+                {
+                    let source_index = source_indices.len();
+                    source_indices.insert(input.source_id.clone(), source_index);
+                    input_ids.push(input.source_id.clone());
+                    if input_ids.len() > MAX_AUDIO_INTENT_PLUMBS {
+                        return Err(format!(
+                            "mix graph exceeds {MAX_AUDIO_INTENT_PLUMBS} PCM sources"
+                        ));
+                    }
+                }
+            }
+        }
+
+        let mut bus_positions = HashMap::with_capacity(buses.len());
+        for (position, &bus_index) in order.iter().enumerate() {
+            bus_positions.insert(buses[bus_index].id.clone(), position);
+        }
+
+        let mut prepared: Vec<WorkspaceBus> = Vec::with_capacity(buses.len());
+        let mut outputs = Vec::with_capacity(buses.len());
+        let mut total_output_bytes = 0usize;
+        for &bus_index in &order {
+            let config = &buses[bus_index];
+            let sample_count = max_frames
+                .checked_mul(usize::from(config.output_format.channels))
+                .ok_or_else(|| "mix graph workspace size overflowed".to_owned())?;
+            total_output_bytes = total_output_bytes
+                .checked_add(
+                    sample_count
+                        .checked_mul(std::mem::size_of::<f32>())
+                        .ok_or_else(|| "mix graph workspace size overflowed".to_owned())?,
+                )
+                .ok_or_else(|| "mix graph workspace size overflowed".to_owned())?;
+            if total_output_bytes > MAX_MIX_GRAPH_OUTPUT_BYTES {
+                return Err(format!(
+                    "mix graph workspace exceeds {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
+                ));
+            }
+            let mut bindings = Vec::with_capacity(config.inputs.len());
+            for input in &config.inputs {
+                if let Some(&position) = bus_positions.get(&input.source_id) {
+                    if position >= prepared.len() {
+                        return Err("mix graph dependency order is invalid".to_owned());
+                    }
+                    let source_bus = &prepared[position].config;
+                    if source_bus.output_format.sample_rate_hz
+                        != config.output_format.sample_rate_hz
+                    {
+                        return Err(format!(
+                            "mix graph input {} sample rate does not match bus {}",
+                            input.id, config.id
+                        ));
+                    }
+                    match input.channel_routing.as_deref() {
+                        Some(map)
+                            if map.len() == usize::from(config.output_format.channels)
+                                && map.iter().all(|channel| {
+                                    *channel < source_bus.output_format.channels
+                                }) => {}
+                        Some(_) => {
+                            return Err(format!(
+                                "mix graph input {} channel routing is invalid",
+                                input.id
+                            ))
+                        }
+                        None if source_bus.output_format.channels
+                            == config.output_format.channels => {}
+                        None => {
+                            return Err(format!(
+                                "mix graph input {} needs explicit channel routing",
+                                input.id
+                            ))
+                        }
+                    }
+                    bindings.push(WorkspaceInput::Bus(position));
+                } else {
+                    let source_position = *source_indices
+                        .get(&input.source_id)
+                        .ok_or_else(|| "mix graph source binding is missing".to_owned())?;
+                    bindings.push(WorkspaceInput::Source(source_position));
+                }
+            }
+            prepared.push(WorkspaceBus {
+                config: {
+                    let mut config = config.clone();
+                    config.output_format.sample_format = AudioIntentBusSampleFormat::Float32;
+                    config
+                },
+                declared_output_format: config.output_format.clone(),
+                inputs: bindings,
+            });
+            outputs.push(vec![0.0; sample_count]);
+        }
+
+        Ok(Self {
+            buses: prepared,
+            source_ids: input_ids,
+            bus_positions,
+            outputs,
+            max_frames,
+            last_frames: 0,
+            has_output: false,
+        })
+    }
+
+    /// Required stable source IDs, in the order expected by [`Self::render`].
+    pub fn source_ids(&self) -> &[String] {
+        &self.source_ids
+    }
+
+    /// Render one bounded block into the preallocated output buffers.
+    pub fn render(
+        &mut self,
+        sources: &[MixGraphSourcePcm<'_>],
+        frames: usize,
+    ) -> Result<(), String> {
+        self.has_output = false;
+        if frames > self.max_frames {
+            return Err(format!(
+                "mix graph block exceeds workspace frame limit {}",
+                self.max_frames
+            ));
+        }
+        if sources.len() != self.source_ids.len() {
+            return Err("PCM source count does not match the prepared graph".to_owned());
+        }
+        let mut total_source_bytes = 0usize;
+        for (index, source) in sources.iter().enumerate() {
+            let expected_id = &self.source_ids[index];
+            if source.source_id != expected_id {
+                return Err(format!(
+                    "PCM source order mismatch: expected {}, received {}",
+                    expected_id, source.source_id
+                ));
+            }
+            if !(1..=MAX_CHANNELS).contains(&source.channels) {
+                return Err(format!(
+                    "source {} channel count is invalid",
+                    source.source_id
+                ));
+            }
+            let sample_count = frames
+                .checked_mul(usize::from(source.channels))
+                .ok_or_else(|| "mix graph source size overflowed".to_owned())?;
+            if source.samples.len() != sample_count {
+                return Err(format!(
+                    "source {} PCM length does not match the requested frame count",
+                    source.source_id
+                ));
+            }
+            total_source_bytes = total_source_bytes
+                .checked_add(
+                    sample_count
+                        .checked_mul(std::mem::size_of::<f32>())
+                        .ok_or_else(|| "mix graph source size overflowed".to_owned())?,
+                )
+                .ok_or_else(|| "mix graph source size overflowed".to_owned())?;
+            if total_source_bytes > MAX_MIX_GRAPH_OUTPUT_BYTES {
+                return Err(format!(
+                    "mix graph sources exceed {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
+                ));
+            }
+            if source.samples.iter().any(|sample| !sample.is_finite()) {
+                return Err(format!(
+                    "source {} contains a non-finite PCM sample",
+                    source.source_id
+                ));
+            }
+        }
+
+        for position in 0..self.buses.len() {
+            let (previous_outputs, current_and_future) = self.outputs.split_at_mut(position);
+            let output = &mut current_and_future[0];
+            let bus = &self.buses[position];
+            let channels = usize::from(bus.config.output_format.channels);
+            let sample_count = frames * channels;
+            output[..sample_count].fill(0.0);
+            for (input_config, binding) in bus.config.inputs.iter().zip(&bus.inputs) {
+                let (sample_rate_hz, input_channels, input_samples) = match *binding {
+                    WorkspaceInput::Bus(source_position) => {
+                        let source_bus = &self.buses[source_position].config;
+                        (
+                            source_bus.output_format.sample_rate_hz,
+                            source_bus.output_format.channels,
+                            &previous_outputs[source_position]
+                                [..sample_count_for(frames, source_bus.output_format.channels)],
+                        )
+                    }
+                    WorkspaceInput::Source(source_position) => {
+                        let source = &sources[source_position];
+                        (source.sample_rate_hz, source.channels, source.samples)
+                    }
+                };
+                if sample_rate_hz != bus.config.output_format.sample_rate_hz {
+                    return Err(format!(
+                        "input {} sample rate does not match bus {}",
+                        input_config.id, bus.config.id
+                    ));
+                }
+                validate_workspace_input(
+                    &bus.config,
+                    input_config,
+                    input_channels,
+                    input_samples,
+                    frames,
+                )?;
+                let any_solo = bus
+                    .config
+                    .inputs
+                    .iter()
+                    .any(|input| input.solo && !input.muted);
+                if input_config.muted || (any_solo && !input_config.solo) {
+                    continue;
+                }
+                let mapping = input_config.channel_routing.as_deref();
+                let pan = pan_gains(input_config.pan_milli, bus.config.output_format.channels);
+                let gain = millidb_to_gain(input_config.gain_millidb);
+                let left_gain = pan[0] * gain;
+                let right_gain = pan[1] * gain;
+                let phase = if input_config.phase_invert { -1.0 } else { 1.0 };
+                for frame in 0..frames {
+                    for out_channel in 0..channels {
+                        let source_channel =
+                            mapping.map_or(out_channel, |map| usize::from(map[out_channel]));
+                        let source_index = frame * usize::from(input_channels) + source_channel;
+                        let output_index = frame * channels + out_channel;
+                        let channel_gain = if out_channel < 2 {
+                            left_or_right_gain(out_channel, left_gain, right_gain)
+                        } else {
+                            left_gain
+                        };
+                        output[output_index] += input_samples[source_index] * channel_gain * phase;
+                    }
+                }
+            }
+            let master_gain = if bus.config.master_muted {
+                0.0
+            } else {
+                millidb_to_gain(bus.config.master_gain_millidb)
+            };
+            for sample in &mut output[..sample_count] {
+                *sample *= master_gain;
+                if !sample.is_finite() {
+                    return Err(format!(
+                        "mixed PCM output for bus {} contains a non-finite sample",
+                        bus.config.id
+                    ));
+                }
+            }
+        }
+        self.last_frames = frames;
+        self.has_output = true;
+        Ok(())
+    }
+
+    /// Retrieve the last rendered block for a stable bus ID.
+    pub fn output_samples(&self, bus_id: &str) -> Option<&[f32]> {
+        if !self.has_output {
+            return None;
+        }
+        let position = *self.bus_positions.get(bus_id)?;
+        let channels = usize::from(self.buses[position].config.output_format.channels);
+        Some(&self.outputs[position][..self.last_frames * channels])
+    }
+
+    /// Original saved format for the named bus's Float32 workspace output.
+    /// The caller can use it to encode the returned samples at the final edge.
+    pub fn output_format(
+        &self,
+        bus_id: &str,
+    ) -> Option<&crate::routing_store::AudioIntentBusFormat> {
+        let position = *self.bus_positions.get(bus_id)?;
+        Some(&self.buses[position].declared_output_format)
+    }
+
+    /// Stable IDs in dependency order for the last rendered graph.
+    pub fn bus_ids_in_render_order(&self) -> impl Iterator<Item = &str> {
+        self.buses.iter().map(|bus| bus.config.id.as_str())
+    }
+}
+
+fn sample_count_for(frames: usize, channels: u8) -> usize {
+    frames * usize::from(channels)
+}
+
+fn left_or_right_gain(channel: usize, left: f32, right: f32) -> f32 {
+    if channel == 0 {
+        left
+    } else {
+        right
+    }
+}
+
+fn validate_workspace_input(
+    bus: &AudioIntentMixBus,
+    config: &AudioIntentMixBusInput,
+    channels: u8,
+    samples: &[f32],
+    frames: usize,
+) -> Result<(), String> {
+    if !(1..=MAX_CHANNELS).contains(&channels) {
+        return Err(format!("input {} channel count is invalid", config.id));
+    }
+    if samples.len() != sample_count_for(frames, channels) {
+        return Err(format!("input {} PCM frame count is invalid", config.id));
+    }
+    match config.channel_routing.as_deref() {
+        Some(map)
+            if map.len() == usize::from(bus.output_format.channels)
+                && map.iter().all(|channel| *channel < channels) => {}
+        Some(_) => return Err(format!("input {} channel routing is invalid", config.id)),
+        None if channels == bus.output_format.channels => {}
+        None => {
+            return Err(format!(
+                "input {} needs explicit channel routing",
+                config.id
+            ))
+        }
+    }
+    Ok(())
+}
+
 /// Interleaved normalized float PCM supplied for one saved bus input.
 #[derive(Clone, Copy, Debug)]
 pub struct MixBusPcmInput<'a> {
@@ -439,7 +850,11 @@ fn validate_input(
             config.id
         ));
     }
-    if input.samples.len() % usize::from(input.channels) != 0 {
+    if !input
+        .samples
+        .len()
+        .is_multiple_of(usize::from(input.channels))
+    {
         return Err(format!("input {} has a partial PCM frame", config.id));
     }
     if input.samples.len() / usize::from(input.channels) > MAX_MIX_BLOCK_FRAMES {
@@ -619,20 +1034,22 @@ mod tests {
             }
         }
         assert!(
-            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid, 48_000)], 2)
+            mix_graph_pcm_encoded(std::slice::from_ref(&bus), &[source(&valid, 48_000)], 2)
                 .unwrap_err()
                 .contains("frame count")
         );
         assert!(
-            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid, 44_100)], 1)
+            mix_graph_pcm_encoded(std::slice::from_ref(&bus), &[source(&valid, 44_100)], 1)
                 .unwrap_err()
                 .contains("sample rate")
         );
-        assert!(
-            mix_graph_pcm_encoded(&[bus.clone()], &[source(&valid[..3], 48_000)], 1)
-                .unwrap_err()
-                .contains("frame count")
-        );
+        assert!(mix_graph_pcm_encoded(
+            std::slice::from_ref(&bus),
+            &[source(&valid[..3], 48_000)],
+            1,
+        )
+        .unwrap_err()
+        .contains("frame count"));
 
         let oversized_data = vec![vec![0; MAX_MIX_BLOCK_FRAMES * 8 * 4]; 33];
         let oversized_sources = oversized_data
@@ -672,7 +1089,7 @@ mod tests {
     #[test]
     fn rejects_missing_sources_duplicate_ids_and_cycles() {
         let bus = graph_bus("bus", "missing");
-        assert!(mix_graph_pcm(&[bus.clone()], &[], 1)
+        assert!(mix_graph_pcm(std::slice::from_ref(&bus), &[], 1)
             .unwrap_err()
             .contains("missing PCM source"));
         assert!(mix_graph_pcm(&[bus.clone(), bus], &[], 1)
@@ -687,7 +1104,7 @@ mod tests {
         let bus = graph_bus("bus", "source");
         let source_samples = vec![0.0; (MAX_MIX_BLOCK_FRAMES + 1) * 2];
         assert!(mix_graph_pcm(
-            &[bus.clone()],
+            std::slice::from_ref(&bus),
             &[graph_source("source", &source_samples)],
             MAX_MIX_BLOCK_FRAMES + 1,
         )
@@ -718,6 +1135,96 @@ mod tests {
         )
         .unwrap_err()
         .contains("output exceeds"));
+    }
+
+    #[test]
+    fn workspace_reuses_preallocated_buffers_across_blocks() {
+        let mut output_bus = graph_bus("output", "inner");
+        output_bus.output_format.sample_format = AudioIntentBusSampleFormat::Pcm24;
+        let input_bus = graph_bus("inner", "microphone");
+        let mut workspace = MixGraphWorkspace::new(&[output_bus, input_bus], 2).unwrap();
+        assert_eq!(workspace.source_ids(), &["microphone".to_owned()]);
+        assert_eq!(
+            workspace.bus_ids_in_render_order().collect::<Vec<_>>(),
+            vec!["inner", "output"]
+        );
+        let capacities = workspace
+            .outputs
+            .iter()
+            .map(Vec::capacity)
+            .collect::<Vec<_>>();
+
+        workspace
+            .render(&[graph_source("microphone", &[0.5, 0.25, -0.5, -0.25])], 2)
+            .unwrap();
+        assert_eq!(
+            workspace.output_samples("inner").unwrap(),
+            &[0.5, 0.25, -0.5, -0.25]
+        );
+        assert_eq!(
+            workspace.output_samples("output").unwrap(),
+            &[0.5, 0.25, -0.5, -0.25]
+        );
+        assert_eq!(
+            workspace.output_format("output").unwrap().sample_format,
+            AudioIntentBusSampleFormat::Pcm24
+        );
+
+        workspace
+            .render(&[graph_source("microphone", &[0.125, 0.25, 0.375, 0.5])], 2)
+            .unwrap();
+        assert_eq!(
+            workspace.output_samples("output").unwrap(),
+            &[0.125, 0.25, 0.375, 0.5]
+        );
+        assert_eq!(
+            workspace
+                .outputs
+                .iter()
+                .map(Vec::capacity)
+                .collect::<Vec<_>>(),
+            capacities
+        );
+    }
+
+    #[test]
+    fn workspace_rejects_oversized_and_incompatible_graph_blocks() {
+        let bus = graph_bus("bus", "source");
+        assert!(
+            MixGraphWorkspace::new(std::slice::from_ref(&bus), MAX_MIX_BLOCK_FRAMES + 1)
+                .err()
+                .unwrap()
+                .contains("workspace exceeds")
+        );
+        let cycle = [graph_bus("a", "b"), graph_bus("b", "a")];
+        assert!(MixGraphWorkspace::new(&cycle, 1)
+            .err()
+            .unwrap()
+            .contains("cycle"));
+        let mut outer = graph_bus("outer", "inner");
+        let mut inner = graph_bus("inner", "source");
+        inner.output_format.sample_rate_hz = 44_100;
+        assert!(MixGraphWorkspace::new(&[outer.clone(), inner], 1)
+            .err()
+            .unwrap()
+            .contains("sample rate"));
+        outer.inputs[0].source_id.clear();
+        assert!(MixGraphWorkspace::new(&[outer], 1)
+            .err()
+            .unwrap()
+            .contains("empty source/input"));
+
+        let mut workspace = MixGraphWorkspace::new(&[bus], 1).unwrap();
+        assert!(workspace
+            .render(&[graph_source("unexpected", &[0.1, 0.2])], 1)
+            .unwrap_err()
+            .contains("source order mismatch"));
+        assert!(workspace.output_samples("bus").is_none());
+        assert!(workspace
+            .render(&[graph_source("source", &[0.1, 0.2])], 2)
+            .unwrap_err()
+            .contains("workspace frame limit"));
+        assert!(workspace.output_samples("bus").is_none());
     }
 
     #[test]
