@@ -30,8 +30,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

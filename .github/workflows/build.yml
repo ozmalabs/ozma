@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -47,8 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -70,8 +70,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -120,8 +120,8 @@ jobs:
             no_default_features: true
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -188,8 +188,8 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -227,8 +227,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - name: Validate helper syntax
         run: python3 -m py_compile scripts/webrtc/gst_webrtc_worker.py
       - name: Package helper
@@ -255,8 +255,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -283,8 +283,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -306,8 +306,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - run: sudo apt-get install -y dpkg-dev debhelper dh-python
       - name: Build proxmox plugin .deb
         run: |
@@ -344,8 +344,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
