@@ -17,7 +17,7 @@ use std::time::Duration;
 use nix::sys::socket::{sendmsg, ControlMessage, MsgFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
@@ -32,6 +32,8 @@ use crate::input_event::QmpInputEvent;
 
 /// Maximum number of unsolicited events skipped before a command response.
 const MAX_ASYNC_EVENTS: usize = 64;
+/// Maximum size of one newline-delimited QMP message.
+const MAX_QMP_LINE_BYTES: usize = 1024 * 1024;
 
 /// Parsed `query-status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,12 +179,10 @@ impl QmpClient {
         let generations = self.input_generation.clone();
         let drain = tokio::spawn(async move {
             let mut reader = reader;
-            let mut line = String::new();
             loop {
-                line.clear();
-                match reader.read_line(&mut line).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+                match read_bounded_line(&mut reader).await {
+                    Ok(line) if line.is_empty() => break,
+                    Ok(_) | Err(_) => {}
                 }
             }
             if generations.load(Ordering::SeqCst) == generation {
@@ -558,24 +558,58 @@ async fn execute_control(
     read_response(&mut connection.reader, command, command_timeout).await
 }
 
+/// Read one newline-delimited QMP message without allowing a peer to grow the
+/// line buffer without bound.
+async fn read_bounded_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    loop {
+        let (chunk_len, newline) = {
+            let chunk = reader.fill_buf().await?;
+            if chunk.is_empty() {
+                return String::from_utf8(bytes).map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, "QMP message is not UTF-8")
+                });
+            }
+            let newline = chunk.iter().position(|byte| *byte == b'\n');
+            let take = newline.map_or(chunk.len(), |position| position + 1);
+            if bytes
+                .len()
+                .checked_add(take)
+                .is_none_or(|size| size > MAX_QMP_LINE_BYTES)
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "QMP message exceeds the size limit",
+                ));
+            }
+            bytes.extend_from_slice(&chunk[..take]);
+            (take, newline.is_some())
+        };
+        reader.consume(chunk_len);
+        if newline {
+            return String::from_utf8(bytes).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "QMP message is not UTF-8")
+            });
+        }
+    }
+}
+
 async fn read_response(
     reader: &mut BufReader<OwnedReadHalf>,
     command: &str,
     read_timeout: Duration,
 ) -> Result<Value, QmpError> {
-    let mut line = String::new();
     let mut skipped_events = 0usize;
 
     loop {
-        line.clear();
-        let read = timeout(read_timeout, reader.read_line(&mut line))
+        let read = timeout(read_timeout, read_bounded_line(reader))
             .await
             .map_err(|_| QmpError::Timeout {
                 command: command.to_string(),
                 timeout: read_timeout,
             })?;
-        let bytes = read.map_err(QmpError::Io)?;
-        if bytes == 0 {
+        let line = read.map_err(QmpError::Io)?;
+        if line.is_empty() {
             return Err(QmpError::ConnectionClosed);
         }
 
@@ -632,15 +666,14 @@ async fn open_socket(
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
-    let mut greeting = String::new();
-    let bytes = timeout(handshake_timeout, reader.read_line(&mut greeting))
+    let greeting = timeout(handshake_timeout, read_bounded_line(&mut reader))
         .await
         .map_err(|_| QmpError::Timeout {
             command: format!("{role} greeting"),
             timeout: handshake_timeout,
         })?
         .map_err(QmpError::Io)?;
-    if bytes == 0 {
+    if greeting.is_empty() {
         return Err(QmpError::Handshake(
             "connection closed before the QMP greeting".to_string(),
         ));
@@ -667,4 +700,26 @@ async fn open_socket(
 
     read_response(&mut reader, "qmp_capabilities", handshake_timeout).await?;
     Ok((reader, write_half))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_bounded_line, MAX_QMP_LINE_BYTES};
+    use std::io::Cursor;
+    use tokio::io::BufReader;
+
+    #[tokio::test]
+    async fn qmp_lines_are_bounded() {
+        let exact = format!("{}\n", "x".repeat(MAX_QMP_LINE_BYTES - 1));
+        let mut reader = BufReader::new(Cursor::new(exact.into_bytes()));
+        assert_eq!(
+            read_bounded_line(&mut reader).await.unwrap().len(),
+            MAX_QMP_LINE_BYTES
+        );
+
+        let oversized = format!("{}\n", "x".repeat(MAX_QMP_LINE_BYTES));
+        let mut reader = BufReader::new(Cursor::new(oversized.into_bytes()));
+        let error = read_bounded_line(&mut reader).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
 }
