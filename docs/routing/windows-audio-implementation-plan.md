@@ -49,6 +49,14 @@ Windows runtime behavior has not yet been qualified.
   snapshot. It shows endpoints, sessions, media controls, default policy/status,
   and stored route intent while clearly indicating that routes are not applied.
   Existing PipeWire UI remains in place.
+- The controller now proxies common graph and Windows endpoint/session/media
+  controls to a selected registered node. The Audio page selects a node with an
+  API port, identifies Windows graph backends explicitly, and leaves the
+  existing PipeWire controls available for non-Windows nodes.
+- PipeWire/PulseAudio nodes now expose the common `AudioGraph` contract using
+  their existing read-only inventory. The adapter reports stream targets and
+  current defaults, but does not invent realized graph links or claim stored
+  route intents/default policies are enforced.
 - A bounded Windows process-loopback capture spike targets a PID and includes
   that process's descendants (target process tree). The module declares and
   checks Windows build 20348 as its minimum supported build. It is an isolated
@@ -65,7 +73,8 @@ The following are not yet implemented or validated:
   update, rollback, and removal behavior.
 - Live Windows hot-plug, runtime, latency, drift, sleep/resume, and application
   compatibility checks.
-- A PipeWire adapter that emits the common `AudioGraph` contract.
+- Applied routing for either backend, including reliable realization reporting
+  and enforcement of stored route/default policy.
 
 The milestone exit gates below remain unchanged. In particular, the existing
 Milestone 0 routing/no-duplicate proof and subsequent service, driver, and
