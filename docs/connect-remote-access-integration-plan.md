@@ -10,12 +10,15 @@ proof-checked mTLS adapter admission implemented and synthetic-staging-accepted.
 Public `main` now includes the WebRTC offerer and answerer, encrypted admission,
 fixed controller-user login, authenticated read-only RPC backend, protected
 runtime configuration/secret loading, and a runnable controller-service
-sidecar with a bounded session runner. Offline `cargo check` passes for the
-sidecar and client; Python module compilation and `git diff --check` pass.
-These checks do not prove deployed v2 acceptance or an external end-to-end
-session. Those, lease/revoke teardown acceptance, packaging/service deployment,
-selected-user UX, and operational rollout remain alpha gates. TURN policy also
-remains deferred. The SDK QUIC mesh tunnel is separate routed-IP work: Connect
+sidecar with a bounded session runner. Offline release build of the sidecar
+and local client checks pass. On 2026-12-03, a synthetic staging v2 grant
+passed invalid-proof denial, nonce-bound consume, replay denial, and lease
+renewal through the mTLS edge; each response was `no-store`. Synthetic state
+was removed and its temporary certificate revoked afterward. This proves the
+staging admission API, not an external end-to-end DataChannel session.
+External session and lease/revoke acceptance, sidecar installation on a real
+controller, selected-user UX, and operational rollout remain alpha gates.
+TURN policy also remains deferred. The SDK QUIC mesh tunnel is separate routed-IP work: Connect
 scoped authorization/configuration, certificate lifecycle, and external QUIC
 acceptance remain outstanding. The Rust client details and platform constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
@@ -183,13 +186,14 @@ route changes.
   consumption. The Rust primitive performs X25519 agreement, transcript-bound
   HKDF, role-specific Finished MACs, and sequenced ChaCha20-Poly1305 framing.
   Rust and Python share a transcript-hash conformance vector. The isolated
-  controller-service test now exercises bounded v2 handshake wire messages,
+  controller-service test exercises bounded v2 handshake wire messages,
   encrypted `ClientReady`/`Admitted` controls, grant-consume ordering, and RPC
-  over a loopback DataChannel. The public Rust client now drives the Connect
-  signaling and performs the client side of this handshake; adapter
-  consume/renew calls and the deployable controller runtime remain open.
-  The earlier staging acceptance exercised the v1 challenge proof only; repeat
-  staging and external acceptance with v2 before enabling peers. A
+  over a loopback DataChannel. The public Rust client drives Connect signaling
+  and performs the client side of this handshake; the controller sidecar
+  consumes and renews grants through mTLS. A synthetic staging v2 admission
+  smoke passed proof denial, nonce-bound consume, replay denial, and lease
+  renewal, but does not run the Finished handshake or DataChannel. External
+  end-to-end acceptance remains required before enabling peers. A
   terminating-proxy test and reconnect with fresh key material remain required.
   Browser support is deferred until the enrolled proof-key operations work in
   WebCrypto. Private
@@ -198,8 +202,8 @@ route changes.
   synthetic staging acceptance above. The public `ConnectClient` now exposes
   typed user-bearer signal methods used by the native WebRTC offerer. The
   controller-side adapter now invokes the signer, consumes the grant, and
-  renews the lease. Deployed v2 and external acceptance remain required before
-  selected users can be enabled. TURN remains
+  renews the lease. External DataChannel and lease/revoke acceptance remain
+  required before selected users can be enabled. TURN remains
   disabled pending paired-peer policy proof; if enabled later it will relay
   opaque DTLS packets only, never authorize service requests.
 - Keep controller-user authentication separate from Connect account auth. The
@@ -219,8 +223,8 @@ route changes.
 - The typed offer client receives authorization offers; `ConnectClient` writes
   client-direction signals and reads adapter-direction signal batches; the
   native WebRTC offerer consumes those APIs and verifies the protected-key
-  transcript. The controller adapter now consumes the ticket, authenticates
-  to the controller, and renews the lease. No production end-to-end service
+  transcript. The controller adapter consumes the grant, authenticates to the
+  controller, and renews the lease. No production end-to-end service
   channel has yet been externally accepted. UI must not report connected until
   that complete path is accepted.
 
@@ -240,21 +244,18 @@ route changes.
   with its own Rust workspace/lockfile and only the `webrtc-rs` DataChannel
   dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
   helper with OpenH264/PipeWire dependencies and a Unix-socket protocol for
-  video offers/candidates/bitrate, not the controller API. The new sidecar
-  must not expose an offer endpoint or accept peers until the v2 application-
-  layer handshake, pinned adapter signature, both Finished MACs, and encrypted
-  DataChannel frames are integrated. Verify the registered Connect mTLS
-  identity, then atomically consume only after both signatures and Finished
-  checks pass. No peers may be enabled before this gate passes. Private Connect
-  v2 offer and consume contracts now have local coverage, while deployed
-  staging acceptance still covers only v1; repeat it with v2. The adapter
+  video offers/candidates/bitrate, not the controller API. The sidecar verifies
+  the v2 application-layer handshake, pinned adapter signature, both Finished
+  MACs, and encrypted DataChannel frames before it consumes a grant. The
+  synthetic staging smoke accepted the separate HTTP proof/consume/renew
+  contract; it does not validate this live peer flow. The adapter
   runtime, sidecar process, and controller backend are implemented. Its only
   controller HTTP calls are the fixed
   `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
   trusted interface; it retains the selected user's controller JWT in memory
   for that session and never substitutes Connect credentials. Connect's
   private mTLS listener/auth dependency, v2 consume/renew contract, and bounded
-  rendezvous are implemented; run v2 external acceptance against the new
+  rendezvous are implemented; run external DataChannel acceptance against the
   answerer before any selected users are admitted.
   The existing `ozma-controller-service` package contains a local DataChannel
   test and fixed read-only RPC framing/dispatch. It now also has a direct-ICE

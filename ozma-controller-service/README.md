@@ -18,8 +18,12 @@ The adapter drops private and mDNS ICE candidates before applying or
 publishing SDP, verifies the grant-pinned app key and client Finished MAC,
 waits for encrypted `ClientReady`, consumes the grant, then sends `Admitted`.
 Lease renewal failure closes both WebRTC objects. TURN is not configured.
-External staging v2 acceptance and an end-to-end remote DataChannel session
-have not yet been demonstrated.
+On 2026-12-03, a disposable synthetic v2 grant passed the staging mTLS
+admission smoke: invalid proof denial, nonce-bound consume, replay denial, and
+lease renewal, all with `Cache-Control: no-store`. The synthetic rows were
+deleted, its temporary leaf revoked, and the original staging CA/CRL restored.
+This accepts the HTTP admission path only; no external DataChannel session or
+real controller deployment has been demonstrated.
 
 ## Run the sidecar
 
