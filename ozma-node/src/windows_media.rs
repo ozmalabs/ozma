@@ -78,11 +78,7 @@ impl GsmTcService {
         {
             return Err("media session ID is invalid".to_owned());
         }
-        let previous =
-            ARTWORK_WORKERS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                (active < MAX_ARTWORK_WORKERS).then_some(active + 1)
-            });
-        if previous.is_err() {
+        if !reserve_artwork_worker() {
             return Err("media artwork service is busy".to_owned());
         }
 
@@ -250,6 +246,24 @@ impl GsmTcService {
 }
 
 struct ArtworkWorkerGuard;
+
+fn reserve_artwork_worker() -> bool {
+    let mut active = ARTWORK_WORKERS.load(Ordering::Acquire);
+    loop {
+        if active >= MAX_ARTWORK_WORKERS {
+            return false;
+        }
+        match ARTWORK_WORKERS.compare_exchange_weak(
+            active,
+            active + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return true,
+            Err(observed) => active = observed,
+        }
+    }
+}
 
 impl Drop for ArtworkWorkerGuard {
     fn drop(&mut self) {
