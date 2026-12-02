@@ -23,7 +23,7 @@
 //! This is deliberately a compatibility adapter, not an architecture. It can
 //! be removed once clients speak the native session input channel.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
@@ -43,10 +43,10 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioBackendState, AudioDefaultDevices,
-    AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioEndpoint, AudioError,
-    AudioCapabilities, AudioDirection, AudioEndpointKind, AudioGraph, AudioIntentDocument, AudioIntentStore,
-    AudioMediaCommandResult,
+    next_eq_sink_name, validate_profile, AudioBackendState, AudioCapabilities,
+    AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
+    AudioEndpoint, AudioEndpointKind, AudioError, AudioGraph, AudioGraphChanges, AudioIntentDocument,
+    AudioIntentStore, AudioMediaCommandResult,
     AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
@@ -1773,9 +1773,26 @@ pub struct AudioControl {
     media_service: Option<Arc<dyn AudioMediaService>>,
     /// Platform endpoint inventory, independent of graph availability.
     endpoint_service: Option<Arc<dyn AudioEndpointService>>,
+    /// Previous Windows endpoint/default snapshot for poll-based change reporting.
+    graph_observation: Arc<Mutex<Option<AudioGraphObservation>>>,
+    /// Serialize graph reads so change snapshots are compared in request order.
+    graph_snapshot_lock: Arc<tokio::sync::Mutex<()>>,
     /// Last successfully applied profile, used to preserve the Python
     /// controller's empty-body `/audio/remove` call.
     last_profile: Arc<Mutex<Option<String>>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct AudioGraphObservation {
+    endpoint_states: BTreeMap<String, ObservedAudioEndpoint>,
+    system_output_id: Option<String>,
+    system_input_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ObservedAudioEndpoint {
+    active: bool,
+    default_roles: Vec<AudioDeviceRole>,
 }
 
 impl AudioControl {
@@ -1794,6 +1811,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            graph_observation: Arc::new(Mutex::new(None)),
+            graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1809,6 +1828,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            graph_observation: Arc::new(Mutex::new(None)),
+            graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1824,6 +1845,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            graph_observation: Arc::new(Mutex::new(None)),
+            graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1871,6 +1894,76 @@ impl AudioControl {
 
     pub fn endpoint_service(&self) -> Option<&Arc<dyn AudioEndpointService>> {
         self.endpoint_service.as_ref()
+    }
+
+    fn observe_windows_graph(
+        &self,
+        endpoints: &[AudioEndpoint],
+        system_output_id: Option<&str>,
+        system_input_id: Option<&str>,
+    ) -> AudioGraphChanges {
+        let endpoint_states: BTreeMap<String, ObservedAudioEndpoint> = endpoints
+            .iter()
+            .take(MAX_AUDIO_GRAPH_ENDPOINTS)
+            .map(|endpoint| {
+                (
+                    endpoint.id.clone(),
+                    ObservedAudioEndpoint {
+                        active: endpoint.active,
+                        default_roles: endpoint.default_roles.clone(),
+                    },
+                )
+            })
+            .collect();
+        let mut observation = lock(&self.graph_observation);
+        let changes = match observation.as_ref() {
+            Some(previous) => AudioGraphChanges {
+                observed: true,
+                endpoints_added: endpoint_states
+                    .keys()
+                    .filter(|id| !previous.endpoint_states.contains_key(*id))
+                    .cloned()
+                    .collect(),
+                endpoints_removed: previous.endpoint_states
+                    .keys()
+                    .filter(|id| !endpoint_states.contains_key(*id))
+                    .cloned()
+                    .collect(),
+                endpoint_states_changed: previous
+                    .endpoint_states
+                    .iter()
+                    .filter_map(|(id, previous)| {
+                        endpoint_states
+                            .get(id)
+                            .filter(|current| {
+                                current.active != previous.active
+                                    || current.default_roles != previous.default_roles
+                            })
+                            .map(|_| id.clone())
+                    })
+                    .collect(),
+                system_defaults_changed: previous.system_output_id.as_deref()
+                    != system_output_id
+                    || previous.system_input_id.as_deref() != system_input_id
+                    || previous.endpoint_states.iter().any(|(id, previous)| {
+                        match endpoint_states.get(id) {
+                            Some(current) => current.default_roles != previous.default_roles,
+                            None => !previous.default_roles.is_empty(),
+                        }
+                    })
+                    || endpoint_states.iter().any(|(id, current)| {
+                        !previous.endpoint_states.contains_key(id)
+                            && !current.default_roles.is_empty()
+                    }),
+            },
+            None => AudioGraphChanges::default(),
+        };
+        *observation = Some(AudioGraphObservation {
+            endpoint_states,
+            system_output_id: system_output_id.map(str::to_owned),
+            system_input_id: system_input_id.map(str::to_owned),
+        });
+        changes
     }
 
     #[cfg(windows)]
@@ -10922,6 +11015,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     let Some(media_service) = control.media_service() else {
         return audio_media_service_unsupported();
     };
+    let _snapshot_guard = control.graph_snapshot_lock.lock().await;
 
     let mut endpoints = match endpoint_service.endpoints().await {
         Ok(endpoints) => endpoints,
@@ -10943,7 +11037,15 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
         None => AudioIntentDocument::default(),
     };
 
-    let defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
+    let mut defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
+    let changes = control.observe_windows_graph(
+        &endpoints,
+        defaults.system_output_id.as_deref(),
+        defaults.system_input_id.as_deref(),
+    );
+    if changes.system_defaults_changed {
+        defaults.status = AudioDefaultStatus::ObservedSystemChange;
+    }
     let endpoint_capabilities = AudioCapabilities {
         volume: endpoints.iter().any(|endpoint| endpoint.capabilities.volume),
         mute: endpoints.iter().any(|endpoint| endpoint.capabilities.mute),
@@ -11022,6 +11124,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
         media_sessions,
         routes,
         defaults,
+        changes,
         truncated,
     };
     Json(serde_json::json!({
@@ -11243,6 +11346,7 @@ fn pipewire_audio_graph(
         streams,
         media_sessions: Vec::new(),
         routes,
+        changes: AudioGraphChanges::default(),
         defaults: AudioDefaultDevices {
             policy: default_policy,
             system_output_id: default_output_id,

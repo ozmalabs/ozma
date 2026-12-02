@@ -134,7 +134,8 @@ pub use graph::{
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioGraph, AudioMediaCommandResult, AudioMediaSession, AudioNativeChannelConfiguration,
+    AudioGraph, AudioGraphChanges, AudioMediaCommandResult, AudioMediaSession,
+    AudioNativeChannelConfiguration,
     AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
     AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };

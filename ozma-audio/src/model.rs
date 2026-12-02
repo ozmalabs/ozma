@@ -25,8 +25,31 @@ pub struct AudioGraph {
     pub routes: Vec<AudioRoute>,
     /// System defaults and Ozma's policy for handling default changes.
     pub defaults: AudioDefaultDevices,
+    /// Endpoint/default changes observed between graph snapshots, when supported.
+    #[serde(default)]
+    pub changes: AudioGraphChanges,
     /// True when the snapshot was bounded and some objects were omitted.
     pub truncated: bool,
+}
+
+/// Changes noticed by comparing successive graph snapshots in one process.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioGraphChanges {
+    /// False until a prior snapshot exists for comparison.
+    #[serde(default)]
+    pub observed: bool,
+    /// Stable endpoint IDs first seen since the previous snapshot.
+    #[serde(default)]
+    pub endpoints_added: Vec<String>,
+    /// Stable endpoint IDs absent since the previous snapshot.
+    #[serde(default)]
+    pub endpoints_removed: Vec<String>,
+    /// Stable endpoint IDs whose active/inactive state changed.
+    #[serde(default)]
+    pub endpoint_states_changed: Vec<String>,
+    /// The OS-reported input or output default changed since the prior snapshot.
+    #[serde(default)]
+    pub system_defaults_changed: bool,
 }
 
 /// Health and broad capabilities of one graph adapter.
@@ -273,6 +296,8 @@ pub enum AudioDefaultStatus {
     PinnedUnavailable,
     /// Policy is recorded, but this backend has not enforced it.
     NotApplied,
+    /// A system-default change was observed, but the backend did not enforce policy.
+    ObservedSystemChange,
 }
 
 /// Broad endpoint class independent of the backend's naming convention.

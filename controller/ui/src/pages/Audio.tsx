@@ -95,6 +95,13 @@ type WindowsAudioGraph = {
     selected_input_id?: string | null
     status: string
   }
+  changes?: {
+    observed: boolean
+    endpoints_added: string[]
+    endpoints_removed: string[]
+    endpoint_states_changed: string[]
+    system_defaults_changed: boolean
+  }
   truncated: boolean
 }
 
@@ -352,6 +359,7 @@ function WindowsCoreAudioPanel({
   const streams = graph?.streams ?? []
   const mediaSessions = graph?.media_sessions ?? []
   const routes = graph?.routes ?? []
+  const changes = graph?.changes
   const visibleStreams = streams.slice(0, 40)
   return (
     <section className="space-y-4">
@@ -411,6 +419,19 @@ function WindowsCoreAudioPanel({
             {routes.length} persisted route {routes.length === 1 ? 'intent' : 'intents'} · {routes.length ? [...new Set(routes.map((route) => route.status))].join(', ') : 'none'} · applies_routes: {String(appliesRoutes)}
           </p>
           <p className="text-xs text-oz-muted">Stored route intent is visible here; Windows routing is not currently applied.</p>
+          {changes?.observed && (
+            <p className="text-xs text-oz-muted">
+              Since the prior snapshot: {changes.endpoints_added.length ? `connected ${changes.endpoints_added.length} endpoint(s)` : ''}
+              {changes.endpoints_added.length && changes.endpoints_removed.length ? '; ' : ''}
+              {changes.endpoints_removed.length ? `removed ${changes.endpoints_removed.length} endpoint(s)` : ''}
+              {(changes.endpoints_added.length || changes.endpoints_removed.length) && changes.endpoint_states_changed.length ? '; ' : ''}
+              {changes.endpoint_states_changed.length ? `state changed on ${changes.endpoint_states_changed.length} endpoint(s)` : ''}
+              {(changes.endpoints_added.length || changes.endpoints_removed.length || changes.endpoint_states_changed.length) && changes.system_defaults_changed ? '; ' : ''}
+              {changes.system_defaults_changed ? 'Windows system default changed' : ''}
+              {!changes.endpoints_added.length && !changes.endpoints_removed.length && !changes.endpoint_states_changed.length && !changes.system_defaults_changed ? 'No endpoint/default changes observed' : ''}
+            </p>
+          )}
+          <p className="text-xs text-oz-muted">Change detection compares graph polls; it does not enforce a device or route policy.</p>
         </div>
       )}
 

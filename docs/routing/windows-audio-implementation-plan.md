@@ -57,6 +57,12 @@ Windows runtime behavior has not yet been qualified.
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored
   route intents/default policies are enforced.
+- Windows graph polling now compares successive endpoint IDs and OS default
+  endpoint IDs plus endpoint active state in the running node process. The
+  graph reports added/removed endpoints, active-state transitions, and a
+  changed-default observation; policy status remains non-enforcing. The first
+  snapshot establishes a baseline, and restarting the node resets it. This is
+  polling-based observation, not an MMDevice event notification service.
 - A bounded Windows process-loopback capture spike targets a PID and includes
   that process's descendants (target process tree). The module declares and
   checks Windows build 20348 as its minimum supported build. It is an isolated
@@ -71,8 +77,9 @@ The following are not yet implemented or validated:
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
   update, rollback, and removal behavior.
-- Live Windows hot-plug, runtime, latency, drift, sleep/resume, and application
-  compatibility checks.
+- Live Windows validation of hot-plug/default-change observations, endpoint
+  notification behavior, runtime, latency, drift, sleep/resume, and application
+  compatibility.
 - Applied routing for either backend, including reliable realization reporting
   and enforcement of stored route/default policy.
 
