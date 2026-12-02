@@ -14,6 +14,7 @@ on:
       - "ozma-crypto/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "tools/collect-windows-audio-qualification.ps1"
       - ".github/workflows/rust-windows.yml"
   pull_request:
     paths:
@@ -26,12 +27,60 @@ on:
       - "ozma-crypto/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "tools/collect-windows-audio-qualification.ps1"
       - ".github/workflows/rust-windows.yml"
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  windows-audio-qualification-collector:
+    name: Windows audio qualification collector smoke check
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect read-only Windows audio inventory
+        shell: pwsh
+        run: |
+          $reportPath = Join-Path $env:RUNNER_TEMP 'windows-audio-qualification.json'
+          .\tools\collect-windows-audio-qualification.ps1 -ReportPath $reportPath
+
+          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          if ($report.schema_version -ne 1) { throw "Unexpected report schema version: $($report.schema_version)" }
+          if (-not $report.host -or -not $report.capabilities -or -not $report.endpoints -or -not $report.defaults) {
+            throw 'Report is missing a required top-level inventory section.'
+          }
+          foreach ($direction in @('render', 'capture')) {
+            if ($null -eq $report.endpoints.$direction) { throw "Missing $direction endpoint inventory." }
+            if ($report.endpoints.$direction -isnot [array]) { throw "$direction endpoint inventory is not an array." }
+            foreach ($endpoint in $report.endpoints.$direction) {
+              if (-not $endpoint.id -or -not $endpoint.state) {
+                throw "$direction endpoint record is missing id or state."
+              }
+            }
+          }
+          foreach ($name in @('host', 'core_audio', 'audio_driver_inventory', 'render_endpoints', 'capture_endpoints')) {
+            $capability = $report.capabilities.$name
+            if (-not $capability -or $capability.status -notin @('collected', 'partial', 'failed', 'unavailable')) {
+              throw "Capability '$name' is missing a recognized status."
+            }
+          }
+          if (-not $report.scope -or $report.scope -notmatch 'does not test acoustic output') {
+            throw 'Report scope does not state that this is inventory only.'
+          }
+
+          Write-Host "Validated read-only inventory report at $reportPath"
+
+      - name: Upload Windows audio qualification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-audio-qualification-inventory
+          path: ${{ runner.temp }}/windows-audio-qualification.json
+          if-no-files-found: warn
+          retention-days: 7
+
   windows-rust-agent:
     name: ozma-agent (Windows x86_64-pc-windows-msvc)
     runs-on: windows-2022
