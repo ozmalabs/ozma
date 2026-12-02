@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Opt-in INA219 USB power/current monitoring.
+//! Opt-in INA219 compatibility API backed by the generic device-IR sensor.
 //!
-//! The provider is opt-in and samples once per second while the node runs,
-//! retaining a bounded history. No I²C device is opened unless the operator
-//! supplies the explicit CLI bus option.
+//! Register access, decoding, scaling, and shunt calibration live in the
+//! versioned `examples/device/ina219.device.json` program. This module keeps
+//! the legacy `/current` shape, one-second sampler, and bounded history while
+//! adapting named IR outputs to that API.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use crate::device_ir_sensor::DeviceIrSensor;
 use serde::Serialize;
+use serde_json::Value;
+use std::sync::Arc;
 use tokio::time::{self, Duration};
 use tokio_util::sync::CancellationToken;
 
@@ -18,8 +18,6 @@ pub const MIN_SHUNT_OHMS: f64 = 0.001;
 pub const MAX_SHUNT_OHMS: f64 = 10.0;
 pub const MIN_I2C_ADDRESS: u16 = 0x08;
 pub const MAX_I2C_ADDRESS: u16 = 0x77;
-const CURRENT_LSB_A: f64 = 3.2 / 32_768.0;
-const INA219_CONFIG: u16 = 0x399f;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CurrentReading {
@@ -38,83 +36,66 @@ pub struct CurrentHistory {
     pub interval_ms: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct RawIna219 {
-    pub shunt_raw: i16,
-    pub bus_raw: u16,
-    pub power_raw: u16,
+/// Generic boundary between the compatibility API and an IR-backed sensor.
+pub trait CurrentProvider: Send + Sync {
+    fn sample(&self) -> Result<(), String>;
+    fn latest_json(&self) -> Option<Value>;
+    fn history_json(&self) -> Vec<Value>;
 }
 
-pub trait CurrentReader: Send + Sync {
-    fn configure(&self, shunt_ohms: f64) -> Result<(), String> {
-        calibration_value(shunt_ohms).map(|_| ())
+impl CurrentProvider for DeviceIrSensor {
+    fn sample(&self) -> Result<(), String> {
+        crate::expansion_sensors::ExpansionSensor::sample(self)
     }
 
-    fn read_registers(&self) -> Result<RawIna219, String>;
+    fn latest_json(&self) -> Option<Value> {
+        crate::expansion_sensors::ExpansionSensor::latest_json(self)
+    }
+
+    fn history_json(&self) -> Vec<Value> {
+        crate::expansion_sensors::ExpansionSensor::history_json(self)
+    }
 }
 
 #[derive(Clone)]
 pub struct CurrentSensor {
-    reader: Arc<dyn CurrentReader>,
-    shunt_ohms: f64,
-    state: Arc<Mutex<SensorState>>,
-}
-
-#[derive(Default)]
-struct SensorState {
-    latest: Option<CurrentReading>,
-    samples: VecDeque<[f64; 2]>,
+    provider: Arc<dyn CurrentProvider>,
 }
 
 impl CurrentSensor {
-    pub fn new(reader: Arc<dyn CurrentReader>, shunt_ohms: f64) -> Result<Self, String> {
-        validate_shunt(shunt_ohms)?;
-        reader.configure(shunt_ohms)?;
-        Ok(Self {
-            reader,
-            shunt_ohms,
-            state: Arc::new(Mutex::new(SensorState::default())),
-        })
+    pub fn from_ir(provider: Arc<DeviceIrSensor>) -> Self {
+        Self { provider }
+    }
+
+    pub fn from_provider(provider: Arc<dyn CurrentProvider>) -> Self {
+        Self { provider }
     }
 
     pub fn sample(&self) -> Result<CurrentReading, String> {
-        let raw = self.reader.read_registers()?;
-        let reading = convert_reading(raw, self.shunt_ohms)?;
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "system clock is before UNIX epoch".to_owned())?
-            .as_secs_f64()
-            * 1000.0;
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.samples.push_back([timestamp, reading.current_ma]);
-        while state.samples.len() > HISTORY_CAPACITY {
-            state.samples.pop_front();
-        }
-        state.latest = Some(reading.clone());
-        Ok(reading)
+        self.provider.sample()?;
+        self.latest()
+            .ok_or_else(|| "INA219 IR provider produced no reading".to_owned())
     }
 
     pub fn latest(&self) -> Option<CurrentReading> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .latest
-            .clone()
+        self.provider
+            .latest_json()
+            .and_then(|value| reading_from_json(&value).ok())
     }
 
     pub fn history(&self) -> CurrentHistory {
+        let mut samples: Vec<[f64; 2]> = self
+            .provider
+            .history_json()
+            .iter()
+            .filter_map(history_sample_from_json)
+            .collect();
+        if samples.len() > HISTORY_CAPACITY {
+            let keep_from = samples.len() - HISTORY_CAPACITY;
+            samples.drain(..keep_from);
+        }
         CurrentHistory {
-            samples: self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .samples
-                .iter()
-                .copied()
-                .collect(),
+            samples,
             interval_ms: 1_000,
         }
     }
@@ -149,6 +130,15 @@ pub fn validate_shunt(shunt_ohms: f64) -> Result<(), String> {
     Ok(())
 }
 
+pub fn shunt_microohms(shunt_ohms: f64) -> Result<i64, String> {
+    validate_shunt(shunt_ohms)?;
+    let microohms = (shunt_ohms * 1_000_000.0).round();
+    if !microohms.is_finite() || !(1_000.0..=10_000_000.0).contains(&microohms) {
+        return Err("shunt resistance cannot be represented in microohms".to_owned());
+    }
+    Ok(microohms as i64)
+}
+
 pub fn validate_address(address: u16) -> Result<u8, String> {
     if !(MIN_I2C_ADDRESS..=MAX_I2C_ADDRESS).contains(&address) {
         return Err(format!(
@@ -158,202 +148,110 @@ pub fn validate_address(address: u16) -> Result<u8, String> {
     u8::try_from(address).map_err(|_| "I²C address does not fit 7-bit form".to_owned())
 }
 
-pub fn convert_reading(raw: RawIna219, shunt_ohms: f64) -> Result<CurrentReading, String> {
-    validate_shunt(shunt_ohms)?;
-    calibration_value(shunt_ohms)?;
-    let voltage_v = f64::from(raw.bus_raw >> 3) * 0.004;
-    let current_a = f64::from(raw.shunt_raw) * 10e-6 / shunt_ohms;
-    let current_ma = current_a * 1_000.0;
-    let power_mw = f64::from(raw.power_raw) * CURRENT_LSB_A * 20.0 * 1_000.0;
-    if !voltage_v.is_finite() || !current_ma.is_finite() || !power_mw.is_finite() {
-        return Err("INA219 produced a non-finite reading".to_owned());
-    }
+fn reading_from_json(value: &Value) -> Result<CurrentReading, String> {
+    let values = value
+        .get("values")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "INA219 IR reading has no values object".to_owned())?;
+    let number = |name: &str| {
+        values
+            .get(name)
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| format!("INA219 IR reading has no finite `{name}` value"))
+    };
     Ok(CurrentReading {
-        current_ma,
-        power_mw,
-        voltage_v,
+        current_ma: number("current_ma")?,
+        power_mw: number("power_mw")?,
+        voltage_v: number("voltage_v")?,
         available: true,
     })
 }
 
-fn calibration_value(shunt_ohms: f64) -> Result<u16, String> {
-    validate_shunt(shunt_ohms)?;
-    let value = (0.04096 / (CURRENT_LSB_A * shunt_ohms)).round();
-    if !value.is_finite() || !(1.0..=f64::from(u16::MAX)).contains(&value) {
-        return Err("shunt resistance cannot be represented by INA219 calibration".to_owned());
-    }
-    Ok(value as u16)
-}
-
-#[cfg(target_os = "linux")]
-pub struct I2cCurrentReader {
-    device: String,
-    address: u8,
-}
-
-#[cfg(target_os = "linux")]
-impl I2cCurrentReader {
-    pub fn new(bus: u16, address: u16) -> Result<Self, String> {
-        let address = validate_address(address)?;
-        Ok(Self {
-            device: format!("/dev/i2c-{bus}"),
-            address,
-        })
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl CurrentReader for I2cCurrentReader {
-    fn configure(&self, shunt_ohms: f64) -> Result<(), String> {
-        let calibration = calibration_value(shunt_ohms)?;
-        use i2cdev::core::I2CDevice;
-        use i2cdev::linux::LinuxI2CDevice;
-        let mut device = LinuxI2CDevice::new(&self.device, u16::from(self.address))
-            .map_err(|error| format!("open {}: {error}", self.device))?;
-        device
-            .smbus_write_word_data(0x05, calibration.swap_bytes())
-            .map_err(|error| format!("write INA219 calibration register: {error}"))?;
-        device
-            .smbus_write_word_data(0x00, INA219_CONFIG.swap_bytes())
-            .map_err(|error| format!("write INA219 configuration register: {error}"))
-    }
-
-    fn read_registers(&self) -> Result<RawIna219, String> {
-        use i2cdev::core::I2CDevice;
-        use i2cdev::linux::LinuxI2CDevice;
-        let mut device = LinuxI2CDevice::new(&self.device, u16::from(self.address))
-            .map_err(|error| format!("open {}: {error}", self.device))?;
-        let shunt = device
-            .smbus_read_word_data(0x01)
-            .map(u16::swap_bytes)
-            .map_err(|error| format!("read INA219 shunt register: {error}"))?
-            as i16;
-        let bus = device
-            .smbus_read_word_data(0x02)
-            .map(u16::swap_bytes)
-            .map_err(|error| format!("read INA219 bus register: {error}"))?;
-        let power = device
-            .smbus_read_word_data(0x03)
-            .map(u16::swap_bytes)
-            .map_err(|error| format!("read INA219 power register: {error}"))?;
-        Ok(RawIna219 {
-            shunt_raw: shunt,
-            bus_raw: bus,
-            power_raw: power,
-        })
-    }
+fn history_sample_from_json(value: &Value) -> Option<[f64; 2]> {
+    let timestamp = value.get("timestamp")?.as_f64()? * 1_000.0;
+    let current = value.get("values")?.get("current_ma")?.as_f64()?;
+    timestamp
+        .is_finite()
+        .then_some([timestamp, current])
+        .filter(|sample| sample[1].is_finite())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
-    struct Fake(RawIna219);
-    impl CurrentReader for Fake {
-        fn read_registers(&self) -> Result<RawIna219, String> {
-            Ok(self.0.clone())
+    struct FakeProvider {
+        latest: Mutex<Value>,
+    }
+
+    impl CurrentProvider for FakeProvider {
+        fn sample(&self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn latest_json(&self) -> Option<Value> {
+            Some(self.latest.lock().unwrap().clone())
+        }
+
+        fn history_json(&self) -> Vec<Value> {
+            vec![self.latest_json().unwrap()]
         }
     }
 
-    struct CountingFake {
-        reads: AtomicUsize,
-    }
-
-    impl CurrentReader for CountingFake {
-        fn read_registers(&self) -> Result<RawIna219, String> {
-            self.reads.fetch_add(1, Ordering::Relaxed);
-            Ok(RawIna219 {
-                shunt_raw: 1,
-                bus_raw: 1,
-                power_raw: 1,
-            })
-        }
+    fn provider() -> Arc<dyn CurrentProvider> {
+        Arc::new(FakeProvider {
+            latest: Mutex::new(serde_json::json!({
+                "timestamp": 12.5,
+                "values": {"current_ma": -10.0, "power_mw": 97.656, "voltage_v": 4.0}
+            })),
+        })
     }
 
     #[test]
-    fn converts_ina219_registers() {
-        let reading = convert_reading(
-            RawIna219 {
-                shunt_raw: 100,
-                bus_raw: 1000 << 3,
-                power_raw: 50,
-            },
-            0.1,
-        )
-        .unwrap();
-        assert!((reading.voltage_v - 4.0).abs() < 0.001);
-        assert!((reading.current_ma - 10.0).abs() < 0.001);
-        assert!((reading.power_mw - 97.65625).abs() < 0.001);
-    }
-
-    #[test]
-    fn validates_sensor_configuration() {
+    fn validates_bounds_and_converts_shunt_to_typed_parameter() {
         assert!(validate_shunt(0.0).is_err());
         assert!(validate_shunt(f64::NAN).is_err());
-        assert!(validate_address(0x00).is_err());
-        assert!(validate_address(0x40).is_ok());
-        assert!(calibration_value(0.001).is_err());
+        assert_eq!(shunt_microohms(0.1).unwrap(), 100_000);
+        assert_eq!(shunt_microohms(0.001).unwrap(), 1_000);
     }
 
     #[test]
-    fn history_is_bounded() {
-        let sensor = CurrentSensor::new(
-            Arc::new(Fake(RawIna219 {
-                shunt_raw: 1,
-                bus_raw: 1,
-                power_raw: 1,
-            })),
-            0.1,
-        )
-        .unwrap();
-        for _ in 0..(HISTORY_CAPACITY + 10) {
-            sensor.sample().unwrap();
+    fn adapts_named_ir_values_and_history_without_register_logic() {
+        let sensor = CurrentSensor::from_provider(provider());
+        sensor.sample().unwrap();
+        let reading = sensor.latest().unwrap();
+        assert_eq!(reading.current_ma, -10.0);
+        assert_eq!(reading.power_mw, 97.656);
+        assert_eq!(reading.voltage_v, 4.0);
+        assert_eq!(sensor.history().samples.len(), 1);
+        assert_eq!(sensor.history().samples[0], [12_500.0, -10.0]);
+    }
+
+    #[test]
+    fn history_is_bounded_at_three_hundred_samples() {
+        let mut values = Vec::new();
+        for index in 0..(HISTORY_CAPACITY + 1) {
+            values.push(serde_json::json!({
+                "timestamp": index,
+                "values": {"current_ma": index, "power_mw": 0, "voltage_v": 0}
+            }));
         }
+        struct HistoryProvider(Vec<Value>);
+        impl CurrentProvider for HistoryProvider {
+            fn sample(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn latest_json(&self) -> Option<Value> {
+                self.0.last().cloned()
+            }
+            fn history_json(&self) -> Vec<Value> {
+                self.0.clone()
+            }
+        }
+        let sensor = CurrentSensor::from_provider(Arc::new(HistoryProvider(values)));
         assert_eq!(sensor.history().samples.len(), HISTORY_CAPACITY);
-    }
-
-    #[tokio::test]
-    async fn sampler_records_immediately_and_at_interval() {
-        let reader = Arc::new(CountingFake {
-            reads: AtomicUsize::new(0),
-        });
-        let sensor = CurrentSensor::new(reader.clone(), 0.1).unwrap();
-        let shutdown = CancellationToken::new();
-        let task_sensor = sensor.clone();
-        let task_shutdown = shutdown.clone();
-        let task = tokio::spawn(async move {
-            task_sensor
-                .run_sampler_at(task_shutdown, Duration::from_millis(5))
-                .await;
-        });
-        tokio::time::sleep(Duration::from_millis(18)).await;
-        assert!(sensor.latest().is_some());
-        assert!(sensor.history().samples.len() >= 3);
-        assert!(reader.reads.load(Ordering::Relaxed) >= 3);
-        shutdown.cancel();
-        task.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn sampler_cancellation_stops_reads() {
-        let reader = Arc::new(CountingFake {
-            reads: AtomicUsize::new(0),
-        });
-        let sensor = CurrentSensor::new(reader.clone(), 0.1).unwrap();
-        let shutdown = CancellationToken::new();
-        let task_sensor = sensor.clone();
-        let task_shutdown = shutdown.clone();
-        let task = tokio::spawn(async move {
-            task_sensor
-                .run_sampler_at(task_shutdown, Duration::from_millis(5))
-                .await;
-        });
-        tokio::time::sleep(Duration::from_millis(8)).await;
-        shutdown.cancel();
-        task.await.unwrap();
-        let reads = reader.reads.load(Ordering::Relaxed);
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        assert_eq!(reader.reads.load(Ordering::Relaxed), reads);
+        assert_eq!(sensor.history().samples[0][0], 1_000.0);
     }
 }

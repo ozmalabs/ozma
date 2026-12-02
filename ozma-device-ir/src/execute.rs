@@ -200,6 +200,15 @@ impl DeviceInstance {
             &mut control_vars,
             &mut self.values,
         )?;
+        // A successful typed control may configure state that the sample
+        // program needs later (for example a shunt value used to scale a
+        // current reading). Persist only the declared parameters, and only
+        // after all control I/O and assertions have succeeded.
+        for parameter in control.parameters().keys() {
+            if let Some(value) = control_vars.get(parameter) {
+                self.vars.insert(parameter.clone(), value.clone());
+            }
+        }
         Ok(ExecutionResult {
             values: self.values.clone(),
         })

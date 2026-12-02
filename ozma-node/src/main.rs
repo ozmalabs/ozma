@@ -4262,11 +4262,29 @@ async fn run() -> std::process::ExitCode {
     let current_sensor = if let Some(bus) = args.current_i2c_bus {
         #[cfg(target_os = "linux")]
         {
-            match current_sensor::I2cCurrentReader::new(bus, args.current_i2c_address).and_then(
-                |reader| {
-                    current_sensor::CurrentSensor::new(Arc::new(reader), args.current_shunt_ohms)
-                },
-            ) {
+            let result = (|| {
+                current_sensor::validate_address(args.current_i2c_address)?;
+                let shunt_microohms =
+                    current_sensor::shunt_microohms(args.current_shunt_ohms)?;
+                let artifact = embedded_devices
+                    .iter()
+                    .find(|artifact| artifact.device_id == "ina219")
+                    .ok_or_else(|| "embedded INA219 device IR artifact is missing".to_owned())?;
+                let params = std::collections::BTreeMap::from([(
+                    "shunt_microohms".to_owned(),
+                    ozma_device_ir::Value::Integer(shunt_microohms),
+                )]);
+                let provider = ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
+                    artifact,
+                    bus_state.clone(),
+                    bus,
+                    args.current_i2c_address,
+                    "configure".to_owned(),
+                    params,
+                )?;
+                Ok::<_, String>(current_sensor::CurrentSensor::from_ir(Arc::new(provider)))
+            })();
+            match result {
                 Ok(sensor) => {
                     info!(
                         bus,

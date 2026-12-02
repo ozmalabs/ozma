@@ -24,6 +24,8 @@ struct Reading {
 struct State {
     runner: DeviceRunner,
     initialized: bool,
+    startup_control: Option<(String, BTreeMap<String, IrValue>)>,
+    startup_control_done: bool,
     latest: Option<Reading>,
     history: VecDeque<Reading>,
 }
@@ -46,7 +48,32 @@ impl DeviceIrSensor {
         bus_state: BusState,
         bus_number: u16,
     ) -> Result<Self, String> {
+        Self::on_i2c_bus_with_address_override(artifact, bus_state, bus_number, None)
+    }
+
+    /// Bind every I²C bus to an operator-selected address. The replacement is
+    /// checked against the node allowlist and then applied by the generic IR
+    /// bus adapter for all transactions.
+    pub fn on_i2c_bus_with_address(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+        address: u16,
+    ) -> Result<Self, String> {
+        if address > u16::from(u8::MAX) {
+            return Err("I²C address override must fit 7-bit form".to_owned());
+        }
+        Self::on_i2c_bus_with_address_override(artifact, bus_state, bus_number, Some(address))
+    }
+
+    fn on_i2c_bus_with_address_override(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+        address_override: Option<u16>,
+    ) -> Result<Self, String> {
         let mut i2c_bus_numbers = BTreeMap::new();
+        let mut i2c_addresses = BTreeMap::new();
         for binding in &artifact.spec.buses {
             let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus else {
                 return Err(format!(
@@ -54,14 +81,55 @@ impl DeviceIrSensor {
                     binding.bus, binding.id
                 ));
             };
-            if !bus_state.config().i2c.allows_target(bus_number, *address, *ten_bit) {
+            let target = address_override.unwrap_or(*address);
+            if !bus_state
+                .config()
+                .i2c
+                .allows_target(bus_number, target, *ten_bit)
+            {
                 return Err(format!(
-                    "device IR I²C target 0x{address:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{address:x}"
+                    "device IR I²C target 0x{target:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{target:x}"
                 ));
             }
             i2c_bus_numbers.insert(binding.id.clone(), bus_number);
+            if let Some(target) = address_override {
+                i2c_addresses.insert(binding.id.clone(), target);
+            }
         }
-        Self::new(artifact, bus_state, i2c_bus_numbers, BTreeMap::new())
+        Self::new_with_i2c_addresses(
+            artifact,
+            bus_state,
+            i2c_bus_numbers,
+            i2c_addresses,
+            BTreeMap::new(),
+        )
+    }
+
+    /// Bind a control that runs once after initialization and before the first
+    /// sample. Device-specific setup remains in the declarative artifact.
+    pub fn on_i2c_bus_with_startup_control(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+        control: String,
+        params: BTreeMap<String, IrValue>,
+    ) -> Result<Self, String> {
+        let mut sensor = Self::on_i2c_bus(artifact, bus_state, bus_number)?;
+        sensor.set_startup_control(control, params);
+        Ok(sensor)
+    }
+
+    pub fn on_i2c_bus_with_address_and_startup_control(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+        address: u16,
+        control: String,
+        params: BTreeMap<String, IrValue>,
+    ) -> Result<Self, String> {
+        let mut sensor = Self::on_i2c_bus_with_address(artifact, bus_state, bus_number, address)?;
+        sensor.set_startup_control(control, params);
+        Ok(sensor)
     }
 
     /// Construct from a decoded artifact and explicitly configured node bus
@@ -70,6 +138,22 @@ impl DeviceIrSensor {
         artifact: &CompiledArtifact,
         bus_state: BusState,
         i2c_bus_numbers: BTreeMap<String, u16>,
+        spi_device_paths: BTreeMap<String, String>,
+    ) -> Result<Self, String> {
+        Self::new_with_i2c_addresses(
+            artifact,
+            bus_state,
+            i2c_bus_numbers,
+            BTreeMap::new(),
+            spi_device_paths,
+        )
+    }
+
+    fn new_with_i2c_addresses(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        i2c_bus_numbers: BTreeMap<String, u16>,
+        i2c_addresses: BTreeMap<String, u16>,
         spi_device_paths: BTreeMap<String, String>,
     ) -> Result<Self, String> {
         let address = artifact
@@ -110,6 +194,7 @@ impl DeviceIrSensor {
 
         let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
             .map_err(|error| error.to_string())?
+            .with_i2c_addresses(i2c_addresses)
             .with_spi_device_paths(spi_device_paths);
         Ok(Self {
             address,
@@ -118,10 +203,21 @@ impl DeviceIrSensor {
             state: Mutex::new(State {
                 runner,
                 initialized: false,
+                startup_control: None,
+                startup_control_done: false,
                 latest: None,
                 history: VecDeque::new(),
             }),
         })
+    }
+
+    pub fn set_startup_control(&mut self, control: String, params: BTreeMap<String, IrValue>) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.startup_control = Some((control, params));
+        state.startup_control_done = false;
     }
 
     fn sample_inner(&self) -> Result<(), String> {
@@ -135,6 +231,15 @@ impl DeviceIrSensor {
                 .initialize()
                 .map_err(|error| error.to_string())?;
             state.initialized = true;
+        }
+        if !state.startup_control_done {
+            if let Some((control, params)) = state.startup_control.clone() {
+                state
+                    .runner
+                    .control_with_params(&control, &params)
+                    .map_err(|error| error.to_string())?;
+            }
+            state.startup_control_done = true;
         }
         let result = state.runner.sample().map_err(|error| error.to_string())?;
         let reading = self.reading_from_values(&result.values)?;
@@ -447,9 +552,10 @@ mod tests {
         fn rdwr(&self, _: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
-                [i2c::I2cRdwrOp { kind: Write(command), .. }] if command == &[0x24, 0x00] => {
-                    Ok(vec![vec![]])
-                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }] if command == &[0x24, 0x00] => Ok(vec![vec![]]),
                 [i2c::I2cRdwrOp { kind: Read(6), .. }] => {
                     Ok(vec![vec![0x66, 0x66, 0x93, 0x80, 0x00, 0xa2]])
                 }
@@ -507,19 +613,13 @@ mod tests {
     fn migrated_sht31_definition_runs_through_the_node_provider() {
         let spec: ozma_device_ir::DeviceSpec =
             serde_json::from_str(include_str!("../../examples/device/sht31.device.json")).unwrap();
-        let artifact = ozma_device_ir::decode_artifact(
-            &ozma_device_ir::compile(&spec).unwrap(),
-        )
-        .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x44".to_owned()])
             .unwrap();
-        let bus_state = BusState::with_backends(
-            bus_config,
-            Arc::new(Sht31Bus),
-            Arc::new(UnusedSpi),
-        )
-        .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
         let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
 
         ExpansionSensor::sample(&sensor).unwrap();
@@ -532,14 +632,11 @@ mod tests {
     fn i2c_constructor_requires_operator_allowlist_for_spec_address() {
         let spec: ozma_device_ir::DeviceSpec =
             serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
-        let artifact = ozma_device_ir::decode_artifact(
-            &ozma_device_ir::compile(&spec).unwrap(),
-        ).unwrap();
-        let state = BusState::with_backends(
-            BusConfig::new(),
-            Arc::new(Si7021Bus),
-            Arc::new(UnusedSpi),
-        ).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let state =
+            BusState::with_backends(BusConfig::new(), Arc::new(Si7021Bus), Arc::new(UnusedSpi))
+                .unwrap();
         let error = match DeviceIrSensor::on_i2c_bus(&artifact, state, 1) {
             Ok(_) => panic!("unallowlisted device IR target must be rejected"),
             Err(error) => error,

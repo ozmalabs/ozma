@@ -17875,15 +17875,22 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap())
     }
 
-    struct FakeCurrentReader;
+    struct FakeCurrentProvider;
 
-    impl crate::current_sensor::CurrentReader for FakeCurrentReader {
-        fn read_registers(&self) -> Result<crate::current_sensor::RawIna219, String> {
-            Ok(crate::current_sensor::RawIna219 {
-                shunt_raw: 100,
-                bus_raw: 1_000 << 3,
-                power_raw: 50,
-            })
+    impl crate::current_sensor::CurrentProvider for FakeCurrentProvider {
+        fn sample(&self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn latest_json(&self) -> Option<Value> {
+            Some(serde_json::json!({
+                "timestamp": 1.0,
+                "values": {"current_ma": 10.0, "power_mw": 97.656, "voltage_v": 4.0}
+            }))
+        }
+
+        fn history_json(&self) -> Vec<Value> {
+            vec![self.latest_json().unwrap()]
         }
     }
 
@@ -17895,9 +17902,9 @@ mod tests {
         assert_eq!(body["code"], "power.current_not_configured");
         assert_eq!(body["available"], false);
 
-        let sensor = Arc::new(
-            crate::current_sensor::CurrentSensor::new(Arc::new(FakeCurrentReader), 0.1).unwrap(),
-        );
+        let sensor = Arc::new(crate::current_sensor::CurrentSensor::from_provider(
+            Arc::new(FakeCurrentProvider),
+        ));
         sensor.sample().unwrap();
         let (state, _) = input_state(SINK_FAKE_RECORDING);
         let app = legacy_router(state.with_current_sensor(Some(sensor)));

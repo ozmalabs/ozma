@@ -1,0 +1,54 @@
+{
+  "ir_version": 1,
+  "id": "ina219",
+  "name": "Texas Instruments INA219 current/power monitor",
+  "provenance": {
+    "source": "https://www.ti.com/lit/ds/symlink/ina219.pdf",
+    "revision": "INA219 Rev. SBOS448I, October 2015",
+    "references": [
+      {"locator": "§7.5, Table 3: I²C address and register map", "confidence": "datasheet"},
+      {"locator": "§7.6.1-§7.6.4: shunt, bus, power, and calibration registers", "confidence": "datasheet"},
+      {"locator": "§8.5.1, Figure 19: calibration equation and current-LSB relationship", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [{"id": "i2c", "kind": "i2c", "address": 64, "ten_bit": false}],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "write_read", "bus": "i2c", "write": [1], "read_length": 2, "into": "shunt"},
+      {"op": "write_read", "bus": "i2c", "write": [2], "read_length": 2, "into": "bus"},
+      {"op": "write_read", "bus": "i2c", "write": [3], "read_length": 2, "into": "power"},
+      {"op": "let", "name": "shunt_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "shunt"}, "offset": 0, "width": 2, "endian": "big", "signed": true}},
+      {"op": "let", "name": "bus_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "bus"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "power_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "power"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "current_milliunits", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "shunt_raw"}, "right": {"fn": "const", "value": 10000000}}, "right": {"fn": "var", "name": "shunt_microohms"}}},
+      {"op": "let", "name": "voltage_milliunits", "value": {"fn": "binary", "op": "multiply", "left": {"fn": "binary", "op": "divide", "left": {"fn": "var", "name": "bus_raw"}, "right": {"fn": "const", "value": 8}}, "right": {"fn": "const", "value": 4}}},
+      {"op": "let", "name": "power_milliunits", "value": {"fn": "binary", "op": "divide", "left": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "power_raw"}, "right": {"fn": "const", "value": 125000}}, "right": {"fn": "const", "value": 64}}},
+      {"op": "emit", "output": "current_ma", "value": {"fn": "var", "name": "current_milliunits"}},
+      {"op": "emit", "output": "voltage_v", "value": {"fn": "var", "name": "voltage_milliunits"}},
+      {"op": "emit", "output": "power_mw", "value": {"fn": "var", "name": "power_milliunits"}}
+    ],
+    "controls": {
+      "configure": {
+        "parameters": {"shunt_microohms": {"type": "integer", "required": true, "min": 1000, "max": 10000000}},
+        "steps": [
+          {"op": "write_expr", "bus": "i2c", "max_length": 3, "data": {"fn": "bytes_concat", "values": [
+            {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 5}, "width": 1, "endian": "big", "signed": false},
+            {"fn": "integer_to_bytes", "value": {"fn": "binary", "op": "divide", "left": {"fn": "const", "value": 419430400}, "right": {"fn": "var", "name": "shunt_microohms"}}, "width": 2, "endian": "big", "signed": false}
+          ]}},
+          {"op": "write", "bus": "i2c", "data": [0, 57, 159]}
+        ]
+      }
+    }
+  },
+  "outputs": [
+    {"id": "current_ma", "kind": "sensor", "unit": "mA", "decimal_places": 3, "range": [-400000, 400000], "provenance": {"source": "INA219 Rev. I §8.5.1", "references": [{"locator": "current = shunt voltage × calibration / 4096; current LSB selected as 3.2 A / 32768", "confidence": "datasheet"}]}},
+    {"id": "voltage_v", "kind": "sensor", "unit": "V", "decimal_places": 3, "range": [0, 27.0], "provenance": {"source": "INA219 Rev. I §7.6.2", "references": [{"locator": "bus voltage LSB is 4 mV and register value is right-shifted by three", "confidence": "datasheet"}]}},
+    {"id": "power_mw", "kind": "sensor", "unit": "mW", "decimal_places": 3, "range": [0, 130000], "provenance": {"source": "INA219 Rev. I §7.6.3", "references": [{"locator": "power register is current register times 20", "confidence": "datasheet"}]}}
+  ],
+  "evidence": [
+    {"target": "/program/sample", "references": [{"locator": "§7.6.1-§7.6.3: register addresses and big-endian 16-bit values", "confidence": "datasheet"}]},
+    {"target": "/program/controls/configure", "references": [{"locator": "§8.5.1, Figure 19: calibration register formula; §7.6.5: configuration register reset value and fields", "confidence": "datasheet"}]}
+  ],
+  "limits": {"max_steps": 32, "max_total_delay_ms": 0, "max_transfer_bytes": 16, "max_repeat_count": 1, "max_variables": 16}
+}

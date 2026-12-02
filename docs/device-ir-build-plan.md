@@ -234,7 +234,7 @@ vectors. Commit `afc8c36`.
 
 ### 5. Existing-driver migration and format ingestion — representative migrations and partial importers delivered
 
-SHT31 now uses shared IR execution, while BME280 is available as a compiled
+SHT31 and the opt-in INA219 current sensor now use shared IR execution, while BME280 is available as a compiled
 external artifact. PCA9685 demonstrates parameterized LED control; IIO ADC and
 classic-CAN examples cover additional peripherals. Importers for DDSL,
 CMSIS-SVD, DeviceTree, and CAN DBC produce provenance-aware partial reports
@@ -302,6 +302,17 @@ endpoints. The node build compiles it into the embedded catalog, and selecting
 `--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
 handwritten reader is no longer used by the node startup path. Commits
 `3729e47` and `d08215a`.
+
+**INA219 migration:** [`examples/device/ina219.device.json`](../examples/device/ina219.device.json)
+expresses the big-endian register transcript, signed shunt decoding, bus and
+power scaling, and calibration/configuration writes. The generic node adapter
+runs its typed `configure` control once before the first sample, persists the
+typed shunt parameter for sample expressions, and applies a validated operator
+I²C address override through the generic bus mapping. `/current`, history,
+one-second sampling, bounded history, and unconfigured responses retain their
+compatibility contract without an INA219 register driver in Rust. Transcript
+tests cover positive/negative current, voltage/power scaling, invalid and
+failed setup; node tests cover the compatibility adapter.
 
 **PCA9685 LED control:** [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
 is a datasheet-derived, control-only LED artifact. It configures the PWM

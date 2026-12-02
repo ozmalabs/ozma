@@ -35,6 +35,7 @@ const NSEC_PER_SEC: u64 = 1_000_000_000;
 pub struct BusStateIo {
     state: BusState,
     i2c_bus_numbers: BTreeMap<String, u16>,
+    i2c_addresses: BTreeMap<String, u16>,
     spi_device_paths: BTreeMap<String, String>,
     serial_services: BTreeMap<String, SerialService>,
     uart_cursors: BTreeMap<String, u64>,
@@ -49,6 +50,7 @@ impl BusStateIo {
         Self {
             state,
             i2c_bus_numbers,
+            i2c_addresses: BTreeMap::new(),
             spi_device_paths: BTreeMap::new(),
             serial_services: BTreeMap::new(),
             uart_cursors: BTreeMap::new(),
@@ -61,6 +63,14 @@ impl BusStateIo {
     /// the `BusState` SPI allowlist determine where transfers may go.
     pub fn with_spi_device_paths(mut self, paths: BTreeMap<String, String>) -> Self {
         self.spi_device_paths = paths;
+        self
+    }
+
+    /// Override IR I²C target addresses after the caller checks each target
+    /// against the node allowlist. Address selection stays generic to the
+    /// adapter and is not encoded as a device-specific runtime branch.
+    pub fn with_i2c_addresses(mut self, addresses: BTreeMap<String, u16>) -> Self {
+        self.i2c_addresses = addresses;
         self
     }
 
@@ -170,14 +180,19 @@ impl BusStateIo {
                         "IR UART receive length {length} exceeds configured serial limit of {max_read} bytes"
                     ));
                 }
-                let cursor = self.uart_cursors.entry(binding.id.clone()).or_insert_with(|| service.status().buffer.end);
+                let cursor = self
+                    .uart_cursors
+                    .entry(binding.id.clone())
+                    .or_insert_with(|| service.status().buffer.end);
                 let cursor_value = *cursor;
                 let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
                 loop {
-                    let response = service.read(Some(length), Some(cursor_value)).map_err(|error| error.to_string())?;
+                    let response = service
+                        .read(Some(length), Some(cursor_value))
+                        .map_err(|error| error.to_string())?;
                     if response.dropped {
                         *cursor = response.offset;
-                    return Err(format!(
+                        return Err(format!(
                         "UART receive cursor fell behind the bounded serial buffer (advanced to {})",
                         response.offset
                     ));
@@ -213,10 +228,15 @@ impl BusStateIo {
         binding: &BusBinding,
         action: BusAction,
     ) -> Result<Option<Value>, String> {
-        let (address, ten_bit) = match &binding.bus {
+        let (declared_address, ten_bit) = match &binding.bus {
             Bus::I2c { address, ten_bit } => (*address, *ten_bit),
             _ => return Err("I²C adapter received a non-I²C binding".into()),
         };
+        let address = self
+            .i2c_addresses
+            .get(&binding.id)
+            .copied()
+            .unwrap_or(declared_address);
         let bus_number = self.i2c_bus_numbers.get(&binding.id).ok_or_else(|| {
             format!(
                 "logical I²C bus `{}` is not mapped to an allowed node bus",
@@ -679,6 +699,12 @@ impl DeviceRunner {
         self
     }
 
+    /// Override IR I²C target addresses using validated operator mappings.
+    pub fn with_i2c_addresses(mut self, addresses: BTreeMap<String, u16>) -> Self {
+        self.io = self.io.with_i2c_addresses(addresses);
+        self
+    }
+
     /// Bind logical UART IDs to operator-configured serial services.
     pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
         self.io = self.io.with_serial_services(services);
@@ -1098,7 +1124,10 @@ mod tests {
         let error = io
             .perform(&test_binding(0x41), BusAction::Read { length: 1 })
             .unwrap_err();
-        assert!(error.contains("not allowlisted"), "unexpected rejection: {error}");
+        assert!(
+            error.contains("not allowlisted"),
+            "unexpected rejection: {error}"
+        );
         assert_eq!(*calls.lock().unwrap(), 0);
     }
 

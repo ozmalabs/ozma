@@ -594,6 +594,21 @@ fn typecheck(spec: &DeviceSpec, max_depth: usize, errors: &mut Vec<Diagnostic>) 
         errors,
     );
     let mut sample_vars = init_vars.clone();
+    // Successful controls persist their declared typed parameters in the
+    // device instance, so sampling programs may use calibration/configuration
+    // values established by a startup control.
+    for control in spec.program.controls.values() {
+        for (parameter, declaration) in control.parameters() {
+            sample_vars.insert(
+                parameter.clone(),
+                match declaration.ty {
+                    crate::ParameterType::Integer => ExprType::Integer,
+                    crate::ParameterType::Boolean => ExprType::Boolean,
+                    crate::ParameterType::Bytes => ExprType::Bytes,
+                },
+            );
+        }
+    }
     typecheck_steps(
         &spec.program.sample,
         "program.sample",
