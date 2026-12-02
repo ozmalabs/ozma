@@ -67,7 +67,10 @@ Windows runtime behavior has not yet been qualified.
   app-to-output intent using the stream's stable application matcher and the
   endpoint's stable device ID. It does not use runtime PIDs/session IDs, create
   virtual buses, or apply routes; the UI labels each route as saved and not
-  applied. This only works when that node has its optional intent store enabled.
+  applied. The editor also stores `follow_system` or `keep_selected_routes` as
+  desired default policy and shows the observed system output and graph policy
+  status; the selector is not enforced. This only works when that node has its
+  optional intent store enabled.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the

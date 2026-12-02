@@ -728,6 +728,8 @@ function WindowsCoreAudioPanel({
   const routes = graph?.routes ?? []
   const changes = graph?.changes
   const visibleStreams = streams.slice(0, 40)
+  const observedOutputId = graph?.defaults.system_output_id
+  const observedOutputName = endpoints.find((endpoint) => endpoint.id === observedOutputId)?.name
   return (
     <section className="space-y-4">
       {!nonWindowsNode && <div>
@@ -909,6 +911,29 @@ function WindowsCoreAudioPanel({
         {intentError && <p className="text-xs text-red-300">{intentError}</p>}
         {intentDocument && (
           <>
+            <div className="rounded bg-black/10 p-3 space-y-2">
+              <label className="flex flex-col gap-1 text-xs text-oz-muted sm:max-w-sm">
+                Desired default-device policy
+                <select
+                  value={intentDocument.default_policy}
+                  onChange={(event) => void saveIntentDocument({
+                    ...intentDocument,
+                    default_policy: event.target.value as AudioIntentDocument['default_policy'],
+                  })}
+                  disabled={intentSaving}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+                >
+                  <option value="follow_system">Follow Windows system defaults</option>
+                  <option value="keep_selected_routes">Keep selected routes</option>
+                </select>
+              </label>
+              <p className="text-xs text-oz-muted">
+                Observed system output: {observedOutputName ?? observedOutputId ?? 'Unavailable'} · policy status: {graph?.defaults.status.replaceAll('_', ' ') ?? 'unavailable'}
+              </p>
+              <p className="text-xs text-oz-muted">
+                This selector stores desired policy only. Ozma does not enforce Windows default-device changes or keep routes active yet.
+              </p>
+            </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
                 Current app session
