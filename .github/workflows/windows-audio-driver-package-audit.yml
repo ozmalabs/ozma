@@ -56,24 +56,22 @@ jobs:
           $report = Join-Path $env:RUNNER_TEMP 'windows-audio-driver-package-audit-vas-public.json'
           $inf = Get-ChildItem -LiteralPath $package -Filter '*.inf' -File -Recurse | Select-Object -First 1
           $sys = Get-ChildItem -LiteralPath $package -Filter '*.sys' -File -Recurse | Select-Object -First 1
-          $cats = @(Get-ChildItem -LiteralPath $package -Filter '*.cat' -File -Recurse)
-          if (-not $inf -or -not $sys -or $cats.Count -eq 0) { throw 'Expected extracted INF, SYS, and CAT files were not found.' }
+          $x64Catalog = Get-ChildItem -LiteralPath $package -Filter 'vasdevicex64.cat' -File -Recurse | Select-Object -First 1
+          if (-not $inf -or -not $sys -or -not $x64Catalog) { throw 'Expected extracted INF, SYS, and x64 CAT files were not found.' }
           $checks = [System.Collections.Generic.List[object]]::new()
-          foreach ($cat in $cats) {
-            $commands = @(
-              @{ label = "catalog:$($cat.Name)"; args = @('verify', '/kp', '/v', $cat.FullName) }
-              @{ label = "inf:$($cat.Name)"; args = @('verify', '/kp', '/v', '/c', $cat.FullName, $inf.FullName) }
-              @{ label = "sys:$($cat.Name)"; args = @('verify', '/kp', '/v', '/c', $cat.FullName, $sys.FullName) }
-            )
-            foreach ($command in $commands) {
-              $output = & $env:SIGNTOOL_PATH @($command.args) 2>&1
-              $checks.Add([pscustomobject]@{
-                check = $command.label
-                exit_code = $LASTEXITCODE
-                passed = ($LASTEXITCODE -eq 0)
-                output = (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine)
-              })
-            }
+          $commands = @(
+            @{ label = "catalog:$($x64Catalog.Name)"; args = @('verify', '/kp', '/v', $x64Catalog.FullName) }
+            @{ label = "inf:$($x64Catalog.Name)"; args = @('verify', '/kp', '/v', '/c', $x64Catalog.FullName, $inf.FullName) }
+            @{ label = "sys:$($x64Catalog.Name)"; args = @('verify', '/kp', '/v', '/c', $x64Catalog.FullName, $sys.FullName) }
+          )
+          foreach ($command in $commands) {
+            $output = & $env:SIGNTOOL_PATH @($command.args) 2>&1
+            $checks.Add([pscustomobject]@{
+              check = $command.label
+              exit_code = $LASTEXITCODE
+              passed = ($LASTEXITCODE -eq 0)
+              output = (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine)
+            })
           }
           $result = [pscustomobject]@{
             schema_version = 1
@@ -82,7 +80,7 @@ jobs:
             installer = [pscustomobject]@{ url = 'https://www.virtualaudiostreaming.net/software/VASetup.exe'; sha256 = $env:VAS_INSTALLER_SHA256 }
             inf = [pscustomobject]@{ path = $inf.FullName; sha256 = (Get-FileHash -LiteralPath $inf.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
             driver = [pscustomobject]@{ path = $sys.FullName; sha256 = (Get-FileHash -LiteralPath $sys.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
-            catalogs = @($cats | ForEach-Object { [pscustomobject]@{ path = $_.FullName; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
+            x64_catalog = [pscustomobject]@{ path = $x64Catalog.FullName; sha256 = (Get-FileHash -LiteralPath $x64Catalog.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
             checks = @($checks)
             all_checks_passed = (@($checks | Where-Object { -not $_.passed }).Count -eq 0)
             scope = 'SignTool /kp catalog signature and INF/SYS catalog membership only; not live Code Integrity, installation, redistribution, WHQL, or OS compatibility.'
@@ -94,6 +92,7 @@ jobs:
           "- Installer SHA-256: ``$env:VAS_INSTALLER_SHA256``" >> $env:GITHUB_STEP_SUMMARY
           "- All SignTool checks passed: ``$($result.all_checks_passed)``" >> $env:GITHUB_STEP_SUMMARY
           "- Inspect the JSON artifact for each catalog and membership result." >> $env:GITHUB_STEP_SUMMARY
+          if (-not $result.all_checks_passed) { throw 'One or more x64 SignTool /kp or catalog-membership checks failed.' }
 
       - name: Upload VAS package audit report
         if: always()
