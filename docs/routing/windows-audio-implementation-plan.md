@@ -231,12 +231,14 @@ Windows runtime behavior has not yet been qualified.
   durable intent remains saved and unapplied.
 - Experimental relay diagnostics now count received process-loopback packets
   and frames plus packets marked silent by Core Audio, alongside submitted and
-  dropped render frames. The UI labels these as transport diagnostics only:
-  packet flags are counted without inspecting samples, and successful WASAPI
-  buffer submission is not confirmation of acoustic output. Relay status also
-  reports the initial mute-lease session count and the live number of sessions
-  tracked for mute upkeep/restoration. These counts do not prove that every
-  source session was discovered or continuously muted.
+  dropped render frames. Packet flags are counted without inspecting their
+  samples. For supported PCM only, a separate peak meter inspects the mapped,
+  gained, and muted relay packet before WASAPI conversion/submission; this is
+  not an endpoint or acoustic measurement. Successful WASAPI buffer
+  submission is also not confirmation of acoustic output. Relay status reports
+  the initial mute-lease session count and the live number of sessions tracked
+  for mute upkeep/restoration. These counts do not prove that every source
+  session was discovered or continuously muted.
 - The experimental saved-route relay supports an optional persisted per-route
   channel map (1–8 output channels selecting zero-based source channels).
   Duplicate selections copy a source channel and omitted channels are silent;
@@ -251,6 +253,12 @@ Windows runtime behavior has not yet been qualified.
 - Relay telemetry includes capture QPC timestamps, capture-to-submit age, and
   estimated queued output frames alongside packet/frame/drop counters. These
   are transport estimates, not acoustic latency or proof of audible output.
+- The experimental relay reports a lock-free two-second hold of the maximum
+  normalized PCM peak in the shared output renderer and mirrors it to each
+  owner sharing that output. The Audio page displays dBFS and labels the meter
+  as relay PCM before WASAPI conversion/submission. Unsupported sample
+  representations do not reach a renderer and therefore do not produce a
+  meter. This does not measure endpoint electrical or acoustic output.
 - `ozma-audio` now exports a pure saved-route preflight planner over an intent
   document and a supplied common graph. It reports disabled, invalid or
   unsupported app matchers, missing/ambiguous app streams or endpoints,

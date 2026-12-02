@@ -36,13 +36,11 @@ pub fn map_interleaved_channels(
             .iter()
             .any(|&input_channel| input_channel >= channels as u8)
     {
-        return Err("channel map must select one valid input channel per output channel".to_owned());
+        return Err(
+            "channel map must select one valid input channel per output channel".to_owned(),
+        );
     }
-    if output_from_input
-        .iter()
-        .copied()
-        .eq(0..channels as u8)
-    {
+    if output_from_input.iter().copied().eq(0..channels as u8) {
         return Ok(());
     }
 
@@ -70,6 +68,71 @@ impl SampleEncoding {
             Self::Signed32 | Self::Float32 => 4,
         }
     }
+}
+
+/// Return the normalized absolute peak of interleaved PCM (0.0–1.0).
+///
+/// The caller must supply an encoding identified from a validated format.
+/// Non-finite float samples count as silence, matching the output scaler.
+pub fn peak_interleaved_samples(
+    data: &[u8],
+    channels: u16,
+    block_align: u16,
+    encoding: SampleEncoding,
+) -> Result<f32, String> {
+    let bytes_per_sample = encoding.bytes_per_sample();
+    let expected_align = usize::from(channels)
+        .checked_mul(bytes_per_sample)
+        .ok_or_else(|| "PCM block alignment overflowed".to_owned())?;
+    if channels == 0
+        || usize::from(block_align) != expected_align
+        || data.len() % expected_align != 0
+    {
+        return Err("PCM packet has a malformed channel or block alignment".to_owned());
+    }
+
+    let peak = match encoding {
+        SampleEncoding::Unsigned8 => data
+            .iter()
+            .map(|sample| (i16::from(*sample) - 128).unsigned_abs() as f32 / 128.0)
+            .fold(0.0_f32, f32::max),
+        SampleEncoding::Signed16 => data
+            .chunks_exact(2)
+            .map(|bytes| {
+                let sample = i16::from_le_bytes([bytes[0], bytes[1]]);
+                i32::from(sample).unsigned_abs() as f32 / 32_768.0
+            })
+            .fold(0.0_f32, f32::max),
+        SampleEncoding::Signed24 => data
+            .chunks_exact(3)
+            .map(|bytes| {
+                let raw =
+                    i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
+                let sample = (raw << 8) >> 8;
+                sample.unsigned_abs() as f32 / 8_388_608.0
+            })
+            .fold(0.0_f32, f32::max),
+        SampleEncoding::Signed32 => data
+            .chunks_exact(4)
+            .map(|bytes| {
+                let sample = i32::from_le_bytes(bytes.try_into().expect("four-byte sample"));
+                sample.unsigned_abs() as f64 / 2_147_483_648.0
+            })
+            .map(|sample| sample as f32)
+            .fold(0.0_f32, f32::max),
+        SampleEncoding::Float32 => data
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().expect("four-byte sample")))
+            .map(|sample| {
+                if sample.is_finite() {
+                    sample.abs().min(1.0)
+                } else {
+                    0.0
+                }
+            })
+            .fold(0.0_f32, f32::max),
+    };
+    Ok(peak.min(1.0))
 }
 
 /// Scale interleaved PCM in place, clamping integer and float output. This
@@ -207,10 +270,45 @@ mod tests {
     }
 
     #[test]
+    fn peak_meter_normalizes_supported_formats_and_handles_silence() {
+        assert_eq!(
+            peak_interleaved_samples(&[0, 0, 0x00, 0x40], 2, 4, SampleEncoding::Signed16).unwrap(),
+            0.5
+        );
+        assert_eq!(
+            peak_interleaved_samples(&[0, 128, 255], 1, 1, SampleEncoding::Unsigned8).unwrap(),
+            1.0
+        );
+        assert_eq!(
+            peak_interleaved_samples(&[0, 0, 0x40], 1, 3, SampleEncoding::Signed24).unwrap(),
+            0.5
+        );
+        assert_eq!(
+            peak_interleaved_samples(&[0, 0, 0, 0x40], 1, 4, SampleEncoding::Signed32).unwrap(),
+            0.5
+        );
+        let mut float_pcm = [0_u8; 8];
+        float_pcm[..4].copy_from_slice(&0.75_f32.to_le_bytes());
+        float_pcm[4..].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(
+            peak_interleaved_samples(&float_pcm, 2, 8, SampleEncoding::Float32).unwrap(),
+            0.75
+        );
+        assert_eq!(
+            peak_interleaved_samples(&[0, 0], 1, 2, SampleEncoding::Signed16).unwrap(),
+            0.0
+        );
+    }
+
+    #[test]
+    fn peak_meter_rejects_malformed_channel_alignment() {
+        assert!(peak_interleaved_samples(&[0, 0], 2, 2, SampleEncoding::Signed16).is_err());
+    }
+
+    #[test]
     fn channel_map_reorders_each_interleaved_frame_without_changing_samples() {
         let mut pcm = [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0];
-        map_interleaved_channels(&mut pcm, 4, 8, SampleEncoding::Signed16, &[3, 2, 1, 0])
-            .unwrap();
+        map_interleaved_channels(&mut pcm, 4, 8, SampleEncoding::Signed16, &[3, 2, 1, 0]).unwrap();
         let samples = pcm
             .chunks_exact(2)
             .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
@@ -222,22 +320,10 @@ mod tests {
     fn channel_map_allows_duplicate_sources_but_rejects_bad_shape_and_indices() {
         let mut pcm = [0_u8; 8];
         map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[1, 1]).unwrap();
-        assert!(map_interleaved_channels(
-            &mut pcm,
-            2,
-            4,
-            SampleEncoding::Signed16,
-            &[0]
-        )
-        .is_err());
-        assert!(map_interleaved_channels(
-            &mut pcm,
-            2,
-            4,
-            SampleEncoding::Signed16,
-            &[0, 2]
-        )
-        .is_err());
+        assert!(map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[0]).is_err());
+        assert!(
+            map_interleaved_channels(&mut pcm, 2, 4, SampleEncoding::Signed16, &[0, 2]).is_err()
+        );
         assert!(map_interleaved_channels(
             &mut pcm,
             9,

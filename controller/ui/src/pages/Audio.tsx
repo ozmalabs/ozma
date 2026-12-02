@@ -290,6 +290,7 @@ interface WindowsProcessRelay {
   rendered_frames: number
   queued_output_frames?: number | null
   estimated_output_queue_ms?: number | null
+  relay_pcm_peak_dbfs?: number | null
   dropped_frames: number
   fanout_dropped_frames?: number
   source_session_poll_interval_ms: number
@@ -354,6 +355,30 @@ function windowsRelayStatusLabel(status?: string): string | undefined {
     case 'stopped': return 'Stopped'
     default: return status
   }
+}
+
+function WindowsRelayPcmPeakMeter({ peakDbfs }: { peakDbfs?: number | null }) {
+  const available = typeof peakDbfs === 'number' && Number.isFinite(peakDbfs)
+  const level = available ? Math.max(0, Math.min(100, ((peakDbfs + 60) / 60) * 100)) : 0
+  return (
+    <div className="space-y-1" aria-label="Experimental relay PCM peak meter">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-oz-muted">
+        <span>Relay PCM peak · 2 s hold</span>
+        <span>{available ? `${peakDbfs.toFixed(1)} dBFS` : 'No recent PCM packet'}</span>
+      </div>
+      <div
+        role="meter"
+        aria-label="Experimental relay PCM peak in decibels full scale"
+        aria-valuemin={-60}
+        aria-valuemax={0}
+        aria-valuenow={available ? Math.max(-60, peakDbfs) : -60}
+        className="h-2 overflow-hidden rounded bg-white/10"
+      >
+        <div className="h-full rounded bg-emerald-400 transition-[width] duration-150" style={{ width: `${level}%` }} />
+      </div>
+      <p className="text-[10px] text-oz-muted">Supported PCM samples after route map/gain/mute, before WASAPI conversion/submission. This is not an endpoint or acoustic meter.</p>
+    </div>
+  )
 }
 
 function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
@@ -584,9 +609,10 @@ function WindowsProcessRelayControls({
           State: {statusLabel} · {relay.origin === 'automatic' ? 'Automatic' : 'Manual'} · Group {relay.capture_group_id} · {relay.verified_application_id ? `verified ${relay.verified_application_id}` : 'raw PID'} · Relay ID {relay.route_id} · Saved route ID {relay.saved_route_id ?? 'none'} · output {(relay.gain_millidb / 1000).toFixed(0)} dB {relay.muted ? 'muted' : 'unmuted'} · source channel map {relay.channel_map ? relay.channel_map.map((channel) => channel + 1).join(', ') : 'endpoint order'} · input {relay.input_packets_received ?? '—'} packets / {relay.input_frames_received ?? '—'} frames · latest capture QPC {relay.latest_capture_qpc_position_100ns ?? '—'} (100 ns units) · capture-to-submit {relay.last_capture_to_submit_us == null ? '—' : `${relay.last_capture_to_submit_us} μs`} (measured through WASAPI submission; excludes playback/driver/device latency) · WASAPI queued output {relay.estimated_output_queue_ms == null ? '—' : `${relay.estimated_output_queue_ms.toFixed(1)} ms`} ({relay.queued_output_frames ?? '—'} frames; estimated) · Core Audio silent-marked {relay.silent_packets_received ?? '—'} packets · mute lease {relay.source_sessions_tracked ?? '—'} tracked / {relay.source_sessions_initial ?? '—'} initial · {relay.rendered_frames} frames submitted / {relay.dropped_frames} renderer-dropped / {relay.fanout_dropped_frames ?? 0} fan-out-dropped
         </p>
       )}
+      {relay && <WindowsRelayPcmPeakMeter peakDbfs={relay.relay_pcm_peak_dbfs} />}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
       {relay?.detail && <p className="text-xs text-oz-muted">{relay.detail}</p>}
-      <p className="text-xs text-oz-muted">Input counters reflect received packets and Core Audio silent flags; samples are not inspected. Lease counts describe tracked sessions only, not all source sessions or continuous mute. Frames submitted to WASAPI do not confirm acoustic output. This is transient and not an applied route.</p>
+      <p className="text-xs text-oz-muted">Input counters reflect received packets and Core Audio silent flags. Lease counts describe tracked sessions only, not all source sessions or continuous mute. Frames submitted to WASAPI do not confirm acoustic output. This is transient and not an applied route.</p>
     </div>
   )
 }
@@ -664,6 +690,7 @@ function WindowsSavedRouteRelay({
               {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
             </p>
           )}
+          {latestRelay && <WindowsRelayPcmPeakMeter peakDbfs={latestRelay.relay_pcm_peak_dbfs} />}
           {latestRelay?.error && <p className="text-xs text-red-300">{latestRelay.error}</p>}
           {latestRelay?.detail && <p className="text-xs text-oz-muted">{latestRelay.detail}</p>}
           {activeElsewhere && <p className="text-xs text-amber-100">Another relay is active for this PID on a different endpoint; stop it before starting this target.</p>}
@@ -687,7 +714,7 @@ function WindowsSavedRouteRelay({
         <p className="text-xs text-oz-muted">The current preflight did not establish experimental relay eligibility. Refreshing preflight does not start a relay.</p>
       )}
       <p className="text-xs text-oz-muted">
-        Input packet/frame and Core Audio silent-flag counts are diagnostic only; samples are not inspected. Lease counts do not prove all source sessions were found or continuously muted. WASAPI frames submitted are not acoustic confirmation. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
+        Input packet/frame and Core Audio silent-flag counts are diagnostic only. Lease counts do not prove all source sessions were found or continuously muted. The relay PCM meter is not acoustic confirmation, and WASAPI frames submitted do not confirm audible output. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
       </p>
     </div>
   )

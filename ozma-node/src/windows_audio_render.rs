@@ -26,7 +26,9 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
-use ozma_audio::gain::{map_interleaved_channels, scale_interleaved_samples, SampleEncoding};
+use ozma_audio::gain::{
+    map_interleaved_channels, peak_interleaved_samples, scale_interleaved_samples, SampleEncoding,
+};
 
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_RENDER_PACKET_FRAMES: u32 = 8192;
@@ -34,6 +36,7 @@ const MAX_RENDER_PACKET_BYTES: usize = 1024 * 1024;
 const BUFFER_SPACE_TIMEOUT: Duration = Duration::from_millis(100);
 const INPUT_WAIT: Duration = Duration::from_millis(20);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const PEAK_METER_WINDOW_MS: u128 = 2_000;
 
 /// Atomically updated controls consumed once per render packet.
 #[derive(Clone)]
@@ -108,6 +111,8 @@ pub struct WindowsWasapiRenderConsumer {
     last_capture_to_submit_us: Arc<AtomicU64>,
     queued_output_frames: Arc<AtomicU32>,
     queued_output_valid: Arc<AtomicBool>,
+    relay_pcm_peak_window: Arc<AtomicU64>,
+    meter_started_at: Instant,
     /// Source-to-endpoint format information returned by WASAPI at startup.
     pub negotiation: WasapiRenderNegotiation,
     /// A terminal render error, if the worker stopped because of one.
@@ -147,6 +152,10 @@ impl WindowsWasapiRenderConsumer {
         let worker_last_capture_to_submit_us = Arc::clone(&last_capture_to_submit_us);
         let worker_queued_output_frames = Arc::clone(&queued_output_frames);
         let worker_queued_output_valid = Arc::clone(&queued_output_valid);
+        let relay_pcm_peak_window = Arc::new(AtomicU64::new(0));
+        let worker_relay_pcm_peak_window = Arc::clone(&relay_pcm_peak_window);
+        let meter_started_at = Instant::now();
+        let worker_meter_started_at = meter_started_at.clone();
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let (error_tx, error_rx) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -167,6 +176,8 @@ impl WindowsWasapiRenderConsumer {
                     worker_last_capture_to_submit_us,
                     worker_queued_output_frames,
                     worker_queued_output_valid,
+                    worker_relay_pcm_peak_window,
+                    worker_meter_started_at,
                     channel_map,
                     startup_tx,
                     error_tx,
@@ -198,6 +209,8 @@ impl WindowsWasapiRenderConsumer {
             last_capture_to_submit_us,
             queued_output_frames,
             queued_output_valid,
+            relay_pcm_peak_window,
+            meter_started_at,
             negotiation,
             errors: error_rx,
         })
@@ -261,6 +274,16 @@ impl WindowsWasapiRenderConsumer {
         queued_frames_duration_ms(frames, rate)
     }
 
+    /// Peak level of mapped/gained relay PCM in the current two-second hold
+    /// window, before WASAPI conversion or submission. This is not an endpoint
+    /// or acoustic measurement.
+    pub fn relay_pcm_peak_dbfs(&self) -> Option<f32> {
+        peak_window_dbfs(
+            &self.relay_pcm_peak_window,
+            elapsed_peak_bucket(self.meter_started_at.elapsed()),
+        )
+    }
+
     /// Whether the render worker has terminated without an explicit stop.
     pub fn worker_finished(&self) -> bool {
         self.worker.as_ref().is_some_and(JoinHandle::is_finished)
@@ -317,6 +340,8 @@ fn render_worker(
     last_capture_to_submit_us: Arc<AtomicU64>,
     queued_output_frames: Arc<AtomicU32>,
     queued_output_valid: Arc<AtomicBool>,
+    relay_pcm_peak_window: Arc<AtomicU64>,
+    meter_started_at: Instant,
     channel_map: Option<Vec<u8>>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
@@ -336,6 +361,8 @@ fn render_worker(
         &last_capture_to_submit_us,
         &queued_output_frames,
         &queued_output_valid,
+        &relay_pcm_peak_window,
+        meter_started_at,
         channel_map,
         &startup,
     );
@@ -360,6 +387,8 @@ fn render_loop(
     last_capture_to_submit_us: &AtomicU64,
     queued_output_frames: &AtomicU32,
     queued_output_valid: &AtomicBool,
+    relay_pcm_peak_window: &AtomicU64,
+    meter_started_at: Instant,
     channel_map: Option<Vec<u8>>,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
@@ -497,6 +526,21 @@ fn render_loop(
                         muted,
                     )?;
                 }
+                let peak = if chunk.silent {
+                    0.0
+                } else {
+                    peak_interleaved_samples(
+                        &chunk.data,
+                        input_format.channels,
+                        input_format.block_align,
+                        sample_encoding,
+                    )?
+                };
+                record_peak_window(
+                    relay_pcm_peak_window,
+                    elapsed_peak_bucket(meter_started_at.elapsed()),
+                    peak,
+                );
                 match render_chunk(
                     &render,
                     &client,
@@ -660,9 +704,49 @@ fn qpc_delta_us(capture_100ns: u64, submit_100ns: u64) -> u64 {
     submit_100ns.saturating_sub(capture_100ns).saturating_add(5) / 10
 }
 
+fn elapsed_peak_bucket(elapsed: Duration) -> u32 {
+    (elapsed.as_millis() / PEAK_METER_WINDOW_MS).min(u128::from(u32::MAX - 1)) as u32
+}
+
+fn record_peak_window(meter: &AtomicU64, bucket: u32, peak_linear: f32) {
+    if !peak_linear.is_finite() || !(0.0..=1.0).contains(&peak_linear) {
+        return;
+    }
+    // Upper word is bucket + 1 (zero means no sample yet); lower word is a
+    // non-negative f32 whose bit representation is ordered by magnitude.
+    let tag = u64::from(bucket.saturating_add(1));
+    let mut current = meter.load(Ordering::Acquire);
+    loop {
+        let current_tag = current >> 32;
+        let current_peak = f32::from_bits(current as u32);
+        if current_tag > tag || (current_tag == tag && current_peak >= peak_linear) {
+            return;
+        }
+        let next = (tag << 32) | u64::from(peak_linear.to_bits());
+        match meter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
+fn peak_window_dbfs(meter: &AtomicU64, bucket: u32) -> Option<f32> {
+    let value = meter.load(Ordering::Acquire);
+    if value >> 32 != u64::from(bucket.saturating_add(1)) {
+        return None;
+    }
+    let peak = f32::from_bits(value as u32);
+    Some(if peak > 0.0 {
+        (20.0 * peak.log10()).max(-120.0)
+    } else {
+        -120.0
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{qpc_delta_us, queued_frames_duration_ms};
+    use super::{peak_window_dbfs, qpc_delta_us, queued_frames_duration_ms, record_peak_window};
+    use std::sync::atomic::AtomicU64;
 
     #[test]
     fn queued_duration_uses_endpoint_frame_rate_and_rejects_unknown_rate() {
@@ -671,5 +755,29 @@ mod tests {
         assert_eq!(queued_frames_duration_ms(1, 0), None);
         assert_eq!(qpc_delta_us(100_000, 112_345), 1_235);
         assert_eq!(qpc_delta_us(200, 100), 0);
+    }
+
+    #[test]
+    fn peak_meter_holds_window_max_and_expires_into_next_window() {
+        let meter = AtomicU64::new(0);
+        record_peak_window(&meter, 7, 0.25);
+        record_peak_window(&meter, 7, 0.75);
+        record_peak_window(&meter, 7, 0.5);
+        assert!((peak_window_dbfs(&meter, 7).unwrap() - -2.498_775).abs() < 0.001);
+        assert_eq!(peak_window_dbfs(&meter, 8), None);
+        record_peak_window(&meter, 8, 0.5);
+        assert!((peak_window_dbfs(&meter, 8).unwrap() - -6.020_6).abs() < 0.001);
+    }
+
+    #[test]
+    fn peak_meter_reports_silence_as_finite_floor_and_rejects_invalid_peaks() {
+        let meter = AtomicU64::new(0);
+        record_peak_window(&meter, 0, 0.0);
+        record_peak_window(&meter, 0, f32::NAN);
+        assert_eq!(peak_window_dbfs(&meter, 0), Some(-120.0));
+        let status_json = serde_json::to_value(peak_window_dbfs(&meter, 0)).unwrap();
+        assert_eq!(status_json.as_f64(), Some(-120.0));
+        let expired_json = serde_json::to_value(peak_window_dbfs(&meter, 1)).unwrap();
+        assert!(expired_json.is_null());
     }
 }

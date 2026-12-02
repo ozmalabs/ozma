@@ -74,6 +74,9 @@ pub struct WindowsProcessRelayStatus {
     pub queued_output_frames: Option<u32>,
     /// Estimated queued WASAPI duration only; excludes other pipeline/device latency.
     pub estimated_output_queue_ms: Option<f64>,
+    /// Peak of mapped/gained relay PCM in the current hold window, before
+    /// WASAPI conversion/submission; not an acoustic endpoint measurement.
+    pub relay_pcm_peak_dbfs: Option<f32>,
     pub dropped_frames: u64,
     /// Source frames dropped before reaching this output's render worker.
     pub fanout_dropped_frames: u64,
@@ -584,6 +587,7 @@ impl ProcessCaptureGroup {
                     snapshot.queued_output_frames = output.renderer.queued_output_frames();
                     snapshot.estimated_output_queue_ms =
                         output.renderer.estimated_output_queue_ms();
+                    snapshot.relay_pcm_peak_dbfs = output.renderer.relay_pcm_peak_dbfs();
                     snapshot.rendered_frames = output.renderer.rendered_frames();
                     snapshot.dropped_frames = output.renderer.dropped_frames();
                     snapshot.fanout_dropped_frames =
@@ -952,6 +956,7 @@ impl WindowsProcessRelayManager {
             rendered_frames: 0,
             queued_output_frames: None,
             estimated_output_queue_ms: None,
+            relay_pcm_peak_dbfs: None,
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
