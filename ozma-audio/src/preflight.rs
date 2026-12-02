@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{AudioDirection, AudioEndpoint, AudioGraph, AudioStream};
+use crate::model::{AudioDirection, AudioEndpoint, AudioGraph, AudioRuntimeStatus, AudioStream};
 use crate::routing_store::{AudioIntentDocument, AudioIntentPlumb, AudioIntentPlumbKind};
 
 /// Non-mutating assessment of all routes in one durable intent document.
@@ -48,8 +48,29 @@ pub struct AudioRoutePreflight {
     pub endpoint_backend_object_id: Option<String>,
     /// True if the supplied graph reports that any inventory was bounded.
     pub inventory_truncated: bool,
+    /// Whether this exact saved target can be used for the separate
+    /// experimental Windows process relay. This does not mean the route API
+    /// can apply the saved route.
+    #[serde(default)]
+    pub experimental_relay_eligibility: ExperimentalRelayEligibility,
+    /// Why the route is or is not eligible for a manual experimental relay.
+    #[serde(default)]
+    pub experimental_relay_detail: String,
     /// Human-readable reason for the status.
     pub detail: String,
+}
+
+/// Separate capability result for the manual process-loopback relay.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperimentalRelayEligibility {
+    /// This node has no relay implementation available.
+    #[default]
+    Unavailable,
+    /// The current route or inventory cannot safely resolve a relay target.
+    Ineligible,
+    /// A manual experimental relay can be attempted for the resolved target.
+    Eligible,
 }
 
 /// Preflight states for a persisted route. These do not claim runtime
@@ -82,7 +103,24 @@ pub fn preflight_audio_routes(
     document: &AudioIntentDocument,
     graph: &AudioGraph,
 ) -> AudioIntentPreflight {
-    AudioIntentPreflight {
+    preflight_audio_routes_with_experimental_relay(document, graph, false)
+}
+
+/// Resolve saved routes and independently assess eligibility for the
+/// experimental process-loopback relay when that node feature is available.
+/// The normal route `status` remains unchanged, including
+/// `UnsupportedCapability` when generic route application is unavailable.
+pub fn preflight_audio_routes_with_experimental_relay(
+    document: &AudioIntentDocument,
+    graph: &AudioGraph,
+    relay_available: bool,
+) -> AudioIntentPreflight {
+    let relay_available = relay_available
+        && graph
+            .backends
+            .iter()
+            .any(|backend| backend.id == "windows.wasapi");
+    let mut preflight = AudioIntentPreflight {
         routes: document
             .routes
             .iter()
@@ -98,7 +136,100 @@ pub fn preflight_audio_routes(
                 preflight_route(route, source, destination, graph)
             })
             .collect(),
+    };
+    for route in &mut preflight.routes {
+        if !relay_available {
+            route.experimental_relay_eligibility = ExperimentalRelayEligibility::Unavailable;
+            route.experimental_relay_detail =
+                "the Windows experimental process relay is unavailable on this node".to_owned();
+            continue;
+        }
+        let source_is_active = route.stream_id.as_deref().is_some_and(|stream_id| {
+            graph.streams.iter().any(|stream| {
+                stream.id == stream_id && stream.runtime.status == AudioRuntimeStatus::Active
+            })
+        });
+        let endpoint_is_active_sink = route.endpoint_id.as_deref().is_some_and(|endpoint_id| {
+            graph.endpoints.iter().any(|endpoint| {
+                endpoint.id == endpoint_id
+                    && endpoint.direction == AudioDirection::Sink
+                    && endpoint.active
+            })
+        });
+        let intent_shape_is_relayable = {
+            let source = document
+                .plumbs
+                .iter()
+                .find(|plumb| plumb.id == route.source_plumb_id);
+            let destination = document
+                .plumbs
+                .iter()
+                .find(|plumb| plumb.id == route.destination_plumb_id);
+            source.is_some_and(|source| {
+                source.kind == AudioIntentPlumbKind::Application
+                    && source.direction == AudioDirection::Source
+                    && source.matching.application_id.as_deref()
+                        == route.application_id.as_deref()
+                    && route.application_id.is_some()
+            }) && destination.is_some_and(|destination| {
+                matches!(
+                    destination.kind,
+                    AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
+                ) && destination.direction == AudioDirection::Sink
+                    && destination.matching.device.as_ref().and_then(|device| device.stable_id.as_deref())
+                        == route.endpoint_stable_id.as_deref()
+                    && route.endpoint_stable_id.is_some()
+            })
+        };
+        let route_status_relayable = matches!(
+            route.status,
+            AudioRoutePreflightStatus::ReadyButUnapplied
+                | AudioRoutePreflightStatus::UnsupportedCapability
+        );
+        let unique_active_target =
+            route.application_candidates_observed == 1
+                && route.endpoint_candidates_observed == 1
+                && source_is_active
+                && endpoint_is_active_sink
+                && intent_shape_is_relayable
+                && route.process_id.is_some_and(|pid| pid != 0)
+                && route.endpoint_id.as_ref().is_some_and(|id| !id.trim().is_empty())
+                && route
+                    .endpoint_backend_object_id
+                    .as_ref()
+                    .is_some_and(|id| !id.trim().is_empty())
+                && !route.inventory_truncated
+                && route_status_relayable;
+        if unique_active_target {
+            route.experimental_relay_eligibility = ExperimentalRelayEligibility::Eligible;
+            route.experimental_relay_detail = "an exact application and active endpoint resolve uniquely in a complete inventory; this only permits a manual experimental relay and does not apply the saved route".to_owned();
+        } else {
+            route.experimental_relay_eligibility = ExperimentalRelayEligibility::Ineligible;
+            route.experimental_relay_detail = if route.inventory_truncated {
+                "the graph is truncated, so relay target uniqueness cannot be established".to_owned()
+            } else if route.process_id.map_or(true, |pid| pid == 0) {
+                "the unique matching render stream has no valid transient process ID".to_owned()
+            } else if !source_is_active {
+                "the unique matching render stream is not currently active".to_owned()
+            } else if !endpoint_is_active_sink {
+                "the unique matching output endpoint is not an active render endpoint".to_owned()
+            } else if !intent_shape_is_relayable {
+                "the route does not use a supported application-source to render-endpoint intent shape".to_owned()
+            } else if !route_status_relayable {
+                format!("route preflight is not eligible for experimental relay: {}", route.detail)
+            } else if route.endpoint_id.as_ref().map_or(true, |id| id.trim().is_empty())
+                || route
+                    .endpoint_backend_object_id
+                    .as_ref()
+                    .map_or(true, |id| id.trim().is_empty())
+            {
+                "the unique matching output endpoint has no live backend ID".to_owned()
+            } else {
+                format!("route preflight is not eligible for experimental relay: {}", route.detail)
+            };
+        }
     }
+    preflight
 }
 
 fn preflight_route(
@@ -139,6 +270,8 @@ fn preflight_route(
         endpoint_id: None,
         endpoint_backend_object_id: None,
         inventory_truncated: graph.truncated,
+        experimental_relay_eligibility: ExperimentalRelayEligibility::Unavailable,
+        experimental_relay_detail: String::new(),
         detail: String::new(),
     };
 

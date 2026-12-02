@@ -50,9 +50,10 @@ use ozma_audio::{
     AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
     AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
+    ExperimentalRelayEligibility,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
-    preflight_audio_routes, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
-    DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
+    preflight_audio_routes_with_experimental_relay, SweepOutcome, SweepProfile, SweepRequest,
+    DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -5409,6 +5410,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/graph", get(audio_graph_get))
         .route("/audio/routing-preflight", get(audio_routing_preflight_get))
+        .route(
+            "/audio/routing-intent/:route_id/experimental-relay",
+            post(audio_saved_route_experimental_relay_start_post),
+        )
         .route(
             "/audio/endpoints/controls",
             get(audio_endpoint_controls_get).post(audio_endpoint_controls_post),
@@ -11654,7 +11659,18 @@ async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Re
         Ok(graph) => graph,
         Err(response) => return response,
     };
-    let preflight: AudioIntentPreflight = preflight_audio_routes(&document, &graph);
+    #[cfg(windows)]
+    let relay_available = control
+        .process_relay_manager()
+        .is_some()
+        && crate::windows_process_loopback::check_runtime_support().is_ok();
+    #[cfg(not(windows))]
+    let relay_available = false;
+    let preflight: AudioIntentPreflight = preflight_audio_routes_with_experimental_relay(
+        &document,
+        &graph,
+        relay_available,
+    );
     Json(serde_json::json!({
         "ok": true,
         "backend": backend,
@@ -11663,6 +11679,154 @@ async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Re
         "preflight": preflight,
     }))
     .into_response()
+}
+
+/// Start the manual experimental relay for one durable saved route ID. The
+/// node reloads intent and resolves a fresh graph; callers cannot supply a PID
+/// or endpoint handle.
+async fn audio_saved_route_experimental_relay_start_post(
+    State(state): State<ConnectionState>,
+    axum::extract::Path(route_id): axum::extract::Path<String>,
+) -> Response {
+    let route_id = route_id.trim();
+    if route_id.is_empty()
+        || route_id.len() > 128
+        || route_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-route-id-invalid",
+            "route_id must be non-empty, at most 128 bytes, and contain no control characters",
+        );
+    }
+    #[cfg(windows)]
+    {
+        let Some(control) = state.audio.as_ref() else {
+            return audio_intent_store_unsupported();
+        };
+        let Some(store) = control.intent_store() else {
+            return audio_intent_store_unsupported();
+        };
+        if control.endpoint_service().is_none() {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-route-relay-unsupported",
+                "route-scoped experimental relay requires Windows Core Audio inventory",
+            );
+        }
+        let Some(manager) = control.process_relay_manager().cloned() else {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-route-relay-unavailable",
+                "Windows experimental process relay is unavailable on this node",
+            );
+        };
+        if let Err(error) = crate::windows_process_loopback::check_runtime_support() {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-route-relay-unavailable",
+                &error,
+            );
+        }
+        let document = match store.load() {
+            Ok(document) => document,
+            Err(error) => return audio_intent_error_response(error),
+        };
+        if document
+            .routes
+            .iter()
+            .filter(|route| route.id == route_id)
+            .count()
+            != 1
+        {
+            return compat_error(
+                StatusCode::CONFLICT,
+                "audio-route-relay-route-ambiguous",
+                "route_id must resolve to exactly one saved route in the current intent document",
+            );
+        }
+        let graph = match audio_graph_snapshot(control, document.clone(), false).await {
+            Ok(graph) => graph,
+            Err(response) => return response,
+        };
+        let preflight = preflight_audio_routes_with_experimental_relay(&document, &graph, true);
+        let matching = preflight
+            .routes
+            .iter()
+            .filter(|route| route.route_id == route_id)
+            .collect::<Vec<_>>();
+        let route = match matching.as_slice() {
+            [route] => *route,
+            _ => {
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-relay-route-ambiguous",
+                    "route_id did not resolve to exactly one preflight row",
+                )
+            }
+        };
+        if route.experimental_relay_eligibility != ExperimentalRelayEligibility::Eligible {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "code": "audio-route-relay-ineligible",
+                    "error": route.experimental_relay_detail.clone(),
+                    "experimental": true,
+                    "applies_routes": false,
+                    "preflight": route,
+                })),
+            )
+                .into_response();
+        }
+        let (Some(process_id), Some(endpoint_backend_id)) = (
+            route.process_id,
+            route.endpoint_backend_object_id.clone(),
+        ) else {
+            return compat_error(
+                StatusCode::CONFLICT,
+                "audio-route-relay-runtime-target-missing",
+                "preflight did not resolve a current process and endpoint backend ID",
+            );
+        };
+        let preflight = (*route).clone();
+        return match tokio::task::spawn_blocking(move || {
+            manager.start(process_id, endpoint_backend_id)
+        })
+        .await
+        {
+            Ok(Ok(relay)) => (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "experimental": true,
+                    "applies_routes": false,
+                    "preflight": preflight,
+                    "relay": relay,
+                })),
+            )
+                .into_response(),
+            Ok(Err(error)) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-route-relay-start-failed",
+                &error,
+            ),
+            Err(error) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-route-relay-worker-failed",
+                &error.to_string(),
+            ),
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-route-relay-unsupported",
+            "route-scoped experimental relay is only available on Windows nodes",
+        )
+    }
 }
 
 fn pipewire_audio_graph(

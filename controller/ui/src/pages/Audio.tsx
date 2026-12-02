@@ -248,6 +248,8 @@ interface WindowsRoutePreflight {
   endpoint_id?: string | null
   endpoint_backend_object_id?: string | null
   inventory_truncated: boolean
+  experimental_relay_eligibility: 'unavailable' | 'ineligible' | 'eligible'
+  experimental_relay_detail: string
   detail: string
 }
 
@@ -510,7 +512,7 @@ function WindowsSavedRouteRelay({
   relays: WindowsProcessRelay[]
   activeRelayCount: number
   pending: boolean
-  onStart: (processId: number, endpointId: string) => void
+  onStart: (routeId: string) => void
   onStop: (routeId: string) => void
 }) {
   const processId = preflight?.process_id
@@ -525,13 +527,11 @@ function WindowsSavedRouteRelay({
   const activeElsewhere = Boolean(activeRelay && activeRelay.endpoint_id !== endpointId)
   const atCapacity = !activeRelay && activeRelayCount >= 4
   const latestRelay = activeRelay ?? [...processRelays].reverse()[0]
-  const durableTargetReady = preflight?.status === 'ready_but_unapplied'
-    || (preflight?.status === 'unsupported_capability' && /routing capability/i.test(preflight.detail))
   const canStartRelay = Boolean(
     route.enabled
       && processId != null
       && endpointId
-      && durableTargetReady
+      && preflight?.experimental_relay_eligibility === 'eligible'
   )
   const preflightStatusLabel = preflight?.status.replaceAll('_', ' ')
   const relayStateLabel = latestRelay?.status === 'experimental_starting'
@@ -556,11 +556,16 @@ function WindowsSavedRouteRelay({
       ) : (
         <p className="text-xs text-red-300">{preflightError ?? 'Preflight result is unavailable.'}</p>
       )}
+      {preflight && (
+        <p className="text-xs text-oz-muted">
+          Experimental relay eligibility: {preflight.experimental_relay_eligibility.replaceAll('_', ' ')} · {preflight.experimental_relay_detail}
+        </p>
+      )}
       {preflightError && preflight && <p className="text-xs text-red-300">Preflight refresh failed: {preflightError}</p>}
       {canStartRelay && processId != null && endpointId && (
         <>
           <p className="text-xs text-oz-muted">
-            Separate experimental action targeting transient PID {processId} and this preflight-resolved endpoint. It is manual, not automatic, and does not apply or realize the saved route.
+            Separate manual action. The node reloads this durable route ID and independently resolves its transient PID and output from a fresh graph before starting. This does not apply or realize the saved route.
           </p>
           {latestRelay && (
             <p className="text-xs text-oz-muted">
@@ -580,7 +585,7 @@ function WindowsSavedRouteRelay({
             >Stop experimental relay</button>
           ) : (
             <button
-              onClick={() => onStart(processId, endpointId)}
+              onClick={() => onStart(route.id)}
               disabled={pending || Boolean(activeRelay) || atCapacity}
               className="rounded bg-amber-400/15 px-3 py-2 text-xs text-amber-100 hover:bg-amber-400/25 disabled:opacity-40"
             >Start experimental relay</button>
@@ -588,7 +593,7 @@ function WindowsSavedRouteRelay({
         </>
       )}
       {route.enabled && preflight && !canStartRelay && !preflightLoading && !preflightError && (
-        <p className="text-xs text-oz-muted">The planner did not provide an unambiguous active render stream and output endpoint suitable for a manual experimental relay.</p>
+        <p className="text-xs text-oz-muted">The current preflight did not establish experimental relay eligibility. Refreshing preflight does not start a relay.</p>
       )}
       <p className="text-xs text-oz-muted">
         Input packet/frame and Core Audio silent-flag counts are diagnostic only; samples are not inspected. Lease counts do not prove all source sessions were found or continuously muted. WASAPI frames submitted are not acoustic confirmation. Experimental and transient only; the 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
@@ -1131,6 +1136,23 @@ function WindowsCoreAudioPanel({
       await refreshProcessRelays()
     } catch (error) {
       setRelayError(error instanceof Error ? error.message : 'Could not start experimental process relay')
+    } finally {
+      setRelayActionPending(false)
+    }
+  }
+
+  const startSavedRouteRelay = async (routeId: string) => {
+    setRelayActionPending(true)
+    setRelayError(null)
+    try {
+      const query = new URLSearchParams({ node_id: selectedNodeId })
+      await windowsAudioJson(
+        `/audio/routing-intent/${encodeURIComponent(routeId)}/experimental-relay?${query}`,
+        { method: 'POST' }
+      )
+      await Promise.all([refreshProcessRelays(), refresh()])
+    } catch (error) {
+      setRelayError(error instanceof Error ? error.message : 'Could not start experimental relay for saved route')
     } finally {
       setRelayActionPending(false)
     }
@@ -1872,7 +1894,7 @@ function WindowsCoreAudioPanel({
                         relays={processRelays}
                         activeRelayCount={activeRelayCount}
                         pending={relayActionPending}
-                        onStart={(processId, selectedEndpointId) => void startProcessRelay(processId, selectedEndpointId)}
+                        onStart={(routeId) => void startSavedRouteRelay(routeId)}
                         onStop={(relayId) => void stopProcessRelay(relayId)}
                       />
                     </li>

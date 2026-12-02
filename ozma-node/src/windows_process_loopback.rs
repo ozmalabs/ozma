@@ -39,6 +39,12 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(12);
 /// Minimum Windows build with process-loopback activation support.
 pub const MINIMUM_SUPPORTED_BUILD: u32 = 20_348;
 
+/// Verify the runtime supports Windows process-loopback activation without
+/// opening or muting any audio session.
+pub fn check_runtime_support() -> Result<(), String> {
+    check_minimum_windows_build()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessLoopbackFormat {
     pub format_tag: u16,

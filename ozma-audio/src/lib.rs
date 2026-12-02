@@ -144,8 +144,9 @@ pub use model::{
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pipewire::PipeWireCapture;
 pub use preflight::{
-    preflight_audio_routes, AudioIntentPreflight, AudioRoutePreflight,
-    AudioRoutePreflightStatus,
+    preflight_audio_routes, preflight_audio_routes_with_experimental_relay,
+    AudioIntentPreflight, AudioRoutePreflight, AudioRoutePreflightStatus,
+    ExperimentalRelayEligibility,
 };
 pub use room::{
     validate_profile, RoomProfileStore, MAX_ROOM_PROFILE_BYTES, MAX_ROOM_PROFILE_TEXT,

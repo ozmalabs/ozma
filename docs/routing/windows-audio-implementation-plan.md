@@ -200,13 +200,24 @@ Windows runtime behavior has not yet been qualified.
   relay; `ready_but_unapplied` is not an applied route.
 - The node exposes that planner through read-only `GET
   /audio/routing-preflight`, which loads the configured saved intent and
-  assesses it against a fresh bounded graph snapshot. The controller provides
-  an authenticated READ proxy, and the Audio page displays each planner status
-  and reason. When both sides resolve uniquely, the UI may offer a separate
-  manual experimental relay using the planner's transient PID and endpoint
-  reference; this does not apply the durable route and is never started
-  automatically. Preflight state is cleared while a new graph/intent assessment
-  is pending or when its inputs change.
+  assesses it against a fresh bounded graph snapshot. Normal route status stays
+  `unsupported_capability` while Windows lacks generic route application. A
+  separate experimental-relay eligibility result is available only when the
+  process-loopback runtime is supported and one exact enabled application and
+  active output resolve in a complete inventory with an active source stream
+  and transient PID. This eligibility permits an attempt only; it does not
+  change normal route status or imply `applies_routes`.
+- A route-scoped `POST /audio/routing-intent/{route_id}/experimental-relay`
+  accepts only the durable route ID. The node reloads the intent, takes a fresh
+  graph snapshot, recomputes eligibility, requires exactly one matching route
+  and preflight result, then resolves the transient PID and endpoint backend ID
+  itself. The response carries `experimental: true`, `applies_routes: false`,
+  the fresh preflight result, and relay status. The controller exposes a
+  write-scoped proxy and the UI starts it only after an explicit button press;
+  graph refreshes and saved-route matrix changes never start it. The generic
+  transient-PID relay endpoint remains for compatibility. This relay still
+  does not apply the durable route and remains subject to the documented
+  duplication and acoustic-output limitations.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
