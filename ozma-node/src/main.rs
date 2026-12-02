@@ -4625,7 +4625,7 @@ async fn run() -> std::process::ExitCode {
             .with_keyboard_layout(args.keyboard_layout)
             .with_codecs(codec_status)
             .with_codec_control(codec_control)
-            .with_audio(audio_control)
+            .with_audio(audio_control.clone())
             .with_usb(usb_control)
             .with_webrtc(webrtc_control.clone())
             .with_video_encoding(video_encoding)

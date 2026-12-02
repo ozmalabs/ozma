@@ -142,6 +142,7 @@ zbus               = { version = "4.4", default-features = false, features = ["t
 # Optional AIDA64 shared-memory/Registry bridge. The Win32 calls are only
 # compiled on Windows; Linux/macOS builds use the portable protocol layer.
 [target.'cfg(windows)'.dependencies]
+uuid = { workspace = true }
 winapi = { version = "0.3", features = [
     "basetsd",
     "errhandlingapi",

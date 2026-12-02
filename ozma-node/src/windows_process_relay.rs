@@ -404,7 +404,7 @@ impl ProcessCaptureGroup {
             Arc::clone(&fanout_dropped_frames),
         )?;
         let renderer = match WindowsWasapiRenderConsumer::start(
-            endpoint_id,
+            endpoint_id.clone(),
             self.format.clone(),
             receiver,
         ) {
@@ -888,7 +888,7 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process relay status lock poisoned".to_owned());
         }
 
-        let mut capture = match expected_application_id.as_ref() {
+        let capture = match expected_application_id.as_ref() {
             Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
                 target_process_id,
                 application_id.clone(),
