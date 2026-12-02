@@ -40,8 +40,20 @@ interface WindowsEndpoint {
   active: boolean
   default_roles?: string[]
   native_channel_configuration?: WindowsNativeChannelConfiguration | null
+  shared_mode_mix_format?: WindowsEndpointMixFormat | null
   meter?: WindowsEndpointMeter | null
   capabilities?: { volume?: boolean; mute?: boolean; channel_configuration?: boolean }
+}
+
+interface WindowsEndpointMixFormat {
+  format_tag: number
+  channels: number
+  sample_rate_hz: number
+  bits_per_sample: number
+  block_align: number
+  valid_bits_per_sample?: number | null
+  channel_mask?: number | null
+  sub_format_guid?: string | null
 }
 
 interface WindowsEndpointMeter {
@@ -2472,6 +2484,24 @@ function WindowsCoreAudioPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {endpoints.map((endpoint) => {
               const speakers = endpoint.native_channel_configuration?.speakers ?? []
+              const mixFormat = endpoint.shared_mode_mix_format
+              const mixRate = mixFormat
+                ? (mixFormat.sample_rate_hz % 1000 === 0
+                  ? `${mixFormat.sample_rate_hz / 1000} kHz`
+                  : `${(mixFormat.sample_rate_hz / 1000).toFixed(1)} kHz`)
+                : ''
+              const mixTag = mixFormat?.format_tag === 1
+                ? 'PCM'
+                : mixFormat?.format_tag === 3
+                  ? 'IEEE float'
+                  : mixFormat?.format_tag === 0xfffe
+                    ? 'WAVEFORMATEXTENSIBLE'
+                    : mixFormat ? `WAVE tag 0x${mixFormat.format_tag.toString(16).padStart(4, '0')}` : ''
+              const mixBits = mixFormat
+                ? `${mixFormat.valid_bits_per_sample && mixFormat.valid_bits_per_sample !== mixFormat.bits_per_sample
+                  ? `${mixFormat.valid_bits_per_sample} valid / `
+                  : ''}${mixFormat.bits_per_sample} bit`
+                : ''
               return (
                 <article key={endpoint.id} className="bg-oz-surface rounded-xl p-4 border border-white/5">
                   <div className="flex items-start justify-between gap-3">
@@ -2486,6 +2516,15 @@ function WindowsCoreAudioPanel({
                           ? `Native Windows speaker layout${speakers.length ? ` · ${speakers.join(', ')}` : ''}`
                           : 'Native channel layout unavailable'}
                       </p>
+                      {mixFormat && (
+                        <p
+                          className="text-xs text-oz-muted mt-1"
+                          title={`Current shared-mode mix format${mixFormat.channel_mask != null ? ` · channel mask 0x${mixFormat.channel_mask.toString(16)}` : ''}${mixFormat.sub_format_guid ? ` · subtype ${mixFormat.sub_format_guid}` : ''}`}
+                        >
+                          Current shared-mode mix · {mixFormat.channels} ch · {mixRate} · {mixBits} · {mixTag}
+                          {mixFormat.channel_mask != null ? ` · mask 0x${mixFormat.channel_mask.toString(16)}` : ''}
+                        </p>
+                      )}
                       {endpoint.meter && (
                         <div className="mt-3 space-y-2" aria-label="Windows endpoint peak meter">
                           {endpoint.meter.status === 'available' && typeof endpoint.meter.overall_peak === 'number' ? (

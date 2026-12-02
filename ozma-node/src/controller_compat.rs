@@ -14407,6 +14407,7 @@ fn pipewire_audio_graph(
                 active: true,
                 default_roles: Vec::new(),
                 native_channel_configuration: None,
+                shared_mode_mix_format: None,
                 meter: None,
                 capabilities: AudioCapabilities {
                     capture: direction == AudioDirection::Source,
@@ -16553,6 +16554,7 @@ mod tests {
             active: true,
             default_roles,
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime {
@@ -16673,6 +16675,7 @@ mod tests {
             active: false,
             default_roles: Vec::new(),
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime {
@@ -16705,6 +16708,7 @@ mod tests {
             active: true,
             default_roles: Vec::new(),
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime {
@@ -16737,6 +16741,7 @@ mod tests {
             active: true,
             default_roles: Vec::new(),
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime {
@@ -16891,6 +16896,7 @@ mod tests {
                 active: true,
                 default_roles: Vec::new(),
                 native_channel_configuration: None,
+                shared_mode_mix_format: None,
                 meter: None,
                 capabilities: AudioCapabilities::default(),
                 runtime: AudioRuntime {
@@ -17021,6 +17027,7 @@ mod tests {
             active: true,
             default_roles: Vec::new(),
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime {
@@ -25230,6 +25237,7 @@ mod tests {
             active: false,
             default_roles: Vec::new(),
             native_channel_configuration: None,
+            shared_mode_mix_format: None,
             meter: None,
             capabilities: AudioCapabilities::default(),
             runtime: AudioRuntime::default(),
