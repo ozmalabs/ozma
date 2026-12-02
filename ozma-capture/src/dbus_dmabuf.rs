@@ -1356,10 +1356,11 @@ impl MappedDmaBuf {
         let luma_row = self.row_slice(luma, source_y, x, width)?;
         let (chroma_map, chroma_offset, chroma_stride) = if self.contiguous_nv12 {
             // v1 contiguous NV12: UV starts after all luma rows in the same fd.
-            let offset = luma
-                .offset
-                .checked_add(luma.stride * self.backing_height as usize)
-                .ok_or_else(|| DmaBufError::Geometry("NV12 chroma offset overflows".to_owned()))?;
+            let offset = contiguous_nv12_chroma_offset(
+                luma.offset,
+                luma.stride,
+                self.backing_height as usize,
+            )?;
             (&luma.map, offset, luma.stride)
         } else {
             let chroma = &self.planes[1];
@@ -1442,6 +1443,20 @@ impl MappedDmaBuf {
         }
         Ok(())
     }
+}
+
+fn contiguous_nv12_chroma_offset(
+    luma_offset: usize,
+    luma_stride: usize,
+    backing_height: usize,
+) -> Result<usize, DmaBufError> {
+    luma_offset
+        .checked_add(
+            luma_stride
+                .checked_mul(backing_height)
+                .ok_or_else(|| DmaBufError::Geometry("NV12 chroma offset overflows".to_owned()))?,
+        )
+        .ok_or_else(|| DmaBufError::Geometry("NV12 chroma offset overflows".to_owned()))
 }
 
 fn bgra_buffer_len(width: usize, height: usize) -> Result<usize, DmaBufError> {
@@ -2319,6 +2334,18 @@ mod tests {
             mapped.snapshot_bgra().unwrap(),
             vec![255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
         );
+    }
+
+    #[test]
+    fn rejects_contiguous_nv12_chroma_offset_overflow() {
+        assert!(matches!(
+            contiguous_nv12_chroma_offset(0, usize::MAX, 2),
+            Err(DmaBufError::Geometry(message)) if message == "NV12 chroma offset overflows"
+        ));
+        assert!(matches!(
+            contiguous_nv12_chroma_offset(usize::MAX, 1, 1),
+            Err(DmaBufError::Geometry(message)) if message == "NV12 chroma offset overflows"
+        ));
     }
 
     #[test]
