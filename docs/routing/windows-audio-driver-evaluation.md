@@ -341,6 +341,30 @@ written license/signing details only after or alongside the TVirtAudio
 evaluation. Do not use its default changer in production without a documented
 and supportable mechanism.
 
+##### Public product and evaluation limitations — 2026-12-03
+
+The vendor's [product page](https://www.virtualaudiostreaming.net/) lists the
+current standalone application as version 4.2, updated 2023-03-06, and claims
+Windows 11 support and a Microsoft-signed virtual sound-card driver. Its
+[FAQ](https://www.virtualaudiostreaming.net/faq.html) says versions 1.5 and
+later have a digitally signed driver, but does not identify the signer, catalog,
+INF decoration, current package hash, or retail kernel-policy result. These
+statements do not qualify the SDK's exact redistributable package.
+
+The FAQ also says the trial inserts spoken trial notices and can accumulate
+latency over time, so it cannot be used for meaningful latency or audio-quality
+qualification. The vendor's [multiple-instance guide](https://www.virtualaudiostreaming.net/create-multiple-instances-of-virtual-sound-card.html)
+says the default setup installs one virtual card/cable and mixes streams sent
+to it; separate cards require an elevated `devsetup` invocation, and removing
+the identical-name restriction requires a vendor-supplied file for paid users.
+This raises additional installer elevation, per-app isolation, and stable
+endpoint-identity questions for Ozma. **Updated decision: retain only as a
+conditional comparison candidate.** Before any integration decision, obtain
+the exact SDK package, verify its current driver under kernel policy, identify
+the default-device API mechanism, and test independent app routing and
+multi-instance lifecycle on retail Windows. The vendor's general Microsoft
+signature claim is not a substitute for those checks.
+
 #### Effect on the driver go/no-go
 
 These OEM SDKs materially improve the candidate list: Ozma can test an existing
