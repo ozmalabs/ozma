@@ -16540,6 +16540,96 @@ mod tests {
     use std::time::Duration;
     use tower::ServiceExt;
 
+    fn graph_observation_endpoint(
+        id: &str,
+        direction: AudioDirection,
+        default_roles: Vec<AudioDeviceRole>,
+    ) -> AudioEndpoint {
+        AudioEndpoint {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind: AudioEndpointKind::Physical,
+            direction,
+            active: true,
+            default_roles,
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".to_owned()),
+                backend_object_id: None,
+                detail: None,
+            },
+        }
+    }
+
+    #[test]
+    fn windows_graph_observation_tracks_default_changes_between_snapshots() {
+        let control = AudioControl::unconfigured();
+        let first = vec![
+            graph_observation_endpoint(
+                "render-a",
+                AudioDirection::Sink,
+                vec![AudioDeviceRole::Console],
+            ),
+            graph_observation_endpoint(
+                "capture-a",
+                AudioDirection::Source,
+                vec![AudioDeviceRole::Communications],
+            ),
+        ];
+        let initial = control.observe_windows_graph(&first, Some("render-a"), Some("capture-a"));
+        assert!(!initial.observed);
+        assert!(!initial.system_defaults_changed);
+
+        let render_changed = vec![
+            graph_observation_endpoint(
+                "render-b",
+                AudioDirection::Sink,
+                vec![AudioDeviceRole::Console],
+            ),
+            first[1].clone(),
+        ];
+        let render_change =
+            control.observe_windows_graph(&render_changed, Some("render-b"), Some("capture-a"));
+        assert!(render_change.observed);
+        assert!(render_change.system_defaults_changed);
+
+        let unchanged =
+            control.observe_windows_graph(&render_changed, Some("render-b"), Some("capture-a"));
+        assert!(unchanged.observed);
+        assert!(!unchanged.system_defaults_changed);
+
+        let capture_changed = vec![
+            render_changed[0].clone(),
+            graph_observation_endpoint(
+                "capture-b",
+                AudioDirection::Source,
+                vec![AudioDeviceRole::Communications],
+            ),
+        ];
+        let capture_change =
+            control.observe_windows_graph(&capture_changed, Some("render-b"), Some("capture-b"));
+        assert!(capture_change.system_defaults_changed);
+
+        let role_changed = vec![
+            graph_observation_endpoint(
+                "render-b",
+                AudioDirection::Sink,
+                vec![AudioDeviceRole::Multimedia],
+            ),
+            capture_changed[1].clone(),
+        ];
+        let role_change =
+            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"));
+        assert!(role_change.system_defaults_changed);
+
+        let after_role_change =
+            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"));
+        assert!(!after_role_change.system_defaults_changed);
+    }
+
     #[test]
     fn windows_default_policy_keeps_missing_output_selection_as_saved_intent() {
         let defaults = windows_audio_defaults(
