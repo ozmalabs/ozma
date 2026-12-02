@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -38,7 +40,7 @@ pub struct ProcessMuteLeaseInfo {
     pub target_pid: u32,
     /// Process tree observed at initial acquisition; refreshes may update it.
     pub process_ids: Vec<u32>,
-    /// Sessions covered at initial acquisition; this is not a live counter.
+    /// Sessions covered at initial acquisition.
     pub initial_session_count: usize,
 }
 
@@ -51,21 +53,32 @@ enum Command {
 /// requests restore and waits best-effort.
 pub struct WindowsProcessMuteLease {
     pub info: ProcessMuteLeaseInfo,
+    tracked_session_count: Arc<AtomicUsize>,
     commands: Option<Sender<Command>>,
     worker: Option<JoinHandle<Result<(), String>>>,
 }
 
 impl WindowsProcessMuteLease {
     pub fn acquire(target_pid: u32) -> Result<Self, String> {
+        let tracked_session_count = Arc::new(AtomicUsize::new(0));
+        let worker_tracked_session_count = Arc::clone(&tracked_session_count);
         let (command_tx, command_rx) = mpsc::channel();
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name(format!("ozma-process-mute-{target_pid}"))
-            .spawn(move || mute_worker(target_pid, command_rx, startup_tx))
+            .spawn(move || {
+                mute_worker(
+                    target_pid,
+                    command_rx,
+                    worker_tracked_session_count,
+                    startup_tx,
+                )
+            })
             .map_err(|error| format!("could not start session-mute worker: {error}"))?;
         match startup_rx.recv() {
             Ok(Ok(info)) => Ok(Self {
                 info,
+                tracked_session_count,
                 commands: Some(command_tx),
                 worker: Some(worker),
             }),
@@ -104,12 +117,20 @@ impl WindowsProcessMuteLease {
                     .map_err(|_| "session-mute worker panicked during restore".to_owned())?
             })
             .unwrap_or_else(|| Ok(()));
+        self.tracked_session_count.store(0, Ordering::Release);
         response.unwrap_or(worker_result)
     }
 
     /// True when the poll/restore worker has terminated unexpectedly.
     pub fn worker_finished(&self) -> bool {
         self.worker.as_ref().is_some_and(JoinHandle::is_finished)
+    }
+
+    /// Number of sessions currently retained by this lease for mute upkeep
+    /// and eventual restoration. This does not prove continuous mute coverage
+    /// or that every source session was discovered.
+    pub fn tracked_session_count(&self) -> usize {
+        self.tracked_session_count.load(Ordering::Acquire)
     }
 }
 
@@ -122,6 +143,7 @@ impl Drop for WindowsProcessMuteLease {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+        self.tracked_session_count.store(0, Ordering::Release);
     }
 }
 
@@ -200,6 +222,7 @@ impl Drop for WorkerLease {
 fn mute_worker(
     target_pid: u32,
     commands: Receiver<Command>,
+    tracked_session_count: Arc<AtomicUsize>,
     startup: SyncSender<Result<ProcessMuteLeaseInfo, String>>,
 ) -> Result<(), String> {
     let _com = match ComGuard::initialize() {
@@ -242,8 +265,11 @@ fn mute_worker(
         process_ids,
         initial_session_count: lease.sessions.len(),
     };
+    tracked_session_count.store(lease.sessions.len(), Ordering::Release);
     if startup.send(Ok(info)).is_err() {
-        return lease.restore();
+        let result = lease.restore();
+        tracked_session_count.store(0, Ordering::Release);
+        return result;
     }
 
     loop {
@@ -251,12 +277,18 @@ fn mute_worker(
             Ok(Command::Restore(response)) => {
                 let result = lease.restore();
                 let _ = response.send(result.clone());
+                tracked_session_count.store(0, Ordering::Release);
                 return result;
             }
-            Err(RecvTimeoutError::Disconnected) => return lease.restore(),
+            Err(RecvTimeoutError::Disconnected) => {
+                let result = lease.restore();
+                tracked_session_count.store(0, Ordering::Release);
+                return result;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 if let Err(error) = refresh_membership(target_pid, &mut lease) {
                     let restore = lease.restore();
+                    tracked_session_count.store(0, Ordering::Release);
                     return Err(match restore {
                         Ok(()) => format!(
                             "process/session refresh failed; all leased mute states were restored: {error}"
@@ -266,6 +298,7 @@ fn mute_worker(
                         ),
                     });
                 }
+                tracked_session_count.store(lease.sessions.len(), Ordering::Release);
             }
         }
     }

@@ -35,6 +35,8 @@ pub struct WindowsProcessRelayStatus {
     pub input_packets_received: u64,
     pub input_frames_received: u64,
     pub silent_packets_received: u64,
+    pub source_sessions_initial: u64,
+    pub source_sessions_tracked: u64,
     pub rendered_frames: u64,
     pub dropped_frames: u64,
     pub source_session_poll_interval_ms: u64,
@@ -139,6 +141,8 @@ impl WindowsProcessRelayManager {
                 return Err(format!("source-session mute lease startup failed: {error}"));
             }
         };
+        let source_sessions_initial = mute_lease.info.initial_session_count as u64;
+        let source_sessions_tracked = mute_lease.tracked_session_count() as u64;
         let chunks = match capture.take_chunks() {
             Ok(chunks) => chunks,
             Err(error) => {
@@ -181,6 +185,8 @@ impl WindowsProcessRelayManager {
             input_packets_received: 0,
             input_frames_received: 0,
             silent_packets_received: 0,
+            source_sessions_initial,
+            source_sessions_tracked,
             rendered_frames: 0,
             dropped_frames: 0,
             source_session_poll_interval_ms: 500,
@@ -303,6 +309,11 @@ fn supervise_relay(
                 snapshot.silent_packets_received = render.silent_packets_received();
                 snapshot.rendered_frames = render.rendered_frames();
                 snapshot.dropped_frames = render.dropped_frames();
+                snapshot.source_sessions_tracked = workers
+                    .mute_lease
+                    .as_ref()
+                    .map(|lease| lease.tracked_session_count() as u64)
+                    .unwrap_or(0);
                 if snapshot.rendered_frames > 0 {
                     snapshot.status = "experimental_rendering_unverified".to_owned();
                     snapshot.detail = Some("Frames were submitted to the WASAPI render client; this is not confirmation of acoustic output. Input packet/frame and Core Audio silent-flag counts are diagnostic only. Interaction with source-session mute has not been validated.".to_owned());
@@ -332,6 +343,7 @@ fn supervise_relay(
         });
     }
     if let Ok(mut snapshot) = status.lock() {
+        snapshot.source_sessions_tracked = 0;
         if let Some(error) = terminal_error {
             snapshot.status = "failed".to_owned();
             snapshot.error = Some(error.clone());

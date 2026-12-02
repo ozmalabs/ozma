@@ -129,7 +129,10 @@ Windows runtime behavior has not yet been qualified.
   and frames plus packets marked silent by Core Audio, alongside submitted and
   dropped render frames. The UI labels these as transport diagnostics only:
   packet flags are counted without inspecting samples, and successful WASAPI
-  buffer submission is not confirmation of acoustic output.
+  buffer submission is not confirmation of acoustic output. Relay status also
+  reports the initial mute-lease session count and the live number of sessions
+  tracked for mute upkeep/restoration. These counts do not prove that every
+  source session was discovered or continuously muted.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
