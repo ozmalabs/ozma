@@ -130,6 +130,10 @@ pub struct AudioEndpoint {
     /// Native channel configuration read from the endpoint topology when exposed.
     #[serde(default)]
     pub native_channel_configuration: Option<AudioNativeChannelConfiguration>,
+    /// Current shared-mode mix format returned by the Windows endpoint, when
+    /// the backend can read it. This is not a list of all supported formats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_mode_mix_format: Option<AudioEndpointMixFormat>,
     /// Current Core Audio endpoint peak meter when the backend exposes it.
     /// This is a snapshot observation, not route realization or acoustic output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,6 +142,88 @@ pub struct AudioEndpoint {
     pub capabilities: AudioCapabilities,
     /// Current backend object and realization state, if present.
     pub runtime: AudioRuntime,
+}
+
+/// One endpoint's current shared-mode mix format.
+///
+/// For Windows this mirrors the useful fields from
+/// `IAudioClient::GetMixFormat`. It describes the current shared-mode engine
+/// format only; it does not enumerate formats accepted by the endpoint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioEndpointMixFormat {
+    pub format_tag: u16,
+    pub channels: u16,
+    pub sample_rate_hz: u32,
+    pub bits_per_sample: u16,
+    pub block_align: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_bits_per_sample: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_mask: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_format_guid: Option<String>,
+}
+
+impl AudioEndpointMixFormat {
+    /// Parse the fixed WAVEFORMATEX prefix and, when present, the standard
+    /// WAVEFORMATEXTENSIBLE fields from Windows' native little-endian layout.
+    /// Unknown extension payload is ignored. Malformed/truncated input is
+    /// rejected instead of being reported as an endpoint format.
+    pub fn from_wave_format_bytes(bytes: &[u8]) -> Option<Self> {
+        fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+            Some(u16::from_le_bytes(
+                bytes.get(offset..offset + 2)?.try_into().ok()?,
+            ))
+        }
+        fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+            Some(u32::from_le_bytes(
+                bytes.get(offset..offset + 4)?.try_into().ok()?,
+            ))
+        }
+
+        const WAVE_FORMAT_EXTENSIBLE: u16 = 0xfffe;
+        const WAVEFORMATEX_BYTES: usize = 18;
+        const EXTENSIBLE_BYTES: usize = 40;
+
+        if bytes.len() < WAVEFORMATEX_BYTES {
+            return None;
+        }
+        let format_tag = read_u16(bytes, 0)?;
+        let extension_bytes = read_u16(bytes, 16)? as usize;
+        let (valid_bits_per_sample, channel_mask, sub_format_guid) = if format_tag
+            == WAVE_FORMAT_EXTENSIBLE
+        {
+            if extension_bytes < 22 || bytes.len() < EXTENSIBLE_BYTES {
+                return None;
+            }
+            let guid = &bytes[24..40];
+            let data1 = u32::from_le_bytes(guid[0..4].try_into().ok()?);
+            let data2 = u16::from_le_bytes(guid[4..6].try_into().ok()?);
+            let data3 = u16::from_le_bytes(guid[6..8].try_into().ok()?);
+            let data4 = &guid[8..16];
+            (
+                    Some(read_u16(bytes, 18)?),
+                    Some(read_u32(bytes, 20)?),
+                    Some(format!(
+                        "{data1:08x}-{data2:04x}-{data3:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                        data4[0], data4[1], data4[2], data4[3], data4[4], data4[5], data4[6], data4[7]
+                    )),
+                )
+        } else {
+            (None, None, None)
+        };
+
+        Some(Self {
+            format_tag,
+            channels: read_u16(bytes, 2)?,
+            sample_rate_hz: read_u32(bytes, 4)?,
+            bits_per_sample: read_u16(bytes, 14)?,
+            block_align: read_u16(bytes, 12)?,
+            valid_bits_per_sample,
+            channel_mask,
+            sub_format_guid,
+        })
+    }
 }
 
 /// Availability of one endpoint meter read in the current graph snapshot.
@@ -717,5 +803,79 @@ mod default_policy_status_tests {
             reconcile_audio_default_status(&no_selection, false, true),
             AudioDefaultStatus::NotApplied
         );
+    }
+}
+
+#[cfg(test)]
+mod endpoint_mix_format_tests {
+    use super::AudioEndpointMixFormat;
+
+    #[test]
+    fn parses_waveformatex_shared_mode_fields() {
+        let mut bytes = vec![0; 18];
+        bytes[0..2].copy_from_slice(&1_u16.to_le_bytes()); // PCM
+        bytes[2..4].copy_from_slice(&2_u16.to_le_bytes());
+        bytes[4..8].copy_from_slice(&48_000_u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&192_000_u32.to_le_bytes());
+        bytes[12..14].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[14..16].copy_from_slice(&16_u16.to_le_bytes());
+        bytes[16..18].copy_from_slice(&0_u16.to_le_bytes());
+
+        assert_eq!(
+            AudioEndpointMixFormat::from_wave_format_bytes(&bytes),
+            Some(AudioEndpointMixFormat {
+                format_tag: 1,
+                channels: 2,
+                sample_rate_hz: 48_000,
+                bits_per_sample: 16,
+                block_align: 4,
+                valid_bits_per_sample: None,
+                channel_mask: None,
+                sub_format_guid: None,
+            })
+        );
+    }
+
+    #[test]
+    fn parses_extensible_valid_bits_mask_and_subformat() {
+        let mut bytes = vec![0; 40];
+        bytes[0..2].copy_from_slice(&0xfffe_u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&6_u16.to_le_bytes());
+        bytes[4..8].copy_from_slice(&48_000_u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&576_000_u32.to_le_bytes());
+        bytes[12..14].copy_from_slice(&12_u16.to_le_bytes());
+        bytes[14..16].copy_from_slice(&24_u16.to_le_bytes());
+        bytes[16..18].copy_from_slice(&22_u16.to_le_bytes());
+        bytes[18..20].copy_from_slice(&24_u16.to_le_bytes());
+        bytes[20..24].copy_from_slice(&0x3f_u32.to_le_bytes());
+        // KSDATAFORMAT_SUBTYPE_PCM, as a native GUID structure.
+        bytes[24..28].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[28..30].copy_from_slice(&0_u16.to_le_bytes());
+        bytes[30..32].copy_from_slice(&0x0010_u16.to_le_bytes());
+        bytes[32..40].copy_from_slice(&[0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]);
+
+        assert_eq!(
+            AudioEndpointMixFormat::from_wave_format_bytes(&bytes),
+            Some(AudioEndpointMixFormat {
+                format_tag: 0xfffe,
+                channels: 6,
+                sample_rate_hz: 48_000,
+                bits_per_sample: 24,
+                block_align: 12,
+                valid_bits_per_sample: Some(24),
+                channel_mask: Some(0x3f),
+                sub_format_guid: Some("00000001-0000-0010-8000-00aa00389b71".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_truncated_or_invalid_extensible_formats() {
+        assert!(AudioEndpointMixFormat::from_wave_format_bytes(&[0; 17]).is_none());
+
+        let mut truncated = vec![0; 18];
+        truncated[0..2].copy_from_slice(&0xfffe_u16.to_le_bytes());
+        truncated[16..18].copy_from_slice(&22_u16.to_le_bytes());
+        assert!(AudioEndpointMixFormat::from_wave_format_bytes(&truncated).is_none());
     }
 }

@@ -6,11 +6,10 @@
 
 use ozma_audio::{
     AudioCapabilities, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioEndpointMeter,
-    AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
-    AudioEndpointNotificationKind,
-    AudioEndpointNotificationStatus, AudioNativeChannelConfiguration, AudioRuntime,
-    AudioRuntimeStatus, AudioSpeakerPosition, AudioStream,
+    AudioEndpointMeter, AudioEndpointMixFormat, AudioEndpointNotificationAvailability,
+    AudioEndpointNotificationEvent, AudioEndpointNotificationKind, AudioEndpointNotificationStatus,
+    AudioNativeChannelConfiguration, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
+    AudioStream,
 };
 use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Mutex};
@@ -19,13 +18,12 @@ use windows::core::{implement, Interface, GUID, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender,
-    AudioSessionStateActive,
-    AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
-    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
-    IMMNotificationClient_Impl, IPart, ISimpleAudioVolume, MMDeviceEnumerator,
-    ENDPOINT_HARDWARE_SUPPORT_METER, DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
-    EDataFlow, ERole,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
+    AudioSessionStateExpired, EDataFlow, ERole, IAudioChannelConfig, IAudioClient,
+    IAudioSessionControl2, IAudioSessionManager2, IDeviceTopology, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, IPart, ISimpleAudioVolume,
+    MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    ENDPOINT_HARDWARE_SUPPORT_METER, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -41,6 +39,7 @@ const DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 const MAX_AUDIO_SESSION_STREAMS: usize = 4096;
+const MAX_MIX_FORMAT_BYTES: usize = 256;
 const KNOWN_SPEAKER_MASK: u32 = 0x0003_ffff;
 const MAX_ENDPOINT_NOTIFICATION_EVENTS: usize = 128;
 
@@ -153,8 +152,7 @@ impl EndpointNotificationService {
                         accumulator.detail = Some(error);
                     }
                 }
-            })
-        {
+            }) {
             Ok(thread) => thread,
             Err(error) => {
                 self.record_startup_error(&format!("could not start notification worker: {error}"));
@@ -226,7 +224,10 @@ fn run_notification_worker(
         .map_err(|error| format!("could not register MMDevice notifications: {error}"))?;
     if let Ok(mut accumulator) = accumulator.lock() {
         accumulator.status = AudioEndpointNotificationAvailability::Available;
-        accumulator.detail = Some("MMDevice callbacks registered; event deltas are separate from graph polling".to_owned());
+        accumulator.detail = Some(
+            "MMDevice callbacks registered; event deltas are separate from graph polling"
+                .to_owned(),
+        );
     }
     let _ = stop.recv();
     let unregister = unsafe { enumerator.UnregisterEndpointNotificationCallback(&client) };
@@ -261,7 +262,11 @@ impl EndpointNotificationClient {
 }
 
 impl IMMNotificationClient_Impl for EndpointNotificationClient_Impl {
-    fn OnDeviceStateChanged(&self, device_id: &PCWSTR, new_state: DEVICE_STATE) -> windows::core::Result<()> {
+    fn OnDeviceStateChanged(
+        &self,
+        device_id: &PCWSTR,
+        new_state: DEVICE_STATE,
+    ) -> windows::core::Result<()> {
         self.this.push(AudioEndpointNotificationEvent {
             kind: AudioEndpointNotificationKind::StateChanged,
             endpoint_id: notification_endpoint_id(device_id),
@@ -858,6 +863,7 @@ fn endpoint_from_device(
     // that need the specific probe error can use the explicit read API.
     let native_channel_configuration =
         native_channel_configuration_for_device(device).unwrap_or(None);
+    let shared_mode_mix_format = shared_mode_mix_format_for_device(device).ok().flatten();
     let meter = Some(endpoint_meter_for_device(device));
     let endpoint_controls_available = activate_endpoint_volume(device)
         .ok()
@@ -880,6 +886,7 @@ fn endpoint_from_device(
         active,
         default_roles,
         native_channel_configuration: native_channel_configuration.clone(),
+        shared_mode_mix_format,
         meter,
         capabilities: AudioCapabilities {
             capture: direction == AudioDirection::Source,
@@ -902,6 +909,41 @@ fn endpoint_from_device(
     })
 }
 
+/// Read only the endpoint's current shared-mode mix format. A format probe is
+/// optional inventory data and must not prevent discovery when an inactive or
+/// vendor-specific endpoint rejects IAudioClient activation.
+fn shared_mode_mix_format_for_device(
+    device: &IMMDevice,
+) -> Result<Option<AudioEndpointMixFormat>, String> {
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|error| format!("endpoint audio client unavailable: {error}"))?;
+    let format = unsafe { client.GetMixFormat() }
+        .map_err(|error| format!("endpoint mix format unavailable: {error}"))?;
+    if format.is_null() {
+        return Err("endpoint returned a null mix format".to_owned());
+    }
+    let _format_allocation = MixFormatAllocation(format);
+    let base = unsafe { std::ptr::read_unaligned(format) };
+    let bytes_to_copy = if base.wFormatTag == 0xfffe && base.cbSize >= 22 {
+        40
+    } else {
+        std::mem::size_of::<WAVEFORMATEX>()
+    };
+    if bytes_to_copy > MAX_MIX_FORMAT_BYTES {
+        return Err("endpoint mix format exceeds the supported metadata bound".to_owned());
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(format.cast::<u8>(), bytes_to_copy) };
+    Ok(AudioEndpointMixFormat::from_wave_format_bytes(bytes))
+}
+
+struct MixFormatAllocation(*mut WAVEFORMATEX);
+
+impl Drop for MixFormatAllocation {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(Some(self.0.cast())) };
+    }
+}
+
 /// Read one fresh Core Audio meter snapshot. A missing interface is reported
 /// as unsupported; a transient activation/read failure is unavailable. Neither
 /// case is encoded as a zero peak.
@@ -909,7 +951,9 @@ fn endpoint_meter_for_device(device: &IMMDevice) -> AudioEndpointMeter {
     let meter: IAudioMeterInformation = match unsafe { device.Activate(CLSCTX_ALL, None) } {
         Ok(meter) => meter,
         Err(error) if error.code() == HRESULT(0x8000_4002_u32 as i32) => {
-            return AudioEndpointMeter::unsupported("Core Audio peak meter interface is unsupported")
+            return AudioEndpointMeter::unsupported(
+                "Core Audio peak meter interface is unsupported",
+            )
         }
         Err(_) => {
             return AudioEndpointMeter::unavailable("Core Audio peak meter could not be activated")
@@ -933,16 +977,12 @@ fn endpoint_meter_for_device(device: &IMMDevice) -> AudioEndpointMeter {
     let overall_peak = match unsafe { meter.GetPeakValue() } {
         Ok(peak) => peak,
         Err(_) => {
-            return AudioEndpointMeter::unavailable(
-                "Core Audio overall peak could not be read",
-            )
+            return AudioEndpointMeter::unavailable("Core Audio overall peak could not be read")
         }
     };
     let mut channel_peaks = vec![0.0_f32; channel_count as usize];
     if unsafe { meter.GetChannelsPeakValues(&mut channel_peaks) }.is_err() {
-        return AudioEndpointMeter::unavailable(
-            "Core Audio channel peaks could not be read",
-        );
+        return AudioEndpointMeter::unavailable("Core Audio channel peaks could not be read");
     }
     let hardware_meter_supported = unsafe { meter.QueryHardwareSupport() }
         .ok()

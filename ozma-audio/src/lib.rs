@@ -149,7 +149,7 @@ pub use mix_bus::{
 pub use model::{
     reconcile_audio_default_status, AudioBackendState, AudioCapabilities, AudioDefaultDevices,
     AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint,
-    AudioEndpointKind, AudioEndpointMeter, AudioEndpointMeterStatus,
+    AudioEndpointKind, AudioEndpointMeter, AudioEndpointMeterStatus, AudioEndpointMixFormat,
     AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
     AudioEndpointNotificationKind, AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges,
     AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
