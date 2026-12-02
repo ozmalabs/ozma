@@ -647,8 +647,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if not _signing_key:
             raise HTTPException(503, "Auth not configured — no signing key")
 
-        # Multi-user auth: if username provided and UserManager exists, authenticate via users
-        if username and user_manager:
+        # A named login must always authenticate a real local user. Never let
+        # a missing UserManager fall through to the legacy password-only admin
+        # credential path; remote service adapters require a stable user ID.
+        if username:
+            if not user_manager:
+                raise HTTPException(503, "Named user authentication is unavailable")
             user = user_manager.authenticate(username, password)
             if not user:
                 raise HTTPException(401, "Invalid credentials")

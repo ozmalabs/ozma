@@ -6,9 +6,10 @@
 use async_trait::async_trait;
 
 use crate::service_rpc::{
-    ServiceRpcControllerSummary, ServiceRpcErrorCode, ServiceRpcErrorResponse,
-    ServiceRpcNodeSummary, ServiceRpcOperation, ServiceRpcReply, ServiceRpcRequest,
-    ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES, SERVICE_RPC_CONTRACT_VERSION,
+    ServiceRpcAuthResult, ServiceRpcControllerSummary, ServiceRpcErrorCode,
+    ServiceRpcErrorResponse, ServiceRpcNodeSummary, ServiceRpcOperation, ServiceRpcReply,
+    ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES,
+    SERVICE_RPC_CONTRACT_VERSION,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +42,14 @@ impl ServiceRpcBackendError {
 /// grant or from the request's node ID.
 #[async_trait]
 pub trait ServiceRpcBackend: Send + Sync {
+    /// Authenticate one real local controller user. Credentials must not be
+    /// retained by the dispatcher or reflected in the RPC response.
+    async fn auth_login(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<(), ServiceRpcBackendError>;
+
     async fn controller_summary(
         &self,
     ) -> Result<ServiceRpcControllerSummary, ServiceRpcBackendError>;
@@ -98,6 +107,21 @@ where
                     }
                 })
             }
+            ServiceRpcOperation::AuthLogin => {
+                let (Some(username), Some(password)) = (request.username(), request.password())
+                else {
+                    return failure(request, ServiceRpcErrorCode::InvalidRequest);
+                };
+                backend.auth_login(username, password).await.map(|()| {
+                    ServiceRpcResponse::AuthLogin {
+                        contract_version: SERVICE_RPC_CONTRACT_VERSION,
+                        request_id: request.request_id().to_owned(),
+                        result: ServiceRpcAuthResult {
+                            authenticated: true,
+                        },
+                    }
+                })
+            }
         };
 
     match response {
@@ -129,6 +153,14 @@ mod tests {
 
     #[async_trait]
     impl ServiceRpcBackend for TestBackend {
+        async fn auth_login(
+            &self,
+            _username: &str,
+            _password: &str,
+        ) -> Result<(), ServiceRpcBackendError> {
+            Ok(())
+        }
+
         async fn controller_summary(
             &self,
         ) -> Result<ServiceRpcControllerSummary, ServiceRpcBackendError> {

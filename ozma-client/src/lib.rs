@@ -92,9 +92,9 @@ pub use service_channel_crypto::{
     MAX_SERVICE_CHANNEL_FRAME_BYTES,
 };
 pub use service_rpc::{
-    ServiceRpcControllerSummary, ServiceRpcErrorCode, ServiceRpcErrorResponse,
-    ServiceRpcFrameError, ServiceRpcNodeSummary, ServiceRpcOperation, ServiceRpcReply,
-    ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES,
+    ServiceRpcAuthResult, ServiceRpcControllerSummary, ServiceRpcErrorCode,
+    ServiceRpcErrorResponse, ServiceRpcFrameError, ServiceRpcNodeSummary, ServiceRpcOperation,
+    ServiceRpcReply, ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_NODE_SUMMARIES,
     MAX_SERVICE_RPC_REQUEST_BYTES, MAX_SERVICE_RPC_RESPONSE_BYTES, SERVICE_RPC_CONTRACT_VERSION,
 };
 pub use session::{ClientEvent, MediaPacket, NativeClientConfig, NativeSessionClient};

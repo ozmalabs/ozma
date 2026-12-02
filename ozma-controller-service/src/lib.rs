@@ -11,6 +11,7 @@ pub mod service_rpc;
 pub mod adapter_handshake;
 pub mod adapter_runtime;
 pub mod connect_adapter;
+pub mod controller_backend;
 pub mod dispatch;
 
 #[path = "../../ozma-client/src/service_channel_crypto.rs"]

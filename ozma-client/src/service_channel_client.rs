@@ -24,6 +24,7 @@ use webrtc::{
         sdp::session_description::RTCSessionDescription, RTCPeerConnection,
     },
 };
+use zeroize::Zeroizing;
 
 use crate::{
     connect::{
@@ -317,9 +318,11 @@ impl ServiceChannelClient {
         &mut self,
         request: &ServiceRpcRequest,
     ) -> Result<ServiceRpcReply, ApiError> {
-        let frame = request
-            .to_frame()
-            .map_err(|_| error::connect("The service RPC request is invalid"))?;
+        let frame = Zeroizing::new(
+            request
+                .to_frame()
+                .map_err(|_| error::connect("The service RPC request is invalid"))?,
+        );
         let encrypted = self
             .cipher
             .encrypt(&frame)

@@ -38,7 +38,7 @@ use ozma_client::{
 #[cfg(target_os = "linux")]
 use ozma_client::{ConnectTunnelTransportPreference, LinuxConnectTunnel};
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-use ozma_client::{ServiceRpcReply, ServiceRpcRequest};
+use ozma_client::{ServiceRpcReply, ServiceRpcRequest, ServiceRpcResponse};
 use ozma_decode::VideoDecoder as _;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_mesh::WgPrivateKey;
@@ -289,6 +289,9 @@ enum ConnectAccountCommand {
         /// UUID of an owned controller.
         #[arg(long, value_name = "UUID")]
         controller_id: String,
+        /// Local Ozma controller username (separate from the Connect account).
+        #[arg(long, value_name = "USERNAME")]
+        controller_username: String,
         /// Fixed service RPC operation.
         #[arg(long, value_enum, default_value = "controller-summary")]
         operation: ServiceOperationArg,
@@ -666,6 +669,7 @@ async fn connect_account(
         ConnectAccountCommand::Service {
             device_id,
             controller_id,
+            controller_username,
             operation,
             node_id,
             stun_urls,
@@ -731,6 +735,43 @@ async fn connect_account(
             let channel_session_id = channel.session_id;
             let channel_controller_id = channel.controller_id;
             let channel_service_id = channel.service_id;
+            let controller_password = prompt_hidden("Controller password: ")?;
+            let login_request = ServiceRpcRequest::auth_login(
+                uuid::Uuid::new_v4().to_string(),
+                controller_username,
+                controller_password.as_str(),
+            )
+            .map_err(|_| {
+                ApiError::new(
+                    codes::CLIENT_CONFIG,
+                    "The controller login request is invalid.",
+                )
+            })?;
+            let login_result = channel.request(&login_request).await;
+            drop(login_request);
+            drop(controller_password);
+            let login_reply = match login_result {
+                Ok(reply) => reply,
+                Err(error) => {
+                    let _ = channel.close().await;
+                    return Err(error);
+                }
+            };
+            if !matches!(
+                login_reply,
+                ServiceRpcReply::Success(ServiceRpcResponse::AuthLogin {
+                    result: ozma_client::ServiceRpcAuthResult {
+                        authenticated: true
+                    },
+                    ..
+                })
+            ) {
+                let _ = channel.close().await;
+                return Err(ApiError::new(
+                    codes::CLIENT_CONNECT,
+                    "Controller sign-in failed.",
+                ));
+            }
             let reply = channel.request(&request).await;
             let close = channel.close().await;
             let reply = reply?;

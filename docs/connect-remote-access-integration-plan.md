@@ -1,21 +1,23 @@
 # Ozma Connect remote-access integration plan
 
-**Status:** the Linux `connect-account` CLI supports hidden-prompt invite
-redemption/login, owner-scoped inventory, and logout with an origin-bound
-Secret Service session. The optional Linux routed tunnel now supports both
-kernel WireGuard and a pinned-certificate QUIC transport on current `main`.
-Both use TUN and host route configuration requiring administrator privileges;
-QUIC removes the kernel WireGuard dependency but does not provide the standard
-no-admin alpha path. Private Connect has bounded grant-bound SDP/ICE signaling
-and proof-checked mTLS adapter admission implemented and synthetic-staging-
-accepted. The public Rust client now has a WebRTC DataChannel offerer, adapter
-signature and proof-key verification, encrypted admission handshake, fixed RPC
-requests, and a `connect-account service` CLI path. The controller adapter,
-external end-to-end acceptance, TURN policy, and lease/revoke recovery still
-block alpha. The local loopback test covers the encrypted
-`ClientReady` → grant-consume → `Admitted` ordering; it does not substitute for
-the production Connect adapter runtime. The Rust client details and platform
-constraints are in
+**Status (2026-12-03):** the Linux `connect-account` CLI supports hidden-prompt
+invite redemption/login, owner-scoped inventory, logout, and the `service`
+command's selected controller-user login and fixed read-only RPC path. The
+optional Linux routed tunnel supports kernel WireGuard and pinned-certificate
+QUIC, both through TUN and host route configuration requiring administrator
+privileges. Private Connect has bounded grant-bound SDP/ICE signaling and
+proof-checked mTLS adapter admission implemented and synthetic-staging-accepted.
+Public `main` now includes the WebRTC offerer and answerer, encrypted admission,
+fixed controller-user login, authenticated read-only RPC backend, protected
+runtime configuration/secret loading, and a runnable controller-service
+sidecar with a bounded session runner. Offline `cargo check` passes for the
+sidecar and client; Python module compilation and `git diff --check` pass.
+These checks do not prove deployed v2 acceptance or an external end-to-end
+session. Those, lease/revoke teardown acceptance, packaging/service deployment,
+selected-user UX, and operational rollout remain alpha gates. TURN policy also
+remains deferred. The SDK QUIC mesh tunnel is separate routed-IP work: Connect
+scoped authorization/configuration, certificate lifecycle, and external QUIC
+acceptance remain outstanding. The Rust client details and platform constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope
@@ -215,10 +217,10 @@ route changes.
 - The typed offer client receives authorization offers; `ConnectClient` writes
   client-direction signals and reads adapter-direction signal batches; the
   native WebRTC offerer consumes those APIs and verifies the protected-key
-  transcript. The controller adapter still must consume the ticket, authenticate
-  to the controller, and renew the lease. No production end-to-end service
-  channel is established. UI must not report
-  connected until that complete path is implemented and accepted.
+  transcript. The controller adapter now consumes the ticket, authenticates
+  to the controller, and renews the lease. No production end-to-end service
+  channel has yet been externally accepted. UI must not report connected until
+  that complete path is accepted.
 
 #### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
 
@@ -231,7 +233,7 @@ route changes.
   relays opaque DTLS packets when direct ICE fails. There is no separate
   application-data gateway in this first WebRTC path, and Connect does not
   forward service bytes.
-- **Controller adapter placement (next implementation slice):** build a small
+- **Controller adapter placement (implemented; acceptance remains):** a small
   `ozma-controller-service-adapter` sidecar alongside the Python controller,
   with its own Rust workspace/lockfile and only the `webrtc-rs` DataChannel
   dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
@@ -244,8 +246,8 @@ route changes.
   checks pass. No peers may be enabled before this gate passes. Private Connect
   v2 offer and consume contracts now have local coverage, while deployed
   staging acceptance still covers only v1; repeat it with v2. The adapter
-  runtime core is implemented, but the sidecar process and controller backend
-  remain. Its only controller HTTP calls are the fixed
+  runtime, sidecar process, and controller backend are implemented. Its only
+  controller HTTP calls are the fixed
   `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
   trusted interface; it retains the selected user's controller JWT in memory
   for that session and never substitutes Connect credentials. Connect's
@@ -257,9 +259,9 @@ route changes.
   answerer wired to the mTLS Connect client, with public-candidate filtering,
   v2 channel admission, consume-before-Admitted ordering, and lease-driven
   WebRTC teardown. A bounded runner polls grants and supervises up to sixteen
-  sessions. It is still a library core rather than a deployable sidecar:
-  production configuration/secret loading, controller-user login, the
-  authenticated RPC backend, and external v2 acceptance remain open.
+  sessions. Production configuration/secret loading, controller-user login,
+  and the authenticated RPC backend are implemented. External v2 acceptance,
+  packaging/service deployment, and selected-user UX remain open.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,

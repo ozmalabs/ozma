@@ -6,6 +6,7 @@
 //! perform controller operations.
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
 
 pub const SERVICE_RPC_CONTRACT_VERSION: u8 = 1;
 pub const MAX_SERVICE_RPC_REQUEST_BYTES: usize = 8 * 1024;
@@ -45,6 +46,8 @@ pub enum ServiceRpcOperation {
     NodesList,
     #[serde(rename = "nodes.get_status")]
     NodeGetStatus,
+    #[serde(rename = "auth.login")]
+    AuthLogin,
 }
 
 /// Stable public failure categories. The wire contract deliberately carries
@@ -69,7 +72,7 @@ pub enum ServiceRpcErrorCode {
 
 /// Strict client request envelope. Use the constructors or `from_frame` so
 /// validation cannot be skipped before serialization.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceRpcRequest {
     contract_version: u8,
@@ -77,6 +80,10 @@ pub struct ServiceRpcRequest {
     operation: ServiceRpcOperation,
     #[serde(skip_serializing_if = "Option::is_none")]
     node_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    password: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +94,40 @@ struct RawServiceRpcRequest {
     operation: ServiceRpcOperation,
     #[serde(default)]
     node_id: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+impl Drop for RawServiceRpcRequest {
+    fn drop(&mut self) {
+        if let Some(password) = &mut self.password {
+            password.zeroize();
+        }
+    }
+}
+
+impl Drop for ServiceRpcRequest {
+    fn drop(&mut self) {
+        if let Some(password) = &mut self.password {
+            password.zeroize();
+        }
+    }
+}
+
+impl std::fmt::Debug for ServiceRpcRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ServiceRpcRequest")
+            .field("contract_version", &self.contract_version)
+            .field("request_id", &self.request_id)
+            .field("operation", &self.operation)
+            .field("node_id", &self.node_id)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 impl ServiceRpcRequest {
@@ -109,6 +150,23 @@ impl ServiceRpcRequest {
         )
     }
 
+    pub fn auth_login(
+        request_id: impl Into<String>,
+        username: impl Into<String>,
+        password: impl Into<String>,
+    ) -> Result<Self, ServiceRpcFrameError> {
+        let request = Self {
+            contract_version: SERVICE_RPC_CONTRACT_VERSION,
+            request_id: request_id.into(),
+            operation: ServiceRpcOperation::AuthLogin,
+            node_id: None,
+            username: Some(username.into()),
+            password: Some(password.into()),
+        };
+        request.validate()?;
+        Ok(request)
+    }
+
     fn new(
         request_id: impl Into<String>,
         operation: ServiceRpcOperation,
@@ -119,6 +177,8 @@ impl ServiceRpcRequest {
             request_id: request_id.into(),
             operation,
             node_id,
+            username: None,
+            password: None,
         };
         request.validate()?;
         Ok(request)
@@ -136,10 +196,20 @@ impl ServiceRpcRequest {
         self.node_id.as_deref()
     }
 
+    pub fn username(&self) -> Option<&str> {
+        self.username.as_deref()
+    }
+
+    pub fn password(&self) -> Option<&str> {
+        self.password.as_deref()
+    }
+
     pub fn to_frame(&self) -> Result<Vec<u8>, ServiceRpcFrameError> {
         self.validate()?;
-        let frame = serde_json::to_vec(self).map_err(|_| ServiceRpcFrameError::InvalidRequest)?;
+        let mut frame =
+            serde_json::to_vec(self).map_err(|_| ServiceRpcFrameError::InvalidRequest)?;
         if frame.len() > MAX_SERVICE_RPC_REQUEST_BYTES {
+            frame.zeroize();
             return Err(ServiceRpcFrameError::RequestTooLarge);
         }
         Ok(frame)
@@ -153,9 +223,11 @@ impl ServiceRpcRequest {
             serde_json::from_slice(frame).map_err(|_| ServiceRpcFrameError::InvalidRequest)?;
         let request = Self {
             contract_version: raw.contract_version,
-            request_id: raw.request_id,
+            request_id: raw.request_id.clone(),
             operation: raw.operation,
-            node_id: raw.node_id,
+            node_id: raw.node_id.clone(),
+            username: raw.username.clone(),
+            password: raw.password.clone(),
         };
         request.validate()?;
         Ok(request)
@@ -168,15 +240,29 @@ impl ServiceRpcRequest {
             return Err(ServiceRpcFrameError::InvalidRequest);
         }
 
-        match (self.operation, self.node_id.as_deref()) {
-            (ServiceRpcOperation::NodeGetStatus, Some(node_id)) if valid_node_id(node_id) => Ok(()),
-            (ServiceRpcOperation::NodeGetStatus, _) => Err(ServiceRpcFrameError::InvalidRequest),
-            (ServiceRpcOperation::ControllerSummary | ServiceRpcOperation::NodesList, None) => {
+        match (
+            self.operation,
+            self.node_id.as_deref(),
+            self.username.as_deref(),
+            self.password.as_deref(),
+        ) {
+            (ServiceRpcOperation::NodeGetStatus, Some(node_id), None, None)
+                if valid_node_id(node_id) =>
+            {
                 Ok(())
             }
-            (ServiceRpcOperation::ControllerSummary | ServiceRpcOperation::NodesList, Some(_)) => {
-                Err(ServiceRpcFrameError::InvalidRequest)
+            (
+                ServiceRpcOperation::ControllerSummary | ServiceRpcOperation::NodesList,
+                None,
+                None,
+                None,
+            ) => Ok(()),
+            (ServiceRpcOperation::AuthLogin, None, Some(username), Some(password))
+                if valid_username(username) && valid_password(password) =>
+            {
+                Ok(())
             }
+            _ => Err(ServiceRpcFrameError::InvalidRequest),
         }
     }
 }
@@ -205,6 +291,12 @@ pub struct ServiceRpcControllerSummary {
     pub uptime_seconds: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceRpcAuthResult {
+    pub authenticated: bool,
+}
+
 /// Strict success response envelopes. Failures use the sanitized
 /// `ServiceRpcErrorResponse`; adapters must not pass arbitrary controller
 /// errors through RPC.
@@ -229,6 +321,12 @@ pub enum ServiceRpcResponse {
         contract_version: u8,
         request_id: String,
         result: ServiceRpcNodeSummary,
+    },
+    #[serde(rename = "auth.login")]
+    AuthLogin {
+        contract_version: u8,
+        request_id: String,
+        result: ServiceRpcAuthResult,
     },
 }
 
@@ -256,6 +354,9 @@ impl ServiceRpcResponse {
     }
 
     fn validate_for(&self, request: &ServiceRpcRequest) -> Result<(), ServiceRpcFrameError> {
+        if matches!(self, Self::AuthLogin { result, .. } if !result.authenticated) {
+            return Err(ServiceRpcFrameError::InvalidResponse);
+        }
         let (contract_version, request_id, operation, node_list_len) = match self {
             Self::ControllerSummary {
                 contract_version,
@@ -286,6 +387,16 @@ impl ServiceRpcResponse {
                 *contract_version,
                 request_id.as_str(),
                 ServiceRpcOperation::NodeGetStatus,
+                None,
+            ),
+            Self::AuthLogin {
+                contract_version,
+                request_id,
+                ..
+            } => (
+                *contract_version,
+                request_id.as_str(),
+                ServiceRpcOperation::AuthLogin,
                 None,
             ),
         };
@@ -402,6 +513,17 @@ fn valid_request_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+fn valid_username(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && !value
+            .chars()
+            .any(|character| (character as u32) < 32 || character == '\u{7f}')
+}
+
+fn valid_password(value: &str) -> bool {
+    (1..=1024).contains(&value.len())
 }
 
 fn valid_node_id(value: &str) -> bool {
