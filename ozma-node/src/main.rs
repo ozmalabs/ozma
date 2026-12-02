@@ -58,6 +58,7 @@ use ozma_node::{
         ConfigConsoleFactory, ConsoleSourceFactory, DisplayControl, HlsPipelineSwitch,
         SwitchablePipeline, WebRtcPipelineSwitch,
     },
+    expansion_sensors,
     hls::{
         HlsAudioConfig, HlsConfig, HlsController, HlsEncoder, HlsError, HlsPixelFormat,
         HlsSourceFactory, HlsStatus,
@@ -872,6 +873,20 @@ pub struct Args {
     /// INA219 shunt resistance in ohms (0.001..=10.0).
     #[arg(long, env = "OZMA_CURRENT_SHUNT_OHMS", default_value = "0.1")]
     pub current_shunt_ohms: f64,
+
+    /// Opt in to the bounded SHT31 expansion sensor on an explicit I²C bus.
+    /// No I²C device is opened or scanned unless this is supplied.
+    #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
+    pub expansion_sensor_i2c_bus: Option<u16>,
+
+    /// SHT31 7-bit address; only 0x44 and 0x45 are supported.
+    #[arg(
+        long,
+        env = "OZMA_EXPANSION_SENSOR_I2C_ADDRESS",
+        default_value = "68",
+        value_parser = clap::value_parser!(u16)
+    )]
+    pub expansion_sensor_i2c_address: u16,
 
     /// Opt in to WS2812/SK6812 RGB output on an explicit SPI bus/device.
     #[arg(long, env = "OZMA_RGB_LED_COUNT")]
@@ -4048,6 +4063,40 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
+    let expansion_sensor = if let Some(bus) = args.expansion_sensor_i2c_bus {
+        #[cfg(target_os = "linux")]
+        {
+            match expansion_sensors::I2cSht31Reader::new(bus, args.expansion_sensor_i2c_address)
+                .and_then(|reader| {
+                    expansion_sensors::Sht31Sensor::new(
+                        Arc::new(reader),
+                        args.expansion_sensor_i2c_address,
+                    )
+                }) {
+                Ok(sensor) => {
+                    info!(
+                        bus,
+                        address = args.expansion_sensor_i2c_address,
+                        "SHT31 expansion sensor configured"
+                    );
+                    set_capability(&mut args, &mut config, "sensors", true);
+                    Some(Arc::new(sensor))
+                }
+                Err(error) => {
+                    error!(error = %error, "SHT31 expansion sensor configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = bus;
+            error!("SHT31 expansion sensor is supported only on Linux");
+            std::process::exit(2);
+        }
+    } else {
+        None
+    };
     // Opt-in application control. Nothing is signalled unless this flag is
     // present; without it the routes stay mounted and return a typed 503.
     let app_control = args.app_control.then(|| {
@@ -4138,6 +4187,15 @@ async fn run() -> std::process::ExitCode {
             }),
         ));
     }
+    if let Some(sensor) = expansion_sensor.clone() {
+        let sampler_shutdown = shutdown.clone();
+        background.push((
+            "expansion-sensor",
+            tokio::spawn(async move {
+                sensor.run_sampler(sampler_shutdown).await;
+            }),
+        ));
+    }
     let rgb = if let Some(led_count) = args.rgb_led_count {
         #[cfg(target_os = "linux")]
         {
@@ -4217,6 +4275,7 @@ async fn run() -> std::process::ExitCode {
             .with_bluetooth(bluetooth_service)
             .with_serial(serial_service.clone())
             .with_current_sensor(current_sensor)
+            .with_expansion_sensor(expansion_sensor)
             .with_rgb(rgb)
             .with_buses(bus_state)
             .with_app_control(app_control)

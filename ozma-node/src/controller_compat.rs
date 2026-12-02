@@ -83,6 +83,7 @@ use crate::current_sensor::CurrentSensor;
 use crate::display_broker::ConsoleBroker;
 use crate::display_compat::{DisplayInfo, SnapshotControl, SnapshotError, SnapshotFrame};
 use crate::display_control::{DisplayControl, DisplayStatus, SelectConsoleRequest};
+use crate::expansion_sensors::Sht31Sensor;
 use crate::hls::{HlsController, HlsEncoder, HlsError, HlsStatus};
 use crate::keyboard_layout::{
     key_event, resolve_compose_sequence, resolve_dead_key_sequence, CharOutcome, KeyChord,
@@ -4402,6 +4403,9 @@ pub struct ConnectionState {
     /// Opt-in INA219 current/voltage sensor. `None` keeps `/current/*` typed
     /// unavailable and never opens an I²C device.
     pub current_sensor: Option<Arc<CurrentSensor>>,
+    /// Opt-in SHT31 expansion sensor. `None` keeps `/sensors/*` typed
+    /// unavailable and never opens or scans an I²C device.
+    pub expansion_sensor: Option<Arc<Sht31Sensor>>,
     /// Opt-in WS2812/SK6812 SPI output. `None` keeps `/rgb/*` typed unavailable.
     pub rgb: Option<Arc<RgbController>>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
@@ -4508,6 +4512,7 @@ impl ConnectionState {
             bluetooth: None,
             serial: None,
             current_sensor: None,
+            expansion_sensor: None,
             rgb: None,
             buses: crate::buses::BusState::default(),
             scene_provider: None,
@@ -4529,6 +4534,12 @@ impl ConnectionState {
     /// Attach an explicitly configured current sensor provider.
     pub fn with_current_sensor(mut self, sensor: Option<Arc<CurrentSensor>>) -> Self {
         self.current_sensor = sensor;
+        self
+    }
+
+    /// Attach the explicitly configured SHT31 expansion sensor provider.
+    pub fn with_expansion_sensor(mut self, sensor: Option<Arc<Sht31Sensor>>) -> Self {
+        self.expansion_sensor = sensor;
         self
     }
 
@@ -5379,6 +5390,9 @@ pub fn legacy_router(state: ConnectionState) -> Router {
         )
         .route("/current", get(current_handler))
         .route("/current/history", get(current_history_handler))
+        .route("/sensors", get(sensors_handler))
+        .route("/sensors/history", get(sensors_history_handler))
+        .route("/sensors/metrics", get(sensors_metrics_handler))
         .route("/session/init", post(legacy_stub))
         .route("/serial/*rest", get(legacy_stub).post(legacy_stub))
         .route("/api/v1/rpa/*rest", get(legacy_stub).post(legacy_stub))
@@ -5495,6 +5509,72 @@ async fn current_history_handler(State(state): State<ConnectionState>) -> Respon
         );
     };
     Json(sensor.history()).into_response()
+}
+
+async fn sensors_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(sensor) = state.expansion_sensor else {
+        return sensors_unavailable_response();
+    };
+    let latest = sensor.latest();
+    Json(serde_json::json!({
+        "sensors": [{
+            "id": format!("sht31-{:02x}", sensor.address()),
+            "type": "sht31",
+            "i2c_addr": format!("0x{:02x}", sensor.address()),
+            "values": latest.as_ref().map(|reading| &reading.values),
+            "units": latest.as_ref().map(|_| serde_json::json!({
+                "temperature": "°C",
+                "humidity": "%"
+            })),
+            "timestamp": latest.map(|reading| reading.timestamp),
+        }]
+    }))
+    .into_response()
+}
+
+async fn sensors_history_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(sensor) = state.expansion_sensor else {
+        return sensors_unavailable_response();
+    };
+    Json(serde_json::json!({
+        "sensors": [{
+            "id": format!("sht31-{:02x}", sensor.address()),
+            "type": "sht31",
+            "samples": sensor.history().samples,
+        }],
+        "interval_ms": crate::expansion_sensors::SAMPLE_INTERVAL.as_millis() as u64,
+    }))
+    .into_response()
+}
+
+async fn sensors_metrics_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(sensor) = state.expansion_sensor else {
+        return sensors_unavailable_response();
+    };
+    let Some(reading) = sensor.latest() else {
+        return sensors_unavailable_response();
+    };
+    Json(serde_json::json!({
+        "sensor.sht31.temperature": reading.values.temperature,
+        "sensor.sht31.humidity": reading.values.humidity,
+    }))
+    .into_response()
+}
+
+fn sensors_unavailable_response() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(serde_json::json!({
+            "ok": false,
+            "supported": true,
+            "configured": false,
+            "available": false,
+            "code": "sensors.not_configured",
+            "error": "SHT31 expansion sensor is not configured; supply --expansion-sensor-i2c-bus",
+            "remediation": "Configure an SHT31 with --expansion-sensor-i2c-bus and --expansion-sensor-i2c-address.",
+        })),
+    )
+        .into_response()
 }
 
 fn current_unavailable_response(code: &'static str, error: &str) -> Response {
@@ -16970,6 +17050,50 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["interval_ms"], 1_000);
         assert_eq!(body["samples"].as_array().unwrap().len(), 1);
+    }
+
+    struct FakeSht31Reader;
+
+    impl crate::expansion_sensors::Sht31Reader for FakeSht31Reader {
+        fn read_bytes(&self) -> Result<[u8; 6], String> {
+            let temperature = 32_768_u16.to_be_bytes();
+            let humidity = 32_768_u16.to_be_bytes();
+            Ok([
+                temperature[0],
+                temperature[1],
+                crate::expansion_sensors::crc8(&temperature),
+                humidity[0],
+                humidity[1],
+                crate::expansion_sensors::crc8(&humidity),
+            ])
+        }
+    }
+
+    #[tokio::test]
+    async fn expansion_sensor_routes_report_unconfigured_and_sht31_values() {
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let (status, body) = get_json(&legacy_router(state), "/sensors").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "sensors.not_configured");
+
+        let sensor = Arc::new(
+            crate::expansion_sensors::Sht31Sensor::new(Arc::new(FakeSht31Reader), 0x44).unwrap(),
+        );
+        sensor.sample().unwrap();
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let app = legacy_router(state.with_expansion_sensor(Some(sensor)));
+        let (status, body) = get_json(&app, "/sensors").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["sensors"][0]["type"], "sht31");
+        assert!((body["sensors"][0]["values"]["humidity"].as_f64().unwrap() - 50.0).abs() < 0.01);
+
+        let (status, body) = get_json(&app, "/sensors/history").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["sensors"][0]["samples"].as_array().unwrap().len(), 1);
+
+        let (status, body) = get_json(&app, "/sensors/metrics").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["sensor.sht31.temperature"].is_number());
     }
 
     struct FakeRgbWriter(Arc<Mutex<Vec<Vec<u8>>>>);
