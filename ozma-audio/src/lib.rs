@@ -106,6 +106,7 @@ pub mod graph;
 pub mod mix_bus;
 pub mod model;
 pub mod opus;
+pub mod pcm_convert;
 pub mod pipewire;
 pub mod preflight;
 pub mod reconciliation_preview;
@@ -153,6 +154,7 @@ pub use model::{
     MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
+pub use pcm_convert::{decode_pcm, encode_pcm};
 pub use pipewire::PipeWireCapture;
 pub use preflight::{
     preflight_audio_routes, preflight_audio_routes_with_experimental_relay, AudioIntentPreflight,

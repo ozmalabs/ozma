@@ -79,10 +79,13 @@ Windows runtime behavior has not yet been qualified.
   saved bus inputs. It validates bus/sample-rate/channel/frame bounds, honors
   gain, pan, mute, solo, phase inversion, and explicit channel routing, and
   leaves float headroom unclipped and rejects non-finite mixed results. This
-  primitive accepts only Float32 bus output; PCM integer encoding remains
-  unsupported. It does not resample, open devices, run a real-time callback,
-  or connect saved buses to Windows/PipeWire capture and render; route
-  realization remains unimplemented.
+  primitive computes Float32 blocks. A separate bounded conversion layer now
+  decodes and encodes little-endian Float32, signed PCM16, PCM24, and PCM32.
+  Integer output saturates, rounds to nearest with halfway cases away from
+  zero, and maps negative full scale to the signed minimum. This converts sample
+  format only; it does not resample, open devices, run a real-time callback, or
+  connect saved buses to Windows/PipeWire capture and render. Route realization
+  remains unimplemented.
 - `ozma-audio` now also has a bounded graph block renderer over the PCM
   primitive. It resolves bus-to-bus dependencies in topological order,
   validates missing/duplicate IDs and cycles, and caps retained bus output at
