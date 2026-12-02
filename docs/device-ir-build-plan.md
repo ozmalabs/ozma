@@ -90,6 +90,29 @@ capability declarations; and provenance. The validator rejects invalid bus
 references and operation/bus combinations, invalid protocol values, missing
 output evidence, excessive expanded steps/delay, and over-deep expressions.
 
+**Absolute ceilings:** validation now uses implementation ceilings
+(`ozma-device-ir/src/model.rs`) rather than trusting an artifact's self-declared
+`limits`. Any declared limit above a ceiling is rejected, and expansion is
+checked against the tighter of the declared limit and the ceiling. Per-bus
+transfer caps come from the node backends.
+
+| Ceiling | Value | Node source |
+|---|---|---|
+| Expanded steps (all programs) | 4096 | static validation budget |
+| Worst-case total delay | 60_000 ms | static validation budget |
+| I²C transfer | 32 bytes | `buses::MAX_BLOCK_BYTES` |
+| SPI transfer | 65_536 bytes hard (4 KiB node default) | `buses::MAX_TRANSFER_BYTES` |
+| UART transfer | 65_536 bytes | `serial::{MAX_READ_BYTES, MAX_WRITE_BYTES}` |
+| CAN-FD payload | 64 bytes (classic CAN 8) | `buses::can::{MAX_FD_DATA_BYTES, MAX_CLASSIC_DATA_BYTES}` |
+| Variables | 128 | `ProgramLimits` default |
+| Expression depth | 32 | `ValidationLimits` default |
+| Repeat count | 1024 | `ProgramLimits` default |
+| Outputs | 64 | static validation budget |
+
+The SPI hard ceiling is 64 KiB because the node accepts transfer sizes up to
+`--bus-max-transfer-bytes` 65_536; the default remains 4 KiB, so operators must
+raise it for large waveform profiles such as the 12_513-byte WS2812 artifact.
+
 ### 2. Bounded execution engine — core, I²C/SPI, and sensor lifecycle delivered
 
 Implement a runtime that interprets or lowers the validated IR against Ozma bus

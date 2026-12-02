@@ -588,6 +588,37 @@ pub enum OutputKind {
     State,
 }
 
+/// Absolute implementation ceilings for executable device programs.
+///
+/// These mirror the hard bounds enforced by the `ozma-node` bus and serial
+/// backends. They are independent of any artifact's self-declared
+/// [`ProgramLimits`]: a spec may request a tighter budget, but never a wider
+/// one. Per-bus transfer ceilings are applied to each operation, while
+/// [`MAX_TRANSFER_BYTES`] is the widest ceiling any supported bus allows.
+pub const MAX_PROGRAM_STEPS: u32 = 4_096;
+/// Longest worst-case expanded delay across init, sample, and control programs.
+pub const MAX_TOTAL_DELAY_MS: u32 = 60_000;
+/// Widest single-transfer ceiling (SPI and UART hard cap).
+pub const MAX_TRANSFER_BYTES: u32 = 65_536;
+/// SMBus block ceiling (`ozma-node` `buses::MAX_BLOCK_BYTES`).
+pub const MAX_I2C_TRANSFER_BYTES: u32 = 32;
+/// SPI hard transfer ceiling (`ozma-node` `buses::MAX_TRANSFER_BYTES`); the
+/// node's default (and CLI default) is 4 KiB.
+pub const MAX_SPI_TRANSFER_BYTES: u32 = 65_536;
+/// Serial read/write hard ceiling (`ozma-node` `serial::{MAX_READ_BYTES,
+/// MAX_WRITE_BYTES}`).
+pub const MAX_UART_TRANSFER_BYTES: u32 = 65_536;
+/// CAN-FD payload ceiling; classic CAN is separately limited to 8 bytes.
+pub const MAX_CAN_TRANSFER_BYTES: u32 = 64;
+/// Maximum distinct variables produced across all programs.
+pub const MAX_VARIABLES: u16 = 128;
+/// Maximum expression nesting depth accepted by validation.
+pub const MAX_EXPRESSION_DEPTH: usize = 32;
+/// Maximum count of one bounded repeat step.
+pub const MAX_REPEAT_COUNT: u16 = 1_024;
+/// Maximum declared outputs in one device spec.
+pub const MAX_OUTPUTS: usize = 64;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramLimits {

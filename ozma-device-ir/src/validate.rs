@@ -27,6 +27,12 @@ impl Default for ValidationLimits {
 }
 
 pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<Diagnostic>> {
+    // Callers may choose a stricter expression budget, but never one wider
+    // than the implementation ceiling.
+    let limits = ValidationLimits {
+        max_expression_depth: limits.max_expression_depth.min(MAX_EXPRESSION_DEPTH),
+        ..limits
+    };
     let mut errors = Vec::new();
     let fail = |errors: &mut Vec<Diagnostic>, path: String, message: String| {
         errors.push(Diagnostic { path, message })
@@ -126,6 +132,16 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
         }
     }
     let mut outputs = BTreeSet::new();
+    if spec.outputs.len() > MAX_OUTPUTS {
+        fail(
+            &mut errors,
+            "outputs".into(),
+            format!(
+                "declares {} outputs; absolute implementation ceiling MAX_OUTPUTS is {MAX_OUTPUTS}",
+                spec.outputs.len()
+            ),
+        );
+    }
     for (i, output) in spec.outputs.iter().enumerate() {
         let path = format!("outputs[{i}]");
         check_id(&output.id, &format!("{path}.id"), &mut errors);
@@ -218,6 +234,41 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             "minimum sampling interval must be between 1 and 60000 ms".into(),
         );
     }
+    check_declared_limit(
+        &mut errors,
+        "limits.max_steps",
+        "MAX_PROGRAM_STEPS",
+        spec.limits.max_steps,
+        MAX_PROGRAM_STEPS,
+    );
+    check_declared_limit(
+        &mut errors,
+        "limits.max_total_delay_ms",
+        "MAX_TOTAL_DELAY_MS",
+        spec.limits.max_total_delay_ms,
+        MAX_TOTAL_DELAY_MS,
+    );
+    check_declared_limit(
+        &mut errors,
+        "limits.max_transfer_bytes",
+        "MAX_TRANSFER_BYTES",
+        spec.limits.max_transfer_bytes,
+        MAX_TRANSFER_BYTES,
+    );
+    check_declared_limit(
+        &mut errors,
+        "limits.max_repeat_count",
+        "MAX_REPEAT_COUNT",
+        spec.limits.max_repeat_count,
+        MAX_REPEAT_COUNT,
+    );
+    check_declared_limit(
+        &mut errors,
+        "limits.max_variables",
+        "MAX_VARIABLES",
+        spec.limits.max_variables,
+        MAX_VARIABLES,
+    );
     if spec.program.init.is_empty()
         && spec.program.sample.is_empty()
         && spec.program.controls.is_empty()
@@ -357,32 +408,35 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             &mut errors,
         );
     }
-    if steps > u64::from(spec.limits.max_steps) {
+    let effective_max_steps = spec.limits.max_steps.min(MAX_PROGRAM_STEPS);
+    if steps > u64::from(effective_max_steps) {
         fail(
             &mut errors,
             "limits.max_steps".into(),
             format!(
-                "worst-case expanded step count {steps} exceeds limit {}",
+                "worst-case expanded step count {steps} exceeds effective max_steps {effective_max_steps} (declared {}, absolute ceiling {MAX_PROGRAM_STEPS})",
                 spec.limits.max_steps
             ),
         );
     }
-    if delay > u64::from(spec.limits.max_total_delay_ms) {
+    let effective_max_delay = spec.limits.max_total_delay_ms.min(MAX_TOTAL_DELAY_MS);
+    if delay > u64::from(effective_max_delay) {
         fail(
             &mut errors,
             "limits.max_total_delay_ms".into(),
             format!(
-                "worst-case delay {delay}ms exceeds limit {}ms",
+                "worst-case delay {delay}ms exceeds effective max_total_delay_ms {effective_max_delay}ms (declared {}ms, absolute ceiling {MAX_TOTAL_DELAY_MS}ms)",
                 spec.limits.max_total_delay_ms
             ),
         );
     }
-    if variables.len() > usize::from(spec.limits.max_variables) {
+    let effective_max_variables = spec.limits.max_variables.min(MAX_VARIABLES);
+    if variables.len() > usize::from(effective_max_variables) {
         fail(
             &mut errors,
             "limits.max_variables".into(),
             format!(
-                "program declares {} variables; limit is {}",
+                "program declares {} variables; effective max_variables is {effective_max_variables} (declared {}, absolute ceiling {MAX_VARIABLES})",
                 variables.len(),
                 spec.limits.max_variables
             ),
@@ -393,6 +447,23 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+fn check_declared_limit<T: PartialOrd + std::fmt::Display>(
+    errors: &mut Vec<Diagnostic>,
+    field: &str,
+    ceiling_name: &str,
+    declared: T,
+    ceiling: T,
+) {
+    if declared > ceiling {
+        errors.push(Diagnostic {
+            path: field.into(),
+            message: format!(
+                "declared {field} = {declared} exceeds absolute implementation ceiling {ceiling_name} = {ceiling}"
+            ),
+        });
     }
 }
 
@@ -1029,6 +1100,16 @@ fn walk_steps(
                 }
             }
         }
+        let bus_ceiling = bus_ref.and_then(|id| buses.get(id).copied()).map_or(
+            MAX_TRANSFER_BYTES,
+            |bus| match bus {
+                Bus::I2c { .. } => MAX_I2C_TRANSFER_BYTES,
+                Bus::Spi { .. } => MAX_SPI_TRANSFER_BYTES,
+                Bus::Uart { .. } => MAX_UART_TRANSFER_BYTES,
+                Bus::Can { .. } => MAX_CAN_TRANSFER_BYTES,
+                _ => MAX_TRANSFER_BYTES,
+            },
+        );
         let max_len = match step {
             Step::Write { data, .. }
             | Step::CanSend { data, .. }
@@ -1042,22 +1123,27 @@ fn walk_steps(
             Step::Read { length, .. }
             | Step::CanReceive { length, .. }
             | Step::UartRead { length, .. } => Some(u64::from(*length)),
-            Step::UartReadFrame { frame_length, max_scan_bytes, .. } => {
-                Some(u64::from(*frame_length).saturating_add(u64::from(*max_scan_bytes)))
-            }
+            Step::UartReadFrame {
+                frame_length,
+                max_scan_bytes,
+                ..
+            } => Some(u64::from(*frame_length).saturating_add(u64::from(*max_scan_bytes))),
             Step::SpiTransfer { tx, rx_length, .. } => {
-                Some((tx.len() as u64).max(u64::from(*rx_length)))
+                Some((tx.len() as u64).saturating_add(u64::from(*rx_length)))
             }
             _ => None,
         };
-        if max_len.is_some_and(|n| n == 0 || n > u64::from(spec.limits.max_transfer_bytes)) {
-            errors.push(Diagnostic {
-                path: p.clone(),
-                message: format!(
-                    "transfer length must be in 1..={}",
-                    spec.limits.max_transfer_bytes
-                ),
-            });
+        if let Some(length) = max_len {
+            let declared = u64::from(spec.limits.max_transfer_bytes);
+            let effective = declared.min(u64::from(bus_ceiling));
+            if length == 0 || length > effective {
+                errors.push(Diagnostic {
+                    path: p.clone(),
+                    message: format!(
+                        "transfer length {length} must be in 1..={effective} (declared max_transfer_bytes {declared}, bus ceiling {bus_ceiling})"
+                    ),
+                });
+            }
         }
         if let Step::WriteExpr {
             data, max_length, ..
@@ -1161,7 +1247,8 @@ fn walk_steps(
         }
         if let Step::UartRead { timeout_ms, .. }
         | Step::UartReadFrame { timeout_ms, .. }
-        | Step::CanReceive { timeout_ms, .. } = step {
+        | Step::CanReceive { timeout_ms, .. } = step
+        {
             if *timeout_ms == 0 {
                 errors.push(Diagnostic {
                     path: p.clone(),
@@ -1185,7 +1272,9 @@ fn walk_steps(
             if *frame_length == 0 || sync_prefix.len() > *frame_length as usize {
                 errors.push(Diagnostic {
                     path: format!("{p}.frame_length"),
-                    message: "UART frame length must be positive and at least the sync prefix length".into(),
+                    message:
+                        "UART frame length must be positive and at least the sync prefix length"
+                            .into(),
                 });
             }
             if *max_scan_bytes == 0 || *max_scan_bytes > 65_536 {
@@ -1234,8 +1323,8 @@ fn walk_steps(
         }
         match step {
             Step::Delay { milliseconds } => {
-            *delay = delay.saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
-        }
+                *delay = delay.saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
+            }
             Step::GpioPulse { duration_ms, .. } => {
                 if !(MIN_GPIO_PULSE_MS..=MAX_GPIO_PULSE_MS).contains(duration_ms) {
                     errors.push(Diagnostic {
@@ -1254,11 +1343,12 @@ fn walk_steps(
             steps: children,
         } = step
         {
-            if *n == 0 || *n > spec.limits.max_repeat_count {
+            let effective_max_repeat = spec.limits.max_repeat_count.min(MAX_REPEAT_COUNT);
+            if *n == 0 || *n > effective_max_repeat {
                 errors.push(Diagnostic {
                     path: format!("{p}.count"),
                     message: format!(
-                        "repeat count must be in 1..={}",
+                        "repeat count {n} must be in 1..={effective_max_repeat} (declared max_repeat_count {}, absolute ceiling {MAX_REPEAT_COUNT})",
                         spec.limits.max_repeat_count
                     ),
                 });
