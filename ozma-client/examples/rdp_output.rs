@@ -80,11 +80,8 @@ fn main() -> Result<()> {
     let mut count = 0_u64;
     while let Some((index, layout, rgba)) = reader.next_frame().context("reading OZFR frame")? {
         if args.raw_rgba {
-            let row_bytes = layout.width as usize * 4;
             let mut stdout = io::stdout().lock();
-            for row in rgba.chunks_exact(layout.stride as usize) {
-                stdout.write_all(&row[..row_bytes])?;
-            }
+            write_rgba(&mut stdout, layout, &rgba)?;
         } else {
             let path = args.output_dir.join(format!("frame-{index:08}.bmp"));
             write_bmp(&path, layout, &rgba)
