@@ -103,6 +103,7 @@ pub mod fake;
 pub mod frame;
 pub mod gain;
 pub mod graph;
+pub mod mix_bus;
 pub mod model;
 pub mod opus;
 pub mod pipewire;
@@ -137,6 +138,7 @@ pub use graph::{
     read_graph, AudioGraphLink, AudioGraphNode, AudioGraphSnapshot, AudioGraphStream,
     GRAPH_TIMEOUT, MAX_GRAPH_NODES, MAX_GRAPH_STREAMS,
 };
+pub use mix_bus::{mix_bus_pcm, MixBusPcmInput, MAX_MIX_BLOCK_FRAMES};
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
