@@ -1,4 +1,4 @@
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
 use std::ptr;
 
@@ -9,6 +9,8 @@ use crate::CORE_ABI_VERSION;
 
 /// Default exported C symbol name for Ozma v1 dynamic component libraries.
 pub const DEFAULT_ENTRYPOINT: &str = "ozma_component_v1";
+/// Maximum JSON output accepted from a component invocation.
+pub const MAX_COMPONENT_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// C-ABI v1 descriptor returned by a dynamic component's entrypoint function.
 ///
@@ -186,16 +188,24 @@ impl ComponentDriver for DynamicLibraryDriver {
 
         let parsed = if !out_ptr.is_null() {
             // SAFETY: Callee populated `out_ptr` with a NUL-terminated C string.
-            let raw = unsafe { CStr::from_ptr(out_ptr) }
-                .to_string_lossy()
-                .into_owned();
+            let raw = unsafe { bounded_c_string(out_ptr) };
             if let Some(free_fn) = self.descriptor.free_string {
                 // SAFETY: `out_ptr` was allocated by this component and `free_string` releases it.
                 unsafe { free_fn(out_ptr) };
             }
-            Some(raw)
+            Some(raw.map_err(|reason| ComponentError::InvokeFailed {
+                id: self.component_id.clone(),
+                capability: capability.to_string(),
+                reason: reason.to_string(),
+            }))
         } else {
             None
+        };
+
+        let parsed = match parsed {
+            Some(Ok(raw)) => Some(raw),
+            Some(Err(error)) => return Err(error),
+            None => None,
         };
 
         if rc != 0 {
@@ -253,6 +263,42 @@ impl ComponentDriver for DynamicLibraryDriver {
             });
         }
         Ok(())
+    }
+}
+
+/// Copy a component-owned C string without scanning beyond the output bound.
+unsafe fn bounded_c_string(ptr: *const c_char) -> Result<String, &'static str> {
+    let mut offset = 0;
+    while offset < MAX_COMPONENT_OUTPUT_BYTES {
+        let remaining = MAX_COMPONENT_OUTPUT_BYTES - offset;
+        let chunk_len = remaining.min(4096);
+        // SAFETY: The component ABI promises a readable NUL-terminated string.
+        let chunk = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>().add(offset), chunk_len) };
+        if let Some(end) = chunk.iter().position(|byte| *byte == 0) {
+            // SAFETY: The bytes before the NUL were read from the same valid C string.
+            let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), offset + end) };
+            return Ok(String::from_utf8_lossy(bytes).into_owned());
+        }
+        offset += chunk_len;
+    }
+    Err("C-ABI component output exceeds the size limit")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bounded_c_string, MAX_COMPONENT_OUTPUT_BYTES};
+    use std::ffi::CString;
+
+    #[test]
+    fn component_output_is_bounded_before_copying() {
+        let valid = CString::new("{\"ok\":true}").unwrap();
+        assert_eq!(
+            unsafe { bounded_c_string(valid.as_ptr()) }.unwrap(),
+            "{\"ok\":true}"
+        );
+
+        let oversized = CString::new(vec![b'x'; MAX_COMPONENT_OUTPUT_BYTES]).unwrap();
+        assert!(unsafe { bounded_c_string(oversized.as_ptr()) }.is_err());
     }
 }
 
