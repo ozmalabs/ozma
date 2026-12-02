@@ -15002,6 +15002,39 @@ mod tests {
     use std::time::Duration;
     use tower::ServiceExt;
 
+    #[test]
+    fn windows_default_policy_keeps_missing_output_selection_as_saved_intent() {
+        let defaults = windows_audio_defaults(
+            &[],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            true,
+        );
+
+        assert_eq!(defaults.policy, AudioDefaultPolicy::KeepSelectedRoutes);
+        assert_eq!(
+            defaults.selected_output_id.as_deref(),
+            Some("windows.endpoint:usb-dac")
+        );
+        assert_eq!(defaults.selected_output_present, Some(false));
+        assert_eq!(defaults.selected_output_active, None);
+        assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
+    }
+
+    #[test]
+    fn windows_default_policy_marks_presence_unknown_for_truncated_inventory() {
+        let defaults = windows_audio_defaults(
+            &[],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            false,
+        );
+
+        assert_eq!(defaults.selected_output_present, None);
+        assert_eq!(defaults.selected_output_active, None);
+        assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
+    }
+
     fn mix_bus_relay_document() -> AudioIntentDocument {
         let mut document = AudioIntentDocument::default();
         document.plumbs = vec![
