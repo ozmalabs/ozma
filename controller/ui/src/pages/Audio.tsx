@@ -674,9 +674,9 @@ function WindowsMixBusEditor({
   return (
     <div className="rounded bg-black/10 p-3 space-y-3">
       <div>
-        <h4 className="text-sm font-medium text-oz-text">Mix buses · saved intent only</h4>
+        <h4 className="text-sm font-medium text-oz-text">Mix buses · saved intent</h4>
         <p className="mt-1 text-xs text-oz-muted">
-          Bus formats and input controls are persisted on this node. No current Windows or PipeWire backend realizes mix buses; routes remain saved and not applied.
+          Bus formats and input controls are persisted on this node. Windows can use a supported saved bus in an explicitly started experimental relay; saved routes are not automatically applied and duplicate-free playback is not guaranteed.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
@@ -914,7 +914,7 @@ function WindowsMixBusEditor({
         <button type="button" onClick={() => void saveDraft()} disabled={disabled || savePending || !changed} className="rounded bg-amber-500/20 px-3 py-2 text-sm text-amber-100 hover:bg-amber-500/30 disabled:opacity-40">
           {savePending ? 'Saving mix-bus intent…' : 'Save mix-bus intent'}
         </button>
-        <span className="text-xs text-oz-muted">Saved mix buses and output routes remain unapplied until a backend supports bus realization.</span>
+        <span className="text-xs text-oz-muted">Saving records bus and output intent. Start an eligible experimental relay separately; it does not apply normal route policy or guarantee duplicate-free playback.</span>
       </div>
     </div>
   )
@@ -2236,7 +2236,7 @@ function WindowsCoreAudioPanel({
       {!nonWindowsNode && <div>
         <h2 className="text-lg font-medium text-oz-text">Windows Core Audio</h2>
         <p className="text-sm text-oz-muted mt-1">
-          Endpoint and session volume/mute plus advertised media controls. Saved routes are not applied. Windows Sound Settings and Volume Mixer links provide user-driven recovery and per-app device selection where Windows exposes them.
+          Endpoint and session volume/mute plus advertised media controls. Normal saved route policy is not applied (applies_routes: false); supported experimental relays may run separately and do not guarantee duplicate-free playback. Windows Sound Settings and Volume Mixer links provide user-driven recovery and per-app device selection where Windows exposes them.
         </p>
       </div>}
       <div className="flex items-center gap-3">
@@ -2325,7 +2325,7 @@ function WindowsCoreAudioPanel({
               >
                 Windows Sound Settings
               </a>
-              . Saved Ozma routes remain unapplied.
+              . Saved route policy remains unapplied; separately started or opted-in experimental relays may still be running and do not guarantee duplicate-free playback.
             </p>
           )}
           {changes?.notifications && (
@@ -2611,7 +2611,7 @@ function WindowsCoreAudioPanel({
         <div>
           <h3 className="text-sm font-medium text-oz-text">Saved routes and mix buses</h3>
           <p className="mt-1 text-xs text-oz-muted">
-            These buses and routes are durable saved intent only. They are saved on the selected node; applies_routes: false, so Windows is not routing audio yet. Session IDs and PIDs are never used as matchers.
+            These are durable saved intent; applies_routes: false means normal route policy is not enforced. Separately started or opted-in experimental relays can process supported app or bus sources, but playback may be duplicated. Session IDs and PIDs are never used as durable matchers.
           </p>
         </div>
         {intentLoading && <p className="text-xs text-oz-muted">Loading saved route intent…</p>}
@@ -2736,14 +2736,14 @@ function WindowsCoreAudioPanel({
                   </p>
                 )}
               <p className="text-xs text-oz-muted">
-                Policy and selected endpoint are saved intent only. Ozma does not change Windows defaults, enforce this selection after hot-plug, or keep routes active yet.
+                This default-device policy is saved intent only. Ozma does not change Windows defaults or enforce this selection after hot-plug. Experimental relays operate separately and do not enforce the policy or guarantee duplicate-free playback.
               </p>
             </div>
             <div className="space-y-2">
               <div>
                 <h4 className="text-xs font-medium text-oz-text">App → physical/virtual output intent matrix</h4>
                 <p className="mt-1 text-xs text-oz-muted">
-                  Toggle a cell to save or disable a durable app/output intent. Dormant apps can be added by an explicit full executable path; they stay application missing in preflight until Windows reports a matching stream. Every cell is saved intent only; no relay starts and Windows routing is not applied.
+                  Toggle a cell to save or disable a durable app/output intent. Dormant apps can be added by an explicit full executable path; they stay application missing in preflight until Windows reports a matching stream. Saving a cell does not start a relay or enforce Windows routing; eligible experimental relays are started separately.
                 </p>
               </div>
               {matrixApplications.length === 0 || matrixOutputEndpoints.length === 0 ? (
@@ -2802,7 +2802,7 @@ function WindowsCoreAudioPanel({
                               const enabled = matchingRoutes.some((item) => item.enabled)
                               const preflight = route ? preflightByRouteId.get(route.id) : undefined
                               const dormantLabel = app.streams.length === 0 ? 'Dormant · ' : ''
-                              const cellLabel = `${dormantLabel}${enabled ? 'Saved · not applied' : route ? 'Disabled · not applied' : 'Not saved'}`
+                              const cellLabel = `${dormantLabel}${enabled ? 'Intent saved · policy not applied' : route ? 'Disabled intent' : 'Not saved'}`
                               const detail = preflight
                                 ? `${preflight.status.replaceAll('_', ' ')}: ${preflight.detail}`
                                 : routePreflightLoading ? 'Refreshing route preflight' : 'No route preflight available'
@@ -2935,7 +2935,7 @@ function WindowsCoreAudioPanel({
                       <div className="flex items-center justify-between gap-3">
                         <span className="min-w-0 text-xs text-oz-text">
                           {source?.name ?? route.source_id} → {destination?.name ?? route.destination_id}
-                          <span className="ml-2 text-oz-muted">{route.enabled ? 'Saved · not applied' : 'Disabled · not applied'}</span>
+                          <span className="ml-2 text-oz-muted">{route.enabled ? 'Intent saved · policy not applied' : 'Disabled intent'}</span>
                         </span>
                         <button
                           onClick={() => void removeIntentRoute(route.id)}
