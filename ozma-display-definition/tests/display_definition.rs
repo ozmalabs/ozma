@@ -236,6 +236,23 @@ fn nested_patch_applies_and_updates_the_document() {
 }
 
 #[test]
+fn patch_rejects_intermediate_document_growth() {
+    let original = status_definition();
+    let payload = "x".repeat(MAX_DEFINITION_BYTES / 2);
+    let patch = serde_json::to_vec(&json!([
+        {"op": "add", "path": "/layout/payload", "value": payload},
+        {"op": "copy", "from": "/layout/payload", "path": "/layout/payload_copy"}
+    ]))
+    .expect("patch serializes");
+
+    assert!(patch.len() < ozma_display_definition::MAX_PATCH_BYTES);
+    assert!(matches!(
+        original.apply_patch(&patch),
+        Err(DefinitionError::DocumentTooLarge { .. })
+    ));
+}
+
+#[test]
 fn to_proto_contains_matching_tables_hash_and_canonical_bytes() {
     let document = status_definition();
     let proto = document.to_proto().expect("document compiles");
