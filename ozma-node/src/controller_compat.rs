@@ -86,7 +86,7 @@ use crate::current_sensor::CurrentSensor;
 use crate::display_broker::ConsoleBroker;
 use crate::display_compat::{DisplayInfo, SnapshotControl, SnapshotError, SnapshotFrame};
 use crate::display_control::{DisplayControl, DisplayStatus, SelectConsoleRequest};
-use crate::expansion_sensors::Sht31Sensor;
+use crate::expansion_sensors::ExpansionSensor;
 use crate::hls::{HlsController, HlsEncoder, HlsError, HlsStatus};
 use crate::keyboard_layout::{
     key_event, resolve_compose_sequence, resolve_dead_key_sequence, CharOutcome, KeyChord,
@@ -1547,7 +1547,7 @@ pub trait AudioMediaService: Send + Sync {
     ) -> Result<AudioMediaCommandResult, String>;
 }
 
-/// Platform endpoint inventory and read-only native channel configuration.
+/// Platform endpoint inventory and native channel configuration controls.
 #[async_trait::async_trait]
 pub trait AudioEndpointService: Send + Sync {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
@@ -1576,6 +1576,11 @@ pub trait AudioEndpointService: Send + Sync {
         &self,
         endpoint_id: String,
     ) -> Result<Option<AudioNativeChannelConfiguration>, String>;
+    async fn set_native_channel_configuration(
+        &self,
+        endpoint_id: String,
+        channel_mask: u32,
+    ) -> Result<AudioNativeChannelConfiguration, AudioNativeChannelConfigurationError>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1593,6 +1598,14 @@ pub enum AudioStreamControlError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AudioEndpointControlError {
+    StaleEndpoint,
+    Unsupported,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioNativeChannelConfigurationError {
+    InvalidMask,
     StaleEndpoint,
     Unsupported,
     Failed(String),
@@ -1716,6 +1729,23 @@ impl AudioEndpointService for WindowsAudioEndpointService {
         .await
         .map_err(|error| format!("Windows channel configuration worker failed: {error}"))?
     }
+
+    async fn set_native_channel_configuration(
+        &self,
+        endpoint_id: String,
+        channel_mask: u32,
+    ) -> Result<AudioNativeChannelConfiguration, AudioNativeChannelConfigurationError> {
+        tokio::task::spawn_blocking(move || {
+            crate::windows_audio::set_native_channel_configuration(&endpoint_id, channel_mask)
+        })
+        .await
+        .map_err(|error| {
+            AudioNativeChannelConfigurationError::Failed(format!(
+                "Windows channel configuration worker failed: {error}"
+            ))
+        })?
+        .map_err(map_windows_native_channel_configuration_error)
+    }
 }
 
 #[cfg(windows)]
@@ -1748,6 +1778,26 @@ fn map_windows_endpoint_control_error(
         }
         crate::windows_audio::EndpointControlError::Failed(error) => {
             AudioEndpointControlError::Failed(error)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn map_windows_native_channel_configuration_error(
+    error: crate::windows_audio::NativeChannelConfigurationError,
+) -> AudioNativeChannelConfigurationError {
+    match error {
+        crate::windows_audio::NativeChannelConfigurationError::InvalidMask => {
+            AudioNativeChannelConfigurationError::InvalidMask
+        }
+        crate::windows_audio::NativeChannelConfigurationError::StaleEndpoint => {
+            AudioNativeChannelConfigurationError::StaleEndpoint
+        }
+        crate::windows_audio::NativeChannelConfigurationError::Unsupported => {
+            AudioNativeChannelConfigurationError::Unsupported
+        }
+        crate::windows_audio::NativeChannelConfigurationError::Failed(error) => {
+            AudioNativeChannelConfigurationError::Failed(error)
         }
     }
 }
@@ -4499,9 +4549,9 @@ pub struct ConnectionState {
     /// Opt-in INA219 current/voltage sensor. `None` keeps `/current/*` typed
     /// unavailable and never opens an I²C device.
     pub current_sensor: Option<Arc<CurrentSensor>>,
-    /// Opt-in SHT31 expansion sensor. `None` keeps `/sensors/*` typed
+    /// Opt-in expansion sensor. `None` keeps `/sensors/*` typed
     /// unavailable and never opens or scans an I²C device.
-    pub expansion_sensor: Option<Arc<Sht31Sensor>>,
+    pub expansion_sensor: Option<Arc<dyn ExpansionSensor>>,
     /// Opt-in WS2812/SK6812 SPI output. `None` keeps `/rgb/*` typed unavailable.
     pub rgb: Option<Arc<RgbController>>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
@@ -4634,7 +4684,7 @@ impl ConnectionState {
     }
 
     /// Attach the explicitly configured SHT31 expansion sensor provider.
-    pub fn with_expansion_sensor(mut self, sensor: Option<Arc<Sht31Sensor>>) -> Self {
+    pub fn with_expansion_sensor(mut self, sensor: Option<Arc<dyn ExpansionSensor>>) -> Self {
         self.expansion_sensor = sensor;
         self
     }
@@ -5237,7 +5287,8 @@ pub fn audio_router(state: ConnectionState) -> Router {
         )
         .route(
             "/audio/endpoints/native-channel-configuration",
-            get(audio_native_channel_configuration_get),
+            get(audio_native_channel_configuration_get)
+                .post(audio_native_channel_configuration_post),
         )
         .route(
             "/audio/routing-intent",
@@ -5620,18 +5671,15 @@ async fn sensors_handler(State(state): State<ConnectionState>) -> Response {
     let Some(sensor) = state.expansion_sensor else {
         return sensors_unavailable_response();
     };
-    let latest = sensor.latest();
+    let latest = sensor.latest_json();
     Json(serde_json::json!({
         "sensors": [{
-            "id": format!("sht31-{:02x}", sensor.address()),
-            "type": "sht31",
+            "id": format!("{}-{:02x}", sensor.sensor_type(), sensor.address()),
+            "type": sensor.sensor_type(),
             "i2c_addr": format!("0x{:02x}", sensor.address()),
-            "values": latest.as_ref().map(|reading| &reading.values),
-            "units": latest.as_ref().map(|_| serde_json::json!({
-                "temperature": "°C",
-                "humidity": "%"
-            })),
-            "timestamp": latest.map(|reading| reading.timestamp),
+            "values": latest.as_ref().and_then(|reading| reading.get("values")).cloned(),
+            "units": latest.as_ref().and_then(|reading| reading.get("units")).cloned(),
+            "timestamp": latest.as_ref().and_then(|reading| reading.get("timestamp")).cloned(),
         }]
     }))
     .into_response()
@@ -5643,9 +5691,9 @@ async fn sensors_history_handler(State(state): State<ConnectionState>) -> Respon
     };
     Json(serde_json::json!({
         "sensors": [{
-            "id": format!("sht31-{:02x}", sensor.address()),
-            "type": "sht31",
-            "samples": sensor.history().samples,
+            "id": format!("{}-{:02x}", sensor.sensor_type(), sensor.address()),
+            "type": sensor.sensor_type(),
+            "samples": sensor.history_json(),
         }],
         "interval_ms": crate::expansion_sensors::SAMPLE_INTERVAL.as_millis() as u64,
     }))
@@ -5656,14 +5704,10 @@ async fn sensors_metrics_handler(State(state): State<ConnectionState>) -> Respon
     let Some(sensor) = state.expansion_sensor else {
         return sensors_unavailable_response();
     };
-    let Some(reading) = sensor.latest() else {
+    let Some(metrics) = sensor.metrics_json() else {
         return sensors_unavailable_response();
     };
-    Json(serde_json::json!({
-        "sensor.sht31.temperature": reading.values.temperature,
-        "sensor.sht31.humidity": reading.values.humidity,
-    }))
-    .into_response()
+    Json(metrics).into_response()
 }
 
 fn sensors_unavailable_response() -> Response {
@@ -11741,6 +11785,84 @@ async fn audio_native_channel_configuration_get(
             ),
         ),
         Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioNativeChannelConfigurationRequest {
+    endpoint_id: String,
+    channel_mask: u32,
+}
+
+/// `POST /audio/endpoints/native-channel-configuration` sets the driver's
+/// native speaker mask through `IAudioChannelConfig` and returns OS readback.
+async fn audio_native_channel_configuration_post(
+    State(state): State<ConnectionState>,
+    request: Result<Json<AudioNativeChannelConfigurationRequest>, JsonRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(service) = control.endpoint_service() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return json_rejection(error),
+    };
+    let endpoint_id = request.endpoint_id.trim();
+    if endpoint_id.is_empty()
+        || endpoint_id.len() > 2048
+        || endpoint_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-endpoint-id-invalid",
+            "endpoint_id must be non-empty, at most 2048 bytes, and contain no control characters",
+        );
+    }
+    if request.channel_mask == 0 || request.channel_mask & !0x0003_ffff != 0 {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-channel-mask-invalid",
+            "channel_mask must be a non-zero Windows speaker-position mask using bits 0 through 17",
+        );
+    }
+    match service
+        .set_native_channel_configuration(endpoint_id.to_owned(), request.channel_mask)
+        .await
+    {
+        Ok(configuration) => Json(serde_json::json!({
+            "ok": true,
+            "endpoint_id": endpoint_id,
+            "available": true,
+            "applied": true,
+            "source": "windows.iaudiochannelconfig",
+            "native_configuration": configuration,
+        }))
+        .into_response(),
+        Err(AudioNativeChannelConfigurationError::InvalidMask) => compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-channel-mask-invalid",
+            "channel_mask must be a non-zero Windows speaker-position mask using bits 0 through 17",
+        ),
+        Err(AudioNativeChannelConfigurationError::StaleEndpoint) => compat_error(
+            StatusCode::NOT_FOUND,
+            "audio-endpoint-stale",
+            "the Core Audio endpoint is no longer available",
+        ),
+        Err(AudioNativeChannelConfigurationError::Unsupported) => {
+            compat_error_with_remediation(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-native-channel-config-unsupported",
+                "the endpoint driver does not expose an IAudioChannelConfig control",
+                Some("This endpoint remains read-only for native speaker layout."),
+            )
+        }
+        Err(AudioNativeChannelConfigurationError::Failed(error)) => {
+            audio_endpoint_service_unavailable(&error)
+        }
     }
 }
 

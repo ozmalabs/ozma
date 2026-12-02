@@ -45,6 +45,12 @@ Windows runtime behavior has not yet been qualified.
   metadata and advertised transport actions; and app-session discovery with
   per-session volume/mute. Endpoint-level volume/mute is exposed separately.
   These volume and media operations are controls, not app-to-app routing.
+- Where an endpoint topology exposes `IAudioChannelConfig`, an authenticated
+  endpoint API can set the native speaker mask with `SetChannelConfig` and
+  returns the Windows readback. Endpoints without that interface remain
+  read-only. The Audio page labels this as a native Windows endpoint operation;
+  driver acceptance and actual speaker behavior still require Windows hardware
+  qualification.
 - The Audio page has a Windows Core Audio panel backed by the common graph
   snapshot. It shows endpoints, sessions, media controls, default policy/status,
   and stored route intent while clearly indicating that routes are not applied.
@@ -78,8 +84,8 @@ The following are not yet implemented or validated:
 - A virtual audio driver, its signed installation lifecycle, or clean install,
   update, rollback, and removal behavior.
 - Live Windows validation of hot-plug/default-change observations, endpoint
-  notification behavior, runtime, latency, drift, sleep/resume, and application
-  compatibility.
+  notification behavior, native speaker-layout writes on representative
+  hardware, runtime, latency, drift, sleep/resume, and application compatibility.
 - Applied routing for either backend, including reliable realization reporting
   and enforcement of stored route/default policy.
 

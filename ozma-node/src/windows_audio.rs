@@ -32,6 +32,7 @@ const DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 const MAX_AUDIO_SESSION_STREAMS: usize = 4096;
+const KNOWN_SPEAKER_MASK: u32 = 0x0003_ffff;
 
 #[derive(Clone, Copy, Debug)]
 pub struct StreamControlState {
@@ -48,6 +49,14 @@ pub enum StreamControlError {
 
 #[derive(Debug)]
 pub enum EndpointControlError {
+    StaleEndpoint,
+    Unsupported,
+    Failed(String),
+}
+
+#[derive(Debug)]
+pub enum NativeChannelConfigurationError {
+    InvalidMask,
     StaleEndpoint,
     Unsupported,
     Failed(String),
@@ -427,8 +436,7 @@ fn process_image_path(process_id: u32) -> Option<String> {
 ///
 /// `endpoint_id` is the Ozma ID returned by [`discover_endpoints`] or the raw
 /// Core Audio endpoint ID. `Ok(None)` means the driver did not expose an
-/// `IAudioChannelConfig` control. This only reads a hardware control; it does
-/// not set a channel layout or open an audio stream.
+/// `IAudioChannelConfig` control.
 pub fn read_native_channel_configuration(
     endpoint_id: &str,
 ) -> Result<Option<AudioNativeChannelConfiguration>, String> {
@@ -449,6 +457,36 @@ pub fn read_native_channel_configuration(
     let device = unsafe { enumerator.GetDevice(PCWSTR(wide_id.as_ptr())) }
         .map_err(|error| format!("Core Audio endpoint `{raw_id}` is unavailable: {error}"))?;
     native_channel_configuration_for_device(&device)
+}
+
+/// Set and read back an endpoint's native speaker mask through
+/// `IAudioChannelConfig`. This mutates the driver-native endpoint setting.
+pub fn set_native_channel_configuration(
+    endpoint_id: &str,
+    channel_mask: u32,
+) -> Result<AudioNativeChannelConfiguration, NativeChannelConfigurationError> {
+    if channel_mask == 0 || channel_mask & !KNOWN_SPEAKER_MASK != 0 {
+        return Err(NativeChannelConfigurationError::InvalidMask);
+    }
+    let (device, _com) = resolve_endpoint(endpoint_id).map_err(|error| match error {
+        EndpointControlError::StaleEndpoint => NativeChannelConfigurationError::StaleEndpoint,
+        EndpointControlError::Unsupported => NativeChannelConfigurationError::Unsupported,
+        EndpointControlError::Failed(error) => NativeChannelConfigurationError::Failed(error),
+    })?;
+    let channel_config = native_channel_configuration_control_for_device(&device)
+        .map_err(NativeChannelConfigurationError::Failed)?
+        .ok_or(NativeChannelConfigurationError::Unsupported)?;
+    unsafe { channel_config.SetChannelConfig(channel_mask, None) }.map_err(|error| {
+        NativeChannelConfigurationError::Failed(format!(
+            "Windows rejected the native speaker layout: {error}"
+        ))
+    })?;
+    let applied_mask = unsafe { channel_config.GetChannelConfig() }.map_err(|error| {
+        NativeChannelConfigurationError::Failed(format!(
+            "native speaker layout was set but readback failed: {error}"
+        ))
+    })?;
+    Ok(channel_layout_from_mask(applied_mask))
 }
 
 /// Read endpoint master volume/mute through the native endpoint control.
@@ -620,6 +658,17 @@ fn endpoint_from_device(
 fn native_channel_configuration_for_device(
     device: &IMMDevice,
 ) -> Result<Option<AudioNativeChannelConfiguration>, String> {
+    let Some(channel_config) = native_channel_configuration_control_for_device(device)? else {
+        return Ok(None);
+    };
+    let mask = unsafe { channel_config.GetChannelConfig() }
+        .map_err(|error| format!("native channel configuration read failed: {error}"))?;
+    Ok(Some(channel_layout_from_mask(mask)))
+}
+
+fn native_channel_configuration_control_for_device(
+    device: &IMMDevice,
+) -> Result<Option<IAudioChannelConfig>, String> {
     let topology: IDeviceTopology = match unsafe { device.Activate(CLSCTX_ALL, None) } {
         Ok(topology) => topology,
         // Some endpoint drivers do not expose a DeviceTopology object.
@@ -651,9 +700,7 @@ fn native_channel_configuration_for_device(
             continue;
         }
         let channel_config = unsafe { IAudioChannelConfig::from_raw(interface) };
-        let mask = unsafe { channel_config.GetChannelConfig() }
-            .map_err(|error| format!("native channel configuration read failed: {error}"))?;
-        return Ok(Some(channel_layout_from_mask(mask)));
+        return Ok(Some(channel_config));
     }
     Ok(None)
 }

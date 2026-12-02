@@ -37,8 +37,14 @@ interface WindowsEndpoint {
   name: string
   active: boolean
   default_roles?: string[]
-  native_channel_configuration?: { speakers?: string[]; channel_mask?: number } | null
+  native_channel_configuration?: WindowsNativeChannelConfiguration | null
   capabilities?: { volume?: boolean; mute?: boolean; channel_configuration?: boolean }
+}
+
+interface WindowsNativeChannelConfiguration {
+  channel_mask: number
+  speakers: string[]
+  unknown_bits?: number
 }
 
 interface WindowsStream {
@@ -241,6 +247,130 @@ function WindowsVolumeControls({
       {expanded && !controls && !error && <p className="text-xs text-oz-muted">Reading controls…</p>}
       {expanded && error && <p className="text-xs text-red-300">{error}</p>}
       {expanded && busy && <p className="text-xs text-oz-muted">Saving…</p>}
+    </div>
+  )
+}
+
+function WindowsNativeChannelConfigurationControls({
+  nodeId,
+  endpointId,
+  initialConfiguration,
+}: {
+  nodeId: string
+  endpointId: string
+  initialConfiguration: WindowsNativeChannelConfiguration | null
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [configuration, setConfiguration] = useState<WindowsNativeChannelConfiguration | null>(
+    initialConfiguration
+  )
+  const [draftMask, setDraftMask] = useState(
+    initialConfiguration ? `0x${initialConfiguration.channel_mask.toString(16)}` : ''
+  )
+  const [didRead, setDidRead] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const read = useCallback(async () => {
+    setDidRead(true)
+    setBusy(true)
+    try {
+      const query = new URLSearchParams({ node_id: nodeId, endpoint_id: endpointId })
+      const data = await windowsAudioJson<{
+        native_configuration: WindowsNativeChannelConfiguration
+      }>(`/audio/endpoints/native-channel-configuration?${query}`)
+      setConfiguration(data.native_configuration)
+      setDraftMask(`0x${data.native_configuration.channel_mask.toString(16)}`)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read native speaker layout')
+    } finally {
+      setBusy(false)
+    }
+  }, [endpointId, nodeId])
+
+  useEffect(() => {
+    if (expanded && !didRead) void read()
+  }, [didRead, expanded, read])
+
+  const apply = async () => {
+    const normalized = draftMask.trim().replace(/^0x/i, '')
+    if (!/^[0-9a-fA-F]{1,8}$/.test(normalized)) {
+      setError('Enter a hexadecimal Windows speaker-position mask, such as 0x3f.')
+      return
+    }
+    const channelMask = Number.parseInt(normalized, 16)
+    if (!Number.isInteger(channelMask) || channelMask === 0 || channelMask > 0x3ffff) {
+      setError('Mask must be non-zero and use only Windows speaker-position bits 0 through 17.')
+      return
+    }
+    setBusy(true)
+    try {
+      const data = await windowsAudioJson<{
+        native_configuration: WindowsNativeChannelConfiguration
+      }>('/audio/endpoints/native-channel-configuration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ node_id: nodeId, endpoint_id: endpointId, channel_mask: channelMask }),
+      })
+      setConfiguration(data.native_configuration)
+      setDraftMask(`0x${data.native_configuration.channel_mask.toString(16)}`)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not set native speaker layout')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-white/5 pt-3 space-y-2">
+      <button
+        onClick={() => setExpanded((value) => !value)}
+        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-xs text-oz-text"
+      >
+        {expanded ? 'Hide native layout controls' : 'Change native Windows speaker layout'}
+      </button>
+      {expanded && (
+        <>
+          <button
+            onClick={() => void read()}
+            disabled={busy}
+            className="ml-2 px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
+          >
+            Read from Windows
+          </button>
+          <p className="text-xs text-oz-muted">
+            Writes the speaker mask through this endpoint driver’s IAudioChannelConfig interface and reads back the result. This changes the native Windows endpoint setting; the driver may reject unsupported layouts.
+          </p>
+          {configuration && (
+            <p className="text-xs text-oz-muted">
+              Current mask: 0x{configuration.channel_mask.toString(16)}
+              {configuration.speakers.length ? ` · ${configuration.speakers.join(', ')}` : ''}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <label htmlFor={`native-layout-${endpointId}`} className="text-xs text-oz-muted">Speaker mask</label>
+            <input
+              id={`native-layout-${endpointId}`}
+              value={draftMask}
+              onChange={(event) => setDraftMask(event.target.value)}
+              placeholder="0x3f"
+              className="w-28 rounded bg-white/10 px-2 py-1 text-xs text-oz-text"
+              spellCheck={false}
+            />
+            <button
+              onClick={() => void apply()}
+              disabled={busy || !draftMask.trim()}
+              className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
+            >
+              Apply native layout
+            </button>
+          </div>
+          {busy && <p className="text-xs text-oz-muted">Reading or applying…</p>}
+          {error && <p className="text-xs text-red-300">{error}</p>}
+        </>
+      )}
     </div>
   )
 }
@@ -454,7 +584,7 @@ function WindowsCoreAudioPanel({
                       </p>
                       <p className="text-xs text-oz-muted mt-1">
                         {endpoint.capabilities?.channel_configuration
-                          ? `Native channel layout readable${speakers.length ? ` · ${speakers.join(', ')}` : ''}`
+                          ? `Native Windows speaker layout${speakers.length ? ` · ${speakers.join(', ')}` : ''}`
                           : 'Native channel layout unavailable'}
                       </p>
                     </div>
@@ -470,6 +600,13 @@ function WindowsCoreAudioPanel({
                       kind="endpoint"
                       canVolume={Boolean(endpoint.capabilities?.volume)}
                       canMute={Boolean(endpoint.capabilities?.mute)}
+                    />
+                  )}
+                  {endpoint.capabilities?.channel_configuration && (
+                    <WindowsNativeChannelConfigurationControls
+                      nodeId={selectedNodeId}
+                      endpointId={endpoint.id}
+                      initialConfiguration={endpoint.native_channel_configuration ?? null}
                     />
                   )}
                 </article>
