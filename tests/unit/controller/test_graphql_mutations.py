@@ -5,11 +5,11 @@ Tests for the controller's GraphQL mutation surface.
 The original version of this module imported a large set of mutation classes
 and helpers (``Mutation``, ``ScenarioInput``, ``AudioNode``, ``_require_write_scope``,
 …) from ``controller.graphql``. That module was renamed to
-``controller/gql_router.py`` (commit d939c61) and simultaneously reduced to the
+``controller/graphql_api.py`` (commit d939c61) and simultaneously reduced to the
 single ``activate_node`` mutation plus the read-only ``Query`` type (Task #51).
 The imports were never updated, so the whole module failed to collect.
 
-These tests therefore target the current ``controller.gql_router`` module: the
+These tests therefore target the current ``controller.graphql_api`` module: the
 schema shape, the write-scope permission class, and the ``activate_node`` /
 ``active_node`` resolvers. Coverage of the removed mutations was not deleted
 silently — those mutations no longer exist in the product.
@@ -61,7 +61,7 @@ def _info(state):
 
 class TestSchema:
     def test_schema_has_activate_node_mutation(self):
-        from controller.gql_router import create_schema
+        from controller.graphql_api import create_schema
 
         schema = create_schema()
         introspection = schema.introspect()
@@ -79,7 +79,7 @@ class TestSchema:
         assert "activateNode" in mutation_fields
 
     def test_node_info_type_fields(self):
-        from controller.gql_router import NodeInfo
+        from controller.graphql_api import NodeInfo
 
         assert hasattr(NodeInfo, "__strawberry_definition__")
         field_names = {f.name for f in NodeInfo.__strawberry_definition__.fields}
@@ -97,21 +97,21 @@ class TestSchema:
 
 class TestWritePermission:
     def test_allows_write_scope(self):
-        from controller.gql_router import RequireWritePermission
+        from controller.graphql_api import RequireWritePermission
 
         info = MagicMock()
         info.context.auth = SimpleNamespace(authenticated=True, scopes=["read", "write"])
         assert RequireWritePermission().has_permission(info) is True
 
     def test_denies_read_only_scope(self):
-        from controller.gql_router import RequireWritePermission
+        from controller.graphql_api import RequireWritePermission
 
         info = MagicMock()
         info.context.auth = SimpleNamespace(authenticated=True, scopes=["read"])
         assert RequireWritePermission().has_permission(info) is False
 
     def test_denies_unauthenticated(self):
-        from controller.gql_router import RequireWritePermission
+        from controller.graphql_api import RequireWritePermission
 
         info = MagicMock()
         info.context.auth = SimpleNamespace(authenticated=False, scopes=["read", "write"])
@@ -121,7 +121,7 @@ class TestWritePermission:
 class TestActivateNodeMutation:
     @pytest.mark.asyncio
     async def test_activate_node_success(self):
-        from controller.gql_router import Mutation
+        from controller.graphql_api import Mutation
 
         state = _FakeState()
         result = await Mutation().activate_node(_info(state), node_id="node-1")
@@ -136,14 +136,14 @@ class TestActivateNodeMutation:
     @pytest.mark.xfail(
         strict=True,
         reason=(
-            "Product drift: controller.gql_router raises strawberry.ExceptionField, "
+            "Product drift: controller.graphql_api raises strawberry.ExceptionField, "
             "which was removed from the installed Strawberry version; error paths "
             "currently raise AttributeError instead of a NOT_FOUND GraphQL error."
         ),
     )
     @pytest.mark.asyncio
     async def test_activate_node_missing_node_returns_not_found(self):
-        from controller.gql_router import Mutation
+        from controller.graphql_api import Mutation
 
         state = _FakeState()
         with pytest.raises(Exception) as exc_info:
@@ -154,13 +154,13 @@ class TestActivateNodeMutation:
 
 class TestActiveNodeQuery:
     def test_active_node_none_when_unset(self):
-        from controller.gql_router import Query
+        from controller.graphql_api import Query
 
         state = _FakeState()
         assert Query().active_node(_info(state)) is None
 
     def test_active_node_returns_active_node(self):
-        from controller.gql_router import Query
+        from controller.graphql_api import Query
 
         state = _FakeState()
         state.active_node_id = "node-2"
@@ -171,7 +171,7 @@ class TestActiveNodeQuery:
         assert result.active is True
 
     def test_nodes_lists_all_nodes(self):
-        from controller.gql_router import Query
+        from controller.graphql_api import Query
 
         state = _FakeState()
         result = Query().nodes(_info(state))

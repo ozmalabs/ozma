@@ -28,18 +28,54 @@ Usage (stdio — Claude Desktop):
 
 Usage (SSE — remote agents):
   python3 controller/mcp_server.py --sse --port 7381
-  Then connect from any MCP client to http://host:7381/sse
+  Then connect from an MCP client to http://127.0.0.1:7381/sse
+  Non-loopback binds require OZMA_MCP_TOKEN; CORS is opt-in via
+  OZMA_MCP_CORS_ORIGINS (comma-separated allowlist).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hmac
+import ipaddress
 import json
 import logging
+import os
 import sys
 from typing import Any
 
 log = logging.getLogger("ozma.mcp")
+
+MCP_DEFAULT_HOST = "127.0.0.1"
+MCP_DEFAULT_PORT = 7381
+
+
+def resolve_bind(host: str | None = None) -> str:
+    """Resolve the MCP bind address. Defaults to loopback."""
+    if host:
+        return host
+    return os.environ.get("OZMA_MCP_BIND", "").strip() or MCP_DEFAULT_HOST
+
+
+def is_loopback(host: str) -> bool:
+    """True for localhost names and loopback addresses."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def mcp_token() -> str:
+    """Bearer token required for non-loopback binds."""
+    return os.environ.get("OZMA_MCP_TOKEN", "").strip()
+
+
+def mcp_cors_origins() -> list[str]:
+    """CORS allowlist from OZMA_MCP_CORS_ORIGINS (comma-separated)."""
+    raw = os.environ.get("OZMA_MCP_CORS_ORIGINS", "")
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 class MCPServer:
@@ -305,61 +341,110 @@ class MCPServer:
 
     # ── SSE transport ──────────────────────────────────────────────────
 
-    async def run_sse(self, host: str = "0.0.0.0", port: int = 7381) -> None:
+    async def run_sse(self, host: str | None = None, port: int = MCP_DEFAULT_PORT) -> None:
         """Run as SSE MCP server (for remote agents)."""
+        bind = resolve_bind(host)
+        token = mcp_token()
+        if not is_loopback(bind) and not token:
+            log.error(
+                "MCP refusing to bind %s:%d — OZMA_MCP_TOKEN is not set. "
+                "Set a bearer token or use a loopback bind.",
+                bind, port,
+            )
+            return
+
         from aiohttp import web
 
-        async def handle_sse(request: web.Request) -> web.StreamResponse:
-            """SSE endpoint — server sends events, client sends JSON-RPC via POST."""
-            response = web.StreamResponse(
-                status=200,
-                reason="OK",
-                headers={
-                    "Content-Type": "text/event-stream",
-                    "Cache-Control": "no-cache",
-                    "Connection": "keep-alive",
-                    "Access-Control-Allow-Origin": "*",
-                },
-            )
-            await response.prepare(request)
-
-            # Send endpoint URL for client to POST to
-            session_id = f"session-{id(request)}"
-            endpoint_event = f"data: {json.dumps({'endpoint': f'/message?session={session_id}'})}\n\n"
-            await response.write(endpoint_event.encode())
-
-            # Keep connection alive
-            try:
-                while True:
-                    await asyncio.sleep(30)
-                    await response.write(b": keepalive\n\n")
-            except (ConnectionResetError, asyncio.CancelledError):
-                pass
-
-            return response
-
-        async def handle_message(request: web.Request) -> web.Response:
-            """POST endpoint for JSON-RPC messages."""
-            body = await request.json()
-            result = await self.handle_message(body)
-            if result:
-                return web.json_response(result)
-            return web.Response(status=204)
-
-        app = web.Application()
-        app.router.add_get("/sse", handle_sse)
-        app.router.add_post("/message", handle_message)
-
+        app = create_sse_app(self)
         runner = web.AppRunner(app)
         await runner.setup()
-        site = web.TCPSite(runner, host, port)
+        site = web.TCPSite(runner, bind, port)
         await site.start()
-        log.info("MCP SSE server on %s:%d", host, port)
+        log.info("MCP SSE server on %s:%d", bind, port)
+
+
+def create_sse_app(server: MCPServer) -> Any:
+    """Build the aiohttp application for the MCP SSE transport."""
+    from aiohttp import web
+
+    token = mcp_token()
+    allowed_origins = set(mcp_cors_origins())
+
+    @web.middleware
+    async def cors_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+        response = await handler(request)
+        origin = request.headers.get("Origin", "")
+        if origin and origin in allowed_origins:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return response
+
+    @web.middleware
+    async def auth_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+        if token:
+            supplied = request.headers.get("Authorization", "")
+            if not hmac.compare_digest(supplied, f"Bearer {token}"):
+                return web.json_response(
+                    {"detail": {
+                        "code": "unauthorized",
+                        "message": "Bearer token required",
+                    }},
+                    status=401,
+                )
+        return await handler(request)
+
+    async def handle_sse(request: web.Request) -> web.StreamResponse:
+        """SSE endpoint — server sends events, client sends JSON-RPC via POST."""
+        response = web.StreamResponse(
+            status=200,
+            reason="OK",
+            headers={
+                "Content-Type": "text/event-stream",
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            },
+        )
+        await response.prepare(request)
+
+        # Send endpoint URL for client to POST to
+        session_id = f"session-{id(request)}"
+        endpoint_event = f"data: {json.dumps({'endpoint': f'/message?session={session_id}'})}\n\n"
+        await response.write(endpoint_event.encode())
+
+        # Keep connection alive
+        try:
+            while True:
+                await asyncio.sleep(30)
+                await response.write(b": keepalive\n\n")
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+
+        return response
+
+    async def handle_message(request: web.Request) -> web.Response:
+        """POST endpoint for JSON-RPC messages."""
+        body = await request.json()
+        result = await server.handle_message(body)
+        if result:
+            return web.json_response(result)
+        return web.Response(status=204)
+
+    async def handle_options(request: web.Request) -> web.Response:
+        return web.Response(status=204)
+
+    app = web.Application(middlewares=[cors_middleware, auth_middleware])
+    app.router.add_get("/sse", handle_sse)
+    app.router.add_post("/message", handle_message)
+    app.router.add_route("OPTIONS", "/{tail:.*}", handle_options)
+    return app
 
 
 async def start_mcp_server(agent_engine: Any, state: Any, scenarios: Any,
                             test_runner: Any = None,
-                            host: str = "0.0.0.0", port: int = 7381) -> MCPServer:
+                            host: str | None = None,
+                            port: int = MCP_DEFAULT_PORT) -> MCPServer:
     """Start the MCP SSE server as a background task."""
     server = MCPServer(agent_engine, state, scenarios, test_runner)
     asyncio.create_task(server.run_sse(host, port), name="mcp-sse")
@@ -373,7 +458,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ozma MCP Server")
     parser.add_argument("--stdio", action="store_true", help="stdio transport")
     parser.add_argument("--sse", action="store_true", help="SSE transport")
-    parser.add_argument("--port", type=int, default=7381, help="SSE port")
+    parser.add_argument("--bind", default=None,
+                        help="SSE bind address (default: OZMA_MCP_BIND or 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=MCP_DEFAULT_PORT, help="SSE port")
     parser.add_argument("--controller", default="http://localhost:7380",
                         help="Controller API URL (for standalone mode)")
     args = parser.parse_args()
@@ -388,7 +475,7 @@ if __name__ == "__main__":
         asyncio.run(server.run_stdio())
     elif args.sse:
         async def run():
-            await server.run_sse(port=args.port)
+            await server.run_sse(host=args.bind, port=args.port)
             await asyncio.Event().wait()
         asyncio.run(run())
     else:

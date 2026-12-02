@@ -22,6 +22,7 @@ const http = require('http');
 const { renderTemplate, renderIr, listTemplates } = require('./templates');
 
 const PORT = process.env.OZMA_RENDERER_PORT || 7390;
+const HOST = process.env.OZMA_SCREEN_BIND || process.env.HOST || '127.0.0.1';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -96,9 +97,9 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`Ozma Renderer listening on port ${PORT}`);
-  console.log(`  REST:      http://localhost:${PORT}/render`);
-  console.log(`  WebSocket: ws://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Ozma Renderer listening on ${HOST}:${PORT}`);
+  console.log(`  REST:      http://${HOST}:${PORT}/render`);
+  console.log(`  WebSocket: ws://${HOST}:${PORT}`);
   console.log(`  Templates: ${listTemplates().length} available`);
 });

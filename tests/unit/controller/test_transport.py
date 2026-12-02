@@ -137,3 +137,56 @@ class TestSessionState:
         pkt_type, decrypted = result
         assert pkt_type == 1
         assert decrypted == payload
+
+    def test_replay_window_not_advanced_by_unauthenticated_packet(self):
+        from transport import SessionState, encrypt_packet
+        import os
+
+        key = os.urandom(32)
+        nonce_seed = os.urandom(16)
+        session = SessionState(
+            node_id="test-node",
+            session_id=os.urandom(16),
+            send_key=os.urandom(32),
+            recv_key=key,
+            nonce_seed=nonce_seed,
+        )
+
+        forged = encrypt_packet(os.urandom(32), nonce_seed, 5, 1, b"forged")
+        assert session.decrypt(forged) is None
+
+        valid = encrypt_packet(key, nonce_seed, 5, 1, b"valid")
+        assert session.decrypt(valid) is not None
+        # The same authenticated counter is still rejected as a replay.
+        assert session.decrypt(valid) is None
+
+
+class TestInsecureTransportFallback:
+    def test_hmac_fallback_fails_closed_without_opt_in(self, monkeypatch):
+        import transport
+        import os
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+        monkeypatch.delenv("OZMA_ALLOW_INSECURE_TRANSPORT", raising=False)
+        key = os.urandom(32)
+        nonce_seed = os.urandom(16)
+
+        with pytest.raises(RuntimeError, match="OZMA_ALLOW_INSECURE_TRANSPORT"):
+            transport.encrypt_packet(key, nonce_seed, 0, 1, b"payload")
+
+        fake_packet = bytes([transport.WIRE_VERSION, 1]) + (0).to_bytes(8, "big") + b"x" * 16
+        with pytest.raises(RuntimeError, match="OZMA_ALLOW_INSECURE_TRANSPORT"):
+            transport.decrypt_packet(key, nonce_seed, fake_packet)
+
+    def test_hmac_fallback_roundtrip_with_explicit_opt_in(self, monkeypatch):
+        import transport
+        import os
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+        monkeypatch.setenv("OZMA_ALLOW_INSECURE_TRANSPORT", "1")
+        key = os.urandom(32)
+        nonce_seed = os.urandom(16)
+
+        packet = transport.encrypt_packet(key, nonce_seed, 7, 1, b"payload")
+        result = transport.decrypt_packet(key, nonce_seed, packet)
+        assert result == (1, b"payload")

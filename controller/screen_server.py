@@ -41,14 +41,38 @@ The server runs alongside the main FastAPI app on a separate port (7391).
 from __future__ import annotations
 
 import asyncio
+import hmac
 import inspect
+import ipaddress
 import json
 import logging
+import os
 from typing import Any
+from urllib.parse import parse_qs
 
 log = logging.getLogger("ozma.screen_server")
 
 SCREEN_WS_PORT = 7391
+SCREEN_DEFAULT_HOST = "127.0.0.1"
+
+
+def resolve_bind() -> str:
+    """Screen WS bind address. Defaults to loopback."""
+    return os.environ.get("OZMA_SCREEN_BIND", "").strip() or SCREEN_DEFAULT_HOST
+
+
+def screen_token() -> str:
+    """Optional registration token for screen devices."""
+    return os.environ.get("OZMA_SCREEN_TOKEN", "").strip()
+
+
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class ScreenWebSocketServer:
@@ -80,33 +104,88 @@ class ScreenWebSocketServer:
         return "json"
 
     async def start(self) -> None:
+        host = resolve_bind()
+        token = screen_token()
+        if not is_loopback(host) and not token:
+            log.error(
+                "Screen WebSocket server refusing to bind %s:%d — "
+                "OZMA_SCREEN_TOKEN is not set. Set a registration token or "
+                "use a loopback bind.",
+                host, SCREEN_WS_PORT,
+            )
+            return
         try:
             import websockets
             self._server = await websockets.serve(
-                self._handle_client, "0.0.0.0", SCREEN_WS_PORT
+                self._handle_client, host, SCREEN_WS_PORT
             )
-            log.info("Screen WebSocket server listening on port %d", SCREEN_WS_PORT)
+            log.info("Screen WebSocket server listening on %s:%d", host, SCREEN_WS_PORT)
         except ImportError:
             # Fallback: use aiohttp or skip
             log.info("websockets library not installed — native screen server using asyncio fallback")
-            await self._start_asyncio_server()
+            await self._start_asyncio_server(host)
 
-    async def _start_asyncio_server(self) -> None:
+    async def _start_asyncio_server(self, host: str = SCREEN_DEFAULT_HOST) -> None:
         """Minimal WebSocket server using raw asyncio (no external deps)."""
         self._server = await asyncio.start_server(
-            self._handle_raw_connection, "0.0.0.0", SCREEN_WS_PORT
+            self._handle_raw_connection, host, SCREEN_WS_PORT
         )
-        log.info("Screen TCP server on port %d (raw protocol)", SCREEN_WS_PORT)
+        log.info("Screen TCP server on %s:%d (raw protocol)", host, SCREEN_WS_PORT)
 
     async def stop(self) -> None:
         if self._server:
             self._server.close()
 
+    @staticmethod
+    def _token_from_path(path: str) -> str:
+        """Extract ?token=... from the WebSocket request path."""
+        if not path:
+            return ""
+        query = path.split("?", 1)[1] if "?" in path else ""
+        values = parse_qs(query).get("token", [])
+        return values[0] if values else ""
+
+    @staticmethod
+    def _token_from_message(message: Any) -> str:
+        """Extract a registration token from a JSON frame, if present."""
+        try:
+            if isinstance(message, (bytes, bytearray, memoryview)):
+                message = bytes(message)
+                if not message.lstrip().startswith(b"{"):
+                    return ""
+            payload = json.loads(message)
+        except (ValueError, TypeError):
+            return ""
+        if not isinstance(payload, dict):
+            return ""
+        return str(payload.get("token", ""))
+
+    @staticmethod
+    async def _close(ws: Any, code: int, reason: str) -> None:
+        try:
+            await ws.close(code=code, reason=reason)
+        except Exception:
+            pass
+
     async def _handle_client(self, ws: Any, path: str = "") -> None:
         """Handle a WebSocket client connection."""
         device_id = ""
+        expected_token = screen_token()
+        authenticated = not expected_token
+        if expected_token:
+            supplied = self._token_from_path(path)
+            authenticated = bool(supplied) and hmac.compare_digest(
+                supplied, expected_token
+            )
         try:
             async for message in ws:
+                if not authenticated:
+                    supplied = self._token_from_message(message)
+                    if not supplied or not hmac.compare_digest(supplied, expected_token):
+                        log.warning("Screen connection rejected: invalid registration token")
+                        await self._close(ws, 4001, "Authentication required")
+                        return
+                    authenticated = True
                 if isinstance(message, (bytes, bytearray, memoryview)):
                     raw = bytes(message)
                     # Some legacy clients send JSON registration frames as

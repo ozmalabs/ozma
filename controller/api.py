@@ -20,6 +20,7 @@ WebSocket:
 import asyncio
 import json
 import logging
+import os
 import secrets
 import time
 import unicodedata
@@ -41,6 +42,15 @@ from auth import (
     AuthConfig, AuthContext, create_jwt, verify_jwt, verify_password,
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
+
+
+def _graphql_requested() -> bool:
+    """GraphQL is opt-in via OZMA_GRAPHQL=1; default off."""
+    return os.environ.get("OZMA_GRAPHQL", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 try:
     from graphql_api import create_router as _gql_create_router
     from graphql_api import add_graphiql_route as _gql_add_graphiql_route
@@ -408,6 +418,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _signing_key = mesh_ca.controller_keypair if mesh_ca else None
     _verify_key = _signing_key.public_key if _signing_key else None
 
+    _graphql_enabled = bool(
+        _GRAPHQL_AVAILABLE and _gql_create_router is not None and _graphql_requested()
+    )
+
+    @app.middleware("http")
+    async def graphql_disabled_middleware(request: Request, call_next):
+        """Return 404 for the opt-in GraphQL paths when the flag is off."""
+        if not _graphql_enabled and request.url.path in ("/graphql", "/graphiql"):
+            return JSONResponse(
+                status_code=404,
+                content={"detail": "GraphQL is disabled (set OZMA_GRAPHQL=1)"},
+            )
+        return await call_next(request)
+
     # Bearer token for node HTTP APIs. Per-node registration tokens win; then
     # the controller-wide OZMA_NODE_API_TOKEN. Never log or serialize it.
     _node_api_token = (node_api_token or getattr(state, "node_api_token", "") or "").strip()
@@ -443,6 +467,43 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     }
 
     _AUTH_EXEMPT_PREFIXES = ("/auth/login/", "/auth/callback/", "/console/", "/terminal/", "/.well-known/")
+
+    # Admin-only surfaces. Handler-level checks stay in place; this is the
+    # central backstop so routes on other routers cannot bypass them.
+    _ADMIN_PREFIXES = (
+        "/api/v1/users",
+        "/api/v1/security",
+        "/api/v1/pairing",
+        "/api/v1/mesh/pair",
+    )
+    _ADMIN_SELF_PATHS = {"/api/v1/users/me"}
+    _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+    def _path_under(path: str, prefix: str) -> bool:
+        return path == prefix or path.startswith(prefix + "/")
+
+    def _required_scope(method: str, path: str) -> str:
+        """Return the scope a route requires, based on method and path."""
+        if path in _ADMIN_SELF_PATHS:
+            return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
+        if any(_path_under(path, prefix) for prefix in _ADMIN_PREFIXES):
+            return SCOPE_ADMIN
+        if _path_under(path, "/api/v1/wg/peer") and method not in _SAFE_METHODS:
+            return SCOPE_ADMIN
+        if _path_under(path, "/api/v1/peers") and method not in _SAFE_METHODS:
+            return SCOPE_ADMIN
+        return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
+
+    def _scope_denied(required: str) -> JSONResponse:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": {
+                    "code": "insufficient_scope",
+                    "message": f"Scope '{required}' required",
+                }
+            },
+        )
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
@@ -480,10 +541,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         # WireGuard bypass: trusted mesh traffic
         if is_wireguard_source(client_ip, _auth):
-            request.state.auth = AuthContext(
+            ctx = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
                 source_ip=client_ip, auth_method="wireguard",
             )
+            required = _required_scope(request.method, path)
+            if not has_scope(ctx, required):
+                return _scope_denied(required)
+            request.state.auth = ctx
             return await call_next(request)
 
         # JWT bearer token
@@ -495,11 +560,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 # sub is a user UUID for multi-user tokens, "admin" for legacy
                 sub = claims.get("sub", "")
                 user_id = sub if sub != "admin" else ""
-                request.state.auth = AuthContext(
+                ctx = AuthContext(
                     authenticated=True, scopes=claims.get("scopes", []),
                     source_ip=client_ip, auth_method="jwt",
                     user_id=user_id,
                 )
+                required = _required_scope(request.method, path)
+                if not has_scope(ctx, required):
+                    return _scope_denied(required)
+                request.state.auth = ctx
                 return await call_next(request)
 
         return JSONResponse(status_code=401, content={"error": "Authentication required", "auth_enabled": True})
@@ -1151,17 +1220,38 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- WebSocket endpoint ---
 
-    async def _ws_authenticate(ws: WebSocket) -> bool:
-        """Authenticate a WebSocket connection. Returns True if allowed."""
+    async def _ws_auth_context(ws: WebSocket) -> AuthContext | None:
+        """Build an auth context for a WebSocket, or None if unauthenticated."""
         if not _auth.enabled:
-            return True
+            return AuthContext(
+                authenticated=True, scopes=ALL_SCOPES,
+                source_ip=ws.client.host if ws.client else "127.0.0.1",
+                auth_method="none",
+            )
         client_ip = ws.client.host if ws.client else "127.0.0.1"
         if is_wireguard_source(client_ip, _auth):
-            return True
+            return AuthContext(
+                authenticated=True, scopes=ALL_SCOPES,
+                source_ip=client_ip, auth_method="wireguard",
+            )
         token = ws.query_params.get("token")
-        if token and _verify_key and verify_jwt(token, _verify_key):
-            return True
-        return False
+        if token and _verify_key:
+            claims = verify_jwt(token, _verify_key)
+            if claims:
+                sub = claims.get("sub", "")
+                user_id = sub if sub != "admin" else ""
+                return AuthContext(
+                    authenticated=True, scopes=claims.get("scopes", []),
+                    source_ip=client_ip, auth_method="jwt", user_id=user_id,
+                )
+        return None
+
+    async def _ws_authenticate(ws: WebSocket, required_scope: str | None = None) -> bool:
+        """Authenticate a WebSocket connection. Returns True if allowed."""
+        ctx = await _ws_auth_context(ws)
+        if ctx is None:
+            return False
+        return required_scope is None or has_scope(ctx, required_scope)
 
     @app.websocket("/api/v1/events")
     async def websocket_events(ws: WebSocket) -> None:
@@ -4831,6 +4921,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
           {"type": "click", "x": 500, "y": 300}
           {"type": "type", "text": "hello"}
         """
+        ctx = await _ws_auth_context(ws)
+        if ctx is None:
+            await ws.close(code=4001, reason="Authentication required")
+            return
+        if not has_scope(ctx, SCOPE_WRITE):
+            await ws.close(code=4003, reason="Scope 'write' required")
+            return
         await ws.accept()
         if not streams:
             await ws.close(code=4003, reason="Streams not available")
@@ -8046,14 +8143,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=404, detail="WHIP session not found")
         await mobile_cam.end_session(session_id)
         return {"ok": True}
-
-    @app.get("/api/v1/cameras/whip")
-    async def whip_list(request: Request) -> dict[str, Any]:
-        """List active WHIP (mobile camera) sessions."""
-        _require_scope(request, SCOPE_READ)
-        if not mobile_cam:
-            return {"sessions": []}
-        return {"sessions": await mobile_cam.list_sessions()}
 
     @app.get("/api/v1/cameras/whip/{session_id}")
     async def whip_get(request: Request, session_id: str) -> dict[str, Any]:
@@ -15170,9 +15259,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_peripheral_mesh_router())
 
-    # GraphQL API (optional — requires strawberry-graphql)
-    if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
-        graphql_router = _gql_create_router(state, _auth, mesh_ca)
+    # GraphQL API (opt-in via OZMA_GRAPHQL=1; requires strawberry-graphql)
+    if _graphql_enabled:
+        graphql_router = _gql_create_router(state, _auth)
         _gql_add_graphiql_route(graphql_router, state, _auth)
         app.include_router(graphql_router, prefix="")
 

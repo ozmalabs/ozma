@@ -59,6 +59,11 @@ REPLAY_WINDOW_HID = 64
 REPLAY_WINDOW_AUDIO = 512
 
 
+def _insecure_transport_allowed() -> bool:
+    """True only when OZMA_ALLOW_INSECURE_TRANSPORT=1 is set explicitly."""
+    return os.environ.get("OZMA_ALLOW_INSECURE_TRANSPORT", "") == "1"
+
+
 # ── Key types ───────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -199,10 +204,15 @@ def encrypt_packet(
         ciphertext = nacl.bindings.crypto_aead_xchacha20poly1305_ietf_encrypt(
             payload, aad, nonce, key
         )
-    else:
-        # Development fallback: HMAC authentication only (NOT ENCRYPTED)
+    elif _insecure_transport_allowed():
+        # Explicit opt-in only: HMAC authentication without encryption.
         mac = hmac.new(key, aad + payload, hashlib.sha256).digest()[:MAC_LEN]
         ciphertext = mac + payload
+    else:
+        raise RuntimeError(
+            "PyNaCl is required for encrypted transport; set "
+            "OZMA_ALLOW_INSECURE_TRANSPORT=1 to opt into unencrypted HMAC mode"
+        )
 
     return bytes([WIRE_VERSION, packet_type]) + counter_bytes + ciphertext
 
@@ -239,8 +249,8 @@ def decrypt_packet(
             return packet_type, payload
         except Exception:
             return None
-    else:
-        # Development fallback: verify HMAC
+    elif _insecure_transport_allowed():
+        # Explicit opt-in only: verify HMAC without decryption.
         if len(ciphertext) < MAC_LEN:
             return None
         mac = ciphertext[:MAC_LEN]
@@ -249,6 +259,11 @@ def decrypt_packet(
         if hmac.compare_digest(mac, expected):
             return packet_type, payload
         return None
+    else:
+        raise RuntimeError(
+            "PyNaCl is required for encrypted transport; set "
+            "OZMA_ALLOW_INSECURE_TRANSPORT=1 to opt into unencrypted HMAC mode"
+        )
 
 
 def get_counter(packet: bytes) -> int | None:
@@ -337,13 +352,19 @@ class SessionState:
         if counter is None:
             return None
 
-        # Check replay window based on packet type (peeked from header)
-        pkt_type = packet[1] if len(packet) > 1 else 0
+        # Authenticate before touching replay state: an unauthenticated packet
+        # must not advance or mutate the window.
+        result = decrypt_packet(self.recv_key, self.nonce_seed, packet)
+        if result is None:
+            return None
+        pkt_type, payload = result
+
+        # Check replay window based on the authenticated packet type.
         window = self.audio_replay if pkt_type == PKT_AUDIO else self.hid_replay
         if not window.check_and_advance(counter):
             return None
 
-        return decrypt_packet(self.recv_key, self.nonce_seed, packet)
+        return pkt_type, payload
 
     @staticmethod
     def from_dh(

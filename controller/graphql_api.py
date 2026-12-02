@@ -15,7 +15,7 @@ import strawberry
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRouter
-from strawberry.fastapi import GraphQLRouter
+from strawberry.fastapi import BaseContext, GraphQLRouter
 
 from auth import AuthConfig, AuthContext, SCOPE_READ, SCOPE_WRITE, ALL_SCOPES
 
@@ -171,7 +171,7 @@ class Mutation:
     """GraphQL mutations - require write scope."""
 
     @strawberry.mutation(permission_classes=[RequireWritePermission])
-    def activate_node(
+    async def activate_node(
         self, info: strawberry.Info, node_id: str
     ) -> NodeInfo:
         """
@@ -199,52 +199,43 @@ class Mutation:
                 "Node not found", extensions={"code": "NOT_FOUND"}
             )
 
-        # Set active node via the app state
-        async def _activate() -> NodeInfo:
-            await app_state.activate_node(node_id)
-            node = app_state.nodes.get(node_id)
-            if not node:
-                raise strawberry.ExceptionField(
-                    "Node not found after activation", extensions={"code": "INTERNAL_ERROR"}
-                )
-            return NodeInfo(
-                id=node.id,
-                name=node.name,
-                active=True,
-                hostname=node.hostname,
-                ip=node.ip or "",
-                port=node.port,
-                status=node.status.value if hasattr(node, "status") else "unknown",
-                machine_class=getattr(node, "machine_class", "workstation"),
-            )
-
-        # Run in executor to avoid blocking
-        import asyncio
-
-        loop = asyncio.get_event_loop()
-        try:
-            result = asyncio.run_coroutine_threadsafe(_activate(), loop).result()
-            log.info(
-                "GraphQL activate_node: activated node %s (%s)",
-                node_id,
-                node.name,
-            )
-            return result
-        except Exception as e:
-            log.error(
-                "GraphQL activate_node: failed to activate node %s: %s",
-                node_id,
-                e,
-            )
+        await app_state.set_active_node(node_id)
+        node = app_state.nodes.get(node_id)
+        if not node:
             raise strawberry.ExceptionField(
-                f"Failed to activate node: {e}",
-                extensions={"code": "ACTIVATION_ERROR"},
+                "Node not found after activation", extensions={"code": "INTERNAL_ERROR"}
             )
+        log.info(
+            "GraphQL activate_node: activated node %s (%s)",
+            node_id,
+            node.name,
+        )
+        return NodeInfo(
+            id=node.id,
+            name=node.name,
+            active=True,
+            hostname=node.hostname,
+            ip=node.ip or "",
+            port=node.port,
+            status=node.status.value if hasattr(node, "status") else "unknown",
+            machine_class=getattr(node, "machine_class", "workstation"),
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Context builder for Strawberry FastAPI
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+class GraphQLRequestContext(BaseContext):
+    """Per-request Strawberry context with attribute access."""
+
+    def __init__(self, request: Request, app_state: Any,
+                 auth_config: AuthConfig | None) -> None:
+        self.request = request
+        self.app_state = app_state
+        self.auth_config = auth_config
+        self.auth: AuthContext | None = None
 
 
 class GraphQLContext:
@@ -268,7 +259,7 @@ class GraphQLContext:
         self.app_state = app_state
         self.auth_config = auth_config
 
-    async def get_context(self, request: Request) -> dict[str, Any]:
+    async def get_context(self, request: Request) -> GraphQLRequestContext:
         """
         Build context from FastAPI request.
 
@@ -279,16 +270,12 @@ class GraphQLContext:
             request: The FastAPI request object.
 
         Returns:
-            Dictionary containing request, app_state, and auth context.
+            Per-request context object.
         """
+        context = GraphQLRequestContext(request, self.app_state, self.auth_config)
+
         # Get auth context from request state (set by FastAPI middleware)
         auth_ctx = getattr(request.state, "auth", None)
-
-        context: dict[str, Any] = {
-            "request": request,
-            "app_state": self.app_state,
-            "auth": auth_ctx,
-        }
 
         # If no auth from middleware, try Authorization header
         if not auth_ctx or not getattr(auth_ctx, "authenticated", False):
@@ -313,7 +300,6 @@ class GraphQLContext:
                             auth_method="jwt",
                             user_id=user_id,
                         )
-                        context["auth"] = auth_ctx
                         log.info(
                             "GraphQL auth: JWT verified for user %s, scopes: %s",
                             user_id or "admin",
@@ -331,6 +317,7 @@ class GraphQLContext:
                         "GraphQL auth: No public key available for JWT verification"
                     )
 
+        context.auth = auth_ctx
         return context
 
     def _get_public_key(self) -> bytes | None:
@@ -423,8 +410,9 @@ def create_router(
     # Create the main GraphQL router (handles POST /graphql)
     graphql_router = GraphQLRouter(
         schema=schema,
-        context=graphql_context,
-        graphiql=False,  # Disable default, we'll add custom GraphiQL route
+        path="/graphql",
+        context_getter=graphql_context.get_context,
+        graphql_ide=None,  # Custom GraphiQL route is added below
     )
 
     return graphql_router
