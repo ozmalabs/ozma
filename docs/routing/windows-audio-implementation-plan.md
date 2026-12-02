@@ -75,6 +75,14 @@ Windows runtime behavior has not yet been qualified.
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the
   existing PipeWire controls available for non-Windows nodes.
+- ControlManager now provides `media.play`, `media.pause`,
+  `media.toggle_play_pause`, `media.next`, and `media.previous` actions. These
+  proxy the selected node's `/audio/media/command` endpoint using its bearer
+  token and log accepted, unsupported, and rejected outcomes without logging
+  credentials. Bindings use the current GSMTC `session_id` as their value and
+  can target `@active` or a registered node ID. Session IDs are runtime values
+  and may need refreshing after an application/session restart; command support
+  remains per-session and is reported by Windows.
 - PipeWire/PulseAudio nodes now expose the common `AudioGraph` contract using
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored

@@ -203,6 +203,36 @@ surfaces:
   #     # 257: { action: audio.mute, target: "@active" } # Middle pedal
   #     # 258: { action: scenario.next, value: 1 }    # Right pedal
 
+  # ── Windows media transport controls ─────────────────────────────────────
+  # The value is the current session_id returned by the target node's
+  # /audio/media/sessions endpoint. GSMTC session IDs are runtime identifiers;
+  # they can change when an app/session restarts, so refresh this binding when
+  # that happens. Use a registered node ID instead of @active to pin a node.
+  # media_transport:
+  #   type: evdev
+  #   device: "Media Buttons"
+  #   buttons:
+  #     256:
+  #       action: media.play
+  #       target: "@active"
+  #       value: "<current-session-id>"
+  #     257:
+  #       action: media.pause
+  #       target: "@active"
+  #       value: "<current-session-id>"
+  #     258:
+  #       action: media.toggle_play_pause
+  #       target: "@active"
+  #       value: "<current-session-id>"
+  #     259:
+  #       action: media.previous
+  #       target: "@active"
+  #       value: "<current-session-id>"
+  #     260:
+  #       action: media.next
+  #       target: "@active"
+  #       value: "<current-session-id>"
+
   # ── Razer Tartarus / macro keypad ────────────────────────────────────────
   # tartarus:
   #   type: evdev

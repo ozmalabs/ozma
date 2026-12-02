@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, TYPE_CHECKING
@@ -361,6 +362,15 @@ class ControlManager:
                         new_vol = max(0.0, min(1.5, pw_node.volume + float(value)))
                         await self._audio.set_volume(node_name, new_vol)
 
+            case (
+                "media.play"
+                | "media.pause"
+                | "media.toggle_play_pause"
+                | "media.next"
+                | "media.previous"
+            ):
+                await self._proxy_media_command(target, str(value or ""), action.split(".", 1)[1])
+
             case "motion.move":
                 # target format: "device_id:axis" e.g. "crane:pan"
                 if not self._motion:
@@ -463,6 +473,82 @@ class ControlManager:
             log.info("Power %s → %s", action, node.id)
         except Exception as e:
             log.warning("Power %s → %s failed: %s", action, node.id, e)
+
+    async def _proxy_media_command(self, target: str, session_id: str, action: str) -> None:
+        """Send a GSMTC transport action to a registered node."""
+        import urllib.error
+        import urllib.request
+
+        if (
+            not session_id
+            or len(session_id) > 1024
+            or any(unicodedata.category(c) == "Cc" for c in session_id)
+        ):
+            log.warning("media.%s: binding value must be a current media session ID", action)
+            return
+
+        if target == "@active":
+            node = self._state.get_active_node()
+        else:
+            node = next(
+                (
+                    candidate
+                    for candidate in self._state.nodes.values()
+                    if candidate.id == target
+                    or candidate.id.split(".", 1)[0] == target
+                    or candidate.audio_sink == target
+                ),
+                None,
+            )
+        if not node or not node.api_port:
+            log.warning("media.%s: target node %r is unavailable or has no API port", action, target)
+            return
+
+        host = node.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        body = json.dumps({"session_id": session_id, "action": action}).encode("utf-8")
+        request = urllib.request.Request(
+            f"http://{host}:{node.api_port}/audio/media/command",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                **node_api_headers_for_state(node, self._state),
+            },
+            method="POST",
+        )
+
+        def send() -> tuple[int, dict[str, Any]]:
+            try:
+                response = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                payload = response.read(64 * 1024)
+                try:
+                    decoded = json.loads(payload) if payload else {}
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    decoded = {}
+                return response.code, decoded if isinstance(decoded, dict) else {}
+
+        try:
+            loop = asyncio.get_running_loop()
+            status, result = await loop.run_in_executor(None, send)
+        except Exception as error:
+            log.warning(
+                "media.%s → %s request failed (%s)", action, node.id, type(error).__name__
+            )
+            return
+
+        if status == 501 or result.get("code") == "audio-media-command-unsupported":
+            log.info("media.%s → %s unsupported by the target session", action, node.id)
+        elif status == 502 or result.get("code") == "audio-media-command-rejected":
+            log.warning("media.%s → %s was rejected by the target session", action, node.id)
+        elif 200 <= status < 300 and result.get("ok") is True:
+            log.info("media.%s accepted by %s", action, node.id)
+        else:
+            code = str(result.get("code") or "unknown")[:96]
+            log.warning("media.%s → %s failed (HTTP %d, %s)", action, node.id, status, code)
 
     def _resolve_target(self, target: str) -> str | None:
         """Resolve @active to the active node's audio source name."""
