@@ -234,6 +234,22 @@ surfaces:
   #       target: "@active"
   #       value: "app:<application_id>"
 
+  # ── Windows media seek from a continuous MIDI control ───────────────────
+  # `session` selects the media session independently of the incoming control
+  # value. `midi_to_float` maps the MIDI value to normalized 0..1, then Ozma
+  # maps that position onto the live session's advertised seek range. Do not
+  # set `value` for media.seek; it is reserved for the dynamic position.
+  # media_seek:
+  #   type: midi
+  #   device: "USB MIDI Controller"
+  #   controls:
+  #     "control_change:1:16":
+  #       binding:
+  #         action: media.seek
+  #         target: "@active"
+  #         session: "app:<application_id>"
+  #         to_target: midi_to_float
+
   # ── Razer Tartarus / macro keypad ────────────────────────────────────────
   # tartarus:
   #   type: evdev

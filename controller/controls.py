@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
@@ -53,6 +54,7 @@ class ControlBinding:
     action: str          # "scenario.activate", "scenario.next", "audio.volume", "audio.mute"
     target: str = ""     # Scenario ID, PW node name, or "@active" (follows active node)
     value: Any = None    # Fixed value for buttons (e.g. scenario_id, +1/-1)
+    session: str | None = None  # GSMTC selector for media.seek, separate from continuous value
     to_target: Callable[[Any], Any] | None = None     # e.g. MIDI 0-127 → float 0-1
     from_target: Callable[[Any], Any] | None = None   # e.g. float 0-1 → MIDI 0-127
 
@@ -135,6 +137,7 @@ class ControlSurface:
                     "value": c.value,
                     "binding": c.binding.action if c.binding else None,
                     "target": c.binding.target if c.binding else None,
+                    "session": c.binding.session if c.binding else None,
                 }
                 for name, c in self.controls.items()
             },
@@ -233,8 +236,15 @@ class ControlManager:
         if binding.value is not None:
             action_value = binding.value
 
+        if binding.action == "media.seek" and binding.value is not None:
+            log.warning("media.seek binding requires a dynamic control value; use session for the selector")
+            await self._update_active_displays()
+            return
+
         async with self._action_lock:
-            await self._execute_action(binding.action, binding.target, action_value)
+            await self._execute_action(
+                binding.action, binding.target, action_value, session=binding.session
+            )
 
     async def _start_rust_driver_reader(self) -> None:
         """Start reading control events from the Rust driver Unix socket."""
@@ -318,7 +328,14 @@ class ControlManager:
                 await self.on_control_changed(surface_id, control_name, value)
         # Add other event types as needed
 
-    async def _execute_action(self, action: str, target: str, value: Any) -> None:
+    async def _execute_action(
+        self,
+        action: str,
+        target: str,
+        value: Any,
+        *,
+        session: str | None = None,
+    ) -> None:
         """Execute an ozma action."""
         match action:
             case "scenario.activate":
@@ -370,6 +387,9 @@ class ControlManager:
                 | "media.previous"
             ):
                 await self._proxy_media_command(target, str(value or ""), action.split(".", 1)[1])
+
+            case "media.seek":
+                await self._proxy_media_seek(target, session, value)
 
             case "motion.move":
                 # target format: "device_id:axis" e.g. "crane:pan"
@@ -608,6 +628,185 @@ class ControlManager:
         else:
             code = str(result.get("code") or "unknown")[:96]
             log.warning("media.%s → %s failed (HTTP %d, %s)", action, node.id, status, code)
+
+    async def _proxy_media_seek(
+        self,
+        target: str,
+        session_selector: str | None,
+        value: Any,
+    ) -> None:
+        """Map a normalized continuous value to a live GSMTC session range."""
+        import urllib.error
+        import urllib.request
+
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            log.warning("media.seek requires a numeric normalized control value")
+            return
+        normalized = float(value)
+        if not math.isfinite(normalized) or not 0.0 <= normalized <= 1.0:
+            log.warning("media.seek control value must be finite and within 0..1")
+            return
+        if not isinstance(session_selector, str) or not session_selector:
+            log.warning("media.seek requires a session selector in the binding's session field")
+            return
+        if (
+            len(session_selector) > 1024
+            or any(unicodedata.category(c) == "Cc" for c in session_selector)
+        ):
+            log.warning("media.seek session selector is invalid")
+            return
+
+        if target == "@active":
+            node = self._state.get_active_node()
+        else:
+            node = next(
+                (
+                    candidate
+                    for candidate in self._state.nodes.values()
+                    if candidate.id == target
+                    or candidate.id.split(".", 1)[0] == target
+                    or candidate.audio_sink == target
+                ),
+                None,
+            )
+        if not node or not node.api_port:
+            log.warning("media.seek target node %r is unavailable or has no API port", target)
+            return
+
+        host = node.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        base_url = f"http://{host}:{node.api_port}"
+        headers = node_api_headers_for_state(node, self._state)
+
+        def request_json(path: str, method: str, body: bytes | None = None) -> tuple[int, dict[str, Any]]:
+            request_headers = dict(headers)
+            if body is not None:
+                request_headers["Content-Type"] = "application/json"
+            request = urllib.request.Request(
+                f"{base_url}{path}", data=body, headers=request_headers, method=method
+            )
+            try:
+                response = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                payload = response.read(64 * 1024)
+                try:
+                    decoded = json.loads(payload) if payload else {}
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    decoded = {}
+                return response.code, decoded if isinstance(decoded, dict) else {}
+
+        try:
+            loop = asyncio.get_running_loop()
+            inventory_status, inventory = await loop.run_in_executor(
+                None, request_json, "/audio/media/sessions", "GET"
+            )
+        except Exception as error:
+            log.warning("media.seek → %s session lookup failed (%s)", node.id, type(error).__name__)
+            return
+        if inventory_status != 200 or inventory.get("ok") is not True:
+            code = str(inventory.get("code") or "unknown")[:96]
+            log.warning(
+                "media.seek → %s session lookup unavailable (HTTP %d, %s)",
+                node.id,
+                inventory_status,
+                code,
+            )
+            return
+        sessions = inventory.get("sessions")
+        if not isinstance(sessions, list):
+            log.warning("media.seek → %s returned an invalid session inventory", node.id)
+            return
+
+        if session_selector.startswith("app:"):
+            application_id = session_selector[len("app:"):]
+            if (
+                not application_id
+                or len(application_id) > 1024
+                or any(unicodedata.category(c) == "Cc" for c in application_id)
+            ):
+                log.warning("media.seek app selector is invalid")
+                return
+            matches = [
+                candidate
+                for candidate in sessions
+                if isinstance(candidate, dict)
+                and candidate.get("application_id") == application_id
+                and isinstance(candidate.get("id"), str)
+                and candidate["id"]
+            ]
+            if not matches:
+                log.info("media.seek → %s has no current session for the selected app", node.id)
+                return
+            selected = min(
+                matches,
+                key=lambda candidate: (not bool(candidate.get("is_current")), candidate["id"]),
+            )
+        else:
+            selected = next(
+                (
+                    candidate
+                    for candidate in sessions
+                    if isinstance(candidate, dict)
+                    and candidate.get("id") == session_selector
+                ),
+                None,
+            )
+            if selected is None:
+                log.info("media.seek → %s has no current session for the selector", node.id)
+                return
+
+        capabilities = selected.get("capabilities")
+        timeline = selected.get("timeline")
+        if not isinstance(capabilities, dict) or capabilities.get("seek") is not True:
+            log.info("media.seek → %s is unsupported by the selected session", node.id)
+            return
+        if not isinstance(timeline, dict):
+            log.info("media.seek → %s has no seek timeline for the selected session", node.id)
+            return
+        min_seek_ms = timeline.get("min_seek_ms")
+        max_seek_ms = timeline.get("max_seek_ms")
+        if (
+            not isinstance(min_seek_ms, int)
+            or isinstance(min_seek_ms, bool)
+            or not isinstance(max_seek_ms, int)
+            or isinstance(max_seek_ms, bool)
+            or max_seek_ms <= min_seek_ms
+        ):
+            log.info("media.seek → %s has invalid seek bounds", node.id)
+            return
+        requested_position_ms = int(
+            math.floor(min_seek_ms + normalized * (max_seek_ms - min_seek_ms) + 0.5)
+        )
+        session_id = selected.get("id")
+        body = json.dumps({
+            "session_id": session_id,
+            "requested_position_ms": requested_position_ms,
+        }).encode("utf-8")
+        try:
+            status, result = await loop.run_in_executor(
+                None, request_json, "/audio/media/seek", "POST", body
+            )
+        except Exception as error:
+            log.warning("media.seek → %s request failed (%s)", node.id, type(error).__name__)
+            return
+
+        code = str(result.get("code") or "unknown")[:96]
+        if status == 501 or code == "audio-media-seek-unsupported":
+            log.info("media.seek → %s unsupported (HTTP %d)", node.id, status)
+        elif status == 502 or code == "audio-media-seek-rejected":
+            log.warning("media.seek → %s rejected by the target session (HTTP %d)", node.id, status)
+        elif (
+            200 <= status < 300
+            and result.get("ok") is True
+            and isinstance(result.get("result"), dict)
+            and result["result"].get("accepted") is True
+        ):
+            log.info("media.seek accepted by %s", node.id)
+        else:
+            log.warning("media.seek → %s failed (HTTP %d, %s)", node.id, status, code)
 
     def _resolve_target(self, target: str) -> str | None:
         """Resolve @active to the active node's audio source name."""

@@ -59,9 +59,14 @@ Windows runtime behavior has not yet been qualified.
   seek operation, and reports the requested target plus OS acceptance. The UI
   shows elapsed time relative to the session start and offers a slider only
   for seek-capable sessions. Acceptance does not confirm that playback moved;
-  the UI refreshes metadata but does not claim a readback. ControlManager and
-  widget `media.seek` bindings remain a follow-up because their duration-valued
-  binding contract needs separate design.
+  the UI refreshes metadata but does not claim a readback. ControlManager
+  supports `media.seek` with a separate optional `session` selector and a
+  normalized incoming value in `0..1`. It resolves app selectors against fresh
+  inventory, requires advertised seek capability and valid timeline bounds,
+  maps the normalized value to that range, and reports accepted, unsupported,
+  or rejected outcomes without logging session IDs. Bindings must not set fixed
+  `value` for this action. Acceptance still does not confirm playback moved;
+  widget integrations remain a separate follow-up.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
