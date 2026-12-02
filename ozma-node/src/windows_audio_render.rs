@@ -87,8 +87,20 @@ pub struct WasapiMixFormat {
     pub channels: u16,
     pub sample_rate_hz: u32,
     pub bits_per_sample: u16,
+    pub sample_encoding: Option<SampleEncoding>,
     pub block_align: u16,
     pub channel_mask: Option<u32>,
+}
+
+impl WasapiMixFormat {
+    pub fn exactly_matches(&self, format: &ProcessLoopbackFormat) -> bool {
+        self.channels == format.channels
+            && self.sample_rate_hz == format.sample_rate_hz
+            && self.bits_per_sample == format.bits_per_sample
+            && self.block_align == format.block_align
+            && self.sample_encoding == format.sample_encoding
+            && self.channel_mask == format.channel_mask
+    }
 }
 
 /// Input-to-endpoint format negotiation performed for the shared-mode stream.
@@ -425,16 +437,41 @@ fn render_loop(
         return Err("Core Audio returned a null endpoint mix format".to_owned());
     }
     let mix = unsafe { ptr::read_unaligned(mix_ptr) };
-    let channel_mask = if mix.wFormatTag == 0xfffe && mix.cbSize >= 22 {
-        Some(unsafe { ptr::read_unaligned(mix_ptr.cast::<WAVEFORMATEXTENSIBLE>()) }.dwChannelMask)
+    let (channel_mask, endpoint_sample_encoding) = if mix.wFormatTag == 0xfffe && mix.cbSize >= 22 {
+        let extensible = unsafe { ptr::read_unaligned(mix_ptr.cast::<WAVEFORMATEXTENSIBLE>()) };
+        let sub_format = extensible.SubFormat;
+        let valid_subformat = sub_format.data2 == 0
+            && sub_format.data3 == 0x0010
+            && sub_format.data4 == [0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+        let valid_bits = unsafe { extensible.Samples.wValidBitsPerSample } == mix.wBitsPerSample;
+        let encoding = if valid_subformat && valid_bits {
+            match (sub_format.data1, mix.wBitsPerSample) {
+                (1, 16) => Some(SampleEncoding::Signed16),
+                (1, 24) => Some(SampleEncoding::Signed24),
+                (1, 32) => Some(SampleEncoding::Signed32),
+                (3, 32) => Some(SampleEncoding::Float32),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        (Some(extensible.dwChannelMask), encoding)
     } else {
-        None
+        let encoding = match (mix.wFormatTag, mix.wBitsPerSample) {
+            (1, 16) => Some(SampleEncoding::Signed16),
+            (1, 24) => Some(SampleEncoding::Signed24),
+            (1, 32) => Some(SampleEncoding::Signed32),
+            (3, 32) => Some(SampleEncoding::Float32),
+            _ => None,
+        };
+        (None, encoding)
     };
     let endpoint_mix = WasapiMixFormat {
         format_tag: mix.wFormatTag,
         channels: mix.nChannels,
         sample_rate_hz: mix.nSamplesPerSec,
         bits_per_sample: mix.wBitsPerSample,
+        sample_encoding: endpoint_sample_encoding,
         block_align: mix.nBlockAlign,
         channel_mask,
     };
@@ -817,7 +854,12 @@ fn peak_window_dbfs(meter: &AtomicU64, bucket: u32) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{peak_window_dbfs, qpc_delta_us, queued_frames_duration_ms, record_peak_window};
+    use super::{
+        peak_window_dbfs, qpc_delta_us, queued_frames_duration_ms, record_peak_window,
+        WasapiMixFormat,
+    };
+    use crate::windows_process_loopback::ProcessLoopbackFormat;
+    use ozma_audio::gain::SampleEncoding;
     use std::sync::atomic::AtomicU64;
 
     #[test]
@@ -851,5 +893,39 @@ mod tests {
         assert_eq!(status_json.as_f64(), Some(-120.0));
         let expired_json = serde_json::to_value(peak_window_dbfs(&meter, 1)).unwrap();
         assert!(expired_json.is_null());
+    }
+
+    #[test]
+    fn endpoint_mix_format_must_exactly_match_bus_pcm_format() {
+        let input = ProcessLoopbackFormat {
+            format_tag: 0xfffe,
+            sub_format_guid: None,
+            sample_encoding: Some(SampleEncoding::Float32),
+            channels: 2,
+            channel_mask: Some(3),
+            sample_rate_hz: 48_000,
+            bits_per_sample: 32,
+            block_align: 8,
+            wave_format_bytes: Vec::new(),
+        };
+        let endpoint = WasapiMixFormat {
+            format_tag: 0xfffe,
+            channels: 2,
+            sample_rate_hz: 48_000,
+            bits_per_sample: 32,
+            sample_encoding: Some(SampleEncoding::Float32),
+            block_align: 8,
+            channel_mask: Some(3),
+        };
+        assert!(endpoint.exactly_matches(&input));
+        let mut incompatible = endpoint.clone();
+        incompatible.sample_rate_hz = 44_100;
+        assert!(!incompatible.exactly_matches(&input));
+        incompatible = endpoint.clone();
+        incompatible.channel_mask = None;
+        assert!(!incompatible.exactly_matches(&input));
+        incompatible = endpoint;
+        incompatible.sample_encoding = Some(SampleEncoding::Signed32);
+        assert!(!incompatible.exactly_matches(&input));
     }
 }

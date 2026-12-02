@@ -5050,10 +5050,7 @@ impl ConnectionState {
     }
 
     /// Attach an operator-selected read-only Type-C sysfs port.
-    pub fn with_typec_sysfs(
-        mut self,
-        provider: Option<crate::typec_sysfs::TypecSysfs>,
-    ) -> Self {
+    pub fn with_typec_sysfs(mut self, provider: Option<crate::typec_sysfs::TypecSysfs>) -> Self {
         self.typec_sysfs = provider;
         self
     }
@@ -12960,31 +12957,43 @@ async fn audio_saved_route_experimental_relay_start_post(
                         );
                     }
                 };
-                let saved_route_id = route_id.to_owned();
                 let target_bus_id = target.bus.id.clone();
                 let buses = document.mix_buses.clone();
+                let manager_for_start = manager.clone();
                 let status = tokio::task::spawn_blocking(move || {
-                    manager.start_verified_multi_source_mix_bus(
+                    manager_for_start.start_verified_multi_source_mix_bus_outputs(
                         target.sources,
-                        target.endpoint_backend_id,
-                        saved_route_id,
+                        target.outputs,
                         buses,
                         target_bus_id,
-                        gain_millidb,
-                        muted,
-                        channel_map,
                     )
                 })
                 .await;
                 return match status {
-                    Ok(Ok(relay)) => (StatusCode::ACCEPTED, Json(serde_json::json!({
-                        "ok": true, "experimental": true, "applies_routes": false,
-                        "duplicate_prevention_guaranteed": false,
-                        "limitation": "multi-source process-loopback relay uses a fixed QPC preroll/window policy, no sample-rate conversion, and no duplicate-prevention guarantee; runtime behavior requires Windows host qualification",
-                        "relay": relay,
-                    }))).into_response(),
-                    Ok(Err(error)) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-start-failed", &error),
-                    Err(error) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-worker-failed", &error.to_string()),
+                    Ok(Ok(relay)) => {
+                        let relays = manager
+                            .list()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|status| status.capture_group_id == relay.capture_group_id)
+                            .collect::<Vec<_>>();
+                        (StatusCode::ACCEPTED, Json(serde_json::json!({
+                            "ok": true, "experimental": true, "applies_routes": false,
+                            "duplicate_prevention_guaranteed": false,
+                            "limitation": "multi-source process-loopback relay uses a fixed QPC preroll/window policy, no sample-rate conversion, and no duplicate-prevention guarantee; runtime behavior requires Windows host qualification",
+                            "relay": relay, "relays": relays,
+                        }))).into_response()
+                    }
+                    Ok(Err(error)) => compat_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "audio-route-relay-start-failed",
+                        &error,
+                    ),
+                    Err(error) => compat_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "audio-route-relay-worker-failed",
+                        &error.to_string(),
+                    ),
                 };
             }
             let (bus, application_id, source_id, stable_endpoint) =
@@ -13252,7 +13261,7 @@ struct SavedMixBusRelayTarget {
 struct SavedMultiSourceMixBusRelayTarget {
     bus: ozma_audio::AudioIntentMixBus,
     sources: Vec<crate::windows_process_relay::VerifiedProcessLoopbackSource>,
-    endpoint_backend_id: String,
+    outputs: Vec<crate::windows_process_relay::VerifiedMultiSourceRelayOutput>,
 }
 
 #[cfg(windows)]
@@ -13355,52 +13364,100 @@ fn resolve_saved_multi_source_mix_bus_relay_target(
             },
         );
     }
-    let destination = document
-        .plumbs
+    let sibling_routes = document
+        .routes
         .iter()
-        .find(|plumb| plumb.id == route.destination_id)
-        .ok_or_else(|| "saved route destination Plumb is missing".to_owned())?;
-    if !matches!(
-        destination.kind,
-        AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
-    ) || destination.direction != AudioDirection::Sink
-    {
-        return Err(
-            "saved route destination must be a physical or virtual output endpoint".to_owned(),
-        );
-    }
-    let stable_endpoint = destination
-        .matching
-        .device
-        .as_ref()
-        .and_then(|device| device.stable_id.as_deref())
-        .filter(|id| !id.trim().is_empty())
-        .ok_or_else(|| "saved route destination must have a stable endpoint identity".to_owned())?;
-    let endpoints = graph
-        .endpoints
-        .iter()
-        .filter(|endpoint| {
-            endpoint.active
-                && endpoint.direction == AudioDirection::Sink
-                && (endpoint.id == stable_endpoint
-                    || endpoint.runtime.backend_object_id.as_deref() == Some(stable_endpoint))
-        })
+        .filter(|candidate| candidate.enabled && candidate.source_id == route.source_id)
         .collect::<Vec<_>>();
-    if endpoints.len() != 1 || endpoints[0].runtime.backend.as_deref() != Some("windows.wasapi") {
-        return Err(
-            "stable output endpoint must resolve to exactly one active Windows render endpoint"
-                .to_owned(),
+    if sibling_routes.is_empty() || sibling_routes.len() > 4 {
+        return Err("multi-source route fanout supports 1 to 4 enabled sibling outputs".to_owned());
+    }
+    let mut output_route_ids = std::collections::HashSet::new();
+    let mut endpoint_ids = std::collections::HashSet::new();
+    let mut outputs = Vec::with_capacity(sibling_routes.len());
+    for sibling in sibling_routes {
+        if !output_route_ids.insert(sibling.id.as_str()) {
+            return Err("enabled sibling route IDs are ambiguous".to_owned());
+        }
+        let destination = document
+            .plumbs
+            .iter()
+            .find(|plumb| plumb.id == sibling.destination_id)
+            .ok_or_else(|| format!("route `{}` destination Plumb is missing", sibling.id))?;
+        if !matches!(
+            destination.kind,
+            AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
+        ) || destination.direction != AudioDirection::Sink
+        {
+            return Err(format!(
+                "route `{}` destination must be a physical or virtual output endpoint",
+                sibling.id
+            ));
+        }
+        let stable_endpoint = destination
+            .matching
+            .device
+            .as_ref()
+            .and_then(|device| device.stable_id.as_deref())
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "route `{}` destination needs a stable endpoint identity",
+                    sibling.id
+                )
+            })?;
+        let endpoints = graph
+            .endpoints
+            .iter()
+            .filter(|endpoint| {
+                endpoint.active
+                    && endpoint.direction == AudioDirection::Sink
+                    && (endpoint.id == stable_endpoint
+                        || endpoint.runtime.backend_object_id.as_deref() == Some(stable_endpoint))
+            })
+            .collect::<Vec<_>>();
+        if endpoints.len() != 1 || endpoints[0].runtime.backend.as_deref() != Some("windows.wasapi")
+        {
+            return Err(format!(
+                "route `{}` output must resolve to exactly one active Windows render endpoint",
+                sibling.id
+            ));
+        }
+        let endpoint_backend_id =
+            endpoints[0]
+                .runtime
+                .backend_object_id
+                .clone()
+                .ok_or_else(|| {
+                    format!(
+                        "route `{}` endpoint has no current Core Audio backend ID",
+                        sibling.id
+                    )
+                })?;
+        if !endpoint_ids.insert(endpoint_backend_id.clone()) {
+            return Err("enabled sibling routes resolve to the same endpoint; output ownership would be ambiguous".to_owned());
+        }
+        outputs.push(
+            crate::windows_process_relay::VerifiedMultiSourceRelayOutput {
+                saved_route_id: sibling.id.clone(),
+                endpoint_id: endpoint_backend_id,
+                gain_millidb: sibling.gain_millidb,
+                muted: sibling.muted,
+                channel_map: sibling.channel_map.clone(),
+            },
         );
     }
-    let endpoint_backend_id = endpoints[0]
-        .runtime
-        .backend_object_id
-        .clone()
-        .ok_or_else(|| "active endpoint has no current Core Audio backend ID".to_owned())?;
+    if !outputs
+        .iter()
+        .any(|output| output.saved_route_id == route.id)
+    {
+        return Err("requested route is absent from the enabled sibling output set".to_owned());
+    }
+    outputs.sort_by_key(|output| output.saved_route_id != route.id);
     Ok(SavedMultiSourceMixBusRelayTarget {
         bus,
         sources,
-        endpoint_backend_id,
+        outputs,
     })
 }
 
@@ -16201,6 +16258,95 @@ mod tests {
                 .map(|source| source.process_id)
                 .collect::<Vec<_>>(),
             [42, 84]
+        );
+        assert_eq!(target.outputs.len(), 1);
+        assert_eq!(target.outputs[0].saved_route_id, "route");
+        assert_eq!(target.outputs[0].endpoint_id, "endpoint-runtime");
+
+        let mut multi_output_document = document.clone();
+        multi_output_document
+            .plumbs
+            .push(ozma_audio::AudioIntentPlumb {
+                id: "speaker-two".into(),
+                name: "Second speaker".into(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("endpoint-two-stable".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            });
+        multi_output_document
+            .routes
+            .push(ozma_audio::AudioIntentRoute {
+                id: "route-two".into(),
+                source_id: "bus-plumb".into(),
+                destination_id: "speaker-two".into(),
+                enabled: true,
+                experimental_auto_reconcile: false,
+                gain_millidb: -6000,
+                muted: true,
+                channel_map: None,
+            });
+        let mut multi_output_graph = graph.clone();
+        multi_output_graph.endpoints.push(AudioEndpoint {
+            id: "endpoint-two-stable".into(),
+            name: "Second speaker".into(),
+            kind: AudioEndpointKind::Physical,
+            direction: AudioDirection::Sink,
+            active: true,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".into()),
+                backend_object_id: Some("endpoint-two-runtime".into()),
+                detail: None,
+            },
+        });
+        let multi_target = resolve_saved_multi_source_mix_bus_relay_target(
+            &multi_output_document,
+            &multi_output_document.routes[0],
+            &multi_output_graph,
+        )
+        .unwrap();
+        assert_eq!(multi_target.outputs.len(), 2);
+        assert_eq!(multi_target.outputs[1].saved_route_id, "route-two");
+        assert_eq!(multi_target.outputs[1].gain_millidb, -6000);
+        assert!(multi_target.outputs[1].muted);
+        let sibling_target = resolve_saved_multi_source_mix_bus_relay_target(
+            &multi_output_document,
+            &multi_output_document.routes[1],
+            &multi_output_graph,
+        )
+        .unwrap();
+        assert_eq!(sibling_target.outputs[0].saved_route_id, "route-two");
+
+        multi_output_graph.endpoints[1].runtime.backend_object_id = Some("endpoint-runtime".into());
+        assert!(resolve_saved_multi_source_mix_bus_relay_target(
+            &multi_output_document,
+            &multi_output_document.routes[0],
+            &multi_output_graph,
+        )
+        .unwrap_err()
+        .contains("same endpoint"));
+
+        multi_output_document.routes[1].enabled = false;
+        assert_eq!(
+            resolve_saved_multi_source_mix_bus_relay_target(
+                &multi_output_document,
+                &multi_output_document.routes[0],
+                &graph,
+            )
+            .unwrap()
+            .outputs
+            .len(),
+            1
         );
 
         graph.streams[1].process_id = Some(42);

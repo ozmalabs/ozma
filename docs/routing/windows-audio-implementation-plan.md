@@ -95,6 +95,20 @@ Windows runtime behavior has not yet been qualified.
   read-only preview reports eligibility and planned actions with capacity and
   process-conflict checks. Both paths keep `applies_routes: false` and
   `duplicate_prevention_guaranteed: false`; hardware behavior is unqualified.
+- A saved multi-source MixBus can feed up to four enabled sibling output routes
+  through one verified process-capture/mute group. Each endpoint has a bounded
+  queue and reusable buffers, an independent renderer, gain/mute/channel-map
+  controls, and a route-scoped status record. Sibling routes must resolve from
+  one fresh complete graph to unique active WASAPI endpoints; every negotiated
+  endpoint format must exactly match the bus output (sample rate, channels,
+  encoding, bit depth, block alignment, and wide-layout speaker mask). Starting
+  a second relay for an already-active saved bus fails before capture or mute
+  acquisition. Stopping one output detaches only its renderer; the shared
+  coordinator, captures, and mute leases remain until the last output stops.
+  Coordinator or renderer failures stop the remaining outputs and trigger
+  reverse-order lease restoration. These remain explicit experimental relays:
+  they do not automatically apply routes, and duplicate prevention is not
+  guaranteed.
 - The custom Sysvad-derived driver gate now has a planning-only cost envelope
   in the [driver evaluation](windows-audio-driver-evaluation.md): engineering
   ranges are labeled as estimates, EV certificate pricing is a dated public
