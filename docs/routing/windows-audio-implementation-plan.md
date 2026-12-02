@@ -138,9 +138,9 @@ Windows runtime behavior has not yet been qualified.
   [Settings URI reference](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings-app).
   MMDevice's documented enumerator supports endpoint enumeration, reading
   default endpoints, and registering endpoint notifications; it does not
-  expose a public default-endpoint setter. Windows stream switching is
+  expose a public default-endpoint setter ([interface methods](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immdeviceenumerator), [device events](https://learn.microsoft.com/en-us/windows/win32/coreaudio/device-events)). Windows stream switching is
   performed by client applications that implement the Core Audio stream
-  routing notifications. These links are user-triggered recovery aids, not
+  routing notifications ([stream routing](https://learn.microsoft.com/en-us/windows/win32/coreaudio/getting-the-default-device-endpoint-for-stream-routing)). These links are user-triggered recovery aids, not
   route enforcement or an automatic override.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
