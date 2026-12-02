@@ -15,6 +15,17 @@
 
 'use strict';
 
+const {
+  hierarchy,
+  treemap: d3Treemap,
+  treemapSquarify,
+  partition: d3Partition,
+} = require('d3-hierarchy');
+const {
+  sankey: d3Sankey,
+  sankeyLinkHorizontal,
+} = require('d3-sankey');
+
 /* ------------------------------------------------------------------------- */
 /* Bounds and vocabularies                                                    */
 /* ------------------------------------------------------------------------- */
@@ -1565,6 +1576,54 @@ function clampToPlot(x, y, w, h, plot) {
   return { x: x1, y: y1, w: Math.max(0, x2 - x1), h: Math.max(0, y2 - y1) };
 }
 
+function sampleSankeyBezier(pathD, plot, steps = 8) {
+  const nums = typeof pathD === 'string'
+    ? pathD.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)?.map(Number)
+    : null;
+  if (!nums || nums.length < 8) return null;
+  const [x0, y0, cx1, cy1, cx2, cy2, x1, y1] = nums;
+  const pts = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const x = mt * mt * mt * x0 + 3 * mt * mt * t * cx1 + 3 * mt * t * t * cx2 + t * t * t * x1;
+    const y = mt * mt * mt * y0 + 3 * mt * mt * t * cy1 + 3 * mt * t * t * cy2 + t * t * t * y1;
+    pts.push([
+      clamp(x, plot.x, plot.x + plot.w),
+      clamp(y, plot.y, plot.y + plot.h),
+    ]);
+  }
+  return pts;
+}
+
+function buildAcyclicSankeyLinks(links) {
+  const adj = new Map();
+  const canReach = (start, goal) => {
+    if (start === goal) return true;
+    const visited = new Set([start]);
+    const stack = [start];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      for (const next of adj.get(cur) || []) {
+        if (next === goal) return true;
+        if (!visited.has(next)) {
+          visited.add(next);
+          stack.push(next);
+        }
+      }
+    }
+    return false;
+  };
+  const acyclic = [];
+  for (const link of links) {
+    if (link.source === link.target || canReach(link.target, link.source)) continue;
+    if (!adj.has(link.source)) adj.set(link.source, []);
+    adj.get(link.source).push(link.target);
+    acyclic.push(link);
+  }
+  return acyclic;
+}
+
 function renderSankey(widget, normalized, options) {
   const palette = buildPalette(options.tokens, widget);
   const children = [];
@@ -1586,7 +1645,6 @@ function renderSankey(widget, normalized, options) {
     const node = {
       id,
       label: asString(isPlainObject(item) ? (item.label ?? item.name ?? id) : id, id, 64),
-      col: isPlainObject(item) ? clampInt(item.column ?? item.layer ?? item.depth, 0, 16, -1) : -1,
       value: isPlainObject(item) ? Math.max(0, finiteNumber(item.value, 0)) : 0,
       color: pickSeriesColor(item, i, palette, options.tokens),
     };
@@ -1602,12 +1660,12 @@ function renderSankey(widget, normalized, options) {
     const dstId = asString(link.target ?? link.to, '', 64);
     if (!srcId || !dstId) continue;
     if (!nodeMap.has(srcId)) {
-      const n = { id: srcId, label: srcId, col: 0, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
+      const n = { id: srcId, label: srcId, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
       nodeMap.set(srcId, n);
       nodes.push(n);
     }
     if (!nodeMap.has(dstId)) {
-      const n = { id: dstId, label: dstId, col: 1, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
+      const n = { id: dstId, label: dstId, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
       nodeMap.set(dstId, n);
       nodes.push(n);
     }
@@ -1622,84 +1680,66 @@ function renderSankey(widget, normalized, options) {
 
   if (nodes.length === 0) return children;
 
-  const incoming = new Set(links.map((l) => l.target));
-  const outgoing = new Set(links.map((l) => l.source));
-  for (const node of nodes) {
-    if (node.col < 0) {
-      if (!incoming.has(node.id)) node.col = 0;
-      else if (!outgoing.has(node.id)) node.col = 2;
-      else node.col = 1;
-    }
-  }
-  const cols = [...new Set(nodes.map((n) => n.col))].sort((a, b) => a - b);
-  const colIndex = new Map(cols.map((c, idx) => [c, idx]));
-  const colBuckets = cols.map(() => []);
-  for (const node of nodes) colBuckets[colIndex.get(node.col)].push(node);
-
-  const inTotals = new Map();
-  const outTotals = new Map();
-  for (const link of links) {
-    outTotals.set(link.source, (outTotals.get(link.source) || 0) + link.value);
-    inTotals.set(link.target, (inTotals.get(link.target) || 0) + link.value);
-  }
-  for (const node of nodes) {
-    node.weight = Math.max(1, node.value, inTotals.get(node.id) || 0, outTotals.get(node.id) || 0);
-  }
-
   const nodeWidth = clamp(plot.w * 0.08, 4, 18);
-  const colCount = cols.length;
-  const colSpan = colCount > 1 ? (plot.w - nodeWidth) / (colCount - 1) : 0;
-  const maxFlow = links.reduce((m, l) => Math.max(m, l.value), 1);
+  const nodePadding = clamp(plot.h * 0.05, 4, 14);
+  const acyclicLinks = buildAcyclicSankeyLinks(links);
+  const sankeyLayout = d3Sankey()
+    .nodeId((d) => d.id)
+    .nodeWidth(nodeWidth)
+    .nodePadding(nodePadding)
+    .extent([[plot.x, plot.y], [plot.x + Math.max(nodeWidth + 2, plot.w), plot.y + Math.max(4, plot.h)]])
+    .iterations(32);
+
+  const graph = sankeyLayout({
+    nodes: nodes.map((n) => ({ ...n })),
+    links: acyclicLinks.map((l) => ({ ...l })),
+  });
+
+  const linkPath = sankeyLinkHorizontal();
   const fontSize = clampInt(widget.font_size, 6, 20, 9);
 
-  colBuckets.forEach((bucket, cIdx) => {
-    const totalWeight = bucket.reduce((sum, n) => sum + n.weight, 0) || 1;
-    const gap = bucket.length > 1 ? Math.min(6, (plot.h * 0.2) / (bucket.length - 1)) : 0;
-    const availH = Math.max(1, plot.h - gap * Math.max(0, bucket.length - 1));
-    let curY = plot.y;
-    const x = colCount > 1 ? plot.x + cIdx * colSpan : plot.x + (plot.w - nodeWidth) / 2;
-    bucket.forEach((node) => {
-      const h = Math.max(2, (node.weight / totalWeight) * availH);
-      node.rect = clampToPlot(x, curY, nodeWidth, h, plot);
-      node.outY = node.rect.y;
-      node.inY = node.rect.y;
-      curY = node.rect.y + node.rect.h + gap;
-    });
+  graph.links.forEach((link, idx) => {
+    const bandW = clamp(finiteNumber(link.width, 2), 1, 24);
+    const pathD = linkPath(link);
+    const pts = sampleSankeyBezier(pathD, plot, 8);
+    if (pts && pts.length >= 2) {
+      children.push(polylineOp(`${normalized.id}.flow.${idx}`, pts, {
+        stroke: link.color,
+        lineWidth: bandW,
+        role: 'sankey-flow',
+      }));
+    } else if (link.source && link.target) {
+      children.push(lineOp(
+        `${normalized.id}.flow.${idx}`,
+        clamp(link.source.x1 ?? plot.x, plot.x, plot.x + plot.w),
+        clamp(link.y0 ?? plot.y, plot.y, plot.y + plot.h),
+        clamp(link.target.x0 ?? plot.x, plot.x, plot.x + plot.w),
+        clamp(link.y1 ?? plot.y, plot.y, plot.y + plot.h),
+        { stroke: link.color, lineWidth: bandW, role: 'sankey-flow' },
+      ));
+    }
   });
 
-  links.forEach((link, idx) => {
-    const src = nodeMap.get(link.source);
-    const dst = nodeMap.get(link.target);
-    if (!src?.rect || !dst?.rect) return;
-    const bandH = clamp((link.value / maxFlow) * Math.min(18, plot.h * 0.22), 1, 24);
-    const y1 = clamp(src.outY + bandH * 0.5, src.rect.y, src.rect.y + src.rect.h);
-    const y2 = clamp(dst.inY + bandH * 0.5, dst.rect.y, dst.rect.y + dst.rect.h);
-    src.outY = Math.min(src.rect.y + src.rect.h, src.outY + bandH * 0.7);
-    dst.inY = Math.min(dst.rect.y + dst.rect.h, dst.inY + bandH * 0.7);
-    children.push(lineOp(
-      `${normalized.id}.flow.${idx}`,
-      src.rect.x + src.rect.w,
-      y1,
-      dst.rect.x,
-      y2,
-      { stroke: link.color, lineWidth: bandH, role: 'sankey-flow' },
-    ));
-  });
-
-  nodes.forEach((node, idx) => {
-    if (!node.rect) return;
-    children.push(rectOp(`${normalized.id}.node.${idx}`, node.rect.x, node.rect.y, node.rect.w, node.rect.h, {
+  graph.nodes.forEach((node, idx) => {
+    const rect = clampToPlot(
+      node.x0,
+      node.y0,
+      Math.max(1, node.x1 - node.x0),
+      Math.max(2, node.y1 - node.y0),
+      plot,
+    );
+    children.push(rectOp(`${normalized.id}.node.${idx}`, rect.x, rect.y, rect.w, rect.h, {
       fill: node.color,
       radius: 2,
       role: 'sankey-node',
     }));
-    if (node.rect.h >= fontSize + 2 && plot.w >= 48) {
-      const isRight = node.rect.x > plot.x + plot.w * 0.6;
-      const textX = isRight ? node.rect.x - 3 : node.rect.x + node.rect.w + 3;
+    if (rect.h >= fontSize + 2 && plot.w >= 48) {
+      const isRight = rect.x > plot.x + plot.w * 0.6;
+      const textX = isRight ? rect.x - 3 : rect.x + rect.w + 3;
       children.push(textOp(
         `${normalized.id}.node.${idx}.label`,
         clamp(textX, plot.x + 2, plot.x + plot.w - 2),
-        node.rect.y + node.rect.h / 2,
+        rect.y + rect.h / 2,
         node.label,
         {
           fill: palette.text,
@@ -1714,70 +1754,21 @@ function renderSankey(widget, normalized, options) {
   return children;
 }
 
-function layoutTreemapItems(items, rect, depth, idPrefix, palette, tokens, out) {
-  if (!Array.isArray(items) || items.length === 0 || rect.w < 1 || rect.h < 1 || depth > 3) return;
-  const bounded = items.slice(0, MAX_ROWS).map((item, idx) => {
-    const val = isPlainObject(item) ? finiteNumber(item.value ?? item.size ?? item.weight, 0) : finiteNumber(item, 0);
+function buildHierarchyData(items, depth, maxDepth, palette, tokens) {
+  if (!Array.isArray(items) || items.length === 0 || depth > maxDepth) return [];
+  return items.slice(0, MAX_ROWS).map((item, idx) => {
+    const val = isPlainObject(item)
+      ? finiteNumber(item.value ?? item.size ?? item.weight, 0)
+      : finiteNumber(item, 0);
+    const rawChildren = isPlainObject(item) && Array.isArray(item.children) && depth < maxDepth
+      ? buildHierarchyData(item.children, depth + 1, maxDepth, palette, tokens)
+      : [];
     return {
-      item,
-      idx,
       value: Math.max(0.001, val),
       label: isPlainObject(item) ? asString(item.label ?? item.name, '', 64) : '',
-      color: pickSeriesColor(item, idx, palette, tokens),
-      children: isPlainObject(item) && Array.isArray(item.children) ? item.children : null,
+      color: pickSeriesColor(item, idx + depth * 2, palette, tokens),
+      children: rawChildren.length > 0 ? rawChildren : undefined,
     };
-  });
-  const total = bounded.reduce((s, entry) => s + entry.value, 0) || 1;
-  const horizontal = rect.w >= rect.h;
-  let offset = 0;
-
-  bounded.forEach((entry, idx) => {
-    const frac = entry.value / total;
-    const isLast = idx === bounded.length - 1;
-    const tile = horizontal
-      ? {
-          x: rect.x + offset,
-          y: rect.y,
-          w: isLast ? Math.max(0, rect.x + rect.w - (rect.x + offset)) : rect.w * frac,
-          h: rect.h,
-        }
-      : {
-          x: rect.x,
-          y: rect.y + offset,
-          w: rect.w,
-          h: isLast ? Math.max(0, rect.y + rect.h - (rect.y + offset)) : rect.h * frac,
-        };
-    offset += horizontal ? tile.w : tile.h;
-    const padded = clampToPlot(tile.x + 0.5, tile.y + 0.5, Math.max(1, tile.w - 1), Math.max(1, tile.h - 1), rect);
-    if (padded.w < 1 || padded.h < 1) return;
-
-    if (entry.children && entry.children.length > 0 && depth < 3) {
-      out.push(rectOp(`${idPrefix}.${idx}`, padded.x, padded.y, padded.w, padded.h, {
-        fill: entry.color,
-        opacity: 0.25,
-        stroke: palette.bg,
-        lineWidth: 1,
-        role: 'treemap-group',
-      }));
-      layoutTreemapItems(entry.children, padded, depth + 1, `${idPrefix}.${idx}`, palette, tokens, out);
-    } else {
-      out.push(rectOp(`${idPrefix}.${idx}`, padded.x, padded.y, padded.w, padded.h, {
-        fill: entry.color,
-        stroke: palette.bg,
-        lineWidth: 1,
-        radius: 1,
-        role: 'treemap-cell',
-      }));
-      if (entry.label && padded.w >= 24 && padded.h >= 14) {
-        out.push(textOp(`${idPrefix}.${idx}.label`, padded.x + 4, padded.y + Math.min(12, padded.h * 0.5), entry.label, {
-          fill: palette.text,
-          fontSize: clampInt(Math.min(padded.h * 0.35, 11), 6, 16, 9),
-          align: 'left',
-          baseline: 'middle',
-          maxWidth: Math.max(4, padded.w - 6),
-        }));
-      }
-    }
   });
 }
 
@@ -1787,7 +1778,60 @@ function renderTreemap(widget, normalized, options) {
   const plot = vizSurface(normalized, palette, children);
   const raw = readVizData(widget, normalized, options, ['items', 'nodes', 'children_data', 'values', 'data']);
   const items = Array.isArray(raw) ? raw : [];
-  layoutTreemapItems(items, plot, 0, `${normalized.id}.tile`, palette, options.tokens, children);
+  const treeChildren = buildHierarchyData(items, 0, 3, palette, options.tokens);
+  if (treeChildren.length === 0 || plot.w < 1 || plot.h < 1) return children;
+
+  const root = hierarchy({ children: treeChildren })
+    .sum((d) => (d.children && d.children.length > 0 ? 0 : Math.max(0.001, d.value)))
+    .sort((a, b) => (b.value || 0) - (a.value || 0));
+
+  d3Treemap()
+    .tile(treemapSquarify)
+    .size([Math.max(1, plot.w), Math.max(1, plot.h)])
+    .paddingInner(2)
+    .paddingOuter(2)(root);
+
+  let idx = 0;
+  for (const node of root.descendants()) {
+    if (node.depth === 0) continue;
+    const padded = clampToPlot(
+      plot.x + node.x0,
+      plot.y + node.y0,
+      Math.max(0, node.x1 - node.x0),
+      Math.max(0, node.y1 - node.y0),
+      plot,
+    );
+    if (padded.w < 1 || padded.h < 1) continue;
+    const opId = `${normalized.id}.tile.${idx}`;
+    idx += 1;
+
+    if (node.children && node.children.length > 0) {
+      children.push(rectOp(opId, padded.x, padded.y, padded.w, padded.h, {
+        fill: node.data.color,
+        opacity: 0.25,
+        stroke: palette.bg,
+        lineWidth: 1,
+        role: 'treemap-group',
+      }));
+    } else {
+      children.push(rectOp(opId, padded.x, padded.y, padded.w, padded.h, {
+        fill: node.data.color,
+        stroke: palette.bg,
+        lineWidth: 1,
+        radius: 1,
+        role: 'treemap-cell',
+      }));
+      if (node.data.label && padded.w >= 36 && padded.h >= 16) {
+        children.push(textOp(`${opId}.label`, padded.x + 4, padded.y + Math.min(12, padded.h * 0.5), node.data.label, {
+          fill: palette.text,
+          fontSize: clampInt(Math.min(padded.h * 0.35, 11), 6, 16, 9),
+          align: 'left',
+          baseline: 'middle',
+          maxWidth: Math.max(4, padded.w - 6),
+        }));
+      }
+    }
+  }
   return children;
 }
 
@@ -1832,55 +1876,100 @@ function renderRadialHierarchy(widget, normalized, options, kind) {
   const startBase = finiteNumber(widget.start_angle, -90);
 
   const rawRings = Array.isArray(widget.rings) ? widget.rings : null;
-  const rings = [];
   if (rawRings) {
+    const rings = [];
     rawRings.slice(0, 5).forEach((ringItems) => {
       if (!Array.isArray(ringItems)) return;
       const collected = [];
       collectSunburstRings(ringItems, startBase, startBase + 360, 0, 1, palette, options.tokens, collected);
       if (collected[0]) rings.push(collected[0]);
     });
-  } else {
-    const raw = readVizData(widget, normalized, options, ['items', 'nodes', 'values', 'data']);
-    if (Array.isArray(raw)) {
-      collectSunburstRings(raw, startBase, startBase + 360, 0, 4, palette, options.tokens, rings);
+    const ringCount = Math.max(1, rings.length);
+    const ringWidth = Math.max(1, (maxR - innerR) / ringCount);
+    const gapDeg = rings.length > 0 ? 1.2 : 0;
+
+    rings.forEach((segments, rIdx) => {
+      const radius = innerR + (rIdx + 0.5) * ringWidth;
+      const strokeW = Math.max(1, ringWidth - 1.5);
+      segments.forEach((seg, sIdx) => {
+        const a0 = seg.startAngle;
+        const a1 = seg.endAngle - a0 > gapDeg * 2 ? seg.endAngle - gapDeg : seg.endAngle;
+        children.push(arcOp(`${normalized.id}.r${rIdx}.s${sIdx}`, cx, cy, radius, a0, a1, {
+          stroke: seg.color,
+          lineWidth: strokeW,
+          role: `${kind}-segment`,
+        }));
+        if (seg.label && (a1 - a0) >= 32 && ringWidth >= 12) {
+          const midRad = (((a0 + a1) / 2) * Math.PI) / 180;
+          children.push(textOp(
+            `${normalized.id}.r${rIdx}.s${sIdx}.label`,
+            cx + Math.cos(midRad) * radius,
+            cy + Math.sin(midRad) * radius,
+            seg.label,
+            { fill: palette.text, fontSize: clampInt(ringWidth * 0.45, 6, 12, 8), align: 'center', baseline: 'middle' },
+          ));
+        }
+      });
+    });
+    if (rings.length === 0) {
+      children.push(arcOp(`${normalized.id}.track`, cx, cy, (innerR + maxR) / 2, 0, 360, {
+        stroke: palette.track,
+        lineWidth: Math.max(2, maxR - innerR),
+      }));
     }
+    return children;
   }
 
-  const ringCount = Math.max(1, rings.length);
-  const ringWidth = Math.max(1, (maxR - innerR) / ringCount);
-  const gapDeg = rings.length > 0 ? 1.2 : 0;
-
-  rings.forEach((segments, rIdx) => {
-    const radius = innerR + (rIdx + 0.5) * ringWidth;
-    const strokeW = Math.max(1, ringWidth - 1.5);
-    segments.forEach((seg, sIdx) => {
-      const a0 = seg.startAngle;
-      const a1 = seg.endAngle - a0 > gapDeg * 2 ? seg.endAngle - gapDeg : seg.endAngle;
-      children.push(arcOp(`${normalized.id}.r${rIdx}.s${sIdx}`, cx, cy, radius, a0, a1, {
-        stroke: seg.color,
-        lineWidth: strokeW,
-        role: `${kind}-segment`,
-      }));
-      if (seg.label && (a1 - a0) >= 32 && ringWidth >= 12) {
-        const midRad = (((a0 + a1) / 2) * Math.PI) / 180;
-        children.push(textOp(
-          `${normalized.id}.r${rIdx}.s${sIdx}.label`,
-          cx + Math.cos(midRad) * radius,
-          cy + Math.sin(midRad) * radius,
-          seg.label,
-          { fill: palette.text, fontSize: clampInt(ringWidth * 0.45, 6, 12, 8), align: 'center', baseline: 'middle' },
-        ));
-      }
-    });
-  });
-
-  if (rings.length === 0) {
+  const raw = readVizData(widget, normalized, options, ['items', 'nodes', 'values', 'data']);
+  const treeChildren = buildHierarchyData(Array.isArray(raw) ? raw : [], 0, 3, palette, options.tokens);
+  if (treeChildren.length === 0) {
     children.push(arcOp(`${normalized.id}.track`, cx, cy, (innerR + maxR) / 2, 0, 360, {
       stroke: palette.track,
       lineWidth: Math.max(2, maxR - innerR),
     }));
+    return children;
   }
+
+  const root = hierarchy({ children: treeChildren })
+    .sum((d) => (d.children && d.children.length > 0 ? 0 : Math.max(0.001, d.value)));
+  d3Partition().size([1, 1])(root);
+
+  const minY = root.y1;
+  const ySpan = Math.max(1e-6, 1 - minY);
+  const gapDeg = 1.2;
+  let segIdx = 0;
+
+  for (const node of root.descendants()) {
+    if (node.depth === 0) continue;
+    const a0 = startBase + node.x0 * 360;
+    const rawA1 = startBase + node.x1 * 360;
+    const sweep = rawA1 - a0;
+    if (sweep <= 0.2) continue;
+    const a1 = sweep > gapDeg * 2 ? rawA1 - gapDeg : rawA1;
+    const r0 = innerR + ((node.y0 - minY) / ySpan) * (maxR - innerR);
+    const r1 = innerR + ((node.y1 - minY) / ySpan) * (maxR - innerR);
+    const ringWidth = Math.max(1, r1 - r0);
+    const radius = (r0 + r1) / 2;
+    const opId = `${normalized.id}.r${node.depth - 1}.s${segIdx}`;
+    segIdx += 1;
+
+    children.push(arcOp(opId, cx, cy, radius, a0, a1, {
+      stroke: node.data.color,
+      lineWidth: Math.max(1, ringWidth - 1.5),
+      role: `${kind}-segment`,
+    }));
+    if (node.data.label && (a1 - a0) >= 32 && ringWidth >= 12) {
+      const midRad = (((a0 + a1) / 2) * Math.PI) / 180;
+      children.push(textOp(
+        `${opId}.label`,
+        cx + Math.cos(midRad) * radius,
+        cy + Math.sin(midRad) * radius,
+        node.data.label,
+        { fill: palette.text, fontSize: clampInt(ringWidth * 0.45, 6, 12, 8), align: 'center', baseline: 'middle' },
+      ));
+    }
+  }
+
   return children;
 }
 

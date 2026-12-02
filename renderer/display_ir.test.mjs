@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import displayIr from './display_ir.js';
+import vizEcharts from './viz_echarts.js';
 
 const {
   DisplayIrError,
@@ -19,6 +20,12 @@ const {
   planToLvgl,
   planToSvg,
 } = displayIr;
+
+const {
+  RICH_KINDS,
+  widgetToEChartsOption,
+  renderEChartsSvg,
+} = vizEcharts;
 
 function layout(widgets, overrides = {}) {
   return {
@@ -737,4 +744,156 @@ test('waterfall and candlestick emit delta/range bars and wicks within bounds', 
   assert.equal(csOps.filter((op) => op.role === 'candlestick-wick').length, 3);
   assert.equal(csOps.filter((op) => op.role === 'candlestick-body').length, 3);
   assertOpsWithinBounds(csOps, bounds);
+});
+
+test('d3-hierarchy squarified treemap suppresses labels on small cells (<36px or <16px)', () => {
+  const bounds = { x: 0, y: 0, w: 240, h: 160 };
+  const plan = irToRenderPlan(layout([{
+    type: 'treemap',
+    ...bounds,
+    items: [
+      { label: 'Big', value: 90 },
+      { label: 'TinyA', value: 2 },
+      { label: 'TinyB', value: 1 },
+    ],
+  }]));
+  const ops = allOps(plan);
+  const cells = ops.filter((op) => op.role === 'treemap-cell');
+  assert.equal(cells.length, 3);
+  // Big cell should have a label, tiny cells (<36x16) should have their labels suppressed
+  assert.ok(ops.some((op) => op.op === 'text' && op.text === 'Big'));
+  assert.ok(!ops.some((op) => op.op === 'text' && op.text === 'TinyA'));
+  assert.ok(!ops.some((op) => op.op === 'text' && op.text === 'TinyB'));
+  assertOpsWithinBounds(ops, bounds);
+});
+
+test('d3Partition radial treemap and sunburst suppress labels on narrow sweeps', () => {
+  const bounds = { x: 0, y: 0, w: 220, h: 220 };
+  const items = [
+    { label: 'Dominant', value: 95 },
+    { label: 'Sliver', value: 5 },
+  ];
+  for (const kind of ['radial_treemap', 'sunburst']) {
+    const plan = irToRenderPlan(layout([{ type: kind, ...bounds, items }]));
+    const ops = allOps(plan);
+    const segs = ops.filter((op) => op.role === `${kind}-segment`);
+    assert.equal(segs.length, 2);
+    assert.ok(ops.some((op) => op.op === 'text' && op.text === 'Dominant'));
+    assert.ok(!ops.some((op) => op.op === 'text' && op.text === 'Sliver'));
+    assertOpsWithinBounds(ops, bounds);
+  }
+});
+
+test('d3-sankey emits smooth flow polylines and handles cyclic links safely', () => {
+  const bounds = { x: 0, y: 0, w: 300, h: 180 };
+  const plan = irToRenderPlan(layout([{
+    type: 'sankey',
+    ...bounds,
+    nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }],
+    links: [
+      { source: 'a', target: 'b', value: 40 },
+      { source: 'b', target: 'c', value: 30 },
+      { source: 'c', target: 'a', value: 10 }, // cycle must be broken safely
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  const flows = ops.filter((op) => op.role === 'sankey-flow');
+  assert.equal(flows.length, 2);
+  assert.ok(flows.every((f) => f.op === 'polyline' && f.points.length >= 2));
+  assertOpsWithinBounds(ops, bounds);
+});
+
+test('widgetToEChartsOption supports all 13 rich representations with Ozma UX/a11y defaults', () => {
+  const widgets = {
+    sankey: {
+      type: 'sankey',
+      nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      links: [{ source: 'a', target: 'b', value: 25 }],
+    },
+    treemap: {
+      type: 'treemap',
+      items: [{ label: 'Root', value: 10, children: [{ label: 'Leaf', value: 10 }] }],
+    },
+    radial_treemap: {
+      type: 'radial_treemap',
+      items: [{ label: 'Core', value: 60, children: [{ label: 'User', value: 60 }] }],
+    },
+    sunburst: {
+      type: 'sunburst',
+      items: [{ label: 'IO', value: 40, children: [{ label: 'Net', value: 40 }] }],
+    },
+    donut: { type: 'donut', segments: [{ label: 'Used', value: 65 }, { label: 'Free', value: 35 }] },
+    pie: { type: 'pie', segments: [{ label: 'A', value: 50 }, { label: 'B', value: 50 }] },
+    heatmap: { type: 'heatmap', matrix: [[10, 40], [60, 90]] },
+    radar: { type: 'radar', axes: ['CPU', 'RAM', 'Net'], series: [{ label: 'N1', values: [80, 60, 70] }] },
+    area: { type: 'area', values: [10, 20, 15, 30] },
+    scatter: { type: 'scatter', points: [[1, 2], [3, 4]] },
+    topology: {
+      type: 'topology',
+      nodes: [{ id: 'gw', label: 'GW' }, { id: 'sw', label: 'SW' }],
+      edges: [{ source: 'gw', target: 'sw' }],
+    },
+    waterfall: { type: 'waterfall', steps: [{ label: 'Start', delta: 50 }, { label: 'Total', total: true }] },
+    candlestick: { type: 'candlestick', candles: [[100, 110, 95, 105]] },
+  };
+
+  assert.equal(Object.keys(widgets).length, RICH_KINDS.size);
+  for (const [kind, w] of Object.entries(widgets)) {
+    const opt = widgetToEChartsOption(w);
+    assert.equal(opt.aria?.enabled, true, `${kind} should enable aria`);
+    assert.ok(opt.tooltip?.trigger, `${kind} should set tooltip.trigger`);
+    const lastSeries = opt.series[opt.series.length - 1];
+    assert.equal(lastSeries.labelLayout?.hideOverlap, true, `${kind} should hide overlapping labels`);
+  }
+
+  const sankeyOpt = widgetToEChartsOption(widgets.sankey);
+  assert.equal(sankeyOpt.series[0].emphasis?.focus, 'adjacency');
+  const topoOpt = widgetToEChartsOption(widgets.topology);
+  assert.equal(topoOpt.series[0].emphasis?.focus, 'adjacency');
+  const treemapOpt = widgetToEChartsOption(widgets.treemap);
+  assert.equal(treemapOpt.series[0].breadcrumb?.show, true);
+});
+
+test('renderEChartsSvg produces valid SVG strings for sankey, treemap, sunburst, radar, and heatmap', () => {
+  const cases = [
+    {
+      type: 'sankey',
+      w: 320,
+      h: 200,
+      nodes: [{ id: 'solar', label: 'Solar' }, { id: 'home', label: 'Home' }],
+      links: [{ source: 'solar', target: 'home', value: 40 }],
+    },
+    {
+      type: 'treemap',
+      w: 320,
+      h: 200,
+      items: [{ label: 'Logs', value: 50 }, { label: 'Cache', value: 20 }],
+    },
+    {
+      type: 'sunburst',
+      w: 240,
+      h: 240,
+      items: [{ label: 'Core', value: 60, children: [{ label: 'User', value: 40 }, { label: 'Sys', value: 20 }] }],
+    },
+    {
+      type: 'radar',
+      w: 240,
+      h: 240,
+      axes: ['CPU', 'RAM', 'Disk', 'Net'],
+      series: [{ label: 'Node A', values: [80, 65, 40, 90] }],
+    },
+    {
+      type: 'heatmap',
+      w: 260,
+      h: 180,
+      matrix: [[10, 40, 80], [20, 60, 95]],
+    },
+  ];
+
+  for (const widget of cases) {
+    const svg = renderEChartsSvg(widget);
+    assert.ok(svg.startsWith('<svg '), `${widget.type} should start with <svg`);
+    assert.ok(svg.trimEnd().endsWith('</svg>'), `${widget.type} should end with </svg>`);
+  }
 });
