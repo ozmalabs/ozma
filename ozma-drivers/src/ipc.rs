@@ -8,11 +8,14 @@
 use anyhow::Result;
 use std::path::PathBuf;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncWriteExt, BufReader},
     net::UnixListener,
     sync::broadcast,
 };
 use tracing::{debug, info, warn};
+
+/// Maximum size of one newline-delimited IPC command.
+const MAX_IPC_LINE_BYTES: usize = 1024 * 1024;
 
 /// Start the IPC server and block until the process receives SIGINT/SIGTERM.
 pub async fn serve(sock_path: PathBuf, tx: broadcast::Sender<String>) -> Result<()> {
@@ -46,7 +49,7 @@ async fn handle_client(
     mut rx: broadcast::Receiver<String>,
 ) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
 
     info!("IPC client connected");
 
@@ -66,7 +69,7 @@ async fn handle_client(
                 }
             }
             // Read commands from client (reserved; respond with ok).
-            line = lines.next_line() => {
+            line = read_bounded_line(&mut reader) => {
                 match line? {
                     Some(cmd) => {
                         debug!("IPC command received: {cmd}");
@@ -80,4 +83,49 @@ async fn handle_client(
 
     info!("IPC client disconnected");
     Ok(())
+}
+
+async fn read_bounded_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Option<String>> {
+    let mut bytes = Vec::new();
+    loop {
+        let (take, newline) = {
+            let chunk = reader.fill_buf().await?;
+            if chunk.is_empty() {
+                if bytes.is_empty() {
+                    return Ok(None);
+                }
+                return Ok(Some(String::from_utf8(bytes)?));
+            }
+            let newline = chunk.iter().position(|byte| *byte == b'\n');
+            let take = newline.map_or(chunk.len(), |position| position + 1);
+            if bytes
+                .len()
+                .checked_add(take)
+                .is_none_or(|size| size > MAX_IPC_LINE_BYTES)
+            {
+                anyhow::bail!("IPC command exceeds the {MAX_IPC_LINE_BYTES} byte limit");
+            }
+            bytes.extend_from_slice(&chunk[..take]);
+            (take, newline.is_some())
+        };
+        reader.consume(take);
+        if newline {
+            return Ok(Some(String::from_utf8(bytes)?));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn oversized_command_is_rejected_before_allocation() {
+        let (mut writer, reader) = tokio::io::duplex(MAX_IPC_LINE_BYTES + 2);
+        let payload = vec![b'x'; MAX_IPC_LINE_BYTES + 1];
+        writer.write_all(&payload).await.unwrap();
+        let mut reader = BufReader::new(reader);
+        assert!(read_bounded_line(&mut reader).await.is_err());
+    }
 }
