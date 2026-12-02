@@ -126,15 +126,20 @@ operator allowlist; it enforces send permission, classic 8-byte frames, and
 bounded receive deadlines. The same adapter now maps GPIO input/output, IIO
 ADC reads, and PWM set operations through Ozma's existing allowlisted APIs.
 ADC sampling is rate-bounded and averages the requested raw samples; PWM is
-bounded by the definition's frequency and duty range. UART and 1-Wire remain
-model-only. Low-level PWM can represent simple LED dimming, but a generic
-artifact-selected actuator/control lifecycle is not yet wired into node
-services.
+bounded by the definition's frequency and duty range. UART read/write uses
+an explicitly mapped, operator-owned `SerialService`, verifies its line
+settings, and enforces byte and receive-time limits. A persistent
+library-facing `DeviceIrRuntime` supports initialize/sample/named-control
+phases and typed output validation, including control-only artifacts with no
+sensor outputs. 1-Wire remains model-only. Low-level PWM can represent simple
+LED dimming, but a generic artifact-selected actuator/control lifecycle is not
+yet wired into node services.
 
 **Checkpoint commits:** `3c7a497` connects the persistent IR runner to node
 sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
-classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations to
-Ozma's bus service.
+classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations;
+`1123546` adds UART through operator-configured serial services; `98740b9`
+exposes the persistent generic runtime API.
 
 ### 3. Compiler and distribution integration — embedded, CLI, and external I²C
 sensor artifact paths delivered
@@ -161,11 +166,11 @@ output and CLI tests. The node accepts a bounded external artifact through
 `--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
 explicit I²C bus and exact address allowlist, then runs the artifact through
 the same sensor lifecycle and output publication as the embedded Si7021.
-This generic external route currently supports I²C sensor scalar outputs;
-the external artifact selector is not yet a generic actuator/service loader,
-even though the shared runner now supports CAN, GPIO, ADC, and PWM transactions.
-UART and 1-Wire adapters and general output/control lifecycle integration remain
-unfinished.
+This generic external route currently supports I²C sensor scalar outputs.
+The library-facing generic runtime can execute named controls, and the shared
+runner supports CAN, GPIO, ADC, PWM, and UART operations, but node CLI/service
+selection for external actuator artifacts remains unfinished. 1-Wire runtime
+operations and general output/control lifecycle integration remain unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
