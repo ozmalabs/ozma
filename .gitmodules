@@ -10,3 +10,15 @@
 [submodule "ecosystem/ha-ozma"]
 	path = ecosystem/ha-ozma
 	url = https://github.com/ozmalabs/ha-ozma.git
+[submodule "ecosystem/audiobookshelf-tools"]
+	path = ecosystem/audiobookshelf-tools
+	url = https://github.com/ozmalabs/audiobookshelf-tools.git
+[submodule "ecosystem/frigate-tools"]
+	path = ecosystem/frigate-tools
+	url = https://github.com/ozmalabs/frigate-tools.git
+[submodule "ecosystem/immich-tools"]
+	path = ecosystem/immich-tools
+	url = https://github.com/ozmalabs/immich-tools.git
+[submodule "ecosystem/jellyfin-plugin-ozma"]
+	path = ecosystem/jellyfin-plugin-ozma
+	url = https://github.com/ozmalabs/jellyfin-plugin-ozma.git
