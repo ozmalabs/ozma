@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use windows::core::{Interface, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
@@ -26,7 +26,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
 use crate::windows_process_loopback::{expected_image_path, verify_process_image_handle};
@@ -351,7 +351,11 @@ fn mute_worker(
                 return result;
             }
             Err(RecvTimeoutError::Timeout) => {
-                if let Err(error) = refresh_membership(target_pid, &mut lease) {
+                let refresh = ensure_verified_process_running(verified_process.as_ref())
+                    .and_then(|()| {
+                        refresh_membership(target_pid, &mut lease, verified_process.as_ref())
+                    });
+                if let Err(error) = refresh {
                     let restore = lease.restore();
                     tracked_session_count.store(0, Ordering::Release);
                     return Err(match restore {
@@ -369,8 +373,15 @@ fn mute_worker(
     }
 }
 
-fn refresh_membership(target_pid: u32, lease: &mut WorkerLease) -> Result<(), String> {
+fn refresh_membership(
+    target_pid: u32,
+    lease: &mut WorkerLease,
+    verified_process: Option<&ProcessGuard>,
+) -> Result<(), String> {
     let (_process_ids, mut candidates) = enumerate_matching_sessions(target_pid)?;
+    // The numeric PID may have been reused while process/session enumeration
+    // ran. Check the retained handle before applying any refreshed mute state.
+    ensure_verified_process_running(verified_process)?;
     let present = candidates
         .iter()
         .map(|candidate| candidate.key.clone())
@@ -429,6 +440,20 @@ fn refresh_membership(target_pid: u32, lease: &mut WorkerLease) -> Result<(), St
         lease.sessions.remove(&key);
     }
     Ok(())
+}
+
+fn ensure_verified_process_running(process: Option<&ProcessGuard>) -> Result<(), String> {
+    let Some(process) = process else {
+        // Generic raw-PID leases intentionally retain their existing behavior.
+        return Ok(());
+    };
+    match unsafe { WaitForSingleObject(process.0, 0) } {
+        WAIT_TIMEOUT => Ok(()),
+        WAIT_OBJECT_0 => Err("verified target process exited; stopping the mute lease".to_owned()),
+        other => Err(format!(
+            "could not monitor verified target process before mute refresh: {other:?}"
+        )),
+    }
 }
 
 fn enumerate_matching_sessions(

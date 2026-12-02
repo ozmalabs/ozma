@@ -239,11 +239,14 @@ Windows runtime behavior has not yet been qualified.
   through the relay. The route-scoped mute lease independently opens the root
   process, verifies the same executable identity before process-tree/session
   enumeration, and rechecks that handle immediately before its first mute
-  operation. These checks narrow the PID-reuse window but do not make the
-  PID-based process-tree snapshot and session controls atomic with identity
-  verification. They also do not pin or verify descendant processes included
-  by process-tree capture, nor eliminate races during later mute-lease
-  refreshes or session creation after each snapshot. The response carries
+  operation. The lease also polls that retained handle before every membership
+  refresh and after each process/session enumeration, before applying refreshed
+  mutes; an exited root or wait error ends the lease and triggers restoration.
+  This prevents a later poll from following a reused root PID, but does not
+  make process-tree snapshots and session controls atomic with identity checks.
+  Descendant processes are not individually pinned or verified, the root may
+  exit after the final check and before a mute call, and newly created sessions
+  can still play during enumeration-to-mute and next-poll intervals. The response carries
   `experimental: true`, `applies_routes: false`,
   the fresh preflight result, and relay status. Relay status keeps its generated
   transient relay `route_id` distinct from an optional durable `saved_route_id`
@@ -280,9 +283,11 @@ Windows runtime behavior has not yet been qualified.
   the matched set. A refresh failure triggers best-effort restoration of the
   full lease and terminates the worker. Polling leaves a process/session
   creation-to-mute window: the nominal interval is 500 ms, and the delay can be
-  longer if enumeration or OS control calls stall. This is not wired as routing
-  and does not guarantee duplicate prevention. It has not been validated on a
-  Windows host.
+  longer if enumeration or OS control calls stall. For verified leases, the
+  original root handle is checked before and after each refresh to avoid
+  following a reused root PID; raw-PID leases retain their existing behavior.
+  This is not wired as routing and does not guarantee duplicate prevention. It
+  has not been validated on a Windows host.
 
 The following are not yet implemented or validated:
 
