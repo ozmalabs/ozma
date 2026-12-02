@@ -30,8 +30,9 @@ pub use semantic::{
     PublicHashRegistry, SemanticMetadata, DEFAULT_LARGE_REF_THRESHOLD,
 };
 pub use storage_index::{
-    detect_system_indexes, DuplicateGroup, ExtensionStat, StorageIndex, StorageNodeEntry,
-    SystemIndexInfo, SystemIndexKind, TreemapNode,
+    allocated_bytes_for_path, detect_system_indexes, normalize_system_hit, DuplicateGroup,
+    ExtensionStat, StorageIndex, StorageNodeEntry, SystemIndexInfo, SystemIndexKind, TreemapNode,
+    UnifiedIndexHit,
 };
 pub use vclock::{OrderingRelation, VectorClock};
 
