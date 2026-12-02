@@ -289,6 +289,14 @@ under a separate license, and ASIO support requires a separate license. Prices
 and SDK license terms are not published there. These are current vendor-page
 claims, not independent compatibility or packaging tests.
 
+The [official demo request form](https://thesycon.de/eng/virtual_audiodriver_select.php)
+is the only published route to request the evaluation or price/license
+conditions; no direct package download is published. It asks for company and
+business contact details, and states that licenses are only available to
+hardware or software manufacturers. Ozma therefore needs an authorized company
+owner to request and receive the package and written terms before the exact
+driver can be audited. No request has been submitted as part of this review.
+
 Two technical constraints need an explicit design decision: TVirtAudio does
 not route between mixer instances/clock domains and does not perform sample
 rate conversion. Ozma would need to use one mixer clock domain per connected
@@ -300,8 +308,9 @@ otherwise.
 The page does not identify the signing chain on the evaluation or production
 driver packages, establish Microsoft Hardware Dev Center submission, or state
 the exact OEM binary redistribution rights. **Decision: prioritize a paid or
-evaluation SDK review, but keep integration/distribution on HOLD.** Before
-adopting it, obtain the exact target-architecture package and license text,
+evaluation SDK review, but keep integration/distribution on HOLD pending the
+vendor-supplied package and written terms.** Before adopting it, obtain the
+exact target-architecture package and license text,
 verify the `.sys`/`.cat`/INF with Windows SDK SignTool under kernel policy, and
 install/remove it on clean retail Windows 11 x64 and ARM64 systems with Secure
 Boot and normal Code Integrity settings. Then prove endpoint creation,
@@ -445,7 +454,8 @@ Boot changes, or driver-signature enforcement changes.
 - [ ] For TVirtAudio, obtain the current evaluation/production package and
   written SDK/source/redistribution terms; record the signer and catalog
   evidence for each target architecture, API clock-domain limits, and ASIO
-  license boundary.
+  license boundary. The package and terms are supplied through Thesycon's
+  demo/pricing request process; no public package is available for audit.
 - [ ] For Virtual Audio Streaming, obtain the exact SDK license and package,
   document its endpoint/channel topology and default-device changer mechanism,
   and verify that its install/default-change path works under normal retail
