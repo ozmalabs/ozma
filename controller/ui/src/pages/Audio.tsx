@@ -35,6 +35,7 @@ interface NodeInfo {
 interface WindowsEndpoint {
   id: string
   name: string
+  direction: string
   active: boolean
   default_roles?: string[]
   native_channel_configuration?: WindowsNativeChannelConfiguration | null
@@ -161,13 +162,45 @@ interface WindowsAudioControls {
   muted: boolean
 }
 
+interface AudioIntentPlumb {
+  id: string
+  name: string
+  kind: 'application' | 'physical_device' | 'virtual_device' | 'network' | 'service'
+  direction: 'source' | 'sink' | 'bidirectional'
+  matching: {
+    application_id?: string | null
+    executable_path?: string | null
+    device?: { stable_id?: string | null } | null
+  }
+}
+
+interface AudioIntentRoute {
+  id: string
+  source_id: string
+  destination_id: string
+  enabled: boolean
+}
+
+interface AudioIntentDocument {
+  schema_version: number
+  plumbs: AudioIntentPlumb[]
+  routes: AudioIntentRoute[]
+  default_policy: 'follow_system' | 'keep_selected_routes'
+}
+
+function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
+  const random = globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  return `ozma.${kind}.${random.replaceAll('-', '')}`
+}
+
 async function windowsAudioJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(`${API}${path}`, init)
   if (!response.ok) {
     let reason = `Request failed (${response.status})`
     try {
       const body = await response.json()
-      reason = body.error ?? body.message ?? reason
+      reason = body.error ?? body.message ?? body.detail ?? body.reason ?? reason
     } catch {
       // Keep the status-based message for non-JSON errors.
     }
@@ -475,9 +508,19 @@ function WindowsCoreAudioPanel({
   const [error, setError] = useState<string | null>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [graph, setGraph] = useState<WindowsAudioGraph | null>(null)
+  const [graphNodeId, setGraphNodeId] = useState('')
   const [appliesRoutes, setAppliesRoutes] = useState(false)
   const [truncated, setTruncated] = useState(false)
+  const [intentDocument, setIntentDocument] = useState<AudioIntentDocument | null>(null)
+  const [intentLoading, setIntentLoading] = useState(false)
+  const [intentSaving, setIntentSaving] = useState(false)
+  const [intentError, setIntentError] = useState<string | null>(null)
+  const [selectedIntentStreamId, setSelectedIntentStreamId] = useState('')
+  const [selectedIntentEndpointId, setSelectedIntentEndpointId] = useState('')
   const audioNodes = useMemo(() => nodes.filter((node) => Boolean(node.api_port)), [nodes])
+  const selectedGraphIsWindows = graphNodeId === selectedNodeId && Boolean(
+    graph?.backends.some((backend) => backend.id === 'windows.wasapi' || backend.id === 'windows.gstmtc')
+  )
 
   useEffect(() => {
     if (audioNodes.some((node) => node.id === selectedNodeId)) return
@@ -492,6 +535,7 @@ function WindowsCoreAudioPanel({
   const refresh = useCallback(async () => {
     if (!selectedNodeId) {
       setGraph(null)
+      setGraphNodeId('')
       setUnsupportedNode(false)
       setNonWindowsNode(false)
       setChecked(true)
@@ -504,6 +548,7 @@ function WindowsCoreAudioPanel({
       const response = await apiFetch(`${API}/audio/graph?${query}`)
       if (response.status === 501) {
         setGraph(null)
+        setGraphNodeId('')
         setUnsupportedNode(true)
         setChecked(true)
         onSupportedChange(false)
@@ -518,6 +563,7 @@ function WindowsCoreAudioPanel({
       )
       if (!hasWindowsAudio) {
         setGraph(null)
+        setGraphNodeId('')
         setUnsupportedNode(false)
         setNonWindowsNode(true)
         setChecked(true)
@@ -525,6 +571,7 @@ function WindowsCoreAudioPanel({
         return
       }
       setGraph(data.graph)
+      setGraphNodeId(selectedNodeId)
       setAppliesRoutes(data.applies_routes)
       setTruncated(Boolean(data.graph.truncated))
       setUnsupportedNode(false)
@@ -541,6 +588,109 @@ function WindowsCoreAudioPanel({
       setLoading(false)
     }
   }, [onSupportedChange, selectedNodeId])
+
+  useEffect(() => {
+    if (!selectedGraphIsWindows || !selectedNodeId) {
+      setIntentDocument(null)
+      setIntentError(null)
+      setIntentLoading(false)
+      return
+    }
+    let cancelled = false
+    setIntentLoading(true)
+    setIntentError(null)
+    const query = new URLSearchParams({ node_id: selectedNodeId })
+    windowsAudioJson<{ document: AudioIntentDocument; applies_routes: boolean }>(
+      `/audio/routing-intent?${query}`
+    )
+      .then((response) => {
+        if (!cancelled) setIntentDocument(response.document)
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setIntentDocument(null)
+          setIntentError(error instanceof Error ? error.message : 'Could not load saved route intent')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIntentLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [selectedGraphIsWindows, selectedNodeId])
+
+  const saveIntentDocument = async (document: AudioIntentDocument) => {
+    setIntentSaving(true)
+    setIntentError(null)
+    try {
+      const response = await windowsAudioJson<{ document: AudioIntentDocument; applies_routes: boolean }>(
+        '/audio/routing-intent',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: selectedNodeId, ...document }),
+        }
+      )
+      setIntentDocument(response.document)
+    } catch (error) {
+      setIntentError(error instanceof Error ? error.message : 'Could not save route intent')
+    } finally {
+      setIntentSaving(false)
+    }
+  }
+
+  const addIntentRoute = async () => {
+    if (!intentDocument) return
+    const stream = graph?.streams.find((item) => item.id === selectedIntentStreamId)
+    const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
+    if (!stream || !endpoint || stream.application_id.startsWith('windows.session.unknown:')) return
+
+    const appPlumb = intentDocument.plumbs.find(
+      (plumb) => plumb.kind === 'application' && plumb.matching.application_id === stream.application_id
+    ) ?? {
+      id: newAudioIntentId('app'),
+      name: stream.name,
+      kind: 'application' as const,
+      direction: 'source' as const,
+      matching: { application_id: stream.application_id },
+    }
+    const endpointPlumb = intentDocument.plumbs.find(
+      (plumb) => plumb.kind === 'physical_device' && plumb.matching.device?.stable_id === endpoint.id
+    ) ?? {
+      id: newAudioIntentId('device'),
+      name: endpoint.name,
+      kind: 'physical_device' as const,
+      direction: 'sink' as const,
+      matching: { device: { stable_id: endpoint.id } },
+    }
+    const existingRoute = intentDocument.routes.find(
+      (route) => route.source_id === appPlumb.id && route.destination_id === endpointPlumb.id
+    )
+    const nextDocument: AudioIntentDocument = {
+      ...intentDocument,
+      plumbs: [
+        ...intentDocument.plumbs,
+        ...(intentDocument.plumbs.some((plumb) => plumb.id === appPlumb.id) ? [] : [appPlumb]),
+        ...(intentDocument.plumbs.some((plumb) => plumb.id === endpointPlumb.id) ? [] : [endpointPlumb]),
+      ],
+      routes: existingRoute
+        ? intentDocument.routes.map((route) => route.id === existingRoute.id ? { ...route, enabled: true } : route)
+        : [...intentDocument.routes, {
+            id: newAudioIntentId('route'),
+            source_id: appPlumb.id,
+            destination_id: endpointPlumb.id,
+            enabled: true,
+          }],
+    }
+    await saveIntentDocument(nextDocument)
+  }
+
+  const removeIntentRoute = async (routeId: string) => {
+    if (!intentDocument) return
+    await saveIntentDocument({
+      ...intentDocument,
+      routes: intentDocument.routes.filter((route) => route.id !== routeId),
+    })
+  }
 
   useEffect(() => {
     void refresh()
@@ -570,6 +720,10 @@ function WindowsCoreAudioPanel({
 
   const endpoints = graph?.endpoints ?? []
   const streams = graph?.streams ?? []
+  const intentStreams = streams.filter(
+    (stream) => stream.direction === 'source' && !stream.application_id.startsWith('windows.session.unknown:')
+  )
+  const outputEndpoints = endpoints.filter((endpoint) => endpoint.direction === 'sink')
   const mediaSessions = graph?.media_sessions ?? []
   const routes = graph?.routes ?? []
   const changes = graph?.changes
@@ -741,6 +895,88 @@ function WindowsCoreAudioPanel({
               </p>
             )}
           </div>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-lg border border-white/5 bg-oz-surface p-4">
+        <div>
+          <h3 className="text-sm font-medium text-oz-text">Saved app-to-output routes</h3>
+          <p className="mt-1 text-xs text-oz-muted">
+            These are durable route intents only. They are saved on the selected node; applies_routes: false, so Windows is not routing audio yet. Session IDs and PIDs are never used as matchers.
+          </p>
+        </div>
+        {intentLoading && <p className="text-xs text-oz-muted">Loading saved route intent…</p>}
+        {intentError && <p className="text-xs text-red-300">{intentError}</p>}
+        {intentDocument && (
+          <>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
+                Current app session
+                <select
+                  value={selectedIntentStreamId}
+                  onChange={(event) => setSelectedIntentStreamId(event.target.value)}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text"
+                >
+                  <option value="">Select an app</option>
+                  {intentStreams.map((stream) => (
+                    <option key={stream.id} value={stream.id}>{stream.name} — {stream.application_id}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
+                Output endpoint
+                <select
+                  value={selectedIntentEndpointId}
+                  onChange={(event) => setSelectedIntentEndpointId(event.target.value)}
+                  className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text"
+                >
+                  <option value="">Select an output</option>
+                  {outputEndpoints.map((endpoint) => (
+                    <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={() => void addIntentRoute()}
+                disabled={intentSaving || !intentDocument || !selectedIntentStreamId || !selectedIntentEndpointId}
+                className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+              >
+                Save route intent
+              </button>
+            </div>
+            {intentStreams.length === 0 && (
+              <p className="text-xs text-oz-muted">No session with a stable application identity is available. Unknown session IDs cannot be saved as app matchers.</p>
+            )}
+            {outputEndpoints.length === 0 && (
+              <p className="text-xs text-oz-muted">No output endpoints are currently available.</p>
+            )}
+            {intentSaving && <p className="text-xs text-oz-muted">Saving route intent…</p>}
+            {intentDocument.routes.length === 0 ? (
+              <p className="text-xs text-oz-muted">No saved app-to-output route intents.</p>
+            ) : (
+              <ul className="space-y-2">
+                {intentDocument.routes.map((route) => {
+                  const source = intentDocument.plumbs.find((plumb) => plumb.id === route.source_id)
+                  const destination = intentDocument.plumbs.find((plumb) => plumb.id === route.destination_id)
+                  return (
+                    <li key={route.id} className="flex items-center justify-between gap-3 rounded bg-black/10 px-3 py-2">
+                      <span className="min-w-0 text-xs text-oz-text">
+                        {source?.name ?? route.source_id} → {destination?.name ?? route.destination_id}
+                        <span className="ml-2 text-oz-muted">{route.enabled ? 'Saved · not applied' : 'Disabled · not applied'}</span>
+                      </span>
+                      <button
+                        onClick={() => void removeIntentRoute(route.id)}
+                        disabled={intentSaving}
+                        className="shrink-0 rounded bg-white/10 px-2 py-1 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </>
         )}
       </div>
 

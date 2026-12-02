@@ -3886,6 +3886,29 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             path = f"{path}?{urlencode(forwarded)}"
         return await _proxy_audio_node("GET", node, path)
 
+    @app.get("/api/v1/audio/routing-intent")
+    async def proxy_audio_routing_intent_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/routing-intent"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("GET", node, path)
+
+    @app.put("/api/v1/audio/routing-intent")
+    async def proxy_audio_routing_intent_put(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, document = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("PUT", node, "/audio/routing-intent", document)
+
     @app.get("/api/v1/audio/endpoints/controls")
     async def proxy_audio_endpoint_controls_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)

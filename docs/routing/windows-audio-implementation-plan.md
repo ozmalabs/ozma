@@ -62,6 +62,12 @@ Windows runtime behavior has not yet been qualified.
   snapshot. It shows endpoints, sessions, media controls, default policy/status,
   and stored route intent while clearly indicating that routes are not applied.
   Existing PipeWire UI remains in place.
+- The controller proxies authenticated routing-intent GET/PUT requests to a
+  selected registered node. The Windows Audio page can save or remove an
+  app-to-output intent using the stream's stable application matcher and the
+  endpoint's stable device ID. It does not use runtime PIDs/session IDs, create
+  virtual buses, or apply routes; the UI labels each route as saved and not
+  applied. This only works when that node has its optional intent store enabled.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the
