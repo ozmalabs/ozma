@@ -1160,7 +1160,7 @@ impl QuicTunnelListener {
                 "QUIC mesh listener is not relayed".to_owned(),
             ));
         };
-        socket.authorize_peer(peer).await
+        socket.authorize_peer(peer).await.map_err(MeshError::from)
     }
 
     /// Trust one peer certificate. In pin mode re-registering the same

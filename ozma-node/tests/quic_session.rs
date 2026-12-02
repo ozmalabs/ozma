@@ -365,10 +365,9 @@ async fn a_legacy_hello_without_a_protocol_field_is_accepted() {
         .unwrap();
 
     match next_control(&mut client).await {
-        ControlMessage::HelloAck { protocol, .. } => assert_eq!(
-            protocol,
-            Some(ozma_protocol::ProtocolVersion::legacy())
-        ),
+        ControlMessage::HelloAck { protocol, .. } => {
+            assert_eq!(protocol, Some(ozma_protocol::ProtocolVersion::legacy()))
+        }
         other => panic!("expected a HelloAck for a legacy peer, got {other:?}"),
     }
 }
@@ -727,4 +726,163 @@ async fn scene_resources_and_placement_commits_travel_independently() {
     })
     .await
     .expect("scene transport timed out");
+}
+
+fn test_relay_config(
+    server: &ozma_turn::test_server::TestTurnServer,
+    turn: ozma_turn::TurnConfig,
+) -> ozma_transport::TurnRelayConfig {
+    ozma_transport::TurnRelayConfig {
+        server: server.turn_server(ozma_turn::TurnTransport::Udp),
+        credentials: ozma_turn::TurnCredentials::new("test-user", "test-password"),
+        turn,
+    }
+}
+
+#[tokio::test]
+async fn session_flow_completes_over_a_turn_relay_candidate() {
+    use ozma_protocol::{TransportCandidateKind, TransportMode};
+
+    let turn = ozma_turn::test_server::TestTurnServer::start_udp_with(
+        ozma_turn::test_server::TestServerConfig::default(),
+    )
+    .await;
+    let relay = test_relay_config(
+        &turn,
+        ozma_turn::TurnConfig::default()
+            .with_request_timeout(Duration::from_millis(500))
+            .with_request_retries(1),
+    );
+    let runtime =
+        QuicRuntime::bind_with_relay(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(&relay))
+            .await
+            .expect("bind the direct and relay listeners");
+    let certificate = runtime.certificate_der().to_vec();
+    let relay_candidate = runtime
+        .relay_candidate()
+        .expect("a successful allocation yields a relay candidate");
+    assert_eq!(relay_candidate.kind, TransportCandidateKind::Relay);
+    assert_eq!(relay_candidate.mode, TransportMode::Quic);
+    assert!(relay_candidate.relay.is_some());
+    let debug = format!("{relay_candidate:?}");
+    assert!(
+        !debug.contains("test-password"),
+        "credentials must be redacted"
+    );
+
+    let backend_handle = backend();
+    backend_handle.configure_transport_with_certificate(
+        runtime.endpoint(),
+        runtime.fingerprint(),
+        runtime.certificate_der(),
+    );
+    backend_handle.configure_relay_candidate(relay_candidate);
+    let server_backend = backend_handle.clone();
+    tokio::spawn(async move {
+        let _ = ozma_node::transport::run(runtime, server_backend).await;
+    });
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let session = backend_handle
+        .manager()
+        .create(
+            session_spec(true),
+            PermissionSet::from_iter([Permission::View, Permission::Control]),
+            now,
+        )
+        .unwrap();
+    let session = backend_handle.start_session(&session.id).unwrap();
+    let mut offer = backend_handle.session_offer(&session).unwrap();
+    assert!(
+        offer.candidates.iter().any(|candidate| {
+            candidate.kind == TransportCandidateKind::Relay && candidate.relay.is_some()
+        }),
+        "the session offer must carry the relay candidate"
+    );
+    let offer_debug = format!("{offer:?}");
+    assert!(
+        !offer_debug.contains("test-password"),
+        "offer Debug must redact relay credentials"
+    );
+
+    // Remove direct candidates so the client is forced through the relay.
+    offer
+        .candidates
+        .retain(|candidate| candidate.kind == TransportCandidateKind::Relay);
+    for transport in &mut offer.transports {
+        transport.candidates.clear();
+    }
+
+    let mut client = ozma_client::NativeSessionClient::connect_with_config(
+        &offer,
+        &certificate,
+        ozma_client::NativeClientConfig::default(),
+    )
+    .await
+    .expect("the session must connect through the TURN relay");
+    assert!(client.state().is_some());
+    let (to_peer, to_client) = turn.stats().relayed();
+    assert!(
+        to_peer > 0 && to_client > 0,
+        "session traffic used the relay"
+    );
+    client.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn relay_candidate_is_absent_without_a_successful_allocation() {
+    let unreachable = ozma_transport::TurnRelayConfig {
+        server: ozma_turn::TurnServer {
+            host: "127.0.0.1".to_owned(),
+            port: 1,
+            transport: ozma_turn::TurnTransport::Udp,
+        },
+        credentials: ozma_turn::TurnCredentials::new("test-user", "test-password"),
+        turn: ozma_turn::TurnConfig::default()
+            .with_request_timeout(Duration::from_millis(100))
+            .with_request_retries(0),
+    };
+    let runtime = QuicRuntime::bind_with_relay(
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        Some(&unreachable),
+    )
+    .await
+    .expect("a failed relay allocation leaves the node direct-only");
+    assert!(
+        runtime.relay_candidate().is_none(),
+        "no relay candidate may be fabricated after a failed allocation"
+    );
+    assert_ne!(runtime.local_addr().port(), 0);
+}
+
+#[tokio::test]
+async fn expired_relay_allocation_is_no_longer_advertised() {
+    let turn = ozma_turn::test_server::TestTurnServer::start_udp_with(
+        ozma_turn::test_server::TestServerConfig {
+            lifetime: 1,
+            ..ozma_turn::test_server::TestServerConfig::default()
+        },
+    )
+    .await;
+    let relay = test_relay_config(
+        &turn,
+        ozma_turn::TurnConfig::default()
+            .with_lifetime(Duration::from_secs(1))
+            .without_auto_refresh()
+            .with_request_timeout(Duration::from_millis(500))
+            .with_request_retries(1),
+    );
+    let runtime =
+        QuicRuntime::bind_with_relay(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(&relay))
+            .await
+            .expect("bind with a short allocation");
+    assert!(runtime.relay_candidate().is_some());
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        runtime.relay_candidate().is_none(),
+        "an expired allocation must not stay in the offer"
+    );
 }

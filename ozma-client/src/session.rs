@@ -298,8 +298,14 @@ impl NativeSessionClient {
             }
             for candidate in candidates {
                 let path = candidate_descriptor(&descriptor, &candidate);
-                match connect_quic_descriptor(&path, certificate_der, &config, channels.clone())
-                    .await
+                match connect_quic_candidate(
+                    &path,
+                    &candidate,
+                    certificate_der,
+                    &config,
+                    channels.clone(),
+                )
+                .await
                 {
                     Ok(transport) => {
                         selected = Some((path, transport));
@@ -1367,11 +1373,58 @@ async fn connect_quic_descriptor(
         .as_deref()
         .ok_or_else(|| error::config("The QUIC transport has no endpoint"))?;
     let address = resolve_endpoint(endpoint).await?;
-    let mut quic = QuicConfig::default()
-        .with_handshake_timeout(config.handshake_timeout)
-        .with_idle_timeout(config.idle_timeout);
-    if let Some(alpn) = descriptor.alpn.as_deref().filter(|alpn| !alpn.is_empty()) {
-        quic = quic.with_alpn(alpn.to_string());
+    let quic = quic_config_for(descriptor, config);
+    QuicClient::connect_with_config(
+        address,
+        &config.server_name,
+        certificate_der,
+        quic,
+        channels,
+    )
+    .await
+}
+
+/// Connect one candidate, allocating a TURN relay when it carries credentials.
+///
+/// A relay-shaped candidate without a `relay` allocation is a typed failure:
+/// it is never dialled directly, so an explicit relay request cannot silently
+/// become a direct path.
+async fn connect_quic_candidate(
+    descriptor: &TransportDescriptor,
+    candidate: &TransportCandidate,
+    certificate_der: &[u8],
+    config: &NativeClientConfig,
+    channels: ChannelMap,
+) -> Result<QuicTransport, ApiError> {
+    cert::verify_certificate_fingerprint(
+        certificate_der,
+        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+    )?;
+    let address = resolve_endpoint(&candidate.endpoint).await?;
+    let quic = quic_config_for(descriptor, config);
+    if let Some(relay) = &candidate.relay {
+        let relay = ozma_transport::relay_config_from_protocol(relay)?;
+        return QuicClient::connect_via_relay(
+            address,
+            &relay,
+            &config.server_name,
+            certificate_der,
+            quic,
+            channels,
+        )
+        .await;
+    }
+    if ozma_client_core::is_relay(candidate) {
+        return Err(ApiError::new(
+            codes::TRANSPORT_UNAVAILABLE,
+            format!(
+                "The relay candidate {} has no TURN allocation",
+                candidate.endpoint
+            ),
+        )
+        .with_remediation(
+            "Request a fresh session offer; relay candidates must carry a TURN server and credential.",
+        ));
     }
     QuicClient::connect_with_config(
         address,
@@ -1381,6 +1434,16 @@ async fn connect_quic_descriptor(
         channels,
     )
     .await
+}
+
+fn quic_config_for(descriptor: &TransportDescriptor, config: &NativeClientConfig) -> QuicConfig {
+    let mut quic = QuicConfig::default()
+        .with_handshake_timeout(config.handshake_timeout)
+        .with_idle_timeout(config.idle_timeout);
+    if let Some(alpn) = descriptor.alpn.as_deref().filter(|alpn| !alpn.is_empty()) {
+        quic = quic.with_alpn(alpn.to_string());
+    }
+    quic
 }
 
 fn now_millis() -> u64 {
@@ -1593,7 +1656,11 @@ mod latency_tests {
         SessionSpec, SessionState,
     };
     use ozma_transport::offer::{SessionOfferBuilder, TransportDescriptorBuilder};
-    use ozma_transport::{QuicServer, TransportEvent};
+    use ozma_transport::{
+        QuicConfig, QuicServer, SelfSignedCertificate, TransportEvent, TurnRelayConfig,
+    };
+    use ozma_turn::test_server::{TestServerConfig, TestTurnServer};
+    use ozma_turn::{TurnConfig, TurnCredentials, TurnTransport};
 
     fn session() -> Session {
         let spec = SessionSpec {
@@ -1771,16 +1838,33 @@ mod latency_tests {
     }
 
     #[tokio::test]
-    async fn direct_candidate_failure_falls_back_to_a_relay_candidate() {
+    async fn direct_candidate_failure_falls_back_to_a_turn_relay_candidate() {
         use ozma_protocol::TransportCandidateKind;
 
-        let server = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let live = server.local_addr().unwrap();
+        let turn = TestTurnServer::start_udp_with(TestServerConfig::default()).await;
+        let relay_config = TurnRelayConfig {
+            server: turn.turn_server(TurnTransport::Udp),
+            credentials: TurnCredentials::new("test-user", "test-password"),
+            turn: TurnConfig::default()
+                .with_request_timeout(Duration::from_millis(500))
+                .with_request_retries(1),
+        };
+        let quic_config = QuicConfig::default().with_handshake_timeout(Duration::from_secs(3));
+        let certificate = SelfSignedCertificate::generate(&["localhost".to_owned()]).unwrap();
+        let server = QuicServer::bind_relay(
+            &relay_config,
+            quic_config,
+            ChannelMap::default_session(),
+            certificate,
+        )
+        .await
+        .expect("bind the relay listener");
+        let live = server.relay_addr().expect("relay endpoint");
         let certificate = server.certificate_der().to_vec();
         let fingerprint = certificate_fingerprint(&certificate);
 
         // A bound-then-dropped loopback port is closed: the direct dial fails
-        // and the relay candidate on the live listener must be selected.
+        // and the relay candidate must actually allocate through TURN.
         let dead_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let dead = dead_socket.local_addr().unwrap();
         drop(dead_socket);
@@ -1797,15 +1881,15 @@ mod latency_tests {
             certificate_fingerprint: Some(fingerprint.clone()),
             relay: None,
         };
-        let relay = ozma_protocol::TransportCandidate {
+        let relay_candidate = ozma_protocol::TransportCandidate {
             kind: TransportCandidateKind::Relay,
-            mode: TransportMode::Relay,
+            mode: TransportMode::Quic,
             endpoint: live.to_string(),
             priority: 100,
             expires_at: 0,
             certificate_fingerprint: Some(fingerprint),
             relay: Some(ozma_protocol::TurnRelay {
-                server: live.to_string(),
+                server: turn.address().to_string(),
                 realm: "ozma-test".to_owned(),
                 nonce: String::new(),
                 username: "test-user".to_owned(),
@@ -1819,7 +1903,7 @@ mod latency_tests {
             .expires_at(1_700_000_000_000)
             .transport(descriptor)
             .candidate(direct)
-            .candidate(relay)
+            .candidate(relay_candidate)
             .build()
             .unwrap();
 
@@ -1849,16 +1933,181 @@ mod latency_tests {
         };
         let mut client = NativeSessionClient::connect_with_config(&offer, &certificate, config)
             .await
-            .expect("the relay candidate must be reachable");
+            .expect("the relay candidate must connect through TURN");
         assert_eq!(
             client.transport_descriptor().endpoint.as_deref(),
             Some(live.to_string().as_str())
+        );
+        let (to_peer, to_client) = turn.stats().relayed();
+        assert!(to_peer > 0, "client datagrams went through the relay");
+        assert!(to_client > 0, "node datagrams came back through the relay");
+        client.close().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), server_task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn direct_candidate_wins_over_a_reachable_relay_candidate() {
+        use ozma_protocol::TransportCandidateKind;
+
+        let turn = TestTurnServer::start_udp_with(TestServerConfig::default()).await;
+        let relay_config = TurnRelayConfig {
+            server: turn.turn_server(TurnTransport::Udp),
+            credentials: TurnCredentials::new("test-user", "test-password"),
+            turn: TurnConfig::default()
+                .with_request_timeout(Duration::from_millis(500))
+                .with_request_retries(1),
+        };
+        let config = QuicConfig::default().with_handshake_timeout(Duration::from_secs(3));
+        let certificate = SelfSignedCertificate::generate(&["localhost".to_owned()]).unwrap();
+        let relay_server = QuicServer::bind_relay(
+            &relay_config,
+            config,
+            ChannelMap::default_session(),
+            certificate,
+        )
+        .await
+        .expect("bind the relay listener");
+        let relay_endpoint = relay_server.relay_addr().expect("relay endpoint");
+
+        let direct = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let direct_addr = direct.local_addr().unwrap();
+        let certificate = direct.certificate_der().to_vec();
+        let fingerprint = certificate_fingerprint(&certificate);
+
+        let descriptor = TransportDescriptorBuilder::quic(direct_addr.to_string())
+            .certificate_fingerprint(&fingerprint)
+            .build();
+        let offer = SessionOfferBuilder::new("session-direct-first")
+            .token("token-test")
+            .expires_at(1_700_000_000_000)
+            .transport(descriptor)
+            .candidate(ozma_protocol::TransportCandidate {
+                kind: TransportCandidateKind::Host,
+                mode: TransportMode::Quic,
+                endpoint: direct_addr.to_string(),
+                priority: 1000,
+                expires_at: 0,
+                certificate_fingerprint: Some(fingerprint.clone()),
+                relay: None,
+            })
+            .candidate(ozma_protocol::TransportCandidate {
+                kind: TransportCandidateKind::Relay,
+                mode: TransportMode::Quic,
+                endpoint: relay_endpoint.to_string(),
+                priority: 100,
+                expires_at: 0,
+                certificate_fingerprint: Some(fingerprint),
+                relay: Some(ozma_protocol::TurnRelay {
+                    server: turn.address().to_string(),
+                    realm: "ozma-test".to_owned(),
+                    nonce: String::new(),
+                    username: "test-user".to_owned(),
+                    credential: "test-password".to_owned(),
+                    transport: TransportMode::Relay,
+                    ttl_seconds: 60,
+                }),
+            })
+            .build()
+            .unwrap();
+
+        let server_task = tokio::spawn(async move {
+            let mut transport = direct.accept().await.unwrap();
+            let ControlMessage::Hello { .. } = recv_message(&mut transport).await else {
+                panic!("expected Hello");
+            };
+            send_control(
+                &transport,
+                &ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Json,
+                    protocol: None,
+                    display: None,
+                },
+            )
+            .await;
+            drain_until_close(&mut transport).await;
+            let _ = transport.close_with_reason(CloseReason::Normal).await;
+        });
+
+        let mut client = NativeSessionClient::connect_with_config(
+            &offer,
+            &certificate,
+            NativeClientConfig::default(),
+        )
+        .await
+        .expect("the direct candidate must connect");
+        assert_eq!(
+            client.transport_descriptor().endpoint.as_deref(),
+            Some(direct_addr.to_string().as_str())
+        );
+        assert_eq!(
+            turn.stats().relayed(),
+            (0, 0),
+            "a reachable direct candidate must not allocate or use the relay"
         );
         client.close().await.unwrap();
         tokio::time::timeout(Duration::from_secs(2), server_task)
             .await
             .unwrap()
             .unwrap();
+        drop(relay_server);
+    }
+
+    #[tokio::test]
+    async fn failed_relay_candidate_does_not_fall_back_to_a_direct_dial() {
+        use ozma_protocol::TransportCandidateKind;
+
+        let direct = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let direct_addr = direct.local_addr().unwrap();
+        let certificate = direct.certificate_der().to_vec();
+        let fingerprint = certificate_fingerprint(&certificate);
+        let descriptor = TransportDescriptorBuilder::quic(direct_addr.to_string())
+            .certificate_fingerprint(&fingerprint)
+            .build();
+
+        // The endpoint is a live direct listener, but the only candidate is a
+        // relay with an unreachable TURN server. It must fail, not dial direct.
+        let relay = ozma_protocol::TransportCandidate {
+            kind: TransportCandidateKind::Relay,
+            mode: TransportMode::Quic,
+            endpoint: "192.0.2.55:50000".to_owned(),
+            priority: 100,
+            expires_at: 0,
+            certificate_fingerprint: Some(fingerprint),
+            relay: Some(ozma_protocol::TurnRelay {
+                server: "127.0.0.1:1".to_owned(),
+                realm: String::new(),
+                nonce: String::new(),
+                username: "session-user".to_owned(),
+                credential: "relay-secret".to_owned(),
+                transport: TransportMode::Relay,
+                ttl_seconds: 60,
+            }),
+        };
+        let offer = SessionOfferBuilder::new("session-relay-only")
+            .token("token-test")
+            .expires_at(1_700_000_000_000)
+            .transport(descriptor)
+            .candidate(relay)
+            .build()
+            .unwrap();
+        let config = NativeClientConfig {
+            handshake_timeout: Duration::from_millis(300),
+            ..Default::default()
+        };
+        let error = NativeSessionClient::connect_with_config(&offer, &certificate, config)
+            .await
+            .expect_err("a failed relay candidate must not become a direct dial");
+        assert_eq!(error.code, codes::TRANSPORT_UNAVAILABLE);
+        assert!(!error.to_string().contains("relay-secret"));
+        assert!(!error.details.to_string().contains("relay-secret"));
+        assert!(error.details["attempts"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()));
+        drop(direct);
     }
 
     #[tokio::test]

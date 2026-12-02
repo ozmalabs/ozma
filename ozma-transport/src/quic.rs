@@ -35,6 +35,8 @@ use crate::error::{channel_unknown, payload_too_large, protocol_error, transport
 use crate::event::{CloseReason, TransportEvent};
 use crate::metrics::{Metrics, TransportMetrics};
 use crate::transport::SessionTransport;
+#[cfg(feature = "turn")]
+use ozma_turn::{RelaySocketConfig, TurnRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU};
 
 pub mod backend;
 #[cfg(feature = "kernel-quic")]
@@ -46,6 +48,8 @@ pub use backend::{
     QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
     KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
 };
+#[cfg(feature = "turn")]
+use backend::{bind_over_socket, connect_over_socket};
 
 /// ALPN for native Ozma QUIC sessions.
 pub const ALPN: &str = "ozma/1";
@@ -530,6 +534,8 @@ pub struct QuicServer {
     backend: QuicBackendKind,
     config: QuicConfig,
     channels: ChannelMap,
+    #[cfg(feature = "turn")]
+    relay: Option<Arc<TurnRelaySocket>>,
 }
 
 impl fmt::Debug for QuicServer {
@@ -538,6 +544,16 @@ impl fmt::Debug for QuicServer {
             .field("local_addr", &self.local_addr().ok())
             .field("backend", &self.backend)
             .field("channels", &self.channels.len())
+            .field("relay", &{
+                #[cfg(feature = "turn")]
+                {
+                    self.relay.as_ref().map(|socket| socket.relay_addr())
+                }
+                #[cfg(not(feature = "turn"))]
+                {
+                    None::<SocketAddr>
+                }
+            })
             .finish()
     }
 }
@@ -573,15 +589,139 @@ impl QuicServer {
         channels: ChannelMap,
         backend: &dyn QuicBackend,
     ) -> Result<Self> {
+        Self::bind_with_identity_and_backend(addr, config, channels, backend, None)
+    }
+
+    /// Bind with a certificate shared with another listener (for example the
+    /// TURN-relayed listener), so both paths present the same pin.
+    pub fn bind_with_certificate(
+        addr: SocketAddr,
+        config: QuicConfig,
+        channels: ChannelMap,
+        certificate: SelfSignedCertificate,
+    ) -> Result<Self> {
+        let backend = selected_backend()?;
+        Self::bind_with_certificate_and_backend(
+            addr,
+            config,
+            channels,
+            certificate,
+            backend.as_ref(),
+        )
+    }
+
+    /// Bind with a certificate and an explicit backend.
+    ///
+    /// Used when a direct and relayed listener must share one identity and the
+    /// selected backend cannot bind over a TURN socket.
+    pub fn bind_with_certificate_and_backend(
+        addr: SocketAddr,
+        config: QuicConfig,
+        channels: ChannelMap,
+        certificate: SelfSignedCertificate,
+        backend: &dyn QuicBackend,
+    ) -> Result<Self> {
+        Self::bind_with_identity_and_backend(addr, config, channels, backend, Some(certificate))
+    }
+
+    fn bind_with_identity_and_backend(
+        addr: SocketAddr,
+        config: QuicConfig,
+        channels: ChannelMap,
+        backend: &dyn QuicBackend,
+        certificate: Option<SelfSignedCertificate>,
+    ) -> Result<Self> {
         let kind = backend.kind();
-        let listener: Arc<dyn QuicListener> = backend.bind(addr, &config)?.into();
+        let listener: Arc<dyn QuicListener> = backend
+            .bind_with_identity(addr, &config, certificate)?
+            .into();
         tracing::debug!(%addr, backend = kind.as_str(), "bound QUIC session listener");
         Ok(Self {
             listener,
             backend: kind,
             config,
             channels,
+            #[cfg(feature = "turn")]
+            relay: None,
         })
+    }
+
+    /// Bind a QUIC listener on a TURN allocation.
+    ///
+    /// The allocation must succeed before this returns; callers must not
+    /// advertise a relay candidate on failure. The listener uses the same
+    /// certificate, ALPN and channel map as the direct listener, so clients pin
+    /// one identity on either path. Permissions are created for the TURN
+    /// server's own addresses: a client relaying through the same server
+    /// presents that server as its source address.
+    #[cfg(feature = "turn")]
+    pub async fn bind_relay(
+        relay: &TurnRelayConfig,
+        config: QuicConfig,
+        channels: ChannelMap,
+        certificate: SelfSignedCertificate,
+    ) -> Result<Self> {
+        let socket = TurnRelaySocket::allocate(relay, None)
+            .await
+            .map_err(relay_api_error)?;
+        let addresses = tokio::net::lookup_host((
+            relay.relay_server().host.as_str(),
+            relay.relay_server().port,
+        ))
+        .await
+        .map_err(|error| {
+            transport_unavailable(format!(
+                "could not resolve TURN server {}: {error}",
+                relay.server_authority()
+            ))
+        })?;
+        let mut authorized = false;
+        for address in addresses {
+            socket
+                .authorize_ip(address.ip())
+                .await
+                .map_err(relay_api_error)?;
+            authorized = true;
+        }
+        if !authorized {
+            return Err(transport_unavailable(format!(
+                "TURN server {} resolved to no addresses",
+                relay.server_authority()
+            )));
+        }
+        let local = socket.relay_addr();
+        let listener = bind_over_socket(
+            socket.clone(),
+            &config,
+            Some(TURN_RELAY_QUIC_MTU),
+            Some(certificate),
+        )?;
+        tracing::debug!(
+            relay_addr = %local,
+            server = %relay.server_authority(),
+            "bound QUIC session listener over a TURN allocation"
+        );
+        Ok(Self {
+            listener,
+            backend: QuicBackendKind::Userspace,
+            config,
+            channels,
+            relay: Some(socket),
+        })
+    }
+
+    /// The relayed address when this listener is carried over TURN.
+    #[cfg(feature = "turn")]
+    pub fn relay_addr(&self) -> Option<SocketAddr> {
+        self.relay.as_ref().map(|socket| socket.relay_addr())
+    }
+
+    /// Remaining TURN allocation lifetime, when relayed.
+    #[cfg(feature = "turn")]
+    pub fn relay_lifetime(&self) -> Option<Duration> {
+        self.relay
+            .as_ref()
+            .map(|socket| socket.remaining_lifetime())
     }
 
     /// The bound address, including the actual port when port 0 was requested.
@@ -689,11 +829,101 @@ impl QuicClient {
         tracing::debug!(%addr, backend = backend.kind().as_str(), "connected QUIC session");
         QuicTransport::start(conn, channels, &config, None, true, Role::Client).await
     }
+
+    /// Connect through a TURN allocation to `target` (the node's relayed
+    /// address).
+    ///
+    /// The allocation's relayed address is the QUIC local address and the peer
+    /// is channel-bound. ALPN, channel framing and certificate pinning are the
+    /// direct-path configuration, unchanged.
+    #[cfg(feature = "turn")]
+    pub async fn connect_via_relay(
+        target: SocketAddr,
+        relay: &TurnRelayConfig,
+        server_name: &str,
+        certificate_der: impl AsRef<[u8]>,
+        config: QuicConfig,
+        channels: ChannelMap,
+    ) -> Result<QuicTransport> {
+        let socket = TurnRelaySocket::allocate(relay, Some(target))
+            .await
+            .map_err(relay_api_error)?;
+        let relay_addr = socket.relay_addr();
+        let conn = connect_over_socket(
+            socket,
+            target,
+            server_name,
+            certificate_der.as_ref(),
+            &config,
+            Some(TURN_RELAY_QUIC_MTU),
+        )
+        .await?;
+        tracing::debug!(%target, %relay_addr, "connected QUIC session through TURN");
+        QuicTransport::start(conn, channels, &config, None, true, Role::Client).await
+    }
+}
+
+/// Build a TURN relay configuration from a session offer candidate.
+///
+/// The candidate's credential is session-scoped. It is moved into the relay
+/// config and never logged; errors name only the server.
+#[cfg(feature = "turn")]
+pub fn relay_config_from_protocol(relay: &ozma_protocol::TurnRelay) -> Result<TurnRelayConfig> {
+    let server_value = relay.server.trim();
+    let url = if server_value.starts_with("turn:") || server_value.starts_with("turns:") {
+        server_value.to_owned()
+    } else {
+        format!("turn://{server_value}")
+    };
+    let mut server = ozma_turn::TurnServer::parse(&url).map_err(|error| {
+        transport_unavailable(format!(
+            "invalid TURN relay server in the session offer: {error}"
+        ))
+    })?;
+    server.transport = match relay.transport {
+        TransportMode::TcpInterleaved => ozma_turn::TurnTransport::Tcp,
+        _ => ozma_turn::TurnTransport::Udp,
+    };
+    let credentials =
+        ozma_turn::TurnCredentials::new(relay.username.clone(), relay.credential.clone());
+    credentials.validate().map_err(|error| {
+        transport_unavailable(format!(
+            "invalid TURN relay credentials in the session offer: {error}"
+        ))
+    })?;
+    let lifetime = if relay.ttl_seconds == 0 {
+        ozma_turn::DEFAULT_LIFETIME
+    } else {
+        Duration::from_secs(relay.ttl_seconds.min(3600))
+    };
+    Ok(TurnRelayConfig {
+        server,
+        credentials,
+        turn: ozma_turn::TurnConfig::default().with_lifetime(lifetime),
+    })
+}
+
+#[cfg(feature = "turn")]
+fn relay_api_error(error: ozma_turn::RelaySocketError) -> ApiError {
+    match error.turn() {
+        Some(ozma_turn::TurnError::Expired) => {
+            transport_unavailable("The TURN relay allocation expired")
+        }
+        _ => transport_unavailable(format!("TURN relay failed: {error}")),
+    }
 }
 
 pub(super) fn build_server_config(
     config: &QuicConfig,
     certificate: &SelfSignedCertificate,
+) -> Result<ServerConfig> {
+    build_server_config_with_mtu(config, certificate, None)
+}
+
+pub(super) fn build_server_config_with_mtu(
+    config: &QuicConfig,
+    certificate: &SelfSignedCertificate,
+    initial_mtu: Option<u16>,
 ) -> Result<ServerConfig> {
     let mut crypto = rustls::ServerConfig::builder()
         .with_no_client_auth()
@@ -703,13 +933,21 @@ pub(super) fn build_server_config(
     let crypto = QuicServerConfig::try_from(crypto)
         .map_err(|error| ApiError::internal(format!("invalid QUIC server TLS config: {error}")))?;
     let mut server_config = ServerConfig::with_crypto(Arc::new(crypto));
-    server_config.transport_config(Arc::new(transport_config(config)?));
+    server_config.transport_config(Arc::new(transport_config(config, initial_mtu)?));
     Ok(server_config)
 }
 
 pub(super) fn build_client_config(
     config: &QuicConfig,
     certificate_der: &[u8],
+) -> Result<quinn::ClientConfig> {
+    build_client_config_with_mtu(config, certificate_der, None)
+}
+
+pub(super) fn build_client_config_with_mtu(
+    config: &QuicConfig,
+    certificate_der: &[u8],
+    initial_mtu: Option<u16>,
 ) -> Result<quinn::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots
@@ -722,16 +960,19 @@ pub(super) fn build_client_config(
     let crypto = QuicClientConfig::try_from(crypto)
         .map_err(|error| ApiError::internal(format!("invalid QUIC client TLS config: {error}")))?;
     let mut client_config = quinn::ClientConfig::new(Arc::new(crypto));
-    client_config.transport_config(Arc::new(transport_config(config)?));
+    client_config.transport_config(Arc::new(transport_config(config, initial_mtu)?));
     Ok(client_config)
 }
 
-fn transport_config(config: &QuicConfig) -> Result<TransportConfig> {
+fn transport_config(config: &QuicConfig, initial_mtu: Option<u16>) -> Result<TransportConfig> {
     let mut transport = TransportConfig::default();
     let idle = IdleTimeout::try_from(config.idle_timeout)
         .map_err(|_| ApiError::invalid("QUIC idle timeout is too large for the varint encoding"))?;
     transport.max_idle_timeout(Some(idle));
     transport.keep_alive_interval(config.keep_alive_interval);
+    if let Some(mtu) = initial_mtu {
+        transport.initial_mtu(mtu);
+    }
     // The control stream plus a little headroom for future channels.
     transport.max_concurrent_bidi_streams(8u8.into());
     transport.max_concurrent_uni_streams(4u8.into());

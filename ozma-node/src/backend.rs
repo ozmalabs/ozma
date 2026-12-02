@@ -21,9 +21,7 @@ use ozma_protocol::{
     SessionId, SessionOffer, SessionSpec, SessionState, TransportMode, VirtualDisplaySpec,
 };
 use ozma_session::SessionManager;
-use ozma_transport::candidate::{
-    session_needs_relay, CandidateConfig, CandidateGatherer, CandidateSet, RelayPolicy,
-};
+use ozma_transport::candidate::{CandidateConfig, CandidateGatherer, CandidateSet, RelayPolicy};
 use ozma_transport::offer::{SessionOfferBuilder, TransportDescriptorBuilder};
 use ozma_transport::ChannelMap;
 use rand::RngCore;
@@ -64,6 +62,9 @@ struct TransportOffer {
     endpoint: String,
     certificate_fingerprint: String,
     certificate_der_base64: String,
+    /// A relay path whose listener is already allocated. Present only after a
+    /// successful TURN allocation.
+    relay: Option<ozma_protocol::TransportCandidate>,
 }
 
 /// The browser-facing WebTransport listener's public details.
@@ -105,7 +106,6 @@ pub trait SceneProducer: Send + Sync {
 
 struct CachedCandidates {
     port: u16,
-    need_relay: bool,
     refresh_at: Instant,
     set: CandidateSet,
 }
@@ -393,7 +393,26 @@ impl SessionBackend {
             certificate_fingerprint: certificate_fingerprint.into(),
             certificate_der_base64: base64::engine::general_purpose::STANDARD
                 .encode(certificate_der),
+            relay: None,
         });
+    }
+
+    /// Publish the TURN relay candidate for an already-bound relay listener.
+    ///
+    /// Call this only after the allocation succeeded; offers include it only
+    /// while it is still live. A fresh transport configuration clears it.
+    pub fn configure_relay_candidate(&self, candidate: ozma_protocol::TransportCandidate) {
+        if let Some(offer) = self.transport.lock().expect("transport lock").as_mut() {
+            offer.relay = Some(candidate);
+        }
+    }
+
+    /// Session relay configuration from `OZMA_TURN_SERVERS` and credentials.
+    pub fn relay_config(&self) -> Option<ozma_transport::TurnRelayConfig> {
+        if self.candidate_config.relay_policy == RelayPolicy::Never {
+            return None;
+        }
+        self.candidate_config.relay_config()
     }
 
     /// Configure the browser-facing WebTransport endpoint advertised in session
@@ -420,6 +439,7 @@ impl SessionBackend {
             certificate_fingerprint: certificate_fingerprint.into(),
             certificate_der_base64: base64::engine::general_purpose::STANDARD
                 .encode(certificate_der),
+            relay: None,
         });
     }
 
@@ -449,22 +469,20 @@ impl SessionBackend {
 
     /// Gather candidate paths for one local transport endpoint.
     ///
-    /// Host candidates are synchronous. STUN/TURN gathering runs on a
-    /// multi-thread runtime; on other runtimes (and in unit tests) only host
-    /// candidates are returned. A relay is allocated only when the session
-    /// needs one, or when `OZMA_TURN_ALLOCATE=always` asks for it.
+    /// Host candidates are synchronous. STUN gathering runs on a multi-thread
+    /// runtime; on other runtimes (and in unit tests) only host candidates are
+    /// returned. Relay candidates are never gathered here: the bound session
+    /// relay listener supplies the only usable relay path, after its allocation
+    /// succeeded.
     fn session_candidates(
         &self,
         endpoint: &str,
         ttl_seconds: u64,
-        needs_relay: bool,
         certificate_fingerprint: Option<&str>,
     ) -> Vec<ozma_protocol::TransportCandidate> {
         let Some(port) = endpoint_port(endpoint) else {
             return Vec::new();
         };
-        let need_relay = needs_relay || self.candidate_config.relay_policy == RelayPolicy::Always;
-        let need_relay = need_relay && self.candidate_config.relay_policy != RelayPolicy::Never;
         let now = Instant::now();
         if let Some(cached) = self
             .candidate_cache
@@ -472,21 +490,22 @@ impl SessionBackend {
             .expect("candidate cache lock")
             .as_ref()
         {
-            if cached.port == port && cached.need_relay == need_relay && cached.refresh_at > now {
+            if cached.port == port && cached.refresh_at > now {
                 return cached.set.active(now_ms()).into_iter().cloned().collect();
             }
         }
 
         let ttl = Duration::from_secs(ttl_seconds.max(60));
-        let mut gatherer = CandidateGatherer::new(self.candidate_config.clone(), port);
+        let mut config = self.candidate_config.clone();
+        // Session relays come from the bound TURN listener, not from a
+        // throw-away gatherer allocation with no QUIC listener behind it.
+        config.relay_policy = RelayPolicy::Never;
+        let mut gatherer = CandidateGatherer::new(config, port);
         gatherer = gatherer.with_ttl(ttl);
         if let Some(fingerprint) = certificate_fingerprint {
             gatherer = gatherer.with_certificate_fingerprint(fingerprint);
         }
-        let uses_network = !self.candidate_config.stun_servers.is_empty()
-            || (need_relay
-                && self.candidate_config.has_turn()
-                && self.candidate_config.turn_credentials.is_some());
+        let uses_network = !gatherer.config().stun_servers.is_empty();
         let set = if uses_network {
             match tokio::runtime::Handle::try_current() {
                 Ok(handle)
@@ -495,7 +514,7 @@ impl SessionBackend {
                         tokio::runtime::RuntimeFlavor::MultiThread
                     ) =>
                 {
-                    tokio::task::block_in_place(|| handle.block_on(gatherer.gather(need_relay)))
+                    tokio::task::block_in_place(|| handle.block_on(gatherer.gather(false)))
                 }
                 _ => gatherer.gather_hosts(),
             }
@@ -520,7 +539,6 @@ impl SessionBackend {
         let refresh_at = refresh_at.max(now + Duration::from_secs(5));
         *self.candidate_cache.lock().expect("candidate cache lock") = Some(CachedCandidates {
             port,
-            need_relay,
             refresh_at,
             set,
         });
@@ -825,12 +843,24 @@ impl NodeBackend for SessionBackend {
             now(),
         )?;
 
-        let candidates = self.session_candidates(
+        let now_ms = now_ms();
+        let relay_candidate = transport
+            .relay
+            .clone()
+            .filter(|candidate| candidate.expires_at == 0 || candidate.expires_at > now_ms);
+        let mut candidates = self.session_candidates(
             &transport.endpoint,
             ttl,
-            session_needs_relay(session.spec.transport),
             Some(transport.certificate_fingerprint.as_str()),
         );
+        if let Some(candidate) = relay_candidate {
+            if !candidates
+                .iter()
+                .any(|existing| existing.endpoint == candidate.endpoint)
+            {
+                candidates.push(candidate);
+            }
+        }
         let mut descriptor = TransportDescriptorBuilder::quic(transport.endpoint)
             .certificate_fingerprint(transport.certificate_fingerprint.clone());
         if !candidates.is_empty() {

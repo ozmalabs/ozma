@@ -25,9 +25,14 @@ use ozma_media::{
 use ozma_protocol::scene::{DisplayCapabilities, DisplayProfile};
 use ozma_protocol::{
     ApiError, ChannelKind, ClientId, ControlMessage, DisplayId, InputEvent, Permission,
-    ProtocolVersion, SessionEvent, SessionId, WireFormat, CURRENT_PROTOCOL_VERSION,
+    ProtocolVersion, SessionEvent, SessionId, TransportCandidate, TransportCandidateKind,
+    TransportMode, TurnRelay, WireFormat, CURRENT_PROTOCOL_VERSION,
 };
-use ozma_transport::{ChannelId, CloseReason, QuicServer, SessionTransport, TransportEvent};
+use ozma_transport::TurnRelayConfig;
+use ozma_transport::{
+    ChannelId, CloseReason, QuicConfig, QuicServer, SelfSignedCertificate, SessionTransport,
+    TransportEvent, UserspaceQuicBackend,
+};
 #[cfg(feature = "webtransport")]
 use ozma_transport::{ChannelMap, WebTransportConfig, WebTransportServer};
 use sha2::{Digest, Sha256};
@@ -46,6 +51,12 @@ pub struct QuicRuntime {
     advertised: SocketAddr,
     certificate_der: Vec<u8>,
     fingerprint: String,
+    relay: Option<RelayRuntime>,
+}
+
+struct RelayRuntime {
+    server: QuicServer,
+    candidate: TransportCandidate,
 }
 
 impl QuicRuntime {
@@ -66,6 +77,103 @@ impl QuicRuntime {
             advertised,
             certificate_der,
             fingerprint,
+            relay: None,
+        })
+    }
+
+    /// Bind the direct listener and, when TURN is configured, a QUIC listener
+    /// over a successful TURN allocation.
+    ///
+    /// Both listeners share one certificate so a client pins the same identity
+    /// on either path. A failed allocation is logged and leaves the node
+    /// direct-only; no relay candidate is fabricated.
+    pub async fn bind_with_relay(
+        bind_addr: SocketAddr,
+        relay: Option<&TurnRelayConfig>,
+    ) -> Result<Self> {
+        let config = QuicConfig::default();
+        let certificate = SelfSignedCertificate::generate(&config.certificate_names)
+            .context("generating the native QUIC certificate")?;
+        // A relay listener is userspace-quinn only. Use the same backend for
+        // the direct listener so both paths present the identical certificate.
+        let server = if relay.is_some() {
+            QuicServer::bind_with_certificate_and_backend(
+                bind_addr,
+                config.clone(),
+                ozma_transport::ChannelMap::default_session(),
+                certificate.clone(),
+                &UserspaceQuicBackend,
+            )
+        } else {
+            QuicServer::bind_with_certificate(
+                bind_addr,
+                config.clone(),
+                ozma_transport::ChannelMap::default_session(),
+                certificate.clone(),
+            )
+        }
+        .context("binding native QUIC listener")?;
+        let local = server.local_addr().context("reading QUIC local address")?;
+        let advertised = advertised_address(local);
+        let certificate_der = server.certificate_der().to_vec();
+        let fingerprint = hex_sha256(&certificate_der);
+
+        let relay = match relay {
+            Some(relay) => match QuicServer::bind_relay(
+                relay,
+                config,
+                ozma_transport::ChannelMap::default_session(),
+                certificate,
+            )
+            .await
+            {
+                Ok(relay_server) => match relay_server.relay_addr() {
+                    Some(endpoint) => {
+                        let lifetime = relay_server
+                            .relay_lifetime()
+                            .unwrap_or_default()
+                            .as_secs()
+                            .max(1);
+                        Some(RelayRuntime {
+                            server: relay_server,
+                            candidate: TransportCandidate {
+                                kind: TransportCandidateKind::Relay,
+                                mode: TransportMode::Quic,
+                                endpoint: endpoint.to_string(),
+                                priority: ozma_transport::RELAY_PRIORITY,
+                                expires_at: now_millis().saturating_add(lifetime * 1000),
+                                certificate_fingerprint: Some(fingerprint.clone()),
+                                relay: Some(TurnRelay {
+                                    server: relay.server_authority(),
+                                    realm: String::new(),
+                                    nonce: String::new(),
+                                    username: relay.credentials.username.clone(),
+                                    credential: relay.credentials.password.clone(),
+                                    transport: TransportMode::Relay,
+                                    ttl_seconds: lifetime,
+                                }),
+                            },
+                        })
+                    }
+                    None => {
+                        warn!("TURN relay listener returned no allocation; staying direct-only");
+                        None
+                    }
+                },
+                Err(error) => {
+                    warn!(error = %error, "TURN relay allocation failed; node stays direct-only");
+                    None
+                }
+            },
+            None => None,
+        };
+
+        Ok(Self {
+            server,
+            advertised,
+            certificate_der,
+            fingerprint,
+            relay,
         })
     }
 
@@ -84,6 +192,32 @@ impl QuicRuntime {
     pub fn fingerprint(&self) -> &str {
         &self.fingerprint
     }
+
+    /// The relay candidate, present only while its allocation is alive.
+    pub fn relay_candidate(&self) -> Option<TransportCandidate> {
+        let relay = self.relay.as_ref()?;
+        let remaining = relay.server.relay_lifetime()?;
+        if remaining.is_zero() {
+            return None;
+        }
+        let mut candidate = relay.candidate.clone();
+        candidate.expires_at = now_millis().saturating_add(remaining.as_millis() as u64);
+        Some(candidate)
+    }
+
+    /// The relayed QUIC endpoint, present only after a successful allocation.
+    pub fn relay_endpoint(&self) -> Option<SocketAddr> {
+        self.relay
+            .as_ref()
+            .and_then(|relay| relay.server.relay_addr())
+    }
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
 }
 
 fn advertised_address(local: SocketAddr) -> SocketAddr {
@@ -210,16 +344,29 @@ fn now_micros() -> u64 {
         .unwrap_or(0)
 }
 
-/// Accept QUIC sessions until the listener fails. Each accepted connection
-/// runs in its own task; a bad client cannot stop the listener.
+/// Accept QUIC sessions until a listener fails. Each accepted connection runs
+/// in its own task; a bad client cannot stop the listener.
 pub async fn run(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<()> {
-    info!(
-        endpoint = %runtime.endpoint(),
-        fingerprint = %runtime.fingerprint(),
-        "Native QUIC session listener ready"
-    );
+    let QuicRuntime { server, relay, .. } = runtime;
+    match relay {
+        Some(relay) => {
+            info!(
+                endpoint = %server.local_addr().map(|addr| addr.to_string()).unwrap_or_default(),
+                relay = %relay.server.relay_addr().map(|addr| addr.to_string()).unwrap_or_default(),
+                "Native QUIC session listeners ready"
+            );
+            tokio::select! {
+                result = accept_loop(server, backend.clone()) => result,
+                result = accept_loop(relay.server, backend) => result,
+            }
+        }
+        None => accept_loop(server, backend).await,
+    }
+}
+
+async fn accept_loop(server: QuicServer, backend: Arc<SessionBackend>) -> Result<()> {
     loop {
-        match runtime.server.accept().await {
+        match server.accept().await {
             Ok(transport) => {
                 let backend = backend.clone();
                 tokio::spawn(async move {

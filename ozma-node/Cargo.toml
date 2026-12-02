@@ -196,3 +196,4 @@ http-body-util = "0.1"
 tempfile = "3"
 ozma-client = { path = "../ozma-client" }
 ozma-device-ir = { path = "../ozma-device-ir" }
+ozma-turn = { path = "../ozma-turn", features = ["test-server"] }

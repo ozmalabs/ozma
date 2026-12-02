@@ -14,10 +14,14 @@ tls = ["dep:tokio-rustls", "dep:rustls", "dep:webpki-roots"]
 # Integration-test harness: an in-process TURN/STUN server. Never enable in
 # shipping builds; it accepts any allocation and is not hardened.
 test-server = []
+# QUIC socket adapter: carries quinn datagrams as TURN ChannelData. Kept off by
+# default so the STUN/TURN client does not pull in a QUIC stack.
+relay-socket = ["dep:quinn"]
 
 [dependencies]
 hmac = "0.12"
 md-5 = "0.10"
+quinn = { version = "0.11", optional = true, default-features = false, features = ["runtime-tokio", "log"] }
 rand = "0.8"
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
 sha1 = "0.10"

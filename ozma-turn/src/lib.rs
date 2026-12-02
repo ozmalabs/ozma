@@ -25,6 +25,8 @@ pub mod client;
 mod crypto;
 pub mod error;
 pub mod message;
+#[cfg(feature = "relay-socket")]
+pub mod relay_socket;
 pub mod server;
 pub mod stun;
 
@@ -36,5 +38,9 @@ pub use client::{
     PERMISSION_LIFETIME,
 };
 pub use error::{Result, TurnError};
+#[cfg(feature = "relay-socket")]
+pub use relay_socket::{
+    RelaySocketConfig, RelaySocketError, TurnRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU,
+};
 pub use server::{StunServer, TurnCredentials, TurnServer, TurnTransport};
 pub use stun::{StunBinding, StunClient};

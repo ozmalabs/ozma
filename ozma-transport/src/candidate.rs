@@ -150,6 +150,17 @@ impl CandidateConfig {
     pub fn has_turn(&self) -> bool {
         !self.turn_servers.is_empty()
     }
+
+    /// Build the session relay configuration for the first configured server.
+    ///
+    /// `None` when no TURN server or no credentials are configured. The
+    /// credentials are moved into the returned value and remain redacted from
+    /// its `Debug`.
+    pub fn relay_config(&self) -> Option<ozma_turn::TurnRelayConfig> {
+        let server = self.turn_servers.first().cloned()?;
+        let credentials = self.turn_credentials.clone()?;
+        ozma_turn::TurnRelayConfig::new(server, credentials).ok()
+    }
 }
 
 fn parse_turn_servers(value: Option<&str>) -> std::result::Result<Vec<TurnServer>, CandidateError> {

@@ -13,7 +13,12 @@ and Connect acceptance work.
 | Path | Scenario | Automated coverage | Layer |
 |---|---|---|---|
 | Direct QUIC session | Client connects to the node's host candidate | `ozma-client` candidate tests, `ozma-transport` director tests | In-process |
-| Direct candidate fails | Host candidate is closed; a relay-shaped candidate on a second QUIC listener is tried second and succeeds | `ozma-client/src/session.rs::direct_candidate_failure_falls_back_to_a_relay_candidate` | In-process |
+| Session QUIC over TURN | Client allocates a relay, channel-binds the node's relayed endpoint and echoes a session frame through a fake TURN server | `ozma-transport/tests/quic_relay.rs::session_quic_echo_over_turn_relay` | In-process |
+| Session relay offer | Node binds a relay listener at startup and advertises the candidate only after the allocation; expiry removes it | `ozma-node/tests/quic_session.rs` | In-process |
+| Direct candidate fails | Host candidate is closed; the TURN relay candidate allocates and carries the session | `ozma-client/src/session.rs::direct_candidate_failure_falls_back_to_a_turn_relay_candidate` | In-process |
+| Direct candidate wins | A reachable host candidate is selected without allocating the relay | `ozma-client/src/session.rs::direct_candidate_wins_over_a_reachable_relay_candidate` | In-process |
+| Explicit relay failure | Relay-only candidate with an unreachable TURN server fails typedly; the direct descriptor endpoint is not dialled | `ozma-client/src/session.rs::failed_relay_candidate_does_not_fall_back_to_a_direct_dial` | In-process |
+| Allocation expiry | A lapsed relay allocation returns typed `transport.unavailable` and is no longer advertised | `ozma-transport/tests/quic_relay.rs::expired_relay_allocation_is_a_typed_transport_failure`, `ozma-node/tests/quic_session.rs::expired_relay_allocation_is_no_longer_advertised` | In-process |
 | All candidates fail | Typed `transport.unavailable` with per-endpoint attempt details | `ozma-client/src/session.rs::unreachable_candidates_are_a_typed_transport_failure` | In-process |
 | Candidate ordering | Host/server-reflexive before relay, priority within a class, expiry and dedupe | `ozma-client-core/src/candidate.rs` | Pure |
 | Candidate IPv6 | Bracketed IPv6 host candidate preserved through ordering | `ozma-client-core/src/candidate.rs` | Pure |
@@ -57,20 +62,23 @@ Native `ozma-client` connects through `ozma-client-core::session_candidates`:
 3. Sort direct host/server-reflexive first, then relay; descending priority
    inside each class.
 4. Try each endpoint with the descriptor's ALPN and channel map, replacing the
-   endpoint and pin with the candidate's when provided. Relay candidates are
-   dialled at their advertised endpoint; the automated test uses a second QUIC
-   listener as the relay stand-in.
+   endpoint and pin with the candidate's when provided. A candidate that
+   carries a `TurnRelay` allocates its own TURN relay, channel-binds the
+   candidate endpoint, and runs the QUIC handshake through the relayed socket;
+   a relay candidate without allocation data is a typed failure and is never
+   dialled as a direct host.
 5. Return `transport.unavailable` with an `attempts` detail list if every
-   candidate fails.
+   candidate fails. A relay failure does not retry a direct path for the same
+   candidate; later candidates in the offer's ordering may still be tried.
 
 Offers without a `candidates` field keep the legacy single-descriptor endpoint
 path, so older node/controller combinations are unaffected.
 
-Native session TURN allocation (the client allocating its own relay and
-creating permissions for the node's relayed candidate) is not wired into
-`ozma-client` yet. The TURN client, allocation lifecycle and relayed QUIC
-listener are exercised by `ozma-turn` and `ozma-mesh`; the client candidate
-loop currently proves ordering and fallback against a relay-shaped endpoint.
+The node allocates its session relay at startup and binds a second QUIC
+listener over it with the direct listener's certificate. Both directions use
+the shared `ozma-turn` `TurnRelaySocket`; TURN permissions are created for the
+relay server's own addresses, so a client relaying through the same server can
+reach the node. Cross-server permission signalling remains future work.
 
 ### WebTransport divergence (Q4)
 
@@ -95,7 +103,7 @@ their selection mechanics differ:
 | Area | Why | Required evidence |
 |---|---|---|
 | Real NAT matrix (full cone, symmetric, UDP blocked) | Needs external NAT topology and a real coturn deployment | Live or containerized network-namespace run with controller-issued credentials |
-| Native session TURN allocation | Client-side allocation/permissions are not wired into `ozma-client` yet | Add the TURN socket adapter to the native session connector, then run against coturn |
+| Cross-server TURN relay | Node permissions are created for its own relay server; a client relayed through a different server cannot be admitted without signalling | Two TURN servers with a permission-signalling design, then live coturn |
 | TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client |
 | Kernel QUIC backend | Requires mainline-next `IPPROTO_QUIC` | CI job on a kernel-capable host; wire vectors must match userspace |
 | Hardware WireGuard module absence | In-process managers use userspace boringtun | Boot an SBC/VM without the `wireguard` module and verify mesh routes/DNS |
@@ -107,13 +115,14 @@ their selection mechanics differ:
 
 ## Acceptance checklist mapping
 
-- Direct and TURN-relayed native QUIC sessions: automated at the transport and
-  mesh layers; a real coturn container remains a live gate.
+- Direct and TURN-relayed native QUIC sessions: automated end to end with the
+  fake TURN server (session offer, relay listener, client allocation, session
+  Hello/echo); a real coturn container remains a live gate.
 - Offers carry host/srflx/relay candidates with expiry and the client reports a
   typed path failure: automated.
 - Credentials are short-lived and absent from logs/events: covered by
-  `ozma-turn` redaction tests and `ozma-mesh` relay debug tests; controller
-  issuance remains live.
+  `ozma-turn` redaction tests, offer/candidate `Debug` assertions and
+  `ozma-mesh` relay debug tests; controller issuance remains live.
 - Kernel QUIC parity: not automated here; see hardware/live table.
 - UDP-blocked fallback to TCP/TLS TURN or TCP-interleaved: partially automated
   in `ozma-turn`; full session fallback remains live.

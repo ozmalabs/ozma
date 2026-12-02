@@ -4869,6 +4869,7 @@ dependencies = [
  "ozma-protocol",
  "ozma-protocol-convert",
  "ozma-transport",
+ "ozma-turn",
  "png",
  "reqwest",
  "ring",
@@ -5240,6 +5241,7 @@ dependencies = [
  "ozma-sync",
  "ozma-thermal",
  "ozma-transport",
+ "ozma-turn",
  "ozma-usb",
  "rand 0.8.5",
  "reqwest",
@@ -5513,6 +5515,7 @@ version = "0.1.0"
 dependencies = [
  "hmac",
  "md-5",
+ "quinn",
  "rand 0.8.5",
  "rustls",
  "sha1",

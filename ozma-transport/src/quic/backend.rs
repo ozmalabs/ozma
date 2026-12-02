@@ -34,11 +34,15 @@ use quinn::{
     Connection, ConnectionError, Endpoint, ReadError, ReadExactError, ReadToEndError, RecvStream,
     SendDatagramError, SendStream, VarInt,
 };
+#[cfg(feature = "turn")]
+use quinn::{AsyncUdpSocket, EndpointConfig, TokioRuntime};
 use tokio::time::timeout;
 
 use super::{
     build_client_config, build_server_config, timeout_error, QuicConfig, SelfSignedCertificate,
 };
+#[cfg(feature = "turn")]
+use super::{build_client_config_with_mtu, build_server_config_with_mtu};
 use crate::error::transport_unavailable;
 use crate::event::CloseReason;
 
@@ -456,6 +460,20 @@ pub trait QuicBackend: Send + Sync + fmt::Debug {
     /// `config` (names, ALPN, idle timeout).
     fn bind(&self, addr: SocketAddr, config: &QuicConfig) -> Result<Box<dyn QuicListener>>;
 
+    /// Bind with an optional certificate shared with another listener.
+    ///
+    /// The default ignores the identity and calls [`QuicBackend::bind`], which
+    /// keeps non-userspace backends source-compatible.
+    fn bind_with_identity(
+        &self,
+        addr: SocketAddr,
+        config: &QuicConfig,
+        identity: Option<SelfSignedCertificate>,
+    ) -> Result<Box<dyn QuicListener>> {
+        let _ = identity;
+        self.bind(addr, config)
+    }
+
     /// Connect to a server, trusting (pinning) exactly the supplied DER
     /// certificate.
     async fn connect(
@@ -485,7 +503,19 @@ impl QuicBackend for UserspaceQuicBackend {
     }
 
     fn bind(&self, addr: SocketAddr, config: &QuicConfig) -> Result<Box<dyn QuicListener>> {
-        let certificate = SelfSignedCertificate::generate(&config.certificate_names)?;
+        self.bind_with_identity(addr, config, None)
+    }
+
+    fn bind_with_identity(
+        &self,
+        addr: SocketAddr,
+        config: &QuicConfig,
+        identity: Option<SelfSignedCertificate>,
+    ) -> Result<Box<dyn QuicListener>> {
+        let certificate = match identity {
+            Some(certificate) => certificate,
+            None => SelfSignedCertificate::generate(&config.certificate_names)?,
+        };
         let server_config = build_server_config(config, &certificate)?;
         let endpoint = Endpoint::server(server_config, addr).map_err(|error| {
             ApiError::internal(format!("failed to bind QUIC endpoint on {addr}: {error}"))
@@ -532,6 +562,73 @@ impl QuicBackend for UserspaceQuicBackend {
             alpn: config.alpn.clone(),
         }))
     }
+}
+
+/// Bind a userspace QUIC listener on an abstract UDP socket (TURN relay).
+#[cfg(feature = "turn")]
+pub(super) fn bind_over_socket(
+    socket: Arc<dyn AsyncUdpSocket>,
+    config: &QuicConfig,
+    initial_mtu: Option<u16>,
+    identity: Option<SelfSignedCertificate>,
+) -> Result<Arc<dyn QuicListener>> {
+    let certificate = match identity {
+        Some(certificate) => certificate,
+        None => SelfSignedCertificate::generate(&config.certificate_names)?,
+    };
+    let server_config = build_server_config_with_mtu(config, &certificate, initial_mtu)?;
+    let endpoint = Endpoint::new_with_abstract_socket(
+        EndpointConfig::default(),
+        Some(server_config),
+        socket,
+        Arc::new(TokioRuntime),
+    )
+    .map_err(|error| {
+        ApiError::internal(format!("failed to bind QUIC endpoint over TURN: {error}"))
+    })?;
+    Ok(Arc::new(QuinnListener {
+        endpoint,
+        certificate_der: certificate.certificate_der().to_vec(),
+        alpn: config.alpn.clone(),
+        handshake_timeout: config.handshake_timeout,
+    }))
+}
+
+/// Connect a userspace QUIC client through an abstract UDP socket.
+#[cfg(feature = "turn")]
+pub(super) async fn connect_over_socket(
+    socket: Arc<dyn AsyncUdpSocket>,
+    addr: SocketAddr,
+    server_name: &str,
+    certificate_der: &[u8],
+    config: &QuicConfig,
+    initial_mtu: Option<u16>,
+) -> Result<Box<dyn QuicConnection>> {
+    let client_config = build_client_config_with_mtu(config, certificate_der, initial_mtu)?;
+    let mut endpoint = Endpoint::new_with_abstract_socket(
+        EndpointConfig::default(),
+        None,
+        socket,
+        Arc::new(TokioRuntime),
+    )
+    .map_err(|error| {
+        ApiError::internal(format!("failed to create QUIC client over TURN: {error}"))
+    })?;
+    endpoint.set_default_client_config(client_config);
+    let connecting = endpoint
+        .connect(addr, server_name)
+        .map_err(|error| transport_unavailable(format!("could not start QUIC connect: {error}")))?;
+    let conn = timeout(config.handshake_timeout, connecting)
+        .await
+        .map_err(|_| timeout_error("connecting over QUIC", config.handshake_timeout))?
+        .map_err(|error| {
+            transport_unavailable(format!("QUIC handshake with {addr} failed: {error}"))
+        })?;
+    Ok(Box::new(QuinnConnection {
+        conn,
+        endpoint: Some(endpoint),
+        alpn: config.alpn.clone(),
+    }))
 }
 
 struct QuinnListener {

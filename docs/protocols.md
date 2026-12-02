@@ -122,6 +122,35 @@ candidates in priority order, keeps a winner for a stability window, and
 demotes failed paths; the existing `TransportDirector` still enforces the
 transport tier order (QUIC before relay).
 
+### Native session relay (QUIC over TURN)
+
+A native session can run over TURN with no direct path:
+
+- `TurnRelaySocket` lives in `ozma-turn` behind the `relay-socket` feature and
+  implements quinn's `AsyncUdpSocket` over one `TurnAllocation`: ChannelData for
+  bound peers, Send/Data indications when the server refuses ChannelBind, the
+  relayed address as the QUIC local address, a bounded writer queue, and a
+  typed `TurnError::Expired` through the socket when the allocation lapses.
+  Mesh and sessions share it through `RelaySocketConfig`.
+- With `OZMA_TURN_SERVERS` and credentials (or an injected
+  `TurnRelayConfig`), the node allocates one relay at startup and binds an
+  additional QUIC listener over it. The direct and relayed listeners share the
+  same certificate, ALPN `ozma/1` and channel map, so clients pin one identity
+  on either path. A failed allocation logs a typed error and leaves the node
+  direct-only; a `TransportCandidate { kind: relay, mode: quic }` with the
+  embedded `TurnRelay` appears in offers only while the allocation is live.
+- The node creates a TURN permission for its TURN server's own addresses. A
+  client that also relays through that server presents the server as its source
+  address; cross-server relay permission signalling is not implemented.
+- The client tries direct host/server-reflexive candidates first. For a relay
+  candidate it allocates its own TURN relay, channel-binds the node's relayed
+  endpoint, and runs the same QUIC handshake (ALPN, channels, certificate pin)
+  through the relayed socket. A relay candidate without a `TurnRelay`, or a
+  failed allocation, is a typed `transport.unavailable` attempt and is never
+  silently dialled as a direct host.
+- Relayed session QUIC uses a 1200-byte initial MTU so the four-byte ChannelData
+  header stays inside the 1280-byte IPv6 minimum path MTU.
+
 Configuration (node/environment):
 
 | Variable | Meaning |
@@ -131,12 +160,14 @@ Configuration (node/environment):
 | `OZMA_TURN_USERNAME` / `OZMA_TURN_PASSWORD` | Development long-term credentials; must be set together |
 | `OZMA_TURN_ALLOCATE` | `auto` (default), `always` or `never` |
 
-`auto` allocates a relay only when the session's transport preference is
-`relay`; `always` allocates whenever TURN is configured; `never` suppresses
-relay candidates. The node offer always includes host candidates and, when
-configured and needed, STUN/TURN candidates. Credentials issued by the
-controller/Connect are Q2; the explicit injection point is
-`CandidateConfig::turn_credentials`.
+`auto` and `always` bind one session relay listener at startup when TURN and
+credentials are configured; `never` suppresses relay candidates and the session
+relay listener. Configured STUN servers are queried for server-reflexive
+candidates. The node offer always includes host candidates and, when
+configured, STUN candidates; the bound session relay listener supplies the
+relay candidate. Credentials issued by the controller/Connect are Q2; the
+explicit injection points are `CandidateConfig::turn_credentials` and
+`TurnRelayConfig`/`SessionBackend::relay_config`.
 
 TURN credentials are scoped to one session and one allocation. They are
 delivered only in the offer, redacted from debug output, and never written to
@@ -321,11 +352,13 @@ is blocked:
   `OZMA_MESH_RELAY_USERNAME`/`OZMA_MESH_RELAY_PASSWORD` are development-only
   long-term credentials. `MeshRelayConfig` (also `MeshQuicConfig.relay`) is the
   injection point for controller/Connect-issued, scoped credentials.
-- `TurnRelaySocket` implements quinn's `AsyncUdpSocket` over one
-  `TurnAllocation`: ChannelData for bound peers, Send/Data indications when the
-  server refuses ChannelBind, the relayed address as the QUIC local address,
-  per-peer demux, a bounded writer queue, background refresh, and a typed
-  `TurnError::Expired` surfaced through the socket when the allocation lapses.
+- `TurnRelaySocket` is the shared `ozma-turn` adapter (`relay-socket` feature)
+  used by both mesh tunnels and native sessions. It implements quinn's
+  `AsyncUdpSocket` over one `TurnAllocation`: ChannelData for bound peers,
+  Send/Data indications when the server refuses ChannelBind, the relayed
+  address as the QUIC local address, per-peer demux, a bounded writer queue,
+  background refresh, and a typed `TurnError::Expired` surfaced through the
+  socket when the allocation lapses.
 - Listener: on startup a node with a relay configured allocates a TURN relay
   and binds an additional QUIC listener over it. The relayed address is
   advertised as `mesh_quic_relay_endpoint` in `_ozma-mesh._udp` TXT and in the

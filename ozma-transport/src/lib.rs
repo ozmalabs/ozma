@@ -47,6 +47,12 @@ pub use event::{CloseReason, TransportEvent};
 pub use loopback::{LoopbackConfig, LoopbackTransport};
 pub use metrics::TransportMetrics;
 pub use offer::{session_offer, SessionOfferBuilder, TransportDescriptorBuilder};
+#[cfg(feature = "turn")]
+pub use ozma_turn::TURN_RELAY_QUIC_MTU;
+#[cfg(feature = "turn")]
+pub use ozma_turn::{RelaySocketConfig, RelaySocketError, TurnRelayConfig, TurnRelaySocket};
+#[cfg(all(feature = "quic", feature = "turn"))]
+pub use quic::relay_config_from_protocol;
 #[cfg(feature = "kernel-quic")]
 pub use quic::KernelQuicBackend;
 #[cfg(feature = "quic")]

@@ -9,7 +9,7 @@ license     = "AGPL-3.0-only"
 default = ["quic"]
 # IP-over-QUIC tunnel dataplane (quinn + rustls). The WireGuard path and the
 # transport selection model are always compiled.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:ozma-turn"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:ozma-turn", "ozma-turn/relay-socket"]
 # Linux TUN bridge for a MeshLink (uses the existing bounded packet pump).
 tun = ["quic"]
 

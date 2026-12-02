@@ -218,12 +218,21 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         .await
         .with_context(|| format!("binding node API on port {port}"))?;
 
-    let quic = QuicRuntime::bind(quic_port).context("binding native QUIC service")?;
+    let relay_config = backend.relay_config();
+    let quic = QuicRuntime::bind_with_relay(
+        SocketAddr::from(([0, 0, 0, 0], quic_port)),
+        relay_config.as_ref(),
+    )
+    .await
+    .context("binding native QUIC service")?;
     backend.configure_transport_with_certificate(
         quic.endpoint(),
         quic.fingerprint(),
         quic.certificate_der(),
     );
+    if let Some(candidate) = quic.relay_candidate() {
+        backend.configure_relay_candidate(candidate);
+    }
     let mut listeners: Vec<(&'static str, tokio::task::JoinHandle<()>)> = Vec::new();
 
     let quic_backend = backend.clone();

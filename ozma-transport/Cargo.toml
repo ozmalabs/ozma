@@ -20,9 +20,10 @@ webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
 # Test/development only: lets `WebTransportClient` skip certificate validation
 # instead of pinning a SHA-256 hash. Never enable this for a shippable build.
 webtransport-insecure = ["webtransport", "wtransport/dangerous-configuration"]
-# Candidate gathering: host interfaces, STUN server-reflexive candidates and
-# TURN relay candidates through `ozma-turn`.
-turn = ["dep:ozma-turn", "dep:if-addrs"]
+# Candidate gathering and native session relay: host interfaces, STUN
+# server-reflexive candidates and TURN relay candidates/socket through
+# `ozma-turn`.
+turn = ["dep:ozma-turn", "ozma-turn/relay-socket", "dep:if-addrs"]
 
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
@@ -60,4 +61,8 @@ required-features = ["quic"]
 [[test]]
 name = "quic_backend"
 required-features = ["quic"]
+
+[[test]]
+name = "quic_relay"
+required-features = ["quic", "turn"]
 

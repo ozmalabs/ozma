@@ -69,6 +69,7 @@ keyring = { version = "=3.6.3", default-features = false, features = ["apple-nat
 async-trait = { workspace = true }
 axum = "0.7"
 ozma-display-definition = { path = "../ozma-display-definition" }
+ozma-turn = { path = "../ozma-turn", features = ["test-server"] }
 openh264 = "0.9"
 tokio = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
