@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -43,10 +43,11 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioError, AudioMediaCommandResult, AudioMediaSession,
-    AudioPlaybackSpec, AudioProfile, AudioRouter, AudioIntentDocument, AudioIntentStore,
-    AudioSourceProfile, MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome,
-    SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
+    next_eq_sink_name, validate_profile, AudioEndpoint, AudioError, AudioMediaCommandResult,
+    AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
+    AudioRouter, AudioIntentDocument, AudioIntentStore, AudioSourceProfile, MediaTransportAction,
+    RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
+    DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -1540,6 +1541,16 @@ pub trait AudioMediaService: Send + Sync {
     ) -> Result<AudioMediaCommandResult, String>;
 }
 
+/// Platform endpoint inventory and read-only native channel configuration.
+#[async_trait::async_trait]
+pub trait AudioEndpointService: Send + Sync {
+    async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
+    async fn native_channel_configuration(
+        &self,
+        endpoint_id: String,
+    ) -> Result<Option<AudioNativeChannelConfiguration>, String>;
+}
+
 #[cfg(windows)]
 #[async_trait::async_trait]
 impl AudioMediaService for crate::windows_media::GsmTcService {
@@ -1553,6 +1564,30 @@ impl AudioMediaService for crate::windows_media::GsmTcService {
         action: MediaTransportAction,
     ) -> Result<AudioMediaCommandResult, String> {
         crate::windows_media::GsmTcService::command(self, session_id, action).await
+    }
+}
+
+#[cfg(windows)]
+struct WindowsAudioEndpointService;
+
+#[cfg(windows)]
+#[async_trait::async_trait]
+impl AudioEndpointService for WindowsAudioEndpointService {
+    async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String> {
+        tokio::task::spawn_blocking(crate::windows_audio::discover_endpoints)
+            .await
+            .map_err(|error| format!("Windows endpoint inventory worker failed: {error}"))?
+    }
+
+    async fn native_channel_configuration(
+        &self,
+        endpoint_id: String,
+    ) -> Result<Option<AudioNativeChannelConfiguration>, String> {
+        tokio::task::spawn_blocking(move || {
+            crate::windows_audio::read_native_channel_configuration(&endpoint_id)
+        })
+        .await
+        .map_err(|error| format!("Windows channel configuration worker failed: {error}"))?
     }
 }
 
@@ -1575,6 +1610,8 @@ pub struct AudioControl {
     intent_store: Option<Arc<AudioIntentStore>>,
     /// Platform media transport service, independent of graph availability.
     media_service: Option<Arc<dyn AudioMediaService>>,
+    /// Platform endpoint inventory, independent of graph availability.
+    endpoint_service: Option<Arc<dyn AudioEndpointService>>,
     /// Last successfully applied profile, used to preserve the Python
     /// controller's empty-body `/audio/remove` call.
     last_profile: Arc<Mutex<Option<String>>>,
@@ -1595,6 +1632,7 @@ impl AudioControl {
             profile_store: None,
             intent_store: None,
             media_service: None,
+            endpoint_service: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1609,6 +1647,7 @@ impl AudioControl {
             profile_store: None,
             intent_store: None,
             media_service: None,
+            endpoint_service: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1623,6 +1662,7 @@ impl AudioControl {
             profile_store: None,
             intent_store: None,
             media_service: None,
+            endpoint_service: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1661,6 +1701,21 @@ impl AudioControl {
 
     pub fn media_service(&self) -> Option<&Arc<dyn AudioMediaService>> {
         self.media_service.as_ref()
+    }
+
+    pub fn with_endpoint_service(mut self, service: Arc<dyn AudioEndpointService>) -> Self {
+        self.endpoint_service = Some(service);
+        self
+    }
+
+    pub fn endpoint_service(&self) -> Option<&Arc<dyn AudioEndpointService>> {
+        self.endpoint_service.as_ref()
+    }
+
+    #[cfg(windows)]
+    pub fn with_windows_audio_services(self) -> Self {
+        self.with_media_service(Arc::new(crate::windows_media::GsmTcService))
+            .with_endpoint_service(Arc::new(WindowsAudioEndpointService))
     }
 
     /// Stable backend name (`pipewire`, `pulseaudio`, or `none`).
@@ -4887,6 +4942,11 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/stop", post(audio_stop))
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
+        .route("/audio/endpoints", get(audio_endpoints_get))
+        .route(
+            "/audio/endpoints/native-channel-configuration",
+            get(audio_native_channel_configuration_get),
+        )
         .route(
             "/audio/routing-intent",
             get(audio_intent_get).put(audio_intent_put),
@@ -10394,6 +10454,117 @@ async fn audio_media_command_post(
         .into_response(),
         Err(error) => audio_media_service_unavailable(&error),
     }
+}
+
+/// `GET /audio/endpoints` — enumerate native platform audio endpoints.
+async fn audio_endpoints_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(service) = control.endpoint_service() else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.endpoints().await {
+        Ok(endpoints) => Json(serde_json::json!({
+            "ok": true,
+            "backend": "windows.wasapi",
+            "endpoints": endpoints,
+        }))
+        .into_response(),
+        Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioNativeChannelQuery {
+    endpoint_id: String,
+}
+
+/// `GET /audio/endpoints/native-channel-configuration?endpoint_id=...` performs
+/// an explicit native read through the endpoint topology; it never changes it.
+async fn audio_native_channel_configuration_get(
+    State(state): State<ConnectionState>,
+    query: Result<Query<AudioNativeChannelQuery>, QueryRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(service) = control.endpoint_service() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+        }
+    };
+    let endpoint_id = query.endpoint_id.trim();
+    if endpoint_id.is_empty()
+        || endpoint_id.len() > 2048
+        || endpoint_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-endpoint-id-invalid",
+            "endpoint_id must be non-empty, at most 2048 bytes, and contain no control characters",
+        );
+    }
+    match service
+        .native_channel_configuration(endpoint_id.to_owned())
+        .await
+    {
+        Ok(Some(configuration)) => Json(serde_json::json!({
+            "ok": true,
+            "endpoint_id": endpoint_id,
+            "available": true,
+            "source": "windows.iaudiochannelconfig",
+            "native_configuration": configuration,
+        }))
+        .into_response(),
+        Ok(None) => compat_error_with_remediation(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-native-channel-config-unsupported",
+            "the endpoint driver does not expose a native IAudioChannelConfig control",
+            Some(
+                "This endpoint has no readable native channel-configuration control. Ozma did not \
+                 change the device; software channel mapping is a separate graph operation.",
+            ),
+        ),
+        Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+fn audio_endpoint_service_unsupported() -> Response {
+    let (error, remediation) = if cfg!(windows) {
+        (
+            "Windows audio endpoint discovery is not configured on this node",
+            "Use a Windows node with the Core Audio endpoint service enabled.",
+        )
+    } else {
+        (
+            "native audio endpoint discovery is only available on Windows",
+            "Run this request against an Ozma node running on Windows; the configured audio graph backend does not provide this endpoint inventory.",
+        )
+    };
+    compat_error_with_remediation(
+        StatusCode::NOT_IMPLEMENTED,
+        "audio-endpoint-inventory-unsupported",
+        error,
+        Some(remediation),
+    )
+}
+
+fn audio_endpoint_service_unavailable(error: &str) -> Response {
+    compat_error_with_remediation(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audio-endpoint-inventory-unavailable",
+        format!("Windows audio endpoint query failed: {error}"),
+        Some(
+            "Check that Windows Core Audio is available and that the endpoint still exists, \
+             then retry the read.",
+        ),
+    )
 }
 
 fn audio_media_service_unsupported() -> Response {

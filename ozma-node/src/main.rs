@@ -2964,7 +2964,7 @@ async fn run() -> std::process::ExitCode {
     let audio_control = build_audio_control(&config).await;
     if let Some(control) = audio_control.as_ref() {
         if control.backend() == "none" {
-            info!("Windows media controls ready; audio routing is not configured");
+            info!("Windows media and endpoint services ready; audio routing is not configured");
         } else {
             match control.error() {
                 Some(error) => warn!(
@@ -5313,7 +5313,7 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     if !kind.is_configured() {
         #[cfg(windows)]
         {
-            return Some(attach_platform_media_service(AudioControl::unconfigured()));
+            return Some(attach_platform_audio_services(AudioControl::unconfigured()));
         }
         #[cfg(not(windows))]
         {
@@ -5340,7 +5340,7 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     }
     if !command_on_path("pactl") {
         return Some(
-            attach_platform_media_service(
+            attach_platform_audio_services(
                 AudioControl::failed(format!(
                     "`pactl` was not found on PATH; {kind} audio routing requires \
                      pulseaudio-utils or pipewire-pulse"
@@ -5353,7 +5353,7 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     }
     if let Err(error) = probe_audio_server().await {
         return Some(
-            attach_platform_media_service(
+            attach_platform_audio_services(
                 AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
                     .with_backend_name(kind.as_str())
                     .with_profile_store(profile_store)
@@ -5376,7 +5376,7 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         AudioRouterKind::None => return None,
     };
     Some(
-        attach_platform_media_service(
+        attach_platform_audio_services(
             AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
                 .with_profile_store(profile_store)
                 .with_intent_store(intent_store),
@@ -5384,10 +5384,10 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     )
 }
 
-fn attach_platform_media_service(control: AudioControl) -> AudioControl {
+fn attach_platform_audio_services(control: AudioControl) -> AudioControl {
     #[cfg(windows)]
     {
-        control.with_media_service(Arc::new(ozma_node::windows_media::GsmTcService))
+        control.with_windows_audio_services()
     }
     #[cfg(not(windows))]
     {
