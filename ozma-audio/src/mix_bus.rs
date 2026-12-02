@@ -101,6 +101,211 @@ impl MixBusPcmBlockProcessor {
     }
 }
 
+/// Encoded capture format for a stable application Plumb in a multi-source bus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MultiSourcePcmFormat {
+    pub source_id: String,
+    pub sample_rate_hz: u32,
+    pub channels: u8,
+    pub sample_format: AudioIntentBusSampleFormat,
+}
+
+/// Reusable encoded-block processor for a saved bus with multiple captured sources.
+///
+/// Every source is decoded into reusable Float32 scratch and placed in its
+/// timestamped bounded queue. A requested QPC window aligns all sources, mixes
+/// through the validated saved graph, and encodes the chosen bus once into a
+/// preallocated byte vector. Queue-full errors mean the incoming packet was
+/// dropped; capture callers must count/report them rather than retrying on an
+/// audio callback.
+pub struct MultiSourceMixBusPcmBlockProcessor {
+    bus_id: String,
+    source_formats: Vec<MultiSourcePcmFormat>,
+    synchronizer: crate::multi_source_sync::MultiSourcePcmSynchronizer,
+    workspace: MixGraphWorkspace,
+    decoded: Vec<f32>,
+    output: Vec<u8>,
+    output_format: AudioIntentBusSampleFormat,
+    output_channels: u8,
+    max_frames: usize,
+}
+
+impl MultiSourceMixBusPcmBlockProcessor {
+    /// Validate the saved graph and source format table, then allocate all
+    /// capture, mixing, decoding, and output buffers.
+    pub fn new(
+        buses: &[AudioIntentMixBus],
+        target_bus_id: &str,
+        source_formats: &[MultiSourcePcmFormat],
+        qpc_frequency: u64,
+        max_frames: usize,
+        queue_frames_per_source: usize,
+        segments_per_source: usize,
+    ) -> Result<Self, String> {
+        let workspace = MixGraphWorkspace::new(buses, max_frames)?;
+        if source_formats.len() != workspace.source_ids().len() {
+            return Err("source format table does not match saved graph input Plumbs".to_owned());
+        }
+        let target_format = workspace
+            .output_format(target_bus_id)
+            .ok_or_else(|| "target mix bus does not exist in the saved graph".to_owned())?;
+        let target_channels = target_format.channels;
+        let output_format = target_format.sample_format;
+        for (expected_id, format) in workspace.source_ids().iter().zip(source_formats) {
+            if expected_id != &format.source_id {
+                return Err(format!(
+                    "source format table order/identity mismatch: expected {expected_id}, received {}",
+                    format.source_id
+                ));
+            }
+            if !(8_000..=192_000).contains(&format.sample_rate_hz)
+                || !(1..=8).contains(&format.channels)
+            {
+                return Err(format!("source {} format is invalid", format.source_id));
+            }
+            if source_formats.first().is_some_and(|first| {
+                first.sample_rate_hz != format.sample_rate_hz || first.channels != format.channels
+            }) {
+                return Err(
+                    "multi-source live bus requires one shared sample rate and capture channel count; sample-rate conversion and implicit channel conversion are unavailable"
+                        .to_owned(),
+                );
+            }
+        }
+        let first = source_formats.first().ok_or_else(|| {
+            "multi-source live bus requires at least one captured source".to_owned()
+        })?;
+        let synchronizer = crate::multi_source_sync::MultiSourcePcmSynchronizer::new(
+            &workspace.source_ids,
+            first.sample_rate_hz,
+            first.channels,
+            qpc_frequency,
+            max_frames,
+            queue_frames_per_source,
+            segments_per_source,
+        )
+        .map_err(|error| error.to_string())?;
+        // Check rate/channel compatibility before accepting packets. This also
+        // prevents render from consuming queued capture if the graph is invalid.
+        workspace.validate_synchronizer_format(&synchronizer)?;
+        let max_samples = max_frames
+            .checked_mul(usize::from(first.channels))
+            .ok_or_else(|| "multi-source decode buffer size overflowed".to_owned())?;
+        let output_bytes = max_frames
+            .checked_mul(usize::from(target_channels))
+            .and_then(|samples| {
+                samples.checked_mul(crate::pcm_convert::bytes_per_sample(output_format))
+            })
+            .ok_or_else(|| "multi-source bus output size overflowed".to_owned())?;
+        if output_bytes > MAX_MIX_GRAPH_OUTPUT_BYTES {
+            return Err(format!(
+                "multi-source bus encoded output exceeds {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
+            ));
+        }
+        let mut decoded = Vec::new();
+        decoded.reserve(max_samples);
+        let mut output = Vec::new();
+        output.reserve(output_bytes);
+        Ok(Self {
+            bus_id: target_bus_id.to_owned(),
+            source_formats: source_formats.to_vec(),
+            synchronizer,
+            workspace,
+            decoded,
+            output,
+            output_format,
+            output_channels: target_channels,
+            max_frames,
+        })
+    }
+
+    /// Decode and queue one timestamped capture packet by stable source Plumb ID.
+    /// `QueueFull` and `SegmentQueueFull` explicitly indicate that this packet
+    /// was dropped; callers should increment overrun telemetry.
+    pub fn queue_source_pcm(
+        &mut self,
+        source_id: &str,
+        start_qpc: u64,
+        sample_rate_hz: u32,
+        channels: u8,
+        sample_format: AudioIntentBusSampleFormat,
+        input: &[u8],
+    ) -> Result<(), crate::multi_source_sync::SyncError> {
+        let source_index = self
+            .source_formats
+            .iter()
+            .position(|format| format.source_id == source_id)
+            .ok_or(crate::multi_source_sync::SyncError::InvalidSource)?;
+        let expected = &self.source_formats[source_index];
+        if sample_rate_hz != expected.sample_rate_hz
+            || channels != expected.channels
+            || sample_format != expected.sample_format
+            || sample_rate_hz != self.synchronizer.sample_rate_hz()
+            || channels != self.synchronizer.channels()
+        {
+            return Err(crate::multi_source_sync::SyncError::FormatMismatch);
+        }
+        let bytes_per_sample = crate::pcm_convert::bytes_per_sample(sample_format);
+        let frame_bytes = usize::from(channels)
+            .checked_mul(bytes_per_sample)
+            .ok_or(crate::multi_source_sync::SyncError::InvalidBlock)?;
+        if input.is_empty()
+            || input.len() % frame_bytes != 0
+            || input.len() / frame_bytes > self.max_frames
+        {
+            return Err(crate::multi_source_sync::SyncError::InvalidBlock);
+        }
+        crate::pcm_convert::decode_pcm_into(input, sample_format, &mut self.decoded)
+            .map_err(|_| crate::multi_source_sync::SyncError::InvalidBlock)?;
+        self.synchronizer.push(
+            source_index,
+            start_qpc,
+            sample_rate_hz,
+            channels,
+            &self.decoded,
+        )
+    }
+
+    /// Render one fixed QPC window and encode the selected bus output.
+    /// The returned storage is owned by this processor and is reused by the
+    /// next call. Missing input frames are zero-filled and remain visible via
+    /// [`Self::source_stats`].
+    pub fn render_window(&mut self, start_qpc: u64, frames: usize) -> Result<&[u8], String> {
+        if frames == 0 || frames > self.max_frames {
+            return Err(format!(
+                "multi-source mix block exceeds configured frame limit {}",
+                self.max_frames
+            ));
+        }
+        self.workspace
+            .render_synchronized(&mut self.synchronizer, start_qpc, frames)?;
+        let samples = self
+            .workspace
+            .output_samples(&self.bus_id)
+            .ok_or_else(|| "multi-source mix workspace did not produce target output".to_owned())?;
+        if samples.len() != frames * usize::from(self.output_channels) {
+            return Err("multi-source target output has an unexpected channel count".to_owned());
+        }
+        crate::pcm_convert::encode_pcm_into(samples, self.output_format, &mut self.output)?;
+        Ok(&self.output)
+    }
+
+    pub fn source_stats(
+        &self,
+        source_id: &str,
+    ) -> Option<crate::multi_source_sync::SourceSyncStats> {
+        let index = self
+            .source_formats
+            .iter()
+            .position(|format| format.source_id == source_id)?;
+        self.synchronizer.source_stats(index)
+    }
+
+    pub fn target_bus_id(&self) -> &str {
+        &self.bus_id
+    }
+}
+
 /// Maximum frames accepted by one call (about 170 ms at 48 kHz).
 pub const MAX_MIX_BLOCK_FRAMES: usize = 8192;
 const MAX_CHANNELS: u8 = 8;
@@ -620,6 +825,33 @@ impl MixGraphWorkspace {
                 self.max_frames
             ));
         }
+        self.validate_synchronizer_format(synchronizer)?;
+        synchronizer
+            .render(start_qpc, frames)
+            .map_err(|error| error.to_string())?;
+        let source_count = synchronizer.source_ids().len();
+        let rate = synchronizer.sample_rate_hz();
+        let channels = synchronizer.channels();
+        let ids = synchronizer.source_ids();
+        self.render_source_blocks(frames, source_count, |index| SourcePcmBlock {
+            source_id: ids[index].as_str(),
+            sample_rate_hz: rate,
+            channels,
+            samples: synchronizer
+                .source_samples(index, frames)
+                .expect("synchronizer rendered a bounded source block"),
+        })
+    }
+
+    /// Check all graph inputs against the synchronizer's common capture format.
+    /// This can be called at setup so invalid layouts never consume queued data.
+    pub fn validate_synchronizer_format(
+        &self,
+        synchronizer: &crate::multi_source_sync::MultiSourcePcmSynchronizer,
+    ) -> Result<(), String> {
+        if synchronizer.source_ids() != self.source_ids() {
+            return Err("synchronized source order does not match the prepared graph".to_owned());
+        }
         for bus in &self.buses {
             for (input, binding) in bus.config.inputs.iter().zip(&bus.inputs) {
                 if !matches!(binding, WorkspaceInput::Source(_)) {
@@ -651,21 +883,7 @@ impl MixGraphWorkspace {
                 }
             }
         }
-        synchronizer
-            .render(start_qpc, frames)
-            .map_err(|error| error.to_string())?;
-        let source_count = synchronizer.source_ids().len();
-        let rate = synchronizer.sample_rate_hz();
-        let channels = synchronizer.channels();
-        let ids = synchronizer.source_ids();
-        self.render_source_blocks(frames, source_count, |index| SourcePcmBlock {
-            source_id: ids[index].as_str(),
-            sample_rate_hz: rate,
-            channels,
-            samples: synchronizer
-                .source_samples(index, frames)
-                .expect("synchronizer rendered a bounded source block"),
-        })
+        Ok(())
     }
 
     fn render_source_blocks<'source, F>(
@@ -1161,6 +1379,125 @@ mod tests {
         assert!(decoded[0] < 0.5 && decoded[0] > 0.2);
         processor.process_pcm(&input, 1, &mut output).unwrap();
         assert_eq!(output.capacity(), capacity);
+    }
+
+    #[test]
+    fn multi_source_processor_aligns_mixed_encodings_and_encodes_target_bus() {
+        let mut bus = bus(vec![config("a"), config("b")]);
+        bus.inputs[0].source_id = "app:a".to_owned();
+        bus.inputs[1].source_id = "app:b".to_owned();
+        bus.output_format.sample_format = AudioIntentBusSampleFormat::Pcm24;
+        let formats = vec![
+            MultiSourcePcmFormat {
+                source_id: "app:a".to_owned(),
+                sample_rate_hz: 48_000,
+                channels: 2,
+                sample_format: AudioIntentBusSampleFormat::Pcm16,
+            },
+            MultiSourcePcmFormat {
+                source_id: "app:b".to_owned(),
+                sample_rate_hz: 48_000,
+                channels: 2,
+                sample_format: AudioIntentBusSampleFormat::Float32,
+            },
+        ];
+        let mut processor =
+            MultiSourceMixBusPcmBlockProcessor::new(&[bus], "bus", &formats, 48_000, 4, 8, 8)
+                .unwrap();
+        let first =
+            crate::pcm_convert::encode_pcm(&[0.25; 8], AudioIntentBusSampleFormat::Pcm16).unwrap();
+        let second =
+            crate::pcm_convert::encode_pcm(&[0.5; 4], AudioIntentBusSampleFormat::Float32).unwrap();
+        processor
+            .queue_source_pcm(
+                "app:a",
+                0,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &first,
+            )
+            .unwrap();
+        processor
+            .queue_source_pcm(
+                "app:b",
+                2,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Float32,
+                &second,
+            )
+            .unwrap();
+
+        let output = processor.render_window(0, 4).unwrap();
+        assert_eq!(output.len(), 4 * 2 * 3);
+        let decoded =
+            crate::pcm_convert::decode_pcm(output, AudioIntentBusSampleFormat::Pcm24).unwrap();
+        assert_eq!(&decoded[..4], &[0.25, 0.25, 0.25, 0.25]);
+        assert!(decoded[4..]
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.000_001));
+        assert_eq!(processor.source_stats("app:b").unwrap().underrun_frames, 2);
+    }
+
+    #[test]
+    fn multi_source_processor_reports_format_and_overload_drop_outcomes() {
+        let mut bus = bus(vec![config("a")]);
+        bus.inputs[0].source_id = "app:a".to_owned();
+        let formats = vec![MultiSourcePcmFormat {
+            source_id: "app:a".to_owned(),
+            sample_rate_hz: 48_000,
+            channels: 2,
+            sample_format: AudioIntentBusSampleFormat::Pcm16,
+        }];
+        let mut processor =
+            MultiSourceMixBusPcmBlockProcessor::new(&[bus], "bus", &formats, 48_000, 4, 4, 4)
+                .unwrap();
+        let full =
+            crate::pcm_convert::encode_pcm(&[0.25; 8], AudioIntentBusSampleFormat::Pcm16).unwrap();
+        processor
+            .queue_source_pcm(
+                "app:a",
+                0,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &full,
+            )
+            .unwrap();
+        assert_eq!(
+            processor.queue_source_pcm(
+                "app:a",
+                4,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &full[..4]
+            ),
+            Err(crate::multi_source_sync::SyncError::QueueFull)
+        );
+        assert_eq!(
+            processor.queue_source_pcm(
+                "app:a",
+                4,
+                44_100,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &full[..4]
+            ),
+            Err(crate::multi_source_sync::SyncError::FormatMismatch)
+        );
+        assert_eq!(
+            processor.queue_source_pcm(
+                "app:unknown",
+                4,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &full[..4]
+            ),
+            Err(crate::multi_source_sync::SyncError::InvalidSource)
+        );
     }
 
     #[test]

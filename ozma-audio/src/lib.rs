@@ -141,8 +141,9 @@ pub use graph::{
     GRAPH_TIMEOUT, MAX_GRAPH_NODES, MAX_GRAPH_STREAMS,
 };
 pub use mix_bus::{
-    mix_bus_pcm, mix_graph_pcm, mix_graph_pcm_encoded, MixBusPcmInput, MixGraphSourceBytes,
-    MixGraphSourcePcm, MixGraphWorkspace, MAX_MIX_BLOCK_FRAMES, MAX_MIX_GRAPH_OUTPUT_BYTES,
+    mix_bus_pcm, mix_graph_pcm, mix_graph_pcm_encoded, MixBusPcmBlockProcessor, MixBusPcmInput,
+    MixGraphSourceBytes, MixGraphSourcePcm, MixGraphWorkspace, MultiSourceMixBusPcmBlockProcessor,
+    MultiSourcePcmFormat, MAX_MIX_BLOCK_FRAMES, MAX_MIX_GRAPH_OUTPUT_BYTES,
 };
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
