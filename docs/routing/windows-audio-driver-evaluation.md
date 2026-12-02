@@ -14,6 +14,10 @@ but that note does not establish Microsoft Hardware Dev Center signing,
 retail Windows trust, Windows certification, or a successful clean install with
 normal security settings. Inspect the exact `.sys`, `.cat`, and `.inf` package
 and complete a clean retail-mode install before changing this recommendation.
+The separate [Virtual Driver Control 25.7.23 bundle](#separate-bundled-candidate-virtual-driver-control-25723)
+contains a newer VAD package with release-checksum evidence, but it remains on
+the same integration/distribution HOLD pending Windows verification and binary
+redistribution review.
 
 If it fails those checks, evaluate a commercial arrangement for VB-Audio
 Matrix's VAIO endpoints or scope an Ozma-maintained Sysvad-derived driver.
@@ -25,6 +29,7 @@ provider is selected.
 | Candidate | Relevant capabilities | License and distribution | Assessment |
 |---|---|---|---|
 | **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README claims Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The inspected `25.7.14` package contains an AMD64 SYS and an INF decorated for `NTamd64.10.0...22000`; it does not substantiate the broader README platform claims. The [release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14) is labeled “Signed” and names SignPath.io and the SignPath Foundation, while the README warns that the beta requires test signing. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the exact release package before redistribution. Neither the release label nor the certificate note proves Microsoft Hardware Dev Center signing, retail-mode Code Integrity acceptance, Windows certification, or a clean install with normal security settings. | **Evaluation only; hold integration/distribution.** Reconsider only after exact package signature inspection and clean retail-mode installation. |
+| **Virtual Driver Control bundle 25.7.23** | Portable VDC control application bundles a newer signed-claimed VAD. The packaged VAD is AMD64-only, `DriverVer 07/14/2025,23.44.14.151`, and INF-decorated for Windows build 22000. The companion ARM64 package is VDD, not VAD. See the separate asset/hash audit below. | Release-era VDC source has an MIT license and VAD source has MIT plus Microsoft sample-derived MS-PL components. The signed release binary and signed VAD package need separate provenance and redistribution review; the old app source uses bundled DevCon install/remove and does not hash-check the VAD files. | **Higher-priority Windows verification candidate; still hold integration/distribution.** A release digest and embedded certificate list do not establish Code Integrity acceptance or redistribution rights. |
 | **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
 | **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
 | **Scream** | Sysvad-derived virtual network sound card that publishes playback as a network PCM stream. | MS-PL. Its installation guidance says newer Windows 10 systems may reject the driver and Windows 11 installation requires disabling Secure Boot and enabling test-signing. | **Reject for retail Ozma distribution.** It is oriented around network audio and its documented Windows 11 install path is unsuitable for users. |
@@ -121,6 +126,84 @@ Windows 10 1903+ or ARM64 compatibility claims. No driver was installed and no
 Windows host was available, so retail-mode trust, actual catalog membership,
 supported OS matrix, and clean installation remain open validation items.
 
+### Separate bundled candidate: Virtual Driver Control 25.7.23
+
+The [Virtual Display Driver 25.7.23 release](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23)
+is a distinct package candidate from the `Virtual-Audio-Driver` 25.7.14
+release above. Its release notes describe a portable Virtual Driver Control
+application and say it includes a signed Virtual Audio Driver. The GitHub
+[release API metadata](https://api.github.com/repos/VirtualDrivers/Virtual-Display-Driver/releases/tags/25.7.23)
+lists these assets and SHA-256 digests:
+
+| Asset | Size | Published SHA-256 | Audit result |
+|---|---:|---|---|
+| `VDD.Control.25.7.23.zip` | 71,225,903 bytes | `a701f2272e9fcf382849b24f913c6dd07597b3b1116525f2e90182f019609154` | Downloaded and matched the API digest. Contains the portable x64 `VDD Control.exe`, its PDB, dependencies, x64 VDD files, an ARM64 VDD package, and the x64 VAD package. |
+| `VirtualAudioDriver-x86.Driver.Only.zip` | 51,004 bytes | `ad5c773deabe850fac89bafb4a62ded266fe6069aa07fc6f61c154e7fcb1a825` | Downloaded and matched the API digest. Contains only the VAD SYS/CAT/INF package; extracted files byte-match the copies in the full VDC ZIP. |
+| `VirtualDisplayDriver-ARM64.Driver.Only.zip` | 129,547 bytes | `dcd487161469c726bab60f174a7e7f70ee02afd437cad0d5c0e6755953de5a25` | VDD package only; it does not supply an ARM64 VAD. |
+| `VirtualDisplayDriver-x86.Driver.Only.zip` | 132,118 bytes | `e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a` | VDD package only. |
+
+The VAD files in both downloaded assets have these extracted-byte hashes:
+
+| File | Size | SHA-256 | Inspection |
+|---|---:|---|---|
+| `VirtualAudioDriver.inf` | 14,824 bytes | `6602076c5691a702e1ef0d11d44930282b9e9a5249b66f03a2e093a31e1c74cf` | UTF-16LE; `DriverVer = 07/14/2025,23.44.14.151`; catalog is `VirtualAudioDriver.cat`; model section is `NTamd64.10.0...22000`. |
+| `VirtualAudioDriver.sys` | 75,120 bytes | `8f2dc680b0d218a18923f56d0b51d43729105072d4676436eb4b697fdfbb9af3` | PE32+ AMD64 (`Machine=0x8664`); has an embedded PKCS#7 signature structure. |
+| `virtualaudiodriver.cat` | 14,356 bytes | `75366382f49cd744a717e6fac675495d6b634fe78f439f1fbbddcf716ed65199` | DER PKCS#7 SignedData; embedded certificate set names SignPath Foundation and GlobalSign GCC R45 CodeSigning CA 2020 / Root R45. |
+
+The VDC executable is 64-bit AMD64 and hashes to
+`cc6ff00c23e0e62a45efb7ed59fc83ab0e7f8b0feab3e4c76203f360e5de2f0f`. Its
+embedded certificate set names the same SignPath Foundation and GlobalSign
+certificates as the VAD package. This establishes that signature structures
+and certificate material are present, not that the signatures or catalog
+membership cryptographically verify. OpenSSL 4.1.0 could enumerate the embedded
+certificates, but `openssl cms -verify -inform DER -noverify` failed with an
+ASN.1 `eContent` parse error for the VAD SYS signature and catalog. `signtool`
+is unavailable on this audit host; use the Windows SDK verifier added below
+on Windows and retain its JSON report.
+
+#### Installer and source boundary
+
+The [25.7.23 release notes](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23)
+call the VDC application officially signed and the bundled VAD signed. The
+[current VDC README](https://github.com/VirtualDrivers/Virtual-Driver-Control/blob/main/VirtualDriverControl/README.md)
+describes a later application generation that checksum-verifies downloaded
+packages, installs via an elevated PowerShell script (`pnputil` and SetupAPI),
+and removes devices and driver packages. Do not project that current README's
+implementation details onto the archived 25.7.23 executable without matching
+source or binary evidence.
+
+The release-era [VDC source commit `23a0782`](https://github.com/VirtualDrivers/Virtual-Driver-Control/commit/23a0782a8a3c9e3d77633a052183919b0c5c651f)
+has an MIT `LICENSE`; its contemporaneous [`MainWindow.cs`](https://github.com/VirtualDrivers/Virtual-Driver-Control/blob/23a0782a8a3c9e3d77633a052183919b0c5c651f/VDD%20Control/VDD%20Control/MainWindow.cs#L3976)
+checks for the bundled INF/SYS/CAT and invokes bundled `devcon.exe` to install the x64 VAD as
+`ROOT\VirtualAudioDriver`. Its uninstall path calls `devcon remove` for the
+root hardware ID. The code does not hash-check those bundled driver files
+before install, and this source commit does not prove a reproducible build or
+exact provenance for the signed executable in the release ZIP. The
+[Virtual Audio Driver source at commit `0c4baf9`](https://github.com/VirtualDrivers/Virtual-Audio-Driver/commit/0c4baf93d5da6dacff738d95da2100143101a8af)
+also has an MIT `LICENSE`; the upstream repository identifies Microsoft
+sample-derived components as MS-PL, so inspect applicable notices for the
+specific source and binary before redistribution. The MIT license may permit
+binary redistribution when its notice conditions are met, but exact release
+binary-to-source provenance and all third-party notice obligations have not
+been established. Neither source license transfers or authorizes reuse of the
+SignPath-issued signatures.
+
+#### Decision
+
+This bundle improves the candidate evidence: it offers a newer VAD package,
+exact matching release checksums, a separate VAD-only asset, and a visible
+install/uninstall path in the contemporaneous control app. It does **not**
+change the integration/distribution **HOLD**. The inspected VAD remains
+AMD64-only in this release, with an INF decorated for Windows build 22000;
+the companion's ARM64 asset is for VDD, not VAD. Neither the release wording,
+embedded certificate list, nor current README proves Microsoft Hardware Dev
+Center submission/signing, retail-mode Code Integrity acceptance, valid
+signatures/catalog membership, or clean installation with normal security
+settings. No Windows install test, upgrade/rollback test, or binary
+redistribution grant was obtained. Treat VDC as a useful lifecycle reference
+and a higher-priority candidate for Windows verification, not as a qualified
+Ozma driver dependency.
+
 ### Repeatable package verification
 
 Ozma now has [`tools/verify-windows-audio-driver-package.ps1`](../../tools/verify-windows-audio-driver-package.ps1)
@@ -183,6 +266,10 @@ Boot changes, or driver-signature enforcement changes.
 - [x] Retrieved the official `25.7.14` release ZIP and confirmed its local
   SHA-256 matches the GitHub release API digest; inventoried and hashed the
   extracted SYS/CAT/INF files listed above.
+- [x] Retrieved the VDC `25.7.23` bundle and VAD-only ZIP; both local archive
+  SHA-256 values match GitHub release API metadata. The extracted VAD files
+  byte-match between those assets and are inventoried above. Signature trust,
+  installation, and redistribution gates remain open.
 - [ ] Inspect Authenticode signatures on all driver binaries and the catalog.
   Record signer, certificate chain, timestamp, revocation state, and signature
   verification result.
