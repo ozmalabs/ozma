@@ -205,8 +205,9 @@ impl ClipboardManager {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     fn arboard_image_to_content(img: arboard::ImageData<'_>) -> Option<ClipboardContent> {
-        let rgba =
-            RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())?;
+        let width = u32::try_from(img.width).ok()?;
+        let height = u32::try_from(img.height).ok()?;
+        let rgba = RgbaImage::from_raw(width, height, img.bytes.into_owned())?;
         let (w, h) = rgba.dimensions();
         let mut buf = Vec::new();
         DynamicImage::ImageRgba8(rgba)
@@ -241,6 +242,27 @@ impl ClipboardManager {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ClipboardManager;
+    use arboard::ImageData;
+    use std::borrow::Cow;
+
+    #[test]
+    fn rejects_image_dimensions_that_do_not_fit_wire_type() {
+        if usize::BITS <= u32::BITS {
+            return;
+        }
+
+        let image = ImageData {
+            width: (u32::MAX as usize) + 1,
+            height: 1,
+            bytes: Cow::Owned(Vec::new()),
+        };
+        assert!(ClipboardManager::arboard_image_to_content(image).is_none());
     }
 }
 
