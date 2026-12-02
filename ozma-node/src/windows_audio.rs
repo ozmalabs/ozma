@@ -6,6 +6,7 @@
 
 use ozma_audio::{
     AudioCapabilities, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
+    AudioEndpointMeter,
     AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
     AudioEndpointNotificationKind,
     AudioEndpointNotificationStatus, AudioNativeChannelConfiguration, AudioRuntime,
@@ -14,15 +15,17 @@ use ozma_audio::{
 use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use windows::core::{implement, Interface, GUID, PCWSTR, PWSTR};
+use windows::core::{implement, Interface, GUID, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender,
+    AudioSessionStateActive,
     AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
     IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
-    IMMNotificationClient_Impl, IPart, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE,
-    DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
+    IMMNotificationClient_Impl, IPart, ISimpleAudioVolume, MMDeviceEnumerator,
+    ENDPOINT_HARDWARE_SUPPORT_METER, DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    EDataFlow, ERole,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -841,6 +844,7 @@ fn endpoint_from_device(
     // that need the specific probe error can use the explicit read API.
     let native_channel_configuration =
         native_channel_configuration_for_device(device).unwrap_or(None);
+    let meter = Some(endpoint_meter_for_device(device));
     let endpoint_controls_available = activate_endpoint_volume(device)
         .ok()
         .is_some_and(|control| read_endpoint_volume_state(&control).is_ok());
@@ -862,6 +866,7 @@ fn endpoint_from_device(
         active,
         default_roles,
         native_channel_configuration: native_channel_configuration.clone(),
+        meter,
         capabilities: AudioCapabilities {
             capture: direction == AudioDirection::Source,
             playback: direction == AudioDirection::Sink,
@@ -881,6 +886,66 @@ fn endpoint_from_device(
             detail: (!active).then(|| format!("Core Audio device state flags: {:#x}", state.0)),
         },
     })
+}
+
+/// Read one fresh Core Audio meter snapshot. A missing interface is reported
+/// as unsupported; a transient activation/read failure is unavailable. Neither
+/// case is encoded as a zero peak.
+fn endpoint_meter_for_device(device: &IMMDevice) -> AudioEndpointMeter {
+    let meter: IAudioMeterInformation = match unsafe { device.Activate(CLSCTX_ALL, None) } {
+        Ok(meter) => meter,
+        Err(error) if error.code() == HRESULT(0x8000_4002_u32 as i32) => {
+            return AudioEndpointMeter::unsupported("Core Audio peak meter interface is unsupported")
+        }
+        Err(_) => {
+            return AudioEndpointMeter::unavailable("Core Audio peak meter could not be activated")
+        }
+    };
+
+    let channel_count = match unsafe { meter.GetMeteringChannelCount() } {
+        Ok(count) if (1..=AudioEndpointMeter::MAX_CHANNELS as u32).contains(&count) => count,
+        Ok(_) => {
+            return AudioEndpointMeter::unavailable(
+                "Core Audio returned an unsupported meter channel count",
+            )
+        }
+        Err(_) => {
+            return AudioEndpointMeter::unavailable(
+                "Core Audio meter channel count could not be read",
+            )
+        }
+    };
+
+    let overall_peak = match unsafe { meter.GetPeakValue() } {
+        Ok(peak) => peak,
+        Err(_) => {
+            return AudioEndpointMeter::unavailable(
+                "Core Audio overall peak could not be read",
+            )
+        }
+    };
+    let mut channel_peaks = vec![0.0_f32; channel_count as usize];
+    if unsafe { meter.GetChannelsPeakValues(&mut channel_peaks) }.is_err() {
+        return AudioEndpointMeter::unavailable(
+            "Core Audio channel peaks could not be read",
+        );
+    }
+    let hardware_meter_supported = unsafe { meter.QueryHardwareSupport() }
+        .ok()
+        .map(|support| support & ENDPOINT_HARDWARE_SUPPORT_METER != 0);
+    AudioEndpointMeter::available(overall_peak, channel_peaks, hardware_meter_supported)
+        .unwrap_or_else(|detail| {
+            let detail = match detail {
+                "overall peak must be finite and within 0.0..=1.0" => {
+                    "Core Audio returned an invalid overall peak"
+                }
+                "channel peaks must be finite and within 0.0..=1.0" => {
+                    "Core Audio returned invalid channel peaks"
+                }
+                _ => "Core Audio returned invalid peak meter data",
+            };
+            AudioEndpointMeter::unavailable(detail)
+        })
 }
 
 fn native_channel_configuration_for_device(

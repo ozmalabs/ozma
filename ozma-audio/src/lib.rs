@@ -137,6 +137,7 @@ pub use graph::{
 pub use model::{
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
+    AudioEndpointMeter, AudioEndpointMeterStatus,
     AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent, AudioEndpointNotificationKind,
     AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges, AudioMediaCommandResult, AudioMediaSession,
     AudioMediaSeekResult, AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute,

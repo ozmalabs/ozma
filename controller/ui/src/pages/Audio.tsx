@@ -40,7 +40,16 @@ interface WindowsEndpoint {
   active: boolean
   default_roles?: string[]
   native_channel_configuration?: WindowsNativeChannelConfiguration | null
+  meter?: WindowsEndpointMeter | null
   capabilities?: { volume?: boolean; mute?: boolean; channel_configuration?: boolean }
+}
+
+interface WindowsEndpointMeter {
+  status: 'available' | 'unsupported' | 'unavailable'
+  overall_peak?: number | null
+  channel_peaks?: number[]
+  hardware_meter_supported?: boolean | null
+  detail?: string | null
 }
 
 interface WindowsNativeChannelConfiguration {
@@ -77,6 +86,11 @@ const WINDOWS_SPEAKER_BITS = [
   [0x10000, 'Top back center'],
   [0x20000, 'Top back right'],
 ] as const
+
+function endpointPeakDbfs(peak: number): string {
+  if (peak <= 0) return '−∞ dBFS'
+  return `${(20 * Math.log10(peak)).toFixed(1)} dBFS`
+}
 
 function speakerNamesForMask(mask: number): string[] {
   return WINDOWS_SPEAKER_BITS.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name)
@@ -1905,6 +1919,37 @@ function WindowsCoreAudioPanel({
                           ? `Native Windows speaker layout${speakers.length ? ` · ${speakers.join(', ')}` : ''}`
                           : 'Native channel layout unavailable'}
                       </p>
+                      {endpoint.meter && (
+                        <div className="mt-3 space-y-2" aria-label="Windows endpoint peak meter">
+                          {endpoint.meter.status === 'available' && typeof endpoint.meter.overall_peak === 'number' ? (
+                            <>
+                              <p className="text-xs text-oz-text">
+                                Endpoint peak: {(endpoint.meter.overall_peak * 100).toFixed(1)}% ({endpointPeakDbfs(endpoint.meter.overall_peak)})
+                                {' · '}{endpoint.meter.hardware_meter_supported === true ? 'Hardware meter' : endpoint.meter.hardware_meter_supported === false ? 'Software meter' : 'Meter type unknown'}
+                              </p>
+                              <div className="space-y-1">
+                                {(endpoint.meter.channel_peaks ?? []).map((peak, index) => (
+                                  <div key={index} className="flex items-center gap-2 text-[10px] text-oz-muted">
+                                    <span className="w-16 shrink-0">Channel {index + 1}</span>
+                                    <div className="h-1.5 flex-1 rounded bg-white/10 overflow-hidden">
+                                      <div className="h-full bg-oz-accent" style={{ width: `${Math.max(0, Math.min(1, peak)) * 100}%` }} />
+                                    </div>
+                                    <span className="w-20 text-right">{endpointPeakDbfs(peak)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                              <p className="text-[10px] leading-relaxed text-oz-muted">
+                                Windows peak from the previous metering period. Render peaks are before endpoint volume attenuation and do not measure electrical or acoustic output; software meters may report zero in exclusive mode.
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-xs text-oz-muted">
+                              Endpoint peak meter {endpoint.meter.status === 'unsupported' ? 'unsupported' : 'unavailable'}
+                              {endpoint.meter.detail ? ` · ${endpoint.meter.detail}` : ''}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <span className="shrink-0 rounded bg-white/10 px-2 py-1 text-[10px] uppercase text-oz-muted">
                       {endpoint.direction}

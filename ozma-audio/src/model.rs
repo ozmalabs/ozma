@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A snapshot of one or more audio backends in the Ozma graph.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AudioGraph {
     /// Version of this serialized graph contract.
     pub schema_version: u16,
@@ -111,7 +111,7 @@ pub struct AudioBackendState {
 }
 
 /// A durable Ozma endpoint backed by a runtime audio object when available.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioEndpoint {
     /// Stable Ozma identity. Never use a backend's transient object index here.
     pub id: String,
@@ -130,10 +130,121 @@ pub struct AudioEndpoint {
     /// Native channel configuration read from the endpoint topology when exposed.
     #[serde(default)]
     pub native_channel_configuration: Option<AudioNativeChannelConfiguration>,
+    /// Current Core Audio endpoint peak meter when the backend exposes it.
+    /// This is a snapshot observation, not route realization or acoustic output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meter: Option<AudioEndpointMeter>,
     /// Operations exposed by the active backend for this endpoint.
     pub capabilities: AudioCapabilities,
     /// Current backend object and realization state, if present.
     pub runtime: AudioRuntime,
+}
+
+/// Availability of one endpoint meter read in the current graph snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioEndpointMeterStatus {
+    Available,
+    Unsupported,
+    Unavailable,
+}
+
+/// Normalized endpoint peak values from one Core Audio metering period.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioEndpointMeter {
+    pub status: AudioEndpointMeterStatus,
+    /// Overall normalized peak in 0.0..=1.0. Present only when available.
+    pub overall_peak: Option<f32>,
+    /// Per-channel normalized peaks, in backend channel order, capped at 8.
+    pub channel_peaks: Vec<f32>,
+    /// Whether the endpoint reports a hardware peak meter. `false` means
+    /// Core Audio's software meter is used where supported.
+    pub hardware_meter_supported: Option<bool>,
+    /// Short reason when this snapshot could not provide a reading.
+    pub detail: Option<String>,
+}
+
+impl AudioEndpointMeter {
+    pub const MAX_CHANNELS: usize = 8;
+
+    pub fn available(
+        overall_peak: f32,
+        channel_peaks: Vec<f32>,
+        hardware_meter_supported: Option<bool>,
+    ) -> Result<Self, &'static str> {
+        if !valid_peak(overall_peak) {
+            return Err("overall peak must be finite and within 0.0..=1.0");
+        }
+        if channel_peaks.is_empty() || channel_peaks.len() > Self::MAX_CHANNELS {
+            return Err("meter channel count must be between 1 and 8");
+        }
+        if channel_peaks.iter().any(|peak| !valid_peak(*peak)) {
+            return Err("channel peaks must be finite and within 0.0..=1.0");
+        }
+        Ok(Self {
+            status: AudioEndpointMeterStatus::Available,
+            overall_peak: Some(overall_peak),
+            channel_peaks,
+            hardware_meter_supported,
+            detail: None,
+        })
+    }
+
+    pub fn unsupported(detail: &'static str) -> Self {
+        Self::without_sample(AudioEndpointMeterStatus::Unsupported, detail)
+    }
+
+    pub fn unavailable(detail: &'static str) -> Self {
+        Self::without_sample(AudioEndpointMeterStatus::Unavailable, detail)
+    }
+
+    fn without_sample(status: AudioEndpointMeterStatus, detail: &'static str) -> Self {
+        Self {
+            status,
+            overall_peak: None,
+            channel_peaks: Vec::new(),
+            hardware_meter_supported: None,
+            detail: Some(detail.to_owned()),
+        }
+    }
+}
+
+fn valid_peak(peak: f32) -> bool {
+    peak.is_finite() && (0.0..=1.0).contains(&peak)
+}
+
+#[cfg(test)]
+mod endpoint_meter_tests {
+    use super::{AudioEndpointMeter, AudioEndpointMeterStatus};
+
+    #[test]
+    fn endpoint_meter_accepts_only_bounded_normalized_channel_values() {
+        let meter = AudioEndpointMeter::available(0.75, vec![0.25, 0.75], Some(false))
+            .expect("valid software meter");
+        assert_eq!(meter.status, AudioEndpointMeterStatus::Available);
+        assert_eq!(meter.overall_peak, Some(0.75));
+        assert_eq!(meter.channel_peaks, [0.25, 0.75]);
+        assert_eq!(meter.hardware_meter_supported, Some(false));
+
+        assert!(AudioEndpointMeter::available(f32::NAN, vec![0.0], None).is_err());
+        assert!(AudioEndpointMeter::available(1.01, vec![0.0], None).is_err());
+        assert!(AudioEndpointMeter::available(0.0, vec![], None).is_err());
+        assert!(AudioEndpointMeter::available(0.0, vec![0.0; 9], None).is_err());
+        assert!(AudioEndpointMeter::available(0.0, vec![f32::INFINITY], None).is_err());
+    }
+
+    #[test]
+    fn unsupported_and_unavailable_meters_never_look_like_silence() {
+        for meter in [
+            AudioEndpointMeter::unsupported("no meter interface"),
+            AudioEndpointMeter::unavailable("read failed"),
+        ] {
+            assert_ne!(meter.status, AudioEndpointMeterStatus::Available);
+            assert_eq!(meter.overall_peak, None);
+            assert!(meter.channel_peaks.is_empty());
+            assert!(meter.detail.is_some());
+        }
+    }
 }
 
 /// OS role associated with a system default audio endpoint.

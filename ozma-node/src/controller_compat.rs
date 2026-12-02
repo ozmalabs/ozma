@@ -12562,6 +12562,7 @@ fn pipewire_audio_graph(
                 active: true,
                 default_roles: Vec::new(),
                 native_channel_configuration: None,
+                meter: None,
                 capabilities: AudioCapabilities {
                     capture: direction == AudioDirection::Source,
                     playback: direction == AudioDirection::Sink,

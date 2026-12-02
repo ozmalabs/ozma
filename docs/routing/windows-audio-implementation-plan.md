@@ -57,6 +57,14 @@ Windows runtime behavior has not yet been qualified.
   metadata and advertised transport actions; and app-session discovery with
   per-session volume/mute. Endpoint-level volume/mute is exposed separately.
   These volume and media operations are controls, not app-to-app routing.
+- Windows endpoint graph DTOs now include an optional per-snapshot Core Audio
+  peak-meter result: normalized overall and up to eight per-channel values,
+  hardware-meter support when queryable, and explicit unsupported/unavailable
+  states without synthesizing zero readings. Ozma's Windows Audio endpoint
+  cards show the values and their previous-period scope. Render peaks are before
+  endpoint volume attenuation and are not electrical/acoustic output; as
+  Microsoft's documentation notes, a software meter may report zero in
+  exclusive mode. This is endpoint meter evidence, not route realization.
 - GSMTC session DTOs now include timeline position/ranges in milliseconds when
   Windows supplies a coherent timeline. Seek is advertised only when the
   session reports playback-position support and valid seek bounds. The
