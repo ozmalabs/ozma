@@ -12591,9 +12591,7 @@ async fn audio_graph_snapshot(
     if drain_endpoint_notifications {
         changes.notifications = endpoint_service.take_notifications();
     }
-    if changes.system_defaults_changed {
-        defaults.status = AudioDefaultStatus::ObservedSystemChange;
-    }
+    apply_windows_default_observation_status(&mut defaults, changes.system_defaults_changed);
     let endpoint_capabilities = AudioCapabilities {
         volume: endpoints
             .iter()
@@ -14607,6 +14605,13 @@ fn windows_audio_defaults(
     };
     defaults.status = reconcile_audio_default_status(&defaults, false, false);
     defaults
+}
+
+fn apply_windows_default_observation_status(
+    defaults: &mut AudioDefaultDevices,
+    system_defaults_changed: bool,
+) {
+    defaults.status = reconcile_audio_default_status(defaults, system_defaults_changed, false);
 }
 
 async fn audio_endpoint_controls_get(
@@ -16630,6 +16635,51 @@ mod tests {
         assert_eq!(defaults.selected_output_present, Some(true));
         assert_eq!(defaults.selected_output_active, Some(true));
         assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
+    }
+
+    #[test]
+    fn windows_default_change_is_observed_without_claiming_policy_enforcement() {
+        let endpoint = AudioEndpoint {
+            id: "windows.endpoint:usb-dac".to_owned(),
+            name: "USB DAC".to_owned(),
+            kind: AudioEndpointKind::Physical,
+            direction: AudioDirection::Sink,
+            active: true,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".to_owned()),
+                backend_object_id: None,
+                detail: None,
+            },
+        };
+        let mut defaults = windows_audio_defaults(
+            &[endpoint],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            true,
+        );
+
+        apply_windows_default_observation_status(&mut defaults, true);
+
+        assert_eq!(defaults.status, AudioDefaultStatus::ObservedSystemChange);
+    }
+
+    #[test]
+    fn windows_default_change_does_not_hide_unavailable_pinned_endpoint() {
+        let mut defaults = windows_audio_defaults(
+            &[],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            true,
+        );
+
+        apply_windows_default_observation_status(&mut defaults, true);
+
+        assert_eq!(defaults.status, AudioDefaultStatus::PinnedUnavailable);
     }
 
     fn mix_bus_relay_document() -> AudioIntentDocument {
