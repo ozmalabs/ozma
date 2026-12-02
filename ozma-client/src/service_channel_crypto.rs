@@ -66,6 +66,7 @@ pub enum ServiceChannelCryptoError {
     InvalidFrame,
     FrameTooLarge,
     AuthenticationFailed,
+    HandshakeIncomplete,
     SequenceExhausted,
 }
 
@@ -78,6 +79,7 @@ impl std::fmt::Display for ServiceChannelCryptoError {
             Self::InvalidFrame => "service channel frame is invalid",
             Self::FrameTooLarge => "service channel frame exceeds the size limit",
             Self::AuthenticationFailed => "service channel frame authentication failed",
+            Self::HandshakeIncomplete => "service channel key confirmation is incomplete",
             Self::SequenceExhausted => "service channel frame sequence is exhausted",
         })
     }
@@ -184,10 +186,12 @@ pub fn verify_client_channel_proof(
     client_signing_public_key: &[u8; 32],
     proof: &ClientChannelProof,
 ) -> Result<(), ServiceChannelCryptoError> {
-    let mut context = context.clone();
-    context.client_nonce = client.client_nonce;
-    context.adapter_challenge = adapter.adapter_challenge;
-    let transcript = transcript(&context, client, adapter);
+    if context.client_nonce != client.client_nonce
+        || context.adapter_challenge != adapter.adapter_challenge
+    {
+        return Err(ServiceChannelCryptoError::InvalidSignature);
+    }
+    let transcript = transcript(context, client, adapter);
     SignaturePublicKey::new(&signature::ED25519, client_signing_public_key)
         .verify(&transcript, &proof.signature)
         .map_err(|_| ServiceChannelCryptoError::InvalidSignature)
@@ -300,6 +304,8 @@ pub struct ServiceChannelCipher {
     receive: DirectionalKey,
     transcript_hash: [u8; 32],
     finished_key: [u8; 32],
+    role: ChannelRole,
+    peer_finished_verified: bool,
 }
 
 impl ServiceChannelCipher {
@@ -329,19 +335,31 @@ impl ServiceChannelCipher {
     }
 
     pub fn verify_finished(
-        &self,
+        &mut self,
         role: ChannelRoleName,
         received: &[u8],
     ) -> Result<(), ServiceChannelCryptoError> {
+        let expected_peer_role = match self.role {
+            ChannelRole::Client => ChannelRoleName::Adapter,
+            ChannelRole::Adapter => ChannelRoleName::Client,
+        };
+        if role != expected_peer_role {
+            return Err(ServiceChannelCryptoError::InvalidFrame);
+        }
         hmac::verify(
             &hmac::Key::new(hmac::HMAC_SHA256, &self.finished_key),
             &self.finished_message(role),
             received,
         )
-        .map_err(|_| ServiceChannelCryptoError::AuthenticationFailed)
+        .map_err(|_| ServiceChannelCryptoError::AuthenticationFailed)?;
+        self.peer_finished_verified = true;
+        Ok(())
     }
 
     pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, ServiceChannelCryptoError> {
+        if !self.peer_finished_verified {
+            return Err(ServiceChannelCryptoError::HandshakeIncomplete);
+        }
         if plaintext.len() > MAX_SERVICE_CHANNEL_FRAME_BYTES - FRAME_HEADER_BYTES - 16 {
             return Err(ServiceChannelCryptoError::FrameTooLarge);
         }
@@ -371,6 +389,9 @@ impl ServiceChannelCipher {
     }
 
     pub fn decrypt(&mut self, frame: &[u8]) -> Result<Vec<u8>, ServiceChannelCryptoError> {
+        if !self.peer_finished_verified {
+            return Err(ServiceChannelCryptoError::HandshakeIncomplete);
+        }
         if frame.len() > MAX_SERVICE_CHANNEL_FRAME_BYTES {
             return Err(ServiceChannelCryptoError::FrameTooLarge);
         }
@@ -508,6 +529,8 @@ fn derive_cipher(
         receive,
         transcript_hash,
         finished_key,
+        role,
+        peer_finished_verified: false,
     })
 }
 
@@ -559,7 +582,7 @@ mod tests {
         adapter_context.client_nonce = client.hello().client_nonce;
         let client_hello = client.hello().clone();
         let adapter_key = signing_key();
-        let (adapter_hello, adapter_cipher) =
+        let (adapter_hello, mut adapter_cipher) =
             adapter_channel_hello(&adapter_context, &client_hello, &adapter_key)
                 .expect("new adapter handshake");
         let expected_key: [u8; 32] = adapter_key
@@ -573,7 +596,7 @@ mod tests {
             .as_ref()
             .try_into()
             .expect("Ed25519 public key width");
-        let (proof, client_cipher) = client
+        let (proof, mut client_cipher) = client
             .complete(&adapter_hello, &expected_key, |transcript| {
                 client_signing_key
                     .sign(transcript)
@@ -582,15 +605,17 @@ mod tests {
                     .map_err(|_| ServiceChannelCryptoError::InvalidSignature)
             })
             .expect("complete client handshake");
+        let mut proof_context = adapter_context.clone();
+        proof_context.adapter_challenge = adapter_hello.adapter_challenge;
         verify_client_channel_proof(
-            &adapter_context,
+            &proof_context,
             &client_hello,
             &adapter_hello,
             &client_public,
             &proof,
         )
         .expect("verify enrolled client proof");
-        let mut wrong_context = adapter_context.clone();
+        let mut wrong_context = proof_context.clone();
         wrong_context.controller_id = Uuid::new_v4();
         assert_eq!(
             verify_client_channel_proof(
@@ -640,6 +665,24 @@ mod tests {
         assert_eq!(
             client.decrypt(&response).expect("decrypt response"),
             b"rpc response"
+        );
+    }
+
+    #[test]
+    fn rpc_frames_are_blocked_until_peer_finished_is_verified() {
+        let mut cipher = derive_cipher(
+            b"test shared secret",
+            b"test transcript",
+            ChannelRole::Client,
+        )
+        .expect("derive test cipher");
+        assert_eq!(
+            cipher.encrypt(b"rpc"),
+            Err(ServiceChannelCryptoError::HandshakeIncomplete)
+        );
+        assert_eq!(
+            cipher.decrypt(b"frame"),
+            Err(ServiceChannelCryptoError::HandshakeIncomplete)
         );
     }
 
