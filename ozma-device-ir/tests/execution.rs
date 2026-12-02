@@ -175,3 +175,31 @@ fn crc_mismatch_stops_before_emitting_output() {
     let error = execute_sample(&spec(), &mut io).unwrap_err();
     assert!(error.message.contains("si7021_crc_mismatch"));
 }
+
+#[test]
+fn instance_preserves_calibration_state_across_phases() {
+    let mut definition = spec();
+    definition.program.sample = vec![Step::Emit {
+        output: "humidity_raw".into(),
+        value: Expr::Var {
+            name: "calibration".into(),
+        },
+    }];
+    definition.program.init = vec![Step::Let {
+        name: "calibration".into(),
+        value: Expr::Const { value: 42 },
+    }];
+    let mut instance = DeviceInstance::new(&definition).unwrap();
+    let mut io = Transcript {
+        expected: vec![],
+        delays: vec![],
+    };
+    assert!(instance
+        .sample(&mut io)
+        .unwrap_err()
+        .message
+        .contains("initialize"));
+    instance.initialize(&mut io).unwrap();
+    let result = instance.sample(&mut io).unwrap();
+    assert_eq!(result.values.get("humidity_raw"), Some(&Value::Integer(42)));
+}

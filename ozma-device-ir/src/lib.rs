@@ -10,8 +10,8 @@ mod model;
 mod validate;
 
 pub use execute::{
-    execute_control, execute_init, execute_sample, BusAction, DeviceIo, ExecutionError,
-    ExecutionResult, Value,
+    execute_control, execute_init, execute_sample, BusAction, DeviceInstance, DeviceIo,
+    ExecutionError, ExecutionResult, Value,
 };
 pub use model::*;
 pub use validate::{validate, Diagnostic, ValidationLimits};

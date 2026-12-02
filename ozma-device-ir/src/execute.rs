@@ -62,6 +62,117 @@ pub struct ExecutionResult {
     pub values: BTreeMap<String, Value>,
 }
 
+/// Stateful program instance. Values written during initialization remain
+/// available to later samples and controls, which supports devices that load
+/// calibration coefficients once and reuse them for each measurement.
+pub struct DeviceInstance<'a> {
+    spec: &'a DeviceSpec,
+    vars: BTreeMap<String, Value>,
+    values: BTreeMap<String, Value>,
+    initialized: bool,
+}
+
+impl<'a> DeviceInstance<'a> {
+    pub fn new(spec: &'a DeviceSpec) -> Result<Self, ExecutionError> {
+        validate(spec, ValidationLimits::default()).map_err(|diagnostics| ExecutionError {
+            path: "spec".into(),
+            message: diagnostics
+                .into_iter()
+                .map(|d| format!("{}: {}", d.path, d.message))
+                .collect::<Vec<_>>()
+                .join("; "),
+        })?;
+        Ok(Self {
+            spec,
+            vars: BTreeMap::new(),
+            values: BTreeMap::new(),
+            initialized: false,
+        })
+    }
+
+    pub fn initialize(
+        &mut self,
+        io: &mut impl DeviceIo,
+    ) -> Result<ExecutionResult, ExecutionError> {
+        if self.initialized {
+            return Err(ExecutionError {
+                path: "program.init".into(),
+                message: "device instance is already initialized".into(),
+            });
+        }
+        run_steps(
+            self.spec,
+            &self.spec.program.init,
+            "program.init",
+            io,
+            &mut self.vars,
+            &mut self.values,
+        )?;
+        self.initialized = true;
+        Ok(ExecutionResult {
+            values: self.values.clone(),
+        })
+    }
+
+    pub fn sample(&mut self, io: &mut impl DeviceIo) -> Result<ExecutionResult, ExecutionError> {
+        self.ensure_initialized()?;
+        run_steps(
+            self.spec,
+            &self.spec.program.sample,
+            "program.sample",
+            io,
+            &mut self.vars,
+            &mut self.values,
+        )?;
+        Ok(ExecutionResult {
+            values: self.values.clone(),
+        })
+    }
+
+    pub fn control(
+        &mut self,
+        name: &str,
+        io: &mut impl DeviceIo,
+    ) -> Result<ExecutionResult, ExecutionError> {
+        self.ensure_initialized()?;
+        let steps = self
+            .spec
+            .program
+            .controls
+            .get(name)
+            .ok_or_else(|| ExecutionError {
+                path: format!("program.controls.{name}"),
+                message: "unknown control".into(),
+            })?;
+        run_steps(
+            self.spec,
+            steps,
+            &format!("program.controls.{name}"),
+            io,
+            &mut self.vars,
+            &mut self.values,
+        )?;
+        Ok(ExecutionResult {
+            values: self.values.clone(),
+        })
+    }
+
+    pub fn values(&self) -> &BTreeMap<String, Value> {
+        &self.values
+    }
+
+    fn ensure_initialized(&self) -> Result<(), ExecutionError> {
+        if self.initialized {
+            Ok(())
+        } else {
+            Err(ExecutionError {
+                path: "program".into(),
+                message: "initialize the device instance before sampling or control".into(),
+            })
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecutionError {
     pub path: String,
@@ -111,31 +222,34 @@ fn execute_steps(
     path: &str,
     io: &mut impl DeviceIo,
 ) -> Result<ExecutionResult, ExecutionError> {
-    validate(spec, ValidationLimits::default()).map_err(|diagnostics| ExecutionError {
-        path: "spec".into(),
-        message: diagnostics
-            .into_iter()
-            .map(|d| format!("{}: {}", d.path, d.message))
-            .collect::<Vec<_>>()
-            .join("; "),
-    })?;
+    let mut vars = BTreeMap::new();
+    let mut values = BTreeMap::new();
+    run_steps(spec, steps, path, io, &mut vars, &mut values)?;
+    Ok(ExecutionResult { values })
+}
+
+fn run_steps(
+    spec: &DeviceSpec,
+    steps: &[Step],
+    path: &str,
+    io: &mut impl DeviceIo,
+    vars: &mut BTreeMap<String, Value>,
+    values: &mut BTreeMap<String, Value>,
+) -> Result<(), ExecutionError> {
     let mut runtime = Runtime {
         spec,
         io,
-        vars: BTreeMap::new(),
-        values: BTreeMap::new(),
+        vars,
+        values,
     };
-    runtime.run(steps, path)?;
-    Ok(ExecutionResult {
-        values: runtime.values,
-    })
+    runtime.run(steps, path)
 }
 
 struct Runtime<'a, I> {
     spec: &'a DeviceSpec,
     io: &'a mut I,
-    vars: BTreeMap<String, Value>,
-    values: BTreeMap<String, Value>,
+    vars: &'a mut BTreeMap<String, Value>,
+    values: &'a mut BTreeMap<String, Value>,
 }
 
 impl<I: DeviceIo> Runtime<'_, I> {

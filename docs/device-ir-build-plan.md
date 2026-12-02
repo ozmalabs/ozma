@@ -97,12 +97,13 @@ traits before calling this checkpoint complete.
 **Exit:** execution is bounded and capability-scoped; virtual traces prove exact
 transaction order, bytes, deadlines, and failure behavior.
 
-**Core delivered:** the `DeviceIo` boundary, sequential interpreter, bounded
-repeat execution, arithmetic/byte decoding/CRC expressions, output emission,
-and transcript-based tests are in `ozma-device-ir`. The backend adapter to the
-node's concrete allowlisted bus traits and static type/dataflow analysis are
-still outstanding; the current fake backend is the contract test, not a
-production hardware connection.
+**Core delivered:** the `DeviceIo` boundary, stateful device instance,
+sequential interpreter, bounded repeat execution, arithmetic/byte decoding/CRC
+expressions, output emission, and transcript-based tests are in
+`ozma-device-ir`. Calibration values can persist from initialization to
+sampling. The backend adapter to the node's concrete allowlisted bus traits and
+static type/dataflow analysis are still outstanding; the current fake backend
+is the contract test, not a production hardware connection.
 
 ### 3. Compiler and distribution integration
 
