@@ -133,6 +133,17 @@ Windows runtime behavior has not yet been qualified.
   reports the initial mute-lease session count and the live number of sessions
   tracked for mute upkeep/restoration. These counts do not prove that every
   source session was discovered or continuously muted.
+- `ozma-audio` now exports a pure saved-route preflight planner over an intent
+  document and a supplied common graph. It reports disabled, invalid or
+  unsupported app matchers, missing/ambiguous app streams or endpoints,
+  inactive endpoints, unsupported routing capability, incomplete truncated
+  inventories, and ready-but-unapplied routes. It matches application Plumbs
+  only by exact `application_id` to render/source streams and device Plumbs
+  only by exact stable ID to sink endpoints; it does not guess names or
+  executable paths. Runtime session/process and endpoint backend handles are
+  returned only when each match is unique in a complete inventory. This
+  assessment performs no audio mutation and never starts an experimental
+  relay; `ready_but_unapplied` is not an applied route.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute

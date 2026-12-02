@@ -102,6 +102,7 @@ pub mod graph;
 pub mod model;
 pub mod opus;
 pub mod pipewire;
+pub mod preflight;
 pub mod room;
 pub mod router;
 pub mod routing_store;
@@ -141,6 +142,10 @@ pub use model::{
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pipewire::PipeWireCapture;
+pub use preflight::{
+    preflight_audio_routes, AudioIntentPreflight, AudioRoutePreflight,
+    AudioRoutePreflightStatus,
+};
 pub use room::{
     validate_profile, RoomProfileStore, MAX_ROOM_PROFILE_BYTES, MAX_ROOM_PROFILE_TEXT,
     ROOM_EQ_STATE_FILE, ROOM_PROFILE_FILE,
