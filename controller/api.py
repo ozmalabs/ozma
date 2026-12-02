@@ -14920,6 +14920,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         from .shaders_modifiers import build_shaders_router as _build_shaders_router
     app.include_router(_build_shaders_router())
 
+    # Display Workspace Parity (/api/v1/display/workspace/*)
+    try:
+        from workspace_parity import (
+            build_workspace_parity_router as _build_workspace_parity_router,
+        )
+    except ImportError:
+        from .workspace_parity import (
+            build_workspace_parity_router as _build_workspace_parity_router,
+        )
+    app.include_router(_build_workspace_parity_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)

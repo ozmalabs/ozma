@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Lossless DisplayFusion monitor profile, split, and window-rule importer."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .base import (
+    BaseImporter,
+    ImportError as DisplayImportError,
+    ImportResult,
+    make_source_capture,
+    make_source_document,
+    make_widget,
+)
+
+FORMAT = "displayfusion"
+VERSION = "1.0"
+MAX_SOURCE_BYTES = 1 * 1024 * 1024
+
+
+class DisplayFusionImporter(BaseImporter):
+    """Import DisplayFusion monitor profiles, splits, wallpaper spanning, and rules."""
+
+    format = FORMAT
+    version = VERSION
+    aliases = ("displayfusion_json", "displayfusion_profile")
+
+    def can_import(self, filename: str, raw: bytes) -> bool:
+        lower = filename.lower()
+        if "displayfusion" in lower:
+            return True
+        if not lower.endswith(".json"):
+            return False
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except Exception:
+            return False
+        return isinstance(doc, dict) and (
+            "monitor_splits" in doc or "monitors" in doc or "wallpaper_span_mode" in doc
+        ) and ("displayfusion" in json.dumps(doc).lower() or "taskbar_enabled" in json.dumps(doc).lower())
+
+    def parse(self, name: str, raw: bytes, context: Any = None) -> ImportResult:
+        _ = (name, context)
+        data = bytes(raw)
+        if len(data) > MAX_SOURCE_BYTES:
+            raise DisplayImportError("DisplayFusion config exceeds 1 MiB")
+        try:
+            doc = json.loads(data.decode("utf-8"))
+        except Exception as exc:
+            raise DisplayImportError(f"Invalid DisplayFusion JSON: {exc}") from exc
+        if not isinstance(doc, dict):
+            raise DisplayImportError("DisplayFusion root must be an object")
+
+        from workspace_parity import compute_wallpaper_span_crops, split_monitor
+
+        raw_monitors = doc.get("monitors") if isinstance(doc.get("monitors"), list) else []
+        virtual_monitors: list[dict[str, Any]] = []
+        for idx, mon in enumerate(raw_monitors[:16]):
+            if not isinstance(mon, dict):
+                continue
+            rows = int(mon.get("split_rows") or 1)
+            cols = int(mon.get("split_cols") or 1)
+            if rows > 1 or cols > 1:
+                virtual_monitors.extend(split_monitor(mon, rows=rows, cols=cols))
+            else:
+                virtual_monitors.append(
+                    {
+                        "id": str(mon.get("id") or f"monitor-{idx}"),
+                        "x": float(mon.get("x", 0.0)),
+                        "y": float(mon.get("y", 0.0)),
+                        "width": float(mon.get("width", 1920.0)),
+                        "height": float(mon.get("height", 1080.0)),
+                        "scale": float(mon.get("scale", 1.0)),
+                        "primary": bool(mon.get("primary", idx == 0)),
+                        "taskbar_enabled": bool(mon.get("taskbar_enabled", True)),
+                    }
+                )
+
+        span_mode = str(doc.get("wallpaper_span_mode") or "per_monitor")
+        wallpaper_crops = compute_wallpaper_span_crops(virtual_monitors, mode=span_mode)
+
+        widgets: list[dict[str, Any]] = []
+        for v_idx, vm in enumerate(virtual_monitors):
+            widgets.append(
+                make_widget(
+                    f"df-mon-{v_idx}",
+                    "card",
+                    self.format,
+                    json.dumps(vm, sort_keys=True).encode("utf-8"),
+                    label=str(vm["id"]),
+                    layout={
+                        "x": vm["x"],
+                        "y": vm["y"],
+                        "width": vm["width"],
+                        "height": vm["height"],
+                    },
+                    extensions={"displayfusion": {"virtual_monitor": vm}},
+                )
+            )
+
+        rules = doc.get("window_rules") if isinstance(doc.get("window_rules"), list) else []
+        return ImportResult(
+            format=self.format,
+            version=self.version,
+            raw=data,
+            widgets=widgets,
+            source_document=make_source_document(self.format, self.version, data, parsed=doc),
+            source_capture=make_source_capture(
+                self.format,
+                self.version,
+                data,
+                captured=["monitors", "wallpaper_span", "window_rules"],
+            ),
+            assets=[],
+            warnings=[],
+            extensions={
+                "displayfusion": {
+                    "profile_name": str(doc.get("name") or "DisplayFusion Profile"),
+                    "virtual_monitors": virtual_monitors,
+                    "wallpaper_span_mode": span_mode,
+                    "wallpaper_crops": wallpaper_crops,
+                    "window_rules": rules,
+                },
+                "executable": False,
+            },
+        )

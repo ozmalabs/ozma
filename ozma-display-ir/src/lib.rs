@@ -23,8 +23,10 @@ pub mod remote_ui;
 pub mod scene;
 pub mod translate;
 pub mod vibe;
+pub mod workspace;
 
 pub use effects::*;
+pub use workspace::*;
 pub use extract::*;
 pub use model::*;
 pub use remote_ui::*;
