@@ -32,6 +32,19 @@ pub const WIDGET_KINDS: &[&str] = &[
     "table",
     "card",
     "custom",
+    "sankey",
+    "treemap",
+    "radial_treemap",
+    "sunburst",
+    "donut",
+    "pie",
+    "heatmap",
+    "radar",
+    "area",
+    "scatter",
+    "topology",
+    "waterfall",
+    "candlestick",
 ];
 
 /// Asset kinds understood by the interchange model.

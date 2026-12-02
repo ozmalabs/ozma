@@ -45,7 +45,28 @@ _STYLE_COLOR_FIELDS = {
 # These kinds have a built-in path through the ScreenLayout/browser renderer.
 # `custom` is intentionally excluded until a pack renderer can be sandboxed.
 SUPPORTED_SEMANTIC_KINDS = frozenset(
-    {"number", "text", "gauge", "bar", "sparkline", "status", "icon"}
+    {
+        "number",
+        "text",
+        "gauge",
+        "bar",
+        "sparkline",
+        "status",
+        "icon",
+        "sankey",
+        "treemap",
+        "radial_treemap",
+        "sunburst",
+        "donut",
+        "pie",
+        "heatmap",
+        "radar",
+        "area",
+        "scatter",
+        "topology",
+        "waterfall",
+        "candlestick",
+    }
 )
 
 

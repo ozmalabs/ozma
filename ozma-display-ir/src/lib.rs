@@ -374,4 +374,32 @@ mod tests {
         assert_eq!(report.direction, TranslationDirection::Export);
         assert_eq!(report.fidelity, Fidelity::Semantic);
     }
+
+    #[test]
+    fn extended_widget_kinds_validate() {
+        let new_kinds = [
+            "sankey",
+            "treemap",
+            "radial_treemap",
+            "sunburst",
+            "donut",
+            "pie",
+            "heatmap",
+            "radar",
+            "area",
+            "scatter",
+            "topology",
+            "waterfall",
+            "candlestick",
+        ];
+        let base = widget();
+        for kind in new_kinds {
+            assert!(WIDGET_KINDS.contains(&kind), "WIDGET_KINDS missing {kind}");
+            let mut candidate = base.clone();
+            candidate.kind = kind.to_string();
+            candidate
+                .validate()
+                .unwrap_or_else(|err| panic!("kind {kind} failed validation: {err}"));
+        }
+    }
 }

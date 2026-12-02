@@ -14,7 +14,9 @@ _CONTROLLER_DIR = str(Path(__file__).resolve().parents[3] / "controller")
 if _CONTROLLER_DIR not in sys.path:
     sys.path.insert(0, _CONTROLLER_DIR)
 
+from community_widget_runtime import SUPPORTED_SEMANTIC_KINDS  # noqa: E402
 from connect import OzmaConnect  # noqa: E402
+from display_ir import WIDGET_KINDS  # noqa: E402
 from native_ui_sets import (  # noqa: E402
     apply_ir_patch,
     bind_ir_nodes,
@@ -512,3 +514,41 @@ def test_a11y_and_shortcut_propagation_across_native_sets() -> None:
     assert swiftui["views"][0]["a11y_role"] == "button"
     assert swiftui["views"][0]["a11y_label"] == "Save configuration"
     assert swiftui["views"][0]["shortcut"] == "Ctrl+S"
+
+
+def test_extended_widget_representations_and_reference_apps(tmp_path: Path) -> None:
+    expected_kinds = {
+        "sankey",
+        "treemap",
+        "radial_treemap",
+        "sunburst",
+        "donut",
+        "pie",
+        "heatmap",
+        "radar",
+        "area",
+        "scatter",
+        "topology",
+        "waterfall",
+        "candlestick",
+    }
+    assert expected_kinds <= WIDGET_KINDS
+    assert expected_kinds <= SUPPORTED_SEMANTIC_KINDS
+
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+
+    disk_analyzer = registry.get_app("disk-analyzer")
+    disk_roles = {
+        child.get("role")
+        for node in disk_analyzer.widgets_ir.get("nodes", [])
+        for child in node.get("children", [])
+    }
+    assert {"treemap", "radial_treemap"} <= disk_roles
+
+    audio_mixer = registry.get_app("audio-mixer")
+    audio_roles = {
+        child.get("role")
+        for node in audio_mixer.widgets_ir.get("nodes", [])
+        for child in node.get("children", [])
+    }
+    assert "sankey" in audio_roles
