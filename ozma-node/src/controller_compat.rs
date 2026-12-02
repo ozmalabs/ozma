@@ -1556,6 +1556,16 @@ pub trait AudioEndpointService: Send + Sync {
         volume: Option<f32>,
         muted: Option<bool>,
     ) -> Result<AudioStreamControlState, AudioStreamControlError>;
+    async fn endpoint_controls(
+        &self,
+        endpoint_id: String,
+    ) -> Result<AudioStreamControlState, AudioEndpointControlError>;
+    async fn set_endpoint_controls(
+        &self,
+        endpoint_id: String,
+        volume: Option<f32>,
+        muted: Option<bool>,
+    ) -> Result<AudioStreamControlState, AudioEndpointControlError>;
     async fn native_channel_configuration(
         &self,
         endpoint_id: String,
@@ -1571,6 +1581,13 @@ pub struct AudioStreamControlState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AudioStreamControlError {
     StaleStream,
+    Unsupported,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioEndpointControlError {
+    StaleEndpoint,
     Unsupported,
     Failed(String),
 }
@@ -1645,6 +1662,44 @@ impl AudioEndpointService for WindowsAudioEndpointService {
         .map_err(map_windows_stream_control_error)
     }
 
+    async fn endpoint_controls(
+        &self,
+        endpoint_id: String,
+    ) -> Result<AudioStreamControlState, AudioEndpointControlError> {
+        tokio::task::spawn_blocking(move || {
+            crate::windows_audio::read_endpoint_controls(&endpoint_id)
+        })
+        .await
+        .map_err(|error| {
+            AudioEndpointControlError::Failed(format!("Windows endpoint worker failed: {error}"))
+        })?
+        .map(|state| AudioStreamControlState {
+            volume: state.volume,
+            muted: state.muted,
+        })
+        .map_err(map_windows_endpoint_control_error)
+    }
+
+    async fn set_endpoint_controls(
+        &self,
+        endpoint_id: String,
+        volume: Option<f32>,
+        muted: Option<bool>,
+    ) -> Result<AudioStreamControlState, AudioEndpointControlError> {
+        tokio::task::spawn_blocking(move || {
+            crate::windows_audio::set_endpoint_controls(&endpoint_id, volume, muted)
+        })
+        .await
+        .map_err(|error| {
+            AudioEndpointControlError::Failed(format!("Windows endpoint worker failed: {error}"))
+        })?
+        .map(|state| AudioStreamControlState {
+            volume: state.volume,
+            muted: state.muted,
+        })
+        .map_err(map_windows_endpoint_control_error)
+    }
+
     async fn native_channel_configuration(
         &self,
         endpoint_id: String,
@@ -1670,6 +1725,23 @@ fn map_windows_stream_control_error(
         }
         crate::windows_audio::StreamControlError::Failed(error) => {
             AudioStreamControlError::Failed(error)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn map_windows_endpoint_control_error(
+    error: crate::windows_audio::EndpointControlError,
+) -> AudioEndpointControlError {
+    match error {
+        crate::windows_audio::EndpointControlError::StaleEndpoint => {
+            AudioEndpointControlError::StaleEndpoint
+        }
+        crate::windows_audio::EndpointControlError::Unsupported => {
+            AudioEndpointControlError::Unsupported
+        }
+        crate::windows_audio::EndpointControlError::Failed(error) => {
+            AudioEndpointControlError::Failed(error)
         }
     }
 }
@@ -5026,6 +5098,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
         .route("/audio/endpoints", get(audio_endpoints_get))
+        .route(
+            "/audio/endpoints/controls",
+            get(audio_endpoint_controls_get).post(audio_endpoint_controls_post),
+        )
         .route("/audio/streams", get(audio_streams_get))
         .route(
             "/audio/streams/controls",
@@ -10560,6 +10636,131 @@ async fn audio_endpoints_get(State(state): State<ConnectionState>) -> Response {
         }))
         .into_response(),
         Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+async fn audio_endpoint_controls_get(
+    State(state): State<ConnectionState>,
+    query: Result<Query<AudioNativeChannelQuery>, QueryRejection>,
+) -> Response {
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+        }
+    };
+    if !valid_audio_endpoint_id(&query.endpoint_id) {
+        return invalid_audio_endpoint_id();
+    }
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.endpoint_controls(query.endpoint_id.clone()).await {
+        Ok(controls) => Json(serde_json::json!({
+            "ok": true,
+            "endpoint_id": query.endpoint_id,
+            "volume": controls.volume,
+            "muted": controls.muted,
+            "scope": "endpoint-level Core Audio master volume and mute"
+        }))
+        .into_response(),
+        Err(error) => audio_endpoint_control_error(error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioEndpointControlRequest {
+    endpoint_id: String,
+    volume: Option<f32>,
+    muted: Option<bool>,
+}
+
+async fn audio_endpoint_controls_post(
+    State(state): State<ConnectionState>,
+    request: Result<Json<AudioEndpointControlRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => {
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+        }
+    };
+    if !valid_audio_endpoint_id(&request.endpoint_id) {
+        return invalid_audio_endpoint_id();
+    }
+    if request
+        .volume
+        .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-volume-invalid",
+            "volume must be a finite number from 0.0 through 1.0",
+        );
+    }
+    if request.volume.is_none() && request.muted.is_none() {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-controls-empty",
+            "provide at least one of volume or muted",
+        );
+    }
+    let Some(service) = state
+        .audio
+        .as_ref()
+        .and_then(|control| control.endpoint_service())
+    else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service
+        .set_endpoint_controls(request.endpoint_id.clone(), request.volume, request.muted)
+        .await
+    {
+        Ok(controls) => Json(serde_json::json!({
+            "ok": true,
+            "accepted": true,
+            "endpoint_id": request.endpoint_id,
+            "volume": controls.volume,
+            "muted": controls.muted,
+            "scope": "endpoint-level Core Audio master volume and mute"
+        }))
+        .into_response(),
+        Err(error) => audio_endpoint_control_error(error),
+    }
+}
+
+fn valid_audio_endpoint_id(endpoint_id: &str) -> bool {
+    !endpoint_id.trim().is_empty()
+        && endpoint_id.len() <= 2048
+        && !endpoint_id.chars().any(char::is_control)
+}
+
+fn invalid_audio_endpoint_id() -> Response {
+    compat_error(
+        StatusCode::BAD_REQUEST,
+        "audio-endpoint-id-invalid",
+        "endpoint_id must be non-empty, at most 2048 bytes, and contain no control characters",
+    )
+}
+
+fn audio_endpoint_control_error(error: AudioEndpointControlError) -> Response {
+    match error {
+        AudioEndpointControlError::StaleEndpoint => compat_error(
+            StatusCode::NOT_FOUND,
+            "audio-endpoint-stale",
+            "the endpoint_id is not present in the current Core Audio inventory",
+        ),
+        AudioEndpointControlError::Unsupported => compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-endpoint-controls-unsupported",
+            "this endpoint does not expose native volume and mute controls",
+        ),
+        AudioEndpointControlError::Failed(error) => audio_endpoint_service_unavailable(&error),
     }
 }
 

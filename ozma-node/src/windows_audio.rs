@@ -11,6 +11,7 @@ use ozma_audio::{
 };
 use windows::core::{Interface, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
     AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
@@ -41,6 +42,13 @@ pub struct StreamControlState {
 #[derive(Debug)]
 pub enum StreamControlError {
     StaleStream,
+    Unsupported,
+    Failed(String),
+}
+
+#[derive(Debug)]
+pub enum EndpointControlError {
+    StaleEndpoint,
     Unsupported,
     Failed(String),
 }
@@ -443,6 +451,90 @@ pub fn read_native_channel_configuration(
     native_channel_configuration_for_device(&device)
 }
 
+/// Read endpoint master volume/mute through the native endpoint control.
+pub fn read_endpoint_controls(
+    endpoint_id: &str,
+) -> Result<StreamControlState, EndpointControlError> {
+    let (device, _com) = resolve_endpoint(endpoint_id)?;
+    let volume = activate_endpoint_volume(&device)?;
+    read_endpoint_volume_state(&volume)
+}
+
+/// Set endpoint master volume/mute after resolving the current endpoint ID.
+pub fn set_endpoint_controls(
+    endpoint_id: &str,
+    volume: Option<f32>,
+    muted: Option<bool>,
+) -> Result<StreamControlState, EndpointControlError> {
+    if volume.is_none() && muted.is_none() {
+        return Err(EndpointControlError::Failed(
+            "at least one of volume or muted must be provided".to_owned(),
+        ));
+    }
+    if volume.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value)) {
+        return Err(EndpointControlError::Failed(
+            "volume must be a finite number from 0.0 through 1.0".to_owned(),
+        ));
+    }
+    let (device, _com) = resolve_endpoint(endpoint_id)?;
+    let control = activate_endpoint_volume(&device)?;
+    if let Some(volume) = volume {
+        unsafe { control.SetMasterVolumeLevelScalar(volume, std::ptr::null()) }.map_err(
+            |error| {
+                EndpointControlError::Failed(format!("OS rejected endpoint volume change: {error}"))
+            },
+        )?;
+    }
+    if let Some(muted) = muted {
+        unsafe { control.SetMute(BOOL(i32::from(muted)), std::ptr::null()) }.map_err(|error| {
+            EndpointControlError::Failed(format!("OS rejected endpoint mute change: {error}"))
+        })?;
+    }
+    read_endpoint_volume_state(&control)
+}
+
+fn resolve_endpoint(endpoint_id: &str) -> Result<(IMMDevice, ComGuard), EndpointControlError> {
+    let com = ComGuard::initialize().map_err(EndpointControlError::Failed)?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }.map_err(
+            |error| {
+                EndpointControlError::Failed(format!("Core Audio initialization failed: {error}"))
+            },
+        )?;
+    let raw_id = endpoint_id
+        .strip_prefix("windows.wasapi:")
+        .unwrap_or(endpoint_id);
+    if raw_id.is_empty() || raw_id.len() > 2048 || raw_id.chars().any(char::is_control) {
+        return Err(EndpointControlError::StaleEndpoint);
+    }
+    let mut wide_id: Vec<u16> = raw_id.encode_utf16().collect();
+    wide_id.push(0);
+    let device = unsafe { enumerator.GetDevice(PCWSTR(wide_id.as_ptr())) }
+        .map_err(|_| EndpointControlError::StaleEndpoint)?;
+    Ok((device, com))
+}
+
+fn activate_endpoint_volume(
+    device: &IMMDevice,
+) -> Result<IAudioEndpointVolume, EndpointControlError> {
+    unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(|_| EndpointControlError::Unsupported)
+}
+
+fn read_endpoint_volume_state(
+    control: &IAudioEndpointVolume,
+) -> Result<StreamControlState, EndpointControlError> {
+    let volume = unsafe { control.GetMasterVolumeLevelScalar() }.map_err(|error| {
+        EndpointControlError::Failed(format!("could not read endpoint volume: {error}"))
+    })?;
+    let muted = unsafe { control.GetMute() }.map_err(|error| {
+        EndpointControlError::Failed(format!("could not read endpoint mute: {error}"))
+    })?;
+    Ok(StreamControlState {
+        volume,
+        muted: muted.0 != 0,
+    })
+}
+
 fn default_roles(
     enumerator: &IMMDeviceEnumerator,
     flow: windows::Win32::Media::Audio::EDataFlow,
@@ -483,6 +575,9 @@ fn endpoint_from_device(
     // that need the specific probe error can use the explicit read API.
     let native_channel_configuration =
         native_channel_configuration_for_device(device).unwrap_or(None);
+    let endpoint_controls_available = activate_endpoint_volume(device)
+        .ok()
+        .is_some_and(|control| read_endpoint_volume_state(&control).is_ok());
     let default_roles = defaults
         .iter()
         .filter_map(|(default_id, role)| (default_id == &backend_id).then_some(*role))
@@ -504,6 +599,8 @@ fn endpoint_from_device(
         capabilities: AudioCapabilities {
             capture: direction == AudioDirection::Source,
             playback: direction == AudioDirection::Sink,
+            volume: endpoint_controls_available,
+            mute: endpoint_controls_available,
             channel_configuration: native_channel_configuration.is_some(),
             ..AudioCapabilities::default()
         },
