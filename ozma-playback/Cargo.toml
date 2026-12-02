@@ -13,11 +13,13 @@ window = ["dep:minifb"]
 ozma-decode = { path = "../ozma-decode" }
 ozma-audio = { path = "../ozma-audio" }
 ozma-pipewire = { path = "../ozma-pipewire" }
-alsa = { workspace = true }
 thiserror = "1"
 tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
 tracing = "0.1"
 minifb = { version = "0.27", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = { workspace = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }

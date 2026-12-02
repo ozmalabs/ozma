@@ -13,18 +13,18 @@
 //! enqueues into a bounded channel and never touches the device, which keeps a
 //! slow or wedged sound card from blocking the session's control path.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc as std_mpsc, Arc};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-
-use alsa::pcm::{Access, Format, HwParams, PCM};
-use alsa::{Direction, ValueOr};
 use ozma_decode::DecodedAudio;
-use tracing::{debug, info, warn};
 
 use crate::error::PlaybackError;
 
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "linux")]
+use std::sync::{mpsc as std_mpsc, Arc};
+#[cfg(target_os = "linux")]
+use std::thread::JoinHandle;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 /// Interactive sample rate required by every Ozma audio sink.
 pub const PLAYBACK_SAMPLE_RATE: u32 = ozma_audio::SAMPLE_RATE;
 
@@ -232,460 +232,468 @@ impl AudioSink for NullAudioSink {
     }
 }
 
-/// Configuration for [`AlsaAudioSink`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AlsaAudioSinkConfig {
-    /// ALSA PCM name, for example `default`, `hw:1,0`, or `plughw:1,0`.
-    pub device: String,
-    /// Sample rate. Must be 48 kHz.
-    pub sample_rate: u32,
-    /// Interleaved channel count. Must be 2.
-    pub channels: u8,
-    /// ALSA period size in frames.
-    pub period_frames: u32,
-    /// Ring buffer length in periods.
-    pub buffer_periods: u32,
-    /// Blocks buffered between the caller and the device worker.
-    pub queue_capacity: usize,
-    /// Constructor timeout for opening and configuring the device.
-    pub start_timeout: Duration,
-}
+#[cfg(target_os = "linux")]
+mod alsa_backend {
+    use super::*;
+    use alsa::pcm::{Access, Format, HwParams, PCM};
+    use alsa::{Direction, ValueOr};
+    use tracing::{debug, info, warn};
 
-impl Default for AlsaAudioSinkConfig {
-    fn default() -> Self {
-        Self {
-            device: "default".to_owned(),
-            sample_rate: PLAYBACK_SAMPLE_RATE,
-            channels: PLAYBACK_CHANNELS,
-            period_frames: DEFAULT_PERIOD_FRAMES,
-            buffer_periods: DEFAULT_BUFFER_PERIODS,
-            queue_capacity: DEFAULT_QUEUE_CAPACITY,
-            start_timeout: DEFAULT_START_TIMEOUT,
-        }
-    }
-}
-
-impl AlsaAudioSinkConfig {
-    /// Config for a specific ALSA device, keeping the 48 kHz stereo defaults.
-    pub fn for_device(device: impl Into<String>) -> Self {
-        Self {
-            device: device.into(),
-            ..Self::default()
-        }
+    /// Configuration for [`AlsaAudioSink`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AlsaAudioSinkConfig {
+        /// ALSA PCM name, for example `default`, `hw:1,0`, or `plughw:1,0`.
+        pub device: String,
+        /// Sample rate. Must be 48 kHz.
+        pub sample_rate: u32,
+        /// Interleaved channel count. Must be 2.
+        pub channels: u8,
+        /// ALSA period size in frames.
+        pub period_frames: u32,
+        /// Ring buffer length in periods.
+        pub buffer_periods: u32,
+        /// Blocks buffered between the caller and the device worker.
+        pub queue_capacity: usize,
+        /// Constructor timeout for opening and configuring the device.
+        pub start_timeout: Duration,
     }
 
-    fn validate(&self) -> Result<(), PlaybackError> {
-        if self.sample_rate != PLAYBACK_SAMPLE_RATE || self.channels != PLAYBACK_CHANNELS {
-            return Err(PlaybackError::format_mismatch(
-                format!("{PLAYBACK_SAMPLE_RATE} Hz {PLAYBACK_CHANNELS} ch S16"),
-                format!("{} Hz {} ch S16", self.sample_rate, self.channels),
-            ));
-        }
-        if self.period_frames == 0 || self.buffer_periods == 0 {
-            return Err(PlaybackError::device_unavailable(
-                self.device.clone(),
-                "invalid ALSA configuration: period and buffer must be non-zero",
-                "Use the default 960-frame period and four-period buffer.",
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// A command sent to the blocking ALSA worker.
-enum AudioCommand {
-    Frame(Vec<i16>),
-    Flush(std_mpsc::SyncSender<()>),
-    Stop,
-}
-
-/// A live ALSA playback sink.
-///
-/// Construction through [`AlsaAudioSink::new`] validates the format without
-/// touching the device; [`AlsaAudioSink::connect`] also opens it. Either way,
-/// [`AudioSink::open`] reports a missing or misconfigured device as a structured
-/// [`PlaybackError::DeviceUnavailable`] before playback starts.
-pub struct AlsaAudioSink {
-    config: AlsaAudioSinkConfig,
-    commands: Option<std_mpsc::SyncSender<AudioCommand>>,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
-    opened: bool,
-    frames_queued: u64,
-}
-
-impl std::fmt::Debug for AlsaAudioSink {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AlsaAudioSink")
-            .field("device", &self.config.device)
-            .field("sample_rate", &self.config.sample_rate)
-            .field("channels", &self.config.channels)
-            .field("opened", &self.opened)
-            .field("frames_queued", &self.frames_queued)
-            .finish()
-    }
-}
-
-impl AlsaAudioSink {
-    /// Validate a config without opening the device.
-    pub fn new(config: AlsaAudioSinkConfig) -> Result<Self, PlaybackError> {
-        config.validate()?;
-        Ok(Self {
-            config,
-            commands: None,
-            stop: Arc::new(AtomicBool::new(false)),
-            worker: None,
-            opened: false,
-            frames_queued: 0,
-        })
-    }
-
-    /// Validate the config and open the device immediately.
-    pub fn connect(config: AlsaAudioSinkConfig) -> Result<Self, PlaybackError> {
-        let mut sink = Self::new(config)?;
-        sink.open()?;
-        Ok(sink)
-    }
-
-    /// ALSA device string behind this sink.
-    pub fn device(&self) -> &str {
-        &self.config.device
-    }
-
-    /// Number of blocks accepted by [`AudioSink::play`].
-    pub fn frames_queued(&self) -> u64 {
-        self.frames_queued
-    }
-}
-
-impl AudioSink for AlsaAudioSink {
-    fn open(&mut self) -> Result<(), PlaybackError> {
-        if self.opened {
-            return Ok(());
-        }
-        self.config.validate()?;
-
-        let id = self.config.device.clone();
-        let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);
-        let (command_tx, command_rx) = std_mpsc::sync_channel(self.config.queue_capacity.max(1));
-        let stop = Arc::new(AtomicBool::new(false));
-
-        let worker_config = self.config.clone();
-        let worker_stop = stop.clone();
-        let worker = std::thread::Builder::new()
-            .name(format!("ozma-playback-{}", sanitize_thread_name(&id)))
-            .spawn(move || play_worker(worker_config, worker_stop, ready_tx, command_rx))
-            .map_err(|error| {
-                PlaybackError::device_unavailable(
-                    id.clone(),
-                    format!("failed to start the ALSA playback worker: {error}"),
-                    "Check process/thread limits and retry.",
-                )
-            })?;
-
-        match ready_rx.recv_timeout(self.config.start_timeout) {
-            Ok(Ok(())) => {
-                self.commands = Some(command_tx);
-                self.stop = stop;
-                self.worker = Some(worker);
-                self.opened = true;
-                Ok(())
-            }
-            Ok(Err(error)) => {
-                // The worker exits immediately after reporting a setup error.
-                let _ = worker.join();
-                Err(error)
-            }
-            Err(std_mpsc::RecvTimeoutError::Timeout) => {
-                // Do not join a thread that may be wedged inside ALSA; the
-                // dropped command sender asks it to exit at its next check.
-                stop.store(true, Ordering::Relaxed);
-                Err(PlaybackError::device_unavailable(
-                    id,
-                    format!(
-                        "timed out after {} ms opening the device",
-                        self.config.start_timeout.as_millis()
-                    ),
-                    "Check that the device is present and not held by another process.",
-                ))
-            }
-            Err(std_mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = worker.join();
-                Err(PlaybackError::device_unavailable(
-                    id,
-                    "the ALSA playback worker exited during setup",
-                    "Check dmesg for a USB audio reset, then retry.",
-                ))
+    impl Default for AlsaAudioSinkConfig {
+        fn default() -> Self {
+            Self {
+                device: "default".to_owned(),
+                sample_rate: PLAYBACK_SAMPLE_RATE,
+                channels: PLAYBACK_CHANNELS,
+                period_frames: DEFAULT_PERIOD_FRAMES,
+                buffer_periods: DEFAULT_BUFFER_PERIODS,
+                queue_capacity: DEFAULT_QUEUE_CAPACITY,
+                start_timeout: DEFAULT_START_TIMEOUT,
             }
         }
     }
 
-    fn play(&mut self, audio: &DecodedAudio) -> Result<(), PlaybackError> {
-        // Reject a wrong format even before a device is open: format errors do
-        // not depend on the sound card, and a client can fix them cheaply.
-        validate_audio_format(audio)?;
-        if !self.opened {
-            return Err(PlaybackError::not_open("alsa-audio"));
-        }
-        let Some(commands) = self.commands.as_ref() else {
-            return Err(PlaybackError::not_open("alsa-audio"));
-        };
-
-        let deadline = Instant::now() + PLAY_BACKPRESSURE_TIMEOUT;
-        let mut command = AudioCommand::Frame(audio.samples.clone());
-        loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err(PlaybackError::Stopped);
-            }
-            match commands.try_send(command) {
-                Ok(()) => {
-                    self.frames_queued = self.frames_queued.saturating_add(1);
-                    return Ok(());
-                }
-                Err(std_mpsc::TrySendError::Full(returned)) => {
-                    command = returned;
-                    if Instant::now() >= deadline {
-                        return Err(PlaybackError::busy(
-                            "alsa-audio",
-                            "the device did not consume queued audio in time",
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(std_mpsc::TrySendError::Disconnected(_)) => {
-                    self.opened = false;
-                    return Err(PlaybackError::device_failed(
-                        &self.config.device,
-                        "the playback worker is gone",
-                    ));
-                }
+    impl AlsaAudioSinkConfig {
+        /// Config for a specific ALSA device, keeping the 48 kHz stereo defaults.
+        pub fn for_device(device: impl Into<String>) -> Self {
+            Self {
+                device: device.into(),
+                ..Self::default()
             }
         }
-    }
 
-    fn flush(&mut self) -> Result<(), PlaybackError> {
-        if !self.opened {
-            return Ok(());
-        }
-        let Some(commands) = self.commands.as_ref() else {
-            return Ok(());
-        };
-        let (ack_tx, ack_rx) = std_mpsc::sync_channel(1);
-        let mut command = AudioCommand::Flush(ack_tx);
-        let deadline = Instant::now() + FLUSH_TIMEOUT;
-        loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err(PlaybackError::Stopped);
-            }
-            match commands.try_send(command) {
-                Ok(()) => break,
-                Err(std_mpsc::TrySendError::Full(returned)) => {
-                    command = returned;
-                    if Instant::now() >= deadline {
-                        return Err(PlaybackError::busy(
-                            "alsa-audio",
-                            "the device did not accept a flush in time",
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(std_mpsc::TrySendError::Disconnected(_)) => {
-                    return Err(PlaybackError::device_failed(
-                        &self.config.device,
-                        "the playback worker is gone",
-                    ));
-                }
-            }
-        }
-        match ack_rx.recv_timeout(FLUSH_TIMEOUT) {
-            Ok(()) => Ok(()),
-            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(PlaybackError::busy(
-                "alsa-audio",
-                "the device did not drain in time",
-            )),
-            Err(std_mpsc::RecvTimeoutError::Disconnected) => Err(PlaybackError::device_failed(
-                &self.config.device,
-                "the playback worker stopped before flushing",
-            )),
-        }
-    }
-
-    fn stop(&mut self) -> Result<(), PlaybackError> {
-        if !self.opened {
-            return Ok(());
-        }
-        self.opened = false;
-        self.stop.store(true, Ordering::Relaxed);
-
-        if let Some(commands) = self.commands.take() {
-            let _ = commands.send(AudioCommand::Stop);
-        }
-        if let Some(worker) = self.worker.take() {
-            worker.join().map_err(|_| {
-                PlaybackError::device_failed(
-                    &self.config.device,
-                    "ALSA playback worker panicked while stopping",
-                )
-            })?;
-        }
-        Ok(())
-    }
-
-    fn is_open(&self) -> bool {
-        self.opened
-    }
-}
-
-impl Drop for AlsaAudioSink {
-    fn drop(&mut self) {
-        // A bare drop must not block on a wedged sound card. Dropping the
-        // sender unblocks the worker's receive, and the stop flag is checked
-        // before each write; the join handle is detached.
-        self.stop.store(true, Ordering::Relaxed);
-        self.commands.take();
-        self.worker.take();
-    }
-}
-
-/// Owns the blocking PCM handle for the life of the sink.
-fn play_worker(
-    config: AlsaAudioSinkConfig,
-    stop: Arc<AtomicBool>,
-    ready: std_mpsc::SyncSender<Result<(), PlaybackError>>,
-    commands: std_mpsc::Receiver<AudioCommand>,
-) {
-    let device = config.device.clone();
-    let pcm = match open_pcm(&config) {
-        Ok(pcm) => pcm,
-        Err(error) => {
-            let _ = ready.send(Err(error));
-            return;
-        }
-    };
-
-    if ready.send(Ok(())).is_err() {
-        // The constructor went away (for example on timeout).
-        return;
-    }
-    info!(
-        device = %device,
-        sample_rate = config.sample_rate,
-        channels = config.channels,
-        period_frames = config.period_frames,
-        "ALSA playback worker started"
-    );
-
-    let channels = usize::from(config.channels);
-    let io = match pcm.io_i16() {
-        Ok(io) => io,
-        Err(error) => {
-            warn!(device = %device, %error, "ALSA device does not support S16 I/O");
-            return;
-        }
-    };
-
-    loop {
-        match commands.recv() {
-            Ok(AudioCommand::Frame(samples)) => {
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                if let Err(error) = write_all(&pcm, &io, &device, channels, &samples) {
-                    warn!(device = %device, %error, "ALSA playback failed");
-                    break;
-                }
-            }
-            Ok(AudioCommand::Flush(ack)) => {
-                // Drop queued audio, but honour a stop that raced with flush.
-                let mut saw_stop = false;
-                loop {
-                    match commands.try_recv() {
-                        Ok(AudioCommand::Frame(_)) => {}
-                        Ok(AudioCommand::Flush(other)) => {
-                            let _ = other.send(());
-                        }
-                        Ok(AudioCommand::Stop) => {
-                            saw_stop = true;
-                            break;
-                        }
-                        Err(std_mpsc::TryRecvError::Empty) => break,
-                        Err(std_mpsc::TryRecvError::Disconnected) => {
-                            saw_stop = true;
-                            break;
-                        }
-                    }
-                }
-                if let Err(error) = pcm.drain() {
-                    debug!(device = %device, %error, "ALSA drain during flush failed");
-                    let _ = pcm.try_recover(error, true);
-                }
-                if let Err(error) = pcm.prepare() {
-                    warn!(device = %device, %error, "ALSA prepare after flush failed");
-                }
-                let _ = ack.send(());
-                if saw_stop {
-                    break;
-                }
-            }
-            Ok(AudioCommand::Stop) | Err(_) => {
-                if let Err(error) = pcm.drain() {
-                    debug!(device = %device, %error, "ALSA drain during stop failed");
-                    let _ = pcm.try_recover(error, true);
-                }
-                break;
-            }
-        }
-    }
-
-    debug!(device = %device, "ALSA playback worker stopped");
-}
-
-/// Write a complete interleaved block, recovering from an underrun once.
-fn write_all(
-    pcm: &PCM,
-    io: &alsa::pcm::IO<'_, i16>,
-    device: &str,
-    channels: usize,
-    samples: &[i16],
-) -> Result<(), PlaybackError> {
-    let mut offset = 0usize;
-    while offset < samples.len() {
-        match io.writei(&samples[offset..]) {
-            Ok(0) => {
-                return Err(PlaybackError::device_failed(
-                    device,
-                    "ALSA accepted zero frames",
+        fn validate(&self) -> Result<(), PlaybackError> {
+            if self.sample_rate != PLAYBACK_SAMPLE_RATE || self.channels != PLAYBACK_CHANNELS {
+                return Err(PlaybackError::format_mismatch(
+                    format!("{PLAYBACK_SAMPLE_RATE} Hz {PLAYBACK_CHANNELS} ch S16"),
+                    format!("{} Hz {} ch S16", self.sample_rate, self.channels),
                 ));
             }
-            Ok(frames) => {
-                let consumed = frames.saturating_mul(channels);
-                if consumed == 0 {
+            if self.period_frames == 0 || self.buffer_periods == 0 {
+                return Err(PlaybackError::device_unavailable(
+                    self.device.clone(),
+                    "invalid ALSA configuration: period and buffer must be non-zero",
+                    "Use the default 960-frame period and four-period buffer.",
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    /// A command sent to the blocking ALSA worker.
+    enum AudioCommand {
+        Frame(Vec<i16>),
+        Flush(std_mpsc::SyncSender<()>),
+        Stop,
+    }
+
+    /// A live ALSA playback sink.
+    ///
+    /// Construction through [`AlsaAudioSink::new`] validates the format without
+    /// touching the device; [`AlsaAudioSink::connect`] also opens it. Either way,
+    /// [`AudioSink::open`] reports a missing or misconfigured device as a structured
+    /// [`PlaybackError::DeviceUnavailable`] before playback starts.
+    pub struct AlsaAudioSink {
+        config: AlsaAudioSinkConfig,
+        commands: Option<std_mpsc::SyncSender<AudioCommand>>,
+        stop: Arc<AtomicBool>,
+        worker: Option<JoinHandle<()>>,
+        opened: bool,
+        frames_queued: u64,
+    }
+
+    impl std::fmt::Debug for AlsaAudioSink {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("AlsaAudioSink")
+                .field("device", &self.config.device)
+                .field("sample_rate", &self.config.sample_rate)
+                .field("channels", &self.config.channels)
+                .field("opened", &self.opened)
+                .field("frames_queued", &self.frames_queued)
+                .finish()
+        }
+    }
+
+    impl AlsaAudioSink {
+        /// Validate a config without opening the device.
+        pub fn new(config: AlsaAudioSinkConfig) -> Result<Self, PlaybackError> {
+            config.validate()?;
+            Ok(Self {
+                config,
+                commands: None,
+                stop: Arc::new(AtomicBool::new(false)),
+                worker: None,
+                opened: false,
+                frames_queued: 0,
+            })
+        }
+
+        /// Validate the config and open the device immediately.
+        pub fn connect(config: AlsaAudioSinkConfig) -> Result<Self, PlaybackError> {
+            let mut sink = Self::new(config)?;
+            sink.open()?;
+            Ok(sink)
+        }
+
+        /// ALSA device string behind this sink.
+        pub fn device(&self) -> &str {
+            &self.config.device
+        }
+
+        /// Number of blocks accepted by [`AudioSink::play`].
+        pub fn frames_queued(&self) -> u64 {
+            self.frames_queued
+        }
+    }
+
+    impl AudioSink for AlsaAudioSink {
+        fn open(&mut self) -> Result<(), PlaybackError> {
+            if self.opened {
+                return Ok(());
+            }
+            self.config.validate()?;
+
+            let id = self.config.device.clone();
+            let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);
+            let (command_tx, command_rx) =
+                std_mpsc::sync_channel(self.config.queue_capacity.max(1));
+            let stop = Arc::new(AtomicBool::new(false));
+
+            let worker_config = self.config.clone();
+            let worker_stop = stop.clone();
+            let worker = std::thread::Builder::new()
+                .name(format!("ozma-playback-{}", sanitize_thread_name(&id)))
+                .spawn(move || play_worker(worker_config, worker_stop, ready_tx, command_rx))
+                .map_err(|error| {
+                    PlaybackError::device_unavailable(
+                        id.clone(),
+                        format!("failed to start the ALSA playback worker: {error}"),
+                        "Check process/thread limits and retry.",
+                    )
+                })?;
+
+            match ready_rx.recv_timeout(self.config.start_timeout) {
+                Ok(Ok(())) => {
+                    self.commands = Some(command_tx);
+                    self.stop = stop;
+                    self.worker = Some(worker);
+                    self.opened = true;
+                    Ok(())
+                }
+                Ok(Err(error)) => {
+                    // The worker exits immediately after reporting a setup error.
+                    let _ = worker.join();
+                    Err(error)
+                }
+                Err(std_mpsc::RecvTimeoutError::Timeout) => {
+                    // Do not join a thread that may be wedged inside ALSA; the
+                    // dropped command sender asks it to exit at its next check.
+                    stop.store(true, Ordering::Relaxed);
+                    Err(PlaybackError::device_unavailable(
+                        id,
+                        format!(
+                            "timed out after {} ms opening the device",
+                            self.config.start_timeout.as_millis()
+                        ),
+                        "Check that the device is present and not held by another process.",
+                    ))
+                }
+                Err(std_mpsc::RecvTimeoutError::Disconnected) => {
+                    let _ = worker.join();
+                    Err(PlaybackError::device_unavailable(
+                        id,
+                        "the ALSA playback worker exited during setup",
+                        "Check dmesg for a USB audio reset, then retry.",
+                    ))
+                }
+            }
+        }
+
+        fn play(&mut self, audio: &DecodedAudio) -> Result<(), PlaybackError> {
+            // Reject a wrong format even before a device is open: format errors do
+            // not depend on the sound card, and a client can fix them cheaply.
+            validate_audio_format(audio)?;
+            if !self.opened {
+                return Err(PlaybackError::not_open("alsa-audio"));
+            }
+            let Some(commands) = self.commands.as_ref() else {
+                return Err(PlaybackError::not_open("alsa-audio"));
+            };
+
+            let deadline = Instant::now() + PLAY_BACKPRESSURE_TIMEOUT;
+            let mut command = AudioCommand::Frame(audio.samples.clone());
+            loop {
+                if self.stop.load(Ordering::Relaxed) {
+                    return Err(PlaybackError::Stopped);
+                }
+                match commands.try_send(command) {
+                    Ok(()) => {
+                        self.frames_queued = self.frames_queued.saturating_add(1);
+                        return Ok(());
+                    }
+                    Err(std_mpsc::TrySendError::Full(returned)) => {
+                        command = returned;
+                        if Instant::now() >= deadline {
+                            return Err(PlaybackError::busy(
+                                "alsa-audio",
+                                "the device did not consume queued audio in time",
+                            ));
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(std_mpsc::TrySendError::Disconnected(_)) => {
+                        self.opened = false;
+                        return Err(PlaybackError::device_failed(
+                            &self.config.device,
+                            "the playback worker is gone",
+                        ));
+                    }
+                }
+            }
+        }
+
+        fn flush(&mut self) -> Result<(), PlaybackError> {
+            if !self.opened {
+                return Ok(());
+            }
+            let Some(commands) = self.commands.as_ref() else {
+                return Ok(());
+            };
+            let (ack_tx, ack_rx) = std_mpsc::sync_channel(1);
+            let mut command = AudioCommand::Flush(ack_tx);
+            let deadline = Instant::now() + FLUSH_TIMEOUT;
+            loop {
+                if self.stop.load(Ordering::Relaxed) {
+                    return Err(PlaybackError::Stopped);
+                }
+                match commands.try_send(command) {
+                    Ok(()) => break,
+                    Err(std_mpsc::TrySendError::Full(returned)) => {
+                        command = returned;
+                        if Instant::now() >= deadline {
+                            return Err(PlaybackError::busy(
+                                "alsa-audio",
+                                "the device did not accept a flush in time",
+                            ));
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(std_mpsc::TrySendError::Disconnected(_)) => {
+                        return Err(PlaybackError::device_failed(
+                            &self.config.device,
+                            "the playback worker is gone",
+                        ));
+                    }
+                }
+            }
+            match ack_rx.recv_timeout(FLUSH_TIMEOUT) {
+                Ok(()) => Ok(()),
+                Err(std_mpsc::RecvTimeoutError::Timeout) => Err(PlaybackError::busy(
+                    "alsa-audio",
+                    "the device did not drain in time",
+                )),
+                Err(std_mpsc::RecvTimeoutError::Disconnected) => Err(PlaybackError::device_failed(
+                    &self.config.device,
+                    "the playback worker stopped before flushing",
+                )),
+            }
+        }
+
+        fn stop(&mut self) -> Result<(), PlaybackError> {
+            if !self.opened {
+                return Ok(());
+            }
+            self.opened = false;
+            self.stop.store(true, Ordering::Relaxed);
+
+            if let Some(commands) = self.commands.take() {
+                let _ = commands.send(AudioCommand::Stop);
+            }
+            if let Some(worker) = self.worker.take() {
+                worker.join().map_err(|_| {
+                    PlaybackError::device_failed(
+                        &self.config.device,
+                        "ALSA playback worker panicked while stopping",
+                    )
+                })?;
+            }
+            Ok(())
+        }
+
+        fn is_open(&self) -> bool {
+            self.opened
+        }
+    }
+
+    impl Drop for AlsaAudioSink {
+        fn drop(&mut self) {
+            // A bare drop must not block on a wedged sound card. Dropping the
+            // sender unblocks the worker's receive, and the stop flag is checked
+            // before each write; the join handle is detached.
+            self.stop.store(true, Ordering::Relaxed);
+            self.commands.take();
+            self.worker.take();
+        }
+    }
+
+    /// Owns the blocking PCM handle for the life of the sink.
+    fn play_worker(
+        config: AlsaAudioSinkConfig,
+        stop: Arc<AtomicBool>,
+        ready: std_mpsc::SyncSender<Result<(), PlaybackError>>,
+        commands: std_mpsc::Receiver<AudioCommand>,
+    ) {
+        let device = config.device.clone();
+        let pcm = match open_pcm(&config) {
+            Ok(pcm) => pcm,
+            Err(error) => {
+                let _ = ready.send(Err(error));
+                return;
+            }
+        };
+
+        if ready.send(Ok(())).is_err() {
+            // The constructor went away (for example on timeout).
+            return;
+        }
+        info!(
+            device = %device,
+            sample_rate = config.sample_rate,
+            channels = config.channels,
+            period_frames = config.period_frames,
+            "ALSA playback worker started"
+        );
+
+        let channels = usize::from(config.channels);
+        let io = match pcm.io_i16() {
+            Ok(io) => io,
+            Err(error) => {
+                warn!(device = %device, %error, "ALSA device does not support S16 I/O");
+                return;
+            }
+        };
+
+        loop {
+            match commands.recv() {
+                Ok(AudioCommand::Frame(samples)) => {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Err(error) = write_all(&pcm, &io, &device, channels, &samples) {
+                        warn!(device = %device, %error, "ALSA playback failed");
+                        break;
+                    }
+                }
+                Ok(AudioCommand::Flush(ack)) => {
+                    // Drop queued audio, but honour a stop that raced with flush.
+                    let mut saw_stop = false;
+                    loop {
+                        match commands.try_recv() {
+                            Ok(AudioCommand::Frame(_)) => {}
+                            Ok(AudioCommand::Flush(other)) => {
+                                let _ = other.send(());
+                            }
+                            Ok(AudioCommand::Stop) => {
+                                saw_stop = true;
+                                break;
+                            }
+                            Err(std_mpsc::TryRecvError::Empty) => break,
+                            Err(std_mpsc::TryRecvError::Disconnected) => {
+                                saw_stop = true;
+                                break;
+                            }
+                        }
+                    }
+                    if let Err(error) = pcm.drain() {
+                        debug!(device = %device, %error, "ALSA drain during flush failed");
+                        let _ = pcm.try_recover(error, true);
+                    }
+                    if let Err(error) = pcm.prepare() {
+                        warn!(device = %device, %error, "ALSA prepare after flush failed");
+                    }
+                    let _ = ack.send(());
+                    if saw_stop {
+                        break;
+                    }
+                }
+                Ok(AudioCommand::Stop) | Err(_) => {
+                    if let Err(error) = pcm.drain() {
+                        debug!(device = %device, %error, "ALSA drain during stop failed");
+                        let _ = pcm.try_recover(error, true);
+                    }
+                    break;
+                }
+            }
+        }
+
+        debug!(device = %device, "ALSA playback worker stopped");
+    }
+
+    /// Write a complete interleaved block, recovering from an underrun once.
+    fn write_all(
+        pcm: &PCM,
+        io: &alsa::pcm::IO<'_, i16>,
+        device: &str,
+        channels: usize,
+        samples: &[i16],
+    ) -> Result<(), PlaybackError> {
+        let mut offset = 0usize;
+        while offset < samples.len() {
+            match io.writei(&samples[offset..]) {
+                Ok(0) => {
                     return Err(PlaybackError::device_failed(
                         device,
-                        "ALSA wrote zero samples",
+                        "ALSA accepted zero frames",
                     ));
                 }
-                offset += consumed.min(samples.len() - offset);
-            }
-            Err(error) => {
-                if pcm.try_recover(error, true).is_ok() {
-                    debug!(device = %device, "recovered from an ALSA playback error");
-                    continue;
+                Ok(frames) => {
+                    let consumed = frames.saturating_mul(channels);
+                    if consumed == 0 {
+                        return Err(PlaybackError::device_failed(
+                            device,
+                            "ALSA wrote zero samples",
+                        ));
+                    }
+                    offset += consumed.min(samples.len() - offset);
                 }
-                return Err(PlaybackError::device_failed(
-                    device,
-                    format!("write failed: {error}"),
-                ));
+                Err(error) => {
+                    if pcm.try_recover(error, true).is_ok() {
+                        debug!(device = %device, "recovered from an ALSA playback error");
+                        continue;
+                    }
+                    return Err(PlaybackError::device_failed(
+                        device,
+                        format!("write failed: {error}"),
+                    ));
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
-}
 
-/// Open and configure a playback PCM at 48 kHz stereo S16_LE.
-fn open_pcm(config: &AlsaAudioSinkConfig) -> Result<PCM, PlaybackError> {
-    let device = config.device.clone();
-    let pcm = PCM::new(&device, Direction::Playback, false).map_err(|error| {
+    /// Open and configure a playback PCM at 48 kHz stereo S16_LE.
+    fn open_pcm(config: &AlsaAudioSinkConfig) -> Result<PCM, PlaybackError> {
+        let device = config.device.clone();
+        let pcm = PCM::new(&device, Direction::Playback, false).map_err(|error| {
         PlaybackError::device_unavailable(
             device.clone(),
             format!("cannot open ALSA playback device: {error}"),
@@ -693,58 +701,58 @@ fn open_pcm(config: &AlsaAudioSinkConfig) -> Result<PCM, PlaybackError> {
         )
     })?;
 
-    let hwp = HwParams::any(&pcm).map_err(|error| {
-        PlaybackError::device_unavailable(
-            device.clone(),
-            format!("cannot read hardware parameters: {error}"),
-            "The device may not support playback; check `aplay -l`.",
-        )
-    })?;
-    hwp.set_channels(u32::from(config.channels))
-        .map_err(|error| unavailable_param(&device, "channels", error))?;
-    hwp.set_rate(config.sample_rate, ValueOr::Nearest)
-        .map_err(|error| unavailable_param(&device, "sample rate", error))?;
-    hwp.set_format(Format::S16LE)
-        .map_err(|error| unavailable_param(&device, "S16_LE format", error))?;
-    hwp.set_access(Access::RWInterleaved)
-        .map_err(|error| unavailable_param(&device, "interleaved access", error))?;
-    hwp.set_period_size(config.period_frames as alsa::pcm::Frames, ValueOr::Nearest)
-        .map_err(|error| unavailable_param(&device, "period size", error))?;
-    hwp.set_buffer_size((config.period_frames * config.buffer_periods) as alsa::pcm::Frames)
-        .map_err(|error| unavailable_param(&device, "buffer size", error))?;
-    pcm.hw_params(&hwp)
-        .map_err(|error| unavailable_param(&device, "hardware parameters", error))?;
-    drop(hwp);
-
-    // Verify the kernel accepted exactly what the decoder produces. ALSA
-    // plugins may silently resample; reporting that as an unavailable device is
-    // more honest than labelling audio with a rate it does not have.
-    let (rate, channels, format) = {
-        let current = pcm.hw_params_current().map_err(|error| {
+        let hwp = HwParams::any(&pcm).map_err(|error| {
             PlaybackError::device_unavailable(
                 device.clone(),
-                format!("cannot read negotiated hardware parameters: {error}"),
-                "Retry opening the device.",
+                format!("cannot read hardware parameters: {error}"),
+                "The device may not support playback; check `aplay -l`.",
             )
         })?;
-        (
-            current.get_rate().unwrap_or(0),
-            current.get_channels().unwrap_or(0),
-            current.get_format().ok(),
-        )
-    };
-    if rate != config.sample_rate
-        || channels != u32::from(config.channels)
-        || format != Some(Format::S16LE)
-    {
-        warn!(
-            device = %device,
-            negotiated_rate = rate,
-            negotiated_channels = channels,
-            ?format,
-            "ALSA device did not accept 48 kHz stereo S16_LE"
-        );
-        return Err(PlaybackError::device_unavailable(
+        hwp.set_channels(u32::from(config.channels))
+            .map_err(|error| unavailable_param(&device, "channels", error))?;
+        hwp.set_rate(config.sample_rate, ValueOr::Nearest)
+            .map_err(|error| unavailable_param(&device, "sample rate", error))?;
+        hwp.set_format(Format::S16LE)
+            .map_err(|error| unavailable_param(&device, "S16_LE format", error))?;
+        hwp.set_access(Access::RWInterleaved)
+            .map_err(|error| unavailable_param(&device, "interleaved access", error))?;
+        hwp.set_period_size(config.period_frames as alsa::pcm::Frames, ValueOr::Nearest)
+            .map_err(|error| unavailable_param(&device, "period size", error))?;
+        hwp.set_buffer_size((config.period_frames * config.buffer_periods) as alsa::pcm::Frames)
+            .map_err(|error| unavailable_param(&device, "buffer size", error))?;
+        pcm.hw_params(&hwp)
+            .map_err(|error| unavailable_param(&device, "hardware parameters", error))?;
+        drop(hwp);
+
+        // Verify the kernel accepted exactly what the decoder produces. ALSA
+        // plugins may silently resample; reporting that as an unavailable device is
+        // more honest than labelling audio with a rate it does not have.
+        let (rate, channels, format) = {
+            let current = pcm.hw_params_current().map_err(|error| {
+                PlaybackError::device_unavailable(
+                    device.clone(),
+                    format!("cannot read negotiated hardware parameters: {error}"),
+                    "Retry opening the device.",
+                )
+            })?;
+            (
+                current.get_rate().unwrap_or(0),
+                current.get_channels().unwrap_or(0),
+                current.get_format().ok(),
+            )
+        };
+        if rate != config.sample_rate
+            || channels != u32::from(config.channels)
+            || format != Some(Format::S16LE)
+        {
+            warn!(
+                device = %device,
+                negotiated_rate = rate,
+                negotiated_channels = channels,
+                ?format,
+                "ALSA device did not accept 48 kHz stereo S16_LE"
+            );
+            return Err(PlaybackError::device_unavailable(
             device,
             format!(
                 "device negotiated {rate} Hz {channels} ch {format:?}, but playback requires {} Hz {} ch S16_LE",
@@ -752,43 +760,48 @@ fn open_pcm(config: &AlsaAudioSinkConfig) -> Result<PCM, PlaybackError> {
             ),
             "Use a device or plugin that supports 48 kHz stereo S16_LE, for example `plug:default`.",
         ));
+        }
+
+        pcm.prepare().map_err(|error| {
+            PlaybackError::device_unavailable(
+                device.clone(),
+                format!("cannot prepare the playback stream: {error}"),
+                "Another process may be using the device; try again once it is free.",
+            )
+        })?;
+        Ok(pcm)
     }
 
-    pcm.prepare().map_err(|error| {
+    fn unavailable_param(device: &str, parameter: &str, error: alsa::Error) -> PlaybackError {
         PlaybackError::device_unavailable(
-            device.clone(),
-            format!("cannot prepare the playback stream: {error}"),
-            "Another process may be using the device; try again once it is free.",
+            device.to_owned(),
+            format!("device cannot provide the required {parameter}: {error}"),
+            "Verify the device supports 48 kHz stereo S16_LE playback.",
         )
-    })?;
-    Ok(pcm)
+    }
+
+    pub(super) fn sanitize_thread_name(device: &str) -> String {
+        let name: String = device
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                    character
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        name.chars().take(24).collect()
+    }
 }
 
-fn unavailable_param(device: &str, parameter: &str, error: alsa::Error) -> PlaybackError {
-    PlaybackError::device_unavailable(
-        device.to_owned(),
-        format!("device cannot provide the required {parameter}: {error}"),
-        "Verify the device supports 48 kHz stereo S16_LE playback.",
-    )
-}
-
-fn sanitize_thread_name(device: &str) -> String {
-    let name: String = device
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
-                character
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    name.chars().take(24).collect()
-}
+#[cfg(target_os = "linux")]
+pub use alsa_backend::{AlsaAudioSink, AlsaAudioSinkConfig};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::time::Instant;
 
     fn block(sample_rate: u32, channels: u8, samples: Vec<i16>) -> DecodedAudio {
@@ -857,6 +870,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn wrong_audio_format_is_rejected_without_a_device() {
         // `new` does not open ALSA, so this test never needs a sound card.
         let mut sink = AlsaAudioSink::new(AlsaAudioSinkConfig::default()).unwrap();
@@ -886,6 +900,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn invalid_alsa_configuration_is_rejected_before_opening() {
         let config = AlsaAudioSinkConfig {
             period_frames: 0,
@@ -898,15 +913,17 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn thread_names_are_safe_and_bounded() {
-        assert_eq!(sanitize_thread_name("hw:1,0"), "hw-1-0");
-        assert_eq!(sanitize_thread_name("default"), "default");
-        assert!(sanitize_thread_name(&"x".repeat(100)).len() <= 24);
+        assert_eq!(alsa_backend::sanitize_thread_name("hw:1,0"), "hw-1-0");
+        assert_eq!(alsa_backend::sanitize_thread_name("default"), "default");
+        assert!(alsa_backend::sanitize_thread_name(&"x".repeat(100)).len() <= 24);
     }
 
     /// A clearly invalid device name must fail fast with a structured error
     /// rather than blocking the caller.
     #[test]
+    #[cfg(target_os = "linux")]
     fn missing_device_returns_a_structured_error_without_hanging() {
         let config = AlsaAudioSinkConfig {
             device: "ozma-playback-no-such-device".to_owned(),
@@ -940,6 +957,7 @@ mod tests {
     ///     cargo test -p ozma-playback -- --ignored real_alsa_playback
     /// ```
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires a real ALSA playback device; set OZMA_PLAYBACK_TEST_DEVICE"]
     fn real_alsa_playback_accepts_canonical_blocks() {
         let Ok(device) = std::env::var("OZMA_PLAYBACK_TEST_DEVICE") else {

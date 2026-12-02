@@ -17,10 +17,9 @@ use ozma_client::{
     VideoAssembler,
 };
 use ozma_decode::{AudioDecoder, DecodeMeta, H264Decoder, VideoDecoder};
-use ozma_playback::{
-    AlsaAudioSink, AlsaAudioSinkConfig, AudioSink, NullVideoSink, PlaybackEngine, PpmVideoSink,
-    VideoSink,
-};
+#[cfg(target_os = "linux")]
+use ozma_playback::{AlsaAudioSink, AlsaAudioSinkConfig};
+use ozma_playback::{AudioSink, NullVideoSink, PlaybackEngine, PpmVideoSink, VideoSink};
 use ozma_protocol::{ApiError, ChannelKind, SessionOffer};
 use tokio::time::timeout;
 
@@ -202,11 +201,10 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Some(Box::new(
-                AlsaAudioSink::connect(AlsaAudioSinkConfig::default()).map_err(|error| {
-                    api_error(ozma_client::codes::CLIENT_CONFIG, error.to_string())
-                })?,
-            ))
+            return Err(api_error(
+                ozma_client::codes::CLIENT_CONFIG,
+                "audio playback is currently supported only on Linux",
+            ));
         }
     } else {
         None

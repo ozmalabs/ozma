@@ -62,11 +62,14 @@ pub mod video;
 pub mod window;
 
 pub use audio::{
-    validate_audio_block, validate_audio_format, AlsaAudioSink, AlsaAudioSinkConfig, AudioRecord,
-    AudioSink, NullAudioSink, DEFAULT_BUFFER_PERIODS as DEFAULT_AUDIO_BUFFER_PERIODS,
+    validate_audio_block, validate_audio_format, AudioRecord, AudioSink, NullAudioSink,
+    PLAYBACK_CHANNELS, PLAYBACK_SAMPLE_RATE,
+};
+#[cfg(target_os = "linux")]
+pub use audio::{
+    AlsaAudioSink, AlsaAudioSinkConfig, DEFAULT_BUFFER_PERIODS as DEFAULT_AUDIO_BUFFER_PERIODS,
     DEFAULT_PERIOD_FRAMES as DEFAULT_AUDIO_PERIOD_FRAMES,
-    DEFAULT_QUEUE_CAPACITY as DEFAULT_AUDIO_QUEUE_CAPACITY, PLAYBACK_CHANNELS,
-    PLAYBACK_SAMPLE_RATE,
+    DEFAULT_QUEUE_CAPACITY as DEFAULT_AUDIO_QUEUE_CAPACITY,
 };
 pub use engine::{EngineConfig, PlaybackEngine, PlaybackStats};
 pub use error::{playback_codes, PlaybackError};
