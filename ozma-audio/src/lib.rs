@@ -158,8 +158,9 @@ pub use model::{
     MediaTransportAction, MediaTransportCapabilities,
 };
 pub use multi_source_sync::{
-    MultiSourcePcmSynchronizer, SourceSyncStats, SyncError, MAX_SYNC_BLOCK_FRAMES,
-    MAX_SYNC_QUEUE_BYTES, MAX_SYNC_SEGMENTS_PER_SOURCE, MAX_SYNC_SOURCES,
+    DriftEstimateError, MultiSourcePcmSynchronizer, QpcDriftEstimator, SourceSyncStats, SyncError,
+    MAX_SYNC_BLOCK_FRAMES, MAX_SYNC_DRIFT_PPM, MAX_SYNC_QUEUE_BYTES, MAX_SYNC_SEGMENTS_PER_SOURCE,
+    MAX_SYNC_SOURCES,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pcm_convert::{decode_pcm, encode_pcm};

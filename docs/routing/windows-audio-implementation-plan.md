@@ -38,9 +38,15 @@ Windows runtime behavior has not yet been qualified.
   bounded linear resampling path for a caller-measured source clock error up to
   ±2,000 ppm. It carries fractional phase and the boundary sample across
   packets, uses preallocated storage, and keeps packet placement tied to QPC.
-  It does not estimate the error, provide a high-quality audio resampler, or
-  qualify live drift behavior; the experimental relay still needs an estimator
-  and Windows hardware validation before claiming drift correction in use.
+  `QpcDriftEstimator` now estimates source frames-per-QPC error over a caller-
+  selected window and smooths successive in-range measurements with a 1/4 EWMA
+  update. It resets after timestamp discontinuity, a gap longer than four
+  windows, or an out-of-range measurement. Callers must supply packet-start
+  timestamps and frame counts from the same source; scheduling jitter can bias
+  short windows. The estimator is not wired into the Windows relay, does not
+  provide a high-quality audio resampler, and does not qualify live drift
+  behavior. Windows hardware validation remains required before claiming drift
+  correction in use.
 
 - Commit `977ee05` adds the endpoint's current shared-mode mix format to the
   Windows endpoint graph and Audio panel: channel count, sample rate, bit depth,

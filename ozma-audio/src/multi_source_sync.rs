@@ -21,6 +21,144 @@ pub const MAX_SYNC_QUEUE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_SYNC_SEGMENTS_PER_SOURCE: usize = 128;
 /// Maximum caller-supplied source clock correction, in parts per million.
 pub const MAX_SYNC_DRIFT_PPM: i32 = 2_000;
+/// Default upper bound for one drift measurement window before a discontinuity reset.
+const MAX_DRIFT_WINDOW_MULTIPLIER: u64 = 4;
+
+/// Why a QPC drift estimate could not be updated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriftEstimateError {
+    InvalidConfiguration,
+    InvalidPacket,
+    TimestampDiscontinuity,
+    FrameCountOverflow,
+    OutOfRange,
+}
+
+/// Estimates source sample-clock error from packet-start QPC timestamps and
+/// packet frame counts. The estimate is intentionally independent of any
+/// capture API so callers must ensure both values describe the same source.
+/// Use a long `measurement_window_qpc` (typically at least one second) to
+/// reduce callback scheduling jitter.
+#[derive(Clone, Debug)]
+pub struct QpcDriftEstimator {
+    sample_rate_hz: u32,
+    qpc_frequency: u64,
+    measurement_window_qpc: u64,
+    baseline_qpc: Option<u64>,
+    last_qpc: Option<u64>,
+    frames_since_baseline: u64,
+    smoothed_ppm: Option<f64>,
+}
+
+impl QpcDriftEstimator {
+    /// Construct an estimator with a caller-selected observation window.
+    pub fn new(
+        sample_rate_hz: u32,
+        qpc_frequency: u64,
+        measurement_window_qpc: u64,
+    ) -> Result<Self, DriftEstimateError> {
+        if sample_rate_hz == 0 || qpc_frequency == 0 || measurement_window_qpc == 0 {
+            return Err(DriftEstimateError::InvalidConfiguration);
+        }
+        measurement_window_qpc
+            .checked_mul(MAX_DRIFT_WINDOW_MULTIPLIER)
+            .ok_or(DriftEstimateError::InvalidConfiguration)?;
+        Ok(Self {
+            sample_rate_hz,
+            qpc_frequency,
+            measurement_window_qpc,
+            baseline_qpc: None,
+            last_qpc: None,
+            frames_since_baseline: 0,
+            smoothed_ppm: None,
+        })
+    }
+
+    /// Observe a packet whose timestamp is its first frame's QPC position.
+    /// Positive ppm means the source clock produces frames faster than its
+    /// nominal rate. The first packet establishes a baseline and returns None.
+    /// Estimates use an EWMA with a 1/4 update weight. A backwards timestamp,
+    /// long gap, or out-of-range result resets the estimator to avoid carrying
+    /// stale correction across a stream discontinuity.
+    pub fn observe(
+        &mut self,
+        packet_start_qpc: u64,
+        packet_frames: usize,
+    ) -> Result<Option<i32>, DriftEstimateError> {
+        if packet_frames == 0 || packet_frames > MAX_SYNC_BLOCK_FRAMES {
+            self.reset();
+            return Err(DriftEstimateError::InvalidPacket);
+        }
+        let packet_frames =
+            u64::try_from(packet_frames).map_err(|_| DriftEstimateError::FrameCountOverflow)?;
+        let Some(baseline_qpc) = self.baseline_qpc else {
+            self.seed(packet_start_qpc, packet_frames);
+            return Ok(None);
+        };
+        let Some(last_qpc) = self.last_qpc else {
+            self.seed(packet_start_qpc, packet_frames);
+            return Ok(None);
+        };
+        if packet_start_qpc <= last_qpc {
+            self.reset();
+            self.seed(packet_start_qpc, packet_frames);
+            return Err(DriftEstimateError::TimestampDiscontinuity);
+        }
+        let elapsed_qpc = packet_start_qpc
+            .checked_sub(baseline_qpc)
+            .ok_or(DriftEstimateError::TimestampDiscontinuity)?;
+        let max_gap = self
+            .measurement_window_qpc
+            .saturating_mul(MAX_DRIFT_WINDOW_MULTIPLIER);
+        if elapsed_qpc > max_gap {
+            self.reset();
+            self.seed(packet_start_qpc, packet_frames);
+            return Ok(None);
+        }
+
+        if elapsed_qpc >= self.measurement_window_qpc {
+            let expected_frames =
+                elapsed_qpc as f64 * f64::from(self.sample_rate_hz) / self.qpc_frequency as f64;
+            let measured_ppm =
+                (self.frames_since_baseline as f64 / expected_frames - 1.0) * 1_000_000.0;
+            if !measured_ppm.is_finite() || measured_ppm.abs() > f64::from(MAX_SYNC_DRIFT_PPM) {
+                self.reset();
+                self.seed(packet_start_qpc, packet_frames);
+                return Err(DriftEstimateError::OutOfRange);
+            }
+            let smoothed = self.smoothed_ppm.map_or(measured_ppm, |previous| {
+                previous + (measured_ppm - previous) * 0.25
+            });
+            self.smoothed_ppm = Some(smoothed);
+            self.seed(packet_start_qpc, packet_frames);
+            return Ok(Some(smoothed.round() as i32));
+        }
+
+        self.frames_since_baseline = self
+            .frames_since_baseline
+            .checked_add(packet_frames)
+            .ok_or_else(|| {
+                self.reset();
+                DriftEstimateError::FrameCountOverflow
+            })?;
+        self.last_qpc = Some(packet_start_qpc);
+        Ok(self.smoothed_ppm.map(|ppm| ppm.round() as i32))
+    }
+
+    /// Drop the current window and any smoothed estimate.
+    pub fn reset(&mut self) {
+        self.baseline_qpc = None;
+        self.last_qpc = None;
+        self.frames_since_baseline = 0;
+        self.smoothed_ppm = None;
+    }
+
+    fn seed(&mut self, qpc: u64, packet_frames: u64) {
+        self.baseline_qpc = Some(qpc);
+        self.last_qpc = Some(qpc);
+        self.frames_since_baseline = packet_frames;
+    }
+}
 
 struct DriftResampler {
     phase: f64,
@@ -707,5 +845,76 @@ mod tests {
         assert_eq!(sync.source_stats(0).unwrap().queued_frames, 499);
         sync.render(499, 499).unwrap();
         assert_eq!(sync.source_stats(0).unwrap().underrun_frames, 0);
+    }
+
+    #[test]
+    fn qpc_drift_estimator_reports_nominal_and_positive_clock_error() {
+        let mut nominal = QpcDriftEstimator::new(1_000, 1_000_000, 1_000_000).unwrap();
+        assert_eq!(nominal.observe(0, 100).unwrap(), None);
+        for packet in 1..=10 {
+            let estimate = nominal.observe(packet * 100_000, 100).unwrap();
+            if packet == 10 {
+                assert_eq!(estimate, Some(0));
+            }
+        }
+
+        let mut faster = QpcDriftEstimator::new(1_000, 1_000_000, 1_000_000).unwrap();
+        assert_eq!(faster.observe(0, 100).unwrap(), None);
+        let mut estimate = None;
+        for packet in 1..=11 {
+            estimate = faster.observe(packet * 99_990, 100).unwrap();
+        }
+        assert_eq!(estimate, Some(100));
+
+        let mut slower = QpcDriftEstimator::new(1_000, 1_000_000, 1_000_000).unwrap();
+        slower.observe(0, 100).unwrap();
+        let mut estimate = None;
+        for packet in 1..=11 {
+            estimate = slower.observe(packet * 100_010, 100).unwrap();
+        }
+        assert_eq!(estimate, Some(-100));
+    }
+
+    #[test]
+    fn qpc_drift_estimator_smooths_and_resets_after_discontinuities() {
+        let mut estimator = QpcDriftEstimator::new(1_000, 1_000_000, 1_000_000).unwrap();
+        estimator.observe(0, 1_001).unwrap();
+        assert_eq!(estimator.observe(1_000_000, 1_000).unwrap(), Some(1_000));
+        assert_eq!(estimator.observe(2_000_000, 1_000).unwrap(), Some(750));
+        assert_eq!(
+            estimator.observe(1_500_000, 100).unwrap_err(),
+            DriftEstimateError::TimestampDiscontinuity
+        );
+        assert_eq!(estimator.observe(1_600_000, 100).unwrap(), None);
+
+        // A long pause drops the stale correction and starts a fresh window.
+        assert_eq!(estimator.observe(7_000_001, 100).unwrap(), None);
+    }
+
+    #[test]
+    fn qpc_drift_estimator_rejects_invalid_and_out_of_range_measurements() {
+        assert_eq!(
+            QpcDriftEstimator::new(0, 1_000_000, 1_000).err(),
+            Some(DriftEstimateError::InvalidConfiguration)
+        );
+        assert_eq!(
+            QpcDriftEstimator::new(1_000, 1_000_000, 0).err(),
+            Some(DriftEstimateError::InvalidConfiguration)
+        );
+        assert_eq!(
+            QpcDriftEstimator::new(1_000, 1_000_000, u64::MAX / 4 + 1).err(),
+            Some(DriftEstimateError::InvalidConfiguration)
+        );
+        let mut estimator = QpcDriftEstimator::new(1_000, 1_000_000, 1_000_000).unwrap();
+        assert_eq!(
+            estimator.observe(0, 0),
+            Err(DriftEstimateError::InvalidPacket)
+        );
+        estimator.observe(0, 1_003).unwrap();
+        assert_eq!(
+            estimator.observe(1_000_000, 1_000),
+            Err(DriftEstimateError::OutOfRange)
+        );
+        assert_eq!(estimator.observe(2_000_000, 1_000).unwrap(), Some(0));
     }
 }
