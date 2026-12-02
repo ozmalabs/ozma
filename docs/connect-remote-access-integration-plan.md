@@ -196,17 +196,19 @@ route changes.
   Connect's proof verification, atomic grant consume, short-lease renewal, and adapter mTLS
   routes are implemented and passed the
   synthetic staging acceptance above. The public `ConnectClient` now exposes
-  typed user-bearer signal methods used by the native WebRTC offerer. No
-  controller-side adapter invokes the signer, consumes the grant, or renews the
-  lease yet, so a deployable service channel is not available. TURN remains
+  typed user-bearer signal methods used by the native WebRTC offerer. The
+  controller-side adapter now invokes the signer, consumes the grant, and
+  renews the lease. Deployed v2 and external acceptance remain required before
+  selected users can be enabled. TURN remains
   disabled pending paired-peer policy proof; if enabled later it will relay
   opaque DTLS packets only, never authorize service requests.
 - Keep controller-user authentication separate from Connect account auth. The
   proposed selected-tester flow below provisions a local controller user and
   uses a fixed `auth.login` operation after channel admission; the adapter
   retains that user's JWT only for the channel and preserves target scopes.
-  This flow is not implemented, and its credential UX and adapter handling
-  still need validation. Never forward a Connect bearer as a controller JWT.
+  The client and adapter now implement this flow; selected-user UX and external
+  credential-handling acceptance remain. Never forward a Connect bearer as a
+  controller JWT.
 - Treat the five-minute ticket expiry as the admission deadline. After
   admission, have the controller adapter renew an authenticated status lease
   every 5–10 seconds, with each lease capped at 10 seconds. Revoke or invalid
@@ -286,14 +288,14 @@ route changes.
   controller authentication enabled because the current disabled-auth mode
   grants all scopes. Do not forward or reinterpret Connect bearer tokens as
   controller credentials.
-- **Proposed selected-tester credential flow (not implemented):** Connect
+- **Selected-tester credential flow (implemented; external acceptance open):** Connect
   invitation acceptance proves access to Connect, not to an Ozma controller.
   For alpha, an operator separately provisions each selected tester as a local
   controller user and grants that user only the required node `use`
   permissions. The user supplies the controller username/password in the
   Connect client after the adapter has verified device proof, atomically
   consumed the Connect grant, and opened the admitted WebRTC DataChannel. Add
-  one fixed `auth.login` adapter operation that submits those credentials only
+  one fixed `auth.login` adapter operation submits those credentials only
   to the controller's existing `POST /api/v1/auth/token` endpoint over its
   local trusted interface. Require a non-empty username and an enabled local
   `UserManager`; do not fall back to the legacy password-only admin token path.
@@ -310,22 +312,21 @@ route changes.
   successful authentication. Logout closes the channel; a fresh channel is
   required for another login. Do not add arbitrary path forwarding. Controller
   users and their passwords remain managed locally for alpha; automatic
-  provisioning/identity federation is deferred. Code can start on the fixed adapter login contract
-  and its credential-handling review, but end-to-end implementation must wait
-  for the answerer/admission path and selected-tester UX to be designed.
+  provisioning/identity federation is deferred. Verify credential handling
+  during deployed end-to-end acceptance before selected-user rollout.
 - **DataChannel RPC v1 framing and local transport experiment:** the public
   `ozma-client/src/service_rpc.rs` defines strict typed request/response frames,
   with an 8 KiB request bound and 64 KiB response bound. The isolated
   `ozma-controller-service` crate tests a local loopback DataChannel and has a
-  fixed read-only dispatcher. These are local building blocks only: the crate
-  is not wired to Connect, controller authentication, or a remote sidecar. Use
+  fixed read-only dispatcher and production sidecar. This path is now wired to
+  Connect admission and controller authentication; external acceptance remains. Use
   one ordered, reliable DataChannel and UTF-8 JSON messages. The implemented
   frame shape uses `contract_version`, `request_id`, `operation`, and optional
   `node_id`; success frames echo the version, request ID, and operation with a
   typed `result`, while error frames carry a finite `error.code` and no free-
   form message. It supports only `controller.summary`, `nodes.list`, and
-  `nodes.get_status`; it does not yet encode the proposed `auth.login` request
-  or a `type`/`payload` envelope. The adapter must map these fields to the
+  `nodes.get_status` plus the fixed `auth.login` request; it does not use a
+  `type`/`payload` envelope. The adapter maps these fields to the
   controller's existing `/api/v1/remote-control` request model and maintain
   controller authentication separately. Reject unknown fields, versions,
   operations, and malformed IDs; never accept URLs, paths, host/port, or
@@ -342,8 +343,8 @@ route changes.
   controller, and service tuple, but must still call the existing target RPC
   under a real controller JWT so target-side scopes and node permissions are
   checked on every request. The proposed local-user login/bootstrap is a
-  contract, not implemented behavior; do not ship a channel adapter that
-  substitutes a Connect token or silently bypasses controller auth. Bind
+  flow is implemented; do not ship a channel adapter that substitutes a
+  Connect token or silently bypasses controller auth. Bind
   admission to the Ed25519 proof challenge and exact service tuple; keep
   target-side authorization active after transport admission.
 - Reuse of the current node media helper is only a transport prototype option
