@@ -603,3 +603,10 @@ fn json_policy_loader_parses_versions_unknown_dimensions_and_rejects_bad_json() 
     );
     assert!(matches!(wrong_type, Err(ApertureError::InvalidJson { .. })));
 }
+
+#[test]
+fn policy_document_rejects_oversized_json_before_parsing() {
+    let oversized = "x".repeat(ozma_aperture::MAX_POLICY_JSON_BYTES + 1);
+    let error = PolicyDocument::from_json(&oversized).unwrap_err();
+    assert!(matches!(error, ApertureError::InvalidJson { .. }));
+}

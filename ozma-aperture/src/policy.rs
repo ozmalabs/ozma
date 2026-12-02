@@ -8,6 +8,13 @@ use crate::error::ApertureError;
 use crate::evaluate::{evaluate_with_policy_version, Evaluation};
 use crate::frame::Frame;
 
+/// Maximum serialized policy document accepted by the API parser.
+///
+/// Policy documents can arrive from a remote controller.  Rejecting oversized
+/// input before handing it to `serde_json` keeps malformed clients from
+/// forcing an unbounded parse allocation.
+pub const MAX_POLICY_JSON_BYTES: usize = 8 * 1024 * 1024;
+
 /// A policy manifest: the endpoint's maximum aperture plus the frames that are
 /// in force for a profile.
 ///
@@ -31,6 +38,14 @@ impl PolicyDocument {
     /// Unknown dimensions are preserved. Unknown enum tokens are preserved and
     /// fail closed if they ever conflict with a different value.
     pub fn from_json(json: &str) -> Result<Self, ApertureError> {
+        if json.len() > MAX_POLICY_JSON_BYTES {
+            return Err(ApertureError::InvalidJson {
+                message: format!(
+                    "policy document exceeds the {} byte limit",
+                    MAX_POLICY_JSON_BYTES
+                ),
+            });
+        }
         serde_json::from_str(json).map_err(|error| ApertureError::InvalidJson {
             message: error.to_string(),
         })

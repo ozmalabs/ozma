@@ -70,4 +70,4 @@ pub use evaluate::{
     Receipt, Residual, ResidualEntry, UNVERSIONED_POLICY,
 };
 pub use frame::{Frame, Proposal, Provenance, Recourse};
-pub use policy::PolicyDocument;
+pub use policy::{PolicyDocument, MAX_POLICY_JSON_BYTES};
