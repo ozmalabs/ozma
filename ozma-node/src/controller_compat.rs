@@ -11099,11 +11099,11 @@ fn audio_intent_store_unsupported() -> Response {
         StatusCode::NOT_IMPLEMENTED,
         "audio-routing-intent-store-unsupported",
         "audio routing intent storage is not enabled on this node",
-        Some(
-            "Start ozma-node with --audio-router pipewire|pulseaudio and \
-             --audio-routing-store <path> (or OZMA_AUDIO_ROUTING_STORE) to opt in. \
-             This endpoint stores intent only and does not apply routes.",
-        ),
+        Some(if cfg!(windows) {
+            "Start ozma-node with --audio-routing-store <path> (or OZMA_AUDIO_ROUTING_STORE) to persist intent on Windows; an audio router is not required. This endpoint stores intent only and does not apply routes."
+        } else {
+            "Start ozma-node with --audio-router pipewire|pulseaudio and --audio-routing-store <path> (or OZMA_AUDIO_ROUTING_STORE) to opt in. This endpoint stores intent only and does not apply routes."
+        }),
     )
 }
 

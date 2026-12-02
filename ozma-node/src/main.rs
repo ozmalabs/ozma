@@ -515,6 +515,7 @@ pub struct Args {
     pub audio_profile_dir: Option<std::path::PathBuf>,
 
     /// Opt-in file for durable Plumb and route intent; it does not apply routes.
+    /// Windows can persist intent without configuring an audio graph router.
     #[arg(long, env = "OZMA_AUDIO_ROUTING_STORE", value_name = "PATH")]
     pub audio_routing_store: Option<std::path::PathBuf>,
 
@@ -5356,10 +5357,17 @@ where
 /// intent store remains available because it does not operate on the graph.
 async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     let kind = config.audio_router;
+    let intent_store = config
+        .audio_routing_store
+        .clone()
+        .map(AudioIntentStore::new)
+        .map(Arc::new);
     if !kind.is_configured() {
         #[cfg(windows)]
         {
-            return Some(attach_platform_audio_services(AudioControl::unconfigured()));
+            return Some(attach_platform_audio_services(
+                AudioControl::unconfigured().with_intent_store(intent_store),
+            ));
         }
         #[cfg(not(windows))]
         {
@@ -5370,11 +5378,6 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         .audio_profile_dir
         .clone()
         .map(RoomProfileStore::new)
-        .map(Arc::new);
-    let intent_store = config
-        .audio_routing_store
-        .clone()
-        .map(AudioIntentStore::new)
         .map(Arc::new);
     // A fresh process cannot own a filter-chain child from an earlier run. Clear
     // any stale active record before a new apply can write one; the child itself

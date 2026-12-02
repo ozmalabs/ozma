@@ -1307,6 +1307,7 @@ pub struct NodeConfig {
     /// Opt-in directory for the last measured room-correction profile.
     pub audio_profile_dir: Option<PathBuf>,
     /// Opt-in file for durable audio routing intent (not live graph state).
+    /// Windows permits this without a configured audio graph router.
     pub audio_routing_store: Option<PathBuf>,
     /// ffmpeg executable used by VNC capture and HLS.
     pub ffmpeg_bin: PathBuf,
@@ -1829,10 +1830,9 @@ impl NodeConfig {
         validate_path("--audio-track-root", self.audio_track_root.as_deref())?;
         validate_path("--audio-profile-dir", self.audio_profile_dir.as_deref())?;
         validate_path("--audio-routing-store", self.audio_routing_store.as_deref())?;
+        #[cfg(not(windows))]
         if self.audio_routing_store.is_some() && !self.audio_router.is_configured() {
-            return Err(
-                "--audio-routing-store requires --audio-router pipewire or pulseaudio".to_owned(),
-            );
+            return Err("--audio-routing-store requires --audio-router pipewire or pulseaudio on this platform".to_owned());
         }
         if self
             .webrtc_audio_source
