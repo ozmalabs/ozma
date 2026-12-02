@@ -53,6 +53,15 @@ jobs:
       - name: Check ozma-node (Windows cross-platform gate)
         run: cargo check -p ozma-node --target x86_64-pc-windows-msvc
 
+      - name: Check ozma-node Windows test targets
+        run: cargo check -p ozma-node --tests --target x86_64-pc-windows-msvc
+
+      - name: Test Windows process mute notification coalescing
+        run: cargo test -p ozma-node --lib --target x86_64-pc-windows-msvc windows_process_mute_lease::tests::session_created_refresh_signal_is_bounded_and_coalesced
+
+      - name: Test ozma-audio
+        run: cargo test -p ozma-audio --target x86_64-pc-windows-msvc
+
       - name: Test ozma-agent
         run: cargo test -p ozma-agent
 
