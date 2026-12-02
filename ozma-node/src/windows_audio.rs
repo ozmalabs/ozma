@@ -7,17 +7,22 @@
 use ozma_audio::{
     AudioCapabilities, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
     AudioNativeChannelConfiguration, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
+    AudioStream,
 };
 use windows::core::{Interface, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Foundation::{CloseHandle, RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, IAudioChannelConfig,
-    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart, MMDeviceEnumerator, DEVICE_STATE,
-    DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
+    AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
+    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart, ISimpleAudioVolume, MMDeviceEnumerator,
+    DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
@@ -25,6 +30,7 @@ const DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
     pid: 14,
 };
+const MAX_AUDIO_SESSION_STREAMS: usize = 4096;
 
 struct ComGuard {
     should_uninitialize: bool,
@@ -68,7 +74,7 @@ pub fn discover_endpoints() -> Result<Vec<AudioEndpoint>, String> {
             .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
 
     let mut endpoints = Vec::new();
-    for (flow, direction) in [
+    'flows: for (flow, direction) in [
         (eRender, AudioDirection::Sink),
         (eCapture, AudioDirection::Source),
     ] {
@@ -86,6 +92,180 @@ pub fn discover_endpoints() -> Result<Vec<AudioEndpoint>, String> {
     }
     endpoints.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(endpoints)
+}
+
+/// Enumerate Core Audio application sessions on active render and capture
+/// endpoints. Session volume/mute capability is reported separately from
+/// graph routing; this inventory does not capture audio or route streams.
+pub fn discover_streams() -> Result<Vec<AudioStream>, String> {
+    let _com = ComGuard::initialize()?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
+
+    let mut streams = Vec::new();
+    for (flow, direction) in [
+        (eRender, AudioDirection::Source),
+        (eCapture, AudioDirection::Sink),
+    ] {
+        let Ok(devices) = (unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) })
+        else {
+            continue;
+        };
+        let Ok(count) = (unsafe { devices.GetCount() }) else {
+            continue;
+        };
+        for index in 0..count {
+            let Ok(device) = (unsafe { devices.Item(index) }) else {
+                continue;
+            };
+            let Ok(endpoint_id) = (unsafe { device.GetId() }) else {
+                continue;
+            };
+            let Ok(endpoint_id) = (unsafe { pwstr_to_string_and_free(endpoint_id) }) else {
+                continue;
+            };
+            let Ok(manager): Result<IAudioSessionManager2, _> =
+                (unsafe { device.Activate(CLSCTX_ALL, None) })
+            else {
+                continue;
+            };
+            let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
+                continue;
+            };
+            let Ok(session_count) = (unsafe { sessions.GetCount() }) else {
+                continue;
+            };
+            for session_index in 0..session_count {
+                let Ok(control) = (unsafe { sessions.GetSession(session_index) }) else {
+                    continue;
+                };
+                let Ok(control): Result<IAudioSessionControl2, _> = control.cast() else {
+                    continue;
+                };
+                let Ok(state) = (unsafe { control.GetState() }) else {
+                    continue;
+                };
+                if state == AudioSessionStateExpired {
+                    continue;
+                }
+                streams.push(stream_from_session(
+                    &control,
+                    &endpoint_id,
+                    direction,
+                    state,
+                    session_index,
+                ));
+                if streams.len() >= MAX_AUDIO_SESSION_STREAMS {
+                    break 'flows;
+                }
+            }
+        }
+    }
+    streams.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(streams)
+}
+
+fn stream_from_session(
+    session: &IAudioSessionControl2,
+    endpoint_id: &str,
+    direction: AudioDirection,
+    state: windows::Win32::Media::Audio::AudioSessionState,
+    session_index: i32,
+) -> AudioStream {
+    let raw_session_id = unsafe { session.GetSessionInstanceIdentifier() }
+        .ok()
+        .and_then(|value| unsafe { pwstr_to_string_and_free(value).ok() });
+    let session_discriminator = raw_session_id
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("session-index-{session_index}"));
+    let process_id = unsafe { session.GetProcessId() }.unwrap_or(0);
+    let is_system_sounds = unsafe { session.IsSystemSoundsSession() } == S_OK;
+    let executable_path = if is_system_sounds {
+        None
+    } else {
+        process_image_path(process_id)
+    };
+    let identity_unavailable = !is_system_sounds && executable_path.is_none();
+    let application_id = if is_system_sounds {
+        "windows.system-sounds".to_owned()
+    } else if let Some(path) = executable_path.as_deref() {
+        format!("exe:{}", path.to_lowercase())
+    } else {
+        // The fallback is unique to this live session and cannot accidentally
+        // match a rule targeting every process without an accessible path.
+        format!("windows.session.unknown:{endpoint_id}:{session_discriminator}")
+    };
+    let raw_name = unsafe { session.GetDisplayName() }
+        .ok()
+        .and_then(|value| unsafe { pwstr_to_string_and_free(value).ok() })
+        .filter(|name| !name.trim().is_empty());
+    let name = raw_name.unwrap_or_else(|| {
+        application_id
+            .strip_prefix("exe:")
+            .and_then(|path| path.rsplit(['\\', '/']).next())
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Application audio session")
+            .to_owned()
+    });
+    let volume_available = session
+        .cast::<ISimpleAudioVolume>()
+        .ok()
+        .is_some_and(|volume| unsafe {
+            volume.GetMasterVolume().is_ok() && volume.GetMute().is_ok()
+        });
+    let active = state == AudioSessionStateActive;
+    let stable_identity = format!("{endpoint_id}:{application_id}:{session_discriminator}");
+    AudioStream {
+        id: format!("windows.wasapi.stream:{stable_identity}"),
+        application_id,
+        name,
+        direction,
+        endpoint_id: Some(format!("windows.wasapi:{endpoint_id}")),
+        capabilities: AudioCapabilities {
+            // The session inventory exposes control metadata only. It does
+            // not provide PCM capture or a stream to which Ozma can render.
+            capture: false,
+            playback: false,
+            routing: false,
+            volume: volume_available,
+            mute: volume_available,
+            ..AudioCapabilities::default()
+        },
+        runtime: AudioRuntime {
+            status: if active { AudioRuntimeStatus::Active } else { AudioRuntimeStatus::Idle },
+            backend: Some("windows.wasapi".to_owned()),
+            backend_object_id: raw_session_id,
+            detail: Some(format!(
+                "Core Audio session; process_id={process_id}; application identity {}; volume and mute are session controls only; routing and audio capture are not provided",
+                if identity_unavailable { "unavailable" } else { "resolved" }
+            )),
+        },
+    }
+}
+
+fn process_image_path(process_id: u32) -> Option<String> {
+    if process_id == 0 {
+        return None;
+    }
+    let process =
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) }.ok()?;
+    let mut buffer = vec![0u16; 32768];
+    let mut length = buffer.len() as u32;
+    let result = unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    };
+    unsafe {
+        CloseHandle(process).ok();
+    }
+    result.ok()?;
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
 }
 
 /// Read an endpoint's native speaker configuration through DeviceTopology.

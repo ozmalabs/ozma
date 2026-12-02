@@ -45,6 +45,7 @@ use futures_util::stream;
 use ozma_audio::{
     next_eq_sink_name, validate_profile, AudioEndpoint, AudioError, AudioMediaCommandResult,
     AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
+    AudioStream,
     AudioRouter, AudioIntentDocument, AudioIntentStore, AudioSourceProfile, MediaTransportAction,
     RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
     DEFAULT_EQ_RATE,
@@ -1545,6 +1546,7 @@ pub trait AudioMediaService: Send + Sync {
 #[async_trait::async_trait]
 pub trait AudioEndpointService: Send + Sync {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
+    async fn streams(&self) -> Result<Vec<AudioStream>, String>;
     async fn native_channel_configuration(
         &self,
         endpoint_id: String,
@@ -1577,6 +1579,12 @@ impl AudioEndpointService for WindowsAudioEndpointService {
         tokio::task::spawn_blocking(crate::windows_audio::discover_endpoints)
             .await
             .map_err(|error| format!("Windows endpoint inventory worker failed: {error}"))?
+    }
+
+    async fn streams(&self) -> Result<Vec<AudioStream>, String> {
+        tokio::task::spawn_blocking(crate::windows_audio::discover_streams)
+            .await
+            .map_err(|error| format!("Windows session inventory worker failed: {error}"))?
     }
 
     async fn native_channel_configuration(
@@ -4943,6 +4951,7 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
         .route("/audio/endpoints", get(audio_endpoints_get))
+        .route("/audio/streams", get(audio_streams_get))
         .route(
             "/audio/endpoints/native-channel-configuration",
             get(audio_native_channel_configuration_get),
@@ -10469,6 +10478,34 @@ async fn audio_endpoints_get(State(state): State<ConnectionState>) -> Response {
             "ok": true,
             "backend": "windows.wasapi",
             "endpoints": endpoints,
+        }))
+        .into_response(),
+        Err(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+/// `GET /audio/streams` — list Core Audio app sessions, without claiming
+/// graph routing or providing an audio capture stream.
+async fn audio_streams_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_endpoint_service_unsupported();
+    };
+    let Some(service) = control.endpoint_service() else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.streams().await {
+        Ok(streams) => Json(serde_json::json!({
+            "ok": true,
+            "backend": "windows.wasapi",
+            "limit": 4096,
+            "truncated": streams.len() >= 4096,
+            "streams": streams,
+            "semantics": {
+                "inventory": "Core Audio sessions only",
+                "volume_mute": "per-session controls when advertised",
+                "routing": false,
+                "audio_capture": false
+            }
         }))
         .into_response(),
         Err(error) => audio_endpoint_service_unavailable(&error),
