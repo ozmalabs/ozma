@@ -568,6 +568,39 @@ mod tests {
         Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse test signing key")
     }
 
+    #[test]
+    fn v2_channel_transcript_matches_the_connect_conformance_vector() {
+        let context = ServiceChannelContext {
+            session_id: Uuid::parse_str("00112233-4455-6677-8899-aabbccddeeff").unwrap(),
+            device_id: Uuid::parse_str("ffeeddcc-bbaa-9988-7766-554433221100").unwrap(),
+            controller_id: Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap(),
+            adapter_id: Uuid::parse_str("fedcba98-7654-3210-fedc-ba9876543210").unwrap(),
+            client_nonce: [0x11; 32],
+            adapter_challenge: [0x22; 32],
+        };
+        let client = ClientChannelHello {
+            client_nonce: [0x11; 32],
+            client_ephemeral_key: [0x33; 32],
+        };
+        let adapter = AdapterChannelHello {
+            adapter_challenge: [0x22; 32],
+            adapter_ephemeral_key: [0x44; 32],
+            adapter_signing_public_key: [0x55; 32],
+            signature: [0; 64],
+        };
+        let transcript = transcript(&context, &client, &adapter);
+        let hash = digest::digest(&SHA256, &transcript);
+        let encoded = hash
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(
+            encoded,
+            "402cfaa4526e0a7fceb18b4e99de9d7a953cf6f517ba887e49c15b26aa8fa9e2"
+        );
+    }
+
     fn pair() -> (ServiceChannelCipher, ServiceChannelCipher) {
         let context = context();
         let client = ClientChannelHandshake::new(
