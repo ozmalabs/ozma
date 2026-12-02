@@ -34,6 +34,12 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 5 have discovery/control spikes. These are implementation milestones only;
 Windows runtime behavior has not yet been qualified.
 
+- Commit `977ee05` adds the endpoint's current shared-mode mix format to the
+  Windows endpoint graph and Audio panel: channel count, sample rate, bit depth,
+  WAVE format tag, and the extensible channel mask/subformat when present. This
+  reports the format currently selected for shared-mode mixing; it is not a
+  full inventory of formats the endpoint supports. Live hardware and format
+  qualification remain open, along with the other Windows host gates below.
 - Hosted Windows MSVC CI run `46929470372` passed the Windows agent/node
   checks, node test-target compilation, the focused session-notification and
   endpoint-loopback helper tests, `ozma-audio` and `ozma-agent` tests, and the
