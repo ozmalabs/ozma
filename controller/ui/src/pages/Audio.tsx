@@ -67,6 +67,43 @@ interface WindowsMediaSession {
   }
 }
 
+type WindowsAudioGraph = {
+  schema_version: number
+  backends: Array<{
+    id: string
+    name: string
+    runtime: { status: string; detail?: string | null }
+    capabilities: Record<string, boolean>
+  }>
+  endpoints: WindowsEndpoint[]
+  streams: WindowsStream[]
+  media_sessions: WindowsMediaSession[]
+  routes: Array<{
+    id: string
+    source_id: string
+    destination_id: string
+    enabled: boolean
+    status: string
+    runtime?: { status?: string; detail?: string | null }
+  }>
+  defaults: {
+    policy: 'follow_system' | 'keep_selected_routes'
+    system_output_id?: string | null
+    system_input_id?: string | null
+    selected_output_id?: string | null
+    selected_input_id?: string | null
+    status: string
+  }
+  truncated: boolean
+}
+
+interface WindowsAudioGraphResponse {
+  ok: boolean
+  backend: string
+  applies_routes: false
+  graph: WindowsAudioGraph
+}
+
 interface WindowsAudioControls {
   volume: number
   muted: boolean
@@ -207,49 +244,32 @@ function WindowsCoreAudioPanel({
   const [hidden, setHidden] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [streamsError, setStreamsError] = useState<string | null>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
-  const [endpoints, setEndpoints] = useState<WindowsEndpoint[]>([])
-  const [streams, setStreams] = useState<WindowsStream[]>([])
-  const [mediaSessions, setMediaSessions] = useState<WindowsMediaSession[]>([])
+  const [graph, setGraph] = useState<WindowsAudioGraph | null>(null)
+  const [appliesRoutes, setAppliesRoutes] = useState(false)
   const [truncated, setTruncated] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
-      const endpointResponse = await apiFetch(`${API}/audio/endpoints`)
-      if (endpointResponse.status === 501) {
+      const response = await apiFetch(`${API}/audio/graph`)
+      if (response.status === 501) {
         setHidden(true)
         setChecked(true)
         onSupportedChange(false)
         return
       }
-      if (!endpointResponse.ok) {
-        throw new Error(`Windows endpoint discovery failed (${endpointResponse.status})`)
+      if (!response.ok) {
+        throw new Error(`Windows audio graph unavailable (${response.status})`)
       }
-      const endpointData = await endpointResponse.json()
-      setEndpoints(endpointData.endpoints ?? [])
+      const data = (await response.json()) as WindowsAudioGraphResponse
+      setGraph(data.graph)
+      setAppliesRoutes(data.applies_routes)
+      setTruncated(Boolean(data.graph.truncated))
       setHidden(false)
       setChecked(true)
       onSupportedChange(true)
       setError(null)
-
-      const [streamsResult, mediaResult] = await Promise.allSettled([
-        windowsAudioJson<{ streams?: WindowsStream[]; truncated?: boolean }>('/audio/streams'),
-        windowsAudioJson<{ sessions?: WindowsMediaSession[] }>('/audio/media/sessions'),
-      ])
-      if (streamsResult.status === 'fulfilled') {
-        setStreams(streamsResult.value.streams ?? [])
-        setTruncated(Boolean(streamsResult.value.truncated))
-        setStreamsError(null)
-      } else {
-        setStreamsError(streamsResult.reason instanceof Error ? streamsResult.reason.message : 'App sessions unavailable')
-      }
-      if (mediaResult.status === 'fulfilled') {
-        setMediaSessions(mediaResult.value.sessions ?? [])
-        setMediaError(null)
-      } else {
-        setMediaError(mediaResult.reason instanceof Error ? mediaResult.reason.message : 'Media sessions unavailable')
-      }
+      setMediaError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Windows audio inventory unavailable')
       setChecked(true)
@@ -285,6 +305,10 @@ function WindowsCoreAudioPanel({
     return <p className="text-xs text-oz-muted">Checking for native Windows audio…</p>
   }
 
+  const endpoints = graph?.endpoints ?? []
+  const streams = graph?.streams ?? []
+  const mediaSessions = graph?.media_sessions ?? []
+  const routes = graph?.routes ?? []
   const visibleStreams = streams.slice(0, 40)
   return (
     <section className="space-y-4">
@@ -295,6 +319,22 @@ function WindowsCoreAudioPanel({
         </p>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
+
+      {graph && (
+        <div className="rounded-lg border border-white/5 bg-oz-surface px-4 py-3 space-y-1">
+          <p className="text-sm text-oz-text">
+            Default device policy: <span className="font-medium">{graph.defaults.policy.replaceAll('_', ' ')}</span>
+            {' · '}{graph.defaults.status.replaceAll('_', ' ')}
+          </p>
+          <p className="text-xs text-oz-muted">
+            System output: {graph.defaults.system_output_id ?? 'Unavailable'} · System input: {graph.defaults.system_input_id ?? 'Unavailable'}
+          </p>
+          <p className="text-xs text-oz-muted">
+            {routes.length} persisted route {routes.length === 1 ? 'intent' : 'intents'} · {routes.length ? [...new Set(routes.map((route) => route.status))].join(', ') : 'none'} · applies_routes: {String(appliesRoutes)}
+          </p>
+          <p className="text-xs text-oz-muted">Stored route intent is visible here; Windows routing is not currently applied.</p>
+        </div>
+      )}
 
       <div className="space-y-2">
         <h3 className="text-sm font-medium text-oz-text">Audio endpoints</h3>
@@ -341,7 +381,6 @@ function WindowsCoreAudioPanel({
 
       <div className="space-y-2">
         <h3 className="text-sm font-medium text-oz-text">Application audio sessions</h3>
-        {streamsError && <p className="text-xs text-red-300">{streamsError}</p>}
         {streams.length === 0 ? (
           <p className="text-sm text-oz-muted">No application sessions found.</p>
         ) : (
