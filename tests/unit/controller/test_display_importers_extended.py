@@ -466,3 +466,27 @@ Text=Visualizer
     assert {m["kind"] for m in audio_widget["modifiers"]} == {"clamp", "audio_reactive"}
     title_widget = next(w for w in res.widgets if "metertitle" in w["id"].lower())
     assert any(m["kind"] == "drop_shadow" for m in title_widget["modifiers"])
+
+
+def test_wallpaper_engine_hlsl_and_uniform_normalization() -> None:
+    import json
+    from display_importers.registry import import_source
+
+    profile = {
+        "title": "DX Ripple",
+        "type": "scene",
+        "effects": [
+            {
+                "name": "Water Ripple",
+                "file": "effects/ripple.hlsl",
+                "source": "float4 main(float2 uv) : SV_Target { return float4(uv, iTime, 1.0); }",
+                "uniforms": {"iTime": 0.0, "iResolution": [1920, 1080]},
+            }
+        ],
+    }
+    res = import_source("project.json", json.dumps(profile).encode("utf-8"), format="wallpaper_engine")
+    shader = res.extensions["shaders"][0]
+    assert shader["backend"] == "hlsl"
+    assert shader["preset"] == "custom"
+    assert shader["fallback_preset"] == "water_ripple"
+    assert shader["uniforms"] == {"time": 0.0, "resolution": [1920, 1080]}

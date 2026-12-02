@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 
 use ozma_display_ir::{
-    apply_numeric_modifier, validate_scene_shaders, validate_widget_modifiers, IrError,
-    ModifierKind, ModifierSpec, ShaderBackend, ShaderPreset, ShaderSpec, ShaderStage,
-    ShaderUniform, ShaderUniformKind, ShaderUniformValue, MAX_MODIFIERS_PER_WIDGET,
-    MAX_SHADERS_PER_SCENE, MAX_SHADER_SOURCE_BYTES,
+    apply_numeric_modifier, canonical_uniform_name, validate_scene_shaders,
+    validate_widget_modifiers, IrError, ModifierKind, ModifierSpec, RenderGraphicsApi,
+    ResolvedShaderTarget, ShaderBackend, ShaderPreset, ShaderSpec, ShaderStage, ShaderUniform,
+    ShaderUniformKind, ShaderUniformValue, MAX_MODIFIERS_PER_WIDGET, MAX_SHADERS_PER_SCENE,
+    MAX_SHADER_SOURCE_BYTES,
 };
 use serde_json::{json, Value};
 
@@ -147,6 +148,7 @@ fn builtin_and_custom_shaders_validate_and_roundtrip() {
         stage: ShaderStage::Background,
         backend: ShaderBackend::Builtin,
         preset: ShaderPreset::Aurora,
+        fallback_preset: None,
         source: None,
         uniforms: vec![
             ShaderUniform {
@@ -180,6 +182,7 @@ fn builtin_and_custom_shaders_validate_and_roundtrip() {
         stage: ShaderStage::PostProcess,
         backend: ShaderBackend::Wgsl,
         preset: ShaderPreset::Custom,
+        fallback_preset: None,
         source: Some(
             "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }"
                 .to_owned(),
@@ -202,6 +205,7 @@ fn invalid_and_oversized_shaders_are_rejected() {
         stage: ShaderStage::Fragment,
         backend: ShaderBackend::Glsl,
         preset: ShaderPreset::Custom,
+        fallback_preset: None,
         source: None,
         uniforms: vec![],
         modifiers: vec![],
@@ -237,6 +241,7 @@ fn invalid_and_oversized_shaders_are_rejected() {
         stage: ShaderStage::Background,
         backend: ShaderBackend::Builtin,
         preset: ShaderPreset::Starfield,
+        fallback_preset: None,
         source: None,
         uniforms: vec![ShaderUniform {
             name: "u_drift".to_owned(),
@@ -295,6 +300,7 @@ fn invalid_and_oversized_shaders_are_rejected() {
             stage: ShaderStage::Background,
             backend: ShaderBackend::Builtin,
             preset: ShaderPreset::Vignette,
+            fallback_preset: None,
             source: None,
             uniforms: vec![],
             modifiers: vec![],
@@ -307,4 +313,53 @@ fn invalid_and_oversized_shaders_are_rejected() {
             ..
         })
     ));
+}
+
+#[test]
+fn spirv_hlsl_vulkan_resolution_and_canonical_uniforms() {
+    let spirv_shader = ShaderSpec {
+        id: "vk-ripple".to_owned(),
+        stage: ShaderStage::PostProcess,
+        backend: ShaderBackend::Spirv,
+        preset: ShaderPreset::Custom,
+        fallback_preset: Some(ShaderPreset::WaterRipple),
+        source: Some("base64:AGFzc2VtYmx5".to_owned()),
+        uniforms: vec![],
+        modifiers: vec![],
+    };
+    spirv_shader.validate().expect("spirv shader validates");
+    assert_eq!(
+        spirv_shader.resolve_for_api(RenderGraphicsApi::Vulkan),
+        ResolvedShaderTarget::Native(ShaderBackend::Spirv)
+    );
+    assert_eq!(
+        spirv_shader.resolve_for_api(RenderGraphicsApi::WebGl),
+        ResolvedShaderTarget::FallbackBuiltin(ShaderPreset::WaterRipple)
+    );
+
+    let hlsl_shader = ShaderSpec {
+        id: "dx-effect".to_owned(),
+        stage: ShaderStage::Fragment,
+        backend: ShaderBackend::Hlsl,
+        preset: ShaderPreset::Custom,
+        fallback_preset: Some(ShaderPreset::Aurora),
+        source: Some("float4 main(float2 uv : TEXCOORD) : SV_Target { return float4(uv, 0.0, 1.0); }".to_owned()),
+        uniforms: vec![],
+        modifiers: vec![],
+    };
+    hlsl_shader.validate().expect("hlsl shader validates");
+    assert_eq!(
+        hlsl_shader.resolve_for_api(RenderGraphicsApi::Vulkan),
+        ResolvedShaderTarget::Native(ShaderBackend::Hlsl)
+    );
+    assert_eq!(
+        hlsl_shader.resolve_for_api(RenderGraphicsApi::Software),
+        ResolvedShaderTarget::FallbackBuiltin(ShaderPreset::Aurora)
+    );
+
+    assert_eq!(canonical_uniform_name("iTime"), Some("time"));
+    assert_eq!(canonical_uniform_name("g_Screen"), Some("resolution"));
+    assert_eq!(canonical_uniform_name("g_AudioSpectrum16"), Some("audio_level"));
+    assert_eq!(canonical_uniform_name("iMouse"), Some("pointer"));
+    assert_eq!(canonical_uniform_name("unknown_var"), None);
 }

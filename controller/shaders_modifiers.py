@@ -31,7 +31,47 @@ MODIFIER_KINDS = frozenset(
 )
 
 SHADER_STAGES = frozenset({"background", "fragment", "post_process"})
-SHADER_BACKENDS = frozenset({"wgsl", "glsl", "builtin"})
+SHADER_BACKENDS = frozenset({"wgsl", "glsl", "hlsl", "spirv", "builtin"})
+RENDER_API_BACKENDS: dict[str, tuple[str, ...]] = {
+    "vulkan": ("spirv", "wgsl", "glsl", "hlsl", "builtin"),
+    "webgpu": ("wgsl", "spirv", "builtin"),
+    "metal": ("wgsl", "glsl", "hlsl", "builtin"),
+    "dx12": ("hlsl", "wgsl", "builtin"),
+    "webgl": ("glsl", "builtin"),
+    "software": ("builtin",),
+}
+STANDARD_SHADER_UNIFORMS = (
+    "time",
+    "resolution",
+    "audio_level",
+    "pointer",
+    "delta_time",
+    "frame",
+)
+_UNIFORM_ALIASES: dict[str, str] = {
+    "time": "time",
+    "itime": "time",
+    "u_time": "time",
+    "g_time": "time",
+    "resolution": "resolution",
+    "iresolution": "resolution",
+    "u_resolution": "resolution",
+    "g_screen": "resolution",
+    "audio_level": "audio_level",
+    "u_audio_level": "audio_level",
+    "iaudio": "audio_level",
+    "g_audiospectrum16": "audio_level",
+    "pointer": "pointer",
+    "imouse": "pointer",
+    "u_mouse": "pointer",
+    "g_pointerposition": "pointer",
+    "delta_time": "delta_time",
+    "itimedelta": "delta_time",
+    "u_delta_time": "delta_time",
+    "frame": "frame",
+    "iframe": "frame",
+    "u_frame": "frame",
+}
 SHADER_PRESETS = frozenset(
     {
         "aurora",
@@ -167,6 +207,13 @@ def validate_shader(spec: Mapping[str, Any]) -> None:
     if "backend" in spec and spec["backend"] not in SHADER_BACKENDS:
         raise EffectValidationError(f"unknown shader backend `{spec['backend']}`")
 
+    fallback_preset = spec.get("fallback_preset")
+    if fallback_preset is not None:
+        if fallback_preset not in SHADER_PRESETS or fallback_preset == "custom":
+            raise EffectValidationError(
+                f"shader `fallback_preset` must be a built-in preset, got `{fallback_preset}`"
+            )
+
     enabled = spec.get("enabled")
     if enabled is not None and not isinstance(enabled, bool):
         raise EffectValidationError("shader `enabled` must be a boolean")
@@ -188,6 +235,105 @@ def validate_shader(spec: Mapping[str, Any]) -> None:
 
     if preset == "custom" and (not isinstance(source, str) or not source.strip()):
         raise EffectValidationError("custom shader requires non-empty `source`")
+
+
+def normalize_shader_uniforms(uniforms: Mapping[str, Any] | list[dict[str, Any]]) -> Any:
+    """Normalize ShaderToy / Wallpaper Engine uniform names to Ozma canonical names."""
+    if isinstance(uniforms, Mapping):
+        normalized: dict[str, Any] = {}
+        for key, value in uniforms.items():
+            canonical = _UNIFORM_ALIASES.get(str(key).strip().lower(), str(key))
+            normalized[canonical] = value
+        return normalized
+
+    normalized_list: list[dict[str, Any]] = []
+    for item in uniforms:
+        entry = dict(item)
+        raw_name = str(entry.get("name") or "")
+        canonical = _UNIFORM_ALIASES.get(raw_name.strip().lower())
+        if canonical:
+            entry["name"] = canonical
+        normalized_list.append(entry)
+    return normalized_list
+
+
+def transpile_hlsl_fragment_to_wgsl(source: str) -> str:
+    """Translate common HLSL fragment expressions/uniforms into WGSL-compatible form."""
+    if not isinstance(source, str) or not source.strip():
+        raise EffectValidationError("HLSL source must be a non-empty string")
+    if len(source.encode("utf-8")) > MAX_SHADER_SOURCE_BYTES:
+        raise EffectValidationError(
+            f"shader `source` exceeds maximum of {MAX_SHADER_SOURCE_BYTES} bytes"
+        )
+
+    import re
+
+    translated = source
+    replacements = (
+        (r"\bfloat4\b", "vec4<f32>"),
+        (r"\bfloat3\b", "vec3<f32>"),
+        (r"\bfloat2\b", "vec2<f32>"),
+        (r"\bfloat\b", "f32"),
+        (r"\blerp\s*\(", "mix("),
+        (r"\bfrac\s*\(", "fract("),
+        (r"\bddx\s*\(", "dpdx("),
+        (r"\bddy\s*\(", "dpdy("),
+        (r"\batan2\s*\(", "atan2("),
+        (r"\bsaturate\s*\(([^()]+)\)", r"clamp(\1, 0.0, 1.0)"),
+        (r"\bmul\s*\(\s*([^,()]+)\s*,\s*([^()]+)\s*\)", r"(\1 * \2)"),
+    )
+    for pattern, repl in replacements:
+        translated = re.sub(pattern, repl, translated)
+
+    for alias, canonical in _UNIFORM_ALIASES.items():
+        if alias != canonical:
+            translated = re.sub(rf"\b{re.escape(alias)}\b", canonical, translated, flags=re.IGNORECASE)
+
+    return (
+        "// Transpiled from HLSL to WGSL (Ozma compatibility layer)\n"
+        "struct OzmaUniforms {\n"
+        "  time: f32,\n"
+        "  delta_time: f32,\n"
+        "  audio_level: f32,\n"
+        "  frame: u32,\n"
+        "  resolution: vec2<f32>,\n"
+        "  pointer: vec4<f32>,\n"
+        "};\n"
+        "@group(0) @binding(0) var<uniform> ozma: OzmaUniforms;\n\n"
+        + translated
+    )
+
+
+def resolve_shader_for_api(spec: Mapping[str, Any], api: str = "vulkan") -> dict[str, Any]:
+    """Resolve a shader spec for ``api`` (`vulkan`, `webgpu`, `webgl`, `metal`, `dx12`, `software`)."""
+    validate_shader(spec)
+    api_key = str(api).strip().lower()
+    if api_key not in RENDER_API_BACKENDS:
+        raise EffectValidationError(f"unknown render graphics api `{api}`")
+
+    supported = RENDER_API_BACKENDS[api_key]
+    backend = str(spec.get("backend") or "builtin")
+    preset = str(spec.get("preset") or "aurora")
+    fallback = spec.get("fallback_preset") or ("aurora" if preset == "custom" else preset)
+
+    if backend in supported:
+        resolved: dict[str, Any] = {
+            "api": api_key,
+            "mode": "native",
+            "backend": backend,
+            "preset": preset,
+        }
+        if backend == "hlsl" and api_key in {"vulkan", "webgpu", "metal"} and spec.get("source"):
+            resolved["transpiled_backend"] = "wgsl"
+            resolved["transpiled_source"] = transpile_hlsl_fragment_to_wgsl(str(spec["source"]))
+        return resolved
+
+    return {
+        "api": api_key,
+        "mode": "fallback_builtin",
+        "backend": "builtin",
+        "preset": fallback,
+    }
 
 
 def evaluate_numeric_modifiers(
@@ -263,6 +409,8 @@ def build_shaders_router() -> APIRouter:
             "shader_stages": sorted(SHADER_STAGES),
             "shader_backends": sorted(SHADER_BACKENDS),
             "shader_presets": sorted(SHADER_PRESETS),
+            "render_apis": {api: list(backends) for api, backends in RENDER_API_BACKENDS.items()},
+            "standard_uniforms": list(STANDARD_SHADER_UNIFORMS),
             "limits": {
                 "max_shaders_per_scene": MAX_SHADERS_PER_SCENE,
                 "max_modifiers_per_widget": MAX_MODIFIERS_PER_WIDGET,

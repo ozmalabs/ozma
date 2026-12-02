@@ -251,8 +251,94 @@ pub enum ShaderBackend {
     Wgsl,
     /// OpenGL / WebGL / Wallpaper Engine GLSL.
     Glsl,
+    /// Direct3D / Windows / Wallpaper Engine HLSL.
+    Hlsl,
+    /// Precompiled SPIR-V binary module (base64 or hex in `source`, for Vulkan / WebGPU).
+    Spirv,
     /// Native built-in preset implemented by the target renderer without compiling source.
     Builtin,
+}
+
+/// Host graphics API target used to select or compile Ozma shaders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderGraphicsApi {
+    /// Native Vulkan (direct SPIR-V or WGSL/GLSL/HLSL via Naga/wgpu).
+    Vulkan,
+    /// Browser or native WebGPU (`wgpu`).
+    WebGpu,
+    /// Browser WebGL / OpenGL ES.
+    WebGl,
+    /// Apple Metal (via `wgpu` / Naga).
+    Metal,
+    /// Windows Direct3D 12 (via `wgpu` / Naga).
+    Dx12,
+    /// CPU / embedded software renderer (built-in presets only).
+    Software,
+}
+
+impl RenderGraphicsApi {
+    /// Ordered shader backends supported by this graphics API (most preferred first).
+    #[must_use]
+    pub const fn preferred_shader_backends(self) -> &'static [ShaderBackend] {
+        match self {
+            Self::Vulkan => &[
+                ShaderBackend::Spirv,
+                ShaderBackend::Wgsl,
+                ShaderBackend::Glsl,
+                ShaderBackend::Hlsl,
+                ShaderBackend::Builtin,
+            ],
+            Self::WebGpu => &[
+                ShaderBackend::Wgsl,
+                ShaderBackend::Spirv,
+                ShaderBackend::Builtin,
+            ],
+            Self::Metal => &[
+                ShaderBackend::Wgsl,
+                ShaderBackend::Glsl,
+                ShaderBackend::Hlsl,
+                ShaderBackend::Builtin,
+            ],
+            Self::Dx12 => &[
+                ShaderBackend::Hlsl,
+                ShaderBackend::Wgsl,
+                ShaderBackend::Builtin,
+            ],
+            Self::WebGl => &[ShaderBackend::Glsl, ShaderBackend::Builtin],
+            Self::Software => &[ShaderBackend::Builtin],
+        }
+    }
+
+    /// Return `true` if `backend` can run on this graphics API (natively or via Naga/wgpu).
+    #[must_use]
+    pub fn supports_backend(self, backend: ShaderBackend) -> bool {
+        self.preferred_shader_backends().contains(&backend)
+    }
+}
+
+/// Canonical Ozma shader uniform names shared across ShaderToy, Wallpaper Engine, and WGSL/GLSL/HLSL.
+pub const STANDARD_SHADER_UNIFORMS: &[&str] = &[
+    "time",
+    "resolution",
+    "audio_level",
+    "pointer",
+    "delta_time",
+    "frame",
+];
+
+/// Map ShaderToy / Wallpaper Engine uniform aliases to Ozma's canonical uniform name.
+#[must_use]
+pub fn canonical_uniform_name(name: &str) -> Option<&'static str> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "time" | "itime" | "u_time" | "g_time" => Some("time"),
+        "resolution" | "iresolution" | "u_resolution" | "g_screen" => Some("resolution"),
+        "audio_level" | "u_audio_level" | "iaudio" | "g_audiospectrum16" => Some("audio_level"),
+        "pointer" | "imouse" | "u_mouse" | "g_pointerposition" => Some("pointer"),
+        "delta_time" | "itimedelta" | "u_delta_time" => Some("delta_time"),
+        "frame" | "iframe" | "u_frame" => Some("frame"),
+        _ => None,
+    }
 }
 
 /// Built-in shader presets or `Custom` user-provided source.
@@ -408,6 +494,9 @@ pub struct ShaderSpec {
     pub backend: ShaderBackend,
     /// Built-in preset or `custom`.
     pub preset: ShaderPreset,
+    /// Optional built-in fallback preset when the target renderer cannot execute `backend`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_preset: Option<ShaderPreset>,
     /// Optional inline shader source (required when `preset == ShaderPreset::Custom`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -419,10 +508,45 @@ pub struct ShaderSpec {
     pub modifiers: Vec<ModifierSpec>,
 }
 
+/// Resolution outcome for executing a [`ShaderSpec`] on a concrete [`RenderGraphicsApi`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResolvedShaderTarget {
+    /// Run the shader's declared backend directly (or via Naga/wgpu translation on that API).
+    Native(ShaderBackend),
+    /// Fall back to a built-in preset because the API does not support the declared backend.
+    FallbackBuiltin(ShaderPreset),
+}
+
 impl ShaderSpec {
+    /// Resolve how this shader should execute on `api`, falling back to `fallback_preset` if needed.
+    #[must_use]
+    pub fn resolve_for_api(&self, api: RenderGraphicsApi) -> ResolvedShaderTarget {
+        if api.supports_backend(self.backend) {
+            return ResolvedShaderTarget::Native(self.backend);
+        }
+        let fallback = match self.fallback_preset {
+            Some(ShaderPreset::Custom) | None => {
+                if self.preset == ShaderPreset::Custom {
+                    ShaderPreset::Aurora
+                } else {
+                    self.preset
+                }
+            }
+            Some(preset) => preset,
+        };
+        ResolvedShaderTarget::FallbackBuiltin(fallback)
+    }
+
     /// Validate shader id, source presence/size, modifier count, uniforms, and modifiers.
     pub fn validate(&self) -> IrResult<()> {
         require_non_empty(&self.id, "shader.id")?;
+
+        if matches!(self.fallback_preset, Some(ShaderPreset::Custom)) {
+            return Err(IrError::InvalidValue {
+                field: "shader.fallback_preset",
+                message: "fallback_preset must be a built-in preset, not `custom`".to_owned(),
+            });
+        }
 
         if self.preset == ShaderPreset::Custom {
             match &self.source {

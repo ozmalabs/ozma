@@ -161,21 +161,47 @@ class WallpaperEngineImporter(BaseImporter):
         shaders: list[dict[str, Any]] = []
         raw_effects = doc.get("effects")
         if isinstance(raw_effects, list):
+            from shaders_modifiers import normalize_shader_uniforms
+
             for idx, eff in enumerate(raw_effects[:8]):
                 if isinstance(eff, dict):
                     eff_name = str(eff.get("name") or eff.get("file") or f"effect-{idx}")
                     preset = _map_effect_preset(eff_name)
-                    shaders.append(
-                        {
-                            "id": f"we-shader-{idx}",
-                            "stage": str(eff.get("stage") or "fragment"),
-                            "backend": "glsl" if eff.get("source") else "builtin",
-                            "preset": "custom" if eff.get("source") else preset,
-                            "source": str(eff["source"]) if eff.get("source") else None,
-                            "uniforms": [],
-                            "modifiers": [],
-                        }
+                    raw_source = eff.get("source")
+                    src_str = str(raw_source) if raw_source else None
+                    explicit_backend = str(eff.get("backend") or "").strip().lower()
+                    eff_file = str(eff.get("file") or "").strip().lower()
+                    if explicit_backend in {"wgsl", "glsl", "hlsl", "spirv", "builtin"}:
+                        backend = explicit_backend
+                    elif src_str:
+                        if eff_file.endswith((".hlsl", ".fx")) or "SV_Target" in src_str or "float4 " in src_str:
+                            backend = "hlsl"
+                        elif eff_file.endswith(".spv"):
+                            backend = "spirv"
+                        elif eff_file.endswith(".wgsl"):
+                            backend = "wgsl"
+                        else:
+                            backend = "glsl"
+                    else:
+                        backend = "builtin"
+                    raw_uniforms = eff.get("uniforms")
+                    uniforms = (
+                        normalize_shader_uniforms(raw_uniforms)
+                        if isinstance(raw_uniforms, (dict, list))
+                        else []
                     )
+                    shader_spec: dict[str, Any] = {
+                        "id": f"we-shader-{idx}",
+                        "stage": str(eff.get("stage") or "fragment"),
+                        "backend": backend,
+                        "preset": "custom" if src_str else preset,
+                        "source": src_str,
+                        "uniforms": uniforms,
+                        "modifiers": [],
+                    }
+                    if src_str:
+                        shader_spec["fallback_preset"] = preset
+                    shaders.append(shader_spec)
         if not shaders and wp_type in {"scene", "video"}:
             shaders.append(
                 {

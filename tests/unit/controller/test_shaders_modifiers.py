@@ -63,7 +63,7 @@ def test_constants_and_limits() -> None:
         "rotate",
     } == set(MODIFIER_KINDS)
     assert {"background", "fragment", "post_process"} == set(SHADER_STAGES)
-    assert {"wgsl", "glsl", "builtin"} == set(SHADER_BACKENDS)
+    assert {"wgsl", "glsl", "hlsl", "spirv", "builtin"} == set(SHADER_BACKENDS)
     assert {
         "aurora",
         "crt_scanlines",
@@ -127,7 +127,10 @@ def test_validate_shader_valid_and_rejection() -> None:
         validate_shader({"preset": "aurora", "stage": "vertex"})
 
     with pytest.raises(EffectValidationError, match="unknown shader backend"):
-        validate_shader({"preset": "aurora", "backend": "hlsl"})
+        validate_shader({"preset": "aurora", "backend": "metal_sl"})
+
+    with pytest.raises(EffectValidationError, match="fallback_preset"):
+        validate_shader({"preset": "aurora", "backend": "spirv", "fallback_preset": "custom"})
 
     with pytest.raises(EffectValidationError, match="non-empty"):
         validate_shader({"preset": "custom", "source": "   "})
@@ -258,3 +261,40 @@ def test_shaders_rest_api_endpoints() -> None:
         json={"value": 10.0, "modifiers": [{"kind": "nope"}]},
     )
     assert eval_bad_resp.status_code == 422
+
+
+def test_spirv_hlsl_vulkan_resolution_and_uniform_normalization() -> None:
+    from shaders_modifiers import (
+        normalize_shader_uniforms,
+        resolve_shader_for_api,
+        transpile_hlsl_fragment_to_wgsl,
+    )
+
+    spirv_spec = {
+        "preset": "custom",
+        "backend": "spirv",
+        "fallback_preset": "water_ripple",
+        "source": "base64:AGFzc2VtYmx5",
+    }
+    assert resolve_shader_for_api(spirv_spec, "vulkan")["mode"] == "native"
+    webgl_fallback = resolve_shader_for_api(spirv_spec, "webgl")
+    assert webgl_fallback["mode"] == "fallback_builtin"
+    assert webgl_fallback["backend"] == "builtin"
+    assert webgl_fallback["preset"] == "water_ripple"
+
+    hlsl_src = "float4 main(float2 uv) : SV_Target { return float4(lerp(uv, float2(1.0, 1.0), saturate(iTime)), 0.0, 1.0); }"
+    wgsl_out = transpile_hlsl_fragment_to_wgsl(hlsl_src)
+    assert "vec4<f32>" in wgsl_out
+    assert "mix(" in wgsl_out
+    assert "clamp(" in wgsl_out
+    assert "ozma: OzmaUniforms" in wgsl_out
+
+    hlsl_resolved = resolve_shader_for_api(
+        {"preset": "custom", "backend": "hlsl", "fallback_preset": "aurora", "source": hlsl_src},
+        "vulkan",
+    )
+    assert hlsl_resolved["mode"] == "native"
+    assert hlsl_resolved["transpiled_backend"] == "wgsl"
+
+    norm = normalize_shader_uniforms({"iTime": 1.5, "g_Screen": [1920, 1080], "g_AudioSpectrum16": 0.8})
+    assert norm == {"time": 1.5, "resolution": [1920, 1080], "audio_level": 0.8}
