@@ -207,7 +207,8 @@ def _reference_apps() -> list[OzmaAppDefinition]:
                 "disk-analyzer",
                 "Disk Analyzer",
                 [
-                    {"id": "storage-treemap-card", "role": "card", "label": "Directory Treemap"},
+                    {"id": "storage-treemap-card", "role": "treemap", "label": "Directory Treemap"},
+                    {"id": "storage-radial-treemap", "role": "radial_treemap", "label": "Radial Storage Breakdown"},
                     {"id": "storage-top-files-card", "role": "card", "label": "Largest Files"},
                     {"id": "storage-extensions-card", "role": "card", "label": "File Types"},
                     {"id": "storage-duplicates-card", "role": "card", "label": "Duplicates"},
@@ -255,6 +256,7 @@ def _reference_apps() -> list[OzmaAppDefinition]:
                 "Audio Mixer",
                 [
                     {"id": "mixer-master-fader", "role": "metric", "label": "Master Gain", "value": "0.0 dB"},
+                    {"id": "mixer-routing-sankey", "role": "sankey", "label": "Audio Routing Flow"},
                     {"id": "mixer-channels", "role": "card", "label": "Mesh Audio Channels"},
                     {"id": "mixer-mute-btn", "role": "button", "label": "Mute Master", "action_id": "audio-mute-master"},
                 ],

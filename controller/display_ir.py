@@ -44,6 +44,19 @@ WIDGET_KINDS = frozenset(
         "table",
         "card",
         "custom",
+        "sankey",
+        "treemap",
+        "radial_treemap",
+        "sunburst",
+        "donut",
+        "pie",
+        "heatmap",
+        "radar",
+        "area",
+        "scatter",
+        "topology",
+        "waterfall",
+        "candlestick",
     }
 )
 ASSET_KINDS = frozenset(
