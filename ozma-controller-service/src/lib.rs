@@ -21,9 +21,9 @@ mod tests {
     };
 
     use crate::service_rpc::{
-        ServiceRpcControllerSummary, ServiceRpcRequest, ServiceRpcResponse,
-        MAX_SERVICE_RPC_REQUEST_BYTES, MAX_SERVICE_RPC_RESPONSE_BYTES,
-        SERVICE_RPC_CONTRACT_VERSION,
+        ServiceRpcControllerSummary, ServiceRpcErrorCode, ServiceRpcErrorResponse, ServiceRpcReply,
+        ServiceRpcRequest, ServiceRpcResponse, MAX_SERVICE_RPC_REQUEST_BYTES,
+        MAX_SERVICE_RPC_RESPONSE_BYTES, SERVICE_RPC_CONTRACT_VERSION,
     };
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -114,46 +114,33 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn typed_service_rpc_round_trips_over_local_data_channel() {
+    async fn round_trip_local_rpc_reply(request: ServiceRpcRequest, reply: ServiceRpcReply) {
         let client = local_peer().await;
         let service = local_peer().await;
-        let request =
-            ServiceRpcRequest::controller_summary("local-test-1").expect("valid typed request");
         let request_frame = request.to_frame().expect("serialize request");
         assert!(request_frame.len() <= MAX_SERVICE_RPC_REQUEST_BYTES);
-        let response = ServiceRpcResponse::ControllerSummary {
-            contract_version: SERVICE_RPC_CONTRACT_VERSION,
-            request_id: request.request_id().to_owned(),
-            result: ServiceRpcControllerSummary {
-                node_count: 2,
-                online_node_count: 1,
-                active_node_id: Some("node-local-1".to_owned()),
-                uptime_seconds: 42,
-            },
-        };
-        let response_frame = response.to_frame(&request).expect("serialize response");
-        assert!(response_frame.len() <= MAX_SERVICE_RPC_RESPONSE_BYTES);
+        let reply_frame = reply.to_frame(&request).expect("serialize reply");
+        assert!(reply_frame.len() <= MAX_SERVICE_RPC_RESPONSE_BYTES);
 
         let (request_tx, request_rx) = oneshot::channel::<Vec<u8>>();
         let (response_tx, response_rx) = oneshot::channel::<Vec<u8>>();
         let request_tx = Arc::new(std::sync::Mutex::new(Some(request_tx)));
         let response_tx = Arc::new(std::sync::Mutex::new(Some(response_tx)));
         let expected_request = request.clone();
-        let expected_response = response.clone();
+        let expected_reply = reply.clone();
 
         service.on_data_channel(Box::new(move |channel: Arc<RTCDataChannel>| {
             let request_tx = request_tx.clone();
-            let response_frame = response_frame.clone();
+            let reply_frame = reply_frame.clone();
             let expected_request = expected_request.clone();
-            let expected_response = expected_response.clone();
+            let expected_reply = expected_reply.clone();
             Box::pin(async move {
                 let channel_for_message = channel.clone();
                 channel.on_message(Box::new(move |message| {
                     let request_tx = request_tx.clone();
-                    let response_frame = response_frame.clone();
+                    let reply_frame = reply_frame.clone();
                     let expected_request = expected_request.clone();
-                    let expected_response = expected_response.clone();
+                    let expected_reply = expected_reply.clone();
                     let channel = channel_for_message.clone();
                     Box::pin(async move {
                         let frame = message.data.to_vec();
@@ -164,12 +151,11 @@ mod tests {
                         if let Some(tx) = request_tx.lock().expect("request mutex").take() {
                             let _ = tx.send(frame);
                         }
-                        let parsed_response =
-                            ServiceRpcResponse::from_frame(&response_frame, &parsed)
-                                .expect("response matches request");
-                        assert_eq!(parsed_response, expected_response);
+                        let parsed_reply = ServiceRpcReply::from_frame(&reply_frame, &parsed)
+                            .expect("reply matches request");
+                        assert_eq!(parsed_reply, expected_reply);
                         channel
-                            .send(&Bytes::from(response_frame))
+                            .send(&Bytes::from(reply_frame))
                             .await
                             .expect("send response frame");
                     })
@@ -228,12 +214,35 @@ mod tests {
             .expect("response callback delivered");
         assert!(received_response.len() <= MAX_SERVICE_RPC_RESPONSE_BYTES);
         assert_eq!(
-            ServiceRpcResponse::from_frame(&received_response, &request)
-                .expect("decode typed response"),
-            response
+            ServiceRpcReply::from_frame(&received_response, &request).expect("decode typed reply"),
+            reply
         );
 
         client.close().await.expect("close client peer");
         service.close().await.expect("close service peer");
+    }
+
+    #[tokio::test]
+    async fn typed_service_rpc_success_round_trips_over_local_data_channel() {
+        let request =
+            ServiceRpcRequest::controller_summary("local-test-1").expect("valid typed request");
+        let response = ServiceRpcResponse::ControllerSummary {
+            contract_version: SERVICE_RPC_CONTRACT_VERSION,
+            request_id: request.request_id().to_owned(),
+            result: ServiceRpcControllerSummary {
+                node_count: 2,
+                online_node_count: 1,
+                active_node_id: Some("node-local-1".to_owned()),
+                uptime_seconds: 42,
+            },
+        };
+        round_trip_local_rpc_reply(request, ServiceRpcReply::Success(response)).await;
+    }
+
+    #[tokio::test]
+    async fn sanitized_service_rpc_error_round_trips_over_local_data_channel() {
+        let request = ServiceRpcRequest::nodes_list("local-error-1").expect("valid request");
+        let response = ServiceRpcErrorResponse::new(&request, ServiceRpcErrorCode::Unavailable);
+        round_trip_local_rpc_reply(request, ServiceRpcReply::Error(response)).await;
     }
 }
