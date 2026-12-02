@@ -31,6 +31,38 @@ const FANOUT_OUTPUT_QUEUE_CAPACITY: usize = 4;
 const FANOUT_COMMAND_CAPACITY: usize = 16;
 const FANOUT_SOURCE_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
+fn create_mix_bus_processor(
+    bus: &ozma_audio::AudioIntentMixBus,
+    source_id: &str,
+    format: &ProcessLoopbackFormat,
+) -> Result<ozma_audio::mix_bus::MixBusPcmBlockProcessor, String> {
+    let sample_format = match format.sample_encoding {
+        Some(ozma_audio::gain::SampleEncoding::Signed16) => {
+            Some(ozma_audio::AudioIntentBusSampleFormat::Pcm16)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Signed24) => {
+            Some(ozma_audio::AudioIntentBusSampleFormat::Pcm24)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Signed32) => {
+            Some(ozma_audio::AudioIntentBusSampleFormat::Pcm32)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Float32) => {
+            Some(ozma_audio::AudioIntentBusSampleFormat::Float32)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Unsigned8) | None => None,
+    }
+    .ok_or_else(|| {
+        "experimental mix-bus relay requires signed 16/24/32-bit or Float32 capture PCM".to_owned()
+    })?;
+    ozma_audio::mix_bus::MixBusPcmBlockProcessor::new(
+        bus,
+        source_id,
+        format.sample_rate_hz,
+        format.channels as u8,
+        sample_format,
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WindowsProcessRelayOrigin {
@@ -50,6 +82,7 @@ pub struct WindowsProcessRelayStatus {
     /// Identifies the durable route; reconciliation still requires its
     /// separately persisted, default-off opt-in.
     pub saved_route_id: Option<String>,
+    pub saved_mix_bus_id: Option<String>,
     pub origin: WindowsProcessRelayOrigin,
     pub gain_millidb: i32,
     pub muted: bool,
@@ -167,6 +200,7 @@ struct ProcessCaptureOutput {
     gain_control: RenderGainControl,
     channel_map: Option<Vec<u8>>,
     owners: HashMap<String, Arc<Mutex<WindowsProcessRelayStatus>>>,
+    mix_bus: Option<(ozma_audio::AudioIntentMixBus, String)>,
 }
 
 enum FanoutCommand {
@@ -372,6 +406,7 @@ impl ProcessCaptureGroup {
         gain_millidb: i32,
         muted: bool,
         channel_map: Option<Vec<u8>>,
+        mix_bus: Option<(ozma_audio::AudioIntentMixBus, String)>,
         status: Arc<Mutex<WindowsProcessRelayStatus>>,
     ) -> Result<(), String> {
         if self.target_pid == 0
@@ -411,9 +446,10 @@ impl ProcessCaptureGroup {
         if let Some(output) = self.outputs.get_mut(&endpoint_id) {
             if output.gain_control.values() != (gain_millidb, muted)
                 || output.channel_map != channel_map
+                || output.mix_bus != mix_bus
             {
                 return Err(
-                    "routes sharing an output endpoint must use identical gain, mute, and channel map controls"
+                    "routes sharing an output endpoint must use identical gain, mute, channel map, and mix-bus processor configuration"
                         .to_owned(),
                 );
             }
@@ -433,6 +469,10 @@ impl ProcessCaptureGroup {
             .as_ref()
             .ok_or_else(|| "process capture fan-out is stopped".to_owned())?;
         let gain_control = RenderGainControl::new(gain_millidb, muted)?;
+        let mix_processor = mix_bus
+            .as_ref()
+            .map(|(bus, source_id)| create_mix_bus_processor(bus, source_id, &self.format))
+            .transpose()?;
         dispatcher.attach(
             endpoint_id.clone(),
             sender,
@@ -444,6 +484,7 @@ impl ProcessCaptureGroup {
             receiver,
             gain_control.clone(),
             channel_map.clone(),
+            mix_processor,
         ) {
             Ok(renderer) => renderer,
             Err(error) => {
@@ -462,6 +503,7 @@ impl ProcessCaptureGroup {
                 gain_control,
                 channel_map,
                 owners,
+                mix_bus,
             },
         );
         self.owner_endpoints.insert(output_id, endpoint_id);
@@ -698,6 +740,7 @@ impl WindowsProcessRelayManager {
             0,
             false,
             None,
+            None,
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -736,6 +779,54 @@ impl WindowsProcessRelayManager {
             gain_millidb,
             muted,
             channel_map,
+            None,
+            WindowsProcessRelayOrigin::Manual,
+        )
+    }
+
+    /// Start a manually requested one-source saved mix-bus relay.
+    pub fn start_verified_mix_bus(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        application_id: String,
+        saved_route_id: String,
+        bus: ozma_audio::AudioIntentMixBus,
+        source_plumb_id: String,
+        gain_millidb: i32,
+        muted: bool,
+        channel_map: Option<Vec<u8>>,
+    ) -> Result<WindowsProcessRelayStatus, String> {
+        if !application_id
+            .strip_prefix("exe:")
+            .is_some_and(|path| !path.trim().is_empty())
+        {
+            return Err(
+                "verified relay requires an exe:<full image path> application identity".to_owned(),
+            );
+        }
+        if saved_route_id.trim().is_empty()
+            || saved_route_id.len() > 128
+            || saved_route_id.chars().any(char::is_control)
+        {
+            return Err("saved_route_id is invalid".to_owned());
+        }
+        if bus.id.trim().is_empty()
+            || source_plumb_id.trim().is_empty()
+            || bus.inputs.len() != 1
+            || bus.inputs[0].source_id != source_plumb_id
+        {
+            return Err("experimental live mix-bus relay supports exactly one source matching the saved application Plumb".to_owned());
+        }
+        self.start_inner(
+            target_process_id,
+            endpoint_id,
+            Some(application_id),
+            Some(saved_route_id),
+            gain_millidb,
+            muted,
+            channel_map,
+            Some((bus, source_plumb_id)),
             WindowsProcessRelayOrigin::Manual,
         )
     }
@@ -773,6 +864,7 @@ impl WindowsProcessRelayManager {
             gain_millidb,
             muted,
             channel_map,
+            None,
             WindowsProcessRelayOrigin::Automatic,
         )
     }
@@ -786,6 +878,7 @@ impl WindowsProcessRelayManager {
         gain_millidb: i32,
         muted: bool,
         channel_map: Option<Vec<u8>>,
+        mix_bus: Option<(ozma_audio::AudioIntentMixBus, String)>,
         origin: WindowsProcessRelayOrigin,
     ) -> Result<WindowsProcessRelayStatus, String> {
         if target_process_id == 0 {
@@ -936,6 +1029,7 @@ impl WindowsProcessRelayManager {
             capture_group_id: group_id.clone(),
             verified_application_id: expected_application_id.clone(),
             saved_route_id,
+            saved_mix_bus_id: mix_bus.as_ref().map(|(bus, _)| bus.id.clone()),
             origin,
             gain_millidb,
             muted,
@@ -960,9 +1054,11 @@ impl WindowsProcessRelayManager {
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
-            detail: Some(
-                "Reserving a shared process capture group and output renderer.".to_owned(),
-            ),
+            detail: Some(if let Some((bus, _)) = &mix_bus {
+                format!("Validating and starting manual one-source mix bus `{}`; exact capture format required, no resampling. Virtual capture endpoint/driver remains unresolved; this is not an applied route and duplicate prevention is not guaranteed.", bus.id)
+            } else {
+                "Reserving a shared process capture group and output renderer.".to_owned()
+            }),
             error: None,
         }));
         let (stop_tx, stop_rx) = mpsc::channel();
@@ -1012,6 +1108,7 @@ impl WindowsProcessRelayManager {
                     gain_millidb,
                     muted,
                     channel_map.clone(),
+                    mix_bus.clone(),
                     Arc::clone(&status),
                 ),
                 Err(_) => Err("process capture group lock poisoned".to_owned()),
@@ -1044,6 +1141,13 @@ impl WindowsProcessRelayManager {
             self.remove_starting_record(&route_id);
             format!("process-loopback capture startup failed: {error}")
         })?;
+        if let Some((bus, source_id)) = &mix_bus {
+            if let Err(error) = create_mix_bus_processor(bus, source_id, &capture.format) {
+                capture.stop();
+                self.remove_starting_record(&route_id);
+                return Err(error);
+            }
+        }
         if stop_was_requested(&stop_rx) {
             capture.stop();
             self.remove_starting_record(&route_id);
@@ -1069,8 +1173,11 @@ impl WindowsProcessRelayManager {
         if let Ok(mut current) = status.lock() {
             current.source_sessions_initial = source_sessions_initial;
             current.source_sessions_tracked = source_sessions_tracked;
-            current.detail =
-                Some("Capture and mute lease started; initializing renderer.".to_owned());
+            current.detail = Some(if let Some((bus, _)) = &mix_bus {
+                format!("Capture format matched saved bus `{}` and the source mute lease started; initializing bus processing and renderer. This remains experimental, unapplied, and without duplicate prevention.", bus.id)
+            } else {
+                "Capture and mute lease started; initializing renderer.".to_owned()
+            });
         }
         if stop_was_requested(&stop_rx) {
             capture.stop();
@@ -1104,6 +1211,7 @@ impl WindowsProcessRelayManager {
             gain_millidb,
             muted,
             channel_map,
+            mix_bus,
             Arc::clone(&status),
         ) {
             let restore = group.stop();

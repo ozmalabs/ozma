@@ -10,6 +10,97 @@ use crate::routing_store::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Reusable one-source PCM processor for a manual live relay. It performs no
+/// resampling and accepts only the bus's exact saved rate/channel/encoding.
+pub struct MixBusPcmBlockProcessor {
+    bus_id: String,
+    source_id: String,
+    sample_rate_hz: u32,
+    channels: u8,
+    sample_format: AudioIntentBusSampleFormat,
+    workspace: MixGraphWorkspace,
+    decoded: Vec<f32>,
+}
+
+impl MixBusPcmBlockProcessor {
+    pub fn new(
+        bus: &AudioIntentMixBus,
+        source_id: &str,
+        sample_rate_hz: u32,
+        channels: u8,
+        sample_format: AudioIntentBusSampleFormat,
+    ) -> Result<Self, String> {
+        if bus.inputs.len() != 1 {
+            return Err(
+                "experimental live mix-bus relay supports exactly one active source per bus"
+                    .to_owned(),
+            );
+        }
+        if bus.inputs[0].source_id != source_id {
+            return Err(
+                "mix-bus source identity does not match the verified relay source".to_owned(),
+            );
+        }
+        if bus.output_format.sample_rate_hz != sample_rate_hz
+            || bus.output_format.channels != channels
+            || bus.output_format.sample_format != sample_format
+        {
+            return Err(format!(
+                "mix-bus output format must exactly match captured PCM ({} Hz, {} channels, {:?}); resampling and format conversion are unavailable",
+                sample_rate_hz, channels, sample_format
+            ));
+        }
+        let workspace = MixGraphWorkspace::new(std::slice::from_ref(bus), MAX_MIX_BLOCK_FRAMES)?;
+        if workspace.source_ids() != [source_id] {
+            return Err("mix-bus graph contains an unexpected PCM source".to_owned());
+        }
+        Ok(Self {
+            bus_id: bus.id.clone(),
+            source_id: source_id.to_owned(),
+            sample_rate_hz,
+            channels,
+            sample_format,
+            workspace,
+            decoded: Vec::new(),
+        })
+    }
+
+    /// Transform one interleaved PCM chunk into caller-owned storage.
+    pub fn process_pcm(
+        &mut self,
+        input: &[u8],
+        frames: usize,
+        output: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let expected = frames
+            .checked_mul(usize::from(self.channels))
+            .and_then(|samples| {
+                samples.checked_mul(crate::pcm_convert::bytes_per_sample(self.sample_format))
+            })
+            .ok_or_else(|| "mix-bus PCM block size overflowed".to_owned())?;
+        if input.len() != expected {
+            return Err(
+                "captured PCM byte length does not match frame count and bus format".to_owned(),
+            );
+        }
+        crate::pcm_convert::decode_pcm_into(input, self.sample_format, &mut self.decoded)?;
+        self.workspace.render(
+            &[MixGraphSourcePcm {
+                source_id: &self.source_id,
+                sample_rate_hz: self.sample_rate_hz,
+                channels: self.channels,
+                samples: &self.decoded,
+            }],
+            frames,
+        )?;
+        let mixed = self
+            .workspace
+            .output_samples(&self.bus_id)
+            .ok_or_else(|| "mix-bus workspace did not produce output".to_owned())?;
+        crate::pcm_convert::encode_pcm_into(mixed, self.sample_format, output)
+    }
+}
+
 /// Maximum frames accepted by one call (about 170 ms at 48 kHz).
 pub const MAX_MIX_BLOCK_FRAMES: usize = 8192;
 const MAX_CHANNELS: u8 = 8;
@@ -951,6 +1042,68 @@ mod tests {
             channels: 2,
             samples,
         }
+    }
+
+    #[test]
+    fn live_pcm_processor_applies_saved_bus_controls_and_reuses_buffers() {
+        let mut bus = graph_bus("bus", "app:stable");
+        bus.output_format.sample_format = AudioIntentBusSampleFormat::Pcm16;
+        bus.inputs[0].gain_millidb = -6_000;
+        let mut processor = MixBusPcmBlockProcessor::new(
+            &bus,
+            "app:stable",
+            48_000,
+            2,
+            AudioIntentBusSampleFormat::Pcm16,
+        )
+        .unwrap();
+        let input = crate::pcm_convert::encode_pcm(&[0.5, -0.5], AudioIntentBusSampleFormat::Pcm16)
+            .unwrap();
+        let mut output = Vec::new();
+        processor.process_pcm(&input, 1, &mut output).unwrap();
+        let capacity = output.capacity();
+        let decoded =
+            crate::pcm_convert::decode_pcm(&output, AudioIntentBusSampleFormat::Pcm16).unwrap();
+        assert!(decoded[0] < 0.5 && decoded[0] > 0.2);
+        processor.process_pcm(&input, 1, &mut output).unwrap();
+        assert_eq!(output.capacity(), capacity);
+    }
+
+    #[test]
+    fn live_pcm_processor_rejects_multiple_sources_and_format_mismatch() {
+        let bus = graph_bus("bus", "app:stable");
+        assert!(MixBusPcmBlockProcessor::new(
+            &bus,
+            "app:stable",
+            44_100,
+            2,
+            AudioIntentBusSampleFormat::Float32
+        )
+        .err()
+        .unwrap()
+        .contains("exactly match"));
+        assert!(MixBusPcmBlockProcessor::new(
+            &bus,
+            "app:stable",
+            48_000,
+            1,
+            AudioIntentBusSampleFormat::Float32
+        )
+        .err()
+        .unwrap()
+        .contains("exactly match"));
+        let mut multiple = bus.clone();
+        multiple.inputs.push(config("another"));
+        assert!(MixBusPcmBlockProcessor::new(
+            &multiple,
+            "app:stable",
+            48_000,
+            2,
+            AudioIntentBusSampleFormat::Float32
+        )
+        .err()
+        .unwrap()
+        .contains("exactly one"));
     }
 
     #[test]

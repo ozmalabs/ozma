@@ -133,6 +133,7 @@ impl WindowsWasapiRenderConsumer {
         chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
         controls: RenderGainControl,
         channel_map: Option<Vec<u8>>,
+        mix_bus: Option<ozma_audio::mix_bus::MixBusPcmBlockProcessor>,
     ) -> Result<Self, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let dropped_frames = Arc::new(AtomicU64::new(0));
@@ -181,6 +182,7 @@ impl WindowsWasapiRenderConsumer {
                     worker_relay_pcm_peak_window,
                     worker_meter_started_at,
                     channel_map,
+                    mix_bus,
                     startup_tx,
                     error_tx,
                 );
@@ -345,6 +347,7 @@ fn render_worker(
     relay_pcm_peak_window: Arc<AtomicU64>,
     meter_started_at: Instant,
     channel_map: Option<Vec<u8>>,
+    mix_bus: Option<ozma_audio::mix_bus::MixBusPcmBlockProcessor>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
 ) {
@@ -366,6 +369,7 @@ fn render_worker(
         &relay_pcm_peak_window,
         meter_started_at,
         channel_map,
+        mix_bus,
         &startup,
     );
     if let Err(error) = result {
@@ -392,6 +396,7 @@ fn render_loop(
     relay_pcm_peak_window: &AtomicU64,
     meter_started_at: Instant,
     channel_map: Option<Vec<u8>>,
+    mut mix_bus: Option<ozma_audio::mix_bus::MixBusPcmBlockProcessor>,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
     let sample_encoding = identify_sample_encoding(input_format)?;
@@ -511,6 +516,7 @@ fn render_loop(
         .map_err(|_| "WASAPI render startup receiver closed".to_owned())?;
 
     let mut mapped_audio = Vec::new();
+    let mut processed_audio = Vec::new();
     let result = loop {
         if cancel.load(Ordering::Acquire) {
             break Ok(());
@@ -542,6 +548,16 @@ fn render_loop(
                 }
                 let (gain_millidb, muted) = controls.values();
                 let mut chunk = chunk;
+                if let Some(processor) = mix_bus.as_mut() {
+                    if !chunk.silent {
+                        processor.process_pcm(
+                            &chunk.data,
+                            frame_count as usize,
+                            &mut processed_audio,
+                        )?;
+                        std::mem::swap(&mut chunk.data, &mut processed_audio);
+                    }
+                }
                 let (audio_data, output_channels, output_block_align): (&mut [u8], u16, u16) =
                     if let Some(channel_map) = &channel_map {
                         if chunk.silent {

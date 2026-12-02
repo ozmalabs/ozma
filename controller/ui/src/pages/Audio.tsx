@@ -310,6 +310,7 @@ interface WindowsProcessRelay {
   capture_group_id: string
   verified_application_id?: string | null
   saved_route_id?: string | null
+  saved_mix_bus_id?: string | null
   origin: 'manual' | 'automatic'
   gain_millidb: number
   muted: boolean
@@ -1172,6 +1173,25 @@ function WindowsSavedRouteRelay({
       </p>
     </div>
   )
+}
+
+function WindowsSavedMixBusRelay({
+  route, relays, pending, onStart, onStop,
+}: {
+  route: AudioIntentRoute
+  relays: WindowsProcessRelay[]
+  pending: boolean
+  onStart: (routeId: string) => void
+  onStop: (routeId: string) => void
+}) {
+  const associated = [...relays].reverse().find((relay) => relay.saved_route_id === route.id && relay.status !== 'failed' && relay.status !== 'stopped')
+  return <div className="mt-3 rounded border border-amber-400/15 bg-amber-400/5 p-3 space-y-2">
+    <p className="text-xs font-medium text-amber-100">Experimental one-source mix-bus relay</p>
+    <p className="text-xs text-oz-muted">Manual only. Requires exactly one active stable exe source and an exact capture/bus format match; no resampling. This does not apply routes, guarantee duplicate prevention, or provide a virtual capture endpoint/driver.</p>
+    {associated ? <><p className="text-xs text-oz-muted">{associated.status} · bus {associated.saved_mix_bus_id ?? 'unknown'} · {associated.verified_application_id} · endpoint {associated.endpoint_id}</p>
+      <button type="button" onClick={() => onStop(associated.route_id)} disabled={pending} className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text disabled:opacity-40">Stop bus relay</button></>
+      : <button type="button" onClick={() => onStart(route.id)} disabled={pending || !route.enabled} className="rounded bg-amber-400/15 px-3 py-2 text-sm text-amber-100 disabled:opacity-40">Start experimental bus relay</button>}
+  </div>
 }
 
 function WindowsSavedRouteControls({
@@ -2819,6 +2839,13 @@ function WindowsCoreAudioPanel({
                         preflightError={routePreflightError}
                         relays={processRelays}
                         activeRelayCount={activeRelayCount}
+                        pending={relayActionPending}
+                        onStart={(routeId) => void startSavedRouteRelay(routeId)}
+                        onStop={(relayId) => void stopProcessRelay(relayId)}
+                      />}
+                      {source?.kind === 'mix_bus' && <WindowsSavedMixBusRelay
+                        route={route}
+                        relays={processRelays}
                         pending={relayActionPending}
                         onStart={(routeId) => void startSavedRouteRelay(routeId)}
                         onStop={(relayId) => void stopProcessRelay(relayId)}

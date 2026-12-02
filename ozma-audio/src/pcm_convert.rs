@@ -17,6 +17,17 @@ const MAX_SAMPLES: usize = MAX_MIX_BLOCK_FRAMES * MAX_CHANNELS;
 /// are rounded to nearest with halfway cases away from zero. Float32 preserves
 /// the input bits after finite-value validation.
 pub fn encode_pcm(samples: &[f32], format: AudioIntentBusSampleFormat) -> Result<Vec<u8>, String> {
+    let mut output = Vec::new();
+    encode_pcm_into(samples, format, &mut output)?;
+    Ok(output)
+}
+
+/// Encode into a caller-owned buffer so a streaming owner can reuse storage.
+pub fn encode_pcm_into(
+    samples: &[f32],
+    format: AudioIntentBusSampleFormat,
+    output: &mut Vec<u8>,
+) -> Result<(), String> {
     validate_sample_count(samples.len())?;
     if samples.iter().any(|sample| !sample.is_finite()) {
         return Err("PCM input contains a non-finite sample".to_owned());
@@ -26,7 +37,10 @@ pub fn encode_pcm(samples: &[f32], format: AudioIntentBusSampleFormat) -> Result
         .len()
         .checked_mul(bytes_per_sample)
         .ok_or_else(|| "PCM output size overflowed".to_owned())?;
-    let mut output = Vec::with_capacity(byte_count);
+    output.clear();
+    if output.capacity() < byte_count {
+        output.reserve(byte_count);
+    }
     match format {
         AudioIntentBusSampleFormat::Float32 => {
             for sample in samples {
@@ -51,7 +65,7 @@ pub fn encode_pcm(samples: &[f32], format: AudioIntentBusSampleFormat) -> Result
             }
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 /// Decode interleaved little-endian PCM to normalized Float32 samples.
@@ -59,13 +73,27 @@ pub fn encode_pcm(samples: &[f32], format: AudioIntentBusSampleFormat) -> Result
 /// endpoint, so the minimum maps to `-1.0` and positive maximum remains below
 /// `+1.0`.
 pub fn decode_pcm(bytes: &[u8], format: AudioIntentBusSampleFormat) -> Result<Vec<f32>, String> {
+    let mut output = Vec::new();
+    decode_pcm_into(bytes, format, &mut output)?;
+    Ok(output)
+}
+
+/// Decode into a caller-owned buffer so a streaming owner can reuse storage.
+pub fn decode_pcm_into(
+    bytes: &[u8],
+    format: AudioIntentBusSampleFormat,
+    output: &mut Vec<f32>,
+) -> Result<(), String> {
     let width = bytes_per_sample(format);
     if bytes.len() % width != 0 {
         return Err("PCM byte length is not a whole number of samples".to_owned());
     }
     let sample_count = bytes.len() / width;
     validate_sample_count(sample_count)?;
-    let mut output = Vec::with_capacity(sample_count);
+    output.clear();
+    if output.capacity() < sample_count {
+        output.reserve(sample_count);
+    }
     match format {
         AudioIntentBusSampleFormat::Float32 => {
             for sample in bytes.chunks_exact(4) {
@@ -96,7 +124,7 @@ pub fn decode_pcm(bytes: &[u8], format: AudioIntentBusSampleFormat) -> Result<Ve
             }
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 fn validate_sample_count(count: usize) -> Result<(), String> {
@@ -106,7 +134,7 @@ fn validate_sample_count(count: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn bytes_per_sample(format: AudioIntentBusSampleFormat) -> usize {
+pub(crate) fn bytes_per_sample(format: AudioIntentBusSampleFormat) -> usize {
     match format {
         AudioIntentBusSampleFormat::Pcm16 => 2,
         AudioIntentBusSampleFormat::Pcm24 => 3,

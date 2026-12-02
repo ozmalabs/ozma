@@ -12578,6 +12578,89 @@ async fn audio_saved_route_experimental_relay_start_post(
             Ok(graph) => graph,
             Err(response) => return response,
         };
+        let source_plumb = document
+            .plumbs
+            .iter()
+            .find(|plumb| plumb.id == saved_route.source_id);
+        if source_plumb.is_some_and(|plumb| plumb.kind == ozma_audio::AudioIntentPlumbKind::MixBus)
+        {
+            let (bus, application_id, source_id, stable_endpoint) =
+                match validate_saved_mix_bus_relay_intent(&document, saved_route) {
+                    Ok(intent) => intent,
+                    Err(error) => {
+                        return compat_error(
+                            StatusCode::CONFLICT,
+                            "audio-route-relay-mix-bus-ineligible",
+                            &error,
+                        )
+                    }
+                };
+            let matches = graph
+                .streams
+                .iter()
+                .filter(|stream| {
+                    stream.application_id == application_id
+                        && stream.direction == ozma_audio::AudioDirection::Source
+                        && stream.runtime.status == ozma_audio::AudioRuntimeStatus::Active
+                })
+                .collect::<Vec<_>>();
+            if graph.truncated
+                || matches.len() != 1
+                || matches[0].process_id.is_none_or(|pid| pid == 0)
+            {
+                return compat_error(StatusCode::CONFLICT, "audio-route-relay-app-ambiguous", "the stable executable must resolve to exactly one active process stream in a complete inventory");
+            }
+            let endpoints = graph
+                .endpoints
+                .iter()
+                .filter(|endpoint| {
+                    endpoint.active
+                        && endpoint.direction == ozma_audio::AudioDirection::Sink
+                        && (endpoint.id == stable_endpoint
+                            || endpoint.runtime.backend_object_id.as_deref()
+                                == Some(stable_endpoint.as_str()))
+                })
+                .collect::<Vec<_>>();
+            if endpoints.len() != 1
+                || endpoints[0].runtime.backend.as_deref() != Some("windows.wasapi")
+            {
+                return compat_error(StatusCode::CONFLICT, "audio-route-relay-endpoint-ambiguous", "saved stable endpoint must resolve to exactly one active Windows render endpoint");
+            }
+            let Some(endpoint_backend_id) = endpoints[0].runtime.backend_object_id.clone() else {
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-relay-endpoint-unavailable",
+                    "active endpoint has no current Core Audio backend ID",
+                );
+            };
+            let process_id = matches[0].process_id.unwrap();
+            let saved_route_id = route_id.to_owned();
+            let bus_source_id = source_id;
+            let status = tokio::task::spawn_blocking(move || {
+                manager.start_verified_mix_bus(
+                    process_id,
+                    endpoint_backend_id,
+                    application_id,
+                    saved_route_id,
+                    bus,
+                    bus_source_id,
+                    gain_millidb,
+                    muted,
+                    channel_map,
+                )
+            })
+            .await;
+            return match status {
+                Ok(Ok(relay)) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+                    "ok": true, "experimental": true, "applies_routes": false,
+                    "duplicate_prevention_guaranteed": false,
+                    "limitation": "one active stable application source; bus output must exactly match capture format; no resampling; virtual capture endpoint/driver remains unresolved",
+                    "relay": relay,
+                }))).into_response(),
+                Ok(Err(error)) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-start-failed", &error),
+                Err(error) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-worker-failed", &error.to_string()),
+            };
+        }
         let preflight = preflight_audio_routes_with_experimental_relay(&document, &graph, true);
         let matching = preflight
             .routes
@@ -12666,6 +12749,91 @@ async fn audio_saved_route_experimental_relay_start_post(
             "route-scoped experimental relay is only available on Windows nodes",
         )
     }
+}
+
+fn validate_saved_mix_bus_relay_intent(
+    document: &AudioIntentDocument,
+    route: &ozma_audio::AudioIntentRoute,
+) -> Result<(ozma_audio::AudioIntentMixBus, String, String, String), String> {
+    use ozma_audio::{AudioDirection, AudioIntentPlumbKind};
+    if !route.enabled {
+        return Err("saved mix-bus route is disabled".to_owned());
+    }
+    let source = document
+        .plumbs
+        .iter()
+        .find(|plumb| plumb.id == route.source_id)
+        .ok_or_else(|| "saved route source Plumb is missing".to_owned())?;
+    if source.kind != AudioIntentPlumbKind::MixBus
+        || source.direction != AudioDirection::Bidirectional
+    {
+        return Err("saved route source must be the exact bidirectional MixBus Plumb".to_owned());
+    }
+    let bus = document
+        .mix_buses
+        .iter()
+        .find(|bus| bus.id == source.id && bus.id == route.source_id)
+        .cloned()
+        .ok_or_else(|| {
+            "route source must resolve to a saved bus with the same stable ID".to_owned()
+        })?;
+    if bus.inputs.len() != 1 {
+        return Err("experimental live mix-bus relay supports exactly one active stable application source; multiple sources are not supported".to_owned());
+    }
+    let source_id = bus.inputs[0].source_id.clone();
+    let app = document
+        .plumbs
+        .iter()
+        .find(|plumb| plumb.id == source_id)
+        .ok_or_else(|| "the bus source Plumb is missing".to_owned())?;
+    if app.kind != AudioIntentPlumbKind::Application || app.direction != AudioDirection::Source {
+        return Err("the single bus source must be an Application Plumb".to_owned());
+    }
+    let application_id = app
+        .matching
+        .application_id
+        .clone()
+        .filter(|identity| {
+            identity
+                .strip_prefix("exe:")
+                .is_some_and(is_full_windows_executable_path)
+        })
+        .ok_or_else(|| {
+            "the single bus source must use a stable exe:<full path> identity".to_owned()
+        })?;
+    let destination = document
+        .plumbs
+        .iter()
+        .find(|plumb| plumb.id == route.destination_id)
+        .ok_or_else(|| "saved route destination Plumb is missing".to_owned())?;
+    if !matches!(
+        destination.kind,
+        AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
+    ) || destination.direction != AudioDirection::Sink
+    {
+        return Err(
+            "saved route destination must be a physical or virtual output endpoint".to_owned(),
+        );
+    }
+    let stable_endpoint = destination
+        .matching
+        .device
+        .as_ref()
+        .and_then(|device| device.stable_id.clone())
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "saved route destination must have a stable endpoint identity".to_owned())?;
+    Ok((bus, application_id, source_id, stable_endpoint))
+}
+
+fn is_full_windows_executable_path(path: &str) -> bool {
+    let path = path.trim();
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || path.starts_with("\\\\")
+        || path.starts_with("//")
 }
 
 fn pipewire_audio_graph(
@@ -14833,6 +15001,115 @@ mod tests {
     use serde_json::Value;
     use std::time::Duration;
     use tower::ServiceExt;
+
+    fn mix_bus_relay_document() -> AudioIntentDocument {
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            ozma_audio::AudioIntentPlumb {
+                id: "app-plumb".into(),
+                name: "App".into(),
+                kind: ozma_audio::AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: ozma_audio::AudioMatchPreference {
+                    application_id: Some("exe:C:\\Apps\\app.exe".into()),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "bus-plumb".into(),
+                name: "Bus".into(),
+                kind: ozma_audio::AudioIntentPlumbKind::MixBus,
+                direction: AudioDirection::Bidirectional,
+                matching: Default::default(),
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "speaker".into(),
+                name: "Speaker".into(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("endpoint-stable".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+        ];
+        document.mix_buses.push(ozma_audio::AudioIntentMixBus {
+            id: "bus-plumb".into(),
+            output_format: ozma_audio::AudioIntentBusFormat {
+                sample_rate_hz: 48_000,
+                channels: 2,
+                sample_format: ozma_audio::AudioIntentBusSampleFormat::Float32,
+            },
+            master_gain_millidb: 0,
+            master_muted: false,
+            inputs: vec![ozma_audio::AudioIntentMixBusInput {
+                id: "input".into(),
+                source_id: "app-plumb".into(),
+                gain_millidb: 0,
+                pan_milli: 0,
+                muted: false,
+                solo: false,
+                phase_invert: false,
+                channel_routing: None,
+            }],
+        });
+        document.routes.push(ozma_audio::AudioIntentRoute {
+            id: "route".into(),
+            source_id: "bus-plumb".into(),
+            destination_id: "speaker".into(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+        });
+        document
+    }
+
+    #[test]
+    fn mix_bus_relay_intent_requires_exact_bus_route_and_one_stable_app_source() {
+        let document = mix_bus_relay_document();
+        let (_, app, source, endpoint) =
+            validate_saved_mix_bus_relay_intent(&document, &document.routes[0]).unwrap();
+        assert_eq!(app, "exe:C:\\Apps\\app.exe");
+        assert_eq!(source, "app-plumb");
+        assert_eq!(endpoint, "endpoint-stable");
+        let mut mismatch = document.clone();
+        mismatch.routes[0].destination_id = "some-other-device".into();
+        assert!(
+            validate_saved_mix_bus_relay_intent(&mismatch, &mismatch.routes[0])
+                .unwrap_err()
+                .contains("destination Plumb")
+        );
+        let mut multiple = document.clone();
+        multiple.mix_buses[0]
+            .inputs
+            .push(ozma_audio::AudioIntentMixBusInput {
+                id: "input-2".into(),
+                source_id: "app-plumb".into(),
+                gain_millidb: 0,
+                pan_milli: 0,
+                muted: false,
+                solo: false,
+                phase_invert: false,
+                channel_routing: None,
+            });
+        assert!(
+            validate_saved_mix_bus_relay_intent(&multiple, &multiple.routes[0])
+                .unwrap_err()
+                .contains("exactly one")
+        );
+        let mut wrong_bus = document;
+        wrong_bus.mix_buses[0].id = "not-bus-plumb".into();
+        assert!(
+            validate_saved_mix_bus_relay_intent(&wrong_bus, &wrong_bus.routes[0])
+                .unwrap_err()
+                .contains("same stable ID")
+        );
+    }
 
     struct FakePower {
         status: String,
@@ -22255,12 +22532,8 @@ mod tests {
 
     fn audio_state_with_intent_store(store: Arc<AudioIntentStore>) -> ConnectionState {
         let (state, _) = input_state(SINK_FAKE_RECORDING);
-        let audio = AudioControl::configured(
-            Arc::new(FakeAudioRouter::new()),
-            None,
-            "pipewire",
-        )
-        .with_intent_store(Some(store));
+        let audio = AudioControl::configured(Arc::new(FakeAudioRouter::new()), None, "pipewire")
+            .with_intent_store(Some(store));
         state.with_audio(Some(audio))
     }
 
