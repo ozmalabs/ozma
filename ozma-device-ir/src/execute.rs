@@ -41,6 +41,12 @@ pub enum BusAction {
         length: u32,
         timeout_ms: u32,
     },
+    UartReadFrame {
+        sync_prefix: Vec<u8>,
+        frame_length: u32,
+        max_scan_bytes: u32,
+        timeout_ms: u32,
+    },
     GpioSet(bool),
     GpioPulse {
         value: bool,
@@ -486,6 +492,24 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     bus,
                     BusAction::UartRead {
                         length: *length,
+                        timeout_ms: *timeout_ms,
+                    },
+                    into,
+                    &p,
+                )?,
+                Step::UartReadFrame {
+                    bus,
+                    sync_prefix,
+                    frame_length,
+                    max_scan_bytes,
+                    timeout_ms,
+                    into,
+                } => self.capture(
+                    bus,
+                    BusAction::UartReadFrame {
+                        sync_prefix: sync_prefix.clone(),
+                        frame_length: *frame_length,
+                        max_scan_bytes: *max_scan_bytes,
                         timeout_ms: *timeout_ms,
                     },
                     into,

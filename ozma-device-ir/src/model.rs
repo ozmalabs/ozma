@@ -363,6 +363,14 @@ pub enum Step {
         timeout_ms: u32,
         into: String,
     },
+    UartReadFrame {
+        bus: String,
+        sync_prefix: Vec<u8>,
+        frame_length: u32,
+        max_scan_bytes: u32,
+        timeout_ms: u32,
+        into: String,
+    },
     GpioSet {
         bus: String,
         value: bool,

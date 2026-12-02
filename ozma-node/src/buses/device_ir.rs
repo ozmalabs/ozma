@@ -228,6 +228,90 @@ impl BusStateIo {
                     std::thread::sleep(remaining.min(Duration::from_millis(UART_RECEIVE_POLL_MS)));
                 }
             }
+            BusAction::UartReadFrame {
+                sync_prefix,
+                frame_length,
+                max_scan_bytes,
+                timeout_ms,
+            } => {
+                let frame_length = usize::try_from(frame_length)
+                    .map_err(|_| "UART frame length does not fit usize".to_owned())?;
+                let max_scan_bytes = usize::try_from(max_scan_bytes)
+                    .map_err(|_| "UART scan limit does not fit usize".to_owned())?;
+                if sync_prefix.is_empty()
+                    || sync_prefix.len() > 64
+                    || frame_length == 0
+                    || sync_prefix.len() > frame_length
+                {
+                    return Err("invalid UART frame prefix or length".into());
+                }
+                if max_scan_bytes == 0 || max_scan_bytes > 65_536 {
+                    return Err("UART frame scan limit must be in 1..=65536 bytes".into());
+                }
+                if timeout_ms == 0 || timeout_ms > MAX_IR_UART_RECEIVE_TIMEOUT_MS {
+                    return Err(format!(
+                        "IR UART receive timeout must be between 1 and {MAX_IR_UART_RECEIVE_TIMEOUT_MS} ms"
+                    ));
+                }
+                let total_limit = max_scan_bytes.saturating_add(frame_length);
+                if total_limit > MAX_IR_UART_DATA_BYTES {
+                    return Err(format!(
+                        "UART frame scan plus frame length exceeds {MAX_IR_UART_DATA_BYTES} bytes"
+                    ));
+                }
+                let max_read = service.status().limits.max_read_bytes;
+                if total_limit > max_read {
+                    return Err(format!(
+                        "UART frame scan plus frame length {total_limit} exceeds configured serial limit of {max_read} bytes"
+                    ));
+                }
+                let cursor = self
+                    .uart_cursors
+                    .entry(binding.id.clone())
+                    .or_insert_with(|| service.status().buffer.end);
+                let start = *cursor;
+                let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+                loop {
+                    let response = service
+                        .read(Some(total_limit.max(1)), Some(start))
+                        .map_err(|error| error.to_string())?;
+                    if response.dropped {
+                        *cursor = response.offset;
+                        return Err(format!(
+                            "UART receive cursor fell behind the bounded serial buffer (advanced to {})",
+                            response.offset
+                        ));
+                    }
+                    let bytes = BASE64
+                        .decode(response.data)
+                        .map_err(|error| format!("serial read returned invalid base64: {error}"))?;
+                    if bytes.len() != response.bytes {
+                        *cursor = response.next;
+                        return Err("serial read returned an inconsistent byte count".into());
+                    }
+                    if let Some(index) = bytes.windows(sync_prefix.len()).position(|window| window == sync_prefix) {
+                        if index > max_scan_bytes {
+                            *cursor = start.saturating_add(max_scan_bytes as u64);
+                            return Err("UART frame sync prefix not found within scan limit".into());
+                        }
+                        if bytes.len() >= index.saturating_add(frame_length) {
+                            *cursor = start.saturating_add((index + frame_length) as u64);
+                            return Ok(Some(Value::Bytes(bytes[index..index + frame_length].to_vec())));
+                        }
+                    } else if bytes.len() >= max_scan_bytes.saturating_add(sync_prefix.len()) {
+                        *cursor = start.saturating_add(max_scan_bytes as u64);
+                        return Err("UART frame sync prefix not found within scan limit".into());
+                    }
+                    if Instant::now() >= deadline {
+                        *cursor = response.next;
+                        return Err(format!(
+                            "timed out waiting {timeout_ms} ms for a {frame_length}-byte UART frame"
+                        ));
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    std::thread::sleep(remaining.min(Duration::from_millis(UART_RECEIVE_POLL_MS)));
+                }
+            }
             _ => Err("UART adapter does not support this operation kind".into()),
         }
     }
@@ -1048,6 +1132,89 @@ mod tests {
         )
         .unwrap();
         SerialService::new(config)
+    }
+
+    fn fake_uart_service(bytes: &[u8]) -> SerialService {
+        let config = crate::serial::SerialConfig::new(
+            "/dev/ozma-device-ir-test-uart",
+            115_200,
+            8,
+            SerialParity::None,
+            1,
+            Duration::from_millis(100),
+        )
+        .unwrap();
+        SerialService::fake(config, bytes, false)
+    }
+
+    fn uart_frame_action(scan: u32, timeout: u32) -> BusAction {
+        BusAction::UartReadFrame {
+            sync_prefix: vec![0xaa, 0xaa, 0xab],
+            frame_length: 5,
+            max_scan_bytes: scan,
+            timeout_ms: timeout,
+        }
+    }
+
+    #[test]
+    fn uart_frame_scans_noise_with_overlapping_prefix_and_returns_exact_frame() {
+        let service = fake_uart_service(&[0x00, 0xaa, 0xaa, 0xaa, 0xab, 1, 2]);
+        let mut io =
+            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        io.uart_cursors.insert("uart".into(), 0);
+        let frame = io
+            .perform(&uart_binding(), uart_frame_action(4, 100))
+            .unwrap();
+        assert_eq!(frame, Some(Value::Bytes(vec![0xaa, 0xaa, 0xab, 1, 2])));
+        assert_eq!(io.uart_cursors.get("uart"), Some(&7));
+    }
+
+    #[test]
+    fn uart_frame_matches_prefix_split_across_serial_reads() {
+        let service = fake_uart_service(&[0, 0xaa, 0xaa]);
+        let incoming = service.clone();
+        let mut io =
+            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        io.uart_cursors.insert("uart".into(), 0);
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            incoming.push_rx_for_test(&[0xaa, 0xab, 1, 2]);
+        });
+        let frame = io
+            .perform(&uart_binding(), uart_frame_action(4, 500))
+            .unwrap();
+        writer.join().unwrap();
+        assert_eq!(frame, Some(Value::Bytes(vec![0xaa, 0xaa, 0xab, 1, 2])));
+    }
+
+    #[test]
+    fn uart_frame_scan_overflow_advances_cursor_only_by_scan_budget() {
+        let service = fake_uart_service(&[0, 0, 0xaa, 0xaa, 0xab, 1, 2]);
+        let mut io =
+            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        io.uart_cursors.insert("uart".into(), 0);
+        let error = io
+            .perform(&uart_binding(), uart_frame_action(1, 100))
+            .unwrap_err();
+        assert!(error.contains("not found within scan limit"));
+        assert_eq!(io.uart_cursors.get("uart"), Some(&1));
+    }
+
+    #[test]
+    fn uart_frame_timeout_after_prefix_advances_past_partial_buffer() {
+        let service = fake_uart_service(&[0, 0xaa, 0xaa, 0xab, 1]);
+        let mut io =
+            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        io.uart_cursors.insert("uart".into(), 0);
+        let error = io
+            .perform(&uart_binding(), uart_frame_action(4, 1))
+            .unwrap_err();
+        assert!(error.contains("timed out waiting"));
+        assert_eq!(io.uart_cursors.get("uart"), Some(&5));
     }
 
     #[test]

@@ -680,7 +680,8 @@ fn typecheck_steps(
             | Step::WriteRead { into, .. }
             | Step::SpiTransfer { into, .. }
             | Step::CanReceive { into, .. }
-            | Step::UartRead { into, .. } => {
+            | Step::UartRead { into, .. }
+            | Step::UartReadFrame { into, .. } => {
                 vars.insert(into.clone(), ExprType::Bytes);
             }
             Step::GpioRead { into, .. } => {
@@ -973,6 +974,7 @@ fn walk_steps(
             | Step::CanReceive { bus, .. }
             | Step::UartWrite { bus, .. }
             | Step::UartRead { bus, .. }
+            | Step::UartReadFrame { bus, .. }
             | Step::GpioSet { bus, .. }
             | Step::GpioPulse { bus, .. }
             | Step::GpioRead { bus, .. }
@@ -1006,7 +1008,9 @@ fn walk_steps(
                             Step::CanSend { .. } | Step::CanReceive { .. },
                             Bus::Can { .. }
                         ) | (
-                            Step::UartWrite { .. } | Step::UartRead { .. },
+                            Step::UartWrite { .. }
+                                | Step::UartRead { .. }
+                                | Step::UartReadFrame { .. },
                             Bus::Uart { .. }
                         ) | (
                             Step::GpioSet { .. } | Step::GpioPulse { .. } | Step::GpioRead { .. },
@@ -1038,6 +1042,9 @@ fn walk_steps(
             Step::Read { length, .. }
             | Step::CanReceive { length, .. }
             | Step::UartRead { length, .. } => Some(u64::from(*length)),
+            Step::UartReadFrame { frame_length, max_scan_bytes, .. } => {
+                Some(u64::from(*frame_length).saturating_add(u64::from(*max_scan_bytes)))
+            }
             Step::SpiTransfer { tx, rx_length, .. } => {
                 Some((tx.len() as u64).max(u64::from(*rx_length)))
             }
@@ -1152,11 +1159,45 @@ fn walk_steps(
                 });
             }
         }
-        if let Step::UartRead { timeout_ms, .. } | Step::CanReceive { timeout_ms, .. } = step {
+        if let Step::UartRead { timeout_ms, .. }
+        | Step::UartReadFrame { timeout_ms, .. }
+        | Step::CanReceive { timeout_ms, .. } = step {
             if *timeout_ms == 0 {
                 errors.push(Diagnostic {
                     path: p.clone(),
                     message: "timeout must be positive".into(),
+                });
+            }
+        }
+        if let Step::UartReadFrame {
+            sync_prefix,
+            frame_length,
+            max_scan_bytes,
+            ..
+        } = step
+        {
+            if sync_prefix.is_empty() || sync_prefix.len() > 64 {
+                errors.push(Diagnostic {
+                    path: format!("{p}.sync_prefix"),
+                    message: "UART frame sync prefix must contain 1..=64 bytes".into(),
+                });
+            }
+            if *frame_length == 0 || sync_prefix.len() > *frame_length as usize {
+                errors.push(Diagnostic {
+                    path: format!("{p}.frame_length"),
+                    message: "UART frame length must be positive and at least the sync prefix length".into(),
+                });
+            }
+            if *max_scan_bytes == 0 || *max_scan_bytes > 65_536 {
+                errors.push(Diagnostic {
+                    path: format!("{p}.max_scan_bytes"),
+                    message: "UART frame scan limit must be in 1..=65536 bytes".into(),
+                });
+            }
+            if u64::from(*max_scan_bytes).saturating_add(u64::from(*frame_length)) > 65_536 {
+                errors.push(Diagnostic {
+                    path: p.clone(),
+                    message: "UART scan plus frame length cannot exceed 65536 bytes".into(),
                 });
             }
         }
@@ -1251,6 +1292,7 @@ fn walk_steps(
             | Step::SpiTransfer { into, .. }
             | Step::CanReceive { into, .. }
             | Step::UartRead { into, .. }
+            | Step::UartReadFrame { into, .. }
             | Step::GpioRead { into, .. }
             | Step::AdcRead { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);

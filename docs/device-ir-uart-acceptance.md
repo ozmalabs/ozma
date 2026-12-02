@@ -34,3 +34,20 @@ configuration, and bounded receive timeout. These are fake-service tests; no
 UART hardware validation is claimed. Device-specific sensor protocols and
 their frame checksums belong in declarative artifacts and require their own
 datasheet-backed acceptance evidence.
+
+`uart_read_frame` adds bounded generic resynchronization for protocols with a
+fixed sync prefix and fixed frame length. It scans from the operator-mapped
+serial cursor, handles overlapping prefix bytes, returns the prefix plus
+exactly the declared frame length, and advances past the captured frame.
+`max_scan_bytes` bounds leading bytes discarded before the prefix and must be
+at least one byte. A missing prefix advances the cursor by the scan budget. A
+timeout advances past bytes observed, preventing
+later samples from repeating stale partial input. The combined scan and frame
+budget must fit both the IR transfer limit and configured serial read limit;
+timeout remains capped at 10 seconds. This operation only aligns/captures the
+frame: the artifact must still assert protocol fields and checksum.
+
+The operation is motivated by Plantower PMSA003 active UART frames (`42 4D`,
+32 bytes), where an unsolicited stream can begin between frame boundaries.
+No PMSA003 artifact or hardware validation is claimed; the sensor needs its
+own source-backed acceptance evidence.

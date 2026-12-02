@@ -156,6 +156,14 @@ classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations;
 exposes the persistent generic runtime API; `723dcff` adds a bounded 1-Wire
 temperature read.
 
+`uart_read_frame` adds generic fixed-prefix UART resynchronization with a
+bounded scan, exact frame capture, deadline, and overlap-safe prefix matching
+(runtime ABI 7). Its scan plus frame length count against transfer resources
+and must fit the configured serial read cap. Device-specific checksum and
+field checks remain expressions/assertions in the artifact. This operation is
+motivated by the unsolicited active UART stream in the PMSA003 protocol; it
+does not itself implement or validate a PMSA003 artifact.
+
 ### 3. Compiler and distribution integration — embedded artifacts, standalone runner, and node control routes delivered
 
 Compile IR into a versioned artifact (or generated static registration data if
