@@ -30,8 +30,13 @@ pub struct RfbFrame {
 
 impl RfbFrame {
     pub fn new(width: u16, height: u16, rgba: Vec<u8>) -> Result<Self, VncError> {
-        let pixels = usize::from(width) * usize::from(height);
-        if pixels == 0 || pixels > MAX_PIXELS || rgba.len() != pixels * 4 {
+        let pixels = usize::from(width)
+            .checked_mul(usize::from(height))
+            .ok_or(VncError::Protocol("framebuffer dimensions overflow"))?;
+        let byte_len = pixels
+            .checked_mul(4)
+            .ok_or(VncError::Protocol("framebuffer length overflow"))?;
+        if pixels == 0 || pixels > MAX_PIXELS || rgba.len() != byte_len {
             return Err(VncError::Protocol(
                 "invalid framebuffer dimensions or length",
             ));
@@ -375,6 +380,11 @@ mod tests {
             MAX_ENCODINGS * 4
         );
         assert!(encoding_bytes((MAX_ENCODINGS + 1) as u16).is_err());
+    }
+
+    #[test]
+    fn framebuffer_dimensions_are_checked_before_length_validation() {
+        assert!(RfbFrame::new(u16::MAX, u16::MAX, Vec::new()).is_err());
     }
 
     #[test]
