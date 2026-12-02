@@ -1,9 +1,9 @@
 //! Isolated WebRTC DataChannel transport experiment for controller service RPC.
 //!
 //! This package deliberately has its own Cargo workspace and lockfile. Its
-//! local-only test exercises v2 authenticated channel crypto and encrypted RPC
-//! framing over a loopback DataChannel; it is not yet a Connect adapter or a
-//! remote-access implementation.
+//! local-only test exercises v2 authenticated channel crypto, the encrypted
+//! ClientReady/admission barrier, and encrypted RPC framing over a loopback
+//! DataChannel; it is not yet a Connect adapter or a remote-access implementation.
 
 #[path = "../../ozma-client/src/service_rpc.rs"]
 pub mod service_rpc;
@@ -38,10 +38,12 @@ mod tests {
     };
 
     use crate::service_channel_crypto::{
-        adapter_channel_hello, decode_service_channel_handshake_message,
+        adapter_channel_hello, decode_service_channel_control_message,
+        decode_service_channel_handshake_message, encode_service_channel_control_message,
         encode_service_channel_handshake_message, verify_client_channel_proof, AdapterChannelHello,
         ChannelRoleName, ClientChannelHandshake, ClientChannelHello, ClientChannelProof,
-        ServiceChannelCipher, ServiceChannelContext, ServiceChannelHandshakeMessage,
+        ServiceChannelCipher, ServiceChannelContext, ServiceChannelControlMessage,
+        ServiceChannelHandshakeMessage,
     };
     use crate::service_rpc::{
         ServiceRpcControllerSummary, ServiceRpcErrorCode, ServiceRpcErrorResponse, ServiceRpcReply,
@@ -321,7 +323,6 @@ mod tests {
                                         .expect("adapter cipher mutex")
                                         .verify_finished(ChannelRoleName::Client, &finished)
                                         .expect("verify client Finished before consume");
-                                    consume_complete.store(true, Ordering::SeqCst);
                                     channel
                                         .send(&Bytes::from(adapter_finished_wire.clone()))
                                         .await
@@ -331,7 +332,33 @@ mod tests {
                                 other => panic!("unexpected client handshake message: {other:?}"),
                             }
                         }
-                        assert!(consume_complete.load(Ordering::SeqCst));
+                        if !consume_complete.load(Ordering::SeqCst) {
+                            let plaintext = adapter_cipher
+                                .lock()
+                                .expect("adapter cipher mutex")
+                                .decrypt(&wire)
+                                .expect("decrypt client readiness control");
+                            assert_eq!(
+                                decode_service_channel_control_message(&plaintext),
+                                Ok(ServiceChannelControlMessage::ClientReady)
+                            );
+                            // The grant is consumed only after the client has
+                            // verified AdapterFinished and acknowledged readiness.
+                            consume_complete.store(true, Ordering::SeqCst);
+                            let admitted = encode_service_channel_control_message(
+                                ServiceChannelControlMessage::Admitted,
+                            );
+                            let encrypted = adapter_cipher
+                                .lock()
+                                .expect("adapter cipher mutex")
+                                .encrypt(&admitted)
+                                .expect("encrypt admission control");
+                            channel
+                                .send(&Bytes::from(encrypted))
+                                .await
+                                .expect("send admitted control");
+                            return;
+                        }
                         let frame = adapter_cipher
                             .lock()
                             .expect("adapter cipher mutex")
@@ -384,6 +411,7 @@ mod tests {
             })
         }));
         let client_cipher_for_message = client_cipher.clone();
+        let consume_for_client = consume_complete.clone();
         let data_channel_for_message = data_channel.clone();
         data_channel.on_message(Box::new(move |message| {
             let response_tx = response_tx.clone();
@@ -391,6 +419,7 @@ mod tests {
             let expected_adapter_hello = expected_adapter_hello_for_client.clone();
             let client_proof_wire = client_proof_wire.clone();
             let handshake_tx = handshake_tx.clone();
+            let consume_complete = consume_for_client.clone();
             let channel = data_channel_for_message.clone();
             Box::pin(async move {
                 let wire = message.data.to_vec();
@@ -410,9 +439,18 @@ mod tests {
                                 .expect("client cipher mutex")
                                 .verify_finished(ChannelRoleName::Adapter, &finished)
                                 .expect("verify adapter Finished before RPC");
-                            if let Some(tx) = handshake_tx.lock().expect("handshake mutex").take() {
-                                let _ = tx.send(());
-                            }
+                            let ready = encode_service_channel_control_message(
+                                ServiceChannelControlMessage::ClientReady,
+                            );
+                            let encrypted = client_cipher
+                                .lock()
+                                .expect("client cipher mutex")
+                                .encrypt(&ready)
+                                .expect("encrypt client readiness control");
+                            channel
+                                .send(&Bytes::from(encrypted))
+                                .await
+                                .expect("send client readiness control");
                             return;
                         }
                         other => panic!("unexpected adapter handshake message: {other:?}"),
@@ -422,7 +460,15 @@ mod tests {
                     .lock()
                     .expect("client cipher mutex")
                     .decrypt(&wire)
-                    .expect("decrypt adapter RPC frame");
+                    .expect("decrypt adapter channel frame");
+                if let Ok(control) = decode_service_channel_control_message(&frame) {
+                    assert_eq!(control, ServiceChannelControlMessage::Admitted);
+                    if let Some(tx) = handshake_tx.lock().expect("handshake mutex").take() {
+                        let _ = tx.send(());
+                    }
+                    return;
+                }
+                assert!(consume_complete.load(Ordering::SeqCst));
                 assert!(frame.len() <= MAX_SERVICE_RPC_RESPONSE_BYTES);
                 if let Some(tx) = response_tx.lock().expect("response mutex").take() {
                     let _ = tx.send(frame);

@@ -11,7 +11,11 @@ and proof-checked mTLS adapter admission implemented and synthetic-staging-
 accepted. The public Rust client has typed signal read/write methods, but lacks
 DataChannel integration; the controller adapter and end-to-end no-admin service
 path remain unimplemented and block alpha.
-The Rust client details and platform constraints are in
+The isolated controller-service loopback test now covers the encrypted
+`ClientReady` → Connect grant-consume → `Admitted` barrier before RPC. This is
+protocol test coverage only; it does not supply the production DataChannel
+offerer, controller adapter, or Connect mTLS admission client. The Rust client
+details and platform constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope

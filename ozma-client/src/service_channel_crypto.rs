@@ -33,6 +33,9 @@ pub const MAX_SERVICE_CHANNEL_HANDSHAKE_MESSAGE_BYTES: usize = 256;
 const HANDSHAKE_MAGIC: &[u8; 4] = b"OZSC";
 const HANDSHAKE_VERSION: u8 = 2;
 const HANDSHAKE_HEADER_BYTES: usize = 6;
+const CONTROL_MAGIC: &[u8; 4] = b"OZSM";
+const CONTROL_VERSION: u8 = 1;
+const CONTROL_FRAME_BYTES: usize = 6;
 
 /// One bounded wire message for the four-step service-channel handshake.
 /// The codec uses fixed-width fields so it never allocates based on peer input.
@@ -45,6 +48,48 @@ pub enum ServiceChannelHandshakeMessage {
         finished: [u8; 32],
     },
     AdapterFinished([u8; 32]),
+}
+
+/// Post-handshake admission controls. They are sent only inside AEAD frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceChannelControlMessage {
+    /// Client acknowledgement that it verified the adapter Finished MAC.
+    ClientReady,
+    /// Adapter acknowledgement that Connect consumed the grant.
+    Admitted,
+}
+
+pub fn encode_service_channel_control_message(
+    message: ServiceChannelControlMessage,
+) -> [u8; CONTROL_FRAME_BYTES] {
+    let kind = match message {
+        ServiceChannelControlMessage::ClientReady => 1,
+        ServiceChannelControlMessage::Admitted => 2,
+    };
+    [
+        CONTROL_MAGIC[0],
+        CONTROL_MAGIC[1],
+        CONTROL_MAGIC[2],
+        CONTROL_MAGIC[3],
+        CONTROL_VERSION,
+        kind,
+    ]
+}
+
+pub fn decode_service_channel_control_message(
+    wire: &[u8],
+) -> Result<ServiceChannelControlMessage, ServiceChannelCryptoError> {
+    if wire.len() != CONTROL_FRAME_BYTES
+        || &wire[..4] != CONTROL_MAGIC
+        || wire[4] != CONTROL_VERSION
+    {
+        return Err(ServiceChannelCryptoError::InvalidFrame);
+    }
+    match wire[5] {
+        1 => Ok(ServiceChannelControlMessage::ClientReady),
+        2 => Ok(ServiceChannelControlMessage::Admitted),
+        _ => Err(ServiceChannelCryptoError::InvalidFrame),
+    }
 }
 
 /// Encode a handshake message using the versioned OZSC wire format.
@@ -654,6 +699,39 @@ pub fn adapter_signing_key(pkcs8: &[u8]) -> Result<Ed25519KeyPair, ServiceChanne
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_channel_control_codec_is_strict_and_round_trips() {
+        for (message, kind) in [
+            (ServiceChannelControlMessage::ClientReady, 1),
+            (ServiceChannelControlMessage::Admitted, 2),
+        ] {
+            let encoded = encode_service_channel_control_message(message);
+            assert_eq!(encoded.len(), CONTROL_FRAME_BYTES);
+            assert_eq!(encoded[5], kind);
+            assert_eq!(
+                decode_service_channel_control_message(&encoded),
+                Ok(message)
+            );
+        }
+
+        let mut invalid =
+            encode_service_channel_control_message(ServiceChannelControlMessage::ClientReady);
+        invalid[5] = 3;
+        assert_eq!(
+            decode_service_channel_control_message(&invalid),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        assert_eq!(
+            decode_service_channel_control_message(&invalid[..5]),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        invalid[4] = CONTROL_VERSION + 1;
+        assert_eq!(
+            decode_service_channel_control_message(&invalid),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+    }
     use ring::signature::Ed25519KeyPair;
 
     fn context() -> ServiceChannelContext {
