@@ -47,6 +47,9 @@ pub enum BusAction {
         frequency_hz: u32,
         duty_permille: u16,
     },
+    OneWireReadTemperature {
+        rom_id: String,
+    },
 }
 
 /// Hardware boundary for the interpreter. Implementations must apply the
@@ -65,15 +68,15 @@ pub struct ExecutionResult {
 /// Stateful program instance. Values written during initialization remain
 /// available to later samples and controls, which supports devices that load
 /// calibration coefficients once and reuse them for each measurement.
-pub struct DeviceInstance<'a> {
-    spec: &'a DeviceSpec,
+pub struct DeviceInstance {
+    spec: DeviceSpec,
     vars: BTreeMap<String, Value>,
     values: BTreeMap<String, Value>,
     initialized: bool,
 }
 
-impl<'a> DeviceInstance<'a> {
-    pub fn new(spec: &'a DeviceSpec) -> Result<Self, ExecutionError> {
+impl DeviceInstance {
+    pub fn new(spec: &DeviceSpec) -> Result<Self, ExecutionError> {
         validate(spec, ValidationLimits::default()).map_err(|diagnostics| ExecutionError {
             path: "spec".into(),
             message: diagnostics
@@ -83,7 +86,7 @@ impl<'a> DeviceInstance<'a> {
                 .join("; "),
         })?;
         Ok(Self {
-            spec,
+            spec: spec.clone(),
             vars: BTreeMap::new(),
             values: BTreeMap::new(),
             initialized: false,
@@ -101,7 +104,7 @@ impl<'a> DeviceInstance<'a> {
             });
         }
         run_steps(
-            self.spec,
+            &self.spec,
             &self.spec.program.init,
             "program.init",
             io,
@@ -117,7 +120,7 @@ impl<'a> DeviceInstance<'a> {
     pub fn sample(&mut self, io: &mut impl DeviceIo) -> Result<ExecutionResult, ExecutionError> {
         self.ensure_initialized()?;
         run_steps(
-            self.spec,
+            &self.spec,
             &self.spec.program.sample,
             "program.sample",
             io,
@@ -134,8 +137,17 @@ impl<'a> DeviceInstance<'a> {
         name: &str,
         io: &mut impl DeviceIo,
     ) -> Result<ExecutionResult, ExecutionError> {
+        self.control_with_params(name, &BTreeMap::new(), io)
+    }
+
+    pub fn control_with_params(
+        &mut self,
+        name: &str,
+        params: &BTreeMap<String, Value>,
+        io: &mut impl DeviceIo,
+    ) -> Result<ExecutionResult, ExecutionError> {
         self.ensure_initialized()?;
-        let steps = self
+        let control = self
             .spec
             .program
             .controls
@@ -144,12 +156,45 @@ impl<'a> DeviceInstance<'a> {
                 path: format!("program.controls.{name}"),
                 message: "unknown control".into(),
             })?;
+        let mut control_vars = self.vars.clone();
+        for (parameter, declaration) in control.parameters() {
+            let owned_default = declaration.default.as_ref().map(parameter_value_ref);
+            let value = if declaration.required {
+                params.get(parameter)
+            } else {
+                params.get(parameter).or(owned_default.as_ref())
+            };
+            let Some(value) = value else {
+                if declaration.required {
+                    return Err(ExecutionError {
+                        path: format!("program.controls.{name}.parameters.{parameter}"),
+                        message: "required parameter is missing".into(),
+                    });
+                }
+                continue;
+            };
+            validate_parameter(parameter, declaration, value).map_err(|message| {
+                ExecutionError {
+                    path: format!("program.controls.{name}.parameters.{parameter}"),
+                    message,
+                }
+            })?;
+            control_vars.insert(parameter.clone(), value.clone());
+        }
+        for parameter in params.keys() {
+            if !control.parameters().contains_key(parameter) {
+                return Err(ExecutionError {
+                    path: format!("program.controls.{name}.parameters.{parameter}"),
+                    message: "unknown parameter".into(),
+                });
+            }
+        }
         run_steps(
-            self.spec,
-            steps,
+            &self.spec,
+            control.steps(),
             &format!("program.controls.{name}"),
             io,
-            &mut self.vars,
+            &mut control_vars,
             &mut self.values,
         )?;
         Ok(ExecutionResult {
@@ -171,6 +216,48 @@ impl<'a> DeviceInstance<'a> {
             })
         }
     }
+}
+
+fn parameter_value_ref(value: &crate::ParameterValue) -> Value {
+    match value {
+        crate::ParameterValue::Integer(v) => Value::Integer(*v),
+        crate::ParameterValue::Boolean(v) => Value::Boolean(*v),
+        crate::ParameterValue::Bytes(v) => Value::Bytes(v.clone()),
+    }
+}
+
+fn validate_parameter(
+    name: &str,
+    declaration: &crate::ControlParameter,
+    value: &Value,
+) -> Result<(), String> {
+    let type_ok = matches!(
+        (&declaration.ty, value),
+        (crate::ParameterType::Integer, Value::Integer(_))
+            | (crate::ParameterType::Boolean, Value::Boolean(_))
+            | (crate::ParameterType::Bytes, Value::Bytes(_))
+    );
+    if !type_ok {
+        return Err(format!("parameter `{name}` has the wrong type"));
+    }
+    if let Value::Integer(v) = value {
+        if declaration.min.is_some_and(|min| *v < min)
+            || declaration.max.is_some_and(|max| *v > max)
+        {
+            return Err(format!("parameter `{name}` is outside its declared range"));
+        }
+    }
+    if let Value::Bytes(bytes) = value {
+        if declaration
+            .max_bytes
+            .is_some_and(|max| bytes.len() > max as usize)
+        {
+            return Err(format!(
+                "parameter `{name}` exceeds its declared byte length"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,7 +292,7 @@ pub fn execute_control(
     name: &str,
     io: &mut impl DeviceIo,
 ) -> Result<ExecutionResult, ExecutionError> {
-    let steps = spec
+    let control = spec
         .program
         .controls
         .get(name)
@@ -213,7 +300,12 @@ pub fn execute_control(
             path: format!("program.controls.{name}"),
             message: "unknown control".into(),
         })?;
-    execute_steps(spec, steps, &format!("program.controls.{name}"), io)
+    execute_steps(
+        spec,
+        control.steps(),
+        &format!("program.controls.{name}"),
+        io,
+    )
 }
 
 fn execute_steps(
@@ -263,6 +355,22 @@ impl<I: DeviceIo> Runtime<'_, I> {
             match step {
                 Step::Write { bus, data } => {
                     self.perform(bus, BusAction::Write(data.clone()), &p)?;
+                }
+                Step::WriteExpr {
+                    bus,
+                    data,
+                    max_length,
+                } => {
+                    let bytes = bytes(self.eval(data, &p)?).map_err(io_err)?;
+                    if bytes.len() > *max_length as usize {
+                        return Err(ExecutionError {
+                            path: p,
+                            message: format!(
+                                "dynamic write payload exceeds declared maximum {max_length} bytes"
+                            ),
+                        });
+                    }
+                    self.perform(bus, BusAction::Write(bytes), &p)?;
                 }
                 Step::Read { bus, length, into } => {
                     self.capture(bus, BusAction::Read { length: *length }, into, &p)?
@@ -359,6 +467,14 @@ impl<I: DeviceIo> Runtime<'_, I> {
                         &p,
                     )?;
                 }
+                Step::OneWireReadTemperature { bus, rom_id, into } => self.capture(
+                    bus,
+                    BusAction::OneWireReadTemperature {
+                        rom_id: rom_id.clone(),
+                    },
+                    into,
+                    &p,
+                )?,
                 Step::Delay { milliseconds } => self.io.delay_ms(*milliseconds).map_err(io_err)?,
                 Step::Let { name, value } => {
                     self.vars.insert(name.clone(), self.eval(value, &p)?);
@@ -437,6 +553,60 @@ impl<I: DeviceIo> Runtime<'_, I> {
                 .get(name)
                 .cloned()
                 .ok_or_else(|| err(format!("undefined variable `{name}`"))),
+            Expr::BytesConcat { values } => {
+                let mut result = Vec::new();
+                for value in values {
+                    result.extend(bytes(self.eval(value, path)?).map_err(&err)?);
+                }
+                Ok(Value::Bytes(result))
+            }
+            Expr::IntegerToBytes {
+                value,
+                width,
+                endian,
+                signed,
+            } => {
+                let integer = integer(self.eval(value, path)?).map_err(&err)?;
+                let width = usize::from(*width);
+                if width == 0 || width > 8 {
+                    return Err(err("integer byte width must be 1..=8".into()));
+                }
+                let bits = width * 8;
+                let raw = if *signed {
+                    let min = if bits == 64 {
+                        i64::MIN
+                    } else {
+                        -(1i64 << (bits - 1))
+                    };
+                    let max = if bits == 64 {
+                        i64::MAX
+                    } else {
+                        (1i64 << (bits - 1)) - 1
+                    };
+                    if integer < min || integer > max {
+                        return Err(err(
+                            "signed integer does not fit requested byte width".into()
+                        ));
+                    }
+                    integer as u64
+                } else {
+                    if integer < 0 || (bits < 64 && integer as u64 > (1u64 << bits) - 1) {
+                        return Err(err(
+                            "unsigned integer does not fit requested byte width".into()
+                        ));
+                    }
+                    integer as u64
+                };
+                let mut out = vec![0u8; width];
+                for (index, byte) in out.iter_mut().enumerate() {
+                    let shift = match endian {
+                        Endian::Big => 8 * (width - index - 1),
+                        Endian::Little => 8 * index,
+                    };
+                    *byte = (raw >> shift) as u8;
+                }
+                Ok(Value::Bytes(out))
+            }
             Expr::Slice {
                 value,
                 offset,
