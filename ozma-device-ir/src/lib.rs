@@ -5,8 +5,13 @@
 //! describes bounded operations which a later executor maps onto Ozma's
 //! allowlisted bus backends.
 
+mod execute;
 mod model;
 mod validate;
 
+pub use execute::{
+    execute_control, execute_init, execute_sample, BusAction, DeviceIo, ExecutionError,
+    ExecutionResult, Value,
+};
 pub use model::*;
 pub use validate::{validate, Diagnostic, ValidationLimits};

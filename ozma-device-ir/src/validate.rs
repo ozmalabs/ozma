@@ -506,6 +506,16 @@ fn validate_expr(
             }
             validate_expr(value, path, depth + 1, max_depth, errors);
         }
+        Expr::BytesSlice {
+            value,
+            offset,
+            length,
+        } => {
+            if *length == 0 || offset.saturating_add(*length) > 4096 {
+                errors.push(Diagnostic { path: path.into(), message: "byte slice must have positive length and stay within the 4096-byte IR transfer ceiling".into() });
+            }
+            validate_expr(value, path, depth + 1, max_depth, errors);
+        }
         Expr::Unary { value, .. } | Expr::Crc { value, .. } => {
             validate_expr(value, path, depth + 1, max_depth, errors)
         }

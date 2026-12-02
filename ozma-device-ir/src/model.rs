@@ -224,6 +224,11 @@ pub enum Expr {
         endian: Endian,
         signed: bool,
     },
+    BytesSlice {
+        value: Box<Expr>,
+        offset: u32,
+        length: u32,
+    },
     Unary {
         op: UnaryOp,
         value: Box<Expr>,

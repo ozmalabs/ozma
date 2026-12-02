@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+use crate::*;
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Integer(i64),
+    Boolean(bool),
+    Bytes(Vec<u8>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BusAction {
+    Write(Vec<u8>),
+    Read {
+        length: u32,
+    },
+    WriteRead {
+        write: Vec<u8>,
+        read_length: u32,
+    },
+    SpiTransfer {
+        tx: Vec<u8>,
+        rx_length: u32,
+    },
+    CanSend {
+        id: u32,
+        data: Vec<u8>,
+    },
+    CanReceive {
+        filter: CanFilter,
+        length: u32,
+        timeout_ms: u32,
+    },
+    UartWrite(Vec<u8>),
+    UartRead {
+        length: u32,
+        timeout_ms: u32,
+    },
+    GpioSet(bool),
+    GpioRead,
+    AdcRead {
+        samples: u16,
+    },
+    PwmSet {
+        frequency_hz: u32,
+        duty_permille: u16,
+    },
+}
+
+/// Hardware boundary for the interpreter. Implementations must apply the
+/// platform's configured allowlists and timeouts before touching a device.
+pub trait DeviceIo {
+    fn perform(&mut self, binding: &BusBinding, action: BusAction)
+        -> Result<Option<Value>, String>;
+    fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String>;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExecutionResult {
+    pub values: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionError {
+    pub path: String,
+    pub message: String,
+}
+
+impl fmt::Display for ExecutionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path, self.message)
+    }
+}
+impl std::error::Error for ExecutionError {}
+
+pub fn execute_init(
+    spec: &DeviceSpec,
+    io: &mut impl DeviceIo,
+) -> Result<ExecutionResult, ExecutionError> {
+    execute_steps(spec, &spec.program.init, "program.init", io)
+}
+
+pub fn execute_sample(
+    spec: &DeviceSpec,
+    io: &mut impl DeviceIo,
+) -> Result<ExecutionResult, ExecutionError> {
+    execute_steps(spec, &spec.program.sample, "program.sample", io)
+}
+
+pub fn execute_control(
+    spec: &DeviceSpec,
+    name: &str,
+    io: &mut impl DeviceIo,
+) -> Result<ExecutionResult, ExecutionError> {
+    let steps = spec
+        .program
+        .controls
+        .get(name)
+        .ok_or_else(|| ExecutionError {
+            path: format!("program.controls.{name}"),
+            message: "unknown control".into(),
+        })?;
+    execute_steps(spec, steps, &format!("program.controls.{name}"), io)
+}
+
+fn execute_steps(
+    spec: &DeviceSpec,
+    steps: &[Step],
+    path: &str,
+    io: &mut impl DeviceIo,
+) -> Result<ExecutionResult, ExecutionError> {
+    validate(spec, ValidationLimits::default()).map_err(|diagnostics| ExecutionError {
+        path: "spec".into(),
+        message: diagnostics
+            .into_iter()
+            .map(|d| format!("{}: {}", d.path, d.message))
+            .collect::<Vec<_>>()
+            .join("; "),
+    })?;
+    let mut runtime = Runtime {
+        spec,
+        io,
+        vars: BTreeMap::new(),
+        values: BTreeMap::new(),
+    };
+    runtime.run(steps, path)?;
+    Ok(ExecutionResult {
+        values: runtime.values,
+    })
+}
+
+struct Runtime<'a, I> {
+    spec: &'a DeviceSpec,
+    io: &'a mut I,
+    vars: BTreeMap<String, Value>,
+    values: BTreeMap<String, Value>,
+}
+
+impl<I: DeviceIo> Runtime<'_, I> {
+    fn run(&mut self, steps: &[Step], path: &str) -> Result<(), ExecutionError> {
+        for (index, step) in steps.iter().enumerate() {
+            let p = format!("{path}[{index}]");
+            let io_err = |message: String| ExecutionError {
+                path: p.clone(),
+                message,
+            };
+            match step {
+                Step::Write { bus, data } => {
+                    self.perform(bus, BusAction::Write(data.clone()), &p)?;
+                }
+                Step::Read { bus, length, into } => {
+                    self.capture(bus, BusAction::Read { length: *length }, into, &p)?
+                }
+                Step::WriteRead {
+                    bus,
+                    write,
+                    read_length,
+                    into,
+                } => self.capture(
+                    bus,
+                    BusAction::WriteRead {
+                        write: write.clone(),
+                        read_length: *read_length,
+                    },
+                    into,
+                    &p,
+                )?,
+                Step::SpiTransfer {
+                    bus,
+                    tx,
+                    rx_length,
+                    into,
+                } => self.capture(
+                    bus,
+                    BusAction::SpiTransfer {
+                        tx: tx.clone(),
+                        rx_length: *rx_length,
+                    },
+                    into,
+                    &p,
+                )?,
+                Step::CanSend { bus, id, data } => {
+                    self.perform(
+                        bus,
+                        BusAction::CanSend {
+                            id: *id,
+                            data: data.clone(),
+                        },
+                        &p,
+                    )?;
+                }
+                Step::CanReceive {
+                    bus,
+                    filter,
+                    length,
+                    timeout_ms,
+                    into,
+                } => self.capture(
+                    bus,
+                    BusAction::CanReceive {
+                        filter: filter.clone(),
+                        length: *length,
+                        timeout_ms: *timeout_ms,
+                    },
+                    into,
+                    &p,
+                )?,
+                Step::UartWrite { bus, data } => {
+                    self.perform(bus, BusAction::UartWrite(data.clone()), &p)?;
+                }
+                Step::UartRead {
+                    bus,
+                    length,
+                    timeout_ms,
+                    into,
+                } => self.capture(
+                    bus,
+                    BusAction::UartRead {
+                        length: *length,
+                        timeout_ms: *timeout_ms,
+                    },
+                    into,
+                    &p,
+                )?,
+                Step::GpioSet { bus, value } => {
+                    self.perform(bus, BusAction::GpioSet(*value), &p)?;
+                }
+                Step::GpioRead { bus, into } => self.capture(bus, BusAction::GpioRead, into, &p)?,
+                Step::AdcRead { bus, samples, into } => {
+                    self.capture(bus, BusAction::AdcRead { samples: *samples }, into, &p)?
+                }
+                Step::PwmSet {
+                    bus,
+                    frequency_hz,
+                    duty_permille,
+                } => {
+                    self.perform(
+                        bus,
+                        BusAction::PwmSet {
+                            frequency_hz: *frequency_hz,
+                            duty_permille: *duty_permille,
+                        },
+                        &p,
+                    )?;
+                }
+                Step::Delay { milliseconds } => self.io.delay_ms(*milliseconds).map_err(io_err)?,
+                Step::Let { name, value } => {
+                    self.vars.insert(name.clone(), self.eval(value, &p)?);
+                }
+                Step::Assert { condition, code } => {
+                    if !truthy(self.eval(condition, &p)?).map_err(io_err)? {
+                        return Err(ExecutionError {
+                            path: p,
+                            message: format!("assertion failed: {code}"),
+                        });
+                    }
+                }
+                Step::Emit { output, value } => {
+                    self.values.insert(output.clone(), self.eval(value, &p)?);
+                }
+                Step::Repeat { count, steps } => {
+                    for n in 0..*count {
+                        self.run(steps, &format!("{p}.steps[{n}]"))?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn perform(
+        &mut self,
+        bus: &str,
+        action: BusAction,
+        path: &str,
+    ) -> Result<Option<Value>, ExecutionError> {
+        let binding = self
+            .spec
+            .buses
+            .iter()
+            .find(|b| b.id == bus)
+            .ok_or_else(|| ExecutionError {
+                path: path.into(),
+                message: format!("unknown bus `{bus}`"),
+            })?;
+        self.io
+            .perform(binding, action)
+            .map_err(|message| ExecutionError {
+                path: path.into(),
+                message,
+            })
+    }
+
+    fn capture(
+        &mut self,
+        bus: &str,
+        action: BusAction,
+        name: &str,
+        path: &str,
+    ) -> Result<(), ExecutionError> {
+        let value = self
+            .perform(bus, action, path)?
+            .ok_or_else(|| ExecutionError {
+                path: path.into(),
+                message: "bus operation returned no value".into(),
+            })?;
+        self.vars.insert(name.into(), value);
+        Ok(())
+    }
+
+    fn eval(&self, expr: &Expr, path: &str) -> Result<Value, ExecutionError> {
+        let err = |message: String| ExecutionError {
+            path: path.into(),
+            message,
+        };
+        match expr {
+            Expr::Const { value } => Ok(Value::Integer(*value)),
+            Expr::Var { name } => self
+                .vars
+                .get(name)
+                .cloned()
+                .ok_or_else(|| err(format!("undefined variable `{name}`"))),
+            Expr::Slice {
+                value,
+                offset,
+                width,
+                signed,
+            } => {
+                let raw = integer(self.eval(value, path)?).map_err(err)? as u64;
+                let mask = if *width == 64 {
+                    u64::MAX
+                } else {
+                    (1_u64 << width) - 1
+                };
+                let part = (raw >> offset) & mask;
+                Ok(Value::Integer(
+                    if *signed && part & (1_u64 << (width - 1)) != 0 {
+                        (part | !mask) as i64
+                    } else {
+                        part as i64
+                    },
+                ))
+            }
+            Expr::BytesInt {
+                value,
+                offset,
+                width,
+                endian,
+                signed,
+            } => {
+                let bytes = bytes(self.eval(value, path)?).map_err(err)?;
+                let start = *offset as usize;
+                let end = start.saturating_add(usize::from(*width));
+                let chunk = bytes
+                    .get(start..end)
+                    .ok_or_else(|| err("byte integer range is outside input".into()))?;
+                let mut raw = 0_u64;
+                match endian {
+                    Endian::Big => {
+                        for b in chunk {
+                            raw = (raw << 8) | u64::from(*b);
+                        }
+                    }
+                    Endian::Little => {
+                        for (i, b) in chunk.iter().enumerate() {
+                            raw |= u64::from(*b) << (8 * i);
+                        }
+                    }
+                }
+                let bits = u32::from(*width) * 8;
+                let val = if *signed && bits < 64 && raw & (1_u64 << (bits - 1)) != 0 {
+                    (raw | (!0_u64 << bits)) as i64
+                } else {
+                    raw as i64
+                };
+                Ok(Value::Integer(val))
+            }
+            Expr::BytesSlice {
+                value,
+                offset,
+                length,
+            } => {
+                let bytes = bytes(self.eval(value, path)?).map_err(err)?;
+                let start = *offset as usize;
+                let end = start.saturating_add(*length as usize);
+                Ok(Value::Bytes(
+                    bytes
+                        .get(start..end)
+                        .ok_or_else(|| err("byte slice range is outside input".into()))?
+                        .to_vec(),
+                ))
+            }
+            Expr::Unary { op, value } => match (op, self.eval(value, path)?) {
+                (UnaryOp::Not, Value::Boolean(b)) => Ok(Value::Boolean(!b)),
+                (UnaryOp::Negate, Value::Integer(n)) => n
+                    .checked_neg()
+                    .map(Value::Integer)
+                    .ok_or_else(|| err("integer negation overflow".into())),
+                _ => Err(err("unary operation received an incompatible value".into())),
+            },
+            Expr::Binary { op, left, right } => {
+                eval_binary(*op, self.eval(left, path)?, self.eval(right, path)?).map_err(err)
+            }
+            Expr::Select { condition, yes, no } => {
+                if truthy(self.eval(condition, path)?).map_err(err)? {
+                    self.eval(yes, path)
+                } else {
+                    self.eval(no, path)
+                }
+            }
+            Expr::Crc { algorithm, value } => {
+                let input = bytes(self.eval(value, path)?).map_err(err)?;
+                Ok(Value::Integer(crc(*algorithm, &input) as i64))
+            }
+        }
+    }
+}
+
+fn integer(value: Value) -> Result<i64, String> {
+    if let Value::Integer(v) = value {
+        Ok(v)
+    } else {
+        Err("expected integer".into())
+    }
+}
+fn bytes(value: Value) -> Result<Vec<u8>, String> {
+    if let Value::Bytes(v) = value {
+        Ok(v)
+    } else {
+        Err("expected bytes".into())
+    }
+}
+fn truthy(value: Value) -> Result<bool, String> {
+    match value {
+        Value::Boolean(v) => Ok(v),
+        Value::Integer(v) => Ok(v != 0),
+        _ => Err("expected boolean or integer condition".into()),
+    }
+}
+
+fn eval_binary(op: BinaryOp, left: Value, right: Value) -> Result<Value, String> {
+    use BinaryOp::*;
+    if matches!(op, Equal | NotEqual) {
+        let equal = left == right;
+        return Ok(Value::Boolean(if op == Equal { equal } else { !equal }));
+    }
+    let (a, b) = (integer(left)?, integer(right)?);
+    let n = match op {
+        Add => a.checked_add(b),
+        Subtract => a.checked_sub(b),
+        Multiply => a.checked_mul(b),
+        Divide => {
+            if b == 0 {
+                None
+            } else {
+                a.checked_div(b)
+            }
+        }
+        Modulo => {
+            if b == 0 {
+                None
+            } else {
+                a.checked_rem(b)
+            }
+        }
+        And => Some(a & b),
+        Or => Some(a | b),
+        Xor => Some(a ^ b),
+        ShiftLeft => u32::try_from(b)
+            .ok()
+            .filter(|v| *v < 64)
+            .and_then(|v| a.checked_shl(v)),
+        ShiftRight => u32::try_from(b).ok().filter(|v| *v < 64).map(|v| a >> v),
+        Less => return Ok(Value::Boolean(a < b)),
+        LessEqual => return Ok(Value::Boolean(a <= b)),
+        Greater => return Ok(Value::Boolean(a > b)),
+        GreaterEqual => return Ok(Value::Boolean(a >= b)),
+        Equal | NotEqual => unreachable!(),
+    };
+    n.map(Value::Integer)
+        .ok_or_else(|| "integer arithmetic overflow or invalid divisor/shift".into())
+}
+
+fn crc(algorithm: CrcAlgorithm, bytes: &[u8]) -> u16 {
+    match algorithm {
+        CrcAlgorithm::Crc8Smbus | CrcAlgorithm::Crc8Sensirion => {
+            let (poly, mut crc) = if algorithm == CrcAlgorithm::Crc8Sensirion {
+                (0x31_u8, 0xff_u8)
+            } else {
+                (0x07_u8, 0_u8)
+            };
+            for byte in bytes {
+                crc ^= byte;
+                for _ in 0..8 {
+                    crc = if crc & 0x80 != 0 {
+                        (crc << 1) ^ poly
+                    } else {
+                        crc << 1
+                    };
+                }
+            }
+            u16::from(crc)
+        }
+        CrcAlgorithm::Crc16Modbus => {
+            let mut crc = 0xffff_u16;
+            for b in bytes {
+                crc ^= u16::from(*b);
+                for _ in 0..8 {
+                    crc = if crc & 1 != 0 {
+                        (crc >> 1) ^ 0xa001
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            crc
+        }
+        CrcAlgorithm::Crc16Ccitt => {
+            let mut crc = 0xffff_u16;
+            for b in bytes {
+                crc ^= u16::from(*b) << 8;
+                for _ in 0..8 {
+                    crc = if crc & 0x8000 != 0 {
+                        (crc << 1) ^ 0x1021
+                    } else {
+                        crc << 1
+                    };
+                }
+            }
+            crc
+        }
+    }
+}
