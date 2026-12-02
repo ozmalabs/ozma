@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use ozma_sync::{
     blake3_hex, chunk_bytes, classify_file, compress_block, decompress_block,
-    parse_git_lfs_pointer, BlockFetcher, ChunkParams, FileClass, FolderConfig, GitRepoInfo,
-    MerkleEntry, MerkleIndex, OrderingRelation, PublicHashRegistry, PublicMirrorFetcher,
-    ReconcileAction, SyncEngine, SyncError, VectorClock,
+    detect_system_indexes, parse_git_lfs_pointer, BlockFetcher, ChunkParams, FileClass, FileEntry,
+    FolderConfig, GitRepoInfo, MerkleEntry, MerkleIndex, OrderingRelation, PublicHashRegistry,
+    PublicMirrorFetcher, ReconcileAction, StorageIndex, SyncEngine, SyncError, SystemIndexKind,
+    VectorClock,
 };
 
 struct TempDir {
@@ -537,4 +538,169 @@ fn public_hash_asset_reads_from_mirror_with_zero_peer_fetches_and_rejects_tamper
         .expect_err("must reject tampered mirror payload");
     assert!(matches!(err, SyncError::HashMismatch { .. }));
     assert_eq!(counting_peer.fetch_count, 0);
+}
+
+#[test]
+fn storage_index_treemap_largest_files_extensions_and_duplicates() {
+    let dir = TempDir::new("storage-index-wiztree");
+    fs::create_dir_all(dir.path().join("media/videos")).expect("mkdir media/videos");
+    fs::create_dir_all(dir.path().join("docs")).expect("mkdir docs");
+
+    let big_payload = deterministic_bytes(12_000, 0x1111_2222_3333_4444);
+    let dup_payload = deterministic_bytes(4_096, 0x5555_6666_7777_8888);
+    let doc_payload = deterministic_bytes(1_024, 0x9999_aaaa_bbbb_cccc);
+
+    fs::write(dir.path().join("media/videos/clip.mp4"), &big_payload).expect("write clip.mp4");
+    fs::write(dir.path().join("media/backup.mp4"), &dup_payload).expect("write backup.mp4");
+    fs::write(dir.path().join("docs/copy.mp4"), &dup_payload).expect("write copy.mp4");
+    fs::write(dir.path().join("docs/readme.md"), &doc_payload).expect("write readme.md");
+
+    let mut index = StorageIndex::new();
+    index
+        .scan_dir(dir.path(), &[])
+        .expect("scan_dir storage index");
+
+    let expected_total = (12_000 + 4_096 + 4_096 + 1_024) as u64;
+    assert_eq!(index.total_logical_bytes(), expected_total);
+    assert_eq!(index.file_count(), 4);
+    assert_eq!(index.dir_count(), 3); // media, media/videos, docs
+
+    // Treemap sorted descending by total_logical_bytes and accurate percent_of_root.
+    let tree = index.treemap(3);
+    assert_eq!(tree.len(), 2);
+    assert_eq!(tree[0].rel_path, "media");
+    assert_eq!(tree[0].total_logical_bytes, 12_000 + 4_096);
+    assert_eq!(tree[0].file_count, 2);
+    assert_eq!(tree[0].dir_count, 1);
+    assert_eq!(tree[1].rel_path, "docs");
+    assert_eq!(tree[1].total_logical_bytes, 4_096 + 1_024);
+    assert_eq!(tree[1].file_count, 2);
+    assert_eq!(tree[1].dir_count, 0);
+
+    let pct_sum: f64 = tree.iter().map(|n| n.percent_of_root).sum();
+    assert!((pct_sum - 100.0).abs() < 1e-6);
+
+    // Nested children under media are also sorted descending.
+    assert_eq!(tree[0].children.len(), 2);
+    assert_eq!(tree[0].children[0].rel_path, "media/videos");
+    assert_eq!(tree[0].children[0].total_logical_bytes, 12_000);
+    assert_eq!(tree[0].children[0].children.len(), 1);
+    assert_eq!(
+        tree[0].children[0].children[0].rel_path,
+        "media/videos/clip.mp4"
+    );
+    assert_eq!(tree[0].children[1].rel_path, "media/backup.mp4");
+
+    // Top largest files.
+    let top2 = index.top_largest_files(2);
+    assert_eq!(top2.len(), 2);
+    assert_eq!(top2[0].rel_path, "media/videos/clip.mp4");
+    assert_eq!(top2[0].logical_bytes, 12_000);
+    assert_eq!(top2[1].logical_bytes, 4_096);
+
+    // Extension breakdown.
+    let exts = index.extension_breakdown();
+    assert_eq!(exts.len(), 2);
+    assert_eq!(exts[0].extension, "mp4");
+    assert_eq!(exts[0].file_count, 3);
+    assert_eq!(exts[0].logical_bytes, 12_000 + 4_096 + 4_096);
+    assert_eq!(exts[1].extension, "md");
+    assert_eq!(exts[1].file_count, 1);
+    assert_eq!(exts[1].logical_bytes, 1_024);
+    let ext_pct_sum: f64 = exts.iter().map(|e| e.percent).sum();
+    assert!((ext_pct_sum - 100.0).abs() < 1e-6);
+
+    // Duplicate groups.
+    let dups = index.duplicate_groups();
+    assert_eq!(dups.len(), 1);
+    assert_eq!(dups[0].logical_bytes, 4_096);
+    assert_eq!(dups[0].blake3, blake3_hex(&dup_payload));
+    assert_eq!(dups[0].count, 2);
+    assert_eq!(dups[0].reclaimable_bytes, 4_096);
+    assert_eq!(
+        dups[0].paths,
+        vec!["docs/copy.mp4".to_string(), "media/backup.mp4".to_string()]
+    );
+}
+
+#[test]
+fn storage_index_virtual_entries_have_zero_allocated_bytes() {
+    let dir = TempDir::new("storage-index-virtual");
+    fs::write(dir.path().join("local.txt"), b"hello local disk").expect("write local.txt");
+
+    let virtual_hash = blake3_hex(b"remote-model-weights");
+    let virtual_entry = FileEntry {
+        path: "models/llama.gguf".to_string(),
+        size: 512 * 1024 * 1024,
+        blocks: vec![virtual_hash.clone()],
+        blake3: virtual_hash,
+        stat: None,
+        vclock: VectorClock::new(),
+        deleted: false,
+        modified_by: "peer-a".to_string(),
+        materialized: false,
+        source_peers: vec!["peer-a".to_string()],
+        remote_ref: Some("ozma://peer-a/models/llama.gguf".to_string()),
+        file_class: FileClass::LargeReference,
+        public_urls: Vec::new(),
+        lfs_oid: None,
+        git_remote: None,
+    };
+
+    let mut index = StorageIndex::new();
+    index
+        .scan_dir(dir.path(), &[virtual_entry])
+        .expect("scan_dir with virtual entry");
+
+    let virt = index
+        .get("models/llama.gguf")
+        .expect("virtual entry present");
+    assert!(!virt.materialized);
+    assert_eq!(virt.logical_bytes, 512 * 1024 * 1024);
+    assert_eq!(virt.allocated_bytes, 0);
+
+    let local = index.get("local.txt").expect("local entry present");
+    assert!(local.materialized);
+    assert_eq!(local.logical_bytes, 16);
+
+    let models_dir = index.get("models").expect("virtual parent dir present");
+    assert!(models_dir.is_dir);
+    assert_eq!(models_dir.logical_bytes, 512 * 1024 * 1024);
+    assert_eq!(models_dir.allocated_bytes, 0);
+}
+
+#[test]
+fn storage_index_search_and_detect_system_indexes() {
+    let dir = TempDir::new("storage-index-search");
+    fs::create_dir_all(dir.path().join("src")).expect("mkdir src");
+    fs::write(dir.path().join("src/MainEngine.rs"), b"fn main() {}").expect("write MainEngine.rs");
+    fs::write(dir.path().join("src/helper.rs"), b"pub fn help() {}").expect("write helper.rs");
+    fs::write(dir.path().join("notes.txt"), b"notes").expect("write notes.txt");
+
+    let mut index = StorageIndex::new();
+    index.scan_dir(dir.path(), &[]).expect("scan_dir");
+
+    // Case-insensitive substring search.
+    let sub = index.search("mainengine", 10);
+    assert_eq!(sub.len(), 1);
+    assert_eq!(sub[0].rel_path, "src/MainEngine.rs");
+
+    // Case-insensitive glob search.
+    let glob = index.search("src/*.RS", 10);
+    assert_eq!(glob.len(), 2);
+    assert!(glob.iter().all(|e| e.extension == "rs"));
+
+    // Respects limit.
+    let limited = index.search("src/*.rs", 1);
+    assert_eq!(limited.len(), 1);
+
+    // Pure PATH/binary probe must always report OzmaNative as available and all 6 kinds.
+    let indexes = detect_system_indexes();
+    assert_eq!(indexes.len(), 6);
+    let ozma = indexes
+        .iter()
+        .find(|i| i.kind == SystemIndexKind::OzmaNative)
+        .expect("OzmaNative present");
+    assert!(ozma.available);
+    assert!(ozma.binary_path.is_none());
 }

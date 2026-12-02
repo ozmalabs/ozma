@@ -118,3 +118,17 @@ Synthesizes proven patterns from:
 2. **Semantic Auto-Policy & Public Mirror Hydration (`ozma-sync/src/engine.rs`)**:
    - `FolderConfig { virtual_mode, semantic_auto_policy, large_ref_threshold }`: when `semantic_auto_policy` is enabled, `HotWorkspace` files materialize eagerly on peer reconciliation while `PublicHashAsset` and `LargeReference` entries sync as non-materialized (`materialized = false`, `0` local blocks).
    - `PublicMirrorFetcher::fetch_public(urls, expected_blake3)` lets `read_file_with_mirrors` resolve `PublicHashAsset` entries directly from public mirrors—verifying the BLAKE3 digest before returning or hydrating—with `0` peer block requests, falling back to mesh peers if the mirror is unavailable.
+
+---
+
+### Phase 6: Self-Maintained Storage Index & WizTree-Style Disk Analyzer
+
+**Goal:** Provide instant local storage introspection, duplicate detection, and OS search-index linking without external dependencies or shell invocations.
+
+1. **System Index Linking (`ozma-sync/src/storage_index.rs`)**:
+   - `detect_system_indexes()` probes `PATH` and standard binary locations (without spawning a shell) to report availability of `OzmaNative` (always available), `Plocate`, `Mlocate`, `Spotlight`, `EverythingNtfs`, and `WindowsSearch`.
+
+2. **Self-Maintained Storage Index & WizTree-Style Analytics (`StorageIndex`)**:
+   - `scan_dir(root, virtual_entries)` indexes local files with both `logical_bytes` and physical `allocated_bytes` (`blocks() * 512` on Unix), while recording `allocated_bytes == 0` for non-materialized virtual entries.
+   - `treemap(max_depth)` builds a recursive directory tree sorted descending by `total_logical_bytes` with `total_allocated_bytes`, `file_count`, `dir_count`, and `percent_of_root`.
+   - `top_largest_files(limit)`, `extension_breakdown()`, `duplicate_groups()` (grouping identical `(logical_bytes, blake3)` pairs with `reclaimable_bytes`), and `search(query, limit)` (case-insensitive substring and glob matching) power fast disk-usage and deduplication views.
