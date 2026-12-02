@@ -395,7 +395,7 @@ pub fn api_error_to_proto(error: &ApiError) -> Result<pb::ApiError, ApiError> {
 pub fn api_error_from_proto(error: &pb::ApiError) -> Result<ApiError, ApiError> {
     let details = match error.details_json.as_deref() {
         None => serde_json::Value::Null,
-        Some(bytes) if bytes.is_empty() => serde_json::Value::Null,
+        Some([]) => serde_json::Value::Null,
         Some(bytes) => serde_json::from_slice(bytes).map_err(|parse| {
             invalid(format!("ApiError.details_json is not valid JSON: {parse}"))
         })?,
@@ -1061,7 +1061,7 @@ pub fn scene_commit_from_proto(commit: &pb::SceneCommit) -> Result<SceneCommit, 
                 "SceneCommit image node id {raw_id} does not map to a u32 placement id"
             ))
         })?;
-        let transform = node.transform.clone().unwrap_or_default();
+        let transform = node.transform.unwrap_or_default();
         images.push(ImagePlacement {
             node_id,
             resource_id: image.id,
