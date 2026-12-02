@@ -4134,11 +4134,15 @@ fn convert_frame(
 fn byte_len(format: PixelFormat, width: u32, height: u32) -> Result<usize, HlsError> {
     let pixels = u64::from(width) * u64::from(height);
     let bytes = match format {
-        PixelFormat::Rgb24 => pixels * 3,
-        PixelFormat::Bgra => pixels * 4,
-        PixelFormat::P010 => pixels * 3,
+        PixelFormat::Rgb24 | PixelFormat::P010 => pixels.checked_mul(3),
+        PixelFormat::Bgra => pixels.checked_mul(4),
         other => return Err(HlsError::UnsupportedFormat(other)),
-    };
+    }
+    .ok_or_else(|| {
+        HlsError::InvalidConfig(format!(
+            "frame dimensions {width}x{height} overflow a host buffer"
+        ))
+    })?;
     usize::try_from(bytes).map_err(|_| {
         HlsError::InvalidConfig(format!(
             "frame dimensions {width}x{height} overflow a host buffer"
@@ -5078,6 +5082,12 @@ mod tests {
 
     use super::*;
     use ozma_media::Frame;
+
+    #[test]
+    fn byte_len_rejects_u64_byte_count_overflow() {
+        let error = byte_len(PixelFormat::Bgra, u32::MAX, u32::MAX).unwrap_err();
+        assert!(matches!(error, HlsError::InvalidConfig(message) if message.contains("overflow")));
+    }
 
     #[test]
     fn encoder_probe_rejects_oversized_listing_before_parsing() {
