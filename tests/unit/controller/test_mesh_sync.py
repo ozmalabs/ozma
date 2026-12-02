@@ -14,6 +14,7 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import random
 import sys
@@ -481,3 +482,229 @@ def test_non_materialized_on_demand_read_hydrate_and_dehydrate(tmp_path: Path) -
     assert "remote-only.bin" in idx_after["entries"]
     assert idx_after["entries"]["remote-only.bin"]["deleted"] is False
     assert idx_after["entries"]["remote-only.bin"]["materialized"] is False
+
+
+def test_semantic_classification_git_lfs_large_ref_build_and_hot_workspace(tmp_path: Path) -> None:
+    _, managers, homes, _ = _wire_p2p_mesh(tmp_path, ["node-a"])
+    root = homes["node-a"]
+
+    # Git repo metadata
+    git_dir = root / "repo" / ".git"
+    git_dir.mkdir(parents=True)
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (git_dir / "config").write_text(
+        '[core]\n\tbare = false\n[remote "origin"]\n\turl = https://github.com/ozma/ozma.git\n',
+        encoding="utf-8",
+    )
+
+    # Git LFS pointer
+    lfs_oid = "sha256:" + ("a" * 64)
+    (root / "repo" / "weights.bin").write_text(
+        f"version https://git-lfs.github.com/spec/v1\noid {lfs_oid}\nsize 4294967296\n",
+        encoding="utf-8",
+    )
+
+    # Large reference (.gguf)
+    (root / "models").mkdir()
+    (root / "models" / "qwen.gguf").write_bytes(b"GGUF" + b"\x00" * 128)
+
+    # Build artifact
+    (root / "target" / "debug").mkdir(parents=True)
+    (root / "target" / "debug" / "ozma-node").write_bytes(b"\x7fELF")
+
+    # Hot workspace
+    (root / "notes.txt").write_text("daily standup notes", encoding="utf-8")
+
+    mgr = managers["node-a"]
+    mgr.create_folder(folder_id="sem", label="Semantic", local_path=str(root))
+    idx = mgr.get_index("sem")["entries"]
+
+    assert idx["repo/.git/HEAD"]["file_class"] == "git_repo"
+    assert idx["repo/.git/HEAD"]["git_head"] == "ref: refs/heads/main"
+    assert idx["repo/.git/HEAD"]["git_remote"] == "https://github.com/ozma/ozma.git"
+    assert idx["repo/.git/config"]["file_class"] == "git_repo"
+    assert idx["repo/.git/config"]["git_remote"] == "https://github.com/ozma/ozma.git"
+
+    assert idx["repo/weights.bin"]["file_class"] == "git_lfs_pointer"
+    assert idx["repo/weights.bin"]["lfs_oid"] == lfs_oid
+
+    assert idx["models/qwen.gguf"]["file_class"] == "large_reference"
+    assert idx["target/debug/ozma-node"]["file_class"] == "build_artifact"
+    assert idx["notes.txt"]["file_class"] == "hot_workspace"
+
+
+def test_semantic_auto_policy_skips_large_ref_and_public_hash_while_materializing_hot_workspace(
+    tmp_path: Path,
+) -> None:
+    clients, managers, homes, _ = _wire_p2p_mesh(tmp_path, ["node-a", "node-b"])
+
+    notes_bytes = b"hot workspace notes"
+    gguf_bytes = b"GGUF" + random.Random(11).randbytes(24 * 1024)
+    public_bytes = b"PUBLIC_DATASET_" + random.Random(22).randbytes(24 * 1024)
+    public_sha = hashlib.sha256(public_bytes).hexdigest()
+
+    (homes["node-a"] / "notes.txt").write_bytes(notes_bytes)
+    (homes["node-a"] / "models").mkdir()
+    (homes["node-a"] / "models" / "model.gguf").write_bytes(gguf_bytes)
+    (homes["node-a"] / "assets").mkdir()
+    (homes["node-a"] / "assets" / "dataset.bin").write_bytes(public_bytes)
+
+    assert (
+        clients["node-a"]
+        .post(
+            "/api/v1/mesh-sync/public-hashes",
+            json={
+                "sha256": public_sha,
+                "urls": ["https://mirror.example.org/dataset.bin"],
+                "label": "dataset",
+                "size": len(public_bytes),
+            },
+        )
+        .status_code
+        == 201
+    )
+    assert (
+        clients["node-a"]
+        .post(
+            "/api/v1/mesh-sync/folders",
+            json={
+                "folder_id": "auto",
+                "label": "Auto",
+                "local_path": str(homes["node-a"]),
+                "chunk_size": 8192,
+            },
+        )
+        .status_code
+        == 201
+    )
+    assert (
+        clients["node-b"]
+        .post(
+            "/api/v1/mesh-sync/folders",
+            json={
+                "folder_id": "auto",
+                "label": "Auto",
+                "local_path": str(homes["node-b"]),
+                "chunk_size": 8192,
+                "materialize_on_sync": True,
+                "semantic_auto_policy": True,
+                "peers": ["node-a"],
+            },
+        )
+        .status_code
+        == 201
+    )
+
+    sync_resp = clients["node-b"].post("/api/v1/mesh-sync/folders/auto/sync", json={"peer": "node-a"})
+    assert sync_resp.status_code == 200
+    body = sync_resp.json()
+    assert body["applied_files"] == 3
+    # Only notes.txt (1 block) should be fetched; .gguf and public_hash_asset stay non-materialized!
+    assert body["blocks_fetched"] == 1
+    assert len(managers["node-b"]._blocks["auto"]) == 1
+
+    assert (homes["node-b"] / "notes.txt").read_bytes() == notes_bytes
+    assert not (homes["node-b"] / "models" / "model.gguf").exists()
+    assert not (homes["node-b"] / "assets" / "dataset.bin").exists()
+
+    idx_b = clients["node-b"].get("/api/v1/mesh-sync/folders/auto/index").json()["entries"]
+    assert idx_b["notes.txt"]["materialized"] is True
+    assert idx_b["notes.txt"]["file_class"] == "hot_workspace"
+    assert idx_b["models/model.gguf"]["materialized"] is False
+    assert idx_b["models/model.gguf"]["file_class"] == "large_reference"
+    assert idx_b["assets/dataset.bin"]["materialized"] is False
+    assert idx_b["assets/dataset.bin"]["file_class"] == "public_hash_asset"
+
+
+def test_public_hash_asset_reads_from_public_mirror_and_rejects_tampered_bytes(
+    tmp_path: Path,
+) -> None:
+    clients, managers, homes, http_log = _wire_p2p_mesh(tmp_path, ["node-a", "node-b"])
+
+    asset_bytes = b"VERIFIED_PUBLIC_WEIGHTS_" + random.Random(77).randbytes(32 * 1024)
+    asset_sha = hashlib.sha256(asset_bytes).hexdigest()
+    mirror_url = "https://cdn.example.org/weights/v1.bin"
+    (homes["node-a"] / "weights.bin").write_bytes(asset_bytes)
+
+    public_calls: list[tuple[list[str], str]] = []
+    mirror_mode = "valid"
+
+    async def fake_public_fetch(urls: list[str], expected_sha256: str) -> bytes:
+        public_calls.append((list(urls), expected_sha256))
+        if mirror_mode == "valid":
+            return asset_bytes
+        if mirror_mode == "tampered":
+            return b"TAMPERED_MALICIOUS_PAYLOAD"
+        raise RuntimeError("mirror temporarily unreachable")
+
+    managers["node-b"]._public_fetch_bytes = fake_public_fetch
+
+    for nid in ("node-a", "node-b"):
+        reg = clients[nid].post(
+            "/api/v1/mesh-sync/public-hashes",
+            json={"sha256": asset_sha, "urls": [mirror_url], "label": "weights"},
+        )
+        assert reg.status_code == 201
+        listed = clients[nid].get("/api/v1/mesh-sync/public-hashes")
+        assert listed.status_code == 200
+        assert any(e["sha256"] == asset_sha for e in listed.json()["entries"])
+
+    assert (
+        clients["node-a"]
+        .post(
+            "/api/v1/mesh-sync/folders",
+            json={"folder_id": "pub", "label": "Pub", "local_path": str(homes["node-a"]), "chunk_size": 8192},
+        )
+        .status_code
+        == 201
+    )
+    assert (
+        clients["node-b"]
+        .post(
+            "/api/v1/mesh-sync/folders",
+            json={
+                "folder_id": "pub",
+                "label": "Pub",
+                "local_path": str(homes["node-b"]),
+                "chunk_size": 8192,
+                "materialize_on_sync": True,
+                "semantic_auto_policy": True,
+                "peers": ["node-a"],
+            },
+        )
+        .status_code
+        == 201
+    )
+
+    sync_resp = clients["node-b"].post("/api/v1/mesh-sync/folders/pub/sync", json={"peer": "node-a"})
+    assert sync_resp.status_code == 200
+    assert sync_resp.json()["blocks_fetched"] == 0
+
+    # 1. Read via public mirror -> 200 OK, 0 peer block fetches!
+    http_log.clear()
+    read_ok = clients["node-b"].get("/api/v1/mesh-sync/folders/pub/files", params={"path": "weights.bin"})
+    assert read_ok.status_code == 200
+    assert read_ok.content == asset_bytes
+    assert len(public_calls) == 1
+    assert public_calls[0] == ([mirror_url], asset_sha)
+    assert not any("/blocks/" in url for _, url in http_log)
+
+    # 2. Tampered mirror bytes -> rejected with 502 and 0 peer block fetches!
+    mirror_mode = "tampered"
+    http_log.clear()
+    read_tampered = clients["node-b"].get(
+        "/api/v1/mesh-sync/folders/pub/files", params={"path": "weights.bin"}
+    )
+    assert read_tampered.status_code == 502
+    assert read_tampered.json()["detail"]["code"] == "mesh_sync.public_hash_mismatch"
+    assert not any("/blocks/" in url for _, url in http_log)
+
+    # 3. Mirror unreachable -> falls back cleanly to mesh peer blocks
+    mirror_mode = "error"
+    http_log.clear()
+    read_fallback = clients["node-b"].get(
+        "/api/v1/mesh-sync/folders/pub/files", params={"path": "weights.bin"}
+    )
+    assert read_fallback.status_code == 200
+    assert read_fallback.content == asset_bytes
+    assert any("/blocks/" in url for _, url in http_log)
