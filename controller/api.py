@@ -3085,6 +3085,21 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_READ)
         return await _proxy_node_surface(node_id, "/current")
 
+    @app.get("/api/v1/nodes/{node_id}/sensors")
+    async def node_sensors(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/sensors")
+
+    @app.get("/api/v1/nodes/{node_id}/sensors/history")
+    async def node_sensors_history(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/sensors/history")
+
+    @app.get("/api/v1/nodes/{node_id}/sensors/metrics")
+    async def node_sensors_metrics(request: Request, node_id: str) -> Any:
+        _require_scope(request, SCOPE_READ)
+        return await _proxy_node_surface(node_id, "/sensors/metrics")
+
     @app.get("/api/v1/nodes/{node_id}/rgb/state")
     async def node_rgb_state(request: Request, node_id: str) -> Any:
         _require_scope(request, SCOPE_READ)

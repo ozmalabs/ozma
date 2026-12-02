@@ -2286,6 +2286,30 @@ SURFACE_PROXY_CASES = [
     ),
     (
         "get",
+        f"/api/v1/nodes/{NODE_ID}/sensors",
+        None,
+        "/sensors",
+        "sensors",
+        "/sensors/*",
+    ),
+    (
+        "get",
+        f"/api/v1/nodes/{NODE_ID}/sensors/history",
+        None,
+        "/sensors/history",
+        "sensors",
+        "/sensors/*",
+    ),
+    (
+        "get",
+        f"/api/v1/nodes/{NODE_ID}/sensors/metrics",
+        None,
+        "/sensors/metrics",
+        "sensors",
+        "/sensors/*",
+    ),
+    (
+        "get",
         f"/api/v1/nodes/{NODE_ID}/rgb/state",
         None,
         "/rgb/state",
@@ -2830,6 +2854,9 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
     read_urls = [
         f"/api/v1/nodes/{NODE_ID}/power/state",
         f"/api/v1/nodes/{NODE_ID}/current",
+        f"/api/v1/nodes/{NODE_ID}/sensors",
+        f"/api/v1/nodes/{NODE_ID}/sensors/history",
+        f"/api/v1/nodes/{NODE_ID}/sensors/metrics",
         f"/api/v1/nodes/{NODE_ID}/rgb/state",
     ]
     for url in read_urls:
