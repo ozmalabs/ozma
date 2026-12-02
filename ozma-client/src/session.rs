@@ -1614,6 +1614,7 @@ mod latency_tests {
                 &ControlMessage::HelloAck {
                     session: session(),
                     wire_format: WireFormat::Json,
+                    protocol: None,
                     display: None,
                 },
             )

@@ -1,25 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Linux-only user-device tunnel lifecycle for Ozma Connect.
 //!
-//! This first alpha slice accepts the current Connect contract's single
-//! controller route (`10.200.0.254/32`) and uses the Linux kernel WireGuard
-//! backend. It requires root, a loaded WireGuard module, `ip`, `wg`, and an
-//! unlocked Secret Service. Configuration alone never reports a connection:
-//! a recent kernel handshake and an HTTP 200 from the caller-supplied
-//! controller `/health` URL are both required.
+//! This alpha slice accepts the current Connect contract's single controller
+//! route (`10.200.0.254/32`) and carries it over either the Linux kernel
+//! WireGuard backend or the `ozma-mesh` QUIC tunnel. The QUIC path exists so a
+//! client without a WireGuard kernel module can still reach the controller
+//! mesh: it uses TLS 1.3 with the Connect-provided certificate pin, ALPN
+//! `ozma-mesh/1`, and the same `/32` route through a TUN device. Both paths
+//! require root and `ip`; the QUIC path additionally needs `/dev/net/tun` but
+//! not `wg` or the `wireguard` module.
+//!
+//! Configuration alone never reports a connection: a recent WireGuard
+//! handshake (or an established QUIC mesh link) and an HTTP 200 from the
+//! caller-supplied controller `/health` URL are both required.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use ozma_mesh::dataplane::{SystemCommandRunner, SystemSysfs};
+use ozma_mesh::dataplane::{DataplaneConfig, MeshDataplane, Sysfs, SystemSysfs};
+use ozma_mesh::tun_bridge::start_tun_bridge;
+use ozma_mesh::FileOpener;
 use ozma_mesh::{
-    KernelWgSettings, KernelWireguard, MeshNode, WgPrivateKey, WgPublicKey, DEFAULT_KERNEL_MTU,
+    compiled_transports, format_certificate_fingerprint, parse_certificate_fingerprint,
+    DataplaneError, KernelWgSettings, KernelWireguard, MeshLink, MeshNode, MeshTlsIdentity,
+    MeshTransport, PacketPump, PumpConfig, PumpError, PumpState, QuicMeshLink, QuicTunnelConfig,
+    QuicTunnelConnector, TunnelDescriptor, WgPrivateKey, WgPublicKey, DEFAULT_KERNEL_MTU,
+    DEFAULT_MESH_ALPN, MAX_QUIC_TUNNEL_MTU, MIN_QUIC_TUNNEL_MTU, WIREGUARD_MODULE_PATH,
 };
 use ozma_protocol::ApiError;
 use reqwest::{redirect::Policy, Client as HttpClient, Url};
+use serde::{Deserialize, Serialize};
 use tokio::net::lookup_host;
 use tokio::time::sleep;
 use uuid::Uuid;
@@ -33,9 +49,191 @@ use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 const CONTROLLER_MESH_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 254);
 const CLIENT_MESH_NETWORK: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 0);
 const TUNNEL_MTU: u16 = DEFAULT_KERNEL_MTU;
+const QUIC_TUNNEL_MTU: u16 = MAX_QUIC_TUNNEL_MTU;
 const STATUS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Environment variable selecting the Connect tunnel transport.
+pub const CONNECT_TRANSPORT_ENV: &str = "OZMA_CONNECT_TRANSPORT";
+/// Environment variable overriding the Connect QUIC identity state directory.
+pub const CONNECT_STATE_DIR_ENV: &str = "OZMA_CONNECT_STATE_DIR";
+
+/// Selected transport for a Connect device tunnel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectTunnelTransport {
+    /// Linux kernel WireGuard.
+    #[default]
+    WireGuard,
+    /// IP-over-QUIC mesh tunnel with a pinned TLS certificate.
+    Quic,
+}
+
+impl ConnectTunnelTransport {
+    /// Canonical status/serde name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::WireGuard => "wireguard",
+            Self::Quic => "quic",
+        }
+    }
+
+    /// Command-line/Connect advertisement name (`wg`/`quic`).
+    pub const fn advertisement_name(self) -> &'static str {
+        match self {
+            Self::WireGuard => "wg",
+            Self::Quic => "quic",
+        }
+    }
+}
+
+impl fmt::Display for ConnectTunnelTransport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ConnectTunnelTransport {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "wg" | "wireguard" => Ok(Self::WireGuard),
+            "quic" => Ok(Self::Quic),
+            other => Err(format!(
+                "invalid Connect tunnel transport {other:?}; expected wg or quic"
+            )),
+        }
+    }
+}
+
+/// Local transport selection before the peer/Connect advertisement is applied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConnectTunnelTransportPreference {
+    /// WireGuard when this host and the Connect config can use it, else QUIC.
+    #[default]
+    Auto,
+    /// Require kernel WireGuard.
+    WireGuard,
+    /// Require the QUIC mesh tunnel.
+    Quic,
+}
+
+impl ConnectTunnelTransportPreference {
+    /// Read `OZMA_CONNECT_TRANSPORT`, defaulting to `auto` when unset or empty.
+    pub fn from_env() -> Result<Self, ApiError> {
+        match std::env::var(CONNECT_TRANSPORT_ENV) {
+            Ok(value) => Self::from_str(&value).map_err(|message| {
+                tunnel_error(message).with_details(serde_json::json!({
+                    "env": CONNECT_TRANSPORT_ENV,
+                }))
+            }),
+            Err(std::env::VarError::NotPresent) => Ok(Self::Auto),
+            Err(std::env::VarError::NotUnicode(_)) => Err(tunnel_error(format!(
+                "{CONNECT_TRANSPORT_ENV} is not valid UTF-8"
+            ))),
+        }
+    }
+}
+
+impl FromStr for ConnectTunnelTransportPreference {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Ok(Self::Auto),
+            "wg" | "wireguard" => Ok(Self::WireGuard),
+            "quic" => Ok(Self::Quic),
+            other => Err(format!(
+                "invalid Connect tunnel transport {other:?}; expected auto, wg or quic"
+            )),
+        }
+    }
+}
+
+impl From<ConnectTunnelTransportPreference> for Option<ConnectTunnelTransport> {
+    fn from(preference: ConnectTunnelTransportPreference) -> Self {
+        match preference {
+            ConnectTunnelTransportPreference::Auto => None,
+            ConnectTunnelTransportPreference::WireGuard => Some(ConnectTunnelTransport::WireGuard),
+            ConnectTunnelTransportPreference::Quic => Some(ConnectTunnelTransport::Quic),
+        }
+    }
+}
+
+/// Typed Connect tunnel transport selection failure.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ConnectTunnelTransportError {
+    /// Connect advertised a transport this client does not understand.
+    #[error("Connect advertised an unknown tunnel transport {advertised:?}")]
+    InvalidAdvertisement { advertised: String },
+    /// The local explicit selection conflicts with Connect's advertisement.
+    #[error("Connect requires the {advertised} tunnel but this client selected {requested}")]
+    Unsupported {
+        requested: ConnectTunnelTransport,
+        advertised: ConnectTunnelTransport,
+    },
+    /// The selected transport has no usable Connect configuration.
+    #[error("Connect did not provide the required {transport} tunnel configuration")]
+    MissingConfiguration { transport: ConnectTunnelTransport },
+    /// A QUIC selection has no pinned certificate fingerprint.
+    #[error("Connect's QUIC tunnel configuration has no certificate fingerprint")]
+    MissingQuicFingerprint,
+    /// A QUIC pin is present but not a SHA-256 certificate fingerprint.
+    #[error("Connect's QUIC tunnel certificate fingerprint is invalid: {reason}")]
+    InvalidFingerprint { reason: String },
+    /// The selected transport cannot run on this host.
+    #[error("the {transport} tunnel is not available on this host: {reason}")]
+    Unavailable {
+        transport: ConnectTunnelTransport,
+        reason: String,
+    },
+    /// Neither transport has both a local backend and Connect configuration.
+    #[error("no Connect tunnel transport is usable: {reason}")]
+    NoSupportedTransport { reason: String },
+}
+
+impl ConnectTunnelTransportError {
+    /// User-facing stable code. The details carry the machine-readable reason.
+    pub fn into_api_error(self) -> ApiError {
+        let details = match &self {
+            Self::InvalidAdvertisement { advertised } => {
+                serde_json::json!({"reason": "invalid_advertisement", "advertised": advertised})
+            }
+            Self::Unsupported {
+                requested,
+                advertised,
+            } => serde_json::json!({
+                "reason": "unsupported",
+                "requested": requested.advertisement_name(),
+                "advertised": advertised.advertisement_name(),
+            }),
+            Self::MissingConfiguration { transport } => serde_json::json!({
+                "reason": "missing_configuration",
+                "transport": transport.advertisement_name(),
+            }),
+            Self::MissingQuicFingerprint => {
+                serde_json::json!({"reason": "missing_quic_fingerprint", "transport": "quic"})
+            }
+            Self::InvalidFingerprint { .. } => {
+                serde_json::json!({"reason": "invalid_quic_fingerprint", "transport": "quic"})
+            }
+            Self::Unavailable { transport, .. } => serde_json::json!({
+                "reason": "unavailable",
+                "transport": transport.advertisement_name(),
+            }),
+            Self::NoSupportedTransport { .. } => {
+                serde_json::json!({"reason": "no_supported_transport"})
+            }
+        };
+        ApiError::new("client.connect-tunnel", self.to_string())
+            .with_details(details)
+            .with_remediation(
+                "Install the WireGuard kernel module and tools, or ask Connect for QUIC tunnel fields (`quic_endpoint` and `quic_fingerprint`).",
+            )
+    }
+}
 
 /// Enrollment inputs that are safe to keep separate from the generated key.
 #[derive(Clone, Debug)]
@@ -46,14 +244,26 @@ pub struct LinuxConnectDeviceInfo {
     pub client_version: String,
 }
 
-/// Observable tunnel state. `connected` is true only when both the kernel has
-/// a recent WireGuard handshake and the configured controller health URL
+/// Observable tunnel state. `connected` is true only when the selected
+/// transport link is established and the configured controller health URL
 /// returned HTTP 200 through the tunnel route.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinuxConnectTunnelStatus {
     pub device_id: String,
     pub interface: String,
+    /// Transport selected for this tunnel.
+    #[serde(default)]
+    pub transport: ConnectTunnelTransport,
+    /// Resolved underlay endpoint used by the selected transport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// True when the kernel reports a recent WireGuard handshake. Always false
+    /// for the QUIC transport.
     pub wireguard_handshake: bool,
+    /// True when the selected mesh transport is established and its packet
+    /// pump is running. For WireGuard this mirrors `wireguard_handshake`.
+    #[serde(default)]
+    pub mesh_link: bool,
     pub controller_reachable: bool,
     pub connected: bool,
 }
@@ -69,12 +279,46 @@ pub struct LinuxConnectTunnel {
     controller_address: Ipv4Addr,
     health_url: Url,
     health_client: HttpClient,
-    peer_public_key: String,
-    kernel: Option<KernelWireguard>,
+    transport: ConnectTunnelTransport,
+    endpoint: String,
+    active: Option<ActiveTunnel>,
 }
 
-impl std::fmt::Debug for LinuxConnectTunnel {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+enum ActiveTunnel {
+    WireGuard {
+        kernel: Box<KernelWireguard>,
+        peer_public_key: String,
+    },
+    Quic(Box<QuicConnectTunnel>),
+}
+
+struct QuicConnectTunnel {
+    link: Arc<QuicMeshLink>,
+    pump: PacketPump,
+    dataplane: MeshDataplane,
+    client_fingerprint: String,
+    interface: String,
+}
+
+impl QuicConnectTunnel {
+    fn established(&self) -> bool {
+        self.link.is_established() && self.pump.state() == PumpState::Running
+    }
+
+    fn interface(&self) -> &str {
+        &self.interface
+    }
+}
+
+impl Drop for QuicConnectTunnel {
+    fn drop(&mut self) {
+        self.pump.stop();
+        let _ = self.dataplane.stop();
+    }
+}
+
+impl fmt::Debug for LinuxConnectTunnel {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("LinuxConnectTunnel")
             .field("account_id", &self.account_id)
@@ -82,15 +326,19 @@ impl std::fmt::Debug for LinuxConnectTunnel {
             .field("interface", &self.interface)
             .field("controller_address", &self.controller_address)
             .field("health_url", &self.health_url)
-            .field("kernel_active", &self.kernel.is_some())
+            .field("transport", &self.transport)
+            .field("endpoint", &self.endpoint)
+            .field("active", &self.active.is_some())
             .finish()
     }
 }
 
 impl LinuxConnectTunnel {
-    /// Enroll or retry the same pending device registration, then apply its
-    /// WireGuard settings. `registration_id` is caller-generated so a timeout
-    /// can be retried with the same protected key and server-side identity.
+    /// Enroll or retry the same pending device registration, then apply the
+    /// selected tunnel transport. `registration_id` is caller-generated so a
+    /// timeout can be retried with the same protected key and server-side
+    /// identity. The transport preference comes from
+    /// `OZMA_CONNECT_TRANSPORT`, defaulting to `auto`.
     pub async fn enroll_and_connect(
         client: ConnectClient,
         session: &ConnectSession,
@@ -98,6 +346,28 @@ impl LinuxConnectTunnel {
         info: LinuxConnectDeviceInfo,
         registration_id: Option<String>,
         controller_health_url: &str,
+    ) -> Result<Self, ApiError> {
+        Self::enroll_and_connect_with_transport(
+            client,
+            session,
+            key_store,
+            info,
+            registration_id,
+            controller_health_url,
+            ConnectTunnelTransportPreference::from_env()?,
+        )
+        .await
+    }
+
+    /// Enroll and connect with an explicit transport preference.
+    pub async fn enroll_and_connect_with_transport(
+        client: ConnectClient,
+        session: &ConnectSession,
+        key_store: Arc<dyn ConnectDeviceKeyStore>,
+        info: LinuxConnectDeviceInfo,
+        registration_id: Option<String>,
+        controller_health_url: &str,
+        preference: ConnectTunnelTransportPreference,
     ) -> Result<Self, ApiError> {
         let registration_id = registration_id.unwrap_or_else(new_connect_registration_id);
         validate_registration_id(&registration_id)?;
@@ -184,7 +454,7 @@ impl LinuxConnectTunnel {
         }
 
         let config = response.config;
-        let validated = match validate_remote_config(&config, &device_id).await {
+        let validated = match validate_remote_config(&config, &device_id) {
             Ok(config) => config,
             Err(error) => {
                 return Self::compensate_enrollment(
@@ -230,8 +500,8 @@ impl LinuxConnectTunnel {
                 .await;
             }
         };
-        let kernel = match build_kernel(&device_id, private_key, &validated).await {
-            Ok(kernel) => kernel,
+        let transport = match select_transport_for_config(preference, &validated) {
+            Ok(transport) => transport,
             Err(error) => {
                 return Self::compensate_enrollment(
                     &client,
@@ -240,41 +510,40 @@ impl LinuxConnectTunnel {
                     &account_id,
                     &registration_id,
                     &device_id,
-                    error,
+                    error.into_api_error(),
                 )
                 .await;
             }
         };
-        if let Err(error) = kernel.start() {
-            let cleanup = kernel.stop().err().map(|e| e.reason);
-            return Self::compensate_enrollment(
-                &client,
-                session,
-                &key_store,
-                &account_id,
-                &registration_id,
-                &device_id,
-                match cleanup {
-                    Some(cleanup) => dataplane_error(error)
-                        .with_details(serde_json::json!({"cleanup_error": cleanup})),
-                    None => dataplane_error(error),
-                },
-            )
-            .await;
-        }
+        let activated =
+            match activate_transport(&device_id, Some(private_key), &validated, transport).await {
+                Ok(activated) => activated,
+                Err(error) => {
+                    return Self::compensate_enrollment(
+                        &client,
+                        session,
+                        &key_store,
+                        &account_id,
+                        &registration_id,
+                        &device_id,
+                        error,
+                    )
+                    .await;
+                }
+            };
 
-        let peer_public_key = validated.relay_public_key.clone();
         let mut tunnel = Self {
             client,
             key_store,
             account_id,
             device_id,
-            interface: kernel.settings().interface.clone(),
+            interface: activated.interface,
             controller_address: validated.controller_address,
             health_url,
             health_client,
-            peer_public_key,
-            kernel: Some(kernel),
+            transport,
+            endpoint: activated.endpoint,
+            active: Some(activated.active),
         };
         if let Err(error) = tunnel.wait_until_connected(DEFAULT_HANDSHAKE_TIMEOUT).await {
             let cleanup = tunnel.disconnect().err().map(|e| e.message);
@@ -299,6 +568,8 @@ impl LinuxConnectTunnel {
     }
 
     /// Re-establish a previously enrolled device using its stored OS key.
+    /// The transport preference comes from `OZMA_CONNECT_TRANSPORT`,
+    /// defaulting to `auto`.
     pub async fn connect_existing(
         client: ConnectClient,
         session: &ConnectSession,
@@ -307,31 +578,57 @@ impl LinuxConnectTunnel {
         controller_health_url: &str,
         timeout: Duration,
     ) -> Result<Self, ApiError> {
+        Self::connect_existing_with_transport(
+            client,
+            session,
+            key_store,
+            device_id,
+            controller_health_url,
+            timeout,
+            ConnectTunnelTransportPreference::from_env()?,
+        )
+        .await
+    }
+
+    /// Re-establish a previously enrolled device with an explicit transport
+    /// preference.
+    pub async fn connect_existing_with_transport(
+        client: ConnectClient,
+        session: &ConnectSession,
+        key_store: Arc<dyn ConnectDeviceKeyStore>,
+        device_id: &str,
+        controller_health_url: &str,
+        timeout: Duration,
+        preference: ConnectTunnelTransportPreference,
+    ) -> Result<Self, ApiError> {
         let account_id = session.user.id.clone();
-        let private_key = key_store
-            .load(&account_id, device_id)?
-            .ok_or_else(|| tunnel_error("No protected WireGuard key exists for this device."))?;
         let config = client.device_config(session, device_id).await?;
-        let validated = validate_remote_config(&config, device_id).await?;
+        let validated = validate_remote_config(&config, device_id)?;
+        let transport = select_transport_for_config(preference, &validated)
+            .map_err(ConnectTunnelTransportError::into_api_error)?;
         let health_url =
             parse_health_url(controller_health_url, Some(validated.controller_address))?;
         let health_client = health_client()?;
-        let kernel = build_kernel(device_id, private_key, &validated).await?;
-        if let Err(error) = kernel.start() {
-            let _ = kernel.stop();
-            return Err(dataplane_error(error));
-        }
+        let private_key = if transport == ConnectTunnelTransport::WireGuard {
+            Some(key_store.load(&account_id, device_id)?.ok_or_else(|| {
+                tunnel_error("No protected WireGuard key exists for this device.")
+            })?)
+        } else {
+            None
+        };
+        let activated = activate_transport(device_id, private_key, &validated, transport).await?;
         let mut tunnel = Self {
             client,
             key_store,
             account_id,
             device_id: device_id.to_owned(),
-            interface: kernel.settings().interface.clone(),
+            interface: activated.interface,
             controller_address: validated.controller_address,
             health_url,
             health_client,
-            peer_public_key: validated.relay_public_key,
-            kernel: Some(kernel),
+            transport,
+            endpoint: activated.endpoint,
+            active: Some(activated.active),
         };
         if let Err(error) = tunnel.wait_until_connected(timeout).await {
             let _ = tunnel.disconnect();
@@ -348,33 +645,64 @@ impl LinuxConnectTunnel {
         &self.interface
     }
 
-    /// Check both the live WireGuard handshake and the configured controller
+    /// Selected transport for this tunnel.
+    pub fn transport(&self) -> ConnectTunnelTransport {
+        self.transport
+    }
+
+    /// Persistent QUIC client certificate fingerprint, when the QUIC tunnel is
+    /// active. Connect's relay must trust this fingerprint for the mutual
+    /// TLS 1.3 handshake to succeed.
+    pub fn quic_client_fingerprint(&self) -> Option<&str> {
+        match self.active.as_ref() {
+            Some(ActiveTunnel::Quic(quic)) => Some(&quic.client_fingerprint),
+            _ => None,
+        }
+    }
+
+    /// Check both the live transport link and the configured controller
     /// health endpoint. This performs a new HTTP probe on every call.
     pub async fn status(&self) -> Result<LinuxConnectTunnelStatus, ApiError> {
-        let handshake = self.kernel.as_ref().is_some_and(|kernel| {
-            kernel
-                .peer_statuses()
-                .iter()
-                .any(|peer| peer.node.wg_pubkey.0 == self.peer_public_key && peer.established)
-        });
+        let (wireguard_handshake, mesh_link) = match self.active.as_ref() {
+            Some(ActiveTunnel::WireGuard {
+                kernel,
+                peer_public_key,
+            }) => {
+                let handshake = kernel
+                    .peer_statuses()
+                    .iter()
+                    .any(|peer| peer.node.wg_pubkey.0 == *peer_public_key && peer.established);
+                (handshake, handshake)
+            }
+            Some(ActiveTunnel::Quic(quic)) => (false, quic.established()),
+            None => (false, false),
+        };
         let controller_reachable = self.health_probe().await;
         Ok(LinuxConnectTunnelStatus {
             device_id: self.device_id.clone(),
             interface: self.interface.clone(),
-            wireguard_handshake: handshake,
+            transport: self.transport,
+            endpoint: Some(self.endpoint.clone()),
+            wireguard_handshake,
+            mesh_link,
             controller_reachable,
-            connected: handshake && controller_reachable,
+            connected: mesh_link && controller_reachable,
         })
     }
 
     /// Stop the local interface and its routes without revoking the server
     /// device. The protected key remains for a later reconnect.
     pub fn disconnect(&mut self) -> Result<(), ApiError> {
-        if let Some(kernel) = self.kernel.as_ref() {
-            kernel.stop().map_err(dataplane_error)?;
+        let Some(active) = self.active.take() else {
+            return Ok(());
+        };
+        match active {
+            ActiveTunnel::WireGuard { kernel, .. } => kernel.stop().map_err(dataplane_error),
+            ActiveTunnel::Quic(quic) => {
+                quic.pump.stop();
+                quic.dataplane.stop().map_err(dataplane_error)
+            }
         }
-        self.kernel = None;
-        Ok(())
     }
 
     /// Stop the tunnel, revoke its Connect peer, then remove its local key.
@@ -398,12 +726,15 @@ impl LinuxConnectTunnel {
             }
             if Instant::now() >= deadline {
                 return Err(tunnel_error(
-                    "The WireGuard handshake and controller health check did not both succeed before timeout.",
+                    "The tunnel link and controller health check did not both succeed before timeout.",
                 )
                 .with_details(serde_json::json!({
                     "device_id": self.device_id,
                     "interface": self.interface,
+                    "transport": status.transport.advertisement_name(),
+                    "endpoint": status.endpoint,
                     "wireguard_handshake": status.wireguard_handshake,
+                    "mesh_link": status.mesh_link,
                     "controller_reachable": status.controller_reachable,
                 }))
                 .retryable());
@@ -451,8 +782,16 @@ impl LinuxConnectTunnel {
 
 impl Drop for LinuxConnectTunnel {
     fn drop(&mut self) {
-        if let Some(kernel) = self.kernel.take() {
-            let _ = kernel.stop();
+        if let Some(active) = self.active.take() {
+            match active {
+                ActiveTunnel::WireGuard { kernel, .. } => {
+                    let _ = kernel.stop();
+                }
+                ActiveTunnel::Quic(quic) => {
+                    quic.pump.stop();
+                    let _ = quic.dataplane.stop();
+                }
+            }
         }
     }
 }
@@ -460,8 +799,30 @@ impl Drop for LinuxConnectTunnel {
 struct ValidatedRemoteConfig {
     assigned_address: Ipv4Addr,
     controller_address: Ipv4Addr,
-    relay_public_key: String,
+    /// Connect's optional `transport` advertisement (`auto`, `wg` or `quic`).
+    transport: Option<String>,
+    endpoint: Option<String>,
+    relay_public_key: Option<String>,
+    quic_endpoint: Option<String>,
+    quic_fingerprint: Option<String>,
+}
+
+struct ValidatedWireGuardConfig {
+    kernel: KernelWireguard,
+    peer_public_key: String,
     endpoint: SocketAddr,
+}
+
+struct ValidatedQuicConfig {
+    endpoint: SocketAddr,
+    fingerprint: String,
+    descriptor: TunnelDescriptor,
+}
+
+struct ActivatedTunnel {
+    interface: String,
+    endpoint: String,
+    active: ActiveTunnel,
 }
 
 fn validate_registration_id(registration_id: &str) -> Result<(), ApiError> {
@@ -472,7 +833,7 @@ fn validate_registration_id(registration_id: &str) -> Result<(), ApiError> {
         .ok_or_else(|| tunnel_error("registration_id must be a UUID v4 string."))
 }
 
-async fn validate_remote_config(
+fn validate_remote_config(
     config: &ConnectRemoteAccessConfig,
     expected_device_id: &str,
 ) -> Result<ValidatedRemoteConfig, ApiError> {
@@ -519,8 +880,182 @@ async fn validate_remote_config(
         ));
     }
 
+    Ok(ValidatedRemoteConfig {
+        assigned_address,
+        controller_address,
+        transport: config.transport.clone(),
+        endpoint: config.endpoint.clone(),
+        relay_public_key: config.relay_pubkey.clone(),
+        quic_endpoint: config.quic_endpoint.clone(),
+        quic_fingerprint: config.quic_fingerprint.clone(),
+    })
+}
+
+fn system_wireguard_available() -> bool {
+    let sysfs = SystemSysfs::new();
+    sysfs.is_root()
+        && sysfs.exists(Path::new(WIREGUARD_MODULE_PATH))
+        && sysfs.command_available("ip")
+        && sysfs.command_available("wg")
+}
+
+fn select_transport_for_config(
+    preference: ConnectTunnelTransportPreference,
+    config: &ValidatedRemoteConfig,
+) -> Result<ConnectTunnelTransport, ConnectTunnelTransportError> {
+    let wireguard_configured = config.relay_public_key.is_some() && config.endpoint.is_some();
+    let quic_configured = config.quic_endpoint.is_some();
+    let quic_available = compiled_transports().contains(&MeshTransport::Quic);
+    select_connect_transport(
+        preference,
+        config.transport.as_deref(),
+        system_wireguard_available(),
+        wireguard_configured,
+        quic_available,
+        quic_configured,
+    )
+}
+
+fn select_connect_transport(
+    preference: ConnectTunnelTransportPreference,
+    advertised: Option<&str>,
+    wireguard_available: bool,
+    wireguard_configured: bool,
+    quic_available: bool,
+    quic_configured: bool,
+) -> Result<ConnectTunnelTransport, ConnectTunnelTransportError> {
+    let advertised = match advertised.map(str::trim).filter(|value| !value.is_empty()) {
+        None => None,
+        Some(value) if value.eq_ignore_ascii_case("auto") => None,
+        Some(value) => Some(ConnectTunnelTransport::from_str(value).map_err(|_| {
+            ConnectTunnelTransportError::InvalidAdvertisement {
+                advertised: value.to_owned(),
+            }
+        })?),
+    };
+
+    let selected = match Option::<ConnectTunnelTransport>::from(preference) {
+        Some(requested) => {
+            if advertised.is_some_and(|advertised| advertised != requested) {
+                return Err(ConnectTunnelTransportError::Unsupported {
+                    requested,
+                    advertised: advertised.expect("checked is_some_and"),
+                });
+            }
+            requested
+        }
+        None => match advertised {
+            Some(advertised) => advertised,
+            None if wireguard_available && wireguard_configured => {
+                ConnectTunnelTransport::WireGuard
+            }
+            None if quic_configured => ConnectTunnelTransport::Quic,
+            None if wireguard_configured => {
+                return Err(ConnectTunnelTransportError::Unavailable {
+                    transport: ConnectTunnelTransport::WireGuard,
+                    reason: "the WireGuard kernel backend is not available".to_owned(),
+                });
+            }
+            None => {
+                return Err(ConnectTunnelTransportError::NoSupportedTransport {
+                    reason: "Connect returned neither WireGuard keys nor QUIC tunnel fields"
+                        .to_owned(),
+                });
+            }
+        },
+    };
+
+    match selected {
+        ConnectTunnelTransport::WireGuard => {
+            if !wireguard_configured {
+                return Err(ConnectTunnelTransportError::MissingConfiguration {
+                    transport: ConnectTunnelTransport::WireGuard,
+                });
+            }
+            if !wireguard_available {
+                return Err(ConnectTunnelTransportError::Unavailable {
+                    transport: ConnectTunnelTransport::WireGuard,
+                    reason: "root, the wireguard kernel module, and the ip/wg tools are required"
+                        .to_owned(),
+                });
+            }
+        }
+        ConnectTunnelTransport::Quic => {
+            if !quic_configured {
+                return Err(ConnectTunnelTransportError::MissingConfiguration {
+                    transport: ConnectTunnelTransport::Quic,
+                });
+            }
+            if !quic_available {
+                return Err(ConnectTunnelTransportError::Unavailable {
+                    transport: ConnectTunnelTransport::Quic,
+                    reason: "this build does not include the QUIC mesh tunnel".to_owned(),
+                });
+            }
+        }
+    }
+    Ok(selected)
+}
+
+async fn activate_transport(
+    device_id: &str,
+    private_key: Option<WgPrivateKey>,
+    config: &ValidatedRemoteConfig,
+    transport: ConnectTunnelTransport,
+) -> Result<ActivatedTunnel, ApiError> {
+    let interface = interface_name(device_id)?;
+    match transport {
+        ConnectTunnelTransport::WireGuard => {
+            let private_key = private_key.ok_or_else(|| {
+                tunnel_error("No protected WireGuard key exists for this device.")
+            })?;
+            let wireguard = build_wireguard(device_id, private_key, config).await?;
+            if let Err(error) = wireguard.kernel.start() {
+                let cleanup = wireguard.kernel.stop().err().map(|e| e.reason);
+                return Err(match cleanup {
+                    Some(cleanup) => dataplane_error(error)
+                        .with_details(serde_json::json!({"cleanup_error": cleanup})),
+                    None => dataplane_error(error),
+                });
+            }
+            Ok(ActivatedTunnel {
+                interface: wireguard.kernel.settings().interface.clone(),
+                endpoint: wireguard.endpoint.to_string(),
+                active: ActiveTunnel::WireGuard {
+                    kernel: Box::new(wireguard.kernel),
+                    peer_public_key: wireguard.peer_public_key,
+                },
+            })
+        }
+        ConnectTunnelTransport::Quic => {
+            let quic = build_quic_config(config).await?;
+            let identity = load_quic_identity(device_id)?;
+            let (link, client_fingerprint) =
+                establish_quic_link(device_id, identity, &quic, config.controller_address).await?;
+            let runtime = start_quic_tunnel(
+                interface,
+                config.assigned_address,
+                config.controller_address,
+                link,
+                client_fingerprint,
+            )
+            .await?;
+            Ok(ActivatedTunnel {
+                interface: runtime.interface().to_owned(),
+                endpoint: quic.endpoint.to_string(),
+                active: ActiveTunnel::Quic(Box::new(runtime)),
+            })
+        }
+    }
+}
+
+async fn build_wireguard(
+    device_id: &str,
+    private_key: WgPrivateKey,
+    config: &ValidatedRemoteConfig,
+) -> Result<ValidatedWireGuardConfig, ApiError> {
     let relay_public_key = config
-        .relay_pubkey
+        .relay_public_key
         .as_deref()
         .ok_or_else(|| tunnel_error("Connect config omitted the relay public key."))?;
     let key_bytes = BASE64
@@ -542,35 +1077,22 @@ async fn validate_remote_config(
 
     // DNS is resolved before installing the mesh route, and the resulting
     // underlay endpoint is passed explicitly to KernelWireguard.
-    let endpoint = resolve_endpoint(endpoint, controller_address).await?;
+    let endpoint = resolve_endpoint(endpoint, config.controller_address).await?;
     if endpoint.port() == 0 {
         return Err(tunnel_error("The relay endpoint port must be nonzero."));
     }
-    Ok(ValidatedRemoteConfig {
-        assigned_address,
-        controller_address,
-        relay_public_key: relay_public_key.to_owned(),
-        endpoint,
-    })
-}
 
-async fn build_kernel(
-    device_id: &str,
-    private_key: WgPrivateKey,
-    config: &ValidatedRemoteConfig,
-) -> Result<KernelWireguard, ApiError> {
     let interface = interface_name(device_id)?;
     let peer_id = format!("relay-{device_id}");
     let peer = MeshNode {
         id: peer_id.clone(),
-        wg_pubkey: WgPublicKey(config.relay_public_key.clone()),
+        wg_pubkey: WgPublicKey(relay_public_key.to_owned()),
         mesh_ip: config.controller_address.to_string(),
-        wg_port: config.endpoint.port(),
-        mesh_transports: ozma_mesh::compiled_transports(),
+        wg_port: endpoint.port(),
+        mesh_transports: compiled_transports(),
         mesh_quic_port: 0,
         mesh_quic_fingerprint: None,
     };
-    let endpoint = config.endpoint;
     let mut peer_endpoints = BTreeMap::new();
     peer_endpoints.insert(peer_id, endpoint);
     let listen_port = ephemeral_udp_port()?;
@@ -582,14 +1104,176 @@ async fn build_kernel(
         listen_port,
     )
     .with_persistent_keepalive(25);
-    Ok(KernelWireguard::new_with_peer_endpoints(
+    let kernel = KernelWireguard::new_with_peer_endpoints(
         settings,
         private_key,
         vec![peer],
         peer_endpoints,
-        Arc::new(SystemCommandRunner::new()),
+        Arc::new(ozma_mesh::dataplane::SystemCommandRunner::new()),
         Arc::new(SystemSysfs::new()),
-    ))
+    );
+    Ok(ValidatedWireGuardConfig {
+        kernel,
+        peer_public_key: relay_public_key.to_owned(),
+        endpoint,
+    })
+}
+
+async fn build_quic_config(
+    config: &ValidatedRemoteConfig,
+) -> Result<ValidatedQuicConfig, ApiError> {
+    let endpoint = config
+        .quic_endpoint
+        .as_deref()
+        .ok_or_else(|| tunnel_error("Connect config omitted the QUIC tunnel endpoint."))?;
+    if endpoint.len() > 512 || endpoint.bytes().any(|byte| byte.is_ascii_whitespace()) {
+        return Err(tunnel_error("The QUIC tunnel endpoint is malformed."));
+    }
+    let fingerprint = parse_quic_pin(config.quic_fingerprint.as_deref())
+        .map_err(ConnectTunnelTransportError::into_api_error)?;
+
+    // QUIC descriptors carry `IP:PORT`, so hostname underlay endpoints are
+    // resolved before the mesh route is installed. This keeps the tunnel from
+    // recursing through itself.
+    let endpoint = resolve_endpoint(endpoint, config.controller_address).await?;
+    if endpoint.port() == 0 {
+        return Err(tunnel_error(
+            "The QUIC tunnel endpoint port must be nonzero.",
+        ));
+    }
+    let descriptor = TunnelDescriptor::quic(
+        endpoint.to_string(),
+        fingerprint.clone(),
+        Some(DEFAULT_MESH_ALPN.to_owned()),
+        QUIC_TUNNEL_MTU,
+    );
+    descriptor.validate().map_err(|error| {
+        ApiError::new("client.connect-tunnel", error.to_string())
+            .with_details(serde_json::json!({"mesh_error": "invalid_quic_descriptor"}))
+    })?;
+    Ok(ValidatedQuicConfig {
+        endpoint,
+        fingerprint,
+        descriptor,
+    })
+}
+
+fn parse_quic_pin(fingerprint: Option<&str>) -> Result<String, ConnectTunnelTransportError> {
+    let fingerprint = fingerprint
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or(ConnectTunnelTransportError::MissingQuicFingerprint)?;
+    parse_certificate_fingerprint(fingerprint)
+        .map(|bytes| format_certificate_fingerprint(&bytes))
+        .map_err(|error| ConnectTunnelTransportError::InvalidFingerprint {
+            reason: error.to_string(),
+        })
+}
+
+fn load_quic_identity(device_id: &str) -> Result<MeshTlsIdentity, ApiError> {
+    let directory = connect_quic_state_directory(device_id)?;
+    MeshTlsIdentity::load_or_create(&directory, &format!("connect-{device_id}")).map_err(
+        |error| {
+            ApiError::new("client.connect-tunnel", error.to_string())
+                .with_details(serde_json::json!({
+                    "mesh_error": "quic_identity",
+                    "state_directory": directory.display().to_string(),
+                }))
+                .with_remediation(
+                    "Ensure the per-user state directory is writable; the QUIC identity is reused across reconnects.",
+                )
+        },
+    )
+}
+
+fn connect_quic_state_directory(device_id: &str) -> Result<PathBuf, ApiError> {
+    Uuid::parse_str(device_id)
+        .map_err(|_| tunnel_error("Connect returned a non-UUID device ID."))?;
+    let base = if let Some(path) = std::env::var_os(CONNECT_STATE_DIR_ENV) {
+        PathBuf::from(path)
+    } else if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+        PathBuf::from(path).join("ozma").join("connect")
+    } else if let Some(home) = std::env::var_os("HOME") {
+        PathBuf::from(home)
+            .join(".local")
+            .join("state")
+            .join("ozma")
+            .join("connect")
+    } else {
+        return Err(tunnel_error(
+            "No per-user state directory is available for the QUIC client identity.",
+        )
+        .with_remediation(format!(
+            "Set {CONNECT_STATE_DIR_ENV}, XDG_STATE_HOME, or HOME."
+        )));
+    };
+    Ok(base.join("quic").join(device_id))
+}
+
+async fn establish_quic_link(
+    device_id: &str,
+    identity: MeshTlsIdentity,
+    config: &ValidatedQuicConfig,
+    controller_address: Ipv4Addr,
+) -> Result<(Arc<QuicMeshLink>, String), ApiError> {
+    let client_fingerprint = identity.fingerprint();
+    let connector = QuicTunnelConnector::new(
+        identity,
+        QuicTunnelConfig {
+            alpn: DEFAULT_MESH_ALPN.to_owned(),
+            mtu: QUIC_TUNNEL_MTU,
+            ..QuicTunnelConfig::default()
+        },
+    )
+    .map_err(|error| quic_error(error, "create the QUIC connector"))?;
+    let peer = MeshNode {
+        id: format!("connect-relay-{device_id}"),
+        wg_pubkey: WgPublicKey(String::new()),
+        mesh_ip: controller_address.to_string(),
+        wg_port: 0,
+        mesh_transports: vec![MeshTransport::Quic],
+        mesh_quic_port: config.endpoint.port(),
+        mesh_quic_fingerprint: Some(config.fingerprint.clone()),
+    };
+    let link = connector
+        .connect(peer, &config.descriptor)
+        .await
+        .map_err(|error| quic_error(error, "establish the QUIC tunnel"))?;
+    Ok((Arc::new(link), client_fingerprint))
+}
+
+async fn start_quic_tunnel(
+    interface: String,
+    assigned_address: Ipv4Addr,
+    controller_address: Ipv4Addr,
+    link: Arc<QuicMeshLink>,
+    client_fingerprint: String,
+) -> Result<QuicConnectTunnel, ApiError> {
+    let negotiated_mtu = u16::try_from(link.mtu())
+        .unwrap_or(QUIC_TUNNEL_MTU)
+        .clamp(MIN_QUIC_TUNNEL_MTU, QUIC_TUNNEL_MTU);
+    let dataplane = MeshDataplane::system(
+        DataplaneConfig::new(interface.clone(), assigned_address, 32, negotiated_mtu)
+            .with_peer_routes(vec![controller_address])
+            .with_forwarding(false),
+    );
+    if let Err(error) = dataplane.start() {
+        return Err(dataplane_error(error));
+    }
+    let pump = match start_tun_bridge(&interface, link.clone(), PumpConfig::default()).await {
+        Ok(pump) => pump,
+        Err(error) => {
+            let _ = dataplane.stop();
+            return Err(pump_error(error));
+        }
+    };
+    Ok(QuicConnectTunnel {
+        link,
+        pump,
+        dataplane,
+        client_fingerprint,
+        interface,
+    })
 }
 
 async fn resolve_endpoint(
@@ -598,13 +1282,13 @@ async fn resolve_endpoint(
 ) -> Result<SocketAddr, ApiError> {
     let mut addresses = lookup_host(endpoint)
         .await
-        .map_err(|_| tunnel_error("Could not resolve the Connect relay endpoint."))?;
+        .map_err(|_| tunnel_error("Could not resolve the Connect tunnel endpoint."))?;
     let resolved = addresses.find(|address| {
         !address.ip().is_unspecified()
             && !address.ip().is_multicast()
             && address.ip() != std::net::IpAddr::V4(controller_address)
     });
-    resolved.ok_or_else(|| tunnel_error("The relay endpoint has no usable underlay address."))
+    resolved.ok_or_else(|| tunnel_error("The tunnel endpoint has no usable underlay address."))
 }
 
 fn interface_name(device_id: &str) -> Result<String, ApiError> {
@@ -658,12 +1342,432 @@ fn health_client() -> Result<HttpClient, ApiError> {
 
 fn tunnel_error(message: impl Into<String>) -> ApiError {
     ApiError::new("client.connect-tunnel", message).with_remediation(
-        "Check Connect configuration, Linux WireGuard requirements, and the controller health URL.",
+        "Check Connect configuration, the Linux network requirements for the selected transport, and the controller health URL.",
     )
 }
 
-fn dataplane_error(error: ozma_mesh::DataplaneError) -> ApiError {
+fn dataplane_error(error: DataplaneError) -> ApiError {
     ApiError::new("client.connect-tunnel", error.reason)
         .with_details(serde_json::json!({"dataplane_code": error.code}))
-        .with_remediation("The Linux WireGuard interface could not be configured or removed.")
+        .with_remediation("The Linux tunnel interface could not be configured or removed.")
+}
+
+fn pump_error(error: PumpError) -> ApiError {
+    ApiError::new("client.connect-tunnel", error.reason)
+        .with_details(serde_json::json!({"pump_code": error.code}))
+        .with_remediation("The QUIC tunnel could not attach to its TUN interface.")
+}
+
+fn quic_error(error: ozma_mesh::MeshError, operation: &str) -> ApiError {
+    let mesh_error = match &error {
+        ozma_mesh::MeshError::TunnelUnauthenticated(_) => "unauthenticated",
+        ozma_mesh::MeshError::TunnelMtu(_) => "mtu",
+        ozma_mesh::MeshError::TransportInvalid(_) => "invalid",
+        ozma_mesh::MeshError::TransportUnavailable(_) => "unavailable",
+        ozma_mesh::MeshError::TransportUnsupported(_) => "unsupported",
+        _ => "other",
+    };
+    ApiError::new(
+        "client.connect-tunnel",
+        format!("Could not {operation}: {error}"),
+    )
+    .with_details(serde_json::json!({"mesh_error": mesh_error}))
+    .with_remediation(
+        "Verify the Connect QUIC endpoint and pinned certificate fingerprint, and that the relay trusts this client's QUIC certificate.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use ozma_mesh::{QuicTunnelListener, TrustedMeshPeer, TunIo};
+    use tokio::sync::{mpsc, Mutex};
+    use tokio::time::timeout;
+
+    fn identity(name: &str) -> MeshTlsIdentity {
+        MeshTlsIdentity::generate(name).expect("generate mesh identity")
+    }
+
+    fn relay_config(endpoint: SocketAddr, fingerprint: String) -> ValidatedQuicConfig {
+        ValidatedQuicConfig {
+            endpoint,
+            fingerprint: fingerprint.clone(),
+            descriptor: TunnelDescriptor::quic(
+                endpoint.to_string(),
+                fingerprint,
+                Some(DEFAULT_MESH_ALPN.to_owned()),
+                QUIC_TUNNEL_MTU,
+            ),
+        }
+    }
+
+    fn ipv4_packet(length: usize) -> Vec<u8> {
+        assert!(length >= 20);
+        let mut packet = vec![0u8; length];
+        packet[0] = 0x45;
+        packet[2..4].copy_from_slice(&(length as u16).to_be_bytes());
+        packet[8] = 64;
+        packet[9] = 17;
+        packet[12..16].copy_from_slice(&[10, 200, 0, 2]);
+        packet[16..20].copy_from_slice(&[10, 200, 0, 254]);
+        packet
+    }
+
+    struct FakeTun {
+        inbound: Mutex<mpsc::UnboundedReceiver<Vec<u8>>>,
+        outbound: mpsc::UnboundedSender<Vec<u8>>,
+    }
+
+    #[async_trait]
+    impl TunIo for FakeTun {
+        async fn read_packet(&self, buffer: &mut [u8]) -> Result<usize, PumpError> {
+            let packet = self
+                .inbound
+                .lock()
+                .await
+                .recv()
+                .await
+                .ok_or_else(|| PumpError::tun_read("fake TUN input closed"))?;
+            if packet.len() > buffer.len() {
+                return Err(PumpError::packet_too_large(packet.len(), buffer.len()));
+            }
+            buffer[..packet.len()].copy_from_slice(&packet);
+            Ok(packet.len())
+        }
+
+        async fn write_packet(&self, packet: &[u8]) -> Result<usize, PumpError> {
+            self.outbound
+                .send(packet.to_vec())
+                .map(|_| packet.len())
+                .map_err(|_| PumpError::tun_write("fake TUN output closed"))
+        }
+    }
+
+    #[test]
+    fn selection_prefers_wireguard_only_when_backend_and_config_exist() {
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                None,
+                true,
+                true,
+                true,
+                true
+            )
+            .unwrap(),
+            ConnectTunnelTransport::WireGuard
+        );
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                None,
+                false,
+                true,
+                true,
+                true
+            )
+            .unwrap(),
+            ConnectTunnelTransport::Quic
+        );
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                None,
+                true,
+                false,
+                true,
+                true
+            )
+            .unwrap(),
+            ConnectTunnelTransport::Quic
+        );
+    }
+
+    #[test]
+    fn explicit_transports_never_fall_back() {
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::WireGuard,
+                None,
+                false,
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::Unavailable {
+                transport: ConnectTunnelTransport::WireGuard,
+                reason: "root, the wireguard kernel module, and the ip/wg tools are required"
+                    .to_owned(),
+            }
+        );
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Quic,
+                Some("wg"),
+                true,
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::Unsupported {
+                requested: ConnectTunnelTransport::Quic,
+                advertised: ConnectTunnelTransport::WireGuard,
+            }
+        );
+    }
+
+    #[test]
+    fn connect_advertisement_restricts_auto_selection() {
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                Some("quic"),
+                true,
+                true,
+                true,
+                true
+            )
+            .unwrap(),
+            ConnectTunnelTransport::Quic
+        );
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                Some("quic"),
+                true,
+                true,
+                true,
+                false
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::MissingConfiguration {
+                transport: ConnectTunnelTransport::Quic,
+            }
+        );
+        assert_eq!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                Some("nonsense"),
+                true,
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::InvalidAdvertisement {
+                advertised: "nonsense".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn auto_without_any_config_is_a_typed_error() {
+        assert!(matches!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                None,
+                true,
+                false,
+                true,
+                false
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::NoSupportedTransport { .. }
+        ));
+        assert!(matches!(
+            select_connect_transport(
+                ConnectTunnelTransportPreference::Auto,
+                None,
+                false,
+                true,
+                true,
+                false
+            )
+            .unwrap_err(),
+            ConnectTunnelTransportError::Unavailable {
+                transport: ConnectTunnelTransport::WireGuard,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn missing_or_invalid_quic_pin_is_typed() {
+        assert_eq!(
+            parse_quic_pin(None).unwrap_err(),
+            ConnectTunnelTransportError::MissingQuicFingerprint
+        );
+        assert!(matches!(
+            parse_quic_pin(Some("not-a-fingerprint")).unwrap_err(),
+            ConnectTunnelTransportError::InvalidFingerprint { .. }
+        ));
+        let good = "ab".repeat(32);
+        assert_eq!(parse_quic_pin(Some(&good)).unwrap(), good);
+        assert_eq!(
+            parse_quic_pin(Some(&format!("sha256:{}", good.to_uppercase()))).unwrap(),
+            good
+        );
+    }
+
+    #[test]
+    fn status_serde_accepts_old_json_and_round_trips_transport_fields() {
+        let old: LinuxConnectTunnelStatus = serde_json::from_str(
+            r#"{"device_id":"d","interface":"ozc1","wireguard_handshake":true,"controller_reachable":true,"connected":true}"#,
+        )
+        .expect("old status parses");
+        assert_eq!(old.transport, ConnectTunnelTransport::WireGuard);
+        assert_eq!(old.endpoint, None);
+        assert!(!old.mesh_link);
+
+        let status = LinuxConnectTunnelStatus {
+            device_id: "d".to_owned(),
+            interface: "ozc1".to_owned(),
+            transport: ConnectTunnelTransport::Quic,
+            endpoint: Some("192.0.2.1:51821".to_owned()),
+            wireguard_handshake: false,
+            mesh_link: true,
+            controller_reachable: true,
+            connected: true,
+        };
+        let json = serde_json::to_string(&status).expect("serialize status");
+        let decoded: LinuxConnectTunnelStatus =
+            serde_json::from_str(&json).expect("round-trip status");
+        assert_eq!(decoded, status);
+    }
+
+    #[tokio::test]
+    async fn quic_link_rejects_a_wrong_fingerprint() {
+        let listener_identity = identity("relay");
+        let client_identity = identity("client");
+        let client_peer = MeshNode {
+            id: "client".to_owned(),
+            wg_pubkey: WgPublicKey(String::new()),
+            mesh_ip: "10.200.0.2".to_owned(),
+            wg_port: 0,
+            mesh_transports: vec![MeshTransport::Quic],
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: Some(client_identity.fingerprint()),
+        };
+        let listener = QuicTunnelListener::bind(
+            "127.0.0.1:0".parse().expect("loopback bind"),
+            listener_identity.clone(),
+            vec![
+                TrustedMeshPeer::new(client_peer, client_identity.fingerprint())
+                    .expect("trust client"),
+            ],
+            QuicTunnelConfig::default(),
+        )
+        .expect("bind listener");
+        let endpoint = listener.local_addr().expect("listener address");
+        let mut config = relay_config(endpoint, listener_identity.fingerprint());
+        // A well-formed pin that is not the listener's certificate.
+        let wrong = if listener_identity.fingerprint() == "00".repeat(32) {
+            "11".repeat(32)
+        } else {
+            "00".repeat(32)
+        };
+        config.fingerprint = wrong.clone();
+        config.descriptor.certificate_fingerprint = Some(wrong);
+        let accept = tokio::spawn(async move { listener.accept().await });
+        let error = establish_quic_link(
+            "00000000-0000-4000-8000-000000000001",
+            client_identity,
+            &config,
+            CONTROLLER_MESH_ADDRESS,
+        )
+        .await
+        .expect_err("wrong pin must be rejected");
+        assert_eq!(error.code, "client.connect-tunnel");
+        assert_eq!(error.details["mesh_error"], "unauthenticated");
+        let _ = timeout(Duration::from_secs(2), accept).await;
+    }
+
+    #[tokio::test]
+    async fn quic_link_and_fake_tun_forward_packets_over_loopback() {
+        let listener_identity = identity("relay");
+        let client_identity = identity("client");
+        let client_peer = MeshNode {
+            id: "client".to_owned(),
+            wg_pubkey: WgPublicKey(String::new()),
+            mesh_ip: "10.200.0.2".to_owned(),
+            wg_port: 0,
+            mesh_transports: vec![MeshTransport::Quic],
+            mesh_quic_port: 0,
+            mesh_quic_fingerprint: Some(client_identity.fingerprint()),
+        };
+        let listener = QuicTunnelListener::bind(
+            "127.0.0.1:0".parse().expect("loopback bind"),
+            listener_identity.clone(),
+            vec![
+                TrustedMeshPeer::new(client_peer, client_identity.fingerprint())
+                    .expect("trust client"),
+            ],
+            QuicTunnelConfig::default(),
+        )
+        .expect("bind listener");
+        let endpoint = listener.local_addr().expect("listener address");
+        let config = relay_config(endpoint, listener_identity.fingerprint());
+
+        let accept = tokio::spawn(async move { listener.accept().await.expect("accept") });
+        let (client_link, _fingerprint) = establish_quic_link(
+            "00000000-0000-4000-8000-000000000001",
+            client_identity,
+            &config,
+            CONTROLLER_MESH_ADDRESS,
+        )
+        .await
+        .expect("connect");
+        let server_link = accept.await.expect("accept task");
+
+        let (tun_in_tx, tun_in_rx) = mpsc::unbounded_channel();
+        let (tun_out_tx, mut tun_out_rx) = mpsc::unbounded_channel();
+        let tun = Arc::new(FakeTun {
+            inbound: Mutex::new(tun_in_rx),
+            outbound: tun_out_tx,
+        });
+        let pump = PacketPump::new(
+            tun,
+            Arc::new(ozma_mesh::tun_bridge::LinkTunnelIo::new(
+                client_link.clone() as Arc<dyn MeshLink>,
+            )),
+            PumpConfig::default(),
+        );
+        pump.start().expect("start pump");
+
+        // TUN -> client QUIC link -> listener link.
+        tun_in_tx
+            .send(ipv4_packet(64))
+            .expect("inject into fake TUN");
+        let received = timeout(Duration::from_secs(3), server_link.recv_packet())
+            .await
+            .expect("tunnel receive timed out")
+            .expect("tunnel receive");
+        assert_eq!(received, ipv4_packet(64));
+
+        // Listener link -> client QUIC link -> fake TUN.
+        server_link
+            .send_packet(&ipv4_packet(48))
+            .await
+            .expect("server send");
+        let written = timeout(Duration::from_secs(3), tun_out_rx.recv())
+            .await
+            .expect("TUN write timed out")
+            .expect("TUN write");
+        assert_eq!(written, ipv4_packet(48));
+
+        pump.stop();
+        assert_eq!(pump.state(), PumpState::Stopped);
+        let _ = client_link.close().await;
+    }
+
+    #[test]
+    fn connect_quic_state_directory_is_per_device() {
+        let device = "00000000-0000-4000-8000-000000000001";
+        let directory = connect_quic_state_directory(device).expect("state directory");
+        assert!(directory.ends_with(Path::new("quic").join(device)));
+        assert!(connect_quic_state_directory("not-a-uuid").is_err());
+    }
 }

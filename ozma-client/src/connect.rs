@@ -253,7 +253,7 @@ pub struct ConnectController {
 ///
 /// These values describe the relay peer only. They are not applied to a local
 /// tunnel by this client.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectRemoteConfigStatus {
     Pending,
@@ -261,7 +261,23 @@ pub enum ConnectRemoteConfigStatus {
     Revoked,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// Remote-access configuration returned by enrollment or config read.
+///
+/// These values describe the relay peer only. They are not applied to a local
+/// tunnel by this client.
+///
+/// # QUIC tunnel fields (Connect contract extension)
+///
+/// Current Connect responses omit the QUIC fields; all three use
+/// `#[serde(default)]` so older JSON still parses. The Connect service must
+/// populate them for clients without a WireGuard kernel module:
+///
+/// * `quic_endpoint` — underlay `host:port` of the QUIC mesh relay.
+/// * `quic_fingerprint` — SHA-256 pin of the relay's QUIC certificate. A
+///   missing or invalid pin is rejected; there is no insecure fallback.
+/// * `transport` — `auto`, `wg`, or `quic`; an explicit value constrains the
+///   client so it never silently selects a transport the relay cannot serve.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ConnectRemoteAccessConfig {
     pub device_id: String,
     pub status: ConnectRemoteConfigStatus,
@@ -271,6 +287,16 @@ pub struct ConnectRemoteAccessConfig {
     #[serde(default)]
     pub allowed_routes: Vec<String>,
     pub config_revision: Option<String>,
+    /// Optional QUIC mesh relay underlay endpoint (`host:port`).
+    #[serde(default)]
+    pub quic_endpoint: Option<String>,
+    /// Required pin for the QUIC relay certificate (lowercase/uppercase hex,
+    /// colon-separated hex, or a `sha256:` prefix).
+    #[serde(default)]
+    pub quic_fingerprint: Option<String>,
+    /// Relay transport advertisement: `auto`, `wg`, or `quic`.
+    #[serde(default)]
+    pub transport: Option<String>,
 }
 
 /// Response returned by `POST /api/v1/devices`.
@@ -757,4 +783,49 @@ struct ItemsPayload<T> {
 #[derive(Serialize)]
 struct RefreshRequest<'a> {
     refresh_token: &'a str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_remote_config_json_still_parses() {
+        let config: ConnectRemoteAccessConfig = serde_json::from_str(
+            r#"{
+                "device_id": "device-1",
+                "status": "ready",
+                "endpoint": "relay.example:51820",
+                "relay_pubkey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "assigned_address": "10.200.0.2",
+                "allowed_routes": ["10.200.0.254/32"],
+                "config_revision": "rev-1"
+            }"#,
+        )
+        .expect("legacy Connect config must parse");
+        assert_eq!(config.quic_endpoint, None);
+        assert_eq!(config.quic_fingerprint, None);
+        assert_eq!(config.transport, None);
+    }
+
+    #[test]
+    fn remote_config_quic_fields_round_trip() {
+        let config = ConnectRemoteAccessConfig {
+            device_id: "device-1".to_owned(),
+            status: ConnectRemoteConfigStatus::Ready,
+            endpoint: None,
+            relay_pubkey: None,
+            assigned_address: Some("10.200.0.2".to_owned()),
+            allowed_routes: vec!["10.200.0.254/32".to_owned()],
+            config_revision: Some("rev-2".to_owned()),
+            quic_endpoint: Some("relay.example:51821".to_owned()),
+            quic_fingerprint: Some("ab".repeat(32)),
+            transport: Some("quic".to_owned()),
+        };
+        let json = serde_json::to_string(&config).expect("serialize Connect config");
+        let decoded: ConnectRemoteAccessConfig =
+            serde_json::from_str(&json).expect("round-trip Connect config");
+        assert_eq!(decoded, config);
+        assert_eq!(decoded.transport.as_deref(), Some("quic"));
+    }
 }

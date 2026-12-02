@@ -69,7 +69,10 @@ pub use connect_session_store::SecretServiceConnectSessionStore;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use connect_session_store::SecretServiceConnectSessionStore as NativeConnectSessionStore;
 #[cfg(target_os = "linux")]
-pub use connect_tunnel::{LinuxConnectDeviceInfo, LinuxConnectTunnel, LinuxConnectTunnelStatus};
+pub use connect_tunnel::{
+    ConnectTunnelTransport, ConnectTunnelTransportError, ConnectTunnelTransportPreference,
+    LinuxConnectDeviceInfo, LinuxConnectTunnel, LinuxConnectTunnelStatus,
+};
 pub use controller::{
     ActivateResponse, ControllerClient, ControllerClientBuilder, ControllerNode, NodeList,
 };

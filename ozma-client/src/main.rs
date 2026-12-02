@@ -18,6 +18,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -33,6 +35,8 @@ use ozma_client::{
     ConnectLoginRequest, ConnectServiceProofKey, ConnectSession, NativeConnectDeviceKeyStore,
     NativeConnectSessionStore,
 };
+#[cfg(target_os = "linux")]
+use ozma_client::{ConnectTunnelTransportPreference, LinuxConnectTunnel};
 use ozma_decode::VideoDecoder as _;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_mesh::WgPrivateKey;
@@ -269,6 +273,47 @@ enum ConnectAccountCommand {
     },
     /// Revoke the current account session and remove it from the OS credential store.
     Logout,
+    /// Start the optional Linux IP tunnel for an enrolled device.
+    #[cfg(target_os = "linux")]
+    Tunnel {
+        /// UUID of the enrolled device.
+        #[arg(long, value_name = "UUID")]
+        device_id: String,
+        /// Controller `/health` URL reached through the `10.200.0.254/32` route.
+        #[arg(long, value_name = "URL")]
+        controller_health_url: String,
+        /// Tunnel transport: auto prefers WireGuard and falls back to QUIC.
+        #[arg(
+            long,
+            env = "OZMA_CONNECT_TRANSPORT",
+            value_enum,
+            default_value = "auto",
+            value_name = "TRANSPORT"
+        )]
+        tunnel_transport: TunnelTransportArg,
+        /// Seconds to wait for the link and controller health check.
+        #[arg(long, default_value_t = 20, value_name = "SECONDS")]
+        timeout: u64,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum TunnelTransportArg {
+    Auto,
+    Wg,
+    Quic,
+}
+
+#[cfg(target_os = "linux")]
+impl From<TunnelTransportArg> for ConnectTunnelTransportPreference {
+    fn from(value: TunnelTransportArg) -> Self {
+        match value {
+            TunnelTransportArg::Auto => Self::Auto,
+            TunnelTransportArg::Wg => Self::WireGuard,
+            TunnelTransportArg::Quic => Self::Quic,
+        }
+    }
 }
 
 #[tokio::main]
@@ -588,6 +633,49 @@ async fn connect_account(
                     );
                 }
             }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        ConnectAccountCommand::Tunnel {
+            device_id,
+            controller_health_url,
+            tunnel_transport,
+            timeout,
+        } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let mut tunnel = LinuxConnectTunnel::connect_existing_with_transport(
+                client,
+                &session,
+                Arc::new(NativeConnectDeviceKeyStore),
+                &device_id,
+                &controller_health_url,
+                Duration::from_secs(timeout),
+                tunnel_transport.into(),
+            )
+            .await?;
+            let status = tunnel.status().await?;
+            if json_output {
+                println!("{}", json!({"tunnel": status}));
+            } else {
+                println!("device_id: {}", status.device_id);
+                println!("interface: {}", status.interface);
+                println!("transport: {}", status.transport);
+                println!("endpoint: {}", status.endpoint.as_deref().unwrap_or("-"));
+                println!("mesh link: {}", status.mesh_link);
+                println!("controller reachable: {}", status.controller_reachable);
+                println!("connected: {}", status.connected);
+                if let Some(fingerprint) = tunnel.quic_client_fingerprint() {
+                    println!("quic client fingerprint: {fingerprint}");
+                }
+                println!("Press Ctrl-C to disconnect.");
+            }
+            if let Err(error) = tokio::signal::ctrl_c().await {
+                return Err(ApiError::new(
+                    codes::CLIENT_CONFIG,
+                    format!("Could not wait for Ctrl-C: {error}"),
+                ));
+            }
+            tunnel.disconnect()?;
             Ok(())
         }
         ConnectAccountCommand::Logout => {

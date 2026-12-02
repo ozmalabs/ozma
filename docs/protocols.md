@@ -302,6 +302,48 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
 - Linux TUN attachment reuses the existing bounded packet pump behind the
   `tun` crate feature. Tests use in-memory endpoints and require no root.
 
+### Connect client tunnel transports
+
+`ozma-client`'s Linux Connect tunnel can carry the same controller `/32`
+overlay route over kernel WireGuard or the QUIC mesh tunnel:
+
+| Selection | Behaviour |
+|---|---|
+| `auto` (default) | WireGuard when this host has the kernel backend and Connect returned WireGuard keys; otherwise QUIC when Connect returned `quic_endpoint` |
+| `wg` / `wireguard` | Require kernel WireGuard; typed error if the backend or keys are missing |
+| `quic` | Require the QUIC tunnel; typed error if QUIC fields are missing or the build lacks QUIC |
+
+The preference is `OZMA_CONNECT_TRANSPORT`; the CLI is
+`ozma-client connect-account tunnel --tunnel-transport auto|wg|quic` (the
+`connect` verb remains the node-session command). Connect's optional
+`transport` advertisement (`auto`, `wg`, `quic`) constrains the client; an
+explicit local/remote conflict is a typed `ConnectTunnelTransportError`, never
+a silent fallback.
+
+The Connect contract extension is additive and serde-defaulted so current
+responses still parse:
+
+- `quic_endpoint` — underlay `host:port` of the QUIC mesh relay.
+- `quic_fingerprint` — SHA-256 pin of the relay certificate. A missing or
+  malformed pin is a typed error; there is no insecure fallback.
+- `transport` — `auto`, `wg`, or `quic`.
+
+The QUIC path uses TLS 1.3 with ALPN `ozma-mesh/1`, the existing
+`QuicTunnelConnector`/`QuicMeshLink` mutual-certificate handshake, and the
+established link's MTU (capped at 1280). It installs the same
+`10.200.0.254/32` route through a TUN device via the mesh dataplane, then
+bridges packets with the bounded pump. The per-device client certificate is
+persistent under `OZMA_CONNECT_STATE_DIR` or
+`$XDG_STATE_HOME/ozma/connect/quic/<device-id>`; the **Connect service must
+populate the QUIC fields and trust that client certificate fingerprint** before
+this path works against the production relay. That server-side contract work
+is not part of this client slice.
+
+`LinuxConnectTunnelStatus` reports `transport`, the resolved `endpoint`,
+`wireguard_handshake`, `mesh_link`, `controller_reachable`, and `connected`.
+`mesh_link` is the selected transport's live link health; `connected` requires
+both it and an HTTP 200 from the controller `/health` route.
+
 ---
 
 ## Security Envelope
