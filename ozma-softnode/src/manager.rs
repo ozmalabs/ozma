@@ -54,6 +54,15 @@ use crate::vm_info::VMInfo;
 pub const DEFAULT_DISCOVERY_INTERVAL: Duration = Duration::from_secs(10);
 /// How often children are polled and due restarts are launched.
 pub const DEFAULT_SUPERVISION_TICK: Duration = Duration::from_secs(1);
+/// Prevent an unrepresentable `Instant` deadline from panicking the manager
+/// when a caller supplies an extreme millisecond backoff.
+const MAX_RESTART_SCHEDULE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
+fn restart_deadline(delay: Duration) -> Instant {
+    Instant::now()
+        .checked_add(delay.min(MAX_RESTART_SCHEDULE))
+        .expect("bounded restart deadline must fit in Instant")
+}
 
 /// Construction-time supervisor settings, mostly mirroring CLI flags.
 #[derive(Clone, Debug)]
@@ -1510,7 +1519,7 @@ impl ManagerInner {
                 node.attempts,
             );
             node.attempts = node.attempts.saturating_add(1);
-            node.next_restart = Some(Instant::now() + delay);
+            node.next_restart = Some(restart_deadline(delay));
             node.started_at = None;
             node.last_exit = status;
             node.last_error = Some(match status {
@@ -1606,7 +1615,7 @@ impl ManagerInner {
                                 node.attempts,
                             );
                             node.attempts = node.attempts.saturating_add(1);
-                            node.next_restart = Some(Instant::now() + delay);
+                            node.next_restart = Some(restart_deadline(delay));
                             warn!(
                                 "Failed to start ozma-node for VM {}: {}; retrying in {} ms",
                                 name,
@@ -2791,6 +2800,13 @@ mod tests {
             launcher,
         );
         assert!(reversed_backoff.validate().is_err());
+    }
+
+    #[test]
+    fn extreme_restart_delay_is_clamped_to_a_safe_deadline() {
+        let deadline = restart_deadline(Duration::MAX);
+        let elapsed = deadline.duration_since(Instant::now());
+        assert!(elapsed <= MAX_RESTART_SCHEDULE);
     }
 
     #[test]
