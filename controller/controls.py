@@ -546,7 +546,9 @@ class ControlManager:
             except urllib.error.HTTPError as error:
                 response = error
             with response:
-                raw = response.read(64 * 1024)
+                raw = response.read(256 * 1024 + 1)
+                if len(raw) > 256 * 1024:
+                    return response.code, {"_oversized": True}
                 try:
                     decoded = json.loads(raw) if raw else {}
                 except (json.JSONDecodeError, UnicodeDecodeError):
@@ -559,6 +561,8 @@ class ControlManager:
                 status, current = await loop.run_in_executor(None, request_json, "GET", path)
                 document = current.get("document") if isinstance(current, dict) else None
                 routes = document.get("routes") if isinstance(document, dict) else None
+                if current.get("_oversized") is True:
+                    return {"ok": False, "status_code": 502, "code": "audio-route-document-too-large", "detail": "saved route document exceeds the supported read limit"}
                 matches = [route for route in routes if isinstance(route, dict) and route.get("id") == selector] if isinstance(routes, list) else []
                 if status != 200 or current.get("ok") is not True or len(matches) != 1 or not isinstance(matches[0].get("muted"), bool):
                     return {"ok": False, "status_code": status if 400 <= status <= 599 else 409, "code": str(current.get("code") or "audio-route-stale"), "detail": "saved route is missing, ambiguous, or unreadable"}
