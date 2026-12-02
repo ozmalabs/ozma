@@ -44,6 +44,7 @@ pub mod mdns;
 pub mod mesh_service;
 pub mod multi_hls;
 pub mod multi_webrtc;
+pub mod parity_capabilities;
 pub mod platform;
 pub mod registration;
 pub mod rgb;
