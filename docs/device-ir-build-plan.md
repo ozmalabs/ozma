@@ -126,8 +126,8 @@ CRC, conversion, and published-output path. CAN, UART, GPIO, ADC, PWM, and
 **Checkpoint commit:** `3c7a497` connects the persistent IR runner to node
 sampling and publication for the embedded Si7021.
 
-### 3. Compiler and distribution integration — embedded and CLI artifact paths
-delivered; runtime loading remains in progress
+### 3. Compiler and distribution integration — embedded, CLI, and external I²C
+sensor artifact paths delivered
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -146,13 +146,18 @@ This remains a validated packaged IR interpreted by the shared engine, not
 native code or lowered bytecode. `ozma-device-compile` now provides a standalone
 spec-to-artifact path (`cargo run -p ozma-device-ir --bin
 ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
-output and CLI tests. The node still embeds the Si7021 artifact at build time;
-it does not dynamically load generated artifacts. The embedded artifact now
-runs through an explicitly configured sensor lifecycle and output publication.
+output and CLI tests. The node accepts a bounded external artifact through
+`--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT` when selected with
+`--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
+explicit I²C bus and exact address allowlist, then runs the artifact through
+the same sensor lifecycle and output publication as the embedded Si7021.
+This generic external route currently supports I²C sensor scalar outputs;
+other peripheral APIs and bus bindings remain unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
-`6e21da2` added the persistent node runner and I²C/SPI adapters. Both are pushed
-to `origin/main`.
+`6e21da2` added the persistent node runner and I²C/SPI adapters; the external-artifact-loading checkpoint
+added external artifact loading through the generic sensor provider. All are
+pushed to `origin/main`.
 
 ### 4. Datasheet-to-IR acceptance proof — complete
 

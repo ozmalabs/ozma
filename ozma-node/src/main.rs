@@ -879,9 +879,13 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// Expansion sensor implementation (`sht31` direct provider or embedded `si7021` IR).
+    /// Expansion sensor implementation (`sht31`, embedded `si7021`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
+
+    /// Validated Ozma device IR artifact JSON to run with `--expansion-sensor-type device-ir`.
+    #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
+    pub device_ir_artifact: Option<PathBuf>,
 
     /// SHT31 7-bit address (the IR sensor address comes from its device spec).
     #[arg(
@@ -2105,6 +2109,28 @@ async fn run() -> std::process::ExitCode {
         }
     };
     info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
+    let external_device_ir = match args.device_ir_artifact.as_deref() {
+        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Ok(artifact) => {
+                info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
+                Some(artifact)
+            }
+            Err(error) => {
+                error!(error = %error, "external device IR artifact rejected");
+                return std::process::ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+    let wants_external_device_ir = args.expansion_sensor_type.eq_ignore_ascii_case("device-ir");
+    if wants_external_device_ir != external_device_ir.is_some() {
+        error!("--device-ir-artifact must be supplied exactly when --expansion-sensor-type device-ir is selected");
+        return std::process::ExitCode::FAILURE;
+    }
+    if wants_external_device_ir && args.expansion_sensor_i2c_bus.is_none() {
+        error!("--expansion-sensor-i2c-bus is required to run a device IR sensor");
+        return std::process::ExitCode::FAILURE;
+    }
 
     let ui_scene_requested =
         args.ui_accessibility || args.ui_vision || args.ui_cdp_endpoint.is_some();
@@ -4097,27 +4123,26 @@ async fn run() -> std::process::ExitCode {
                         .find(|artifact| artifact.device_id == "si7021")
                         .ok_or_else(|| "embedded Si7021 device IR artifact is missing".to_owned())
                         .and_then(|artifact| {
-                            let mut bus_numbers = std::collections::BTreeMap::new();
-                            for binding in &artifact.spec.buses {
-                                if let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus {
-                                    if !bus_state.config().i2c.allows_target(bus, *address, *ten_bit) {
-                                        return Err(format!(
-                                            "device IR I²C target 0x{address:x} is not allowlisted on bus {bus}; add --i2c-allow {bus}:0x{address:x}"
-                                        ));
-                                    }
-                                    bus_numbers.insert(binding.id.clone(), bus);
-                                }
-                            }
-                            ozma_node::device_ir_sensor::DeviceIrSensor::new(
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
                                 artifact,
                                 bus_state.clone(),
-                                bus_numbers,
-                                std::collections::BTreeMap::new(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
+                    "device-ir" => external_device_ir
+                        .as_ref()
+                        .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31 or si7021"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, or device-ir"
                     )),
                 };
             match sensor {

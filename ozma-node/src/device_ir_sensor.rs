@@ -38,6 +38,32 @@ pub struct DeviceIrSensor {
 }
 
 impl DeviceIrSensor {
+    /// Bind every I²C bus in a sensor definition to one explicitly configured
+    /// physical bus number. The device's own address and exact allowlist entry
+    /// must agree before construction succeeds.
+    pub fn on_i2c_bus(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+    ) -> Result<Self, String> {
+        let mut i2c_bus_numbers = BTreeMap::new();
+        for binding in &artifact.spec.buses {
+            let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus else {
+                return Err(format!(
+                    "node sensor provider does not support {:?} binding `{}` yet",
+                    binding.bus, binding.id
+                ));
+            };
+            if !bus_state.config().i2c.allows_target(bus_number, *address, *ten_bit) {
+                return Err(format!(
+                    "device IR I²C target 0x{address:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{address:x}"
+                ));
+            }
+            i2c_bus_numbers.insert(binding.id.clone(), bus_number);
+        }
+        Self::new(artifact, bus_state, i2c_bus_numbers, BTreeMap::new())
+    }
+
     /// Construct from a decoded artifact and explicitly configured node bus
     /// mappings. The artifact must already have passed `decode_artifact`.
     pub fn new(
@@ -446,5 +472,25 @@ mod tests {
         let metrics = sensor.metrics_json().unwrap();
         assert_eq!(metrics["sensor.si7021.relative_humidity"], 56.5);
         assert_eq!(metrics["sensor.si7021.temperature"], 24.66);
+    }
+
+    #[test]
+    fn i2c_constructor_requires_operator_allowlist_for_spec_address() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
+        let artifact = ozma_device_ir::decode_artifact(
+            &ozma_device_ir::compile(&spec).unwrap(),
+        ).unwrap();
+        let state = BusState::with_backends(
+            BusConfig::new(),
+            Arc::new(Si7021Bus),
+            Arc::new(UnusedSpi),
+        ).unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(&artifact, state, 1) {
+            Ok(_) => panic!("unallowlisted device IR target must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("not allowlisted"));
+        assert!(error.contains("--i2c-allow 1:0x40"));
     }
 }

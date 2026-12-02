@@ -76,3 +76,19 @@ and conversion behavior; the transcript tests remain the proof for CRC failure
 handling and exact wire transaction sequencing.
 
 References: [Renode SI7021 platform test](https://github.com/renode/renode/blob/v1.17.1/tests/platforms/SiFive-FU540.robot), [Renode SI70xx model source](https://github.com/renode/renode-infrastructure/blob/137582ff0564c25f0bf3ea24870018c87a66f88c/src/Emulator/Peripherals/Peripherals/Sensors/SI70xx.cs).
+
+## Running a compiled external artifact in the node
+
+Compile a device definition and select it as a generic I²C sensor provider:
+
+```sh
+cargo run -p ozma-device-ir --bin ozma-device-compile -- new-device.json -o new-device.artifact.json
+ozma-node --expansion-sensor-type device-ir --device-ir-artifact new-device.artifact.json \
+  --expansion-sensor-i2c-bus 1 --i2c-allow 1:0x40
+```
+
+The bus number and allowlist address must match the definition. The artifact
+loader bounds file size and revalidates the artifact ABI, digest, and device
+spec before use. This currently bridges declared sensor-like scalar outputs
+into the node's expansion-sensor API over I²C. It does not yet provide generic
+CAN, ADC, LED, or other peripheral provider APIs.
