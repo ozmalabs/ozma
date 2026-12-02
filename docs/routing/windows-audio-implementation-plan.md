@@ -48,8 +48,13 @@ Windows runtime behavior has not yet been qualified.
   Input references must resolve to source or mix-bus Plumbs, duplicate/cyclic
   bus graphs are rejected, and route endpoints are direction-checked. Schema
   v5 documents migrate with an empty bus list and existing routes unchanged.
-  This is saved intent only: neither Windows nor PipeWire currently realizes
-  these buses, and no mixer UI or active runtime status is claimed.
+  `controller/ui/src/pages/Audio.tsx` now provides a saved-intent editor for
+  bus format, master gain/mute, input source/gain/pan/mute/solo/phase and
+  channel routing, plus saved bus-to-endpoint routes. The editor enforces the
+  schema's size limits and rejects duplicate or cyclic bus graphs. Controls and
+  route rows label changes as saved/not applied. This is a saved-intent editor,
+  not a realized mixer UI: neither Windows nor PipeWire currently realizes
+  these buses, and no active runtime status is claimed.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
