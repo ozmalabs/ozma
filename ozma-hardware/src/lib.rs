@@ -630,6 +630,9 @@ pub struct LinuxHardwareCollector {
 }
 
 const MAX_SYSFS_TEXT_BYTES: usize = 64 * 1024;
+// Hwmon labels are local filesystem input. Keep a malformed label such as
+// `Core999999999` from forcing a huge sparse temperature vector allocation.
+const MAX_HWMON_CORE_INDEX: usize = 4096;
 const MAX_PROC_TEXT_BYTES: usize = 256 * 1024;
 const MAX_COMMAND_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -1098,13 +1101,9 @@ impl LinuxHardwareCollector {
                     if let Ok(temp_str) = self.read_file_to_string(inp_path.to_str().unwrap_or(""))
                     {
                         if let Ok(temp) = temp_str.trim().parse::<f32>() {
-                            let core_idx = label
-                                .chars()
-                                .filter(|c| c.is_ascii_digit())
-                                .collect::<String>()
-                                .parse::<usize>()
-                                .unwrap_or(0);
-                            temps.insert(core_idx, temp / 1000.0);
+                            if let Some(core_idx) = Self::parse_hwmon_core_index(&label) {
+                                temps.insert(core_idx, temp / 1000.0);
+                            }
                         }
                     }
                 }
@@ -1122,6 +1121,16 @@ impl LinuxHardwareCollector {
         }
 
         Ok(result)
+    }
+
+    fn parse_hwmon_core_index(label: &str) -> Option<usize> {
+        let index = label
+            .chars()
+            .filter(|character| character.is_ascii_digit())
+            .collect::<String>()
+            .parse::<usize>()
+            .ok()?;
+        (index <= MAX_HWMON_CORE_INDEX).then_some(index)
     }
 
     fn read_hwmon_package_temp(&self) -> Result<f32> {
@@ -2794,6 +2803,18 @@ mod tests {
         let _ = fs::remove_file(&path);
         let error = result.expect_err("oversized sysfs text must be rejected");
         assert!(error.to_string().contains("byte limit"));
+    }
+
+    #[test]
+    fn hwmon_core_labels_are_bounded() {
+        assert_eq!(
+            LinuxHardwareCollector::parse_hwmon_core_index("Core 7"),
+            Some(7)
+        );
+        assert_eq!(
+            LinuxHardwareCollector::parse_hwmon_core_index("Core 999999999"),
+            None
+        );
     }
 
     #[test]
