@@ -9,7 +9,7 @@ use clap::Parser;
 use ozma_device_ir::{Bus, CompiledArtifact, Value};
 use ozma_node::buses::{BusConfig, DEFAULT_MAX_CAN_FRAMES};
 use ozma_node::device_ir_runtime::{DeviceIrRuntime, DeviceIrValues};
-use ozma_node::device_registry::load_artifact_file;
+use ozma_node::device_registry::{load_artifact_file_with_policy, DeviceTrustPolicy};
 use ozma_node::serial::{SerialConfig, SerialFlowControl, SerialParity, SerialService};
 use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +33,14 @@ struct Args {
     /// Exact I²C BUS:ADDR allowlist (repeatable or comma-separated).
     #[arg(long, value_name = "BUS:ADDR", value_delimiter = ',')]
     i2c_allow: Vec<String>,
+
+    /// Trusted device IR signing key (KEY_ID=64-hex-public-key, repeatable).
+    #[arg(long = "device-ir-trusted-key", value_name = "KEY_ID=HEX")]
+    device_ir_trusted_keys: Vec<String>,
+
+    /// Reject unsigned device IR artifacts.
+    #[arg(long = "device-ir-require-signature")]
+    device_ir_require_signature: bool,
 
     /// Exact SPI /dev/spidevX.Y allowlist (repeatable or comma-separated).
     #[arg(long, value_name = "/dev/spidevX.Y", value_delimiter = ',')]
@@ -162,7 +170,17 @@ fn run() -> Result<(), String> {
         .clone()
         .or(args.artifact_positional.clone())
         .ok_or_else(|| "missing artifact; pass --artifact PATH or ARTIFACT".to_owned())?;
-    let artifact = load_artifact_file(&artifact_path)?;
+    let trust_policy =
+        if args.device_ir_trusted_keys.is_empty() && !args.device_ir_require_signature {
+            DeviceTrustPolicy::from_env()
+                .map_err(|error| format!("invalid device IR trust configuration: {error}"))?
+        } else {
+            DeviceTrustPolicy::from_cli(
+                &args.device_ir_trusted_keys,
+                args.device_ir_require_signature,
+            )?
+        };
+    let artifact = load_artifact_file_with_policy(&artifact_path, &trust_policy)?;
 
     let bus_config = BusConfig::from_cli_all(
         args.onewire.as_deref(),

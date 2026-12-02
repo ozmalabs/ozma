@@ -15,8 +15,10 @@ pub mod svd_import;
 mod validate;
 
 pub use artifact::{
-    compile, decode_artifact, ArtifactError, CompiledArtifact, DEVICE_ARTIFACT_VERSION,
-    DEVICE_RUNTIME_ABI, MAX_ARTIFACT_BYTES,
+    compile, decode_artifact, is_valid_signer_key_id, parse_trusted_key, sign_artifact,
+    signing_public_key, ArtifactError, ArtifactSignature, CompiledArtifact,
+    ARTIFACT_SIGNATURE_DOMAIN, DEVICE_ARTIFACT_VERSION, DEVICE_RUNTIME_ABI, MAX_ARTIFACT_BYTES,
+    MAX_SIGNER_KEY_ID_BYTES,
 };
 pub use execute::{
     execute_control, execute_init, execute_sample, BusAction, DeviceInstance, DeviceIo,

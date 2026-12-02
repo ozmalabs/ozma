@@ -207,6 +207,20 @@ compiled into the catalog and selected through the generic provider, with
 typed startup calibration from `--ina226-shunt-ohms` and a validated
 `--ina226-i2c-address` in the device's `0x40`–`0x4f` range.
 
+**Artifact signing delivered:** external artifacts now carry an optional
+Ed25519 signature envelope outside `spec` (signer key id, signature, optional
+`signing time`). The signed payload is domain-separated and binds
+`artifact_version`, `runtime_abi`, `device_id`, the mandatory `spec_digest`
+and the signer key id in a length-prefixed binary encoding. `ozma-device-sign`
+signs an existing artifact atomically from a seed or `0600` key file, and the
+loader verifies digest first, then key pinning and signature. Unsigned
+artifacts remain development-only: they are rejected when
+`--device-ir-require-signature` / `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` is set, and
+accepted with a warning otherwise. Trusted keys come from repeatable
+`--device-ir-trusted-key KEY_ID=HEX` (`ozma-device-run`) or
+`OZMA_DEVICE_IR_TRUSTED_KEYS`. The embedded build-time catalog remains trusted
+as a build input. See [`docs/device-ir-artifact-signing.md`](device-ir-artifact-signing.md).
+
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
 added external artifact loading through the generic sensor provider; `d08215a`

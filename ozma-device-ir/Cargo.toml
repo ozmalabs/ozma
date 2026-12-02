@@ -9,6 +9,7 @@ license = "AGPL-3.0-only"
 serde = { workspace = true }
 serde_json = { workspace = true }
 blake3 = "1.8"
+ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["alloc", "zeroize"] }
 thiserror = { workspace = true }
 quick-xml = "0.41"
 
