@@ -3,21 +3,30 @@
 //! service. Physical bus selection is supplied by the operator/configuration;
 //! the device definition names only a logical bus binding.
 
+use super::can::{CanAcceptanceFilter, CanSendRequest, MAX_CLASSIC_DATA_BYTES};
 use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
 use super::spi::SpiTransferRequest;
-use super::{BusState, encode_hex, parse_hex_bytes};
+use super::{encode_hex, parse_hex_bytes, BusState};
 use ozma_device_ir::{
     Bus, BusAction, BusBinding, CompiledArtifact, DeviceInstance, DeviceIo, ExecutionError,
     ExecutionResult, Value,
 };
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Device IR CAN has no explicit CAN-FD flag, so keep its runtime on classic
+/// CAN rather than silently choosing a different wire format.
+const MAX_IR_CAN_DATA_BYTES: usize = MAX_CLASSIC_DATA_BYTES;
+/// Bound one blocking receive operation from a device program.
+const MAX_IR_CAN_RECEIVE_TIMEOUT_MS: u32 = 10_000;
+const CAN_RECEIVE_POLL_MS: u64 = 5;
 
 #[derive(Clone)]
 pub struct BusStateIo {
     state: BusState,
     i2c_bus_numbers: BTreeMap<String, u16>,
     spi_device_paths: BTreeMap<String, String>,
+    can_cursors: BTreeMap<String, u64>,
 }
 
 impl BusStateIo {
@@ -29,6 +38,7 @@ impl BusStateIo {
             state,
             i2c_bus_numbers,
             spi_device_paths: BTreeMap::new(),
+            can_cursors: BTreeMap::new(),
         }
     }
 
@@ -154,23 +164,131 @@ impl BusStateIo {
             bytes[transfer_len - rx_length..].to_vec(),
         )))
     }
+
+    fn can_transaction(
+        &mut self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
+        let (interface, extended) = match &binding.bus {
+            Bus::Can {
+                interface,
+                extended,
+                ..
+            } => (interface, *extended),
+            _ => return Err("CAN adapter received a non-CAN binding".into()),
+        };
+        match action {
+            BusAction::CanSend { id, data } => {
+                if data.len() > MAX_IR_CAN_DATA_BYTES {
+                    return Err(format!(
+                        "IR CAN payload is {} bytes; classic CAN is limited to {MAX_IR_CAN_DATA_BYTES} bytes (CAN-FD is not declared by this IR binding)",
+                        data.len()
+                    ));
+                }
+                self.state
+                    .can_send(
+                        interface,
+                        CanSendRequest {
+                            id,
+                            extended,
+                            data: Some(encode_hex(&data)),
+                            rtr: false,
+                            dlc: None,
+                            fd: false,
+                            brs: false,
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                Ok(None)
+            }
+            BusAction::CanReceive {
+                filter,
+                length,
+                timeout_ms,
+            } => {
+                let length = usize::try_from(length)
+                    .map_err(|_| "CAN receive length does not fit usize".to_owned())?;
+                if length == 0 || length > MAX_IR_CAN_DATA_BYTES {
+                    return Err(format!(
+                        "IR CAN receive length must be between 1 and {MAX_IR_CAN_DATA_BYTES} bytes"
+                    ));
+                }
+                if timeout_ms == 0 || timeout_ms > MAX_IR_CAN_RECEIVE_TIMEOUT_MS {
+                    return Err(format!(
+                        "IR CAN receive timeout must be between 1 and {MAX_IR_CAN_RECEIVE_TIMEOUT_MS} ms"
+                    ));
+                }
+                let acceptance = CanAcceptanceFilter {
+                    id: filter.id,
+                    mask: filter.mask,
+                    extended: filter.extended,
+                    inverted: false,
+                };
+                acceptance.validate().map_err(|error| error.to_string())?;
+
+                let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+                loop {
+                    let snapshot = self
+                        .state
+                        .can_frames(interface, None)
+                        .map_err(|error| error.to_string())?;
+                    let previous_total = self.can_cursors.get(interface).copied().unwrap_or(0);
+                    let new_count = if snapshot.total >= previous_total {
+                        snapshot
+                            .total
+                            .saturating_sub(previous_total)
+                            .min(snapshot.frames.len() as u64) as usize
+                    } else {
+                        snapshot.frames.len()
+                    };
+                    self.can_cursors.insert(interface.clone(), snapshot.total);
+                    let start = snapshot.frames.len().saturating_sub(new_count);
+                    for frame in snapshot.frames.iter().skip(start).rev() {
+                        if !acceptance.matches(frame) || frame.error || frame.rtr {
+                            continue;
+                        }
+                        let data = parse_hex_bytes(&frame.data, MAX_IR_CAN_DATA_BYTES)
+                            .map_err(|error| error.to_string())?;
+                        if data.len() > length {
+                            return Err(format!(
+                                "CAN frame contains {} bytes; requested receive length is {length}",
+                                data.len()
+                            ));
+                        }
+                        return Ok(Some(Value::Bytes(data)));
+                    }
+                    if let Some(error) = snapshot.last_error {
+                        return Err(format!("CAN capture failed: {error}"));
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(format!(
+                            "timed out waiting {timeout_ms} ms for a matching CAN frame"
+                        ));
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    std::thread::sleep(remaining.min(Duration::from_millis(CAN_RECEIVE_POLL_MS)));
+                }
+            }
+            _ => Err("CAN adapter does not support this operation kind".into()),
+        }
+    }
 }
 
 /// A configured, persistent device-program instance backed by Ozma's bus
-/// service. The lifetime ties the interpreter state to the catalog artifact
-/// that owns its spec; callers should keep the decoded catalog alive for as
-/// long as the device is active.
-pub struct DeviceRunner<'a> {
-    instance: DeviceInstance<'a>,
+/// service. The runner owns the validated spec through its device instance, so
+/// a configured sensor can be moved into a long-lived node task.
+pub struct DeviceRunner {
+    instance: DeviceInstance,
     io: BusStateIo,
 }
 
-impl<'a> DeviceRunner<'a> {
+impl DeviceRunner {
     /// Create a runner for one already-decoded artifact. Bus IDs in the spec
     /// must be mapped to node bus numbers explicitly; target addresses remain
     /// subject to the `BusState` allowlist on every operation.
     pub fn new(
-        artifact: &'a CompiledArtifact,
+        artifact: &CompiledArtifact,
         state: BusState,
         i2c_bus_numbers: BTreeMap<String, u16>,
     ) -> Result<Self, ExecutionError> {
@@ -219,6 +337,7 @@ impl DeviceIo for BusStateIo {
         match &binding.bus {
             Bus::I2c { .. } => self.i2c_transaction(binding, action),
             Bus::Spi { .. } => self.spi_transaction(binding, action),
+            Bus::Can { .. } => self.can_transaction(binding, action),
             _ => Err(format!(
                 "no Ozma device IR adapter is available for {:?}",
                 binding.bus
@@ -256,9 +375,58 @@ fn read_message(length: usize, ten_bit: bool) -> I2cRdwrMessageRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{BusConfig, BusError, i2c, spi};
+    use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError};
+    use std::collections::VecDeque;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct FakeCan {
+        sends: Arc<Mutex<Vec<can::CanSendOp>>>,
+        frames: Arc<Mutex<VecDeque<can::CanFrameSnapshot>>>,
+    }
+
+    impl can::CanBackend for FakeCan {
+        fn status(&self, _: &str) -> Result<can::CanLinkStatus, BusError> {
+            Ok(can::CanLinkStatus::default())
+        }
+
+        fn send(&self, _: &str, op: &can::CanSendOp) -> Result<(), BusError> {
+            self.sends.lock().unwrap().push(op.clone());
+            Ok(())
+        }
+
+        fn frames(&self, _: &str, _: usize, _: usize) -> Result<can::CanFrameSnapshot, BusError> {
+            Ok(self.frames.lock().unwrap().pop_front().unwrap_or_default())
+        }
+    }
+
+    fn can_state(fake: &FakeCan, send: bool) -> BusState {
+        let entries = if send {
+            vec!["vcan0:send".to_owned()]
+        } else {
+            vec!["vcan0".to_owned()]
+        };
+        let config = BusConfig::new()
+            .with_can_allow(&entries)
+            .expect("valid CAN allowlist");
+        BusState::with_all_backends(
+            config,
+            Arc::new(FakeI2c {
+                expected: vec![],
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(FakeSpi {
+                expected: None,
+                response: vec![],
+                calls: Arc::new(Mutex::new(0)),
+            }),
+            Arc::new(gpio::RealGpioBackend::default()),
+            Arc::new(fake.clone()),
+        )
+        .expect("valid bus state")
+    }
 
     struct FakeI2c {
         expected: Vec<i2c::I2cRdwrOp>,
@@ -497,5 +665,120 @@ mod tests {
             .unwrap_err();
         assert!(error.contains("not allowlisted"));
         assert_eq!(*calls.lock().unwrap(), 0);
+    }
+
+    fn can_binding() -> BusBinding {
+        BusBinding {
+            id: "can".into(),
+            bus: Bus::Can {
+                interface: "vcan0".into(),
+                bitrate: 500_000,
+                extended: false,
+            },
+        }
+    }
+
+    #[test]
+    fn can_send_uses_allowlisted_interface_and_classic_frame_bounds() {
+        let fake = FakeCan {
+            sends: Arc::new(Mutex::new(Vec::new())),
+            frames: Arc::new(Mutex::new(VecDeque::new())),
+        };
+        let sends = Arc::clone(&fake.sends);
+        let mut io = BusStateIo::new(can_state(&fake, true), BTreeMap::new());
+        io.perform(
+            &can_binding(),
+            BusAction::CanSend {
+                id: 0x321,
+                data: vec![0x01, 0xa2],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            sends.lock().unwrap().as_slice(),
+            &[can::CanSendOp {
+                id: 0x321,
+                extended: false,
+                rtr: false,
+                dlc: 0,
+                fd: false,
+                brs: false,
+                data: vec![0x01, 0xa2],
+            }]
+        );
+    }
+
+    #[test]
+    fn can_receive_applies_ir_filter_and_returns_bounded_payload() {
+        let fake = FakeCan {
+            sends: Arc::new(Mutex::new(Vec::new())),
+            frames: Arc::new(Mutex::new(VecDeque::from([can::CanFrameSnapshot {
+                frames: vec![can::CanFrameInfo {
+                    id: 0x123,
+                    extended: false,
+                    rtr: false,
+                    fd: false,
+                    error: false,
+                    dlc: 2,
+                    bytes: 2,
+                    data: "aabb".into(),
+                    timestamp_ms: 1,
+                }],
+                matched: 1,
+                dropped: 0,
+                total: 1,
+                capture_started: true,
+                last_error: None,
+            }]))),
+        };
+        let mut io = BusStateIo::new(can_state(&fake, false), BTreeMap::new());
+        let value = io
+            .perform(
+                &can_binding(),
+                BusAction::CanReceive {
+                    filter: ozma_device_ir::CanFilter {
+                        id: 0x120,
+                        mask: 0x7f0,
+                        extended: false,
+                    },
+                    length: 2,
+                    timeout_ms: 20,
+                },
+            )
+            .unwrap();
+        assert_eq!(value, Some(Value::Bytes(vec![0xaa, 0xbb])));
+    }
+
+    #[test]
+    fn can_send_rejects_read_only_and_fd_sized_payloads() {
+        let fake = FakeCan {
+            sends: Arc::new(Mutex::new(Vec::new())),
+            frames: Arc::new(Mutex::new(VecDeque::new())),
+        };
+        let sends = Arc::clone(&fake.sends);
+        let mut io = BusStateIo::new(can_state(&fake, false), BTreeMap::new());
+        let error = io
+            .perform(
+                &can_binding(),
+                BusAction::CanSend {
+                    id: 1,
+                    data: vec![0; 2],
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("read-only"));
+        assert!(sends.lock().unwrap().is_empty());
+
+        let mut io = BusStateIo::new(can_state(&fake, true), BTreeMap::new());
+        let error = io
+            .perform(
+                &can_binding(),
+                BusAction::CanSend {
+                    id: 1,
+                    data: vec![0; 9],
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("classic CAN is limited"));
     }
 }

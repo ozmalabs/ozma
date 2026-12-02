@@ -6,6 +6,7 @@
 //! allowlisted bus backends.
 
 mod artifact;
+pub mod dbc_import;
 mod execute;
 mod model;
 pub mod svd_import;
