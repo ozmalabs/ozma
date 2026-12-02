@@ -410,6 +410,17 @@ Windows runtime behavior has not yet been qualified.
   following a reused root PID; raw-PID leases retain their existing behavior.
   This is not wired as routing and does not guarantee duplicate prevention. It
   has not been validated on a Windows host.
+- On active render endpoints present when a mute lease starts, the lease also
+  registers the documented Core Audio session-created notification. The COM
+  callback only queues one bounded refresh signal; enumeration, process identity
+  checks, mute updates, and restoration remain on the lease's MTA worker.
+  Registration is best-effort and the 500 ms poll remains as fallback,
+  including for endpoints added after registration. A new session can still
+  begin playback before its callback is processed and muted, so this reduces
+  discovery delay without providing a no-duplicate guarantee. Windows runtime
+  timing and callback behavior still require host validation. See Microsoft's
+  [registration requirements](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionmanager2-registersessionnotification)
+  and [callback threading](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionnotification-onsessioncreated).
 
 The following are not yet implemented or validated:
 

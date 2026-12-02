@@ -15,10 +15,11 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::core::{Interface, PWSTR};
+use windows::core::{implement, Interface, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
-    eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
+    eRender, AudioSessionStateExpired, IAudioSessionControl, IAudioSessionControl2,
+    IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
@@ -50,6 +51,7 @@ pub struct ProcessMuteLeaseInfo {
 
 enum Command {
     Restore(Sender<Result<(), String>>),
+    Refresh,
 }
 
 /// A worker-owned lease that mutes current matching render sessions and polls
@@ -58,7 +60,7 @@ enum Command {
 pub struct WindowsProcessMuteLease {
     pub info: ProcessMuteLeaseInfo,
     tracked_session_count: Arc<AtomicUsize>,
-    commands: Option<Sender<Command>>,
+    commands: Option<SyncSender<Command>>,
     worker: Option<JoinHandle<Result<(), String>>>,
 }
 
@@ -78,13 +80,12 @@ impl WindowsProcessMuteLease {
         Self::acquire_inner(target_pid, Some(expected_path))
     }
 
-    fn acquire_inner(
-        target_pid: u32,
-        expected_image_path: Option<String>,
-    ) -> Result<Self, String> {
+    fn acquire_inner(target_pid: u32, expected_image_path: Option<String>) -> Result<Self, String> {
         let tracked_session_count = Arc::new(AtomicUsize::new(0));
         let worker_tracked_session_count = Arc::clone(&tracked_session_count);
-        let (command_tx, command_rx) = mpsc::channel();
+        // A one-slot channel bounds callback work and coalesces session bursts.
+        let (command_tx, command_rx) = mpsc::sync_channel(1);
+        let notification_tx = command_tx.clone();
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name(format!("ozma-process-mute-{target_pid}"))
@@ -93,6 +94,7 @@ impl WindowsProcessMuteLease {
                     target_pid,
                     expected_image_path,
                     command_rx,
+                    notification_tx,
                     worker_tracked_session_count,
                     startup_tx,
                 )
@@ -250,10 +252,144 @@ impl Drop for WorkerLease {
     }
 }
 
+#[implement(IAudioSessionNotification)]
+struct SessionNotificationClient {
+    sender: SyncSender<Command>,
+    refresh_queued: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SessionNotificationClient {
+    fn queue_refresh(&self) {
+        if self
+            .refresh_queued
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            && self.sender.try_send(Command::Refresh).is_err()
+        {
+            self.refresh_queued.store(false, Ordering::Release);
+        }
+    }
+}
+
+impl IAudioSessionNotification_Impl for SessionNotificationClient_Impl {
+    fn OnSessionCreated(
+        &self,
+        _newsession: Option<&IAudioSessionControl>,
+    ) -> windows::core::Result<()> {
+        // COM calls are deliberately deferred to the lease's MTA worker. This
+        // callback runs on the session manager thread and only queues one
+        // bounded refresh request for a burst of session creations.
+        self.this.queue_refresh();
+        Ok(())
+    }
+}
+
+struct SessionNotificationRegistrations {
+    managers: Vec<IAudioSessionManager2>,
+    client: IAudioSessionNotification,
+    refresh_queued: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for SessionNotificationRegistrations {
+    fn drop(&mut self) {
+        for manager in &self.managers {
+            let _ = unsafe { manager.UnregisterSessionNotification(&self.client) };
+        }
+    }
+}
+
+fn register_session_notifications(sender: SyncSender<Command>) -> SessionNotificationRegistrations {
+    let refresh_queued = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let client: IAudioSessionNotification = SessionNotificationClient {
+        sender,
+        refresh_queued: Arc::clone(&refresh_queued),
+    }
+    .into();
+    let mut registrations = SessionNotificationRegistrations {
+        managers: Vec::new(),
+        client,
+        refresh_queued,
+    };
+
+    let setup = (|| -> Result<(), String> {
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+                .map_err(|error| format!("could not create Core Audio enumerator: {error}"))?;
+        let devices = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
+            .map_err(|error| {
+                format!("could not enumerate render endpoints for session events: {error}")
+            })?;
+        let endpoint_count = unsafe { devices.GetCount() }.map_err(|error| {
+            format!("could not read render endpoint count for session events: {error}")
+        })?;
+        if endpoint_count > MAX_ENDPOINTS {
+            return Err(format!(
+                "render endpoint count {endpoint_count} exceeds safety cap {MAX_ENDPOINTS}"
+            ));
+        }
+        for index in 0..endpoint_count {
+            let device = unsafe { devices.Item(index) }.map_err(|error| {
+                format!("could not read render endpoint {index} for session events: {error}")
+            })?;
+            let manager: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None) }
+                .map_err(|error| {
+                    format!("could not activate session manager for endpoint {index}: {error}")
+                })?;
+            unsafe { manager.RegisterSessionNotification(&registrations.client) }.map_err(
+                |error| {
+                    format!("could not register session notification for endpoint {index}: {error}")
+                },
+            )?;
+            registrations.managers.push(manager.clone());
+            // Windows does not begin delivering callbacks until GetCount has
+            // initialized session enumeration on the manager.
+            let sessions = unsafe { manager.GetSessionEnumerator() }.map_err(|error| {
+                format!("could not initialize sessions for endpoint {index}: {error}")
+            })?;
+            unsafe { sessions.GetCount() }.map_err(|error| {
+                format!("could not initialize session notifications for endpoint {index}: {error}")
+            })?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = setup {
+        tracing::warn!(%error, "Windows audio session notifications incomplete; mute lease will use periodic refresh");
+    }
+    registrations
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_created_refresh_signal_is_bounded_and_coalesced() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let queued = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let client = SessionNotificationClient {
+            sender,
+            refresh_queued: Arc::clone(&queued),
+        };
+
+        client.queue_refresh();
+        client.queue_refresh();
+        assert!(matches!(receiver.try_recv(), Ok(Command::Refresh)));
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+
+        queued.store(false, Ordering::Release);
+        client.queue_refresh();
+        assert!(matches!(receiver.try_recv(), Ok(Command::Refresh)));
+    }
+}
+
 fn mute_worker(
     target_pid: u32,
     expected_image_path: Option<String>,
     commands: Receiver<Command>,
+    notification_sender: SyncSender<Command>,
     tracked_session_count: Arc<AtomicUsize>,
     startup: SyncSender<Result<ProcessMuteLeaseInfo, String>>,
 ) -> Result<(), String> {
@@ -264,6 +400,7 @@ fn mute_worker(
             return Err(error);
         }
     };
+    let session_notifications = register_session_notifications(notification_sender);
     let verified_process = if let Some(expected_image_path) = expected_image_path.as_deref() {
         let process = match unsafe {
             OpenProcess(
@@ -274,7 +411,9 @@ fn mute_worker(
         } {
             Ok(process) => ProcessGuard(process),
             Err(error) => {
-                let error = format!("target PID {target_pid} is not accessible for mute verification: {error}");
+                let error = format!(
+                    "target PID {target_pid} is not accessible for mute verification: {error}"
+                );
                 let _ = startup.send(Err(error.clone()));
                 return Err(error);
             }
@@ -338,7 +477,7 @@ fn mute_worker(
     }
 
     loop {
-        match commands.recv_timeout(MEMBERSHIP_POLL_INTERVAL) {
+        let refresh_requested = match commands.recv_timeout(MEMBERSHIP_POLL_INTERVAL) {
             Ok(Command::Restore(response)) => {
                 let result = lease.restore();
                 let _ = response.send(result.clone());
@@ -350,25 +489,34 @@ fn mute_worker(
                 tracked_session_count.store(0, Ordering::Release);
                 return result;
             }
-            Err(RecvTimeoutError::Timeout) => {
-                let refresh = ensure_verified_process_running(verified_process.as_ref())
-                    .and_then(|()| {
-                        refresh_membership(target_pid, &mut lease, verified_process.as_ref())
-                    });
-                if let Err(error) = refresh {
-                    let restore = lease.restore();
-                    tracked_session_count.store(0, Ordering::Release);
-                    return Err(match restore {
-                        Ok(()) => format!(
-                            "process/session refresh failed; all leased mute states were restored: {error}"
-                        ),
-                        Err(restore_error) => format!(
-                            "process/session refresh failed ({error}); automatic restore also failed: {restore_error}"
-                        ),
-                    });
-                }
-                tracked_session_count.store(lease.sessions.len(), Ordering::Release);
+            Ok(Command::Refresh) => {
+                // Clear before enumeration so a session created during refresh
+                // can queue another pass instead of being lost.
+                session_notifications
+                    .refresh_queued
+                    .store(false, Ordering::Release);
+                true
             }
+            Err(RecvTimeoutError::Timeout) => true,
+        };
+        if refresh_requested {
+            let refresh =
+                ensure_verified_process_running(verified_process.as_ref()).and_then(|()| {
+                    refresh_membership(target_pid, &mut lease, verified_process.as_ref())
+                });
+            if let Err(error) = refresh {
+                let restore = lease.restore();
+                tracked_session_count.store(0, Ordering::Release);
+                return Err(match restore {
+                    Ok(()) => format!(
+                        "process/session refresh failed; all leased mute states were restored: {error}"
+                    ),
+                    Err(restore_error) => format!(
+                        "process/session refresh failed ({error}); automatic restore also failed: {restore_error}"
+                    ),
+                });
+            }
+            tracked_session_count.store(lease.sessions.len(), Ordering::Release);
         }
     }
 }
