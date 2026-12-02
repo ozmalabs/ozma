@@ -268,6 +268,16 @@ Windows runtime behavior has not yet been qualified.
   transient-PID relay endpoint remains for compatibility. This relay still
   does not apply the durable route and remains subject to the documented
   duplication and acoustic-output limitations.
+- Relay internals now represent one source as a `ProcessCaptureGroup`: one
+  process-loopback capture feeds a bounded nonblocking dispatcher, one mute
+  lease is held for that source, and renderer outputs have independent bounded
+  queues. A slow output increments its own fan-out-drop counter instead of
+  blocking other outputs. Existing manager behavior still allows only one
+  output/relay per PID, so this is lifecycle groundwork only; generic raw-PID
+  starts stay isolated and cannot join a verified group. Per-output
+  attach/detach remains internal until the next multi-destination cycle.
+  Teardown stops renderers, then dispatcher/capture, then restores the source
+  mute lease.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `unchanged`, or `blocked`,

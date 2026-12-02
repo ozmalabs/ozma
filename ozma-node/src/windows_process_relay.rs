@@ -16,13 +16,19 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::windows_audio_render::WindowsWasapiRenderConsumer;
-use crate::windows_process_loopback::WindowsProcessLoopbackCapture;
+use crate::windows_process_loopback::{
+    ProcessLoopbackChunk, ProcessLoopbackFormat, WindowsProcessLoopbackCapture,
+};
 use crate::windows_process_mute_lease::WindowsProcessMuteLease;
 
 const MAX_ACTIVE_RELAYS: usize = 4;
 const MAX_RETAINED_RELAYS: usize = 64;
 const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(100);
 const SOURCE_AUDIO_STATUS_GRACE: Duration = Duration::from_secs(2);
+const MAX_FANOUT_OUTPUTS: usize = 4;
+const FANOUT_OUTPUT_QUEUE_CAPACITY: usize = 4;
+const FANOUT_COMMAND_CAPACITY: usize = 16;
+const FANOUT_SOURCE_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +59,8 @@ pub struct WindowsProcessRelayStatus {
     pub source_sessions_tracked: u64,
     pub rendered_frames: u64,
     pub dropped_frames: u64,
+    /// Source frames dropped before reaching this output's render worker.
+    pub fanout_dropped_frames: u64,
     pub source_session_poll_interval_ms: u64,
     pub detail: Option<String>,
     pub error: Option<String>,
@@ -76,16 +84,290 @@ impl Drop for RelayRecord {
     }
 }
 
-struct RelayWorkers {
-    renderer: Option<WindowsWasapiRenderConsumer>,
+struct ProcessCaptureOutput {
+    renderer: WindowsWasapiRenderConsumer,
+    fanout_dropped_frames: Arc<AtomicU64>,
+}
+
+enum FanoutCommand {
+    Attach {
+        output_id: String,
+        sender: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
+        dropped_frames: Arc<AtomicU64>,
+    },
+    Detach(String),
+    Stop,
+}
+
+struct ChunkDispatcher {
+    commands: mpsc::SyncSender<FanoutCommand>,
+    errors: Receiver<String>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl ChunkDispatcher {
+    fn start(
+        source: Receiver<Result<ProcessLoopbackChunk, String>>,
+    ) -> Result<Self, String> {
+        let (command_tx, command_rx) = mpsc::sync_channel(FANOUT_COMMAND_CAPACITY);
+        let (error_tx, error_rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("ozma-process-capture-fanout".to_owned())
+            .spawn(move || dispatch_capture_chunks(source, command_rx, error_tx))
+            .map_err(|error| format!("could not start process capture fan-out: {error}"))?;
+        Ok(Self {
+            commands: command_tx,
+            errors: error_rx,
+            worker: Some(worker),
+        })
+    }
+
+    fn attach(
+        &self,
+        output_id: String,
+        sender: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
+        dropped_frames: Arc<AtomicU64>,
+    ) -> Result<(), String> {
+        self.commands
+            .send(FanoutCommand::Attach {
+                output_id,
+                sender,
+                dropped_frames,
+            })
+            .map_err(|_| "process capture fan-out has stopped".to_owned())
+    }
+
+    fn detach(&self, output_id: String) {
+        let _ = self.commands.send(FanoutCommand::Detach(output_id));
+    }
+
+    fn stop(&mut self) {
+        let _ = self.commands.send(FanoutCommand::Stop);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for ChunkDispatcher {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn dispatch_capture_chunks(
+    source: Receiver<Result<ProcessLoopbackChunk, String>>,
+    commands: Receiver<FanoutCommand>,
+    errors: Sender<String>,
+) {
+    let mut outputs: HashMap<
+        String,
+        (
+            mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
+            Arc<AtomicU64>,
+        ),
+    > = HashMap::new();
+    let mut stopping = false;
+    while !stopping {
+        loop {
+            match commands.try_recv() {
+                Ok(FanoutCommand::Attach {
+                    output_id,
+                    sender,
+                    dropped_frames,
+                }) => {
+                    if outputs.len() < MAX_FANOUT_OUTPUTS {
+                        outputs.insert(output_id, (sender, dropped_frames));
+                    }
+                }
+                Ok(FanoutCommand::Detach(output_id)) => {
+                    outputs.remove(&output_id);
+                }
+                Ok(FanoutCommand::Stop) => {
+                    stopping = true;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    stopping = true;
+                    break;
+                }
+            }
+        }
+        if stopping {
+            break;
+        }
+        match source.recv_timeout(FANOUT_SOURCE_POLL_INTERVAL) {
+            Ok(Ok(chunk)) => {
+                let mut disconnected = Vec::new();
+                for (output_id, (sender, dropped_frames)) in &outputs {
+                    match sender.try_send(Ok(chunk.clone())) {
+                        Ok(()) => {}
+                        Err(mpsc::TrySendError::Full(_)) => {
+                            dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+                        }
+                        Err(mpsc::TrySendError::Disconnected(_)) => {
+                            disconnected.push(output_id.clone());
+                        }
+                    }
+                }
+                for output_id in disconnected {
+                    outputs.remove(&output_id);
+                }
+            }
+            Ok(Err(error)) => {
+                let _ = errors.send(format!("process-loopback capture failed: {error}"));
+                break;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = errors.send("process-loopback capture channel closed unexpectedly".to_owned());
+                break;
+            }
+        }
+    }
+}
+
+pub(crate) struct ProcessCaptureGroup {
+    target_pid: u32,
+    /// `None` identifies an intentionally isolated generic PID start.
+    verified_application_id: Option<String>,
     capture: Option<WindowsProcessLoopbackCapture>,
+    format: ProcessLoopbackFormat,
+    dispatcher: Option<ChunkDispatcher>,
+    outputs: HashMap<String, ProcessCaptureOutput>,
     mute_lease: Option<WindowsProcessMuteLease>,
 }
 
-impl RelayWorkers {
-    fn stop(&mut self) -> Option<Result<(), String>> {
-        if let Some(renderer) = self.renderer.take() {
-            renderer.stop();
+impl ProcessCaptureGroup {
+    pub(crate) fn start(
+        target_pid: u32,
+        mut capture: WindowsProcessLoopbackCapture,
+        mute_lease: WindowsProcessMuteLease,
+        verified_application_id: Option<String>,
+    ) -> Result<Self, String> {
+        let format = capture.format.clone();
+        let source = match capture.take_chunks() {
+            Ok(source) => source,
+            Err(error) => {
+                capture.stop();
+                let restore = mute_lease.restore();
+                return Err(match restore {
+                    Ok(()) => format!("could not transfer capture chunks: {error}"),
+                    Err(restore_error) => format!(
+                        "could not transfer capture chunks: {error}; source restore failed: {restore_error}"
+                    ),
+                });
+            }
+        };
+        let dispatcher = match ChunkDispatcher::start(source) {
+            Ok(dispatcher) => dispatcher,
+            Err(error) => {
+                capture.stop();
+                let restore = mute_lease.restore();
+                return Err(match restore {
+                    Ok(()) => error,
+                    Err(restore_error) => {
+                        format!("{error}; source restore failed: {restore_error}")
+                    }
+                });
+            }
+        };
+        Ok(Self {
+            target_pid,
+            verified_application_id,
+            capture: Some(capture),
+            format,
+            dispatcher: Some(dispatcher),
+            outputs: HashMap::new(),
+            mute_lease: Some(mute_lease),
+        })
+    }
+
+    pub(crate) fn attach_output(
+        &mut self,
+        output_id: String,
+        endpoint_id: String,
+    ) -> Result<(), String> {
+        if self.target_pid == 0
+            || self
+                .capture
+                .as_ref()
+                .is_none_or(|capture| capture.target_pid != self.target_pid)
+        {
+            return Err("capture group process identity is no longer available".to_owned());
+        }
+        if self.verified_application_id.as_deref().is_some_and(|application_id| {
+            !application_id
+                .strip_prefix("exe:")
+                .is_some_and(|path| !path.trim().is_empty())
+        }) {
+            return Err("verified capture group has an invalid application identity".to_owned());
+        }
+        if self.outputs.contains_key(&output_id) {
+            return Err("capture group output ID is already attached".to_owned());
+        }
+        if self.outputs.len() >= MAX_FANOUT_OUTPUTS {
+            return Err(format!("capture group output limit reached ({MAX_FANOUT_OUTPUTS})"));
+        }
+        let (sender, receiver) = mpsc::sync_channel(FANOUT_OUTPUT_QUEUE_CAPACITY);
+        let fanout_dropped_frames = Arc::new(AtomicU64::new(0));
+        let dispatcher = self
+            .dispatcher
+            .as_ref()
+            .ok_or_else(|| "process capture fan-out is stopped".to_owned())?;
+        dispatcher.attach(
+            output_id.clone(),
+            sender,
+            Arc::clone(&fanout_dropped_frames),
+        )?;
+        let renderer = match WindowsWasapiRenderConsumer::start(
+            endpoint_id,
+            self.format.clone(),
+            receiver,
+        ) {
+            Ok(renderer) => renderer,
+            Err(error) => {
+                dispatcher.detach(output_id);
+                return Err(error);
+            }
+        };
+        self.outputs.insert(
+            output_id,
+            ProcessCaptureOutput {
+                renderer,
+                fanout_dropped_frames,
+            },
+        );
+        Ok(())
+    }
+
+    #[allow(dead_code)] // Used by the next manager fan-out integration cycle.
+    pub(crate) fn detach_output(&mut self, output_id: &str) {
+        if let Some(output) = self.outputs.remove(output_id) {
+            output.renderer.stop();
+            if let Some(dispatcher) = self.dispatcher.as_ref() {
+                dispatcher.detach(output_id.to_owned());
+            }
+        }
+    }
+
+    fn output(&self, output_id: &str) -> Option<&ProcessCaptureOutput> {
+        self.outputs.get(output_id)
+    }
+
+    fn take_dispatcher_error(&self) -> Option<String> {
+        self.dispatcher
+            .as_ref()
+            .and_then(|dispatcher| dispatcher.errors.try_recv().ok())
+    }
+
+    pub(crate) fn stop(&mut self) -> Option<Result<(), String>> {
+        for (_, output) in self.outputs.drain() {
+            output.renderer.stop();
+        }
+        if let Some(mut dispatcher) = self.dispatcher.take() {
+            dispatcher.stop();
         }
         if let Some(capture) = self.capture.take() {
             capture.stop();
@@ -94,7 +376,7 @@ impl RelayWorkers {
     }
 }
 
-impl Drop for RelayWorkers {
+impl Drop for ProcessCaptureGroup {
     fn drop(&mut self) {
         let _ = self.stop();
     }
@@ -231,6 +513,7 @@ impl WindowsProcessRelayManager {
             source_sessions_tracked: 0,
             rendered_frames: 0,
             dropped_frames: 0,
+            fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
             detail: Some("Reserving process and initializing relay workers.".to_owned()),
             error: None,
@@ -309,10 +592,11 @@ impl WindowsProcessRelayManager {
             return Err("process relay startup was cancelled".to_owned());
         }
 
-        let mute_result = match expected_application_id {
-            Some(application_id) => {
-                WindowsProcessMuteLease::acquire_verified(target_process_id, application_id)
-            }
+        let mute_result = match expected_application_id.as_ref() {
+            Some(application_id) => WindowsProcessMuteLease::acquire_verified(
+                target_process_id,
+                application_id.clone(),
+            ),
             None => WindowsProcessMuteLease::acquire(target_process_id),
         };
         let mute_lease = match mute_result {
@@ -343,46 +627,34 @@ impl WindowsProcessRelayManager {
             });
         }
 
-        let chunks = match capture.take_chunks() {
-            Ok(chunks) => chunks,
-            Err(error) => {
-                capture.stop();
-                let restore = mute_lease.restore();
-                self.remove_starting_record(&route_id);
-                return Err(match restore {
-                    Ok(()) => format!("could not connect capture chunks to render: {error}"),
-                    Err(restore_error) => format!(
-                        "could not connect capture chunks to render: {error}; source restore failed: {restore_error}"
-                    ),
-                });
-            }
-        };
-        let renderer = match WindowsWasapiRenderConsumer::start(
-            endpoint_id,
-            capture.format.clone(),
-            chunks,
+        let mut group = match ProcessCaptureGroup::start(
+            target_process_id,
+            capture,
+            mute_lease,
+            expected_application_id.clone(),
         ) {
-            Ok(renderer) => renderer,
+            Ok(group) => group,
             Err(error) => {
-                capture.stop();
-                let restore = mute_lease.restore();
                 self.remove_starting_record(&route_id);
-                return Err(match restore {
-                    Ok(()) => format!("WASAPI render startup failed: {error}"),
-                    Err(restore_error) => format!(
-                        "WASAPI render startup failed: {error}; source restore failed: {restore_error}"
-                    ),
-                });
+                return Err(format!("could not initialize process capture group: {error}"));
             }
         };
-        if stop_was_requested(&stop_rx) {
-            renderer.stop();
-            capture.stop();
-            let restore = mute_lease.restore();
+        if let Err(error) = group.attach_output(route_id.clone(), endpoint_id) {
+            let restore = group.stop();
             self.remove_starting_record(&route_id);
             return Err(match restore {
-                Ok(()) => "process relay startup was cancelled".to_owned(),
-                Err(error) => format!(
+                Some(Err(restore_error)) => format!(
+                    "WASAPI output startup failed: {error}; source restore failed: {restore_error}"
+                ),
+                _ => format!("WASAPI output startup failed: {error}"),
+            });
+        }
+        if stop_was_requested(&stop_rx) {
+            let restore = group.stop();
+            self.remove_starting_record(&route_id);
+            return Err(match restore {
+                Some(Ok(())) | None => "process relay startup was cancelled".to_owned(),
+                Some(Err(error)) => format!(
                     "process relay startup was cancelled; source restore failed: {error}"
                 ),
             });
@@ -395,19 +667,24 @@ impl WindowsProcessRelayManager {
             );
         }
         let worker_status = Arc::clone(&status);
-        let workers = RelayWorkers {
-            renderer: Some(renderer),
-            capture: Some(capture),
-            mute_lease: Some(mute_lease),
-        };
+        let worker_output_id = route_id.clone();
+        let workers = group;
         let worker = thread::Builder::new()
             .name(format!("ozma-process-relay-{target_process_id}"))
-            .spawn(move || supervise_relay(target_process_id, workers, stop_rx, worker_status));
+            .spawn(move || {
+                supervise_relay(
+                    target_process_id,
+                    worker_output_id,
+                    workers,
+                    stop_rx,
+                    worker_status,
+                )
+            });
         let worker = match worker {
             Ok(worker) => worker,
             Err(error) => {
-                // The failed spawn drops its closure and RelayWorkers, whose
-                // Drop stops renderer/capture and best-effort restores mute.
+                // The failed spawn drops the capture group, whose Drop stops
+                // renderers, fan-out, capture, and restores the mute lease.
                 self.remove_starting_record(&route_id);
                 return Err(format!("could not start relay supervisor: {error}"));
             }
@@ -487,7 +764,8 @@ fn stop_was_requested(stop: &Receiver<()>) -> bool {
 
 fn supervise_relay(
     target_process_id: u32,
-    mut workers: RelayWorkers,
+    output_id: String,
+    mut workers: ProcessCaptureGroup,
     stop: Receiver<()>,
     status: Arc<Mutex<WindowsProcessRelayStatus>>,
 ) {
@@ -500,7 +778,16 @@ fn supervise_relay(
             stopped_by_request = true;
             break;
         }
-        if let Some(render) = workers.renderer.as_ref() {
+        if let Some(error) = workers.take_dispatcher_error() {
+            terminal_error = Some(error);
+            break;
+        }
+        let Some(output) = workers.output(&output_id) else {
+            terminal_error = Some("process capture group output disappeared".to_owned());
+            break;
+        };
+        let render = &output.renderer;
+        {
             match render.errors.try_recv() {
                 Ok(error) => {
                     terminal_error = Some(format!("render worker failed: {error}"));
@@ -535,13 +822,15 @@ fn supervise_relay(
             );
             break;
         }
-        if let Some(render) = workers.renderer.as_ref() {
+        {
             if let Ok(mut snapshot) = status.lock() {
                 snapshot.input_packets_received = render.input_packets_received();
                 snapshot.input_frames_received = render.input_frames_received();
                 snapshot.silent_packets_received = render.silent_packets_received();
                 snapshot.rendered_frames = render.rendered_frames();
                 snapshot.dropped_frames = render.dropped_frames();
+                snapshot.fanout_dropped_frames =
+                    output.fanout_dropped_frames.load(Ordering::Acquire);
                 snapshot.source_sessions_tracked = workers
                     .mute_lease
                     .as_ref()
@@ -572,8 +861,8 @@ fn supervise_relay(
         }
     }
 
-    // Teardown order matters: stop output before capture, then restore source
-    // sessions after both audio workers have stopped.
+    // Teardown order matters: stop every output before the dispatcher and
+    // capture, then restore source sessions.
     let restore_result = workers.stop();
     if let Some(Err(error)) = restore_result {
         terminal_error = Some(match terminal_error {
