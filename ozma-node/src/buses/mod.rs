@@ -41,6 +41,7 @@
 
 pub mod can;
 pub mod ddc;
+pub mod device_ir;
 pub mod gpio;
 pub mod i2c;
 pub mod iio;

@@ -1823,6 +1823,9 @@ pub struct AudioControl {
     media_service: Option<Arc<dyn AudioMediaService>>,
     /// Platform endpoint inventory, independent of graph availability.
     endpoint_service: Option<Arc<dyn AudioEndpointService>>,
+    /// Experimental process loopback/render relay registry on Windows.
+    #[cfg(windows)]
+    process_relay_manager: Option<Arc<crate::windows_process_relay::WindowsProcessRelayManager>>,
     /// Previous Windows endpoint/default snapshot for poll-based change reporting.
     graph_observation: Arc<Mutex<Option<AudioGraphObservation>>>,
     /// Serialize graph reads so change snapshots are compared in request order.
@@ -1861,6 +1864,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            #[cfg(windows)]
+            process_relay_manager: None,
             graph_observation: Arc::new(Mutex::new(None)),
             graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
@@ -1878,6 +1883,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            #[cfg(windows)]
+            process_relay_manager: None,
             graph_observation: Arc::new(Mutex::new(None)),
             graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
@@ -1895,6 +1902,8 @@ impl AudioControl {
             intent_store: None,
             media_service: None,
             endpoint_service: None,
+            #[cfg(windows)]
+            process_relay_manager: None,
             graph_observation: Arc::new(Mutex::new(None)),
             graph_snapshot_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_profile: Arc::new(Mutex::new(None)),
@@ -1940,6 +1949,22 @@ impl AudioControl {
     pub fn with_endpoint_service(mut self, service: Arc<dyn AudioEndpointService>) -> Self {
         self.endpoint_service = Some(service);
         self
+    }
+
+    #[cfg(windows)]
+    pub fn with_process_relay_manager(
+        mut self,
+        manager: Arc<crate::windows_process_relay::WindowsProcessRelayManager>,
+    ) -> Self {
+        self.process_relay_manager = Some(manager);
+        self
+    }
+
+    #[cfg(windows)]
+    pub fn process_relay_manager(
+        &self,
+    ) -> Option<&Arc<crate::windows_process_relay::WindowsProcessRelayManager>> {
+        self.process_relay_manager.as_ref()
     }
 
     pub fn endpoint_service(&self) -> Option<&Arc<dyn AudioEndpointService>> {
@@ -2020,6 +2045,9 @@ impl AudioControl {
     pub fn with_windows_audio_services(self) -> Self {
         self.with_media_service(Arc::new(crate::windows_media::GsmTcService))
             .with_endpoint_service(Arc::new(WindowsAudioEndpointService))
+            .with_process_relay_manager(Arc::new(
+                crate::windows_process_relay::WindowsProcessRelayManager::default(),
+            ))
     }
 
     /// Stable backend name (`pipewire`, `pulseaudio`, or `none`).
@@ -5274,6 +5302,11 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/stop", post(audio_stop))
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
+        .route(
+            "/audio/process-relays",
+            get(audio_process_relays_get).post(audio_process_relay_start_post),
+        )
+        .route("/audio/process-relays/:route_id", delete(audio_process_relay_stop_delete))
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/graph", get(audio_graph_get))
         .route(
@@ -11015,6 +11048,185 @@ async fn audio_media_command_post(
         }))
         .into_response(),
         Err(error) => audio_media_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProcessRelayStartRequest {
+    target_process_id: u32,
+    endpoint_id: String,
+}
+
+/// Start an experimental transient-PID process relay to a selected output.
+async fn audio_process_relay_start_post(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<ProcessRelayStartRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.target_process_id == 0
+        || request.endpoint_id.trim().is_empty()
+        || request.endpoint_id.len() > 4096
+        || request.endpoint_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-process-relay-request-invalid",
+            "target_process_id must be nonzero and endpoint_id must be a valid current endpoint ID",
+        );
+    }
+    #[cfg(windows)]
+    {
+        let Some(control) = state.audio.as_ref() else {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-process-relay-unsupported",
+                "Windows process relay is unavailable on this node",
+            );
+        };
+        let Some(manager) = control.process_relay_manager().cloned() else {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-process-relay-unsupported",
+                "Windows process relay is unavailable on this node",
+            );
+        };
+        let started = tokio::task::spawn_blocking(move || {
+            manager.start(request.target_process_id, request.endpoint_id)
+        })
+        .await;
+        return match started {
+            Ok(Ok(relay)) => (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "relay": relay,
+                })),
+            )
+                .into_response(),
+            Ok(Err(error)) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-start-failed",
+                &error,
+            ),
+            Err(error) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-worker-failed",
+                &error.to_string(),
+            ),
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state, request);
+        compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-process-relay-unsupported",
+            "Windows process relay is only available on Windows nodes",
+        )
+    }
+}
+
+/// List current and terminal experimental process relay states.
+async fn audio_process_relays_get(State(state): State<ConnectionState>) -> Response {
+    #[cfg(windows)]
+    {
+        let Some(manager) = state
+            .audio
+            .as_ref()
+            .and_then(AudioControl::process_relay_manager)
+            .cloned()
+        else {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-process-relay-unsupported",
+                "Windows process relay is unavailable on this node",
+            );
+        };
+        return match tokio::task::spawn_blocking(move || manager.list()).await {
+            Ok(Ok(relays)) => Json(serde_json::json!({
+                "ok": true,
+                "experimental": true,
+                "applies_routes": false,
+                "relays": relays,
+            }))
+            .into_response(),
+            Ok(Err(error)) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-registry-failed",
+                &error,
+            ),
+            Err(error) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-worker-failed",
+                &error.to_string(),
+            ),
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-process-relay-unsupported",
+            "Windows process relay is only available on Windows nodes",
+        )
+    }
+}
+
+/// Stop a relay and synchronously wait for renderer/capture shutdown and mute restore.
+async fn audio_process_relay_stop_delete(
+    State(state): State<ConnectionState>,
+    axum::extract::Path(route_id): axum::extract::Path<String>,
+) -> Response {
+    #[cfg(windows)]
+    {
+        let Some(manager) = state
+            .audio
+            .as_ref()
+            .and_then(AudioControl::process_relay_manager)
+            .cloned()
+        else {
+            return compat_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "audio-process-relay-unsupported",
+                "Windows process relay is unavailable on this node",
+            );
+        };
+        return match tokio::task::spawn_blocking(move || manager.stop(&route_id)).await {
+            Ok(Ok(relay)) => Json(serde_json::json!({
+                "ok": true,
+                "relay": relay,
+            }))
+            .into_response(),
+            Ok(Err(error)) if error == "process relay was not found" => compat_error(
+                StatusCode::NOT_FOUND,
+                "audio-process-relay-not-found",
+                &error,
+            ),
+            Ok(Err(error)) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-stop-failed",
+                &error,
+            ),
+            Err(error) => compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-process-relay-worker-failed",
+                &error.to_string(),
+            ),
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state, route_id);
+        compat_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "audio-process-relay-unsupported",
+            "Windows process relay is only available on Windows nodes",
+        )
     }
 }
 
