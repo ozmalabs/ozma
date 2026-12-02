@@ -1658,6 +1658,7 @@ mod tests {
             wg_pubkey: WgPublicKey(key.to_owned()),
             mesh_ip: ip.to_owned(),
             wg_port: 51_820,
+            mesh_transports: crate::transport::compiled_transports(),
         }
     }
 

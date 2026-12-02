@@ -177,9 +177,35 @@ Selection uses `OZMA_MESH_TRANSPORT`:
 | `wg` / `wireguard` | Require WireGuard; typed error if either side lacks it |
 | `quic` | Require the QUIC tunnel; typed error if either side lacks it |
 
-Explicit values never silently fall back. Controller/Connect advertisement of
-`mesh.transports=wg,quic` is the next slice; this slice implements local
-selection and the single-active guard.
+Explicit values never silently fall back.
+
+### Advertisement and node wiring
+
+The transport list is advertised end-to-end:
+
+- `_ozma._udp` and `_ozma-mesh._udp` TXT records carry
+  `mesh_transports=wg,quic`, derived from the transports compiled into the
+  node (QUIC is present with the default `quic` feature).
+- Direct registration (`POST /api/v1/nodes/register`) carries the same data as
+  the JSON array `"mesh_transports": ["wg", "quic"]`; the node derives it
+  from the TXT map.
+- `_ozma-ctrl._tcp` advertises `mesh_transports=wg,quic` so clients can see
+  that the controller accepts either transport.
+- The controller stores the parsed list on `NodeInfo.mesh_transports` and
+  exposes it in `to_dict()`. Legacy mDNS records, direct registrations, and
+  stored nodes default to `["wg"]`.
+- Rust `MeshNode` carries the peer's list with a serde default of `["wg"]`, so
+  old `--mesh-peer` JSON and peer tables stay WireGuard-only.
+
+The node CLI is `--mesh-transport auto|wg|quic` (env
+`OZMA_MESH_TRANSPORT`, default `auto`). The manager selects per peer from the
+local compiled transports, the local preference, and the peer's advertised
+`mesh_transports`; `MeshTransportGuard` permits at most one active transport
+per peer. This slice's userspace peer table still carries the WireGuard
+dataplane: a QUIC selection without a provisioned QUIC listener is a typed
+`MeshError::TransportUnavailable`, never a silent WireGuard fallback. QUIC
+listener/TLS provisioning, the Connect relay QUIC backend, and TURN-relayed
+tunnels are the remaining Q2b integration work.
 
 ### QUIC tunnel dataplane
 

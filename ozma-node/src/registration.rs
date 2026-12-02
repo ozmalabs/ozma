@@ -338,6 +338,21 @@ pub fn is_secret_field(key: &str) -> bool {
     .any(|marker| key.contains(marker))
 }
 
+/// Convert a `mesh_transports` TXT value into the registration array form.
+///
+/// Accepts the compact `wg,quic` advertisement and an already-encoded JSON
+/// list, so either TXT form produces `["wg","quic"]`.
+fn transport_list_value(value: &str) -> Value {
+    if let Ok(list) = serde_json::from_str::<Vec<String>>(value) {
+        return json!(list);
+    }
+    json!(value
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect::<Vec<_>>())
+}
+
 /// Build the direct-registration JSON body.
 ///
 /// The required fields (`id`, `host`, `port`) come from the node itself. Every
@@ -370,7 +385,14 @@ pub fn registration_payload(
             // `--register-host` override. Credential-shaped keys are dropped
             // defensively so a future TXT change cannot leak a token.
             if key != "host" && !is_secret_field(key) {
-                object.insert(key.clone(), json!(value));
+                // `mesh_transports` is the one capability list carried as a
+                // JSON array in the registration body; mDNS TXT keeps the
+                // compact `wg,quic` form.
+                if key == "mesh_transports" {
+                    object.insert(key.clone(), transport_list_value(value));
+                } else {
+                    object.insert(key.clone(), json!(value));
+                }
             }
         }
     }
@@ -546,6 +568,18 @@ mod tests {
         assert_eq!(payload["display_outputs"], "[]");
         assert_eq!(payload["pci_devices"], "[\"0000:01:00.0\"]");
         assert_eq!(payload["vm_guest_ip"], "10.0.0.42");
+    }
+
+    #[test]
+    fn registration_payload_encodes_mesh_transports_as_an_array() {
+        let mut txt = HashMap::new();
+        txt.insert("proto".into(), "1".into());
+        txt.insert("mesh_transports".into(), "wg,quic".into());
+
+        let payload = registration_payload("node-a._ozma._udp.local.", "192.0.2.10", 7331, &txt);
+
+        assert_eq!(payload["mesh_transports"], json!(["wg", "quic"]));
+        assert!(payload["mesh_transports"].is_array());
     }
 
     fn desktop_txt() -> HashMap<String, String> {

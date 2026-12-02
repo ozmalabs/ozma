@@ -16,6 +16,7 @@ Each node advertises itself with these TXT records:
   camera_streams=<json> JSON array of stream dicts (camera nodes only)
   seat_id=<str>          explicit seat identity (optional; name convention fallback)
   vm_ip=<str>            VM guest IP (aliases direct-registration vm_guest_ip)
+  mesh_transports=<csv>  mesh link transports this node supports (legacy: wg)
 
 Re-queries every mdns_requery_interval seconds to detect node loss.
 """
@@ -73,6 +74,21 @@ def _seat_id_from_txt(txt: dict[str, str]) -> str:
     back to the ``<machine>-seat-<n>`` node-name convention.
     """
     return (txt.get("seat_id") or "").strip()
+
+
+def _mesh_transports_from_txt(txt: dict[str, str]) -> list[str]:
+    """Mesh link transports advertised by a node.
+
+    ``wg,quic`` is preferred; the dotted ``mesh.transports`` spelling is also
+    accepted. Nodes that predate the capability are WireGuard-only.
+    """
+    raw = txt.get("mesh_transports") or txt.get("mesh.transports") or ""
+    transports: list[str] = []
+    for entry in raw.split(","):
+        value = entry.strip().lower()
+        if value and value not in transports:
+            transports.append(value)
+    return transports or ["wg"]
 
 
 def _vm_guest_ip_from_txt(txt: dict[str, str]) -> str | None:
@@ -227,6 +243,7 @@ class DiscoveryService:
             sunshine_port=sunshine_port,
             vm_guest_ip=vm_guest_ip,
             seat_id=_seat_id_from_txt(txt),
+            mesh_transports=_mesh_transports_from_txt(txt),
         )
         await self._state.add_node(node)
         log.info("Node online: %s @ %s:%d role=%s hw=%s", name, host, port, node.role, node.hw)
@@ -258,6 +275,7 @@ class DiscoveryService:
                 b"api_port": str(api_port).encode(),
                 b"controller_id": controller_id.encode(),
                 b"version": b"1",
+                b"mesh_transports": b"wg,quic",
             },
             server=f"{controller_id}.local.",
         )

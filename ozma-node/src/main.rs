@@ -987,6 +987,17 @@ pub struct Args {
     #[arg(long, env = "OZMA_MESH_PORT", default_value_t = 51820)]
     pub mesh_port: u16,
 
+    /// Mesh tunnel transport: auto (WireGuard when both peers support it,
+    /// otherwise QUIC), wg, or quic. Explicit values never silently fall back.
+    #[arg(
+        long = "mesh-transport",
+        env = "OZMA_MESH_TRANSPORT",
+        default_value = "auto",
+        value_parser = ["auto", "wg", "quic"],
+        value_name = "AUTO|WG|QUIC"
+    )]
+    pub mesh_transport: String,
+
     /// Path to a base64-encoded WireGuard private key file (required by --mesh).
     #[arg(long, env = "OZMA_MESH_KEY_FILE", value_name = "PATH")]
     pub mesh_key_file: Option<std::path::PathBuf>,
@@ -6370,6 +6381,16 @@ fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
         .map(str::to_owned)
         .collect();
 
+    let transport = match args.mesh_transport.parse::<ozma_mesh::MeshTransportPreference>() {
+        Ok(transport) => transport,
+        Err(error) => {
+            return Some(mesh_service::MeshService::unsupported(
+                mesh_service::MeshServiceError::new("mesh.transport-invalid", error.to_string()),
+                log(),
+            ))
+        }
+    };
+
     let rotation_schedule = if args.mesh_rotate_hours == 0 {
         None
     } else {
@@ -6415,6 +6436,7 @@ fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
         key_file: args.mesh_key_file.clone(),
         requires_root: false,
         requires_wg: false,
+        transport,
         kernel,
         peers: peers.clone(),
         peer_endpoints,
@@ -6483,6 +6505,10 @@ fn build_txt(
     txt.insert("hw".into(), args.hw.clone());
     txt.insert("fw".into(), args.fw.clone());
     txt.insert("cap".into(), args.cap.clone());
+    txt.insert(
+        "mesh_transports".into(),
+        ozma_mesh::format_transport_list(&ozma_mesh::compiled_transports()),
+    );
     txt.insert("api_port".into(), args.http_port.to_string());
     txt.insert(
         "quic_port".into(),
@@ -7264,6 +7290,7 @@ mod tests {
         assert_eq!(txt["api_port"], "7382");
         assert_eq!(txt["display_outputs"], "[]");
         assert_eq!(txt["pci_devices"], "[]");
+        assert_eq!(txt["mesh_transports"], "wg,quic");
         assert_eq!(txt["host"], "192.0.2.10");
         assert_eq!(
             txt["proto"],
@@ -7426,6 +7453,23 @@ mod tests {
     fn multiseat_requires_a_seats_file() {
         assert!(try_parse_args(["ozma-node", "--multiseat"]).is_err());
         assert!(try_parse_args(["ozma-node", "--multiseat-plan"]).is_err());
+    }
+
+    #[test]
+    fn mesh_transport_defaults_to_auto_and_rejects_unknown_values() {
+        let defaults = parse_args(["ozma-node"]);
+        assert_eq!(defaults.mesh_transport, "auto");
+        assert_eq!(
+            defaults
+                .mesh_transport
+                .parse::<ozma_mesh::MeshTransportPreference>()
+                .unwrap(),
+            ozma_mesh::MeshTransportPreference::Auto
+        );
+
+        let explicit = parse_args(["ozma-node", "--mesh-transport", "quic"]);
+        assert_eq!(explicit.mesh_transport, "quic");
+        assert!(try_parse_args(["ozma-node", "--mesh-transport", "tcp"]).is_err());
     }
 
     #[test]

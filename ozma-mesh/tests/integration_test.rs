@@ -32,6 +32,7 @@ fn loopback_peer(
         wg_pubkey: pubkey,
         mesh_ip: mesh_ip.into(),
         wg_port: port,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
     (node, SocketAddr::from(([127, 0, 0, 1], port)))
 }

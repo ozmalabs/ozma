@@ -744,6 +744,22 @@ mod tests {
     }
 
     #[test]
+    fn auto_uses_wireguard_for_a_legacy_wg_only_peer() {
+        let transport = MeshTransportPreference::Auto
+            .select(&MeshTransport::ALL, &[MeshTransport::WireGuard])
+            .unwrap();
+        assert_eq!(transport, MeshTransport::WireGuard);
+    }
+
+    #[test]
+    fn auto_uses_quic_when_both_sides_are_quic_only() {
+        let transport = MeshTransportPreference::Auto
+            .select(&[MeshTransport::Quic], &[MeshTransport::Quic])
+            .unwrap();
+        assert_eq!(transport, MeshTransport::Quic);
+    }
+
+    #[test]
     fn auto_uses_quic_when_the_peer_lacks_wireguard() {
         let transport = MeshTransportPreference::Auto
             .select(&MeshTransport::ALL, &[MeshTransport::Quic])

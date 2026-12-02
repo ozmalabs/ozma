@@ -2,6 +2,8 @@
 
 import pytest
 
+from state import NodeInfo
+
 pytestmark = pytest.mark.unit
 
 
@@ -21,6 +23,20 @@ class TestNodeInfo:
         assert node.hw == "rpi4"
         assert node.vnc_host == "192.168.1.5"
         assert node.vnc_port == 5901
+
+    def test_mesh_transports_default_and_round_trip(self, make_node):
+        legacy = make_node()
+        assert legacy.mesh_transports == ["wg"]
+        assert legacy.to_dict()["mesh_transports"] == ["wg"]
+
+        node = make_node(mesh_transports=["wg", "quic"])
+        serialized = node.to_dict()
+        assert serialized["mesh_transports"] == ["wg", "quic"]
+        assert NodeInfo(**{
+            key: value
+            for key, value in serialized.items()
+            if key in NodeInfo.__dataclass_fields__
+        }).mesh_transports == ["wg", "quic"]
 
 
 class TestAppState:

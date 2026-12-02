@@ -11,7 +11,13 @@ from __future__ import annotations
 import pytest
 
 from config import Config
-from discovery import DiscoveryService, _protocol_from_txt, _seat_id_from_txt, _vm_guest_ip_from_txt
+from discovery import (
+    DiscoveryService,
+    _mesh_transports_from_txt,
+    _protocol_from_txt,
+    _seat_id_from_txt,
+    _vm_guest_ip_from_txt,
+)
 from state import AppState
 
 pytestmark = pytest.mark.unit
@@ -65,6 +71,19 @@ class TestTxtFieldHelpers:
         assert _protocol_from_txt({}) is None
         assert _protocol_from_txt({"proto": "not-a-number"}) is None
 
+    def test_mesh_transports_prefers_the_advertised_list_and_defaults_legacy(self):
+        assert _mesh_transports_from_txt({"mesh_transports": "wg,quic"}) == [
+            "wg",
+            "quic",
+        ]
+        assert _mesh_transports_from_txt({"mesh_transports": "QUIC, wg,quic"}) == [
+            "quic",
+            "wg",
+        ]
+        assert _mesh_transports_from_txt({"mesh.transports": "quic"}) == ["quic"]
+        assert _mesh_transports_from_txt({}) == ["wg"]
+        assert _mesh_transports_from_txt({"mesh_transports": ""}) == ["wg"]
+
     def test_vm_ip_prefers_the_python_mdns_key_then_the_direct_alias(self):
         assert _vm_guest_ip_from_txt({"vm_ip": "10.0.0.42"}) == "10.0.0.42"
         assert _vm_guest_ip_from_txt({"vm_guest_ip": "10.0.0.43"}) == "10.0.0.43"
@@ -96,6 +115,28 @@ class TestDiscoveryRegistration:
         assert node.seat_id == "rig-1-seat-0"
         assert node.vm_guest_ip == "10.0.0.42"
         assert node.host == "10.0.0.50"
+
+    async def test_mesh_transports_are_stored_and_legacy_defaults_to_wg(self, monkeypatch):
+        node = await _resolve(
+            monkeypatch,
+            "mesh-node._ozma._udp.local.",
+            {
+                "proto": "1",
+                "role": "compute",
+                "hw": "soft",
+                "mesh_transports": "wg,quic",
+            },
+        )
+        assert node.mesh_transports == ["wg", "quic"]
+        assert node.to_dict()["mesh_transports"] == ["wg", "quic"]
+
+        legacy = await _resolve(
+            monkeypatch,
+            "legacy-node._ozma._udp.local.",
+            {"proto": "1", "role": "compute", "hw": "soft"},
+        )
+        assert legacy.mesh_transports == ["wg"]
+        assert legacy.to_dict()["mesh_transports"] == ["wg"]
 
     async def test_python_soft_node_still_parses_vm_ip_without_seat_id(self, monkeypatch):
         node = await _resolve(

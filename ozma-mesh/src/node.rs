@@ -8,6 +8,7 @@ use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
 use crate::error::{MeshError, Result};
+use crate::transport::{compiled_transports, parse_transport_list, MeshTransport};
 
 // ── Key types ────────────────────────────────────────────────────────────────
 
@@ -101,6 +102,53 @@ pub struct MeshNode {
 
     /// UDP port this node listens on for WireGuard traffic.
     pub wg_port: u16,
+
+    /// Mesh link transports this node can run, advertised as `mesh_transports`
+    /// (`wg,quic`). The serde default keeps legacy records at WireGuard only.
+    #[serde(default = "default_mesh_transports", with = "mesh_transport_field")]
+    pub mesh_transports: Vec<MeshTransport>,
+}
+
+/// Legacy-compatible default for peers that never advertised a transport list.
+pub fn default_mesh_transports() -> Vec<MeshTransport> {
+    vec![MeshTransport::WireGuard]
+}
+
+/// Serialise the transport list using the controller `wg`/`quic` names.
+mod mesh_transport_field {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{parse_transport_list, MeshTransport};
+
+    pub fn serialize<S>(
+        transports: &[MeshTransport],
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let names: Vec<&str> = transports
+            .iter()
+            .map(|transport| transport.advertisement_name())
+            .collect();
+        names.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> std::result::Result<Vec<MeshTransport>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let values = Vec::<String>::deserialize(deserializer)?;
+        let mut transports = Vec::new();
+        for value in values {
+            for transport in parse_transport_list(&value).map_err(serde::de::Error::custom)? {
+                if !transports.contains(&transport) {
+                    transports.push(transport);
+                }
+            }
+        }
+        Ok(transports)
+    }
 }
 
 impl MeshNode {
@@ -120,6 +168,7 @@ impl MeshNode {
             wg_pubkey: pk,
             mesh_ip: mesh_ip.into(),
             wg_port,
+            mesh_transports: compiled_transports(),
         };
         (node, sk)
     }
@@ -132,5 +181,36 @@ impl MeshNode {
     /// Deserialise from a JSON string (mDNS TXT record value).
     pub fn from_txt(s: &str) -> std::result::Result<Self, serde_json::Error> {
         serde_json::from_str(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_json_defaults_to_wireguard_only() {
+        let public_key = WgPrivateKey::generate().public_key();
+        let json = format!(
+            r#"{{"id":"legacy","wg_pubkey":"{}","mesh_ip":"10.200.1.1","wg_port":51820}}"#,
+            public_key
+        );
+        let node: MeshNode = serde_json::from_str(&json).expect("legacy MeshNode JSON");
+        assert_eq!(node.mesh_transports, vec![MeshTransport::WireGuard]);
+    }
+
+    #[test]
+    fn mesh_transports_use_the_controller_names() {
+        let (node, _) = MeshNode::generate("node", "10.200.1.1", 51820);
+        let serialized = serde_json::to_value(&node).unwrap();
+        assert_eq!(
+            serialized["mesh_transports"],
+            serde_json::json!(["wg", "quic"])
+        );
+
+        let mut json = serialized;
+        json["mesh_transports"] = serde_json::json!(["wg"]);
+        let parsed: MeshNode = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.mesh_transports, vec![MeshTransport::WireGuard]);
     }
 }

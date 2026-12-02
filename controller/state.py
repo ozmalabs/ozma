@@ -107,6 +107,9 @@ class NodeInfo:
     # may supply it; existing nodes that only use the node-name convention keep
     # working unchanged. Grouping is derived at read time by controller/seats.py.
     seat_id: str = ""
+    # Mesh link transports this node supports (`wg`, `quic`). Legacy nodes
+    # omit the capability and remain WireGuard-only.
+    mesh_transports: list[str] = field(default_factory=lambda: ["wg"])
     # Game streaming (V1.2) — Sunshine/Moonlight
     # Set by agent mDNS TXT record ("sunshine_port") or by SunshineManager on enable.
     sunshine_port: int | None = None   # Sunshine stream base port on this node's host
@@ -180,6 +183,7 @@ class NodeInfo:
             d["parent_node_id"] = self.parent_node_id
         if self.seat_id:
             d["seat_id"] = self.seat_id
+        d["mesh_transports"] = self.mesh_transports
         if self.sunshine_port:
             d["sunshine_port"] = self.sunshine_port
         if self.vm_guest_ip:

@@ -43,6 +43,7 @@ use crate::discovery_auth::{
 };
 use crate::error::{MeshError, Result};
 use crate::node::{MeshNode, WgPublicKey};
+use crate::transport::{parse_transport_list, MeshTransport};
 
 /// Fully-qualified DNS-SD service type browsed for mesh peers.
 pub const MDNS_FQDN: &str = "_ozma-mesh._udp.local";
@@ -258,6 +259,8 @@ pub struct RawAdvertisement {
     pub mesh_ip: Option<String>,
     pub wg_port: Option<u16>,
     pub capabilities: Vec<String>,
+    /// `mesh_transports` TXT value, split by the browser (`wg`, `quic`).
+    pub mesh_transports: Vec<String>,
     /// Comma-separated `prev_pubkey` TXT value, split by the browser.
     pub previous_pubkeys: Vec<String>,
     /// Cluster signature TXT fields, when the advertiser is signed.
@@ -888,6 +891,7 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
     })?;
 
     let capabilities = normalize_capabilities(&raw.capabilities)?;
+    let mesh_transports = normalize_mesh_transports(&raw.mesh_transports)?;
     let previous_pubkeys = normalize_previous_pubkeys(&raw.previous_pubkeys, pubkey)?;
 
     Ok(DiscoveredPeer {
@@ -896,6 +900,7 @@ pub fn validate_advertisement(raw: &RawAdvertisement) -> Result<DiscoveredPeer> 
             wg_pubkey: WgPublicKey(pubkey.to_owned()),
             mesh_ip: address.to_string(),
             wg_port,
+            mesh_transports,
         },
         capabilities,
         underlay_ip: raw.underlay_ip,
@@ -969,6 +974,25 @@ fn usable_mesh_ipv4(address: Ipv4Addr) -> bool {
         && !address.is_loopback()
         && !address.is_broadcast()
         && address != Ipv4Addr::UNSPECIFIED
+}
+
+/// Bound and validate the `mesh_transports` advertisement.
+///
+/// An absent list means a legacy WireGuard-only peer. Unknown transports are a
+/// typed discovery error rather than being silently dropped.
+pub(crate) fn normalize_mesh_transports(raw: &[String]) -> Result<Vec<MeshTransport>> {
+    let mut transports = Vec::new();
+    for entry in raw {
+        for transport in parse_transport_list(entry)? {
+            if !transports.contains(&transport) {
+                transports.push(transport);
+            }
+        }
+    }
+    if transports.is_empty() {
+        transports.push(MeshTransport::WireGuard);
+    }
+    Ok(transports)
 }
 
 pub(crate) fn normalize_capabilities(raw: &[String]) -> Result<Vec<String>> {
@@ -1226,6 +1250,19 @@ impl MdnsBrowser {
                         .collect()
                 })
                 .unwrap_or_default();
+            let mesh_transports = pending
+                .txt
+                .get("mesh_transports")
+                .or_else(|| pending.txt.get("mesh.transports"))
+                .map(|value| {
+                    value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
             let previous_pubkeys = pending
                 .txt
                 .get("prev_pubkey")
@@ -1275,6 +1312,7 @@ impl MdnsBrowser {
                 mesh_ip: Some(mesh_ip),
                 wg_port: Some(wg_port),
                 capabilities,
+                mesh_transports,
                 previous_pubkeys,
                 cluster_key_id,
                 cluster_signature,
@@ -1522,6 +1560,10 @@ mod tests {
             mesh_ip: Some(mesh_ip.to_owned()),
             wg_port: Some(51_820),
             capabilities: vec!["video".to_owned(), "audio".to_owned()],
+            mesh_transports: crate::transport::compiled_transports()
+                .into_iter()
+                .map(|transport| transport.advertisement_name().to_owned())
+                .collect(),
             ..RawAdvertisement::default()
         }
     }
@@ -1684,6 +1726,28 @@ mod tests {
             [DiscoveryAction::LimitReached { max_peers: 1, .. }]
         ));
         assert_eq!(engine.counters().limit_dropped, 1);
+    }
+
+    #[test]
+    fn mesh_transports_parse_and_legacy_defaults_to_wireguard() {
+        let (peer, pubkey) = key(12);
+        let mut raw = advertisement(&peer.id, "10.200.1.2", &pubkey);
+        raw.mesh_transports = vec!["wg".to_owned(), "quic".to_owned()];
+        let parsed = validate_advertisement(&raw).expect("valid transport list");
+        assert_eq!(
+            parsed.node.mesh_transports,
+            vec![MeshTransport::WireGuard, MeshTransport::Quic]
+        );
+
+        raw.mesh_transports.clear();
+        let legacy = validate_advertisement(&raw).expect("legacy advertisement");
+        assert_eq!(legacy.node.mesh_transports, vec![MeshTransport::WireGuard]);
+
+        raw.mesh_transports = vec!["tcp".to_owned()];
+        assert!(matches!(
+            validate_advertisement(&raw),
+            Err(MeshError::TransportInvalid(_))
+        ));
     }
 
     #[test]

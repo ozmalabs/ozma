@@ -566,6 +566,7 @@ async fn build_kernel(
         wg_pubkey: WgPublicKey(config.relay_public_key.clone()),
         mesh_ip: config.controller_address.to_string(),
         wg_port: config.endpoint.port(),
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
     let endpoint = config.endpoint;
     let mut peer_endpoints = BTreeMap::new();

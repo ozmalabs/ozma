@@ -26,6 +26,7 @@ async fn make_mgr(id: &str, mesh_ip: &str, port: u16) -> MeshManager {
         wg_pubkey: private_key.public_key(),
         mesh_ip: mesh_ip.to_string(),
         wg_port: port,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
     MeshManager::new(node, private_key)
         .await
@@ -60,12 +61,14 @@ async fn test_two_nodes_establish_tunnel() {
         },
         mesh_ip: "10.200.2.1".to_string(),
         wg_port: port_b,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
     let node_a_for_b = MeshNode {
         id: "node-a".to_string(),
         wg_pubkey: WgPublicKey(B64.encode([0u8; 32])),
         mesh_ip: "10.200.1.1".to_string(),
         wg_port: port_a,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
 
     mgr_a.add_peer(node_b_for_a).await.expect("A adds B");
@@ -105,6 +108,7 @@ async fn test_add_remove_peer() {
         wg_pubkey: WgPublicKey(B64.encode([0u8; 32])),
         mesh_ip: "10.200.4.1".to_string(),
         wg_port: 59103,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
 
     mgr.add_peer(fake_peer.clone()).await.expect("add peer");

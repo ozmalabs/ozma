@@ -131,6 +131,7 @@ fn parse_mesh_peer(value: &Value) -> Result<MeshNode, String> {
         mesh_ip: address.to_string(),
         wg_port: peer.wg_port,
         wg_pubkey: public_key,
+        mesh_transports: ozma_mesh::compiled_transports(),
     })
 }
 

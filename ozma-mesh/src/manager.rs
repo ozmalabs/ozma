@@ -53,6 +53,10 @@ use crate::discovery_auth::{ClusterSigningKey, DEFAULT_REFRESH_INTERVAL};
 use crate::error::{MeshError, Result};
 use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
 use crate::rotation::{validate_grace, KeyRotation, RotationSchedule, RotationStatus};
+use crate::transport::{
+    compiled_transports, format_transport_list, MeshTransport, MeshTransportGuard,
+    MeshTransportPreference,
+};
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
 
@@ -73,6 +77,18 @@ fn wireguard_buffer_len(plaintext_len: usize) -> Result<usize> {
     plaintext_len
         .checked_add(WIREGUARD_OVERHEAD_BYTES)
         .ok_or_else(|| MeshError::TunnelError("WireGuard packet size overflows usize".to_owned()))
+}
+
+/// The peer link table carries the WireGuard dataplane today. A QUIC selection
+/// is honest about the missing listener instead of silently falling back.
+fn ensure_wireguard_link(transport: MeshTransport, peer_id: &str) -> Result<()> {
+    if transport != MeshTransport::WireGuard {
+        return Err(MeshError::TransportUnavailable(format!(
+            "peer {peer_id} selected the {transport} mesh transport, but no QUIC mesh \
+             listener is configured on this node"
+        )));
+    }
+    Ok(())
 }
 
 /// Minimal boringtun surface used by [`MeshManager`]. Extracted so timer
@@ -415,6 +431,10 @@ pub fn advertisement_properties(
         format!("mesh_ip={mesh_ip}"),
         format!("pubkey={wg_pubkey}"),
         format!("wg_port={port}"),
+        format!(
+            "mesh_transports={}",
+            format_transport_list(&compiled_transports())
+        ),
         "proto=1".to_owned(),
     ];
 
@@ -501,6 +521,12 @@ pub struct MeshManager {
 
     /// Age after which a handshake is no longer reported as established.
     handshake_timeout: Duration,
+
+    /// `OZMA_MESH_TRANSPORT` preference used for every peer link.
+    transport_preference: MeshTransportPreference,
+
+    /// At most one active transport per peer.
+    transports: MeshTransportGuard,
 }
 
 impl MeshManager {
@@ -532,6 +558,25 @@ impl MeshManager {
         private_key: WgPrivateKey,
         capabilities: Vec<String>,
         signer: Option<Arc<ClusterSigningKey>>,
+    ) -> Result<Self> {
+        Self::new_with_capabilities_and_signer_and_transport(
+            node,
+            private_key,
+            capabilities,
+            signer,
+            MeshTransportPreference::Auto,
+        )
+        .await
+    }
+
+    /// Like [`MeshManager::new_with_capabilities_and_signer`], with the local
+    /// mesh transport preference used for every peer link.
+    pub async fn new_with_capabilities_and_signer_and_transport(
+        node: MeshNode,
+        private_key: WgPrivateKey,
+        capabilities: Vec<String>,
+        signer: Option<Arc<ClusterSigningKey>>,
+        transport_preference: MeshTransportPreference,
     ) -> Result<Self> {
         // Bind the WireGuard UDP socket on all interfaces.
         // Use port 0 to let the OS pick an ephemeral port when wg_port == 0.
@@ -598,7 +643,29 @@ impl MeshManager {
             packet_drops: Arc::new(AtomicU64::new(0)),
             timer_poll_interval: DEFAULT_TIMER_POLL_INTERVAL,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            transport_preference,
+            transports: MeshTransportGuard::default(),
         })
+    }
+
+    /// Select the single transport for `peer`.
+    ///
+    /// `auto` prefers WireGuard only when both this build and the peer list
+    /// it; otherwise QUIC is selected. Explicit `wg`/`quic` never silently
+    /// fall back and return a typed error when either side lacks it.
+    pub fn select_transport(&self, peer: &MeshNode) -> Result<MeshTransport> {
+        self.transport_preference
+            .select(&compiled_transports(), &peer.mesh_transports)
+    }
+
+    /// Transport currently active for a peer, if any.
+    pub fn active_transport(&self, peer_id: &str) -> Option<MeshTransport> {
+        self.transports.active(peer_id)
+    }
+
+    /// Local transport preference.
+    pub fn transport_preference(&self) -> MeshTransportPreference {
+        self.transport_preference
     }
 
     /// Current node identity (public key changes after rotation).
@@ -1039,7 +1106,10 @@ impl MeshManager {
             return Err(MeshError::PeerAlreadyExists(peer_node.id.clone()));
         }
 
+        let transport = self.select_transport(&peer_node)?;
+        ensure_wireguard_link(transport, &peer_node.id)?;
         let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+        self.transports.activate(&peer_node.id, transport)?;
 
         info!(
             peer_id    = %peer_node.id,
@@ -1157,7 +1227,18 @@ impl MeshManager {
                 .expect("peer was present")
                 .node
                 .clone();
+            let transport = self.select_transport(&peer_node)?;
+            if let Some(active) = self.transports.active(&peer_node.id) {
+                if active != transport {
+                    return Err(MeshError::TransportConflict(format!(
+                        "peer {} already has an active {active} link; drain it before activating {transport}",
+                        peer_node.id
+                    )));
+                }
+            }
+            ensure_wireguard_link(transport, &peer_node.id)?;
             let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+            self.transports.activate(&peer_node.id, transport)?;
             if previous.wg_pubkey == peer_node.wg_pubkey {
                 info!(
                     peer_id = %peer_node.id,
@@ -1190,7 +1271,10 @@ impl MeshManager {
         }
 
         self.reject_other_owner(&guard, &peer_node)?;
+        let transport = self.select_transport(&peer_node)?;
+        ensure_wireguard_link(transport, &peer_node.id)?;
         let tunnel = self.create_tunnel(&peer_node, &mut guard)?;
+        self.transports.activate(&peer_node.id, transport)?;
         info!(
             peer_id = %peer_node.id,
             peer_ip = %peer_node.mesh_ip,
@@ -1228,6 +1312,7 @@ impl MeshManager {
             )));
         }
         let removed = guard.peers.remove(peer_id).expect("peer was present").node;
+        self.transports.deactivate(peer_id);
         info!(peer_id = %peer_id, "MeshManager: discovered peer removed");
         Ok(Some(removed))
     }
@@ -1290,6 +1375,7 @@ impl MeshManager {
         if guard.peers.remove(peer_id).is_none() {
             return Err(MeshError::PeerNotFound(peer_id.to_owned()));
         }
+        self.transports.deactivate(peer_id);
         info!(peer_id = %peer_id, "MeshManager: peer removed");
         Ok(())
     }
@@ -1828,6 +1914,8 @@ mod tests {
             packet_drops: Arc::new(AtomicU64::new(0)),
             timer_poll_interval: Duration::from_millis(10),
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            transport_preference: MeshTransportPreference::Auto,
+            transports: MeshTransportGuard::default(),
         }
     }
 
@@ -1862,6 +1950,7 @@ mod tests {
             wg_pubkey: MeshNode::generate("other", "10.200.9.2", 0).0.wg_pubkey,
             mesh_ip: "127.0.0.1".to_owned(),
             wg_port: peer_port,
+            mesh_transports: compiled_transports(),
         };
         let fake = FakeTunnel::new();
         fake.emit_packet();
@@ -1978,6 +2067,76 @@ mod tests {
         assert!(
             manager.list_peers().await.is_empty(),
             "no peer/tunnel may be installed before key validation"
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_wg_only_peer_activates_wireguard() {
+        let manager = test_manager();
+        let mut peer = MeshNode::generate("legacy", "10.200.9.2", 51_820).0;
+        peer.mesh_transports = vec![MeshTransport::WireGuard];
+
+        manager
+            .add_discovered_peer(peer.clone(), Vec::new())
+            .await
+            .expect("legacy peer is reachable over WireGuard");
+        assert_eq!(
+            manager.active_transport(&peer.id),
+            Some(MeshTransport::WireGuard)
+        );
+        assert_eq!(
+            manager.select_transport(&peer).unwrap(),
+            MeshTransport::WireGuard
+        );
+    }
+
+    #[tokio::test]
+    async fn switching_to_quic_requires_draining_the_active_wireguard_link() {
+        let manager = test_manager();
+        let mut peer = MeshNode::generate("peer", "10.200.9.2", 51_820).0;
+        manager
+            .add_discovered_peer(peer.clone(), Vec::new())
+            .await
+            .expect("initial WireGuard peer");
+        assert_eq!(
+            manager.active_transport(&peer.id),
+            Some(MeshTransport::WireGuard)
+        );
+
+        peer.mesh_transports = vec![MeshTransport::Quic];
+        let error = manager
+            .add_discovered_peer(peer.clone(), Vec::new())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, MeshError::TransportConflict(_)),
+            "a transport switch must drain the old link first: {error:?}"
+        );
+        assert_eq!(
+            manager.active_transport(&peer.id),
+            Some(MeshTransport::WireGuard)
+        );
+    }
+
+    #[tokio::test]
+    async fn quic_only_peer_never_falls_back_to_wireguard() {
+        let manager = test_manager();
+        let mut peer = MeshNode::generate("quic-only", "10.200.9.2", 51_820).0;
+        peer.mesh_transports = vec![MeshTransport::Quic];
+
+        let error = manager
+            .add_discovered_peer(peer.clone(), Vec::new())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, MeshError::TransportUnavailable(_)),
+            "a QUIC-only peer needs a QUIC listener and must not silently use WG: {error:?}"
+        );
+        assert!(manager.list_peers().await.is_empty());
+        assert_eq!(manager.active_transport(&peer.id), None);
+        assert_eq!(
+            manager.select_transport(&peer).unwrap(),
+            MeshTransport::Quic
         );
     }
 
@@ -2318,6 +2477,7 @@ mod tests {
         let joined = properties.join("\u{1f}");
         assert!(joined.contains("id=node-b"));
         assert!(joined.contains("cap=video"));
+        assert!(joined.contains("mesh_transports=wg,quic"));
         assert!(!joined.contains("sig="));
         assert!(!joined.contains("nonce="));
     }

@@ -105,6 +105,7 @@ impl MeshServiceError {
                 | "mesh.not-configured"
                 | "mesh.ip-invalid"
                 | "mesh.peer-invalid"
+                | "mesh.transport-invalid"
                 | "mesh.dataplane-unavailable"
                 | "mesh.dataplane-invalid"
                 | "mesh.dataplane-not-configured"
@@ -328,6 +329,8 @@ pub struct MeshServiceConfig {
     pub requires_root: bool,
     /// Kernel WireGuard mode requires the `wg` binary.
     pub requires_wg: bool,
+    /// Mesh tunnel transport preference (`auto`, `wg`, or `quic`).
+    pub transport: ozma_mesh::MeshTransportPreference,
     /// Select and configure the kernel WireGuard backend. `None` keeps the
     /// default userspace boringtun backend. In kernel mode the link itself is
     /// the data transport, so no TUN/packet pump is created.
@@ -480,6 +483,13 @@ impl MeshServiceConfig {
                     format!("peer endpoint for {id} must be IPv4 with a non-zero port"),
                 ));
             }
+        }
+        if self.kernel.is_some() && self.transport == ozma_mesh::MeshTransportPreference::Quic {
+            return Err(MeshServiceError::new(
+                "mesh.transport-invalid",
+                "kernel WireGuard mode cannot carry the QUIC mesh transport; \
+                 use the userspace backend or --mesh-transport wg",
+            ));
         }
         if let Some(kernel) = &self.kernel {
             kernel.validate().map_err(MeshServiceError::from)?;
@@ -701,6 +711,8 @@ pub struct BoringtunMeshBackend {
     capabilities: Vec<String>,
     /// Optional shared cluster key used to sign advertisements.
     cluster_key: Option<Arc<ClusterSigningKey>>,
+    /// Local mesh tunnel selection preference.
+    transport_preference: ozma_mesh::MeshTransportPreference,
     /// `MeshManager` is `Send` but not `Sync` (libmdns uses an internal
     /// `RefCell`), so it lives behind a Tokio mutex. The mutex is shared with
     /// the packet-pump adapter so outbound packets use the same peer tunnels.
@@ -746,6 +758,31 @@ impl BoringtunMeshBackend {
         cluster_key: Option<Arc<ClusterSigningKey>>,
         log: MeshEventLog,
     ) -> Self {
+        Self::new_with_peer_endpoints_and_transport(
+            identity,
+            private_key,
+            configured_peers,
+            configured_peer_endpoints,
+            capabilities,
+            cluster_key,
+            ozma_mesh::MeshTransportPreference::Auto,
+            log,
+        )
+    }
+
+    /// Like [`BoringtunMeshBackend::new_with_peer_endpoints`], with the local
+    /// mesh tunnel selection preference.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_peer_endpoints_and_transport(
+        identity: MeshNode,
+        private_key: WgPrivateKey,
+        configured_peers: Vec<MeshNode>,
+        configured_peer_endpoints: BTreeMap<String, SocketAddr>,
+        capabilities: Vec<String>,
+        cluster_key: Option<Arc<ClusterSigningKey>>,
+        transport_preference: ozma_mesh::MeshTransportPreference,
+        log: MeshEventLog,
+    ) -> Self {
         Self {
             identity: Mutex::new(identity),
             private_key: Mutex::new(private_key),
@@ -753,6 +790,7 @@ impl BoringtunMeshBackend {
             configured_peer_endpoints,
             capabilities,
             cluster_key,
+            transport_preference,
             manager: Arc::new(tokio::sync::Mutex::new(None)),
             tunnel_io: Mutex::new(None),
             state: Mutex::new(MeshState::Stopped),
@@ -825,11 +863,12 @@ impl MeshBackend for BoringtunMeshBackend {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
-            match MeshManager::new_with_capabilities_and_signer(
+            match MeshManager::new_with_capabilities_and_signer_and_transport(
                 identity,
                 private_key,
                 self.capabilities.clone(),
                 self.cluster_key.clone(),
+                self.transport_preference,
             )
             .await
             {
@@ -1637,6 +1676,7 @@ impl FakeMeshBackend {
                 mesh_ip: existing.mesh_ip.clone(),
                 wg_port: existing.wg_port,
                 wg_pubkey: ozma_mesh::WgPublicKey(existing.wg_pubkey.clone()),
+                mesh_transports: ozma_mesh::compiled_transports(),
             };
             let view = peers.get_mut(&node.id).expect("peer was present");
             view.mesh_ip = node.mesh_ip;
@@ -1827,6 +1867,7 @@ impl MeshBackend for FakeMeshBackend {
             mesh_ip: peer.mesh_ip,
             wg_port: peer.wg_port,
             wg_pubkey: ozma_mesh::WgPublicKey(peer.wg_pubkey),
+            mesh_transports: ozma_mesh::compiled_transports(),
         }))
     }
 
@@ -2060,13 +2101,14 @@ impl MeshService {
                 sysfs,
                 log.clone(),
             )),
-            None => Arc::new(BoringtunMeshBackend::new_with_peer_endpoints(
+            None => Arc::new(BoringtunMeshBackend::new_with_peer_endpoints_and_transport(
                 identity,
                 private_key,
                 config.peers.clone(),
                 config.peer_endpoints.clone(),
                 config.capabilities.clone(),
                 config.cluster_key.clone(),
+                config.transport,
                 log.clone(),
             )),
         };
@@ -3275,6 +3317,7 @@ fn load_identity(config: &MeshServiceConfig) -> Result<(WgPrivateKey, MeshNode),
         wg_pubkey: private_key.public_key(),
         mesh_ip: config.mesh_ip.clone(),
         wg_port: config.wg_port,
+        mesh_transports: ozma_mesh::compiled_transports(),
     };
     Ok((private_key, node))
 }
@@ -3299,6 +3342,10 @@ fn map_mesh_peer_error(error: ozma_mesh::MeshError) -> MeshServiceError {
         | ozma_mesh::MeshError::KeyError(_)
         | ozma_mesh::MeshError::Base64(_)
         | ozma_mesh::MeshError::InvalidIp(_) => "mesh.peer-invalid",
+        ozma_mesh::MeshError::TransportUnavailable(_) => "mesh.transport-unavailable",
+        ozma_mesh::MeshError::TransportUnsupported(_) => "mesh.transport-unsupported",
+        ozma_mesh::MeshError::TransportInvalid(_) => "mesh.transport-invalid",
+        ozma_mesh::MeshError::TransportConflict(_) => "mesh.transport-conflict",
         _ => "mesh.peer-invalid",
     };
     MeshServiceError::new(code, error.to_string())
@@ -4963,6 +5010,11 @@ mod tests {
             mesh_ip: Some(peer.mesh_ip.clone()),
             wg_port: Some(peer.wg_port),
             capabilities: capabilities.iter().map(|value| value.to_string()).collect(),
+            mesh_transports: peer
+                .mesh_transports
+                .iter()
+                .map(|transport| transport.advertisement_name().to_owned())
+                .collect(),
             ..RawAdvertisement::default()
         }
     }
@@ -5021,6 +5073,11 @@ mod tests {
             mesh_ip: Some(peer.mesh_ip.clone()),
             wg_port: Some(peer.wg_port),
             capabilities,
+            mesh_transports: peer
+                .mesh_transports
+                .iter()
+                .map(|transport| transport.advertisement_name().to_owned())
+                .collect(),
             cluster_key_id: Some(auth.key_id),
             cluster_signature: Some(auth.signature),
             timestamp: Some(auth.timestamp),

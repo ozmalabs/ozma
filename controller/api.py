@@ -314,6 +314,9 @@ class DirectRegisterRequest(BaseModel):
     # Optional explicit seat identity (e.g. "host-seat-0"). Older nodes omit it
     # and grouping falls back to the node-name convention.
     seat_id: str = ""
+    # Mesh link transports this node supports. Older bodies omit it and are
+    # treated as WireGuard-only.
+    mesh_transports: list[str] = Field(default_factory=lambda: ["wg"])
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -1282,6 +1285,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node.online event.
         """
         caps = [c.strip() for c in req.cap.split(",") if c.strip()]
+        mesh_transports: list[str] = []
+        for entry in req.mesh_transports:
+            value = str(entry).strip().lower()
+            if value and value not in mesh_transports:
+                mesh_transports.append(value)
+        if not mesh_transports:
+            mesh_transports = ["wg"]
         vnc_port = int(req.vnc_port) if req.vnc_port.isdigit() else None
         stream_port = int(req.stream_port) if req.stream_port.isdigit() else None
         api_port = int(req.api_port) if req.api_port.isdigit() else stream_port
@@ -1336,6 +1346,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             vm_guest_ip=req.vm_guest_ip or None,
             pci_devices=json.loads(req.pci_devices) if req.pci_devices else [],
             seat_id=req.seat_id.strip(),
+            mesh_transports=mesh_transports,
         )
         await state.add_node(node)
         if streams:

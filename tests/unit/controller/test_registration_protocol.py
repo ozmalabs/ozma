@@ -75,6 +75,31 @@ def test_the_legacy_integer_proto_still_registers(tmp_path):
     assert state.nodes["node-a._ozma._udp.local."].proto_minor == 0
 
 
+def test_mesh_transports_are_stored_from_direct_registration(tmp_path):
+    state = AppState()
+    response = _client(state, tmp_path).post(
+        "/api/v1/nodes/register",
+        json=_payload(mesh_transports=["wg", "quic"]),
+    )
+
+    assert response.status_code == 200
+    node = state.nodes["node-a._ozma._udp.local."]
+    assert node.mesh_transports == ["wg", "quic"]
+    assert response.json()["node"]["mesh_transports"] == ["wg", "quic"]
+
+
+def test_legacy_registration_defaults_to_wireguard_only(tmp_path):
+    state = AppState()
+    response = _client(state, tmp_path).post(
+        "/api/v1/nodes/register", json=_payload()
+    )
+
+    assert response.status_code == 200
+    node = state.nodes["node-a._ozma._udp.local."]
+    assert node.mesh_transports == ["wg"]
+    assert node.to_dict()["mesh_transports"] == ["wg"]
+
+
 def test_a_different_major_is_a_typed_unsupported_protocol_error(tmp_path):
     state = AppState()
     response = _client(state, tmp_path).post(
