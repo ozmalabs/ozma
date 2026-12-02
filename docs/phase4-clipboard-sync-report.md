@@ -28,7 +28,9 @@ nodes that have the same explicit controller `owner_id`.
 - `python3 -m pytest tests/unit/controller/test_clipboard_sync.py
   tests/unit/controller/test_node_api_token_proxy.py -k clipboard -q` passed
   18 tests.
-- `cargo test -p ozma-node --lib clipboard_sync --offline` passed 2 tests;
+- `cargo test -p ozma-node --lib clipboard_sync --offline` passed 4 tests,
+  including a fake-controller round-trip, local updates, echo suppression, and
+  preserving a local change made while a poll is in flight;
   `cargo check -p ozma-node --bin ozma-node --offline` passed.
 - No live multi-node clipboard session was run. The desktop clipboard provider
   currently targets Linux X11/Wayland; Windows/macOS sync behavior is not
