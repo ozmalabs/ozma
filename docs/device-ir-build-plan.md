@@ -65,16 +65,25 @@ Live `i2c-stub`/`vcan` smoke tests may supplement transcript checks. CAN
 message layouts and timed LED waveforms remain explicit requirements for later
 bus families.
 
-### 1. IR v1 and validation
+### 1. IR v1 model and structural validation — complete
 
-Define a versioned canonical representation, machine-readable schema, typed
-expression model, provenance model, and static validation rules. Include
-generic device metadata and bus-specific operation vocabularies, then capability
-declarations for sensors, digital/analog I/O, LED outputs, and actuators.
+Define a versioned canonical representation, machine-readable schema,
+expression AST, provenance model, and structural/resource validation rules.
+Include generic device metadata and bus-specific operation vocabularies, then
+capability declarations for sensors, digital/analog I/O, LED outputs, and
+actuators.
 
 **Exit:** examples validate; invalid/unbounded programs are rejected with
-source-located diagnostics; unsupported constructs are reported rather than
-silently discarded.
+path-addressed diagnostics. Static expression type checking, dataflow analysis,
+and unsupported-construct diagnostics remain a required part of checkpoint 2
+before any spec is executable.
+
+**Delivered:** `ozma-device-ir` v1 model and `schemas/device/ir-v1.schema.json`
+cover I²C, SPI, CAN, UART, GPIO, ADC, PWM, and 1-Wire bindings; transaction,
+read, delay, expression, assertion, output, and bounded-repeat operations;
+capability declarations; and provenance. The validator rejects invalid bus
+references and operation/bus combinations, invalid protocol values, missing
+output evidence, excessive expanded steps/delay, and over-deep expressions.
 
 ### 2. Bounded execution engine
 

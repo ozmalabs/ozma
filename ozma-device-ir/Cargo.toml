@@ -1,0 +1,12 @@
+[package]
+name = "ozma-device-ir"
+version = "0.1.0"
+edition = "2021"
+description = "Versioned declarative device program IR and validation for Ozma."
+license = "AGPL-3.0-only"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

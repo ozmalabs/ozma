@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/device/ir-v1.schema.json",
+  "title": "Ozma Device IR v1",
+  "description": "Declarative, bounded device program. Static semantic validation is additionally required.",
+  "type": "object",
+  "required": ["ir_version", "id", "name", "provenance", "buses", "program"],
+  "properties": {
+    "ir_version": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type": "string", "minLength": 1},
+    "provenance": {"$ref": "#/$defs/provenance"},
+    "buses": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/bus"}},
+    "program": {"$ref": "#/$defs/program"},
+    "outputs": {"type": "array", "items": {"$ref": "#/$defs/output"}},
+    "limits": {"$ref": "#/$defs/limits"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"},
+    "provenance": {
+      "type": "object", "required": ["source"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "revision": {"type": ["string", "null"]},
+        "references": {"type": "array", "items": {"$ref": "#/$defs/source_ref"}}
+      }, "additionalProperties": false
+    },
+    "source_ref": {
+      "type": "object", "required": ["locator"],
+      "properties": {"locator": {"type": "string", "minLength": 1}, "confidence": {"enum": ["datasheet", "inferred", "unknown"]}},
+      "additionalProperties": false
+    },
+    "bus": {
+      "type": "object", "required": ["id", "kind"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["i2c", "spi", "can", "uart", "gpio", "adc", "pwm", "one_wire"]},
+        "address": {"type": "integer", "minimum": 0, "maximum": 1023}, "ten_bit": {"type": "boolean"},
+        "chip_select": {"type": "string"}, "mode": {"type": "integer", "minimum": 0, "maximum": 3}, "max_hz": {"type": "integer", "minimum": 1},
+        "interface": {"type": "string"}, "bitrate": {"type": "integer", "minimum": 1}, "extended": {"type": "boolean"},
+        "baud": {"type": "integer", "minimum": 1}, "data_bits": {"type": "integer", "minimum": 5, "maximum": 9}, "parity": {"enum": ["none", "even", "odd"]}, "stop_bits": {"type": "integer", "minimum": 1, "maximum": 2},
+        "chip": {"type": "string"}, "line": {"type": "integer", "minimum": 0}, "device": {"type": "string"}, "channel": {"type": "string"}, "max_samples_per_second": {"type": "integer", "minimum": 1}, "bus": {"type": "string"}
+      }, "additionalProperties": false
+    },
+    "program": {
+      "type": "object", "required": ["init", "sample"],
+      "properties": {
+        "init": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+        "sample": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+        "controls": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/step"}}}
+      }, "additionalProperties": false
+    },
+    "step": {
+      "type": "object", "required": ["op"],
+      "properties": {
+        "op": {"enum": ["write", "read", "write_read", "spi_transfer", "can_send", "can_receive", "uart_write", "uart_read", "gpio_set", "gpio_read", "adc_read", "pwm_set", "delay", "let", "assert", "emit", "repeat"]},
+        "bus": {"$ref": "#/$defs/id"}, "data": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}}, "write": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}}, "tx": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}},
+        "length": {"type": "integer", "minimum": 1}, "read_length": {"type": "integer", "minimum": 1}, "rx_length": {"type": "integer", "minimum": 1}, "into": {"$ref": "#/$defs/id"}, "id": {"type": "integer", "minimum": 0}, "filter": {"$ref": "#/$defs/can_filter"}, "timeout_ms": {"type": "integer", "minimum": 1}, "value": {"$ref": "#/$defs/expr"}, "name": {"$ref": "#/$defs/id"}, "condition": {"$ref": "#/$defs/expr"}, "code": {"type": "string", "minLength": 1}, "output": {"$ref": "#/$defs/id"}, "count": {"type": "integer", "minimum": 1, "maximum": 1024}, "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}}, "milliseconds": {"type": "integer", "minimum": 0}, "samples": {"type": "integer", "minimum": 1}, "frequency_hz": {"type": "integer", "minimum": 1}, "duty_permille": {"type": "integer", "minimum": 0, "maximum": 1000}, "extended": {"type": "boolean"}
+      }, "additionalProperties": false
+    },
+    "can_filter": {"type": "object", "required": ["id", "mask", "extended"], "properties": {"id": {"type": "integer", "minimum": 0, "maximum": 536870911}, "mask": {"type": "integer", "minimum": 0, "maximum": 536870911}, "extended": {"type": "boolean"}}, "additionalProperties": false},
+    "expr": {
+      "type": "object", "required": ["fn"],
+      "properties": {
+        "fn": {"enum": ["const", "var", "slice", "bytes_int", "unary", "binary", "select", "crc"]},
+        "value": {}, "left": {"$ref": "#/$defs/expr"}, "right": {"$ref": "#/$defs/expr"}, "condition": {"$ref": "#/$defs/expr"}, "yes": {"$ref": "#/$defs/expr"}, "no": {"$ref": "#/$defs/expr"},
+        "name": {"$ref": "#/$defs/id"}, "offset": {"type": "integer", "minimum": 0}, "width": {"type": "integer", "minimum": 1, "maximum": 64}, "signed": {"type": "boolean"}, "endian": {"enum": ["big", "little"]}, "op": {"enum": ["not", "negate", "add", "subtract", "multiply", "divide", "modulo", "and", "or", "xor", "shift_left", "shift_right", "equal", "not_equal", "less", "less_equal", "greater", "greater_equal"]}, "algorithm": {"enum": ["crc8_smbus", "crc8_sensirion", "crc16_modbus", "crc16_ccitt"]}
+      }, "additionalProperties": false
+    },
+    "output": {
+      "type": "object", "required": ["id", "kind", "unit", "provenance"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["sensor", "binary_sensor", "analog_input", "digital_output", "pwm_output", "led", "actuator", "can_signal", "state"]}, "unit": {"type": "string", "minLength": 1}, "range": {"type": ["array", "null"], "prefixItems": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2}, "provenance": {"$ref": "#/$defs/provenance"}},
+      "additionalProperties": false
+    },
+    "limits": {
+      "type": "object", "properties": {"max_steps": {"type": "integer", "minimum": 1}, "max_total_delay_ms": {"type": "integer", "minimum": 0}, "max_transfer_bytes": {"type": "integer", "minimum": 1}, "max_repeat_count": {"type": "integer", "minimum": 1}, "max_variables": {"type": "integer", "minimum": 1}}, "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
