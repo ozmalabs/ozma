@@ -373,6 +373,7 @@ mod tests {
             alpn: Some("ozma/1".into()),
             certificate_fingerprint: Some("00".repeat(32)),
             channels: Vec::new(),
+            candidates: Vec::new(),
         };
         assert!(BrowserConnectOptions::matches(&descriptor));
         let options = BrowserConnectOptions::from_descriptor(&descriptor).unwrap();

@@ -45,7 +45,9 @@ use ozma_protocol::scene::{
 use ozma_protocol::session::{
     ConsentRequest, EndReason, Session, SessionEvent, SessionSpec, SessionState,
 };
-use ozma_protocol::transport::WireFormat;
+use ozma_protocol::transport::{
+    TransportCandidate, TransportCandidateKind, TransportMode, TurnRelay, WireFormat,
+};
 use ozma_protocol::version::ProtocolVersion;
 use ozma_protocol::ControlMessage;
 use ozma_protocol_proto::v1 as pb;
@@ -95,6 +97,131 @@ pub fn wire_format_from_proto(value: i32) -> WireFormat {
         Ok(pb::WireFormat::Protobuf) => WireFormat::Protobuf,
         Ok(pb::WireFormat::Json) | Ok(pb::WireFormat::Unspecified) | Err(_) => WireFormat::Json,
     }
+}
+
+/// Map a domain transport mode to its proto enum value.
+pub fn transport_mode_to_proto(mode: TransportMode) -> pb::TransportMode {
+    match mode {
+        TransportMode::Quic => pb::TransportMode::Quic,
+        TransportMode::Udp => pb::TransportMode::Udp,
+        TransportMode::TcpInterleaved => pb::TransportMode::TcpInterleaved,
+        TransportMode::UnixSocket => pb::TransportMode::UnixSocket,
+        TransportMode::Ssh => pb::TransportMode::Ssh,
+        TransportMode::Hls => pb::TransportMode::Hls,
+        TransportMode::Relay => pb::TransportMode::Relay,
+        TransportMode::Loopback => pb::TransportMode::Loopback,
+    }
+}
+
+/// Map a proto transport mode to the domain enum. `UNSPECIFIED` and unknown
+/// values are rejected because the domain model has no unspecified mode.
+pub fn transport_mode_from_proto(value: i32) -> Result<TransportMode, ApiError> {
+    Ok(match enum_value::<pb::TransportMode>(value, "TransportMode")? {
+        pb::TransportMode::Unspecified => {
+            return Err(invalid("TransportMode.UNSPECIFIED is not a usable transport mode"))
+        }
+        pb::TransportMode::Quic => TransportMode::Quic,
+        pb::TransportMode::Udp => TransportMode::Udp,
+        pb::TransportMode::TcpInterleaved => TransportMode::TcpInterleaved,
+        pb::TransportMode::UnixSocket => TransportMode::UnixSocket,
+        pb::TransportMode::Ssh => TransportMode::Ssh,
+        pb::TransportMode::Hls => TransportMode::Hls,
+        pb::TransportMode::Relay => TransportMode::Relay,
+        pb::TransportMode::Loopback => TransportMode::Loopback,
+    })
+}
+
+/// Map a candidate kind to its proto enum value.
+pub fn transport_candidate_kind_to_proto(
+    kind: TransportCandidateKind,
+) -> pb::TransportCandidateKind {
+    match kind {
+        TransportCandidateKind::Host => pb::TransportCandidateKind::Host,
+        TransportCandidateKind::ServerReflexive => pb::TransportCandidateKind::ServerReflexive,
+        TransportCandidateKind::Relay => pb::TransportCandidateKind::Relay,
+    }
+}
+
+/// Map a proto candidate kind to the domain enum. `UNSPECIFIED` and unknown
+/// values are rejected.
+pub fn transport_candidate_kind_from_proto(
+    value: i32,
+) -> Result<TransportCandidateKind, ApiError> {
+    Ok(
+        match enum_value::<pb::TransportCandidateKind>(value, "TransportCandidateKind")? {
+            pb::TransportCandidateKind::Unspecified => {
+                return Err(invalid(
+                    "TransportCandidateKind.UNSPECIFIED is not a usable candidate kind",
+                ))
+            }
+            pb::TransportCandidateKind::Host => TransportCandidateKind::Host,
+            pb::TransportCandidateKind::ServerReflexive => TransportCandidateKind::ServerReflexive,
+            pb::TransportCandidateKind::Relay => TransportCandidateKind::Relay,
+        },
+    )
+}
+
+/// Convert a TURN allocation to its proto form.
+///
+/// The credential is copied because the client needs it to authenticate the
+/// allocation. Never log the result; [`TurnRelay`] redacts it in `Debug`.
+pub fn turn_relay_to_proto(relay: &TurnRelay) -> pb::TurnRelay {
+    pb::TurnRelay {
+        server: relay.server.clone(),
+        realm: relay.realm.clone(),
+        nonce: relay.nonce.clone(),
+        username: relay.username.clone(),
+        credential: relay.credential.clone(),
+        transport: transport_mode_to_proto(relay.transport) as i32,
+        ttl_seconds: relay.ttl_seconds,
+    }
+}
+
+/// Convert a proto TURN allocation to the domain model, rejecting an
+/// unspecified or unknown transport mode.
+pub fn turn_relay_from_proto(relay: &pb::TurnRelay) -> Result<TurnRelay, ApiError> {
+    Ok(TurnRelay {
+        server: relay.server.clone(),
+        realm: relay.realm.clone(),
+        nonce: relay.nonce.clone(),
+        username: relay.username.clone(),
+        credential: relay.credential.clone(),
+        transport: transport_mode_from_proto(relay.transport)?,
+        ttl_seconds: relay.ttl_seconds,
+    })
+}
+
+/// Convert one candidate path to its proto form.
+pub fn transport_candidate_to_proto(candidate: &TransportCandidate) -> pb::TransportCandidate {
+    pb::TransportCandidate {
+        kind: transport_candidate_kind_to_proto(candidate.kind) as i32,
+        mode: transport_mode_to_proto(candidate.mode) as i32,
+        endpoint: candidate.endpoint.clone(),
+        priority: candidate.priority,
+        expires_at: candidate.expires_at,
+        certificate_fingerprint: candidate.certificate_fingerprint.clone(),
+        relay: candidate.relay.as_ref().map(turn_relay_to_proto),
+    }
+}
+
+/// Convert a proto candidate path to the domain model, rejecting unspecified
+/// or unknown enums and preserving optional fields.
+pub fn transport_candidate_from_proto(
+    candidate: &pb::TransportCandidate,
+) -> Result<TransportCandidate, ApiError> {
+    Ok(TransportCandidate {
+        kind: transport_candidate_kind_from_proto(candidate.kind)?,
+        mode: transport_mode_from_proto(candidate.mode)?,
+        endpoint: candidate.endpoint.clone(),
+        priority: candidate.priority,
+        expires_at: candidate.expires_at,
+        certificate_fingerprint: candidate.certificate_fingerprint.clone(),
+        relay: candidate
+            .relay
+            .as_ref()
+            .map(turn_relay_from_proto)
+            .transpose()?,
+    })
 }
 
 /// Map a domain session state to its proto enum value.

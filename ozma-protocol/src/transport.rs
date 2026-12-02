@@ -2,6 +2,8 @@
 //! Transport and channel vocabulary. A session has typed channels; a
 //! transport is an adapter that carries them.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{SessionId, TrackId};
@@ -26,6 +28,69 @@ pub enum TransportMode {
     Relay,
     /// In-process fake for tests and local bring-up.
     Loopback,
+}
+
+/// How a candidate path reaches the node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportCandidateKind {
+    /// Directly reachable node address.
+    Host,
+    /// Node address observed by a STUN server.
+    ServerReflexive,
+    /// Node address reached through a TURN relay.
+    Relay,
+}
+
+/// A TURN allocation a client may use to reach a node through a relay.
+///
+/// The credential is short-lived and scoped to one session. It is serialized
+/// only in the session offer and must never be logged or emitted in events;
+/// [`fmt::Debug`] redacts it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnRelay {
+    pub server: String,
+    pub realm: String,
+    pub nonce: String,
+    pub username: String,
+    /// Short-lived credential. Never log or include in events.
+    pub credential: String,
+    pub transport: TransportMode,
+    pub ttl_seconds: u64,
+}
+
+impl fmt::Debug for TurnRelay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnRelay")
+            .field("server", &self.server)
+            .field("realm", &self.realm)
+            .field("nonce", &self.nonce)
+            .field("username", &self.username)
+            .field("credential", &"<redacted>")
+            .field("transport", &self.transport)
+            .field("ttl_seconds", &self.ttl_seconds)
+            .finish()
+    }
+}
+
+/// One path a client may use to reach a node.
+///
+/// Candidates are ordered by descending priority by the sender, but clients
+/// measure and select independently. `expires_at` is an absolute Unix time in
+/// milliseconds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransportCandidate {
+    pub kind: TransportCandidateKind,
+    pub mode: TransportMode,
+    pub endpoint: String,
+    #[serde(default)]
+    pub priority: u32,
+    #[serde(default)]
+    pub expires_at: u64,
+    #[serde(default)]
+    pub certificate_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<TurnRelay>,
 }
 
 /// Logical channel carried inside a session.
@@ -137,6 +202,10 @@ pub struct TransportDescriptor {
     pub certificate_fingerprint: Option<String>,
     #[serde(default)]
     pub channels: Vec<ChannelDescriptor>,
+    /// Host, server-reflexive and relay paths for this transport. Older peers
+    /// omit the field and fall back to `endpoint`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<TransportCandidate>,
 }
 
 /// How a client obtains the native transport endpoint and the certificate it
@@ -156,6 +225,10 @@ pub struct SessionOffer {
     pub token: String,
     pub transports: Vec<TransportDescriptor>,
     pub expires_at: u64,
+    /// Session-wide candidate list. Relay credentials here are session-scoped
+    /// and must never be logged or emitted in events.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<TransportCandidate>,
 }
 
 #[cfg(test)]
@@ -262,6 +335,68 @@ mod tests {
         assert_eq!(
             WireFormat::negotiate(&[WireFormat::Protobuf], &[WireFormat::Json]),
             None
+        );
+    }
+
+    #[test]
+    fn old_descriptor_json_without_candidates_still_parses() {
+        let json = r#"{
+            "mode": "quic",
+            "endpoint": "192.0.2.10:4433",
+            "secure": true,
+            "alpn": "ozma/1",
+            "certificate_fingerprint": "sha256:00",
+            "channels": []
+        }"#;
+        let descriptor: TransportDescriptor = serde_json::from_str(json).unwrap();
+        assert!(descriptor.candidates.is_empty());
+
+        let encoded = serde_json::to_string(&descriptor).unwrap();
+        assert!(!encoded.contains("candidates"));
+    }
+
+    #[test]
+    fn old_offer_json_without_candidates_still_parses() {
+        let json = r#"{
+            "session_id": "session-1",
+            "token": "token",
+            "transports": [],
+            "expires_at": 1700000000000
+        }"#;
+        let offer: SessionOffer = serde_json::from_str(json).unwrap();
+        assert!(offer.candidates.is_empty());
+        assert!(!serde_json::to_string(&offer).unwrap().contains("candidates"));
+    }
+
+    #[test]
+    fn candidate_json_roundtrips_with_relay() {
+        let candidate = TransportCandidate {
+            kind: TransportCandidateKind::Relay,
+            mode: TransportMode::Relay,
+            endpoint: "turn://relay.example:3478".to_string(),
+            priority: 10,
+            expires_at: 1_700_000_300_000,
+            certificate_fingerprint: None,
+            relay: Some(TurnRelay {
+                server: "relay.example:3478".to_string(),
+                realm: "ozma".to_string(),
+                nonce: "nonce-1".to_string(),
+                username: "session-1".to_string(),
+                credential: "short-lived-secret".to_string(),
+                transport: TransportMode::Relay,
+                ttl_seconds: 300,
+            }),
+        };
+        let json = serde_json::to_string(&candidate).unwrap();
+        let back: TransportCandidate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, candidate);
+        assert_eq!(
+            serde_json::to_string(&TransportCandidateKind::ServerReflexive).unwrap(),
+            "\"server_reflexive\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TransportCandidateKind::Relay).unwrap(),
+            "\"relay\""
         );
     }
 

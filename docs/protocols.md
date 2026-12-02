@@ -76,6 +76,24 @@ requirements. This is the target architecture: existing protocol versions and
 bindings remain subject to their migration and compatibility rules, and this
 section does not claim current implementations already use protobuf.
 
+## Transport candidates
+
+A session offer may carry host, server-reflexive (STUN) and relay (TURN)
+candidates alongside the transport descriptor. Each candidate has a kind, a
+transport mode, an endpoint, a priority, an absolute expiry, and an optional
+certificate fingerprint; relay candidates embed the TURN server, realm, nonce,
+username, transport, TTL and a short-lived credential. Clients try candidates
+in priority order, then measure and select a path; the director reports the
+selected path and why. The schema is additive: peers that predate candidates
+keep using `TransportDescriptor.endpoint` and parse the existing JSON/offer
+fields unchanged.
+
+TURN credentials are scoped to one session and one allocation. They are
+delivered only in the offer, redacted from debug output, and never written to
+logs or session events. See
+[`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
+for the full model and phases.
+
 ---
 
 ## Security Envelope

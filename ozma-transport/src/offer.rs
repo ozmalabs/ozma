@@ -6,8 +6,8 @@
 //! selection and returns it to the client unchanged.
 
 use ozma_protocol::{
-    codes, ApiError, ChannelDescriptor, Result, SessionId, SessionOffer, TransportDescriptor,
-    TransportMode,
+    codes, ApiError, ChannelDescriptor, Result, SessionId, SessionOffer, TransportCandidate,
+    TransportDescriptor, TransportMode,
 };
 
 use crate::channel::ChannelMap;
@@ -33,6 +33,7 @@ pub struct TransportDescriptorBuilder {
     alpn: Option<String>,
     certificate_fingerprint: Option<String>,
     channels: ChannelMap,
+    candidates: Vec<TransportCandidate>,
 }
 
 impl TransportDescriptorBuilder {
@@ -45,6 +46,7 @@ impl TransportDescriptorBuilder {
             alpn: None,
             certificate_fingerprint: None,
             channels: ChannelMap::default_session(),
+            candidates: Vec::new(),
         }
     }
 
@@ -102,6 +104,18 @@ impl TransportDescriptorBuilder {
         self
     }
 
+    /// Add a host, server-reflexive or relay candidate path.
+    pub fn candidate(mut self, candidate: TransportCandidate) -> Self {
+        self.candidates.push(candidate);
+        self
+    }
+
+    /// Add every candidate from an iterator.
+    pub fn candidates(mut self, candidates: impl IntoIterator<Item = TransportCandidate>) -> Self {
+        self.candidates.extend(candidates);
+        self
+    }
+
     /// Replace the channel layout.
     pub fn channels(mut self, channels: ChannelMap) -> Self {
         self.channels = channels;
@@ -126,6 +140,7 @@ impl TransportDescriptorBuilder {
             alpn: self.alpn,
             certificate_fingerprint: self.certificate_fingerprint,
             channels: self.channels.descriptors(),
+            candidates: self.candidates,
         }
     }
 }
@@ -140,6 +155,7 @@ pub struct SessionOfferBuilder {
     token: Option<String>,
     expires_at: u64,
     transports: Vec<TransportDescriptor>,
+    candidates: Vec<TransportCandidate>,
 }
 
 impl SessionOfferBuilder {
@@ -150,6 +166,7 @@ impl SessionOfferBuilder {
             token: None,
             expires_at: 0,
             transports: Vec::new(),
+            candidates: Vec::new(),
         }
     }
 
@@ -186,6 +203,18 @@ impl SessionOfferBuilder {
         self
     }
 
+    /// Add a session-wide candidate path.
+    pub fn candidate(mut self, candidate: TransportCandidate) -> Self {
+        self.candidates.push(candidate);
+        self
+    }
+
+    /// Add every session-wide candidate from an iterator.
+    pub fn candidates(mut self, candidates: impl IntoIterator<Item = TransportCandidate>) -> Self {
+        self.candidates.extend(candidates);
+        self
+    }
+
     /// Validate and finish the offer.
     pub fn build(self) -> Result<SessionOffer> {
         let token = self
@@ -218,6 +247,7 @@ impl SessionOfferBuilder {
             token,
             transports: self.transports,
             expires_at: self.expires_at,
+            candidates: self.candidates,
         })
     }
 }
@@ -319,6 +349,36 @@ mod tests {
         assert_eq!(offer.token, "short-lived");
         assert_eq!(offer.expires_at, 1_700_000_060_000);
         assert_eq!(offer.transports.len(), 1);
+    }
+
+    #[test]
+    fn quic_descriptor_carries_a_host_candidate() {
+        use ozma_protocol::TransportCandidateKind;
+
+        let descriptor = TransportDescriptorBuilder::quic("192.0.2.10:4433")
+            .candidate(TransportCandidate {
+                kind: TransportCandidateKind::Host,
+                mode: TransportMode::Quic,
+                endpoint: "192.0.2.10:4433".to_string(),
+                priority: 100,
+                expires_at: 1_700_000_060_000,
+                certificate_fingerprint: Some("00".repeat(32)),
+                relay: None,
+            })
+            .build();
+        let offer = SessionOfferBuilder::new("session-1")
+            .token("token")
+            .expires_at(1_700_000_060_000)
+            .transport(descriptor)
+            .build()
+            .unwrap();
+
+        let candidate = &offer.transports[0].candidates[0];
+        assert_eq!(candidate.kind, TransportCandidateKind::Host);
+        assert_eq!(candidate.mode, TransportMode::Quic);
+        assert_eq!(candidate.endpoint, "192.0.2.10:4433");
+        assert_eq!(candidate.priority, 100);
+        assert!(offer.candidates.is_empty());
     }
 
     #[test]

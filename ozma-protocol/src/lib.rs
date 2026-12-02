@@ -53,8 +53,8 @@ pub use session::{
     SessionEvent, SessionSpec, SessionState, TrackKind, TrackSpec, TransportPreference,
 };
 pub use transport::{
-    ChannelDescriptor, ChannelKind, ChannelPriority, SessionOffer, TransportDescriptor,
-    TransportMode, WireFormat,
+    ChannelDescriptor, ChannelKind, ChannelPriority, SessionOffer, TransportCandidate,
+    TransportCandidateKind, TransportDescriptor, TransportMode, TurnRelay, WireFormat,
 };
 pub use version::{ProtocolVersion, CURRENT_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL_VERSION};
 

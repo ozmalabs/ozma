@@ -23,5 +23,7 @@ pub use convert::{
     display_event_to_proto, hello_ack_from_proto, hello_ack_to_proto, hello_from_proto,
     hello_to_proto, input_event_from_proto, input_event_to_proto, scene_commit_from_proto,
     scene_commit_to_proto, session_event_from_proto, session_event_to_proto, session_from_proto,
-    session_to_proto,
+    session_to_proto, transport_candidate_from_proto, transport_candidate_kind_from_proto,
+    transport_candidate_kind_to_proto, transport_candidate_to_proto, transport_mode_from_proto,
+    transport_mode_to_proto, turn_relay_from_proto, turn_relay_to_proto,
 };

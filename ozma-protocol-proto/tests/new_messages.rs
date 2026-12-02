@@ -9,8 +9,9 @@ use ozma_protocol_proto::v1::{
     HdrCapability, HdrMode, InputButton, InputEvent, InputKey, InputLatency, InputLatencyAck,
     InputTouch, MediaFormat, NodeCapabilities, NodeId, Permission, PermissionSet, PointerButton,
     PolicyDocument, PowerCapability, Receipt, Residual, RuntimeMetrics, Session, SessionEvent,
-    SessionOffer, SessionSpec, SessionStateChanged, TrackSpec, TrackKind, TransportDescriptor,
-    TransportMode, TouchPhase, UsbCapability, VirtualDisplayCaps, VirtualDisplaySpec,
+    SessionOffer, SessionSpec, SessionStateChanged, TrackSpec, TrackKind, TransportCandidate,
+    TransportCandidateKind, TransportDescriptor, TransportMode, TurnRelay, TouchPhase,
+    UsbCapability, VirtualDisplayCaps, VirtualDisplaySpec,
 };
 use prost::Message;
 
@@ -379,8 +380,56 @@ fn transport_offer_roundtrip() {
             alpn: Some("ozma/1".to_string()),
             certificate_fingerprint: Some("sha256:00".to_string()),
             channels: vec![],
+            candidates: vec![TransportCandidate {
+                kind: TransportCandidateKind::Host as i32,
+                mode: TransportMode::Quic as i32,
+                endpoint: "127.0.0.1:4433".to_string(),
+                priority: 100,
+                expires_at: 123,
+                certificate_fingerprint: Some("sha256:00".to_string()),
+                relay: None,
+            }],
         }],
         expires_at: 123,
+        candidates: vec![],
+    });
+}
+
+#[test]
+fn transport_candidates_and_relay_roundtrip() {
+    roundtrip(&SessionOffer {
+        session_id: "session-2".to_string(),
+        token: "token".to_string(),
+        transports: vec![],
+        expires_at: 456,
+        candidates: vec![
+            TransportCandidate {
+                kind: TransportCandidateKind::ServerReflexive as i32,
+                mode: TransportMode::Quic as i32,
+                endpoint: "203.0.113.10:4433".to_string(),
+                priority: 200,
+                expires_at: 456,
+                certificate_fingerprint: Some("sha256:11".to_string()),
+                relay: None,
+            },
+            TransportCandidate {
+                kind: TransportCandidateKind::Relay as i32,
+                mode: TransportMode::Relay as i32,
+                endpoint: "turn://relay.example:3478".to_string(),
+                priority: 10,
+                expires_at: 456,
+                certificate_fingerprint: None,
+                relay: Some(TurnRelay {
+                    server: "relay.example:3478".to_string(),
+                    realm: "ozma".to_string(),
+                    nonce: "nonce-1".to_string(),
+                    username: "session-2".to_string(),
+                    credential: "short-lived-secret".to_string(),
+                    transport: TransportMode::Relay as i32,
+                    ttl_seconds: 300,
+                }),
+            },
+        ],
     });
 }
 

@@ -600,3 +600,26 @@ Remaining work is compatibility cleanup and hardware-specific adapters:
   MIDI/OSC, and RGB. The controller WebSocket path and `web/display/` are the
   reference implementations; those device classes can consume the same frames.
 - Full end-to-end latency and compression benchmarks remain to be measured.
+
+### QUIC/TURN transport candidates (Q0, 2026-12-02)
+
+Q0 of `internal/specs/transport.quic-turn.md` is complete (SDK
+`v0.1.0-dev.4`):
+
+- `transport.proto` adds `TransportCandidateKind` (host, server-reflexive,
+  relay), `TransportCandidate` and `TurnRelay`. `TransportDescriptor` gains
+  `repeated TransportCandidate candidates = 7` and `SessionOffer` gains
+  `repeated TransportCandidate candidates = 5`; every change is additive and
+  the baseline was not rewritten.
+- The hand-written model in `ozma-protocol/src/transport.rs` mirrors the new
+  types. `candidates` defaults to empty when absent and is omitted from JSON
+  when empty, so old offers parse and the wire shape stays unchanged.
+- `ozma-protocol-convert` maps the new enums and messages, rejects
+  `UNSPECIFIED`/unknown enum values, and `TurnRelay`'s `Debug` redacts the
+  credential.
+- `ozma-transport`'s descriptor and offer builders accept candidates.
+- The spec is published as `sdk/spec/prose/transport.quic-turn.md` and
+  registered in `spec/registry.json`.
+
+Q1 (the `ozma-turn` client, candidate gathering and director selection)
+remains open; the director does not select among candidates yet.
