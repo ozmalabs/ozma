@@ -541,7 +541,16 @@ The following are not yet implemented or validated:
   exactly. The controller reports the relay and bus ID, and the UI exposes
   start/stop actions. It does not support multiple sources, resampling, virtual
   capture outputs, automatic route application, or a no-duplicate guarantee;
-  source muting/reassignment is not integrated into this path.
+  source muting/reassignment is not integrated into this path. Although the
+  saved graph renderer accepts multiple PCM sources, the live relay manager
+  currently starts one process-loopback capture per relay group and passes each
+  capture block directly to one render worker. Multi-source buses therefore
+  need a bounded per-source capture queue and a common frame/timestamp
+  alignment policy, including explicit underrun and format-mismatch behavior,
+  before they can safely feed one render stream. Source mute leases must also be
+  coordinated across all inputs and qualified on Windows; until then, enabling
+  multi-source relay would still risk duplicate playback and must not be
+  reported as an applied route.
 - Enforcement of `Follow Windows default` or `Keep my routes` during default
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
