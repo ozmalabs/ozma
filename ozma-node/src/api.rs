@@ -338,8 +338,11 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     let dynamic: Arc<dyn NodeBackend> = backend;
     let scene_sink: Arc<dyn BrowserSceneSink> = browser_scene;
     let combined_extra = match compat_router {
-        Some(extra) => extra.merge(crate::parity_capabilities::parity_router()),
-        None => crate::parity_capabilities::parity_router(),
+        Some(extra) => extra
+            .merge(crate::parity_capabilities::parity_router())
+            .merge(crate::rgb_graph::rgb_graph_router()),
+        None => crate::parity_capabilities::parity_router()
+            .merge(crate::rgb_graph::rgb_graph_router()),
     };
     let app = ozma_api::router::router_with_sinks_and_extra(
         dynamic,

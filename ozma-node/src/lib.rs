@@ -50,6 +50,7 @@ pub mod parity_capabilities;
 pub mod platform;
 pub mod registration;
 pub mod rgb;
+pub mod rgb_graph;
 pub mod rpa;
 pub mod rtsp_runtime;
 pub mod scene_replay;
