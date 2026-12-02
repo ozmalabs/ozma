@@ -301,11 +301,19 @@ Windows runtime behavior has not yet been qualified.
   The backend-neutral status reducer was added in
   [3c6b53e](https://github.com/ozmalabs/ozma/commit/3c6b53e), and the Windows
   graph integration followed in
-  [ef76cf4](https://github.com/ozmalabs/ozma/commit/ef76cf4). It reports a
-  known absent or inactive pinned output as unavailable and leaves other
-  states `NotApplied`. This derives status from the current endpoint inventory;
-  it does not compare historical defaults, observe a default-change event for
-  this status, or enforce either policy.
+  [ef76cf4](https://github.com/ozmalabs/ozma/commit/ef76cf4). The graph
+  compares current default endpoint IDs and endpoint default-role assignments
+  with the previous observed graph snapshot. The later
+  [6ac443c](https://github.com/ozmalabs/ozma/commit/6ac443c) integration
+  reports that observation as `ObservedSystemChange`, while preserving
+  `PinnedUnavailable` when a selected endpoint is known to be absent or
+  inactive. The backend always supplies `policy_applied=false`: this is
+  observation and status reporting only, not enforcement of either policy.
+  A Windows 2022 CI smoke check for the read-only host collector was added in
+  [974d1a4](https://github.com/ozmalabs/ozma/commit/974d1a4); run
+  [46990540616](https://github.com/ozmalabs/ozma/actions/runs/46990540616)
+  remains queued, so PowerShell execution and report validation have not yet
+  passed in CI.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
