@@ -79,6 +79,7 @@ use serde_json::Value;
 use tokio::net::UdpSocket;
 use tracing::{debug, info, warn};
 
+use crate::current_sensor::CurrentSensor;
 use crate::display_broker::ConsoleBroker;
 use crate::display_compat::{DisplayInfo, SnapshotControl, SnapshotError, SnapshotFrame};
 use crate::display_control::{DisplayControl, DisplayStatus, SelectConsoleRequest};
@@ -4398,6 +4399,9 @@ pub struct ConnectionState {
     /// `serial.not-configured` and residual `/serial/*` paths stay a typed 501.
     /// No device is opened unless the service is configured.
     pub serial: Option<crate::serial::SerialService>,
+    /// Opt-in INA219 current/voltage sensor. `None` keeps `/current/*` typed
+    /// unavailable and never opens an I²C device.
+    pub current_sensor: Option<Arc<CurrentSensor>>,
     /// Opt-in 1-Wire/I²C/SPI/GPIO/SocketCAN bus surface. The default enables
     /// nothing and every `/buses/*` route answers a typed 503
     /// `bus.not-configured`.
@@ -4501,6 +4505,7 @@ impl ConnectionState {
             backup: None,
             bluetooth: None,
             serial: None,
+            current_sensor: None,
             buses: crate::buses::BusState::default(),
             scene_provider: None,
             browser_scene: None,
@@ -4515,6 +4520,12 @@ impl ConnectionState {
     /// with no kind/source instead of naming a source that does not exist.
     pub fn with_capture(mut self, capture: CaptureStatus) -> Self {
         self.capture = capture;
+        self
+    }
+
+    /// Attach an explicitly configured current sensor provider.
+    pub fn with_current_sensor(mut self, sensor: Option<Arc<CurrentSensor>>) -> Self {
+        self.current_sensor = sensor;
         self
     }
 
@@ -5335,13 +5346,52 @@ pub fn legacy_router(state: ConnectionState) -> Router {
         .route("/rgb/effect", get(legacy_stub).post(legacy_stub))
         .route("/rgb/set", post(legacy_stub))
         .route("/rgb/off", post(legacy_stub))
-        .route("/current", get(legacy_stub))
-        .route("/current/history", get(legacy_stub))
+        .route("/current", get(current_handler))
+        .route("/current/history", get(current_history_handler))
         .route("/session/init", post(legacy_stub))
         .route("/serial/*rest", get(legacy_stub).post(legacy_stub))
         .route("/api/v1/rpa/*rest", get(legacy_stub).post(legacy_stub))
         .route("/backup/*rest", get(legacy_stub).post(legacy_stub))
         .with_state(state)
+}
+
+async fn current_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(sensor) = state.current_sensor else {
+        return current_unavailable_response(
+            "power.current_not_configured",
+            "Current sensor is not configured; supply --current-i2c-bus",
+        );
+    };
+    match sensor.sample() {
+        Ok(reading) => Json(reading).into_response(),
+        Err(error) => current_unavailable_response("power.current_unavailable", &error),
+    }
+}
+
+async fn current_history_handler(State(state): State<ConnectionState>) -> Response {
+    let Some(sensor) = state.current_sensor else {
+        return current_unavailable_response(
+            "power.current_not_configured",
+            "Current sensor is not configured; supply --current-i2c-bus",
+        );
+    };
+    Json(sensor.history()).into_response()
+}
+
+fn current_unavailable_response(code: &'static str, error: &str) -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(serde_json::json!({
+            "ok": false,
+            "supported": true,
+            "configured": false,
+            "available": false,
+            "code": code,
+            "error": error,
+            "remediation": "Configure an INA219 sensor with --current-i2c-bus and --current-i2c-address.",
+        })),
+    )
+        .into_response()
 }
 
 /// Resolve the active single-HLS status name/error from the controller or the
@@ -16760,6 +16810,42 @@ mod tests {
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    struct FakeCurrentReader;
+
+    impl crate::current_sensor::CurrentReader for FakeCurrentReader {
+        fn read_registers(&self) -> Result<crate::current_sensor::RawIna219, String> {
+            Ok(crate::current_sensor::RawIna219 {
+                shunt_raw: 100,
+                bus_raw: 1_000 << 3,
+                power_raw: 50,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn current_routes_report_unconfigured_and_fake_sensor_values() {
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let (status, body) = get_json(&legacy_router(state), "/current").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "power.current_not_configured");
+        assert_eq!(body["available"], false);
+
+        let sensor = Arc::new(
+            crate::current_sensor::CurrentSensor::new(Arc::new(FakeCurrentReader), 0.1).unwrap(),
+        );
+        let (state, _) = input_state(SINK_FAKE_RECORDING);
+        let app = legacy_router(state.with_current_sensor(Some(sensor)));
+        let (status, body) = get_json(&app, "/current").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["available"], true);
+        assert!((body["mA"].as_f64().unwrap() - 10.0).abs() < 0.001);
+
+        let (status, body) = get_json(&app, "/current/history").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["interval_ms"], 1_000);
+        assert_eq!(body["samples"].as_array().unwrap().len(), 1);
     }
 
     async fn post_json(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {

@@ -50,6 +50,7 @@ use ozma_node::{
     },
     connect_relay::{ConnectRelayClient, ConnectRelayConfig},
     controller_compat::{self, AudioControl, CodecControl},
+    current_sensor,
     desktop_audio_provision::{DesktopAudioConfig, DesktopAudioProvisioner},
     display_broker::{ConsoleBroker, ConsoleBrokerConfig},
     display_compat::SnapshotControl,
@@ -857,6 +858,19 @@ pub struct Args {
         default_value = ozma_thermal::DEFAULT_HWMON_ROOT
     )]
     pub thermal_hwmon_root: String,
+
+    /// Opt in to INA219 current/voltage monitoring on an explicit I²C bus.
+    /// No I²C device is opened unless this is supplied.
+    #[arg(long, env = "OZMA_CURRENT_I2C_BUS")]
+    pub current_i2c_bus: Option<u16>,
+
+    /// INA219 7-bit address (0x08..=0x77) when current monitoring is enabled.
+    #[arg(long, env = "OZMA_CURRENT_I2C_ADDRESS", default_value = "64", value_parser = clap::value_parser!(u16))]
+    pub current_i2c_address: u16,
+
+    /// INA219 shunt resistance in ohms (0.001..=10.0).
+    #[arg(long, env = "OZMA_CURRENT_SHUNT_OHMS", default_value = "0.1")]
+    pub current_shunt_ohms: f64,
 
     /// Replay a trusted local browser scene fixture in scene-capable sessions.
     #[arg(long)]
@@ -4067,6 +4081,37 @@ async fn run() -> std::process::ExitCode {
         None
     };
     let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
+    let current_sensor = if let Some(bus) = args.current_i2c_bus {
+        #[cfg(target_os = "linux")]
+        {
+            match current_sensor::I2cCurrentReader::new(bus, args.current_i2c_address).and_then(
+                |reader| {
+                    current_sensor::CurrentSensor::new(Arc::new(reader), args.current_shunt_ohms)
+                },
+            ) {
+                Ok(sensor) => {
+                    info!(
+                        bus,
+                        address = args.current_i2c_address,
+                        "INA219 current sensor configured"
+                    );
+                    Some(Arc::new(sensor))
+                }
+                Err(error) => {
+                    error!(error = %error, "INA219 current sensor configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = bus;
+            error!("INA219 current sensor is supported only on Linux");
+            std::process::exit(2);
+        }
+    } else {
+        None
+    };
     let ui_scene_provider: Option<ozma_node::ui_scene::SharedSceneProvider> =
         if args.ui_accessibility {
             Some(Arc::new(ozma_node::ui_a11y::OsAccessibilityProvider::new())
@@ -4122,6 +4167,7 @@ async fn run() -> std::process::ExitCode {
             .with_backup(backup_service)
             .with_bluetooth(bluetooth_service)
             .with_serial(serial_service.clone())
+            .with_current_sensor(current_sensor)
             .with_buses(bus_state)
             .with_app_control(app_control)
             .with_browser_scene(Some(browser_scene_hub.clone()))
