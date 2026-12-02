@@ -431,6 +431,7 @@ impl<I: DeviceIo> Runtime<'_, I> {
         };
         match expr {
             Expr::Const { value } => Ok(Value::Integer(*value)),
+            Expr::Bool { value } => Ok(Value::Boolean(*value)),
             Expr::Var { name } => self
                 .vars
                 .get(name)

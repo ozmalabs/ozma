@@ -208,6 +208,9 @@ pub enum Expr {
     Const {
         value: i64,
     },
+    Bool {
+        value: bool,
+    },
     Var {
         name: String,
     },

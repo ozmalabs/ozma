@@ -61,7 +61,7 @@
     "expr": {
       "type": "object", "required": ["fn"],
       "properties": {
-        "fn": {"enum": ["const", "var", "slice", "bytes_int", "bytes_slice", "unary", "binary", "select", "crc"]},
+        "fn": {"enum": ["const", "bool", "var", "slice", "bytes_int", "bytes_slice", "unary", "binary", "select", "crc"]},
         "value": {}, "left": {"$ref": "#/$defs/expr"}, "right": {"$ref": "#/$defs/expr"}, "condition": {"$ref": "#/$defs/expr"}, "yes": {"$ref": "#/$defs/expr"}, "no": {"$ref": "#/$defs/expr"}, "length": {"type": "integer", "minimum": 1},
         "name": {"$ref": "#/$defs/id"}, "offset": {"type": "integer", "minimum": 0}, "width": {"type": "integer", "minimum": 1, "maximum": 64}, "signed": {"type": "boolean"}, "endian": {"enum": ["big", "little"]}, "op": {"enum": ["not", "negate", "add", "subtract", "multiply", "divide", "modulo", "and", "or", "xor", "shift_left", "shift_right", "equal", "not_equal", "less", "less_equal", "greater", "greater_equal"]}, "algorithm": {"enum": ["crc8_smbus", "crc8_sensirion", "crc16_modbus", "crc16_ccitt"]}
       }, "additionalProperties": false

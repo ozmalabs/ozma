@@ -224,11 +224,299 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             ),
         );
     }
+    typecheck(spec, limits.max_expression_depth, &mut errors);
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExprType {
+    Integer,
+    Boolean,
+    Bytes,
+}
+
+fn typecheck(spec: &DeviceSpec, max_depth: usize, errors: &mut Vec<Diagnostic>) {
+    let outputs: BTreeMap<&str, ExprType> = spec
+        .outputs
+        .iter()
+        .map(|o| {
+            let ty = match o.kind {
+                OutputKind::BinarySensor | OutputKind::DigitalOutput => ExprType::Boolean,
+                OutputKind::Sensor
+                | OutputKind::AnalogInput
+                | OutputKind::PwmOutput
+                | OutputKind::Led
+                | OutputKind::Actuator
+                | OutputKind::CanSignal
+                | OutputKind::State => ExprType::Integer,
+            };
+            (o.id.as_str(), ty)
+        })
+        .collect();
+    let mut init_vars = BTreeMap::new();
+    typecheck_steps(
+        &spec.program.init,
+        "program.init",
+        &mut init_vars,
+        &outputs,
+        max_depth,
+        errors,
+    );
+    let mut sample_vars = init_vars.clone();
+    typecheck_steps(
+        &spec.program.sample,
+        "program.sample",
+        &mut sample_vars,
+        &outputs,
+        max_depth,
+        errors,
+    );
+    for (name, steps) in &spec.program.controls {
+        let mut control_vars = init_vars.clone();
+        typecheck_steps(
+            steps,
+            &format!("program.controls.{name}"),
+            &mut control_vars,
+            &outputs,
+            max_depth,
+            errors,
+        );
+    }
+}
+
+fn typecheck_steps(
+    steps: &[Step],
+    path: &str,
+    vars: &mut BTreeMap<String, ExprType>,
+    outputs: &BTreeMap<&str, ExprType>,
+    max_depth: usize,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for (i, step) in steps.iter().enumerate() {
+        let p = format!("{path}[{i}]");
+        match step {
+            Step::Read { into, .. }
+            | Step::WriteRead { into, .. }
+            | Step::SpiTransfer { into, .. }
+            | Step::CanReceive { into, .. }
+            | Step::UartRead { into, .. } => {
+                vars.insert(into.clone(), ExprType::Bytes);
+            }
+            Step::GpioRead { into, .. } => {
+                vars.insert(into.clone(), ExprType::Boolean);
+            }
+            Step::AdcRead { into, .. } => {
+                vars.insert(into.clone(), ExprType::Integer);
+            }
+            Step::Let { name, value } => {
+                if let Some(ty) = infer_expr(value, &format!("{p}.value"), vars, max_depth, errors)
+                {
+                    vars.insert(name.clone(), ty);
+                }
+            }
+            Step::Assert { condition, .. } => {
+                if let Some(ty) = infer_expr(
+                    condition,
+                    &format!("{p}.condition"),
+                    vars,
+                    max_depth,
+                    errors,
+                ) {
+                    if ty != ExprType::Boolean {
+                        type_error(
+                            errors,
+                            format!("{p}.condition"),
+                            "assert condition must be boolean",
+                        );
+                    }
+                }
+            }
+            Step::Emit { output, value } => {
+                let actual = infer_expr(value, &format!("{p}.value"), vars, max_depth, errors);
+                if let (Some(actual), Some(expected)) = (actual, outputs.get(output.as_str())) {
+                    if actual != *expected {
+                        type_error(
+                            errors,
+                            format!("{p}.value"),
+                            format!("output `{output}` expects {expected:?}, got {actual:?}"),
+                        );
+                    }
+                }
+            }
+            Step::Repeat { steps, .. } => typecheck_steps(
+                steps,
+                &format!("{p}.steps"),
+                vars,
+                outputs,
+                max_depth,
+                errors,
+            ),
+            _ => {}
+        }
+    }
+}
+
+fn infer_expr(
+    expr: &Expr,
+    path: &str,
+    vars: &BTreeMap<String, ExprType>,
+    depth: usize,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<ExprType> {
+    if depth == 0 {
+        type_error(
+            errors,
+            path.into(),
+            "expression nesting exceeds validation limit",
+        );
+        return None;
+    }
+    let child = |e: &Expr, suffix: &str, errors: &mut Vec<Diagnostic>| {
+        infer_expr(e, &format!("{path}.{suffix}"), vars, depth - 1, errors)
+    };
+    match expr {
+        Expr::Const { .. } => Some(ExprType::Integer),
+        Expr::Bool { .. } => Some(ExprType::Boolean),
+        Expr::Var { name } => match vars.get(name) {
+            Some(ty) => Some(*ty),
+            None => {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("variable `{name}` is undefined at this point"),
+                );
+                None
+            }
+        },
+        Expr::Slice { value, .. } => match child(value, "value", errors) {
+            Some(ExprType::Integer) => Some(ExprType::Integer),
+            Some(t) => {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("bit slice expects integer, got {t:?}"),
+                );
+                None
+            }
+            None => None,
+        },
+        Expr::BytesInt { value, .. } => match child(value, "value", errors) {
+            Some(ExprType::Bytes) => Some(ExprType::Integer),
+            Some(t) => {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("byte decode expects bytes, got {t:?}"),
+                );
+                None
+            }
+            None => None,
+        },
+        Expr::BytesSlice { value, .. } => match child(value, "value", errors) {
+            Some(ExprType::Bytes) => Some(ExprType::Bytes),
+            Some(t) => {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("byte slice expects bytes, got {t:?}"),
+                );
+                None
+            }
+            None => None,
+        },
+        Expr::Crc { value, .. } => match child(value, "value", errors) {
+            Some(ExprType::Bytes) => Some(ExprType::Integer),
+            Some(t) => {
+                type_error(errors, path.into(), format!("CRC expects bytes, got {t:?}"));
+                None
+            }
+            None => None,
+        },
+        Expr::Unary { op, value } => {
+            let ty = child(value, "value", errors)?;
+            let expected = if *op == UnaryOp::Not {
+                ExprType::Boolean
+            } else {
+                ExprType::Integer
+            };
+            if ty == expected {
+                Some(expected)
+            } else {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("unary {op:?} expects {expected:?}, got {ty:?}"),
+                );
+                None
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            let l = child(left, "left", errors)?;
+            let r = child(right, "right", errors)?;
+            use BinaryOp::*;
+            if matches!(op, Equal | NotEqual) {
+                if l == r {
+                    Some(ExprType::Boolean)
+                } else {
+                    type_error(
+                        errors,
+                        path.into(),
+                        format!("comparison operands differ: {l:?} and {r:?}"),
+                    );
+                    None
+                }
+            } else if matches!(op, Less | LessEqual | Greater | GreaterEqual) {
+                if l == ExprType::Integer && r == ExprType::Integer {
+                    Some(ExprType::Boolean)
+                } else {
+                    type_error(
+                        errors,
+                        path.into(),
+                        "ordered comparisons require integer operands",
+                    );
+                    None
+                }
+            } else if l == ExprType::Integer && r == ExprType::Integer {
+                Some(ExprType::Integer)
+            } else {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("arithmetic/bitwise operation requires integers, got {l:?} and {r:?}"),
+                );
+                None
+            }
+        }
+        Expr::Select { condition, yes, no } => {
+            let c = child(condition, "condition", errors)?;
+            let y = child(yes, "yes", errors)?;
+            let n = child(no, "no", errors)?;
+            if c != ExprType::Boolean {
+                type_error(errors, path.into(), "select condition must be boolean");
+                None
+            } else if y != n {
+                type_error(
+                    errors,
+                    path.into(),
+                    format!("select branches differ: {y:?} and {n:?}"),
+                );
+                None
+            } else {
+                Some(y)
+            }
+        }
+    }
+}
+
+fn type_error(errors: &mut Vec<Diagnostic>, path: String, message: impl Into<String>) {
+    errors.push(Diagnostic {
+        path,
+        message: message.into(),
+    });
 }
 
 fn walk_steps(
@@ -528,7 +816,7 @@ fn validate_expr(
             validate_expr(yes, path, depth + 1, max_depth, errors);
             validate_expr(no, path, depth + 1, max_depth, errors);
         }
-        Expr::Const { .. } => {}
+        Expr::Const { .. } | Expr::Bool { .. } => {}
     }
 }
 

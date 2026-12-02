@@ -101,9 +101,11 @@ transaction order, bytes, deadlines, and failure behavior.
 sequential interpreter, bounded repeat execution, arithmetic/byte decoding/CRC
 expressions, output emission, and transcript-based tests are in
 `ozma-device-ir`. Calibration values can persist from initialization to
-sampling. The backend adapter to the node's concrete allowlisted bus traits and
-static type/dataflow analysis are still outstanding; the current fake backend
-is the contract test, not a production hardware connection.
+sampling. Static type and dataflow checks reject undefined variables,
+incompatible expression operations, and output type mismatches before
+execution. The backend adapter to the node's concrete allowlisted bus traits
+and node-binary integration are still outstanding; the current fake backend is
+the contract test, not a production hardware connection.
 
 ### 3. Compiler and distribution integration
 

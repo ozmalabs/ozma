@@ -32,7 +32,11 @@ fn sample_spec() -> DeviceSpec {
                     into: "humidity_frame".into(),
                 },
                 Step::Assert {
-                    condition: Expr::Const { value: 1 },
+                    condition: Expr::Binary {
+                        op: BinaryOp::Equal,
+                        left: Box::new(Expr::Const { value: 1 }),
+                        right: Box::new(Expr::Const { value: 1 }),
+                    },
                     code: "measurement_valid".into(),
                 },
                 Step::Emit {
@@ -118,4 +122,35 @@ fn rejects_deep_expression() {
     assert!(errors
         .iter()
         .any(|d| d.message.contains("expression depth")));
+}
+
+#[test]
+fn rejects_undefined_variables_and_output_type_mismatches() {
+    let mut spec = sample_spec();
+    spec.program.sample = vec![Step::Emit {
+        output: "humidity".into(),
+        value: Expr::Var {
+            name: "never_loaded".into(),
+        },
+    }];
+    let errors = validate(&spec, ValidationLimits::default()).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|d| d.message.contains("undefined at this point")));
+
+    spec.program.sample = vec![
+        Step::Read {
+            bus: "i2c0".into(),
+            length: 2,
+            into: "raw".into(),
+        },
+        Step::Emit {
+            output: "humidity".into(),
+            value: Expr::Var { name: "raw".into() },
+        },
+    ];
+    let errors = validate(&spec, ValidationLimits::default()).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|d| d.message.contains("expects Integer, got Bytes")));
 }
