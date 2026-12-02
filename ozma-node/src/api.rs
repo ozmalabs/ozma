@@ -328,21 +328,17 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     let capture_sink: Arc<dyn ozma_api::state::ClientCaptureSink> = backend.clone();
     let dynamic: Arc<dyn NodeBackend> = backend;
     let scene_sink: Arc<dyn BrowserSceneSink> = browser_scene;
-    let app = match compat_router {
-        Some(extra) => ozma_api::router::router_with_sinks_and_extra(
-            dynamic,
-            Some(scene_sink),
-            Some(capture_sink),
-            api_token.clone(),
-            Some(extra),
-        ),
-        None => ozma_api::router::router_with_sinks(
-            dynamic,
-            Some(scene_sink),
-            Some(capture_sink),
-            api_token.clone(),
-        ),
+    let combined_extra = match compat_router {
+        Some(extra) => extra.merge(crate::parity_capabilities::parity_router()),
+        None => crate::parity_capabilities::parity_router(),
     };
+    let app = ozma_api::router::router_with_sinks_and_extra(
+        dynamic,
+        Some(scene_sink),
+        Some(capture_sink),
+        api_token.clone(),
+        Some(combined_extra),
+    );
     // Additive certificate endpoint for the browser client. It is public cert
     // material, but it is only mounted on the unauthenticated local/dev surface;
     // when a bearer token is configured, clients take the same values from the

@@ -6,7 +6,16 @@
 //! - Pillar 4: Synergy edge-transition pointer routing, clipboard ring, and USB/IP locks
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use ozma_mesh::{
+    evaluate_fleet_compliance, evaluate_ztna_access, DevicePosture, FleetComplianceReport,
+    FleetPolicySpec, ZtnaDecision, ZtnaRule,
+};
 use serde::{Deserialize, Serialize};
 
 // ── Pillar 1: Unified Trigger -> Condition -> Action Fabric ──────────────────
@@ -453,6 +462,216 @@ impl PeripheralMeshState {
     }
 }
 
+// ── Axum HTTP Router on `ozma-node` ──────────────────────────────────────────
+
+#[derive(Clone, Default)]
+pub struct NodeParityState {
+    pub fabric: Arc<Mutex<TriggerFabricEngine>>,
+    pub audio: Arc<Mutex<AudioMatrixState>>,
+    pub mesh: Arc<Mutex<PeripheralMeshState>>,
+}
+
+#[derive(Deserialize)]
+pub struct CoolingEvalReq {
+    pub points: Vec<(f64, f64)>,
+    pub temps_c: Vec<f64>,
+    #[serde(default)]
+    pub prev_temp_c: Option<f64>,
+    #[serde(default = "default_hysteresis")]
+    pub hysteresis_c: f64,
+    #[serde(default)]
+    pub zero_rpm_below_c: Option<f64>,
+}
+
+const fn default_hysteresis() -> f64 {
+    2.0
+}
+
+#[derive(Deserialize)]
+pub struct CrosspointReq {
+    pub source_id: String,
+    pub sink_id: String,
+    #[serde(default)]
+    pub gain_db: f64,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+#[derive(Deserialize)]
+pub struct ScreenReq {
+    pub node_id: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Deserialize)]
+pub struct EdgeReq {
+    pub from_node: String,
+    pub edge: EdgeDirection,
+    pub to_node: String,
+}
+
+#[derive(Deserialize)]
+pub struct PointerReq {
+    pub node_id: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Deserialize)]
+pub struct UsbReq {
+    pub bus_id: String,
+    #[serde(default)]
+    pub client_node: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ZtnaEvalReq {
+    pub rules: Vec<ZtnaRule>,
+    pub identity_group: String,
+    pub posture: DevicePosture,
+    pub service: String,
+    pub port: u16,
+}
+
+#[derive(Deserialize)]
+pub struct FleetComplianceReq {
+    pub policy: FleetPolicySpec,
+    pub posture: DevicePosture,
+}
+
+/// Build the `/api/v1/node/parity/*` Axum router for `ozma-node`.
+pub fn parity_router() -> Router {
+    let state = NodeParityState::default();
+    Router::new()
+        .route("/api/v1/node/parity/capabilities", get(api_capabilities))
+        .route("/api/v1/node/parity/triggers/flows", post(api_add_flow))
+        .route("/api/v1/node/parity/triggers/dispatch", post(api_dispatch))
+        .route("/api/v1/node/parity/spatial/cooling", post(api_cooling))
+        .route("/api/v1/node/parity/audio/crosspoint", post(api_crosspoint))
+        .route("/api/v1/node/parity/peripheral/screen", post(api_screen))
+        .route("/api/v1/node/parity/peripheral/edge", post(api_edge))
+        .route("/api/v1/node/parity/peripheral/pointer", post(api_pointer))
+        .route("/api/v1/node/parity/peripheral/usb/publish", post(api_usb_publish))
+        .route("/api/v1/node/parity/peripheral/usb/attach", post(api_usb_attach))
+        .route("/api/v1/node/parity/ztna/evaluate", post(api_ztna_eval))
+        .route("/api/v1/node/parity/fleet/compliance", post(api_fleet_compliance))
+        .with_state(state)
+}
+
+async fn api_capabilities() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "node_runtime": "rust",
+        "pillars": ["triggers", "spatial_cooling", "audio_matrix", "peripheral_mesh", "ztna_fleet"]
+    }))
+}
+
+async fn api_add_flow(
+    State(state): State<NodeParityState>,
+    Json(flow): Json<TriggerFlow>,
+) -> Json<serde_json::Value> {
+    let id = flow.id.clone();
+    if let Ok(mut guard) = state.fabric.lock() {
+        guard.add_flow(flow);
+    }
+    Json(serde_json::json!({ "added": id }))
+}
+
+async fn api_dispatch(
+    State(state): State<NodeParityState>,
+    Json(event): Json<TriggerEvent>,
+) -> Json<serde_json::Value> {
+    let matched = state
+        .fabric
+        .lock()
+        .map(|g| g.dispatch(&event))
+        .unwrap_or_default();
+    Json(serde_json::json!({ "matched_flows": matched }))
+}
+
+async fn api_cooling(Json(req): Json<CoolingEvalReq>) -> Json<serde_json::Value> {
+    let duty = evaluate_fan_curve(
+        &req.points,
+        &req.temps_c,
+        req.prev_temp_c,
+        req.hysteresis_c,
+        req.zero_rpm_below_c,
+    );
+    Json(serde_json::json!({ "duty_pct": duty }))
+}
+
+async fn api_crosspoint(
+    State(state): State<NodeParityState>,
+    Json(req): Json<CrosspointReq>,
+) -> Json<AudioCrosspoint> {
+    let mut guard = state.audio.lock().expect("audio mutex");
+    Json(guard.set_crosspoint(&req.source_id, &req.sink_id, req.gain_db, req.muted))
+}
+
+async fn api_screen(
+    State(state): State<NodeParityState>,
+    Json(req): Json<ScreenReq>,
+) -> StatusCode {
+    if let Ok(mut guard) = state.mesh.lock() {
+        guard.register_screen(&req.node_id, req.width, req.height);
+    }
+    StatusCode::OK
+}
+
+async fn api_edge(
+    State(state): State<NodeParityState>,
+    Json(req): Json<EdgeReq>,
+) -> StatusCode {
+    if let Ok(mut guard) = state.mesh.lock() {
+        guard.link_edge(&req.from_node, req.edge, &req.to_node);
+    }
+    StatusCode::OK
+}
+
+async fn api_pointer(
+    State(state): State<NodeParityState>,
+    Json(req): Json<PointerReq>,
+) -> Json<PointerStepResult> {
+    let guard = state.mesh.lock().expect("mesh mutex");
+    Json(guard.step_pointer(&req.node_id, req.x, req.y))
+}
+
+async fn api_usb_publish(
+    State(state): State<NodeParityState>,
+    Json(req): Json<UsbReq>,
+) -> StatusCode {
+    if let Ok(mut guard) = state.mesh.lock() {
+        guard.publish_usb(&req.bus_id);
+    }
+    StatusCode::OK
+}
+
+async fn api_usb_attach(
+    State(state): State<NodeParityState>,
+    Json(req): Json<UsbReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let client = req.client_node.unwrap_or_default();
+    let mut guard = state.mesh.lock().expect("mesh mutex");
+    match guard.attach_usb(&req.bus_id, &client) {
+        Ok(()) => Ok(Json(serde_json::json!({ "attached": true, "bus_id": req.bus_id, "client_node": client }))),
+        Err(msg) => Err((StatusCode::CONFLICT, Json(serde_json::json!({ "error": msg })))),
+    }
+}
+
+async fn api_ztna_eval(Json(req): Json<ZtnaEvalReq>) -> Json<ZtnaDecision> {
+    Json(evaluate_ztna_access(
+        &req.rules,
+        &req.identity_group,
+        &req.posture,
+        &req.service,
+        req.port,
+    ))
+}
+
+async fn api_fleet_compliance(Json(req): Json<FleetComplianceReq>) -> Json<FleetComplianceReport> {
+    Json(evaluate_fleet_compliance(&req.policy, &req.posture))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,5 +734,38 @@ mod tests {
         mesh.publish_usb("1-2");
         assert!(mesh.attach_usb("1-2", "desk").is_ok());
         assert!(mesh.attach_usb("1-2", "lap").is_err());
+    }
+
+    #[tokio::test]
+    async fn ozma_node_parity_axum_router_works() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let app = parity_router();
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/node/parity/capabilities")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let cool = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/spatial/cooling")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"points":[[30,20],[80,100]],"temps_c":[55]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cool.status(), StatusCode::OK);
     }
 }
