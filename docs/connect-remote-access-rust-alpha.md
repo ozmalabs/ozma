@@ -7,16 +7,19 @@ scope, and external acceptance gates.
 ## Current slice: account CLI, typed API, Linux key storage, optional IP tunnel
 
 **Alpha status:** the CLI/account and owner-scoped API work is usable without
-administrative privileges. `LinuxConnectTunnel` is an experimental,
+administrative privileges. The new `ServiceChannelClient` and
+`connect-account service` command provide the client-side userspace DataChannel
+path; external use still depends on the private controller adapter. `LinuxConnectTunnel` is an experimental,
 administrator-enabled IP-access option with kernel WireGuard or pinned-TLS
 QUIC transport. Both variants use TUN and host route changes; QUIC removes the
 kernel WireGuard dependency but still needs root and is not the standard alpha
 remote-access path. Private Connect now has
 bounded signaling and proof-checked mTLS admission deployed and synthetically
 accepted in staging. The public Rust client has typed user-bearer signal
-read/write methods, but they are not yet wired to a WebRTC DataChannel or
-controller adapter. The end-to-end non-admin service path remains an alpha
-blocker. See the
+read/write methods and the Rust WebRTC offerer now performs the v2 authenticated
+handshake and fixed RPC exchange after Connect admission. The controller-side
+adapter, its mTLS admission/lease client, and externally tested end-to-end
+non-admin flow remain alpha blockers. See the
 [integration plan](connect-remote-access-integration-plan.md).
 
 `ozma-client` now exposes `ConnectClient`, a native HTTP API client for the
@@ -48,8 +51,9 @@ persists sessions in the unlocked desktop Secret Service and binds each saved
 session to the normalized Connect API URL. The account locator also remains in
 the credential store, so tokens are never loaded for a different service URL.
 
-The Linux CLI supports hidden-prompt invitation redemption/login, owner-scoped
-controller and device listing, and logout:
+The native CLI supports hidden-prompt invitation redemption/login, owner-scoped
+controller and device listing, a single-request userspace service-channel
+operation, and logout:
 
 ```sh
 ozma-client connect-account --connect-url https://connect.example redeem --email tester@example.com
@@ -57,6 +61,7 @@ ozma-client connect-account --connect-url https://connect.example login --email 
 ozma-client connect-account --connect-url https://connect.example controllers
 ozma-client connect-account --connect-url https://connect.example devices
 ozma-client connect-account --connect-url https://connect.example enroll --controller-id <uuid> --name laptop
+ozma-client connect-account --connect-url https://connect.example service --device-id <uuid> --controller-id <uuid>
 ozma-client connect-account --connect-url https://connect.example logout
 ```
 
@@ -124,10 +129,24 @@ controller `/health` URL. Disconnect preserves its tunnel handle on stop
 failure. Revoke removes the server peer even if local stop fails, while
 retaining the local key so teardown can be retried.
 
-`cargo check -p ozma-client` passes with the installed stable Rust toolchain
-and the PipeWire clang include path configured. Formatting and whitespace checks
-also pass. The focused signal API test and complete `ozma-client` test suite
-pass; no DataChannel integration test or real remote service flow has been run.
+`connect-account service --device-id UUID --controller-id UUID` creates an
+offer, gathers direct ICE candidates, authenticates the adapter from the pinned
+Connect offer, waits for grant consumption, then issues one fixed read-only RPC.
+It accepts repeated `--stun-url stun:HOST:PORT`; TURN is intentionally not
+configured. The request operation is `controller-summary` by default, with
+`nodes-list` and `node-status --node-id ID` also available. This command makes
+no claim of success until the encrypted `Admitted` response arrives.
+
+The client and local loopback protocol tests pass, including WebRTC dependency
+resolution alongside the workspace crypto and WireGuard implementations. No
+production controller adapter or real remote Connect DataChannel flow has yet
+been run. The optional Linux IP tunnel requires root, `ip`, a TUN device, and
+an unlocked Secret Service. The WireGuard mode additionally requires `wg` and
+kernel WireGuard support; the QUIC mode uses TLS 1.3 and the advertised
+certificate pin. Neither mode is the default alpha path. Running the whole
+client as root can select a different keyring, so the optional IP mode needs a
+dedicated native helper and explicit privilege/consent flow. That helper does
+not address the required no-admin service-access path.
 The optional Linux IP tunnel requires root, `ip`, a TUN device, and an unlocked
 Secret Service. The WireGuard mode additionally requires `wg` and kernel
 WireGuard support; the QUIC mode uses TLS 1.3 and the advertised certificate
@@ -171,14 +190,12 @@ service origin, for example `https://connect.example`; the client appends the
 
 ## Remaining work before alpha remote-access acceptance
 
-1. Add bounded v2 handshake wire messages, then wire the client's typed signal
-   methods into a WebRTC offerer and implement the controller adapter: direct
-   ICE, pinned adapter signature, mutual Finished verification, fixed
-   read-only controller RPC, and lease/revoke handling against private Connect.
-   Private v2 offer/consume contracts have local coverage, but only v1 was
-   accepted in deployed staging. Keep TURN disabled
-   until paired-peer policy and abuse limits are proven, then accept the
-   complete non-admin flow externally.
+1. Implement and deploy the controller adapter: answer the SDP offer, perform
+   the pinned v2 channel handshake, consume and renew the grant over mTLS,
+   authorize fixed RPC calls as the controller user, and close on lease/revoke.
+   Then accept the client offerer against the real private Connect staging API
+   from an external non-admin network. Keep TURN disabled until paired-peer
+   policy and abuse limits are proven.
 2. Exercise failure recovery for that service path, including pending
    authorization, API timeouts, relay loss/restart, network changes, and
    Secret Service restart.

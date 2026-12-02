@@ -3,10 +3,9 @@
 //!
 //! The configuration mirrors `ozma-encode`'s `H264SoftwareEncoder` (OpenH264,
 //! baseline profile, real-time screen content, bitrate rate control, one
-//! thread, no internal periodic IDR). That crate cannot be a dependency here
-//! because its parent workspace pins a pre-release `x25519-dalek` that
-//! conflicts with `webrtc-dtls`; the conversion and encoder settings are kept
-//! deliberately identical so the wire output matches the product path.
+//! thread, no internal periodic IDR). The standalone helper keeps its media
+//! dependencies isolated from `ozma-node`; the conversion and encoder settings
+//! are kept deliberately identical so the wire output matches the product path.
 
 use openh264::encoder::{
     BitRate, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Profile,

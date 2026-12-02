@@ -5,10 +5,8 @@ same Unix-socket signaling protocol and reads the same packed-BGRA shared-memory
 frame file, but uses `webrtc-rs` for ICE/DTLS/SRTP/RTP, OpenH264 for a real
 H.264 track, and libopus for an optional real Opus track.
 
-This crate is deliberately **not** a member of the main workspace: `webrtc-dtls`
-pins stable `x25519-dalek ^2`, while `ozma-crypto` in the main lockfile pins
-`=2.0.0-rc.3`, and Cargo cannot unify them. It has its own `Cargo.lock` so it
-cannot destabilise `ozma-node`'s dependency graph.
+This crate is deliberately **not** a member of the main workspace so its
+media-helper dependencies and lockfile remain isolated from `ozma-node`.
 
 ## Build and test
 

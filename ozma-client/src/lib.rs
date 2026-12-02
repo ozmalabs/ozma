@@ -38,6 +38,7 @@ mod http;
 mod node_api;
 pub mod rdp;
 pub mod scene_render;
+pub mod service_channel_client;
 pub mod service_channel_crypto;
 pub mod service_rpc;
 mod session;
@@ -83,6 +84,7 @@ pub use error::codes;
 pub use node_api::{
     fetch_transport_info, FetchedTransportInfo, NodeApiClient, NodeApiClientBuilder,
 };
+pub use service_channel_client::{ServiceChannelClient, ServiceChannelClientOptions};
 pub use service_channel_crypto::{
     adapter_channel_hello, adapter_signing_key, verify_client_channel_proof, AdapterChannelHello,
     ChannelRoleName, ClientChannelHandshake, ClientChannelHello, ClientChannelProof,

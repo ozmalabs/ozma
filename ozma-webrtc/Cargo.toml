@@ -1,7 +1,5 @@
-# This prototype intentionally lives in its own workspace: webrtc-dtls pins
-# x25519-dalek ^2 while the main workspace's ozma-crypto pins the pre-release
-# 2.0.0-rc.3, and Cargo cannot unify the two in one lockfile. Keeping a
-# separate lock here means adding native WebRTC cannot destabilise `ozma-node`.
+# This prototype intentionally lives in its own workspace so its media-helper
+# dependencies and lockfile stay independent from `ozma-node`.
 [workspace]
 
 [package]

@@ -8,14 +8,14 @@ Both use TUN and host route configuration requiring administrator privileges;
 QUIC removes the kernel WireGuard dependency but does not provide the standard
 no-admin alpha path. Private Connect has bounded grant-bound SDP/ICE signaling
 and proof-checked mTLS adapter admission implemented and synthetic-staging-
-accepted. The public Rust client has typed signal read/write methods, but lacks
-DataChannel integration; the controller adapter and end-to-end no-admin service
-path remain unimplemented and block alpha.
-The isolated controller-service loopback test now covers the encrypted
-`ClientReady` → Connect grant-consume → `Admitted` barrier before RPC. This is
-protocol test coverage only; it does not supply the production DataChannel
-offerer, controller adapter, or Connect mTLS admission client. The Rust client
-details and platform constraints are in
+accepted. The public Rust client now has a WebRTC DataChannel offerer, adapter
+signature and proof-key verification, encrypted admission handshake, fixed RPC
+requests, and a `connect-account service` CLI path. The controller adapter,
+external end-to-end acceptance, TURN policy, and lease/revoke recovery still
+block alpha. The local loopback test covers the encrypted
+`ClientReady` → grant-consume → `Admitted` ordering; it does not substitute for
+the production Connect adapter runtime. The Rust client details and platform
+constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope
@@ -92,11 +92,14 @@ switch to a different Secret Service identity.
 #### Required alpha path: userspace service access
 
 - The service-access contract and private backend signaling/admission slice
-  are implemented and accepted in synthetic staging. The public Rust client
-  now has typed signal read/write methods, but they are not yet driven by a
-  WebRTC DataChannel offerer or controller adapter. Its device config describes
-  a WireGuard peer; it does not itself grant or establish an application
-  service channel. Keep Connect backend code private.
+  are implemented and accepted in synthetic staging. The Rust client offerer
+  drives the typed Connect signaling methods, authenticates the adapter pin,
+  encrypts all fixed-RPC frames, and does not return a channel until Connect
+  admission succeeds. `connect-account service` performs one selected
+  read-only RPC without TUN or routes. The controller adapter that answers and
+  renews the Connect lease is still absent. The device's optional WireGuard
+  config does not grant or establish this application service channel. Keep
+  Connect backend code private.
 - Let the user select an owned controller and a named, explicitly supported
   service. Keep the allowed service set and authorization bound to the signed-in
   account, enrolled device, and controller/node identity. Do not infer access
@@ -178,10 +181,11 @@ route changes.
   consumption. The Rust primitive performs X25519 agreement, transcript-bound
   HKDF, role-specific Finished MACs, and sequenced ChaCha20-Poly1305 framing.
   Rust and Python share a transcript-hash conformance vector. The isolated
-  controller-service test now uses the authenticated crypto state to encrypt
-  RPC frames over a loopback DataChannel, but it still constructs the handshake
-  in process; bounded handshake wire messages, Connect signal orchestration,
-  adapter consume/renew calls, and a deployable adapter runtime remain open.
+  controller-service test now exercises bounded v2 handshake wire messages,
+  encrypted `ClientReady`/`Admitted` controls, grant-consume ordering, and RPC
+  over a loopback DataChannel. The public Rust client now drives the Connect
+  signaling and performs the client side of this handshake; adapter
+  consume/renew calls and the deployable controller runtime remain open.
   The earlier staging acceptance exercised the v1 challenge proof only; repeat
   staging and external acceptance with v2 before enabling peers. A
   terminating-proxy test and reconnect with fresh key material remain required.
@@ -190,10 +194,9 @@ route changes.
   Connect's proof verification, atomic grant consume, short-lease renewal, and adapter mTLS
   routes are implemented and passed the
   synthetic staging acceptance above. The public `ConnectClient` now exposes
-  typed user-bearer signal read/write methods, but they are not yet called by a
-  WebRTC offerer or integrated with channel setup. No controller-side adapter
-  invokes the signer, consumes the grant, or renews
-  the lease yet, so there is still no established service channel. TURN remains
+  typed user-bearer signal methods used by the native WebRTC offerer. No
+  controller-side adapter invokes the signer, consumes the grant, or renews the
+  lease yet, so a deployable service channel is not available. TURN remains
   disabled pending paired-peer policy proof; if enabled later it will relay
   opaque DTLS packets only, never authorize service requests.
 - Keep controller-user authentication separate from Connect account auth. The
@@ -209,12 +212,12 @@ route changes.
   unreachable, fail closed within 15 seconds. Polling current grant state is
   the initial alpha mechanism; a durable push/outbox can follow if measured
   needs justify it.
-- The typed offer client receives authorization offers; `ConnectClient` can
-  now write client-direction signals and read adapter-direction signal batches;
-  the protected-key API can sign the specified challenge transcript. No
-  DataChannel setup calls these APIs yet, and no controller adapter invokes the
-  signer, consumes the ticket, authenticates to the controller, or renews a
-  lease. No end-to-end service channel is established. UI must not report
+- The typed offer client receives authorization offers; `ConnectClient` writes
+  client-direction signals and reads adapter-direction signal batches; the
+  native WebRTC offerer consumes those APIs and verifies the protected-key
+  transcript. The controller adapter still must consume the ticket, authenticate
+  to the controller, and renew the lease. No production end-to-end service
+  channel is established. UI must not report
   connected until that complete path is implemented and accepted.
 
 #### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)

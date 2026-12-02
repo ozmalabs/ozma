@@ -67,8 +67,7 @@ impl WgTunnel {
             None, // default keepalive
             0,    // index
             None, // rate limiter
-        )
-        .map_err(|e| MeshError::TunnelError(format!("boringtun init: {e}")))?;
+        );
 
         Ok(Self {
             inner: Arc::new(Mutex::new(tunn)),

@@ -15,7 +15,7 @@ tun = ["quic"]
 
 [dependencies]
 # Userspace WireGuard (Cloudflare boringtun)
-boringtun    = { version = "0.6", default-features = false }
+boringtun    = { version = "0.7.1", default-features = false }
 
 # QUIC mesh tunnels: TLS 1.3 only, ring provider, no aws-lc native build.
 quinn        = { version = "0.11", optional = true, default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
@@ -36,9 +36,9 @@ tokio        = { version = "1", features = ["full"] }
 bytes        = { workspace = true }
 
 # Crypto: X25519 key generation
-x25519-dalek = { version = "=2.0.0-rc.3", features = ["static_secrets"] }
+x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
 # Ed25519 authenticated mesh advertisements.
-ed25519-dalek = { version = "=2.0.0-rc.3", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
+ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
 sha2         = "0.10"
 rand         = "0.8"
 zeroize      = "1"

@@ -33,10 +33,12 @@ use ozma_client::{
     new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
     ConnectDeviceKeyStore, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
     ConnectLoginRequest, ConnectServiceProofKey, ConnectSession, NativeConnectDeviceKeyStore,
-    NativeConnectSessionStore,
+    NativeConnectSessionStore, ServiceChannelClient, ServiceChannelClientOptions,
 };
 #[cfg(target_os = "linux")]
 use ozma_client::{ConnectTunnelTransportPreference, LinuxConnectTunnel};
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+use ozma_client::{ServiceRpcReply, ServiceRpcRequest};
 use ozma_decode::VideoDecoder as _;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_mesh::WgPrivateKey;
@@ -93,6 +95,14 @@ enum ConsentArg {
     Workstation,
     /// Always ask the node's local operator.
     Always,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ServiceOperationArg {
+    ControllerSummary,
+    NodesList,
+    NodeStatus,
 }
 
 impl From<ConsentArg> for ConsentRequirement {
@@ -270,6 +280,24 @@ enum ConnectAccountCommand {
         /// Start a fresh registration instead of resuming the saved pending one.
         #[arg(long)]
         new_registration: bool,
+    },
+    /// Open the no-admin Connect service channel and issue one typed read-only RPC.
+    Service {
+        /// UUID of the enrolled Connect device on this client.
+        #[arg(long, value_name = "UUID")]
+        device_id: String,
+        /// UUID of an owned controller.
+        #[arg(long, value_name = "UUID")]
+        controller_id: String,
+        /// Fixed service RPC operation.
+        #[arg(long, value_enum, default_value = "controller-summary")]
+        operation: ServiceOperationArg,
+        /// Required only for `--operation node-status`.
+        #[arg(long, value_name = "NODE-ID")]
+        node_id: Option<String>,
+        /// Optional direct ICE STUN URL. TURN is intentionally unavailable.
+        #[arg(long = "stun-url", value_name = "URL")]
+        stun_urls: Vec<String>,
     },
     /// Revoke the current account session and remove it from the OS credential store.
     Logout,
@@ -632,6 +660,101 @@ async fn connect_account(
                         "this key store does not support service proof; the device is not eligible for service-session offers"
                     );
                 }
+            }
+            Ok(())
+        }
+        ConnectAccountCommand::Service {
+            device_id,
+            controller_id,
+            operation,
+            node_id,
+            stun_urls,
+        } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let device_id = uuid::Uuid::parse_str(&device_id)
+                .map_err(|_| ApiError::new(codes::CLIENT_CONFIG, "Device ID must be a UUID."))?;
+            let controller_id = uuid::Uuid::parse_str(&controller_id).map_err(|_| {
+                ApiError::new(codes::CLIENT_CONFIG, "Controller ID must be a UUID.")
+            })?;
+            let key_store = NativeConnectDeviceKeyStore;
+            let proof_key = key_store
+                .load_service_proof_key(&session.user.id, &device_id.to_string())?
+                .ok_or_else(|| {
+                    ApiError::new(
+                        codes::CLIENT_CONNECT_KEY_STORE,
+                        "This enrolled device has no protected service proof key.",
+                    )
+                    .with_remediation("Re-enroll the device with a supported OS credential store.")
+                })?;
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let request = match operation {
+                ServiceOperationArg::ControllerSummary => {
+                    if node_id.is_some() {
+                        return Err(ApiError::new(
+                            codes::CLIENT_CONFIG,
+                            "--node-id is only valid with --operation node-status.",
+                        ));
+                    }
+                    ServiceRpcRequest::controller_summary(request_id)
+                }
+                ServiceOperationArg::NodesList => {
+                    if node_id.is_some() {
+                        return Err(ApiError::new(
+                            codes::CLIENT_CONFIG,
+                            "--node-id is only valid with --operation node-status.",
+                        ));
+                    }
+                    ServiceRpcRequest::nodes_list(request_id)
+                }
+                ServiceOperationArg::NodeStatus => {
+                    let node_id = node_id.ok_or_else(|| {
+                        ApiError::new(
+                            codes::CLIENT_CONFIG,
+                            "--node-id is required with --operation node-status.",
+                        )
+                    })?;
+                    ServiceRpcRequest::node_get_status(request_id, node_id)
+                }
+            }
+            .map_err(|_| {
+                ApiError::new(codes::CLIENT_CONFIG, "The service RPC request is invalid.")
+            })?;
+            let mut channel = ServiceChannelClient::open(
+                &client,
+                &session,
+                device_id,
+                controller_id,
+                &proof_key,
+                ServiceChannelClientOptions { stun_urls },
+            )
+            .await?;
+            let channel_session_id = channel.session_id;
+            let channel_controller_id = channel.controller_id;
+            let channel_service_id = channel.service_id;
+            let reply = channel.request(&request).await;
+            let close = channel.close().await;
+            let reply = reply?;
+            close?;
+            if json_output {
+                let value = match &reply {
+                    ServiceRpcReply::Success(response) => serde_json::to_value(response),
+                    ServiceRpcReply::Error(response) => serde_json::to_value(response),
+                }
+                .map_err(|_| {
+                    ApiError::new(
+                        codes::CLIENT_CONNECT,
+                        "Could not encode the service response.",
+                    )
+                })?;
+                println!(
+                    "{}",
+                    json!({"status":"admitted","transport":"webrtc-datachannel","path":"direct","session_id":channel_session_id.to_string(),"controller_id":channel_controller_id.to_string(),"service_id":channel_service_id,"response":value})
+                );
+            } else {
+                println!("service channel admitted: {channel_session_id}");
+                println!("transport: WebRTC DataChannel (direct ICE)");
+                println!("service: {channel_service_id:?}");
+                println!("response: {reply:?}");
             }
             Ok(())
         }

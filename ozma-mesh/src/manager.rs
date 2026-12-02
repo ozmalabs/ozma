@@ -195,8 +195,7 @@ impl TunnelFactory for BoringtunTunnelFactory {
             Some(25), // persistent keepalive every 25 s
             index,
             None,
-        )
-        .map_err(|e| MeshError::TunnelError(format!("Tunn::new for {}: {e}", peer.id)))?;
+        );
         Ok(Box::new(tunnel))
     }
 }
