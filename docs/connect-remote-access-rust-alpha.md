@@ -97,21 +97,22 @@ The transcript binds the session, device, controller, fixed service, and fresh
 transport. The private Connect signaling, consume, and lease endpoints are
 implemented and passed synthetic staging acceptance; their backend remains in
 the private repository. `ConnectClient` now has typed methods to read and write
-the bounded client-direction signals, but no DataChannel setup calls them yet.
-No client invokes the signer during channel admission or consumes a grant
-through a controller-side adapter. The first connected alpha now targets a
-versioned application-layer ECDH binding because the browser API and current
-webrtc-rs public API expose no DTLS exporter. A shared Rust crypto primitive
-implements ephemeral X25519, Connect-pinned adapter Ed25519 verification,
-client proof-key signatures, transcript-bound HKDF, Finished MACs, and
-sequenced ChaCha20-Poly1305 frames. Its local tests cover key agreement,
-identity/key mismatch, Finished mismatch, frame tampering, and replay. It is
-not yet integrated with the Connect v2 offer, adapter key lifecycle, live
-DataChannel, or ticket consumption. Before enabling peers, Connect must publish
-and snapshot a distinct adapter app-signing key, the client must reuse the
-offer nonce, and the adapter must verify client proof and Finished before
-consumption. Then verify adapter Finished and encrypt every RPC frame, including
-through a proxy terminating two separate peer connections. Windows/macOS
+the bounded client-direction signals, but no runtime DataChannel setup calls
+them yet. Private Connect now pins the distinct adapter app-signing key in its
+v2 offer/grant, and v2 consume verifies both peer signatures over a transcript
+that includes the offer nonce and ephemeral keys. Rust and Python share a
+transcript-hash vector. The first connected alpha uses application-layer ECDH
+because the browser API and current webrtc-rs public API expose no DTLS exporter.
+Rust crypto implements X25519, Connect-pinned adapter verification, client
+proof-key signatures, transcript-bound HKDF, Finished MACs, and sequenced
+ChaCha20-Poly1305 frames. The isolated controller-service test now encrypts RPC
+frames over a local DataChannel after preparing authenticated channel state;
+it does not yet exchange handshake wire messages over that DataChannel or call
+Connect. A deployable adapter still needs signaling orchestration, atomic
+consume after both signatures and Finished verification, lease renewal and
+revoke-driven close, and fixed typed RPC auth. Repeat staging acceptance with
+v2 (the earlier deployed checks exercised v1), then test through a proxy
+terminating two separate peer connections. Windows/macOS
 compile CI is defined, while native credential-store acceptance remains
 pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
@@ -170,12 +171,12 @@ service origin, for example `https://connect.example`; the client appends the
 
 ## Remaining work before alpha remote-access acceptance
 
-1. Wire the client's typed signal methods into a WebRTC offerer and implement
-   the controller adapter: direct ICE, channel admission, fixed read-only
-   controller RPC, and lease/revoke handling against private Connect. The
-   private signaling and admission endpoints are already staging-accepted.
-   Resolve and confirm DTLS channel binding before consuming a grant or
-   enabling any peer; no peers may be enabled before this gate passes. Keep TURN disabled
+1. Add bounded v2 handshake wire messages, then wire the client's typed signal
+   methods into a WebRTC offerer and implement the controller adapter: direct
+   ICE, pinned adapter signature, mutual Finished verification, fixed
+   read-only controller RPC, and lease/revoke handling against private Connect.
+   Private v2 offer/consume contracts have local coverage, but only v1 was
+   accepted in deployed staging. Keep TURN disabled
    until paired-peer policy and abuse limits are proven, then accept the
    complete non-admin flow externally.
 2. Exercise failure recovery for that service path, including pending

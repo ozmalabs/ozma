@@ -424,14 +424,14 @@ impl QuicTunnelListener {
         let listener = Self::bind_dynamic(bind_addr, identity, config)?;
         for peer in trusted_peers {
             listener.trust_peer(peer)?;
-            }
+        }
         if listener.trusted_peers() == 0 {
             return Err(MeshError::TunnelUnauthenticated(
                 "QUIC mesh listener requires at least one trusted peer certificate".to_owned(),
-                ));
-            }
-        Ok(listener)
+            ));
         }
+        Ok(listener)
+    }
 
     /// Bind a listener whose trusted peer set starts empty and can be updated
     /// as peers are registered. The TLS client verifier consults the shared
@@ -624,10 +624,10 @@ impl QuicTunnelListener {
             .get(&fingerprint)
             .cloned()
             .ok_or_else(|| {
-            MeshError::TunnelUnauthenticated(
-                "QUIC mesh peer certificate is not in the trusted set".to_owned(),
-            )
-        })?;
+                MeshError::TunnelUnauthenticated(
+                    "QUIC mesh peer certificate is not in the trusted set".to_owned(),
+                )
+            })?;
 
         let mtu = effective_mtu(&connection, self.config.mtu)?;
         debug!(

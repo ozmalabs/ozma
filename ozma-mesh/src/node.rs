@@ -231,10 +231,7 @@ mod tests {
         let serialized = serde_json::to_value(&node).unwrap();
         assert_eq!(serialized["mesh_quic_port"], 51821);
         assert_eq!(serialized["mesh_quic_fingerprint"], "ab".repeat(32));
-        assert_eq!(
-            serialized["mesh_quic_relay_endpoint"],
-            "203.0.113.10:50000"
-        );
+        assert_eq!(serialized["mesh_quic_relay_endpoint"], "203.0.113.10:50000");
         let parsed: MeshNode = serde_json::from_value(serialized).unwrap();
         assert_eq!(parsed, node);
 

@@ -1613,10 +1613,10 @@ impl MeshManager {
             if let Some(peer) = guard.peers.get_mut(&id) {
                 if let Some(current) = peer.tunnel.as_mut() {
                     let old_tunnel = std::mem::replace(current, tunnel);
-                peer.grace_tunnel = Some(old_tunnel);
-                peer.grace_expires = Some(grace_expires);
+                    peer.grace_tunnel = Some(old_tunnel);
+                    peer.grace_expires = Some(grace_expires);
+                }
             }
-        }
         }
         drop(guard);
         if let Some(advertiser) = advertiser {
@@ -1910,7 +1910,7 @@ impl MeshManager {
             }
             let quic_link = match transport {
                 MeshTransport::WireGuard => {
-            ensure_wireguard_link(transport, &peer_node.id)?;
+                    ensure_wireguard_link(transport, &peer_node.id)?;
                     None
                 }
                 MeshTransport::Quic => Some(self.connect_quic(&peer_node, underlay_ip).await?),
@@ -1975,7 +1975,7 @@ impl MeshManager {
         let transport = self.select_transport(&peer_node)?;
         let quic_link = match transport {
             MeshTransport::WireGuard => {
-        ensure_wireguard_link(transport, &peer_node.id)?;
+                ensure_wireguard_link(transport, &peer_node.id)?;
                 None
             }
             MeshTransport::Quic => Some(self.connect_quic(&peer_node, underlay_ip).await?),

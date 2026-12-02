@@ -166,29 +166,20 @@ route changes.
   unpaired public destinations. Prove allocation, bandwidth, lifetime, and
   abuse limits, and that credentials cannot be used as a general UDP relay.
   Never put a Connect bearer token or TURN password in a URL or log.
-- The controller-side adapter answers the WebRTC offer. After DTLS establishes
-  the DataChannel, it sends a fresh 32-byte challenge inside that encrypted
-  channel. The client proof helper now signs the exact transcript: domain bytes
-  `ozma-controller-service-admission-v1\0`, session/device/controller UUIDs
-  as raw 16-byte values, the fixed service ID as UTF-8 prefixed by a two-byte
-  big-endian length, then the challenge bytes. This proves possession for the
-  one-time grant challenge; it does not bind the signature to a particular
-  DataChannel or DTLS transport. The first connected alpha now targets a
-  versioned application-layer ECDH binding because neither the browser API nor
-  the current webrtc-rs public transport API exposes a DTLS exporter. A shared
-  crypto primitive in `ozma-client/src/service_channel_crypto.rs` now performs
-  X25519 ephemeral agreement, adapter-signature verification, client proof
-  signing, transcript-bound HKDF, role-specific Finished MACs, and sequenced
-  ChaCha20-Poly1305 framing. Local tests cover peer agreement, identity and
-  adapter-pin mismatch, Finished mismatch, tampering, and replay. This is not
-  wired into Connect or a DataChannel yet. The W3C API limitation is documented
-  in the [WebRTC specification](https://www.w3.org/TR/webrtc/); the Rust public
-  transport surface is visible in [webrtc-rs source](https://docs.rs/webrtc/latest/src/webrtc/peer_connection/transport/mod.rs.html).
-  Before use, Connect must publish and snapshot a separate adapter app-signing
-  key, the client must reuse the Connect offer nonce in its ECDH hello, and the
-  adapter must verify both the client proof and Finished before atomic ticket
-  consumption. Connect must verify the transcript against the grant and current
-  adapter key; both peers must verify Finished and encrypt every RPC frame. A
+- The first connected alpha uses versioned application-layer ECDH because the
+  browser API and current webrtc-rs public surface do not expose a DTLS exporter.
+  Private Connect v2 offers now snapshot a separate adapter Ed25519 app-signing
+  key, and private consume reconstructs the nonce-bound transcript and verifies
+  both the adapter and enrolled-client signatures before one-time ticket
+  consumption. The Rust primitive performs X25519 agreement, transcript-bound
+  HKDF, role-specific Finished MACs, and sequenced ChaCha20-Poly1305 framing.
+  Rust and Python share a transcript-hash conformance vector. The isolated
+  controller-service test now uses the authenticated crypto state to encrypt
+  RPC frames over a loopback DataChannel, but it still constructs the handshake
+  in process; bounded handshake wire messages, Connect signal orchestration,
+  adapter consume/renew calls, and a deployable adapter runtime remain open.
+  The earlier staging acceptance exercised the v1 challenge proof only; repeat
+  staging and external acceptance with v2 before enabling peers. A
   terminating-proxy test and reconnect with fresh key material remain required.
   Browser support is deferred until the enrolled proof-key operations work in
   WebCrypto. Private
@@ -239,19 +230,20 @@ route changes.
   dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
   helper with OpenH264/PipeWire dependencies and a Unix-socket protocol for
   video offers/candidates/bitrate, not the controller API. The new sidecar
-  must not expose an offer endpoint or accept peers until DTLS channel binding
-  is implemented and confirmed for that session. Verify its registered Connect
-  mTLS identity, complete the binding proof, and only then atomically consume
-  the grant. No peers may be enabled before this channel-binding gate passes.
-  Private Connect's adapter mTLS boundary, consume/renew routes, and bounded
-  signaling are already deployed and staging-accepted; the sidecar is the next
-  implementation slice, gated on channel binding. Its only controller HTTP calls are the fixed
+  must not expose an offer endpoint or accept peers until the v2 application-
+  layer handshake, pinned adapter signature, both Finished MACs, and encrypted
+  DataChannel frames are integrated. Verify the registered Connect mTLS
+  identity, then atomically consume only after both signatures and Finished
+  checks pass. No peers may be enabled before this gate passes. Private Connect
+  v2 offer and consume contracts now have local coverage, while deployed
+  staging acceptance still covers only v1; repeat it with v2. The sidecar is
+  the next implementation slice. Its only controller HTTP calls are the fixed
   `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
   trusted interface; it retains the selected user's controller JWT in memory
   for that session and never substitutes Connect credentials. Connect's
-  private mTLS listener/auth dependency, consume/status contract, and bounded
-  rendezvous are already available in staging; implementation of the sidecar
-  remains gated on channel binding.
+  private mTLS listener/auth dependency, v2 consume/renew contract, and bounded
+  rendezvous are implemented; live sidecar integration remains gated on the
+  v2 application-layer handshake.
   The existing `ozma-controller-service` package contains a local DataChannel
   test and fixed read-only RPC framing/dispatch, but it is not an integrated
   sidecar and does not use the typed signal APIs, mTLS identity, or admission
@@ -418,6 +410,15 @@ routes, root, and a controller health probe, so this does not satisfy the
 no-admin alpha requirement. Private Connect does not yet advertise QUIC config
 or manage the corresponding certificate lifecycle, and there is no external
 QUIC flow acceptance. Keep this transport behind that separate routed-IP gate.
+The public mesh implementation now has a direct-first `MeshQuicDirector` and
+a Quinn UDP socket over TURN with ChannelData and Send/Data fallback, bounded
+queueing, allocation refresh/expiry, and advertised relay endpoints only after
+successful allocation. The loopback TURN test server proves direct failure to
+relay fallback; it is not acceptance against an operated TURN service. Relay
+credentials are currently injected through a mesh config/environment for
+development; private Connect still must issue scoped credentials, advertise
+the capability/config, bind the exact `/32` authorization, and revoke live
+sessions.
 
 - Evaluate raw QUIC DATAGRAM over UDP/443 for unreliable IP packets and
   reliable QUIC streams for control/configuration. Define application packet
@@ -449,9 +450,10 @@ QUIC flow acceptance. Keep this transport behind that separate routed-IP gate.
   authorization freshness, revocation, reconnect, MTU/PMTUD, and failure
   isolation against the Melbourne relay and representative external networks.
 - The SDK's fuller QUIC/TURN roadmap also includes host/server-reflexive/relay
-  candidates, TURN allocation and refresh, selected-path telemetry, and reuse
-  of TURN for service sessions. These are additional work; the current
-  `ozma-mesh` DATAGRAM path is not MASQUE CONNECT-IP and is not TURN-relayed.
+  candidates, TURN allocation for native sessions, selected-path telemetry,
+  and reuse of TURN for service sessions. The new mesh path is TURN-relayed
+  raw QUIC DATAGRAM, not MASQUE CONNECT-IP over HTTP/3 and not Connect-issued
+  credentials; these remain distinct follow-up gates.
 - Use a versioned capability/transport response and explicit selection logic.
   Fail closed on downgrade, revoked identity, or unsupported policy; never
   expose arbitrary forwarding or LAN routes. Measure latency, throughput,

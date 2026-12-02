@@ -2185,15 +2185,15 @@ impl MeshService {
             )),
             None => Arc::new(
                 BoringtunMeshBackend::new_with_peer_endpoints_transport_and_quic(
-                identity,
-                private_key,
-                config.peers.clone(),
-                config.peer_endpoints.clone(),
-                config.capabilities.clone(),
-                config.cluster_key.clone(),
-                config.transport,
+                    identity,
+                    private_key,
+                    config.peers.clone(),
+                    config.peer_endpoints.clone(),
+                    config.capabilities.clone(),
+                    config.cluster_key.clone(),
+                    config.transport,
                     config.quic.clone(),
-                log.clone(),
+                    log.clone(),
                 ),
             ),
         };
