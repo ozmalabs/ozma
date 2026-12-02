@@ -61,6 +61,13 @@ pub mod codes {
     pub const CLIENT_CONFIG: &str = "client.config";
 }
 
+/// Maximum JSON control payload accepted from a peer before parsing.
+///
+/// Control messages can contain scene metadata, so this is intentionally
+/// larger than the usual event payload while still preventing a malformed
+/// peer from forcing an unbounded serde allocation.
+const MAX_CONTROL_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+
 /// One opaque media payload received from the node.
 ///
 /// Video payloads are complete encoded access units (all fragments joined);
@@ -499,10 +506,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
         loop {
             match self.transport.recv().await {
                 TransportEvent::Payload { channel, payload } if channel == self.control => {
-                    let message: ControlMessage =
-                        serde_json::from_slice(&payload).map_err(|error| {
-                            protocol_error(format!("Invalid control JSON from the node: {error}"))
-                        })?;
+                    let message = decode_control_payload(&payload)?;
                     match message {
                         ControlMessage::HelloAck {
                             session,
@@ -539,9 +543,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
     }
 
     fn handle_control(&mut self, payload: &[u8]) -> Result<Option<ClientEvent>, ApiError> {
-        let message: ControlMessage = serde_json::from_slice(payload).map_err(|error| {
-            protocol_error(format!("Invalid control JSON from the node: {error}"))
-        })?;
+        let message = decode_control_payload(payload)?;
         match message {
             ControlMessage::Error { error } => {
                 self.server_error = Some(error.clone());
@@ -657,6 +659,17 @@ impl<T: ChannelTransport> ClientDriver<T> {
 pub fn encode_control(message: &ControlMessage) -> Result<Vec<u8>, ApiError> {
     serde_json::to_vec(message)
         .map_err(|error| protocol_error(format!("Could not encode a control message: {error}")))
+}
+
+fn decode_control_payload(payload: &[u8]) -> Result<ControlMessage, ApiError> {
+    if payload.len() > MAX_CONTROL_PAYLOAD_BYTES {
+        return Err(protocol_error(format!(
+            "Control payload exceeds the {} byte limit",
+            MAX_CONTROL_PAYLOAD_BYTES
+        )));
+    }
+    serde_json::from_slice(payload)
+        .map_err(|error| protocol_error(format!("Invalid control JSON from the node: {error}")))
 }
 
 /// Find the first channel of `kind` in a negotiated map.
@@ -914,6 +927,13 @@ mod tests {
             )
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn oversized_control_payload_is_rejected_before_json_parsing() {
+        let payload = vec![b' '; MAX_CONTROL_PAYLOAD_BYTES + 1];
+        let error = decode_control_payload(&payload).unwrap_err();
+        assert_eq!(error.code, codes::CLIENT_PROTOCOL);
     }
 
     fn fragment(keyframe: bool, sequence: u64, index: u16, count: u16, payload: &[u8]) -> Vec<u8> {
