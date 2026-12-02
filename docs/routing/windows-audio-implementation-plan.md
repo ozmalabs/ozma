@@ -310,10 +310,17 @@ Windows runtime behavior has not yet been qualified.
   inactive. The backend always supplies `policy_applied=false`: this is
   observation and status reporting only, not enforcement of either policy.
   A Windows 2022 CI smoke check for the read-only host collector was added in
-  [974d1a4](https://github.com/ozmalabs/ozma/commit/974d1a4); run
-  [46990540616](https://github.com/ozmalabs/ozma/actions/runs/46990540616)
-  remains queued, so PowerShell execution and report validation have not yet
-  passed in CI.
+  [974d1a4](https://github.com/ozmalabs/ozma/commit/974d1a4). Inspection of its
+  first artifact exposed a bad `IMMDeviceCollection` IID; the collector and
+  smoke validation were corrected in
+  [dfb47e1](https://github.com/ozmalabs/ozma/commit/dfb47e1). The corrected
+  run's smoke job
+  [46992312177](https://github.com/ozmalabs/ozma/actions/runs/46992312177)
+  failed; its artifact shows successful empty render/capture enumeration on a
+  headless Server 2022 runner, unavailable default roles, and partial Core
+  Audio capability. This does not qualify physical devices. The failing step's
+  log is not available while another job in that workflow is still running, so
+  the smoke-check failure needs diagnosis before it can pass.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
@@ -730,6 +737,13 @@ making broad API changes.
   needed render and capture endpoints. Record its license, signature chain,
   supported Windows versions, channel limits, installation privileges,
   update path, and redistribution terms.
+- The reusable candidates reviewed so far do not clear the combined signing,
+  redistribution, and lifecycle requirements. A scoped Sysvad-derived driver
+  cost and effort estimate is documented in the [driver evaluation fallback
+  cost model](windows-audio-driver-evaluation.md#custom-sysvad-derived-driver-cost-model--planning-estimate).
+  That estimate is planning evidence only; it is not approval to build a driver
+  or purchase signing services. Driver go/no-go and install lifecycle gates
+  remain open.
 - Probe `IAudioChannelConfig` on representative physical devices. Separate
   endpoint configuration controls from channel mapping Ozma can perform in
   software.
