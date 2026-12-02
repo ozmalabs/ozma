@@ -129,6 +129,24 @@ fn plans_one_seat_per_display_with_sequential_ports_and_exact_argv() {
 }
 
 #[test]
+fn direct_registration_url_is_passed_to_each_child_node() {
+    let planner = MultiseatPlanner::new(PlannerOptions {
+        machine_name: "host".to_owned(),
+        register_url: Some("https://controller.example".to_owned()),
+        ..PlannerOptions::default()
+    });
+    let plan = planner
+        .plan(&[display(0, "HDMI-1", 0)], &full_group("1-1", 0))
+        .expect("plan");
+    let argv = &plan.seats[0].node_argv();
+    let register_url = argv
+        .windows(2)
+        .find(|pair| pair[0] == "--register-url")
+        .expect("direct registration argument");
+    assert_eq!(register_url[1], "https://controller.example");
+}
+
+#[test]
 fn planning_is_deterministic() {
     let displays = vec![display(1, "DP-2", 1920), display(0, "HDMI-1", 0)];
     let inputs = full_group("1-1", 0);

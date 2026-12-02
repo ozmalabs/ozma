@@ -58,6 +58,8 @@ pub struct PlannerOptions {
     pub machine_name: String,
     /// Node binary name or path.
     pub node_program: String,
+    /// Optional controller base URL passed to each node for direct registration.
+    pub register_url: Option<String>,
     /// Requested seat count. `None` means one seat per available display.
     pub seat_count: Option<usize>,
     /// Profile assigned to every planned seat.
@@ -79,6 +81,7 @@ impl Default for PlannerOptions {
             base_http_port: 7382,
             machine_name: "ozma".to_owned(),
             node_program: "ozma-node".to_owned(),
+            register_url: None,
             seat_count: None,
             profile: SeatProfile::Desktop,
             audio_sink_prefix: "ozma-seat".to_owned(),
@@ -636,6 +639,9 @@ impl MultiseatPlanner {
         let mut args = Vec::new();
         push_pair(&mut args, "--profile", "desktop");
         push_pair(&mut args, "--name", seat_id);
+        if let Some(register_url) = self.options.register_url.as_deref() {
+            push_pair(&mut args, "--register-url", register_url);
+        }
         push_pair(&mut args, "--hid-udp-port", ports.udp.to_string());
         push_pair(&mut args, "--http-port", ports.http.to_string());
         push_pair(&mut args, "--input-provider", "uinput");

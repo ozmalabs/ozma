@@ -82,6 +82,11 @@ struct Args {
     #[arg(long, default_value = DEFAULT_NODE_BIN, value_name = "PATH")]
     node_bin: PathBuf,
 
+    /// Controller base URL passed to every child `ozma-node` for direct registration.
+    /// Avoids relying on mDNS when the supervisor and controller are on separate networks.
+    #[arg(long, value_name = "URL")]
+    register_url: Option<String>,
+
     /// First HID UDP port; seat N gets this value plus N.
     #[arg(long, default_value_t = 7331)]
     base_port: u16,
@@ -324,6 +329,7 @@ async fn main() -> Result<(), ozma_multiseat::MultiseatError> {
         base_http_port: args.base_http_port,
         machine_name: args.machine_name.clone(),
         node_program: args.node_bin.to_string_lossy().into_owned(),
+        register_url: args.register_url.clone(),
         seat_count: args.seats,
         profile,
         audio_sink_prefix: "ozma-seat".to_owned(),
@@ -921,6 +927,27 @@ fn print_scanout_status(status: &DrmScanoutStatus) {
 }
 
 fn validate(args: &Args) -> Result<(), ozma_multiseat::MultiseatError> {
+    if let Some(value) = args.register_url.as_deref() {
+        let invalid = || {
+            ozma_multiseat::MultiseatError::Supervisor(
+                "--register-url must be an HTTP(S) base URL without credentials, query, or fragment"
+                    .to_owned(),
+            )
+        };
+        let Some((scheme, rest)) = value.trim().split_once("://") else {
+            return Err(invalid());
+        };
+        let authority = rest.split('/').next().unwrap_or_default();
+        if !matches!(scheme, "http" | "https")
+            || authority.is_empty()
+            || authority.contains('@')
+            || value.chars().any(char::is_whitespace)
+            || value.contains('?')
+            || value.contains('#')
+        {
+            return Err(invalid());
+        }
+    }
     if args.base_port == 0 || args.base_http_port == 0 {
         return Err(ozma_multiseat::MultiseatError::Supervisor(
             "--base-port and --base-http-port must be non-zero".to_owned(),
@@ -1625,4 +1652,31 @@ fn write_response(stream: &mut TcpStream, code: &str, content_type: &str, body: 
         body.len()
     );
     let _ = stream.write_all(response.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate, Args};
+    use clap::Parser;
+
+    #[test]
+    fn register_url_accepts_http_base_and_rejects_embedded_credentials_or_tokens() {
+        let valid = Args::try_parse_from([
+            "ozma-multiseat",
+            "--register-url",
+            "https://controller.example/ozma",
+        ])
+        .unwrap();
+        assert!(validate(&valid).is_ok());
+
+        for invalid in [
+            "ftp://controller.example",
+            "https://user:pass@controller.example",
+            "https://controller.example/?token=secret",
+            "https://controller.example/#fragment",
+        ] {
+            let args = Args::try_parse_from(["ozma-multiseat", "--register-url", invalid]).unwrap();
+            assert!(validate(&args).is_err(), "unexpectedly accepted {invalid}");
+        }
+    }
 }

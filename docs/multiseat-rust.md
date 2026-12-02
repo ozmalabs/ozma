@@ -42,6 +42,15 @@ consume each node's seat report when present, group the independent per-seat
 node registrations for display, and fall back to the historical name/metadata
 grouping for older nodes without merging them or taking over seat lifecycle.
 
+The supervisor accepts `--register-url <HTTP(S) base URL>` and forwards it to
+every child `ozma-node`. This supports direct controller registration when
+mDNS does not cross the supervisor/controller network boundary. The URL cannot
+contain userinfo, query parameters, or fragments; configure node authentication
+separately with the child's `OZMA_API_TOKEN` environment and the controller's
+node-token store.
+See [`phase4-multiseat-registration-report.md`](phase4-multiseat-registration-report.md)
+for the implementation and verification record.
+
 The Python baseline in [`agent/multiseat`](../agent/multiseat) remains the
 runnable multi-seat implementation. The plan and phase status are in
 [`multi-seat-plan.md`](multi-seat-plan.md); the desktop node contract is in
@@ -1186,6 +1195,7 @@ Configuration:
 | Flag | Meaning |
 |---|---|
 | `--node-bin PATH` | Node binary (default `ozma-node`). |
+| `--register-url URL` | Pass an HTTP(S) controller base URL to every child for direct registration; rejects embedded credentials, queries, and fragments. |
 | `--base-port N` | First HID UDP port; seat N gets `N + seat`. |
 | `--base-http-port N` | First HTTP port; seat N gets `N + seat`. |
 | `--status-port N` | Loopback status/metrics listener; `0` disables. |
