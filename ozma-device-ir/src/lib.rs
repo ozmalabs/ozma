@@ -12,7 +12,7 @@ mod validate;
 
 pub use artifact::{
     compile, decode_artifact, ArtifactError, CompiledArtifact, DEVICE_ARTIFACT_VERSION,
-    DEVICE_RUNTIME_ABI,
+    DEVICE_RUNTIME_ABI, MAX_ARTIFACT_BYTES,
 };
 pub use execute::{
     execute_control, execute_init, execute_sample, BusAction, DeviceInstance, DeviceIo,
