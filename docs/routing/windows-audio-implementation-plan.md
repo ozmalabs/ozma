@@ -309,18 +309,25 @@ Windows runtime behavior has not yet been qualified.
   `PinnedUnavailable` when a selected endpoint is known to be absent or
   inactive. The backend always supplies `policy_applied=false`: this is
   observation and status reporting only, not enforcement of either policy.
+  The Windows status integration passed in
+  [run 46991351983](https://github.com/ozmalabs/ozma/actions/runs/46991351983),
+  and the graph-snapshot change observer tests passed in
+  [run 46992024736](https://github.com/ozmalabs/ozma/actions/runs/46992024736).
   A Windows 2022 CI smoke check for the read-only host collector was added in
   [974d1a4](https://github.com/ozmalabs/ozma/commit/974d1a4). Inspection of its
   first artifact exposed a bad `IMMDeviceCollection` IID; the collector and
   smoke validation were corrected in
   [dfb47e1](https://github.com/ozmalabs/ozma/commit/dfb47e1). The corrected
-  run's smoke job
-  [46992312177](https://github.com/ozmalabs/ozma/actions/runs/46992312177)
-  failed; its artifact shows successful empty render/capture enumeration on a
-  headless Server 2022 runner, unavailable default roles, and partial Core
-  Audio capability. This does not qualify physical devices. The failing step's
-  log is not available while another job in that workflow is still running, so
-  the smoke-check failure needs diagnosis before it can pass.
+  Windows collector smoke job passed in
+  [run 46993910683](https://github.com/ozmalabs/ozma/actions/runs/46993910683)
+  after the CI capability lookup was fixed in
+  [f162b42](https://github.com/ozmalabs/ozma/commit/f162b42). Its uploaded
+  report records successful render/capture endpoint enumeration with empty
+  lists on a headless Windows Server 2022 runner, no default endpoints for any
+  role, and `core_audio=partial`. This verifies PowerShell execution, Core
+  Audio enumeration, and partial-report behavior on that runner; it does not
+  qualify physical endpoints or audio behavior. The separate Rust Windows job
+  in run 46993910683 is still queued.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
