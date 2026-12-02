@@ -5,12 +5,15 @@
 
 ## Decision summary
 
-Use [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
-as the first Windows prototype candidate because it is Sysvad-derived, has
-source available under MIT plus Microsoft Public License terms, and publishes
-a release described as signed. Do not treat that release as an approved Ozma
-dependency yet: confirm the package's current Microsoft kernel-driver signing
-trust, endpoint behavior, and redistribution terms on clean Windows systems.
+Keep [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
+as an evaluation candidate, but do not integrate or distribute its current
+release yet. The repository [README](https://github.com/VirtualDrivers/Virtual-Audio-Driver#readme)
+warns that the beta requires test signing. The [25.7.14 release page](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14)
+labels the package signed and names SignPath.io and the SignPath Foundation,
+but that note does not establish Microsoft Hardware Dev Center signing,
+retail Windows trust, Windows certification, or a successful clean install with
+normal security settings. Inspect the exact `.sys`, `.cat`, and `.inf` package
+and complete a clean retail-mode install before changing this recommendation.
 
 If it fails those checks, evaluate a commercial arrangement for VB-Audio
 Matrix's VAIO endpoints or scope an Ozma-maintained Sysvad-derived driver.
@@ -21,7 +24,7 @@ provider is selected.
 
 | Candidate | Relevant capabilities | License and distribution | Assessment |
 |---|---|---|---|
-| **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README lists Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The latest release page lists `25.7.14` and says it was signed through SignPath.io with a SignPath Foundation certificate. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the release package before redistribution. The release's SignPath description alone does not establish current Windows kernel Code Integrity acceptance. | **Prototype first.** Validate current signature trust, actual endpoint transport, formats, multi-instance behavior, and installer lifecycle before adoption. |
+| **VirtualDrivers/Virtual-Audio-Driver** | Exposes a virtual speaker and microphone endpoint. Its README lists Windows 10 build 1903+ and Windows 11, x64 tested and ARM64, with formats up to 192 kHz / 32-bit. The [25.7.14 release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14) is labeled “Signed” and names SignPath.io and the SignPath Foundation. The repository README also warns that the beta requires test signing. | Repository says its original code is MIT and Microsoft sample-derived code is MS-PL. Inspect notices for source changes and the exact release package before redistribution. Neither the release label nor the certificate note proves Microsoft Hardware Dev Center signing, retail-mode Code Integrity acceptance, Windows certification, or a clean install with normal security settings. | **Evaluation only; hold integration/distribution.** Reconsider only after exact package signature inspection and clean retail-mode installation. |
 | **VB-Audio Matrix / VAIO** | Matrix documents a real-time routing matrix and virtual I/O with up to eight playback and eight recording endpoints, each up to eight channels. VAIO is documented for MME, WASAPI, DirectX, and KS applications. | Proprietary product with vendor licensing. VB-Audio's licensing page requires a license for redistribution/resale and gives conditions for donationware distribution; Matrix is included in its list of products requiring a purchased license. | **Feature benchmark or commercial inquiry.** Do not assume the driver can be separated from Matrix or bundled with Ozma without a written vendor agreement. |
 | **VB-CABLE** | A single virtual cable forwards audio sent to its playback side to its recording side. It can demonstrate a basic app-to-app path but is not a configurable multi-endpoint graph. | Vendor distribution conditions apply. VB-Audio says the A+B and C+D products cannot be redistributed or bundled; standard VB-CABLE has attribution/donationware requirements. | **Fallback for local experiments only.** Not Ozma's built-in graph provider. |
 | **Scream** | Sysvad-derived virtual network sound card that publishes playback as a network PCM stream. | MS-PL. Its installation guidance says newer Windows 10 systems may reject the driver and Windows 11 installation requires disabling Secure Boot and enabling test-signing. | **Reject for retail Ozma distribution.** It is oriented around network audio and its documented Windows 11 install path is unsuitable for users. |
@@ -46,12 +49,34 @@ require an EV certificate associated with the Hardware Developer Program.
 Attestation signing and WHCP/HLK signing have different purposes and release
 properties. Cross-signing is no longer an acceptable path for new drivers.
 
+### Current Virtual Audio Driver evidence
+
+The upstream [README](https://github.com/VirtualDrivers/Virtual-Audio-Driver#readme)
+states that the software is in beta and requires test signing. Its installation
+section describes test signing as optional for a test-signed driver and says a
+production-signed driver can skip that step; this is general guidance, not
+evidence that the current release is production signed. The [25.7.14 release
+page](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14)
+labels the release “Signed” and attributes signing to SignPath.io with a
+SignPath Foundation certificate.
+
+Those public statements do **not** establish Microsoft Hardware Dev Center
+signing, retail Windows kernel trust, WHQL/WHCP certification, or successful
+installation with Secure Boot and normal Code Integrity settings. The signing
+certificate note alone does not identify which exact `.sys`, `.cat`, or `.inf`
+files are covered, their signature chains, or whether the installed driver is
+accepted on a clean retail system. These facts remain unverified for the exact
+release package. Keep the candidate at evaluation status until the package is
+inspected and installation succeeds without enabling test mode or changing
+driver-signature enforcement.
+
 Therefore, a GitHub release badge or a release note saying “signed” is not
-enough to approve a driver. Verify the `.sys`, catalog (`.cat`), INF, package
-signature chain, and the install result on supported Windows configurations.
-Record whether the final distributed package is Microsoft Hardware Dev Center
-signed, which publisher appears to Windows, and whether the signed package can
-be redistributed under the source and binary terms.
+enough to approve a driver. Verify the `.sys`, catalog (`.cat`), INF/catalog
+relationship, package signature chain, and the install result on supported
+Windows configurations. Record whether the final distributed package is
+Microsoft Hardware Dev Center signed, which publisher appears to Windows, and
+whether the signed package can be redistributed under the source and binary
+terms.
 
 Any bundled driver installer must clearly disclose the driver component,
 request elevation only for installation/removal actions, verify package hashes
@@ -72,6 +97,11 @@ Boot changes, or driver-signature enforcement changes.
 - [ ] Inspect Authenticode signatures on all driver binaries and the catalog.
   Record signer, certificate chain, timestamp, revocation state, and signature
   verification result.
+- [ ] For Virtual-Audio-Driver `25.7.14`, inspect the actual release assets and
+  extracted package; verify the `.sys` signature and catalog signature/chain,
+  confirm the INF is covered by the signed catalog, and record hashes for the
+  exact files examined. Do not substitute the SignPath release note for this
+  inspection.
 - [ ] Confirm whether the package bears a Microsoft Hardware Dev Center
   signature suitable for current retail Windows and the intended deployment
   path; do not infer this from an installer signature or GitHub release text.
@@ -80,8 +110,10 @@ Boot changes, or driver-signature enforcement changes.
 
 ### Clean Windows installation matrix
 
-- [ ] Install and uninstall on clean Windows 11 x64 with Secure Boot and Memory
-  Integrity/VBS left at their normal user settings.
+- [ ] Install and uninstall the exact candidate package on a clean retail
+  Windows 11 x64 system with Secure Boot and Memory Integrity/VBS left at their
+  normal user settings. Confirm the driver loads without test-signing mode or
+  security-setting changes.
 - [ ] Repeat on supported Windows 10 x64 builds and Windows 11 ARM64 if Ozma
   intends to support those targets.
 - [ ] Verify install, update, rollback, and removal using the proposed Ozma
@@ -113,12 +145,15 @@ Boot changes, or driver-signature enforcement changes.
 
 ### Decision gate
 
-Adopt the candidate only if all of the following are true:
+Do not integrate or distribute the Virtual Audio Driver candidate unless all
+of the following are true:
 
-1. The exact release package installs on the supported clean Windows matrix
-   with Secure Boot and normal code-integrity settings enabled.
-2. The Windows trust chain is verified and the package is legally redistributable
-   in the intended Ozma distribution model.
+1. The exact `.sys`/`.cat`/INF package and signature chain are inspected, and
+   the driver installs on the supported clean Windows matrix with Secure Boot
+   and normal code-integrity settings enabled, without test signing.
+2. Microsoft Hardware Dev Center signing/retail trust is verified for the
+   exact distributed package, and redistribution is legally allowed in the
+   intended Ozma distribution model.
 3. Render and capture endpoints implement a usable bidirectional user-mode
    audio path, including simultaneous endpoint pairs needed by the Ozma graph.
 4. Routing is stable under app restart and device hot-plug, and latency,
