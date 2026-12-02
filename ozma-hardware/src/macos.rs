@@ -1091,7 +1091,7 @@ fn parse_bytes(value: &Value) -> Option<u64> {
         }),
         Value::String(text) => {
             let number = parse_first_f64(text)?;
-            if number < 0.0 {
+            if !number.is_finite() || number < 0.0 {
                 return None;
             }
             let lower = text.to_ascii_lowercase();
@@ -1106,7 +1106,11 @@ fn parse_bytes(value: &Value) -> Option<u64> {
             } else {
                 1.0
             };
-            Some((number * multiplier) as u64)
+            let bytes = number * multiplier;
+            if !bytes.is_finite() || bytes > u64::MAX as f64 {
+                return None;
+            }
+            Some(bytes as u64)
         }
         _ => None,
     }
@@ -1845,6 +1849,12 @@ mod tests {
         assert_eq!(
             parse_bytes(&serde_json::Value::String("2 TB".to_string())),
             Some(2_000_000_000_000)
+        );
+        assert_eq!(
+            parse_bytes(&serde_json::Value::String(
+                "999999999999999999999999 bytes".to_string(),
+            )),
+            None
         );
         assert_eq!(parse_bytes(&serde_json::Value::from(1234)), Some(1234));
         assert_eq!(parse_bytes(&serde_json::Value::Null), None);
