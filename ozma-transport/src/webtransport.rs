@@ -961,7 +961,9 @@ impl FrameDecoder {
                 if length > self.max_payload {
                     return Err(payload_too_large(channel, length, self.max_payload));
                 }
-                let end = HEADER + length;
+                let end = checked_frame_end(length).ok_or_else(|| {
+                    payload_too_large(channel, length, self.max_payload.min(usize::MAX - HEADER))
+                })?;
                 if self.buffer.len() < end {
                     break;
                 }
@@ -987,7 +989,13 @@ impl FrameDecoder {
                         self.max_payload,
                     ));
                 }
-                HEADER + length
+                checked_frame_end(length).ok_or_else(|| {
+                    payload_too_large(
+                        ChannelId::new(self.buffer[0]),
+                        length,
+                        self.max_payload.min(usize::MAX - HEADER),
+                    )
+                })?
             };
             let take = (target - self.buffer.len()).min(pending.len());
             self.buffer.extend_from_slice(&pending[..take]);
@@ -995,6 +1003,10 @@ impl FrameDecoder {
         }
         Ok(frames)
     }
+}
+
+fn checked_frame_end(length: usize) -> Option<usize> {
+    5usize.checked_add(length)
 }
 
 #[cfg(test)]
@@ -1058,5 +1070,10 @@ mod tests {
         assert_eq!(frames[0].1.as_ref(), b"hello");
         assert_eq!(frames[1].0, ChannelId::AUDIO);
         assert_eq!(frames[1].1.as_ref(), b"world");
+    }
+
+    #[test]
+    fn decoder_frame_end_rejects_length_overflow() {
+        assert_eq!(checked_frame_end(usize::MAX), None);
     }
 }
