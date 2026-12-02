@@ -134,7 +134,17 @@ impl VbanHeader {
     ) -> Self {
         let mut name = [0u8; 16];
         let bytes = stream_name.as_bytes();
-        let len = bytes.len().min(16);
+        // Keep the fixed-width field valid UTF-8 when truncation falls in the
+        // middle of a multi-byte character.  `stream_name_str` should expose
+        // the retained prefix rather than losing the entire name.
+        let mut len = 0;
+        for (index, character) in stream_name.char_indices() {
+            let end = index + character.len_utf8();
+            if end > 16 {
+                break;
+            }
+            len = end;
+        }
         name[..len].copy_from_slice(&bytes[..len]);
 
         Self {
@@ -322,6 +332,12 @@ mod tests {
     #[test]
     fn header_stream_name() {
         assert_eq!(make_header().stream_name_str(), "Stream1");
+    }
+
+    #[test]
+    fn header_stream_name_truncates_at_utf8_boundary() {
+        let h = VbanHeader::new_audio(3, 1, 1, data_format::INT16, "123456789012345é", 0);
+        assert_eq!(h.stream_name_str(), "123456789012345");
     }
 
     #[test]
