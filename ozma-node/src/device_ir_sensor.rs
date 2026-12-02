@@ -429,6 +429,35 @@ mod tests {
         }
     }
 
+    struct Sht31Bus;
+
+    impl i2c::I2cBackend for Sht31Bus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(&self, _: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [i2c::I2cRdwrOp { kind: Write(command), .. }] if command == &[0x24, 0x00] => {
+                    Ok(vec![vec![]])
+                }
+                [i2c::I2cRdwrOp { kind: Read(6), .. }] => {
+                    Ok(vec![vec![0x66, 0x66, 0x93, 0x80, 0x00, 0xa2]])
+                }
+                _ => panic!("unexpected SHT31 transaction: {messages:?}"),
+            }
+        }
+    }
+
     fn si_crc8(bytes: &[u8]) -> u8 {
         let mut crc = 0;
         for byte in bytes {
@@ -472,6 +501,31 @@ mod tests {
         let metrics = sensor.metrics_json().unwrap();
         assert_eq!(metrics["sensor.si7021.relative_humidity"], 56.5);
         assert_eq!(metrics["sensor.si7021.temperature"], 24.66);
+    }
+
+    #[test]
+    fn migrated_sht31_definition_runs_through_the_node_provider() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/sht31.device.json")).unwrap();
+        let artifact = ozma_device_ir::decode_artifact(
+            &ozma_device_ir::compile(&spec).unwrap(),
+        )
+        .unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x44".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Sht31Bus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
+
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["temperature"], 25.0);
+        assert_eq!(latest["values"]["relative_humidity"], 50.0);
     }
 
     #[test]

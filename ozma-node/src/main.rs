@@ -4107,17 +4107,18 @@ async fn run() -> std::process::ExitCode {
         {
             let sensor: Result<Arc<dyn expansion_sensors::ExpansionSensor>, String> =
                 match args.expansion_sensor_type.to_ascii_lowercase().as_str() {
-                    "sht31" => expansion_sensors::I2cSht31Reader::new(
-                        bus,
-                        args.expansion_sensor_i2c_address,
-                    )
-                    .and_then(|reader| {
-                        expansion_sensors::Sht31Sensor::new(
-                            Arc::new(reader),
-                            args.expansion_sensor_i2c_address,
-                        )
-                    })
-                    .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>),
+                    "sht31" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "sht31")
+                        .ok_or_else(|| "embedded SHT31 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "si7021" => embedded_devices
                         .iter()
                         .find(|artifact| artifact.device_id == "si7021")

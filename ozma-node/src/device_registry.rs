@@ -6,12 +6,13 @@ use std::io::Read;
 use std::path::Path;
 
 const SI7021: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/si7021.device-artifact.json"));
+const SHT31: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sht31.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
 /// opened; callers may select a definition only after bus capabilities and
 /// addresses have been explicitly configured.
 pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
-    Ok(vec![decode_artifact(SI7021)?])
+    Ok(vec![decode_artifact(SI7021)?, decode_artifact(SHT31)?])
 }
 
 /// Load one explicitly configured artifact. Input is bounded before JSON
@@ -47,6 +48,13 @@ mod tests {
             "ozma-device-ir-{name}-{}-{nonce}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn embedded_catalog_contains_migrated_sht31_definition() {
+        let catalog = embedded_catalog().unwrap();
+        assert!(catalog.iter().any(|artifact| artifact.device_id == "si7021"));
+        assert!(catalog.iter().any(|artifact| artifact.device_id == "sht31"));
     }
 
     #[test]
