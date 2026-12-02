@@ -884,7 +884,7 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, `scd40`, `lis3dh`, `adxl345`, or external `device-ir`).
+    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, `scd40`, `lis3dh`, `adxl345`, `stusb4500`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
 
@@ -914,6 +914,15 @@ pub struct Args {
         value_parser = clap::value_parser!(u16)
     )]
     pub bme280_i2c_address: u16,
+
+    /// STUSB4500 7-bit I²C address selected by ADDR0/ADDR1 pins (0x28..=0x2b).
+    #[arg(
+        long,
+        env = "OZMA_STUSB4500_I2C_ADDRESS",
+        default_value = "40",
+        value_parser = clap::value_parser!(u16)
+    )]
+    pub stusb4500_i2c_address: u16,
 
     /// INA226 7-bit I²C address (0x40–0x4f, selected by A0/A1 pins).
     #[arg(
@@ -4281,6 +4290,24 @@ async fn run() -> std::process::ExitCode {
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
+                    "stusb4500" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "stusb4500")
+                        .ok_or_else(|| "embedded STUSB4500 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            let address = expansion_sensors::validate_configured_address(
+                                args.stusb4500_i2c_address,
+                                &expansion_sensors::STUSB4500_I2C_ADDRESSES,
+                                "STUSB4500",
+                            )?;
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                                u16::from(address),
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "device-ir" => external_device_ir
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
@@ -4293,7 +4320,7 @@ async fn run() -> std::process::ExitCode {
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, lis3dh, adxl345, or device-ir"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, lis3dh, adxl345, stusb4500, or device-ir"
                     )),
                 };
             match sensor {

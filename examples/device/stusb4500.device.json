@@ -1,0 +1,486 @@
+{
+  "ir_version": 1,
+  "id": "stusb4500",
+  "name": "STUSB4500 read-only Type-C status telemetry",
+  "provenance": {
+    "source": "https://www.st.com/resource/en/datasheet/stusb4500.pdf",
+    "revision": "DS12499 Rev 8; UM2650 Rev 3",
+    "references": [
+      {
+        "locator": "UM2650 Rev 3 \u00a72, register map: PORT_STATUS_1 0x0E, CC_STATUS 0x11, TYPEC_STATUS 0x15",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "UM2650 Rev 3 \u00a73.9, PORT_STATUS_1 fields; \u00a73.12 CC_STATUS fields; \u00a73.16 TYPEC_STATUS fields",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "STUSB4500 address pins ADDR0/ADDR1 select 7-bit addresses 0x28\u20130x2B per DS12499",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "i2c",
+      "kind": "i2c",
+      "address": 40,
+      "ten_bit": false
+    }
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          14
+        ],
+        "read_length": 1,
+        "into": "port_status_1"
+      },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          17
+        ],
+        "read_length": 1,
+        "into": "cc_status"
+      },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          21
+        ],
+        "read_length": 1,
+        "into": "typec_status"
+      },
+      {
+        "op": "emit",
+        "output": "attached",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "slice",
+            "value": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "port_status_1"
+              },
+              "offset": 0,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "offset": 0,
+            "width": 1,
+            "signed": false
+          },
+          "right": {
+            "fn": "const",
+            "value": 1
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "attached_device",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "port_status_1"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 5,
+          "width": 3,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "power_mode",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "port_status_1"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 3,
+          "width": 1,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "data_mode",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "port_status_1"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 2,
+          "width": 1,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "looking_for_connection",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "slice",
+            "value": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "cc_status"
+              },
+              "offset": 0,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "offset": 5,
+            "width": 1,
+            "signed": false
+          },
+          "right": {
+            "fn": "const",
+            "value": 1
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "connect_result",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "cc_status"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 4,
+          "width": 1,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "cc1_state",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "cc_status"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 0,
+          "width": 2,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "cc2_state",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "cc_status"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 2,
+          "width": 2,
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "reverse_cc2",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "slice",
+            "value": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "typec_status"
+              },
+              "offset": 0,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "offset": 7,
+            "width": 1,
+            "signed": false
+          },
+          "right": {
+            "fn": "const",
+            "value": 1
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "typec_fsm_state",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "typec_status"
+            },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "offset": 0,
+          "width": 5,
+          "signed": false
+        }
+      }
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {
+      "id": "attached",
+      "kind": "binary_sensor",
+      "unit": "boolean",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for PORT_STATUS_1; attached bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "attached_device",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for PORT_STATUS_1; attached_device bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "power_mode",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for PORT_STATUS_1; power_mode bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "data_mode",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for PORT_STATUS_1; data_mode bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "looking_for_connection",
+      "kind": "binary_sensor",
+      "unit": "boolean",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for CC_STATUS; looking_for_connection bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "connect_result",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for CC_STATUS; connect_result bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cc1_state",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for CC_STATUS; cc1_state bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cc2_state",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for CC_STATUS; cc2_state bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "reverse_cc2",
+      "kind": "binary_sensor",
+      "unit": "boolean",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for TYPEC_STATUS; reverse_cc2 bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "typec_fsm_state",
+      "kind": "sensor",
+      "unit": "enum",
+      "provenance": {
+        "source": "https://www.st.com/resource/en/user_manual/um2650-the-stusb4500-software-programing-guide-stmicroelectronics.pdf",
+        "references": [
+          {
+            "locator": "UM2650 Rev 3 \u00a73 register definition for TYPEC_STATUS; typec_fsm_state bit field",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "target": "/program/sample",
+      "references": [
+        {
+          "locator": "UM2650 Rev 3 \u00a72 register map; all read transactions are pointer+read only; PORT_STATUS_0, ALERT_STATUS_1, and transition registers are deliberately omitted due read-clear semantics",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/3",
+      "references": [
+        {
+          "locator": "UM2650 Rev 3 \u00a73.9 PORT_STATUS_1: ATTACHED_DEVICE [7:5], POWER_MODE [3], DATA_MODE [2], ATTACH [0]",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/4",
+      "references": [
+        {
+          "locator": "UM2650 Rev 3 \u00a73.12 CC_STATUS: LOOKING_4_CONNECTION [5], CONNECT_RESULT [4], CC2_STATE [3:2], CC1_STATE [1:0]",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/8",
+      "references": [
+        {
+          "locator": "UM2650 Rev 3 \u00a73.16 TYPEC_STATUS: REVERSE [7], TYPEC_FSM_STATE [4:0]",
+          "confidence": "datasheet"
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "max_steps": 13,
+    "max_total_delay_ms": 0,
+    "max_transfer_bytes": 2,
+    "max_repeat_count": 1,
+    "max_variables": 3,
+    "minimum_sampling_interval_ms": 2000
+  }
+}

@@ -14,6 +14,7 @@ const SCD40: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/scd40.device-arti
 const LIS3DH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lis3dh.device-artifact.json"));
 const ADXL345: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/adxl345.device-artifact.json"));
 const WS2812: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ws2812.device-artifact.json"));
+const STUSB4500: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stusb4500.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
 /// opened; callers may select a definition only after bus capabilities and
@@ -29,6 +30,7 @@ pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
         decode_artifact(LIS3DH)?,
         decode_artifact(ADXL345)?,
         decode_artifact(WS2812)?,
+        decode_artifact(STUSB4500)?,
     ])
 }
 
@@ -68,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn embedded_catalog_contains_migrated_sht31_definition() {
+    fn embedded_catalog_contains_current_device_definitions() {
         let catalog = embedded_catalog().unwrap();
         assert!(
             catalog
@@ -107,6 +109,7 @@ mod tests {
                 .iter()
                 .any(|artifact| artifact.device_id == "ws2812")
         );
+        assert!(catalog.iter().any(|artifact| artifact.device_id == "stusb4500"));
     }
 
     #[test]

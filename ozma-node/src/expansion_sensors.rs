@@ -11,6 +11,7 @@ pub const HISTORY_CAPACITY: usize = 300;
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const SHT31_DEFAULT_ADDRESS: u16 = 0x44;
 pub const SHT31_ALT_ADDRESS: u16 = 0x45;
+pub const STUSB4500_I2C_ADDRESSES: [u16; 4] = [0x28, 0x29, 0x2a, 0x2b];
 pub const INA226_I2C_ADDRESSES: [u16; 16] = [
     0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
     0x4e, 0x4f,
@@ -167,5 +168,18 @@ mod tests {
             0x77
         );
         assert!(validate_configured_address(0x75, &[0x76, 0x77], "BME280").is_err());
+    }
+
+    #[test]
+    fn validates_stusb4500_address_pins() {
+        for address in STUSB4500_I2C_ADDRESSES {
+            assert_eq!(
+                validate_configured_address(address, &STUSB4500_I2C_ADDRESSES, "STUSB4500")
+                    .unwrap(),
+                address as u8
+            );
+        }
+        assert!(validate_configured_address(0x27, &STUSB4500_I2C_ADDRESSES, "STUSB4500").is_err());
+        assert!(validate_configured_address(0x2c, &STUSB4500_I2C_ADDRESSES, "STUSB4500").is_err());
     }
 }

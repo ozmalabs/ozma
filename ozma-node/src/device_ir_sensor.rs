@@ -969,6 +969,97 @@ mod tests {
         assert!(error.contains("--i2c-allow 1:0x62"));
     }
 
+    struct Stusb4500ProviderBus;
+
+    impl i2c::I2cBackend for Stusb4500ProviderBus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(
+            &self,
+            bus: u16,
+            messages: &[i2c::I2cRdwrOp],
+        ) -> Result<Vec<Vec<u8>>, BusError> {
+            assert_eq!(bus, 1);
+            assert!(messages.iter().all(|message| message.address == 0x2b));
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [
+                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
+                    i2c::I2cRdwrOp { kind: Read(1), .. },
+                ] if pointer == &[0x0e] => Ok(vec![vec![], vec![0x21]]),
+                [
+                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
+                    i2c::I2cRdwrOp { kind: Read(1), .. },
+                ] if pointer == &[0x11] => Ok(vec![vec![], vec![0x16]]),
+                [
+                    i2c::I2cRdwrOp { kind: Write(pointer), .. },
+                    i2c::I2cRdwrOp { kind: Read(1), .. },
+                ] if pointer == &[0x15] => Ok(vec![vec![], vec![0x82]]),
+                _ => panic!("unexpected STUSB4500 transaction: {messages:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn stusb4500_catalog_provider_reads_only_status_registers_and_decodes_fields() {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/stusb4500.device.json"
+        ))
+        .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x2b".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Stusb4500ProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let sensor = DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x2b)
+            .unwrap();
+        assert_eq!(sensor.address(), 0x2b);
+        assert_eq!(sensor.sampling_interval(), Duration::from_secs(2));
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["attached"], true);
+        assert_eq!(latest["values"]["attached_device"].as_f64(), Some(1.0));
+        assert_eq!(latest["values"]["power_mode"].as_f64(), Some(0.0));
+        assert_eq!(latest["values"]["data_mode"].as_f64(), Some(0.0));
+        assert_eq!(latest["values"]["looking_for_connection"], false);
+        assert_eq!(latest["values"]["connect_result"].as_f64(), Some(1.0));
+        assert_eq!(latest["values"]["cc1_state"].as_f64(), Some(2.0));
+        assert_eq!(latest["values"]["cc2_state"].as_f64(), Some(1.0));
+        assert_eq!(latest["values"]["reverse_cc2"], true);
+        assert_eq!(latest["values"]["typec_fsm_state"].as_f64(), Some(2.0));
+
+        let denied_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x28".to_owned()])
+            .unwrap();
+        let denied_state = BusState::with_backends(
+            denied_config,
+            Arc::new(Stusb4500ProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus_with_address(&artifact, denied_state, 1, 0x2b) {
+            Ok(_) => panic!("STUSB4500 reads must require the exact address allowlist"),
+            Err(error) => error,
+        };
+        assert!(error.contains("--i2c-allow 1:0x2b"));
+    }
+
     struct Lis3dhProviderBus;
 
     impl i2c::I2cBackend for Lis3dhProviderBus {

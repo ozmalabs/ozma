@@ -421,6 +421,20 @@ exact `--i2c-allow 1:0x53` requirement. See
 [`docs/device-ir-adxl345-acceptance.md`](device-ir-adxl345-acceptance.md).
 This newly enables a declared sensor and has no live hardware validation.
 
+**STUSB4500 read-only telemetry:** [`examples/device/stusb4500.device.json`](../examples/device/stusb4500.device.json)
+adds newly enabled Type-C status reads through the existing `DeviceIrSensor`
+and I²C allowlist path. It reads only the read-only `PORT_STATUS_1` (`0x0E`),
+`CC_STATUS` (`0x11`), and `TYPEC_STATUS` (`0x15`) registers, decodes their
+documented fields, and declares a 2000 ms minimum sampling interval. The
+operator selects `--expansion-sensor-type stusb4500`, the I²C bus, and an
+address in `0x28..=0x2B`, with an exact `--i2c-allow BUS:ADDRESS` entry. It
+does not write PDOs, reset the controller, or control VBUS. Transcript and
+provider coverage validates the register reads, decoded outputs, address
+override, and allowlist rejection. This is new telemetry support, not a
+migration of `node/usb_pd.py`'s Linux Type-C sysfs reader; USB-PD parity remains
+open. See [`docs/device-ir-stusb4500-acceptance.md`](device-ir-stusb4500-acceptance.md).
+No live hardware validation is claimed.
+
 **GPIO power/reset compatibility:**
 [`examples/device/gpio-power.template.device.json`](../examples/device/gpio-power.template.device.json)
 defines a control-only power profile over generic GPIO IR operations. Its

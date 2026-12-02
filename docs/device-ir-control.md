@@ -54,3 +54,15 @@ also appear in the node's exact `--gpio-allow CHIP:LINE:output` or
 contains placeholder pins and must be edited for the node before compilation.
 The adapter runs only declared controls and does not open GPIO devices outside
 the shared allowlisted `DeviceIrRuntime` path.
+
+## STUSB4500 read-only telemetry
+
+Select the embedded status artifact with
+`--expansion-sensor-type stusb4500 --expansion-sensor-i2c-bus N`. The address
+defaults to `0x28`; set `--stusb4500-i2c-address` to decimal `40`, `41`, `42`,
+or `43` (for `0x28..0x2B`) for the ADDR0/ADDR1 strap, and include the exact
+`--i2c-allow N:0xADDRESS` entry. The artifact samples every two seconds and
+reads only `PORT_STATUS_1`, `CC_STATUS`, and `TYPEC_STATUS`. It performs no
+configuration writes or power-path actions. This telemetry provider does not
+replace the Python node's separate Type-C sysfs monitoring path or complete
+USB-PD API parity.

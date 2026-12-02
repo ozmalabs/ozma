@@ -1122,7 +1122,7 @@ live/frozen validation, or provider; **Gap** = no Rust path.
 | Meeting detection | Detector → supervisor `/status.meeting` → controller `/api/v1/meeting/status` | **Done (opt-in)** | No system unit by design; live calendar/PipeWire detection not rerun here. |
 | Packaging | `ozma-multiseat` + `ozma-meeting-detect` installed (binaries, unit, env example) | **Done** | No `rust-cutover-<version>-python-rollback` tag. |
 | CI/build/release | Rust-first blocking Rust gate; Python legacy optional/non-blocking | **Partial** | `ci.yml` ruff/py_compile, `build.yml` legacy wheels/PyInstaller, `release.yml`, dev scripts, `demo --python`, proxmox plugin, tests still reference the trees. |
-| Python-only breadth | — | **Gap/typed 501** | Hyper-V, VBAN, v4l2loopback `capture_device`, USB PD/emulation, GPIO power, remaining legacy serial operations, RGB/current, sensors/phone/self-management, backup/storage, native WebRTC, Wayland/compositor, Windows/macOS. |
+| Python-only breadth | — | **Gap/typed 501** | Hyper-V, VBAN, v4l2loopback `capture_device`, USB PD/emulation, remaining legacy serial operations, RGB/current, sensors/phone/self-management, backup/storage, native WebRTC, Wayland/compositor, Windows/macOS. GPIO power has a new IR compatibility backend; USB-PD parity remains open. |
 
 ### 17.3 Remaining blockers
 
@@ -1456,6 +1456,7 @@ support. Transcript and provider mocks cover the chosen mode, scaling and
 allowlist. No live hardware validation was performed; frozen-tree cutover
 remains **NO-GO** for the other gates listed above.
 
+
 ### GPIO power Device IR follow-up (2026-12-02)
 
 The hardware power/reset path now uses the generic GPIO Device IR runtime via
@@ -1477,3 +1478,17 @@ no sampling implementation; this is newly enabled support. Transcript and
 provider mocks cover identity, scaling, sequential reads, and the exact
 allowlist. No live hardware validation was performed; frozen-tree cutover
 remains **NO-GO** for the other gates listed above.
+
+### STUSB4500 Device IR telemetry follow-up (2026-12-02)
+
+The embedded `stusb4500` artifact and explicit `--expansion-sensor-type
+stusb4500` provider add new, read-only telemetry at an operator-selected
+allowlisted address in `0x28..=0x2B`. It reads only `PORT_STATUS_1` (`0x0E`),
+`CC_STATUS` (`0x11`), and `TYPEC_STATUS` (`0x15`), avoiding read-clear status
+and alert registers. The 2000 ms minimum sample interval is bounded by the
+Device IR validator. Transcript/provider tests cover these three reads, the
+decoded register fields, address override, interval, and exact allowlist; no
+live hardware test is claimed. This does **not** migrate `node/usb_pd.py`:
+its STUSB4500 I²C code only probes presence and its state provider reads Linux
+Type-C sysfs. The legacy `/pd/state` route and broader USB-PD/emulation parity
+remain open; no PDO write, reset, or VBUS control is exposed.
