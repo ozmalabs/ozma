@@ -146,7 +146,9 @@ pub fn preflight_audio_routes_with_experimental_relay(
         }
         let source_is_active = route.stream_id.as_deref().is_some_and(|stream_id| {
             graph.streams.iter().any(|stream| {
-                stream.id == stream_id && stream.runtime.status == AudioRuntimeStatus::Active
+                stream.id == stream_id
+                    && stream.active
+                    && stream.runtime.status == AudioRuntimeStatus::Active
             })
         });
         let endpoint_is_active_sink = route.endpoint_id.as_deref().is_some_and(|endpoint_id| {
@@ -181,6 +183,11 @@ pub fn preflight_audio_routes_with_experimental_relay(
                     && route.endpoint_stable_id.is_some()
             })
         };
+        let application_identity_is_verifiable = route
+            .application_id
+            .as_deref()
+            .and_then(|identity| identity.strip_prefix("exe:"))
+            .is_some_and(is_full_windows_image_path);
         let route_status_relayable = matches!(
             route.status,
             AudioRoutePreflightStatus::ReadyButUnapplied
@@ -192,6 +199,7 @@ pub fn preflight_audio_routes_with_experimental_relay(
                 && source_is_active
                 && endpoint_is_active_sink
                 && intent_shape_is_relayable
+                && application_identity_is_verifiable
                 && route.process_id.is_some_and(|pid| pid != 0)
                 && route.endpoint_id.as_ref().is_some_and(|id| !id.trim().is_empty())
                 && route
@@ -215,6 +223,8 @@ pub fn preflight_audio_routes_with_experimental_relay(
                 "the unique matching output endpoint is not an active render endpoint".to_owned()
             } else if !intent_shape_is_relayable {
                 "the route does not use a supported application-source to render-endpoint intent shape".to_owned()
+            } else if !application_identity_is_verifiable {
+                "the application identity is not an exe:<full Windows image path> that can be verified on the process handle".to_owned()
             } else if !route_status_relayable {
                 format!("route preflight is not eligible for experimental relay: {}", route.detail)
             } else if route.endpoint_id.as_ref().map_or(true, |id| id.trim().is_empty())
@@ -230,6 +240,17 @@ pub fn preflight_audio_routes_with_experimental_relay(
         }
     }
     preflight
+}
+
+fn is_full_windows_image_path(path: &str) -> bool {
+    let path = path.trim();
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || path.starts_with("\\\\")
+        || path.starts_with("//")
 }
 
 fn preflight_route(

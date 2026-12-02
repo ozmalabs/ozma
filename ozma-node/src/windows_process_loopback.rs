@@ -13,7 +13,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::core::{implement, Error, IUnknown, Interface, HRESULT, PROPVARIANT};
+use windows::core::{implement, Error, IUnknown, Interface, HRESULT, PROPVARIANT, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
@@ -28,7 +28,8 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemAlloc, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_FORMAT,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
 const CHANNEL_CAPACITY: usize = 8;
@@ -79,6 +80,29 @@ impl WindowsProcessLoopbackCapture {
     /// Start capture for a currently running process. Queue capacity is fixed
     /// and packets are dropped when the consumer cannot keep up.
     pub fn start(target_pid: u32) -> Result<Self, String> {
+        Self::start_inner(target_pid, None)
+    }
+
+    /// Start capture only if the process image on the opened process handle
+    /// exactly matches the durable `exe:<full path>` application identity.
+    pub fn start_verified(
+        target_pid: u32,
+        expected_application_id: String,
+    ) -> Result<Self, String> {
+        let expected_path = expected_application_id
+            .strip_prefix("exe:")
+            .filter(|path| is_full_windows_image_path(path))
+            .ok_or_else(|| {
+                "verified capture requires an exe:<full Windows image path> identity".to_owned()
+            })?
+            .to_owned();
+        Self::start_inner(target_pid, Some(expected_path))
+    }
+
+    fn start_inner(
+        target_pid: u32,
+        expected_image_path: Option<String>,
+    ) -> Result<Self, String> {
         if target_pid == 0 {
             return Err("target PID must be nonzero".to_owned());
         }
@@ -90,7 +114,13 @@ impl WindowsProcessLoopbackCapture {
         let worker = thread::Builder::new()
             .name(format!("ozma-process-loopback-{target_pid}"))
             .spawn(move || {
-                capture_worker(target_pid, worker_cancel, chunk_tx, startup_tx);
+                capture_worker(
+                    target_pid,
+                    expected_image_path,
+                    worker_cancel,
+                    chunk_tx,
+                    startup_tx,
+                );
             })
             .map_err(|error| format!("could not start process-loopback worker: {error}"))?;
         let format = match startup_rx.recv_timeout(STARTUP_TIMEOUT) {
@@ -359,11 +389,18 @@ fn wait_for_activation(state: &ActivationState) -> Result<IAudioClient, String> 
 
 fn capture_worker(
     target_pid: u32,
+    expected_image_path: Option<String>,
     cancel: Arc<AtomicBool>,
     chunks: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
     startup: mpsc::SyncSender<Result<ProcessLoopbackFormat, String>>,
 ) {
-    let result = capture_loop(target_pid, cancel, chunks, startup.clone());
+    let result = capture_loop(
+        target_pid,
+        expected_image_path.as_deref(),
+        cancel,
+        chunks,
+        startup.clone(),
+    );
     if let Err(error) = result {
         let _ = startup.try_send(Err(error));
     }
@@ -371,6 +408,7 @@ fn capture_worker(
 
 fn capture_loop(
     target_pid: u32,
+    expected_image_path: Option<&str>,
     cancel: Arc<AtomicBool>,
     chunks: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
     startup: mpsc::SyncSender<Result<ProcessLoopbackFormat, String>>,
@@ -386,6 +424,16 @@ fn capture_loop(
         }
         .map_err(|error| format!("target PID {target_pid} is not accessible: {error}"))?,
     );
+    if let Some(expected_image_path) = expected_image_path {
+        verify_process_image(process.0, expected_image_path)?;
+        match unsafe { WaitForSingleObject(process.0, 0) } {
+            WAIT_TIMEOUT => {}
+            WAIT_OBJECT_0 => {
+                return Err("verified target process exited before loopback activation".to_owned())
+            }
+            other => return Err(format!("could not confirm verified process is running: {other:?}")),
+        }
+    }
     let client = activate_process_loopback(target_pid)?;
     let format_ptr = unsafe { client.GetMixFormat() }
         .map_err(|error| format!("could not read process-loopback mix format: {error}"))?;
@@ -492,6 +540,52 @@ fn capture_packets(
         thread::sleep(Duration::from_millis(5));
     }
     Ok(())
+}
+
+fn is_full_windows_image_path(path: &str) -> bool {
+    let path = path.trim();
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || path.starts_with("\\\\")
+        || path.starts_with("//")
+}
+
+fn verify_process_image(
+    process: windows::Win32::Foundation::HANDLE,
+    expected_image_path: &str,
+) -> Result<(), String> {
+    let mut buffer = vec![0u16; 32768];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .map_err(|error| format!("could not verify target process image identity: {error}"))?;
+    let actual = String::from_utf16(&buffer[..length as usize])
+        .map_err(|_| "target process image path is not valid UTF-16".to_owned())?;
+    if normalize_image_path(&actual) != normalize_image_path(expected_image_path) {
+        return Err(format!(
+            "target PID image identity mismatch (expected exe:{}, found exe:{})",
+            normalize_image_path(expected_image_path),
+            normalize_image_path(&actual)
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_image_path(path: &str) -> String {
+    let mut normalized = path.trim().replace('/', "\\").to_lowercase();
+    if let Some(rest) = normalized.strip_prefix("\\\\?\\") {
+        normalized = rest.to_owned();
+    }
+    normalized
 }
 
 unsafe fn copy_supported_format(

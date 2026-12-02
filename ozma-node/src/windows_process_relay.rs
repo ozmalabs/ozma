@@ -100,6 +100,32 @@ impl WindowsProcessRelayManager {
         target_process_id: u32,
         endpoint_id: String,
     ) -> Result<WindowsProcessRelayStatus, String> {
+        self.start_inner(target_process_id, endpoint_id, None)
+    }
+
+    /// Start the route-scoped experimental relay after checking that the
+    /// process image still matches the durable application identity.
+    pub fn start_verified(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        application_id: String,
+    ) -> Result<WindowsProcessRelayStatus, String> {
+        if !application_id
+            .strip_prefix("exe:")
+            .is_some_and(|path| !path.trim().is_empty())
+        {
+            return Err("verified relay requires an exe:<full image path> application identity".to_owned());
+        }
+        self.start_inner(target_process_id, endpoint_id, Some(application_id))
+    }
+
+    fn start_inner(
+        &self,
+        target_process_id: u32,
+        endpoint_id: String,
+        expected_application_id: Option<String>,
+    ) -> Result<WindowsProcessRelayStatus, String> {
         if target_process_id == 0 {
             return Err("target_process_id must be nonzero".to_owned());
         }
@@ -144,8 +170,14 @@ impl WindowsProcessRelayManager {
             "windows-process-relay-{}",
             self.next_id.fetch_add(1, Ordering::Relaxed) + 1
         );
-        let mut capture = WindowsProcessLoopbackCapture::start(target_process_id)
-            .map_err(|error| format!("process-loopback capture startup failed: {error}"))?;
+        let mut capture = match expected_application_id {
+            Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
+                target_process_id,
+                application_id,
+            ),
+            None => WindowsProcessLoopbackCapture::start(target_process_id),
+        }
+        .map_err(|error| format!("process-loopback capture startup failed: {error}"))?;
         let mute_lease = match WindowsProcessMuteLease::acquire(target_process_id) {
             Ok(lease) => lease,
             Err(error) => {

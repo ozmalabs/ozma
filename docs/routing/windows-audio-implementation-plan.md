@@ -219,7 +219,18 @@ Windows runtime behavior has not yet been qualified.
   accepts only the durable route ID. The node reloads the intent, takes a fresh
   graph snapshot, recomputes eligibility, requires exactly one matching route
   and preflight result, then resolves the transient PID and endpoint backend ID
-  itself. The response carries `experimental: true`, `applies_routes: false`,
+  itself. For this route-scoped path, preflight additionally requires an
+  `exe:<full Windows image path>` identity. Process-loopback opens the selected
+  process handle, queries its image path on that same handle, and compares a
+  case-insensitive, slash-normalized path before activating capture, then
+  confirms that process is still running. Capture keeps that handle open
+  through the relay. The check narrows the PID-reuse window, but activation and
+  mute acquisition still address the root by PID, so an exit/reuse race between
+  verification and those calls is not eliminated. This does not pin or verify
+  descendant processes included by process-tree capture, nor does it eliminate
+  races in the mute lease's process-tree/session enumeration or session
+  creation after each snapshot. The response carries
+  `experimental: true`, `applies_routes: false`,
   the fresh preflight result, and relay status. The controller exposes a
   write-scoped proxy and the UI starts it only after an explicit button press;
   graph refreshes and saved-route matrix changes never start it. The generic

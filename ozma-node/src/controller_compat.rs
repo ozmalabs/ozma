@@ -11779,9 +11779,10 @@ async fn audio_saved_route_experimental_relay_start_post(
             )
                 .into_response();
         }
-        let (Some(process_id), Some(endpoint_backend_id)) = (
+        let (Some(process_id), Some(endpoint_backend_id), Some(application_id)) = (
             route.process_id,
             route.endpoint_backend_object_id.clone(),
+            route.application_id.clone(),
         ) else {
             return compat_error(
                 StatusCode::CONFLICT,
@@ -11791,7 +11792,7 @@ async fn audio_saved_route_experimental_relay_start_post(
         };
         let preflight = (*route).clone();
         return match tokio::task::spawn_blocking(move || {
-            manager.start(process_id, endpoint_backend_id)
+            manager.start_verified(process_id, endpoint_backend_id, application_id)
         })
         .await
         {
