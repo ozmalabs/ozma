@@ -4259,7 +4259,8 @@ async fn run() -> std::process::ExitCode {
         None
     };
     let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
-    let current_sensor = if let Some(bus) = args.current_i2c_bus {
+    let current_sensor: Option<Arc<current_sensor::CurrentSensor>> =
+        if let Some(bus) = args.current_i2c_bus {
         #[cfg(target_os = "linux")]
         {
             let result = (|| {
@@ -4306,9 +4307,9 @@ async fn run() -> std::process::ExitCode {
             error!("INA219 current sensor is supported only on Linux");
             std::process::exit(2);
         }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     if let Some(sensor) = current_sensor.clone() {
         let sampler_shutdown = shutdown.clone();
         background.push((
