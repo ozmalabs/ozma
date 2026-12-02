@@ -20,6 +20,19 @@ use crate::node::MeshNode;
 
 /// Maximum buffer size for WireGuard packets.
 const WG_BUF_SIZE: usize = 65535;
+const WG_OVERHEAD_BYTES: usize = 148;
+
+fn encapsulation_buffer_len(plaintext_len: usize) -> Result<usize, MeshError> {
+    plaintext_len
+        .checked_add(WG_OVERHEAD_BYTES)
+        .filter(|&length| length <= WG_BUF_SIZE)
+        .ok_or_else(|| {
+            MeshError::TunnelError(format!(
+                "WireGuard plaintext exceeds {} bytes",
+                WG_BUF_SIZE - WG_OVERHEAD_BYTES
+            ))
+        })
+}
 
 /// A single WireGuard peer tunnel (one per remote peer).
 pub struct WgTunnel {
@@ -66,7 +79,7 @@ impl WgTunnel {
 
     /// Encapsulate a plaintext IP packet and send it to the peer.
     pub async fn send_plaintext(&mut self, plaintext: &[u8]) -> Result<(), MeshError> {
-        let mut dst = vec![0u8; WG_BUF_SIZE];
+        let mut dst = vec![0u8; encapsulation_buffer_len(plaintext.len())?];
         let result = { self.inner.lock().unwrap().encapsulate(plaintext, &mut dst) };
         match result {
             TunnResult::WriteToNetwork(packet) => {
@@ -157,5 +170,20 @@ impl WgTunnel {
             _ => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{encapsulation_buffer_len, WG_BUF_SIZE};
+
+    #[test]
+    fn encapsulation_buffer_size_is_checked() {
+        assert_eq!(encapsulation_buffer_len(1_500).unwrap(), 1_648);
+        assert_eq!(
+            encapsulation_buffer_len(WG_BUF_SIZE - 148).unwrap(),
+            WG_BUF_SIZE
+        );
+        assert!(encapsulation_buffer_len(WG_BUF_SIZE - 147).is_err());
     }
 }
