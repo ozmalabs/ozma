@@ -28,9 +28,15 @@ fn artifact_path(name: &str, i2c: bool) -> PathBuf {
           "program":{{
             "init":[],
             "sample":[],
-            "controls":{{"set":[{{"op":"emit","output":"state","value":{{"fn":"bool","value":true}}}}]}}
+            "controls":{{
+              "set":[{{"op":"emit","output":"state","value":{{"fn":"bool","value":true}}}}],
+              "set_level":{{"parameters":{{"level":{{"type":"integer","required":true,"min":0,"max":100}}}},"steps":[{{"op":"emit","output":"level","value":{{"fn":"var","name":"level"}}}}]}}
+            }}
           }},
-          "outputs":[{{"id":"state","kind":"digital_output","unit":"state","provenance":{{"source":"test","references":[{{"locator":"test output","confidence":"inferred"}}]}}}}]
+          "outputs":[
+            {{"id":"state","kind":"digital_output","unit":"state","provenance":{{"source":"test","references":[{{"locator":"test output","confidence":"inferred"}}]}}}},
+            {{"id":"level","kind":"sensor","unit":"count","provenance":{{"source":"test","references":[{{"locator":"test level","confidence":"inferred"}}]}}}}
+          ]
         }}"#
     );
     let spec: DeviceSpec = serde_json::from_str(&spec).expect("valid test spec");
@@ -65,6 +71,29 @@ fn runs_bus_free_control_only_artifact_and_prints_typed_output() {
     assert_eq!(json["phase"], "control:set");
     assert_eq!(json["outputs"]["state"]["type"], "boolean");
     assert_eq!(json["outputs"]["state"]["value"], true);
+}
+
+#[test]
+fn runs_parameterized_control_from_json_arguments() {
+    let path = artifact_path("parameter", false);
+    let path_string = path.to_string_lossy().into_owned();
+    let output = run(&[
+        "--artifact",
+        &path_string,
+        "--phase",
+        "set_level",
+        "--control-params",
+        r#"{"level":37}"#,
+    ]);
+    cleanup(&path);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON output");
+    assert_eq!(json["outputs"]["level"]["type"], "integer");
+    assert_eq!(json["outputs"]["level"]["value"], 37);
 }
 
 #[test]

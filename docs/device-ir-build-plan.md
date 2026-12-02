@@ -134,9 +134,12 @@ phases and typed output validation, including control-only artifacts with no
 sensor outputs. The 1-Wire adapter supports a read-only temperature operation
 over Ozma's bounded sysfs service; it requires a validated ROM ID and kernel
 CRC success, and returns milli-Celsius. Other 1-Wire protocols remain
-unsupported. Low-level PWM can represent simple LED dimming, but a generic
-artifact-selected actuator/control lifecycle is not yet wired into node
-services.
+unsupported. The node now mounts named controls from an external
+control-only artifact through a guarded controller API. It initializes one
+persistent runtime at startup, requires logical I²C mappings and exact bus
+allowlists, caps control request bodies at 16 KiB, and skips a second runtime
+when the same external artifact is selected as a sensor. The standalone runner
+supports the broader set of configured bus adapters.
 
 **Checkpoint commits:** `3c7a497` connects the persistent IR runner to node
 sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
@@ -170,11 +173,14 @@ output and CLI tests. The node accepts a bounded external artifact through
 `--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
 explicit I²C bus and exact address allowlist, then runs the artifact through
 the same sensor lifecycle and output publication as the embedded Si7021.
-This generic external route currently supports I²C sensor scalar outputs.
-The library-facing generic runtime can execute named controls, and the shared
-runner supports CAN, GPIO, ADC, PWM, UART, and the supported 1-Wire temperature
-operation, but node CLI/service selection for external actuator artifacts and
-general output/control lifecycle integration remain unfinished.
+The generic sensor route supports I²C sensor scalar outputs. Control-only
+artifacts can also be loaded with `--device-ir-artifact` and explicit
+`--device-ir-i2c-map ID:BUS` bindings, then invoked through guarded
+`POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed
+and checked by the same IR runtime; `ozma-device-run` also accepts
+`--control-params JSON`. The node control service currently exposes logical
+I²C maps; use the standalone runner for SPI/UART mappings and other configured
+bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
@@ -275,7 +281,8 @@ required/default/range rules. Bounded `WriteExpr`, `BytesConcat`, and
 code. The PCA9685 LED control uses an integer brightness input and writes all
 five bytes of the LED0 register sequence; endpoint tests verify direct 12-bit
 OFF counts. The original parameterless control representation remains valid.
-The implementation and endpoint acceptance tests are in commit `79667fd`.
+The typed-control model is in commit `d1a86ac`; bounded dynamic writes and the
+PCA9685 parameterized example are in commit `79667fd`.
 
 **Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
 explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
@@ -308,7 +315,7 @@ demonstrates bounded, averaged raw IIO input while marking hardware-specific
 scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
 demonstrates bounded classic-CAN receive and signal decoding for an explicitly
 inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
-Both compiler/interpreter transcript tests pass.
+Both compiler/interpreter transcript tests pass. Commit `27a1a19`.
 
 **BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
 is a full compilable external I²C sensor definition and is accepted through

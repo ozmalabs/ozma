@@ -142,6 +142,10 @@ struct Args {
     /// Alternate spelling for `--phase NAME` when invoking a named control.
     #[arg(long, value_name = "NAME", conflicts_with = "phase")]
     control: Option<String>,
+
+    /// JSON object of control parameters (integer/bool values; byte values as hex strings).
+    #[arg(long, value_name = "JSON", default_value = "{}")]
+    control_params: String,
 }
 
 fn main() {
@@ -196,7 +200,8 @@ fn run() -> Result<(), String> {
         .control
         .map(|name| format!("control:{name}"))
         .unwrap_or(args.phase);
-    let execution = execute_phase(&runtime, &artifact, &phase);
+    let control_params = parse_control_params(&args.control_params)?;
+    let execution = execute_phase(&runtime, &artifact, &phase, control_params);
 
     // SerialService has an explicit stop operation and does not rely on a
     // destructor to join its reader thread. Keep the services alive through
@@ -439,6 +444,7 @@ fn execute_phase(
     runtime: &DeviceIrRuntime,
     artifact: &CompiledArtifact,
     phase: &str,
+    control_params: BTreeMap<String, Value>,
 ) -> Result<(String, DeviceIrValues), String> {
     runtime
         .initialize()
@@ -459,9 +465,47 @@ fn execute_phase(
         ));
     }
     runtime
-        .control(name)
+        .control_with_params(name, control_params)
         .map(|values| (format!("control:{name}"), values))
         .map_err(|error| format!("control phase `{name}` failed: {error}"))
+}
+
+fn parse_control_params(raw: &str) -> Result<BTreeMap<String, Value>, String> {
+    let object: serde_json::Map<String, JsonValue> = serde_json::from_str(raw)
+        .map_err(|error| format!("invalid --control-params JSON: {error}"))?;
+    object
+        .into_iter()
+        .map(|(key, value)| {
+            let value = match value {
+                JsonValue::Bool(value) => Value::Boolean(value),
+                JsonValue::Number(value) => Value::Integer(
+                    value
+                        .as_i64()
+                        .ok_or_else(|| format!("parameter `{key}` must be an integer"))?,
+                ),
+                JsonValue::String(value) => Value::Bytes(
+                    decode_hex(&value)
+                        .ok_or_else(|| format!("parameter `{key}` must be hex bytes"))?,
+                ),
+                _ => {
+                    return Err(format!(
+                        "parameter `{key}` must be boolean, integer, or hex bytes"
+                    ))
+                }
+            };
+            Ok((key, value))
+        })
+        .collect()
+}
+
+fn decode_hex(value: &str) -> Option<Vec<u8>> {
+    if value.len() % 2 != 0 {
+        return None;
+    }
+    (0..value.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&value[index..index + 2], 16).ok())
+        .collect()
 }
 
 fn render_outputs(artifact: &CompiledArtifact, values: &DeviceIrValues, phase: &str) -> JsonValue {

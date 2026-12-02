@@ -677,6 +677,15 @@ impl DeviceRunner {
         self.instance.control(name, &mut self.io)
     }
 
+    pub fn control_with_params(
+        &mut self,
+        name: &str,
+        params: &BTreeMap<String, Value>,
+    ) -> Result<ExecutionResult, ExecutionError> {
+        self.instance
+            .control_with_params(name, params, &mut self.io)
+    }
+
     /// Return the latest values emitted by the program.
     pub fn values(&self) -> &BTreeMap<String, Value> {
         self.instance.values()

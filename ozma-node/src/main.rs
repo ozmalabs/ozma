@@ -10,6 +10,7 @@
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
 use std::fs::File;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -886,6 +887,11 @@ pub struct Args {
     /// Validated Ozma device IR artifact JSON to run with `--expansion-sensor-type device-ir`.
     #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
     pub device_ir_artifact: Option<PathBuf>,
+
+    /// Bind an external artifact's logical I²C IDs to physical buses (ID:BUS).
+    /// Required for control-only artifacts; sensor mode may use its expansion bus.
+    #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
+    pub device_ir_i2c_map: Vec<String>,
 
     /// SHT31 7-bit address (the IR sensor address comes from its device spec).
     #[arg(
@@ -2123,8 +2129,8 @@ async fn run() -> std::process::ExitCode {
         None => None,
     };
     let wants_external_device_ir = args.expansion_sensor_type.eq_ignore_ascii_case("device-ir");
-    if wants_external_device_ir != external_device_ir.is_some() {
-        error!("--device-ir-artifact must be supplied exactly when --expansion-sensor-type device-ir is selected");
+    if wants_external_device_ir && external_device_ir.is_none() {
+        error!("--device-ir-artifact is required when --expansion-sensor-type device-ir is selected");
         return std::process::ExitCode::FAILURE;
     }
     if wants_external_device_ir && args.expansion_sensor_i2c_bus.is_none() {
@@ -4172,6 +4178,37 @@ async fn run() -> std::process::ExitCode {
     } else {
         None
     };
+    let device_ir_control = (!wants_external_device_ir).then_some(()).and(external_device_ir.as_ref()).filter(|artifact| !artifact.spec.program.controls.is_empty()).and_then(|artifact| {
+        let fallback_bus = args.expansion_sensor_i2c_bus;
+        let i2c_maps = match parse_device_ir_i2c_maps(&args.device_ir_i2c_map) {
+            Ok(maps) if !maps.is_empty() => maps,
+            Ok(_) if wants_external_device_ir => artifact.spec.buses.iter().filter_map(|binding| {
+                matches!(binding.bus, ozma_device_ir::Bus::I2c { .. })
+                    .then(|| fallback_bus.map(|bus| (binding.id.clone(), bus)))
+                    .flatten()
+            }).collect::<BTreeMap<_, _>>(),
+            Ok(_) => BTreeMap::new(),
+            Err(error) => { error!(error = %error, "invalid device IR I²C mapping"); return None; }
+        };
+        match ozma_node::device_ir_runtime::DeviceIrRuntime::new(
+            artifact,
+            bus_state.clone(),
+            i2c_maps,
+            BTreeMap::new(),
+        ) {
+            Ok(runtime) => match runtime.initialize() {
+                Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
+                Err(error) => {
+                    error!(error = %error, "external device IR control initialization failed; controls disabled");
+                    None
+                }
+            },
+            Err(error) => {
+                error!(error = %error, "external device IR control service rejected artifact");
+                None
+            }
+        }
+    });
     // Opt-in application control. Nothing is signalled unless this flag is
     // present; without it the routes stay mounted and return a typed 503.
     let app_control = args.app_control.then(|| {
@@ -4356,6 +4393,7 @@ async fn run() -> std::process::ExitCode {
             .with_serial(serial_service.clone())
             .with_current_sensor(current_sensor)
             .with_expansion_sensor(expansion_sensor)
+            .with_device_ir_control(device_ir_control)
             .with_rgb(rgb)
             .with_buses(bus_state)
             .with_app_control(app_control)
@@ -5082,6 +5120,27 @@ async fn run() -> std::process::ExitCode {
 
     info!("Ozma node shutting down");
     std::process::ExitCode::SUCCESS
+}
+
+fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>, String> {
+    let mut maps = BTreeMap::new();
+    for entry in entries {
+        let (id, bus) = entry
+            .split_once(':')
+            .ok_or_else(|| format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS"))?;
+        let id = id.trim();
+        if id.is_empty() {
+            return Err("device IR I²C logical ID must not be empty".into());
+        }
+        let bus = bus
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| format!("invalid I²C bus in --device-ir-i2c-map {entry:?}"))?;
+        if maps.insert(id.to_owned(), bus).is_some() {
+            return Err(format!("duplicate device IR I²C mapping for `{id}`"));
+        }
+    }
+    Ok(maps)
 }
 
 /// Default HLS output directory, with a filesystem-safe node name.

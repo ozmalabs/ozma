@@ -130,6 +130,14 @@ impl DeviceIrRuntime {
         self.execute(|runner| runner.control(name))
     }
 
+    pub fn control_with_params(
+        &self,
+        name: &str,
+        params: BTreeMap<String, Value>,
+    ) -> Result<DeviceIrValues, DeviceIrRuntimeError> {
+        self.execute(|runner| runner.control_with_params(name, &params))
+    }
+
     /// Return the latest persistent values emitted by the interpreter.
     pub fn values(&self) -> Result<DeviceIrValues, DeviceIrRuntimeError> {
         let state = self
@@ -227,10 +235,10 @@ fn value_type(value: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{BusConfig, BusError, i2c, spi};
+    use crate::buses::{i2c, spi, BusConfig, BusError};
     use ozma_device_ir::{
-        Bus, BusBinding, Confidence, DeviceSpec, Expr, IR_VERSION, OutputKind, Program, Provenance,
-        SourceRef, Step, compile,
+        Bus, BusBinding, Confidence, Control, DeviceSpec, Expr, IR_VERSION, OutputKind, Program,
+        Provenance, SourceRef, Step, compile,
     };
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -287,7 +295,7 @@ mod tests {
                 sample: vec![],
                 controls: [(
                     "enable".into(),
-                    vec![
+                    Control::Steps(vec![
                         Step::Write {
                             bus: "control_bus".into(),
                             data: vec![0x01],
@@ -296,7 +304,7 @@ mod tests {
                             output: "enabled".into(),
                             value: Expr::Bool { value: true },
                         },
-                    ],
+                    ]),
                 )]
                 .into_iter()
                 .collect(),
