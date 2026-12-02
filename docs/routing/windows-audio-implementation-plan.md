@@ -191,6 +191,16 @@ Windows runtime behavior has not yet been qualified.
   enforce `KeepSelectedRoutes`. The first polling snapshot establishes a
   baseline, and restarting the node resets it. Runtime callback behavior still
   requires Windows validation.
+- The default-off experimental route reconciler now listens for native
+  MMDevice endpoint add/remove/state and default-role callbacks, so those events
+  wake a fresh sequential reconciliation cycle promptly instead of waiting for
+  the next three-second timer tick. A single pending wake is retained and
+  repeated events coalesce; the three-second tick remains a fallback for missed
+  events and other state changes. This only refreshes route eligibility and
+  relay ownership for opted-in experimental relays. It does not enforce
+  `KeepSelectedRoutes`, apply saved routes, or prevent Windows from changing its
+  default device, and callback behavior still requires Windows runtime
+  qualification.
 - A bounded Windows process-loopback capture spike targets a PID and includes
   that process's descendants (target process tree). The module declares and
   checks Windows build 20348 as its minimum supported build. It is an isolated

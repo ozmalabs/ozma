@@ -1566,6 +1566,9 @@ pub trait AudioMediaService: Send + Sync {
 pub trait AudioEndpointService: Send + Sync {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
     fn take_notifications(&self) -> AudioEndpointNotificationStatus;
+    async fn wait_for_notification(&self) {
+        std::future::pending::<()>().await;
+    }
     async fn streams(&self) -> Result<Vec<AudioStream>, String>;
     async fn stream_controls(
         &self,
@@ -1690,6 +1693,10 @@ impl AudioEndpointService for WindowsAudioEndpointService {
 
     fn take_notifications(&self) -> AudioEndpointNotificationStatus {
         self.notifications.take_status()
+    }
+
+    async fn wait_for_notification(&self) {
+        self.notifications.notified().await;
     }
 
     async fn streams(&self) -> Result<Vec<AudioStream>, String> {
@@ -12093,12 +12100,20 @@ pub fn spawn_audio_route_reconciler(
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let endpoint_service = control.endpoint_service().cloned();
         let mut retry_after: HashMap<String, (Instant, u32)> = HashMap::new();
         let mut last_cycle_error_log: Option<Instant> = None;
         loop {
             tokio::select! {
                 _ = shutdown.cancelled() => break,
                 _ = interval.tick() => {}
+                _ = async {
+                    if let Some(service) = endpoint_service.as_ref() {
+                        service.wait_for_notification().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {}
             }
             if shutdown.is_cancelled() {
                 break;

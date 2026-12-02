@@ -115,6 +115,7 @@ struct NotificationAccumulator {
 #[derive(Default)]
 pub struct EndpointNotificationService {
     accumulator: Arc<Mutex<NotificationAccumulator>>,
+    changed: Arc<tokio::sync::Notify>,
     worker: Mutex<Option<EndpointNotificationWorker>>,
 }
 
@@ -136,6 +137,7 @@ impl EndpointNotificationService {
         }
 
         let accumulator = Arc::clone(&self.accumulator);
+        let changed = Arc::clone(&self.changed);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         if let Ok(mut accumulator) = accumulator.lock() {
             accumulator.status = AudioEndpointNotificationAvailability::Starting;
@@ -145,7 +147,7 @@ impl EndpointNotificationService {
         let thread = match thread::Builder::new()
             .name("ozma-mmdevice-notifications".to_owned())
             .spawn(move || {
-                if let Err(error) = run_notification_worker(accumulator, stop_rx) {
+                if let Err(error) = run_notification_worker(accumulator, changed, stop_rx) {
                     if let Ok(mut accumulator) = worker_accumulator.lock() {
                         accumulator.status = AudioEndpointNotificationAvailability::Unavailable;
                         accumulator.detail = Some(error);
@@ -192,6 +194,12 @@ impl EndpointNotificationService {
             events: accumulator.events.drain(..).collect(),
         }
     }
+
+    /// Wait for a native endpoint callback. `notify_one` retains one pending
+    /// permit, so callbacks between reconcile cycles are not lost.
+    pub async fn notified(&self) {
+        self.changed.notified().await;
+    }
 }
 
 impl Drop for EndpointNotificationWorker {
@@ -205,13 +213,14 @@ impl Drop for EndpointNotificationWorker {
 
 fn run_notification_worker(
     accumulator: Arc<Mutex<NotificationAccumulator>>,
+    changed: Arc<tokio::sync::Notify>,
     stop: mpsc::Receiver<()>,
 ) -> Result<(), String> {
     let _com = ComGuard::initialize()?;
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
             .map_err(|error| format!("could not create notification enumerator: {error}"))?;
-    let sink = EndpointNotificationClient(Arc::clone(&accumulator));
+    let sink = EndpointNotificationClient(Arc::clone(&accumulator), changed);
     let client: IMMNotificationClient = sink.into();
     unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }
         .map_err(|error| format!("could not register MMDevice notifications: {error}"))?;
@@ -231,7 +240,10 @@ fn run_notification_worker(
 }
 
 #[implement(IMMNotificationClient)]
-struct EndpointNotificationClient(Arc<Mutex<NotificationAccumulator>>);
+struct EndpointNotificationClient(
+    Arc<Mutex<NotificationAccumulator>>,
+    Arc<tokio::sync::Notify>,
+);
 
 impl EndpointNotificationClient {
     fn push(&self, event: AudioEndpointNotificationEvent) {
@@ -243,6 +255,8 @@ impl EndpointNotificationClient {
             accumulator.dropped_events = accumulator.dropped_events.saturating_add(1);
         }
         accumulator.events.push_back(event);
+        drop(accumulator);
+        self.1.notify_one();
     }
 }
 
