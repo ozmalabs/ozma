@@ -255,6 +255,16 @@ Windows runtime behavior has not yet been qualified.
   transient-PID relay endpoint remains for compatibility. This relay still
   does not apply the durable route and remains subject to the documented
   duplication and acoustic-output limitations.
+- Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
+  preflight eligibility against saved route associations and current relay
+  status. It reports `would_start`, `would_stop`, `unchanged`, or `blocked`,
+  including associated relays whose saved route was deleted. The pure evaluator
+  accounts for current PID/endpoint match, active relay conflicts, and relay
+  capacity. An authenticated controller proxy uses read scope, and the Windows
+  Audio page shows the result as a compact preview. The endpoint explicitly returns
+  `automatic_reconciliation_enabled: false` and `applies_routes: false`; the
+  evaluator performs no worker start/stop and does not satisfy the Windows host
+  no-duplicate qualification gate.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute

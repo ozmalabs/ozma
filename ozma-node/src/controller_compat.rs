@@ -55,6 +55,9 @@ use ozma_audio::{
     preflight_audio_routes_with_experimental_relay, SweepOutcome, SweepProfile, SweepRequest,
     DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE, AUDIO_INTENT_STORE_SCHEMA_VERSION,
 };
+use ozma_audio::reconciliation_preview::{
+    preview_audio_route_reconciliation, AudioRelayReconciliationObservation,
+};
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
     OverrideReceipt,
@@ -5410,6 +5413,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/endpoints", get(audio_endpoints_get))
         .route("/audio/graph", get(audio_graph_get))
         .route("/audio/routing-preflight", get(audio_routing_preflight_get))
+        .route(
+            "/audio/routing-reconciliation-preview",
+            get(audio_routing_reconciliation_preview_get),
+        )
         .route(
             "/audio/routing-intent/:route_id/experimental-relay",
             post(audio_saved_route_experimental_relay_start_post),
@@ -11677,6 +11684,101 @@ async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Re
         "applies_routes": false,
         "inventory_truncated": graph.truncated,
         "preflight": preflight,
+    }))
+    .into_response()
+}
+
+/// `GET /audio/routing-reconciliation-preview` compares saved intent with a
+/// fresh graph and current relays. It never starts or stops workers.
+async fn audio_routing_reconciliation_preview_get(
+    State(state): State<ConnectionState>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    let document = match store.load() {
+        Ok(document) => document,
+        Err(error) => return audio_intent_error_response(error),
+    };
+    let graph = match audio_graph_snapshot(control, document.clone(), false).await {
+        Ok(graph) => graph,
+        Err(response) => return response,
+    };
+    #[cfg(windows)]
+    let relay_manager = control.process_relay_manager().cloned();
+    #[cfg(windows)]
+    let relay_available = relay_manager.is_some()
+        && crate::windows_process_loopback::check_runtime_support().is_ok();
+    #[cfg(not(windows))]
+    let relay_available = false;
+    let preflight = preflight_audio_routes_with_experimental_relay(
+        &document,
+        &graph,
+        relay_available,
+    );
+
+    #[cfg(windows)]
+    let relay_statuses = if let Some(manager) = relay_manager {
+        match tokio::task::spawn_blocking(move || manager.list()).await {
+            Ok(Ok(statuses)) => statuses,
+            Ok(Err(error)) => {
+                return compat_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "audio-route-reconciliation-relays-unavailable",
+                    &error,
+                )
+            }
+            Err(error) => {
+                return compat_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "audio-route-reconciliation-worker-failed",
+                    &error.to_string(),
+                )
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    #[cfg(windows)]
+    let relay_observations = relay_statuses
+        .iter()
+        .map(|relay| AudioRelayReconciliationObservation {
+            relay_id: relay.route_id.clone(),
+            saved_route_id: relay.saved_route_id.clone(),
+            target_process_id: relay.target_process_id,
+            endpoint_id: relay.endpoint_id.clone(),
+            status: relay.status.clone(),
+        })
+        .collect::<Vec<_>>();
+    #[cfg(not(windows))]
+    let relay_observations: Vec<AudioRelayReconciliationObservation> = Vec::new();
+    let preview = preview_audio_route_reconciliation(
+        &document,
+        &preflight,
+        &relay_observations,
+        4,
+    );
+    let backend = if control.endpoint_service().is_some() {
+        "windows.wasapi"
+    } else {
+        match control.backend() {
+            "pipewire" => "pipewire.pulse",
+            "pulseaudio" => "pulseaudio",
+            other => other,
+        }
+    };
+    Json(serde_json::json!({
+        "ok": true,
+        "experimental": true,
+        "automatic_reconciliation_enabled": false,
+        "applies_routes": false,
+        "backend": backend,
+        "inventory_truncated": graph.truncated,
+        "preflight": preflight,
+        "preview": preview,
     }))
     .into_response()
 }

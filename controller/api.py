@@ -4011,6 +4011,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = _audio_proxy_registered_node(node_id)
         return await _proxy_audio_node("GET", node, "/audio/routing-preflight")
 
+    @app.get("/api/v1/audio/routing-reconciliation-preview")
+    async def proxy_audio_routing_reconciliation_preview(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        return await _proxy_audio_node(
+            "GET", node, "/audio/routing-reconciliation-preview"
+        )
+
     @app.post("/api/v1/audio/routing-intent/{route_id}/experimental-relay")
     async def proxy_audio_saved_route_relay_start(
         request: Request, route_id: str

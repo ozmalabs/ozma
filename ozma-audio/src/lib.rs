@@ -103,6 +103,7 @@ pub mod model;
 pub mod opus;
 pub mod pipewire;
 pub mod preflight;
+pub mod reconciliation_preview;
 pub mod room;
 pub mod router;
 pub mod routing_store;

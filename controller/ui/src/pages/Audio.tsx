@@ -282,6 +282,43 @@ interface WindowsProcessRelay {
   error?: string | null
 }
 
+type AudioReconciliationAction = 'would_start' | 'would_stop' | 'unchanged' | 'blocked'
+
+interface WindowsRouteReconciliationDecision {
+  saved_route_id: string
+  action: AudioReconciliationAction
+  detail: string
+  preflight_status: string | null
+  relay_eligibility: string | null
+  target_process_id: number | null
+  endpoint_id: string | null
+  associated_relays: Array<{
+    relay_id: string
+    saved_route_id: string | null
+    target_process_id: number
+    endpoint_id: string
+    status: string
+  }>
+}
+
+interface WindowsOrphanedRelayDecision {
+  saved_route_id: string
+  relay_id: string
+  target_process_id: number
+  endpoint_id: string
+  relay_status: string
+  action: AudioReconciliationAction
+  detail: string
+}
+
+interface WindowsRouteReconciliationPreview {
+  experimental: true
+  automatic_reconciliation_enabled: false
+  applies_routes: false
+  routes: WindowsRouteReconciliationDecision[]
+  orphaned_relays: WindowsOrphanedRelayDecision[]
+}
+
 function windowsRelayStatusLabel(status?: string): string | undefined {
   switch (status) {
     case 'experimental_starting': return 'Starting'
@@ -873,6 +910,8 @@ function WindowsCoreAudioPanel({
   const [selectedIntentEndpointId, setSelectedIntentEndpointId] = useState('')
   const [processRelays, setProcessRelays] = useState<WindowsProcessRelay[]>([])
   const [relayError, setRelayError] = useState<string | null>(null)
+  const [routeReconciliationPreview, setRouteReconciliationPreview] = useState<WindowsRouteReconciliationPreview | null>(null)
+  const [routeReconciliationPreviewError, setRouteReconciliationPreviewError] = useState<string | null>(null)
   const [relayActionPending, setRelayActionPending] = useState(false)
   const [relayEndpointByPid, setRelayEndpointByPid] = useState<Record<string, string>>({})
   const audioNodes = useMemo(() => nodes.filter((node) => Boolean(node.api_port)), [nodes])
@@ -1019,6 +1058,8 @@ function WindowsCoreAudioPanel({
     if (!selectedGraphIsWindows || !selectedNodeId) {
       setProcessRelays([])
       setRelayError(null)
+      setRouteReconciliationPreview(null)
+      setRouteReconciliationPreviewError(null)
       return
     }
     const query = new URLSearchParams({ node_id: selectedNodeId })
@@ -1030,6 +1071,18 @@ function WindowsCoreAudioPanel({
       setRelayError(null)
     } catch (error) {
       setRelayError(error instanceof Error ? error.message : 'Could not read experimental relay status')
+    }
+    try {
+      const response = await windowsAudioJson<{ preview: WindowsRouteReconciliationPreview }>(
+        `/audio/routing-reconciliation-preview?${query}`
+      )
+      setRouteReconciliationPreview(response.preview)
+      setRouteReconciliationPreviewError(null)
+    } catch (error) {
+      setRouteReconciliationPreview(null)
+      setRouteReconciliationPreviewError(
+        error instanceof Error ? error.message : 'Could not read reconciliation preview'
+      )
     }
   }, [selectedGraphIsWindows, selectedNodeId])
 
@@ -1468,11 +1521,46 @@ function WindowsCoreAudioPanel({
       )}
 
       {selectedGraphIsWindows && (
-        <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 px-4 py-3 space-y-1">
+        <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 px-4 py-3 space-y-2">
           <p className="text-sm font-medium text-amber-100">Experimental process relay</p>
           <p className="text-xs text-oz-muted">
             Relays use a transient PID and include its process tree. Session mute coverage polls every 500 ms, so new audio can play before mute and may be duplicated. Whether source mute affects process-loopback capture is unvalidated. This is not an applied or guaranteed route.
           </p>
+          <div className="border-t border-white/5 pt-2 space-y-1">
+            <p className="text-xs font-medium text-oz-text">
+              Read-only reconciliation preview · experimental · automatic reconciliation disabled · applies_routes: false
+            </p>
+            {routeReconciliationPreviewError && (
+              <p className="text-xs text-red-300">{routeReconciliationPreviewError}</p>
+            )}
+            {!routeReconciliationPreview && !routeReconciliationPreviewError && (
+              <p className="text-xs text-oz-muted">Refreshing preview…</p>
+            )}
+            {routeReconciliationPreview && (
+              <div className="max-h-40 space-y-1 overflow-auto text-xs text-oz-muted">
+                {routeReconciliationPreview.routes.map((decision) => (
+                  <p key={decision.saved_route_id}>
+                    Route {decision.saved_route_id} · {decision.action.replaceAll('_', ' ')} · preflight {decision.preflight_status?.replaceAll('_', ' ') ?? 'missing'} · relay eligibility {decision.relay_eligibility?.replaceAll('_', ' ') ?? 'missing'}
+                    {decision.target_process_id != null ? ` · PID ${decision.target_process_id}` : ''}
+                    {decision.endpoint_id ? ` · endpoint ${decision.endpoint_id}` : ''}
+                    {decision.associated_relays.length
+                      ? ` · relays ${decision.associated_relays.map((relay) => `${relay.relay_id} (${relay.status}, PID ${relay.target_process_id}, endpoint ${relay.endpoint_id})`).join('; ')}`
+                      : ''}
+                    {' · '}{decision.detail}
+                  </p>
+                ))}
+                {routeReconciliationPreview.orphaned_relays.map((orphan) => (
+                  <p key={`${orphan.saved_route_id}:${orphan.relay_id}`}>
+                    Orphan relay {orphan.relay_id} · saved route {orphan.saved_route_id} · {orphan.action.replaceAll('_', ' ')} · {orphan.relay_status} · PID {orphan.target_process_id} · endpoint {orphan.endpoint_id} · {orphan.detail}
+                  </p>
+                ))}
+                {!routeReconciliationPreview.routes.length && !routeReconciliationPreview.orphaned_relays.length && (
+                  <p>No saved routes or orphaned associated relays to preview.</p>
+                )}
+              </div>
+            )}
+            <p className="text-xs text-oz-muted">Preview only. No relay workers are started or stopped.</p>
+          </div>
         </div>
       )}
 
