@@ -3942,6 +3942,46 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node, body = await _audio_proxy_json_body(request)
         return await _proxy_audio_node("POST", node, "/audio/endpoints/controls", body)
 
+    @app.get("/api/v1/audio/endpoints/channel-test")
+    async def proxy_audio_channel_test_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/endpoints/channel-test"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("GET", node, path)
+
+    @app.post("/api/v1/audio/endpoints/channel-test")
+    async def proxy_audio_channel_test_start(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/endpoints/channel-test", body)
+
+    @app.delete("/api/v1/audio/endpoints/channel-test")
+    async def proxy_audio_channel_test_cancel(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/endpoints/channel-test"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("DELETE", node, path)
+
     @app.get("/api/v1/audio/streams/controls")
     async def proxy_audio_stream_controls_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)

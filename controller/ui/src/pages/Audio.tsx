@@ -130,6 +130,18 @@ interface WindowsMediaSeekResult {
   detail?: string | null
 }
 
+interface WindowsChannelTestStatus {
+  test_id: string
+  endpoint_id: string
+  state: 'starting' | 'running' | 'completed' | 'cancelled' | 'failed' | string
+  channel_index?: number | null
+  channel_count: number
+  channel_name?: string | null
+  channels: string[]
+  channel_order_qualified: boolean
+  detail: string
+}
+
 type WindowsAudioGraph = {
   schema_version: number
   backends: Array<{
@@ -840,6 +852,10 @@ function WindowsCoreAudioPanel({
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [mediaNotice, setMediaNotice] = useState<string | null>(null)
   const [mediaSeekPending, setMediaSeekPending] = useState(false)
+  const [channelTestEndpointId, setChannelTestEndpointId] = useState('')
+  const [channelTest, setChannelTest] = useState<WindowsChannelTestStatus | null>(null)
+  const [channelTestError, setChannelTestError] = useState<string | null>(null)
+  const [channelTestPending, setChannelTestPending] = useState(false)
   const [graph, setGraph] = useState<WindowsAudioGraph | null>(null)
   const [graphNodeId, setGraphNodeId] = useState('')
   const [appliesRoutes, setAppliesRoutes] = useState(false)
@@ -871,6 +887,11 @@ function WindowsCoreAudioPanel({
       setLoading(true)
     }
   }, [activeNodeId, audioNodes, selectedNodeId])
+
+  useEffect(() => {
+    setChannelTest(null)
+    setChannelTestError(null)
+  }, [selectedNodeId])
 
   const refresh = useCallback(async () => {
     setRoutePreflight([])
@@ -1015,6 +1036,84 @@ function WindowsCoreAudioPanel({
     const id = setInterval(refreshProcessRelays, 1000)
     return () => clearInterval(id)
   }, [refreshProcessRelays])
+
+  const refreshChannelTest = useCallback(async () => {
+    if (!selectedGraphIsWindows || !selectedNodeId) {
+      setChannelTest(null)
+      setChannelTestError(null)
+      return
+    }
+    const query = new URLSearchParams({ node_id: selectedNodeId })
+    try {
+      const response = await windowsAudioJson<{ test: WindowsChannelTestStatus | null }>(
+        `/audio/endpoints/channel-test?${query}`
+      )
+      setChannelTest(response.test)
+      setChannelTestError(null)
+    } catch (error) {
+      setChannelTestError(error instanceof Error ? error.message : 'Could not read channel-test status')
+    }
+  }, [selectedGraphIsWindows, selectedNodeId])
+
+  useEffect(() => {
+    void refreshChannelTest()
+    if (!selectedGraphIsWindows || !selectedNodeId || channelTest?.state !== 'running') return
+    const id = setInterval(refreshChannelTest, 300)
+    return () => clearInterval(id)
+  }, [channelTest?.state, refreshChannelTest, selectedGraphIsWindows, selectedNodeId])
+
+  useEffect(() => {
+    if (!selectedGraphIsWindows || !graph || !selectedNodeId) {
+      setChannelTestEndpointId('')
+      return
+    }
+    const activeOutputs = graph.endpoints.filter((endpoint) =>
+      endpoint.direction === 'sink' && endpoint.active
+    )
+    if (channelTest?.state === 'running' || channelTest?.state === 'starting') return
+    if (activeOutputs.some((endpoint) => endpoint.id === channelTestEndpointId)) return
+    setChannelTestEndpointId(activeOutputs[0]?.id ?? '')
+  }, [channelTest?.state, channelTestEndpointId, graph, selectedGraphIsWindows, selectedNodeId])
+
+  const startChannelTest = async () => {
+    if (!channelTestEndpointId) return
+    setChannelTestPending(true)
+    setChannelTestError(null)
+    try {
+      const response = await windowsAudioJson<{ test: WindowsChannelTestStatus }>(
+        '/audio/endpoints/channel-test',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: selectedNodeId, endpoint_id: channelTestEndpointId }),
+        }
+      )
+      setChannelTest(response.test)
+    } catch (error) {
+      setChannelTestError(error instanceof Error ? error.message : 'Could not start speaker channel test')
+      void refreshChannelTest()
+    } finally {
+      setChannelTestPending(false)
+    }
+  }
+
+  const stopChannelTest = async () => {
+    if (!channelTest?.test_id) return
+    setChannelTestPending(true)
+    setChannelTestError(null)
+    try {
+      const query = new URLSearchParams({ node_id: selectedNodeId, test_id: channelTest.test_id })
+      const response = await windowsAudioJson<{ test: WindowsChannelTestStatus }>(
+        `/audio/endpoints/channel-test?${query}`,
+        { method: 'DELETE' }
+      )
+      setChannelTest(response.test)
+    } catch (error) {
+      setChannelTestError(error instanceof Error ? error.message : 'Could not stop speaker channel test')
+    } finally {
+      setChannelTestPending(false)
+    }
+  }
 
   const startProcessRelay = async (targetProcessId: number, endpointId: string) => {
     setRelayActionPending(true)
@@ -1268,6 +1367,7 @@ function WindowsCoreAudioPanel({
         <select
           id="windows-audio-node"
           value={selectedNodeId}
+          disabled={channelTest?.state === 'running' || channelTest?.state === 'starting'}
           onChange={(event) => {
             setSelectedNodeId(event.target.value)
             setChecked(false)
@@ -1354,6 +1454,65 @@ function WindowsCoreAudioPanel({
           <p className="text-xs text-oz-muted">
             Relays use a transient PID and include its process tree. Session mute coverage polls every 500 ms, so new audio can play before mute and may be duplicated. Whether source mute affects process-loopback capture is unvalidated. This is not an applied or guaranteed route.
           </p>
+        </div>
+      )}
+
+      {selectedGraphIsWindows && (
+        <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 px-4 py-3 space-y-3">
+          <div>
+            <h3 className="text-sm font-medium text-amber-100">Experimental speaker channel test</h3>
+            <p className="mt-1 text-xs text-oz-muted">
+              Explicit playback only, up to 5.8 seconds. Uses fixed −36 dBFS tones (200 ms per channel, 400 ms gaps; 500 ms leading/trailing silence), up to 8 channels. It does not change endpoint volume, default device, or speaker layout. Channel order is based on the driver mix-format mask and is not Windows-host qualified; acoustic level depends on the device and amplifier.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-64 flex-1 flex-col gap-1 text-xs text-oz-muted">
+              Active render endpoint
+              <select
+                value={channelTestEndpointId}
+                onChange={(event) => setChannelTestEndpointId(event.target.value)}
+                disabled={channelTestPending || channelTest?.state === 'running' || channelTest?.state === 'starting'}
+                className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+              >
+                <option value="">Select an active output</option>
+                {outputEndpoints.filter((endpoint) => endpoint.active).map((endpoint) => (
+                  <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
+                ))}
+              </select>
+            </label>
+            {channelTest?.state === 'running' || channelTest?.state === 'starting' ? (
+              <button
+                type="button"
+                onClick={() => void stopChannelTest()}
+                disabled={channelTestPending}
+                className="rounded bg-red-900/40 px-3 py-2 text-sm text-red-100 hover:bg-red-900/60 disabled:opacity-40"
+              >
+                Stop test
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void startChannelTest()}
+                disabled={!channelTestEndpointId || channelTestPending}
+                className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+              >
+                Start channel test
+              </button>
+            )}
+          </div>
+          {channelTest && (
+            <div className="rounded bg-black/10 p-3 text-xs text-oz-muted space-y-1">
+              <p>
+                {channelTest.state.replaceAll('_', ' ')} · {endpoints.find((endpoint) => endpoint.id === channelTest.endpoint_id)?.name ?? channelTest.endpoint_id}
+                {channelTest.channel_index != null && channelTest.channel_name
+                  ? ` · ${channelTest.channel_index + 1}/${channelTest.channel_count}: ${channelTest.channel_name}`
+                  : ''}
+              </p>
+              <p>Sequence: {channelTest.channels.join(' → ') || 'unavailable'}</p>
+              <p>{channelTest.detail} Channel order qualified: {String(channelTest.channel_order_qualified)}.</p>
+            </div>
+          )}
+          {channelTestError && <p className="text-xs text-red-300">{channelTestError}</p>}
         </div>
       )}
 

@@ -1589,6 +1589,18 @@ pub trait AudioEndpointService: Send + Sync {
         endpoint_id: String,
         channel_mask: u32,
     ) -> Result<AudioNativeChannelConfiguration, AudioNativeChannelConfigurationError>;
+    async fn start_channel_test(&self, endpoint_id: String) -> Result<serde_json::Value, AudioChannelTestError>;
+    async fn channel_test_status(&self) -> Result<Option<serde_json::Value>, AudioChannelTestError>;
+    async fn cancel_channel_test(&self, test_id: String) -> Result<serde_json::Value, AudioChannelTestError>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioChannelTestError {
+    Busy,
+    StaleEndpoint,
+    Unsupported(String),
+    Failed(String),
+    NotFound,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1646,6 +1658,7 @@ impl AudioMediaService for crate::windows_media::GsmTcService {
 #[cfg(windows)]
 struct WindowsAudioEndpointService {
     notifications: Arc<crate::windows_audio::EndpointNotificationService>,
+    channel_tests: Arc<crate::windows_channel_test::WindowsChannelTestManager>,
 }
 
 #[cfg(windows)]
@@ -1771,6 +1784,48 @@ impl AudioEndpointService for WindowsAudioEndpointService {
             ))
         })?
         .map_err(map_windows_native_channel_configuration_error)
+    }
+
+    async fn start_channel_test(&self, endpoint_id: String) -> Result<serde_json::Value, AudioChannelTestError> {
+        let manager = Arc::clone(&self.channel_tests);
+        let status = tokio::task::spawn_blocking(move || manager.start(endpoint_id))
+            .await
+            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test worker task failed: {error}")))?
+            .map_err(map_windows_channel_test_error)?;
+        serde_json::to_value(status).map_err(|error| AudioChannelTestError::Failed(error.to_string()))
+    }
+
+    async fn channel_test_status(&self) -> Result<Option<serde_json::Value>, AudioChannelTestError> {
+        let manager = Arc::clone(&self.channel_tests);
+        let status = tokio::task::spawn_blocking(move || manager.status())
+            .await
+            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test status task failed: {error}")))?
+            .map_err(map_windows_channel_test_error)?;
+        status.map(serde_json::to_value).transpose()
+            .map_err(|error| AudioChannelTestError::Failed(error.to_string()))
+    }
+
+    async fn cancel_channel_test(&self, test_id: String) -> Result<serde_json::Value, AudioChannelTestError> {
+        let manager = Arc::clone(&self.channel_tests);
+        let status = tokio::task::spawn_blocking(move || manager.cancel(&test_id))
+            .await
+            .map_err(|error| AudioChannelTestError::Failed(format!("channel-test cancellation task failed: {error}")))?
+            .map_err(map_windows_channel_test_error)?;
+        serde_json::to_value(status).map_err(|error| AudioChannelTestError::Failed(error.to_string()))
+    }
+}
+
+#[cfg(windows)]
+fn map_windows_channel_test_error(
+    error: crate::windows_channel_test::ChannelTestError,
+) -> AudioChannelTestError {
+    use crate::windows_channel_test::ChannelTestError as WindowsError;
+    match error {
+        WindowsError::Busy => AudioChannelTestError::Busy,
+        WindowsError::StaleEndpoint => AudioChannelTestError::StaleEndpoint,
+        WindowsError::Unsupported(detail) => AudioChannelTestError::Unsupported(detail),
+        WindowsError::Failed(detail) => AudioChannelTestError::Failed(detail),
+        WindowsError::NotFound => AudioChannelTestError::NotFound,
     }
 }
 
@@ -2073,6 +2128,7 @@ impl AudioControl {
         self.with_media_service(Arc::new(crate::windows_media::GsmTcService))
             .with_endpoint_service(Arc::new(WindowsAudioEndpointService {
                 notifications: Arc::new(crate::windows_audio::EndpointNotificationService::default()),
+                channel_tests: Arc::new(crate::windows_channel_test::WindowsChannelTestManager::default()),
             }))
             .with_process_relay_manager(Arc::new(
                 crate::windows_process_relay::WindowsProcessRelayManager::default(),
@@ -5356,6 +5412,12 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route(
             "/audio/endpoints/controls",
             get(audio_endpoint_controls_get).post(audio_endpoint_controls_post),
+        )
+        .route(
+            "/audio/endpoints/channel-test",
+            get(audio_channel_test_get)
+                .post(audio_channel_test_start_post)
+                .delete(audio_channel_test_cancel_delete),
         )
         .route("/audio/streams", get(audio_streams_get))
         .route(
@@ -11968,6 +12030,77 @@ fn audio_endpoint_control_error(error: AudioEndpointControlError) -> Response {
             "this endpoint does not expose native volume and mute controls",
         ),
         AudioEndpointControlError::Failed(error) => audio_endpoint_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioChannelTestStartRequest {
+    endpoint_id: String,
+}
+
+#[derive(Deserialize)]
+struct AudioChannelTestQuery {
+    test_id: Option<String>,
+}
+
+async fn audio_channel_test_get(State(state): State<ConnectionState>) -> Response {
+    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.channel_test_status().await {
+        Ok(test) => Json(serde_json::json!({ "ok": true, "test": test })).into_response(),
+        Err(error) => audio_channel_test_error(error),
+    }
+}
+
+async fn audio_channel_test_start_post(
+    State(state): State<ConnectionState>,
+    request: Result<Json<AudioChannelTestStartRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text()),
+    };
+    if !valid_audio_endpoint_id(&request.endpoint_id) {
+        return invalid_audio_endpoint_id();
+    }
+    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.start_channel_test(request.endpoint_id).await {
+        Ok(test) => Json(serde_json::json!({ "ok": true, "test": test })).into_response(),
+        Err(error) => audio_channel_test_error(error),
+    }
+}
+
+async fn audio_channel_test_cancel_delete(
+    State(state): State<ConnectionState>,
+    query: Result<Query<AudioChannelTestQuery>, QueryRejection>,
+) -> Response {
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(error) => return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text()),
+    };
+    let Some(test_id) = query.test_id.filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)) else {
+        return compat_error(StatusCode::BAD_REQUEST, "audio-channel-test-id-invalid", "test_id is required and must be at most 128 characters");
+    };
+    let Some(service) = state.audio.as_ref().and_then(|control| control.endpoint_service()) else {
+        return audio_endpoint_service_unsupported();
+    };
+    match service.cancel_channel_test(test_id).await {
+        Ok(test) => Json(serde_json::json!({ "ok": true, "test": test })).into_response(),
+        Err(error) => audio_channel_test_error(error),
+    }
+}
+
+fn audio_channel_test_error(error: AudioChannelTestError) -> Response {
+    match error {
+        AudioChannelTestError::Busy => compat_error(StatusCode::CONFLICT, "audio-channel-test-busy", "another endpoint channel test is running"),
+        AudioChannelTestError::StaleEndpoint => compat_error(StatusCode::NOT_FOUND, "audio-endpoint-stale", "the endpoint is missing or inactive"),
+        AudioChannelTestError::Unsupported(detail) => compat_error(StatusCode::NOT_IMPLEMENTED, "audio-channel-test-unsupported", &detail),
+        AudioChannelTestError::Failed(detail) => audio_endpoint_service_unavailable(&detail),
+        AudioChannelTestError::NotFound => compat_error(StatusCode::NOT_FOUND, "audio-channel-test-not-found", "test_id is not the current channel test"),
     }
 }
 

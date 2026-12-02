@@ -80,6 +80,19 @@ Windows runtime behavior has not yet been qualified.
   custom mask, previews the selected speaker positions, and displays the OS
   readback. Driver acceptance and actual speaker behavior still require Windows
   hardware qualification.
+- The Audio page now offers an explicit, separately labeled experimental
+  speaker channel test for one selected active render endpoint. A single
+  cancellable worker re-resolves the endpoint and accepts only recognized
+  WAVEFORMATEXTENSIBLE PCM16/float32 mix formats with an exact known channel
+  mask/count match (up to eight channels, 8–192 kHz). It emits a fixed −36 dBFS
+  tone for 200 ms per channel with 400 ms gaps and 500 ms leading/trailing
+  silence (at most 5.8 seconds), then joins on stop. Guarded node
+  `POST`/`GET`/`DELETE /audio/endpoints/channel-test` starts, observes, and
+  cancels the single node-wide worker; controller proxies use write scope for
+  start/cancel and read scope for status. It does not change endpoint volume,
+  default, or native layout. Channel-mask order and actual acoustic output
+  remain experimental and require Windows host qualification; unsupported or
+  ambiguous formats return 501.
 - The Audio page has a Windows Core Audio panel backed by the common graph
   snapshot. It shows endpoints, sessions, media controls, default policy/status,
   and stored route intent while clearly indicating that routes are not applied.

@@ -85,6 +85,8 @@ pub mod windows_process_session_targets;
 pub mod windows_process_mute_lease;
 #[cfg(windows)]
 pub mod windows_audio_render;
+#[cfg(windows)]
+pub mod windows_channel_test;
 
 #[cfg(windows)]
 pub mod windows_process_relay;
