@@ -2464,11 +2464,14 @@ struct Mp4Box<'a> {
 
 /// Parse one complete box at `offset`, or `None` when it is truncated.
 fn mp4_box_at(bytes: &[u8], offset: usize) -> Option<Mp4Box<'_>> {
-    let head = bytes.get(offset..offset + 8)?;
+    let head_end = offset.checked_add(8)?;
+    let head = bytes.get(offset..head_end)?;
     let size32 = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
     let kind = [head[4], head[5], head[6], head[7]];
     let (size, header) = if size32 == 1 {
-        let extended = bytes.get(offset + 8..offset + 16)?;
+        let extended_start = head_end;
+        let extended_end = extended_start.checked_add(8)?;
+        let extended = bytes.get(extended_start..extended_end)?;
         let size = u64::from_be_bytes([
             extended[0],
             extended[1],
@@ -2490,9 +2493,11 @@ fn mp4_box_at(bytes: &[u8], offset: usize) -> Option<Mp4Box<'_>> {
     if size < header || offset.checked_add(size)? > bytes.len() {
         return None;
     }
+    let payload_start = offset.checked_add(header)?;
+    let payload_end = offset.checked_add(size)?;
     Some(Mp4Box {
         kind,
-        payload: &bytes[offset + header..offset + size],
+        payload: &bytes[payload_start..payload_end],
         size,
     })
 }
@@ -8677,6 +8682,11 @@ mod tests {
             vec![*b"ftyp", *b"moov", *b"moof", *b"mdat"]
         );
         assert!(prefix.len() < leading.len());
+    }
+
+    #[test]
+    fn mp4_box_parser_rejects_unrepresentable_offsets() {
+        assert!(mp4_box_at(&[], usize::MAX).is_none());
     }
 
     #[tokio::test]
