@@ -41,6 +41,16 @@ Windows runtime behavior has not yet been qualified.
   it does not qualify Core Audio behavior on representative physical devices,
   driver signing/installation, or endpoint hot-plug and sleep/resume behavior.
   The hardware and driver release gates below remain open.
+- The hosted Windows SDK SignTool audit for pinned VAD-only release 25.7.23
+  (`46933265018`) verified the archive SHA-256, then failed `/kp` at the
+  catalog signature because its signing certificate did not chain to a
+  Microsoft Root Cert. Its JSON report is available in the
+  `windows-audio-driver-package-audit` workflow artifact. Reject this exact
+  package for Ozma's normal-security retail release path and keep it out of
+  integration/packaging. The audit covers the archive hash and signature,
+  policy-chain, and catalog checks only; it did not test installation,
+  redistribution, WHQL, or OS compatibility. Evaluation of Thesycon and other
+  candidates continues, and the Sysvad decision gate remains open.
 - Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
   must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
   carry output PCM format, master gain/mute, and bounded input refs with gain,
