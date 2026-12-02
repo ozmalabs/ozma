@@ -3113,6 +3113,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.post("/api/v1/nodes/{node_id}/rgb/set")
     async def node_rgb_set(request: Request, node_id: str, body: dict = {}) -> Any:
         _require_scope(request, SCOPE_WRITE)
+        # Keep the controller's forwarded JSON within the Rust node route's
+        # DefaultBodyLimit::max(8 * 1024), even when the incoming request used
+        # compact JSON that FastAPI has already decoded into a dictionary.
+        forwarded_bytes = json.dumps(body).encode("utf-8")
+        if len(forwarded_bytes) > 8 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail="RGB request body exceeds 8192 bytes",
+            )
         return await _proxy_node_surface(node_id, "/rgb/set", method="POST", body=body)
 
     @app.post("/api/v1/nodes/{node_id}/rgb/off")

@@ -2893,6 +2893,21 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
         assert allowed.status_code == 200
 
 
+def test_rgb_set_rejects_oversized_body_before_forwarding(fake_node, tmp_path):
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+    client = _client(app)
+    body = {"effect": "solid", "color": [1, 2, 3], "padding": "x" * 9000}
+
+    response = client.post(
+        f"/api/v1/nodes/{NODE_ID}/rgb/set",
+        json=body,
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "RGB request body exceeds 8192 bytes"
+    assert fake_node.requests == []
+
+
 def test_metrics_routes_require_matching_scopes(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
