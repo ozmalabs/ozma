@@ -1389,6 +1389,33 @@ The following pushed commits advance specific rows above:
   passed; the sole remaining literal loopback proxy is the documented
   same-host KVM input path.
 
+### 18.2 Follow-up commits (2026-12-02)
+
+The current branch continues the bounded hardware and controller parity work:
+
+- `2c78e78`, `db65d08`, and `a62f608` add opt-in SHT31 expansion sensing,
+  periodic INA219 current sampling, animated WS2812/SK6812 RGB effects, and
+  success-only `sensors`, `current`, and `rgb` capability registration. The
+  providers remain explicitly configured and hardware validation is still open.
+- `11a0828` adds scoped controller reads for SHT31 state/history/metrics;
+  `015dc48` adds current-history reads and RGB-off writes; `b4d43cd` caps
+  controller RGB-set JSON at 8 KiB before forwarding. Focused controller
+  coverage reached 395 passing tests for the proxy module.
+- `b8318f9` records the partial Rust hardware-inventory baseline, while
+  `339a1c7`, `434fc77`, `c8ab968`, `0f877c3`, `1452451`, and `b394909`
+  reconcile wallpaper, RPA/serial/current/RGB summaries, serial-panel status,
+  controller-surface details, and the current per-tree cutover summary with
+  the implemented subsets and remaining gaps.
+- `89215a1` and `f12a3e1` connect and document the shared audio graph; the
+  implementation remains subject to the existing live-host and cross-platform
+  validation limits in the audio reports.
+
+These commits narrow the parity gaps but do not alter the cutover decision:
+Python-tree deletion remains **NO-GO** pending the frozen-tree gates, runtime
+and CI reference cleanup, live hardware/provider validation, and the unresolved
+Hyper-V, mesh/Connect, USB PD/emulation, GPIO, backup/storage, and platform
+parity work.
+
 The default Rust demo startup initially stopped before controller startup
 because system Python lacked declared controller dependencies (`nacl`, then
 `toml`). After installing `controller/requirements.txt` into a temporary
