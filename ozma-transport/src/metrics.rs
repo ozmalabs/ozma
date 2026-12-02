@@ -54,12 +54,32 @@ impl Default for TransportMetrics {
 impl TransportMetrics {
     /// Payloads plus datagrams sent.
     pub fn messages_sent(&self) -> u64 {
-        self.payloads_sent + self.datagrams_sent
+        self.payloads_sent.saturating_add(self.datagrams_sent)
     }
 
     /// Payloads plus datagrams received.
     pub fn messages_received(&self) -> u64 {
-        self.payloads_received + self.datagrams_received
+        self.payloads_received
+            .saturating_add(self.datagrams_received)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TransportMetrics;
+
+    #[test]
+    fn message_totals_saturate_on_counter_overflow() {
+        let metrics = TransportMetrics {
+            payloads_sent: u64::MAX,
+            datagrams_sent: 1,
+            payloads_received: u64::MAX,
+            datagrams_received: 1,
+            ..TransportMetrics::default()
+        };
+
+        assert_eq!(metrics.messages_sent(), u64::MAX);
+        assert_eq!(metrics.messages_received(), u64::MAX);
     }
 }
 
