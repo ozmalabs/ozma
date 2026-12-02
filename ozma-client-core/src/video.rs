@@ -91,7 +91,7 @@ impl VideoAssembler {
                 return Ok(None); // stale or duplicate frame
             }
         }
-        if header.count as usize > 4096 {
+        if header.count == 0 || header.index >= header.count || header.count as usize > 4096 {
             return Err(VideoAssemblyError::InvalidFragment);
         }
         if !self.pending.contains_key(&key) && self.pending.len() >= self.max_pending {
@@ -244,6 +244,16 @@ mod tests {
         let mut assembler = VideoAssembler::default();
         assert_eq!(
             assembler.push(b"not a fragment").unwrap_err(),
+            VideoAssemblyError::InvalidFragment
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_range_fragment_index() {
+        let mut assembler = VideoAssembler::default();
+        let datagram = fragment(false, 1, 2, 2, b"payload");
+        assert_eq!(
+            assembler.push(&datagram).unwrap_err(),
             VideoAssemblyError::InvalidFragment
         );
     }
