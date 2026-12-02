@@ -671,6 +671,26 @@ async fn acpi_shutdown_still_running_is_explicitly_pending() {
 }
 
 #[tokio::test]
+async fn acpi_shutdown_rejects_unrepresentable_timeout_without_panicking() {
+    let (power, fake) = connected(vec![output("running")]).await;
+    let mut power = power.with_shutdown_timeout(Duration::MAX);
+
+    let error = power.system_powerdown_outcome().await.unwrap_err();
+    assert!(matches!(
+        error,
+        PowerError::InvalidConfig {
+            field: "shutdown_timeout",
+            ..
+        }
+    ));
+    assert_eq!(
+        fake.calls().len(),
+        1,
+        "invalid timeout must not issue commands"
+    );
+}
+
+#[tokio::test]
 async fn acpi_shutdown_on_an_already_off_domain_skips_the_request() {
     let (mut power, fake) = connected(vec![output("shut off"), output("shut off")]).await;
 

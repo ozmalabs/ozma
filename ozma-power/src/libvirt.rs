@@ -276,6 +276,13 @@ impl LibvirtPower {
     async fn shutdown_outcome(&mut self) -> Result<PowerOutcome, PowerError> {
         self.ensure_connected()?;
 
+        let deadline = Instant::now()
+            .checked_add(self.shutdown_timeout)
+            .ok_or_else(|| PowerError::InvalidConfig {
+                field: "shutdown_timeout",
+                reason: "timeout exceeds the platform instant range".to_string(),
+            })?;
+
         // An action on an already-off domain is a no-op, not a reason to send a
         // shutdown request that `virsh` would reject. Report the real state.
         let before = self.run_domstate().await?;
@@ -290,7 +297,6 @@ impl LibvirtPower {
 
         self.run_action("shutdown").await?;
 
-        let deadline = Instant::now() + self.shutdown_timeout;
         loop {
             let state = self.run_domstate().await?;
             if state.is_shutoff() {
