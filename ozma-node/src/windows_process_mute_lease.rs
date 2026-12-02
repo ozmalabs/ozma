@@ -4,8 +4,8 @@
 //! Core Audio COM interfaces stay on the worker's MTA thread. Membership is
 //! polled while the lease is active. Polling cannot close the interval between
 //! a new process/session starting and the next mute operation, so this primitive
-//! does not guarantee duplicate-free routing. It remains internal and is not
-//! wired to a route API.
+//! does not guarantee duplicate-free routing. It remains an internal primitive
+//! used only by the explicitly experimental process relay.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use windows::core::{Interface, PWSTR};
-use windows::Win32::Foundation::BOOL;
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE};
 use windows::Win32::Media::Audio::{
     eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
@@ -25,7 +25,11 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+};
 
+use crate::windows_process_loopback::{expected_image_path, verify_process_image_handle};
 use crate::windows_process_session_targets::process_tree;
 
 const MAX_ENDPOINTS: u32 = 256;
@@ -60,6 +64,24 @@ pub struct WindowsProcessMuteLease {
 
 impl WindowsProcessMuteLease {
     pub fn acquire(target_pid: u32) -> Result<Self, String> {
+        Self::acquire_inner(target_pid, None)
+    }
+
+    /// Acquire a mute lease only when the current root process still matches
+    /// its durable executable identity. The worker rechecks before its first
+    /// mute operation after enumerating sessions.
+    pub fn acquire_verified(
+        target_pid: u32,
+        expected_application_id: String,
+    ) -> Result<Self, String> {
+        let expected_path = expected_image_path(&expected_application_id)?;
+        Self::acquire_inner(target_pid, Some(expected_path))
+    }
+
+    fn acquire_inner(
+        target_pid: u32,
+        expected_image_path: Option<String>,
+    ) -> Result<Self, String> {
         let tracked_session_count = Arc::new(AtomicUsize::new(0));
         let worker_tracked_session_count = Arc::clone(&tracked_session_count);
         let (command_tx, command_rx) = mpsc::channel();
@@ -69,6 +91,7 @@ impl WindowsProcessMuteLease {
             .spawn(move || {
                 mute_worker(
                     target_pid,
+                    expected_image_path,
                     command_rx,
                     worker_tracked_session_count,
                     startup_tx,
@@ -164,6 +187,14 @@ impl Drop for ComGuard {
     }
 }
 
+struct ProcessGuard(HANDLE);
+
+impl Drop for ProcessGuard {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0).ok() };
+    }
+}
+
 #[derive(Clone, Debug, Eq)]
 struct SessionKey {
     endpoint_id: String,
@@ -221,6 +252,7 @@ impl Drop for WorkerLease {
 
 fn mute_worker(
     target_pid: u32,
+    expected_image_path: Option<String>,
     commands: Receiver<Command>,
     tracked_session_count: Arc<AtomicUsize>,
     startup: SyncSender<Result<ProcessMuteLeaseInfo, String>>,
@@ -231,6 +263,30 @@ fn mute_worker(
             let _ = startup.send(Err(error.clone()));
             return Err(error);
         }
+    };
+    let verified_process = if let Some(expected_image_path) = expected_image_path.as_deref() {
+        let process = match unsafe {
+            OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                false,
+                target_pid,
+            )
+        } {
+            Ok(process) => ProcessGuard(process),
+            Err(error) => {
+                let error = format!("target PID {target_pid} is not accessible for mute verification: {error}");
+                let _ = startup.send(Err(error.clone()));
+                return Err(error);
+            }
+        };
+        if let Err(error) = verify_process_image_handle(process.0, expected_image_path) {
+            let error = format!("mute lease identity verification failed: {error}");
+            let _ = startup.send(Err(error.clone()));
+            return Err(error);
+        }
+        Some(process)
+    } else {
+        None
     };
     let (process_ids, candidates) = match enumerate_matching_sessions(target_pid) {
         Ok(value) => value,
@@ -256,6 +312,15 @@ fn mute_worker(
         restored: false,
     };
     let initial_keys = lease.sessions.keys().cloned().collect::<Vec<_>>();
+    if let (Some(process), Some(expected_image_path)) =
+        (verified_process.as_ref(), expected_image_path.as_deref())
+    {
+        if let Err(error) = verify_process_image_handle(process.0, expected_image_path) {
+            let error = format!("mute lease identity changed before first mute: {error}");
+            let _ = startup.send(Err(error.clone()));
+            return Err(error);
+        }
+    }
     if let Err(error) = mute_saved_transactionally(&lease.sessions, &initial_keys) {
         let _ = startup.send(Err(error.clone()));
         return Err(error);

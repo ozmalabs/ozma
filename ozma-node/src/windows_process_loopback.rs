@@ -89,13 +89,7 @@ impl WindowsProcessLoopbackCapture {
         target_pid: u32,
         expected_application_id: String,
     ) -> Result<Self, String> {
-        let expected_path = expected_application_id
-            .strip_prefix("exe:")
-            .filter(|path| is_full_windows_image_path(path))
-            .ok_or_else(|| {
-                "verified capture requires an exe:<full Windows image path> identity".to_owned()
-            })?
-            .to_owned();
+        let expected_path = expected_image_path(&expected_application_id)?;
         Self::start_inner(target_pid, Some(expected_path))
     }
 
@@ -425,14 +419,7 @@ fn capture_loop(
         .map_err(|error| format!("target PID {target_pid} is not accessible: {error}"))?,
     );
     if let Some(expected_image_path) = expected_image_path {
-        verify_process_image(process.0, expected_image_path)?;
-        match unsafe { WaitForSingleObject(process.0, 0) } {
-            WAIT_TIMEOUT => {}
-            WAIT_OBJECT_0 => {
-                return Err("verified target process exited before loopback activation".to_owned())
-            }
-            other => return Err(format!("could not confirm verified process is running: {other:?}")),
-        }
+        verify_process_image_handle(process.0, expected_image_path)?;
     }
     let client = activate_process_loopback(target_pid)?;
     let format_ptr = unsafe { client.GetMixFormat() }
@@ -553,7 +540,15 @@ fn is_full_windows_image_path(path: &str) -> bool {
         || path.starts_with("//")
 }
 
-fn verify_process_image(
+pub(crate) fn expected_image_path(application_id: &str) -> Result<String, String> {
+    application_id
+        .strip_prefix("exe:")
+        .filter(|path| is_full_windows_image_path(path))
+        .map(str::to_owned)
+        .ok_or_else(|| "expected an exe:<full Windows image path> application identity".to_owned())
+}
+
+pub(crate) fn verify_process_image_handle(
     process: windows::Win32::Foundation::HANDLE,
     expected_image_path: &str,
 ) -> Result<(), String> {
@@ -576,6 +571,11 @@ fn verify_process_image(
             normalize_image_path(expected_image_path),
             normalize_image_path(&actual)
         ));
+    }
+    match unsafe { WaitForSingleObject(process, 0) } {
+        WAIT_TIMEOUT => {}
+        WAIT_OBJECT_0 => return Err("verified target process has exited".to_owned()),
+        other => return Err(format!("could not confirm verified process is running: {other:?}")),
     }
     Ok(())
 }

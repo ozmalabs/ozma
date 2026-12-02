@@ -226,10 +226,10 @@ impl WindowsProcessRelayManager {
         // drop it outside the registry lock.
         drop(retired);
 
-        let mut capture = match expected_application_id {
+        let mut capture = match expected_application_id.as_ref() {
             Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
                 target_process_id,
-                application_id,
+                application_id.clone(),
             ),
             None => WindowsProcessLoopbackCapture::start(target_process_id),
         }
@@ -243,7 +243,13 @@ impl WindowsProcessRelayManager {
             return Err("process relay startup was cancelled".to_owned());
         }
 
-        let mute_lease = match WindowsProcessMuteLease::acquire(target_process_id) {
+        let mute_result = match expected_application_id {
+            Some(application_id) => {
+                WindowsProcessMuteLease::acquire_verified(target_process_id, application_id)
+            }
+            None => WindowsProcessMuteLease::acquire(target_process_id),
+        };
+        let mute_lease = match mute_result {
             Ok(lease) => lease,
             Err(error) => {
                 capture.stop();
