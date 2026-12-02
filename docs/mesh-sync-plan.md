@@ -98,3 +98,23 @@ The `ozma-sync` Rust workspace crate implements the core algorithmic primitives 
      - If `materialized == false`, blocks are fetched on-demand from `source_peers` / `remote_ref` via `BlockFetcher`, verified against their BLAKE3 digests, and returned to the caller.
      - When `hydrate == true`, fetched blocks are persisted into the local block store and `materialized` transitions to `true`; when `hydrate == false`, zero local blocks are retained.
    - `dehydrate_file(folder_id, rel_path)` evicts local blocks no longer referenced by any materialized entry and resets `materialized = false`, reclaiming local storage without losing mesh availability.
+
+---
+
+### Phase 5: Semantic File Classification & Public-Hash CAS
+
+**Goal:** Avoid wasting mesh bandwidth and local disk on large static references, Git/LFS metadata, build outputs, and assets already mirrored in public content-addressed stores.
+
+Synthesizes proven patterns from:
+- **`git-annex`**: Distinguishing lightweight pointer/key metadata from heavy annexed payloads, allowing repositories to track large artifacts without eagerly materializing their bytes on every peer.
+- **HuggingFace `xet-core`**: Content-defined chunking paired with content-addressed shard/mirror resolution for multi-gigabyte ML weights (`.safetensors`, `.gguf`, `.onnx`, `.parquet`).
+- **`P4VFS`**: Policy-driven virtual file hydration where workspace metadata syncs immediately while large binary references hydrate lazily on read.
+- **`Nix` / `Bazel CAS`**: Cryptographic digest-to-substituter/mirror lookup (`PublicHashRegistry`) with strict client-side hash verification before accepting fetched bytes.
+
+1. **Semantic Classification (`ozma-sync/src/semantic.rs`)**:
+   - `classify_file(...)` assigns each scanned file a `FileClass` (`HotWorkspace`, `GitRepoMetadata`, `GitLfsPointer`, `PublicHashAsset`, `LargeReference`, `BuildArtifact`) using path rules, `.git/HEAD` & `.git/config` inspection (`GitRepoInfo`), Git LFS v1 pointer parsing (`parse_git_lfs_pointer`), large-reference extensions / `large_ref_threshold`, and `PublicHashRegistry` digest lookups.
+   - Each `FileEntry` records `file_class`, `public_urls`, `lfs_oid`, and `git_remote`.
+
+2. **Semantic Auto-Policy & Public Mirror Hydration (`ozma-sync/src/engine.rs`)**:
+   - `FolderConfig { virtual_mode, semantic_auto_policy, large_ref_threshold }`: when `semantic_auto_policy` is enabled, `HotWorkspace` files materialize eagerly on peer reconciliation while `PublicHashAsset` and `LargeReference` entries sync as non-materialized (`materialized = false`, `0` local blocks).
+   - `PublicMirrorFetcher::fetch_public(urls, expected_blake3)` lets `read_file_with_mirrors` resolve `PublicHashAsset` entries directly from public mirrors—verifying the BLAKE3 digest before returning or hydrating—with `0` peer block requests, falling back to mesh peers if the mirror is unavailable.
