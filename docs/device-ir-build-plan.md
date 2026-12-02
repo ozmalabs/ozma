@@ -209,12 +209,14 @@ metadata, required-for-execution checklists, and semantic-loss reports. It does
 not create an executable `DeviceSpec`; transaction behavior and calibration
 must still come from protocol documentation. Commit `079acff`.
 
-**First migration fixture:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
+**SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
 fixed-point conversion, and outputs without device-specific runtime code.
 `ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
-endpoints. This establishes an IR parity fixture only; the existing node SHT31
-provider has not yet been replaced by the shared runner. Commit `3729e47`.
+endpoints. The node build compiles it into the embedded catalog, and selecting
+`--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
+handwritten reader is no longer used by the node startup path. Commits
+`3729e47` and `d08215a`.
 
 ## First proof selection
 
