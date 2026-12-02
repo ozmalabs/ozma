@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
+import { apiFetch } from '../api/client'
 
 const API = '/api/v1'
 
@@ -28,6 +29,397 @@ interface NodeInfo {
   id: string
   host: string
   audio_vban_port?: number | null
+}
+
+interface WindowsEndpoint {
+  id: string
+  name: string
+  active: boolean
+  default_roles?: string[]
+  native_channel_configuration?: { speakers?: string[]; channel_mask?: number } | null
+  capabilities?: { volume?: boolean; mute?: boolean; channel_configuration?: boolean }
+}
+
+interface WindowsStream {
+  id: string
+  application_id: string
+  name: string
+  direction: string
+  endpoint_id?: string | null
+  capabilities?: { volume?: boolean; mute?: boolean }
+  runtime?: { status?: string; detail?: string }
+}
+
+interface WindowsMediaSession {
+  id: string
+  application_id?: string | null
+  title?: string | null
+  artist?: string | null
+  album?: string | null
+  playback_state?: string
+  capabilities_available?: boolean
+  capabilities?: {
+    play?: boolean
+    pause?: boolean
+    toggle_play_pause?: boolean
+    next?: boolean
+    previous?: boolean
+  }
+}
+
+interface WindowsAudioControls {
+  volume: number
+  muted: boolean
+}
+
+async function windowsAudioJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiFetch(`${API}${path}`, init)
+  if (!response.ok) {
+    let reason = `Request failed (${response.status})`
+    try {
+      const body = await response.json()
+      reason = body.error ?? body.message ?? reason
+    } catch {
+      // Keep the status-based message for non-JSON errors.
+    }
+    throw new Error(reason)
+  }
+  return response.json()
+}
+
+function WindowsVolumeControls({
+  id,
+  title,
+  kind,
+  canVolume,
+  canMute,
+  lazy = false,
+}: {
+  id: string
+  title: string
+  kind: 'endpoint' | 'stream'
+  canVolume: boolean
+  canMute: boolean
+  lazy?: boolean
+}) {
+  const [controls, setControls] = useState<WindowsAudioControls | null>(null)
+  const [draftVolume, setDraftVolume] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(!lazy)
+  const field = kind === 'endpoint' ? 'endpoint_id' : 'stream_id'
+  const path = kind === 'endpoint' ? '/audio/endpoints/controls' : '/audio/streams/controls'
+
+  const read = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ [field]: id })
+      const data = await windowsAudioJson<WindowsAudioControls>(`${path}?${query}`)
+      setControls(data)
+      setDraftVolume(data.volume)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read controls')
+    }
+  }, [field, id, path])
+
+  useEffect(() => {
+    if (expanded) void read()
+  }, [expanded, read])
+
+  const write = async (update: Partial<WindowsAudioControls>) => {
+    setBusy(true)
+    try {
+      const data = await windowsAudioJson<WindowsAudioControls>(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: id, ...update }),
+      })
+      setControls(data)
+      setDraftVolume(data.volume)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update controls')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-white/5 pt-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-oz-muted">{title}</span>
+        {lazy && (
+          <button
+            onClick={() => setExpanded((value) => !value)}
+            className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-xs text-oz-text"
+          >
+            {expanded ? 'Hide controls' : 'Show controls'}
+          </button>
+        )}
+        {expanded && canMute && controls && (
+          <button
+            disabled={busy}
+            onClick={() => void write({ muted: !controls.muted })}
+            className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
+          >
+            {controls.muted ? 'Unmute' : 'Mute'}
+          </button>
+        )}
+      </div>
+      {expanded && canVolume && controls && (
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={draftVolume}
+            disabled={busy}
+            onChange={(event) => setDraftVolume(Number(event.target.value))}
+            className="flex-1 accent-oz-accent disabled:opacity-40"
+            aria-label={`${title} volume`}
+          />
+          <span className="w-10 text-right text-xs tabular-nums text-oz-muted">
+            {Math.round(draftVolume * 100)}%
+          </span>
+          <button
+            disabled={busy || Math.abs(draftVolume - controls.volume) < 0.005}
+            onClick={() => void write({ volume: draftVolume })}
+            className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
+          >
+            Apply
+          </button>
+        </div>
+      )}
+      {expanded && !controls && !error && <p className="text-xs text-oz-muted">Reading controls…</p>}
+      {expanded && error && <p className="text-xs text-red-300">{error}</p>}
+      {expanded && busy && <p className="text-xs text-oz-muted">Saving…</p>}
+    </div>
+  )
+}
+
+function WindowsCoreAudioPanel({
+  onSupportedChange,
+}: {
+  onSupportedChange: (supported: boolean) => void
+}) {
+  const [checked, setChecked] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [streamsError, setStreamsError] = useState<string | null>(null)
+  const [mediaError, setMediaError] = useState<string | null>(null)
+  const [endpoints, setEndpoints] = useState<WindowsEndpoint[]>([])
+  const [streams, setStreams] = useState<WindowsStream[]>([])
+  const [mediaSessions, setMediaSessions] = useState<WindowsMediaSession[]>([])
+  const [truncated, setTruncated] = useState(false)
+
+  const refresh = useCallback(async () => {
+    try {
+      const endpointResponse = await apiFetch(`${API}/audio/endpoints`)
+      if (endpointResponse.status === 501) {
+        setHidden(true)
+        setChecked(true)
+        onSupportedChange(false)
+        return
+      }
+      if (!endpointResponse.ok) {
+        throw new Error(`Windows endpoint discovery failed (${endpointResponse.status})`)
+      }
+      const endpointData = await endpointResponse.json()
+      setEndpoints(endpointData.endpoints ?? [])
+      setHidden(false)
+      setChecked(true)
+      onSupportedChange(true)
+      setError(null)
+
+      const [streamsResult, mediaResult] = await Promise.allSettled([
+        windowsAudioJson<{ streams?: WindowsStream[]; truncated?: boolean }>('/audio/streams'),
+        windowsAudioJson<{ sessions?: WindowsMediaSession[] }>('/audio/media/sessions'),
+      ])
+      if (streamsResult.status === 'fulfilled') {
+        setStreams(streamsResult.value.streams ?? [])
+        setTruncated(Boolean(streamsResult.value.truncated))
+        setStreamsError(null)
+      } else {
+        setStreamsError(streamsResult.reason instanceof Error ? streamsResult.reason.message : 'App sessions unavailable')
+      }
+      if (mediaResult.status === 'fulfilled') {
+        setMediaSessions(mediaResult.value.sessions ?? [])
+        setMediaError(null)
+      } else {
+        setMediaError(mediaResult.reason instanceof Error ? mediaResult.reason.message : 'Media sessions unavailable')
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Windows audio inventory unavailable')
+      setChecked(true)
+    } finally {
+      setLoading(false)
+    }
+  }, [onSupportedChange])
+
+  useEffect(() => {
+    void refresh()
+    const id = setInterval(refresh, 10000)
+    return () => clearInterval(id)
+  }, [refresh])
+
+  const sendMediaAction = async (
+    sessionId: string,
+    action: 'play' | 'pause' | 'toggle_play_pause' | 'next' | 'previous'
+  ) => {
+    try {
+      await windowsAudioJson('/audio/media/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId, action }),
+      })
+      await refresh()
+    } catch (e) {
+      setMediaError(e instanceof Error ? e.message : 'Media command failed')
+    }
+  }
+
+  if (hidden) return null
+  if (!checked && loading) {
+    return <p className="text-xs text-oz-muted">Checking for native Windows audio…</p>
+  }
+
+  const visibleStreams = streams.slice(0, 40)
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium text-oz-text">Windows Core Audio</h2>
+        <p className="text-sm text-oz-muted mt-1">
+          Endpoint and session volume/mute plus advertised media controls. App-to-app routing and PCM capture-to-output are not implemented; no Windows routing matrix is available.
+        </p>
+      </div>
+      {error && <p className="text-sm text-red-300">{error}</p>}
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium text-oz-text">Audio endpoints</h3>
+        {endpoints.length === 0 ? (
+          <p className="text-sm text-oz-muted">No Core Audio endpoints found.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {endpoints.map((endpoint) => {
+              const speakers = endpoint.native_channel_configuration?.speakers ?? []
+              return (
+                <article key={endpoint.id} className="bg-oz-surface rounded-xl p-4 border border-white/5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-oz-text truncate" title={endpoint.name}>{endpoint.name}</p>
+                      <p className="text-xs text-oz-muted mt-1">
+                        {endpoint.active ? 'Active' : 'Inactive'}
+                        {endpoint.default_roles?.length ? ` · Default: ${endpoint.default_roles.join(', ')}` : ''}
+                      </p>
+                      <p className="text-xs text-oz-muted mt-1">
+                        {endpoint.capabilities?.channel_configuration
+                          ? `Native channel layout readable${speakers.length ? ` · ${speakers.join(', ')}` : ''}`
+                          : 'Native channel layout unavailable'}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded bg-white/10 px-2 py-1 text-[10px] uppercase text-oz-muted">
+                      {endpoint.direction}
+                    </span>
+                  </div>
+                  {(endpoint.capabilities?.volume || endpoint.capabilities?.mute) && (
+                    <WindowsVolumeControls
+                      id={endpoint.id}
+                      title="Endpoint master controls"
+                      kind="endpoint"
+                      canVolume={Boolean(endpoint.capabilities?.volume)}
+                      canMute={Boolean(endpoint.capabilities?.mute)}
+                    />
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium text-oz-text">Application audio sessions</h3>
+        {streamsError && <p className="text-xs text-red-300">{streamsError}</p>}
+        {streams.length === 0 ? (
+          <p className="text-sm text-oz-muted">No application sessions found.</p>
+        ) : (
+          <div className="space-y-2">
+            {visibleStreams.map((stream) => (
+              <article key={stream.id} className="bg-oz-surface rounded-xl p-4 border border-white/5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-oz-text truncate" title={stream.application_id}>{stream.name}</p>
+                    <p className="text-xs text-oz-muted mt-1">
+                      {stream.direction} · {stream.runtime?.status ?? 'unknown'}
+                      {stream.endpoint_id ? ` · ${stream.endpoint_id}` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[10px] text-oz-muted">{stream.application_id}</span>
+                </div>
+                {(stream.capabilities?.volume || stream.capabilities?.mute) && (
+                  <WindowsVolumeControls
+                    id={stream.id}
+                    title="Session controls"
+                    kind="stream"
+                    canVolume={Boolean(stream.capabilities?.volume)}
+                    canMute={Boolean(stream.capabilities?.mute)}
+                    lazy
+                  />
+                )}
+              </article>
+            ))}
+            {(truncated || streams.length > visibleStreams.length) && (
+              <p className="text-xs text-oz-muted">
+                Showing {visibleStreams.length} of {streams.length} sessions{truncated ? ' (inventory limit reached)' : ''}.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium text-oz-text">Media sessions</h3>
+        {mediaError && <p className="text-xs text-red-300">{mediaError}</p>}
+        {mediaSessions.length === 0 ? (
+          <p className="text-sm text-oz-muted">No cooperating media sessions found.</p>
+        ) : (
+          <div className="space-y-2">
+            {mediaSessions.map((session) => {
+              const title = session.title || session.application_id || 'Media session'
+              const capabilities = session.capabilities ?? {}
+              return (
+                <article key={session.id} className="bg-oz-surface rounded-xl p-4 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-oz-text truncate">{title}</p>
+                    <p className="text-xs text-oz-muted mt-1">
+                      {[session.artist, session.album, session.playback_state].filter(Boolean).join(' · ') || 'State unavailable'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {session.capabilities_available &&
+                      (['play', 'pause', 'toggle_play_pause', 'next', 'previous'] as const).map((action) =>
+                      capabilities[action] ? (
+                        <button
+                          key={action}
+                          onClick={() => void sendMediaAction(session.id, action)}
+                          className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-xs capitalize text-oz-text"
+                        >
+                          {action === 'toggle_play_pause' ? 'Play/Pause' : action}
+                        </button>
+                      ) : null
+                    )}
+                    {!session.capabilities_available && <span className="text-xs text-oz-muted">Controls unavailable</span>}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  )
 }
 
 function useAudioData() {
@@ -278,6 +670,7 @@ function RoutingMatrix({ links }: { links: AudioLink[] }) {
 export default function Audio() {
   const { pwNodes, links, vbanNodes, loading, error, refresh } = useAudioData()
   const [saving, setSaving] = useState<string | null>(null)
+  const [windowsAudioSupported, setWindowsAudioSupported] = useState(false)
 
   const handleVolumeChange = useCallback(
     async (nodeName: string, volume: number) => {
@@ -352,7 +745,9 @@ export default function Audio() {
         <div>
           <h1 className="text-2xl font-semibold text-oz-text">Audio Routing</h1>
           <p className="text-oz-muted text-sm mt-1">
-            PipeWire nodes, VBAN streams, and routing matrix
+            {windowsAudioSupported
+              ? 'Windows endpoints, application sessions, and media controls'
+              : 'PipeWire nodes, VBAN streams, and routing matrix'}
           </p>
         </div>
         <button
@@ -363,18 +758,20 @@ export default function Audio() {
         </button>
       </div>
 
-      {error && (
+      {error && !windowsAudioSupported && (
         <div className="bg-red-900/30 border border-red-700/50 rounded-lg px-4 py-3 text-red-300 text-sm">
           {error}
         </div>
       )}
+
+      <WindowsCoreAudioPanel onSupportedChange={setWindowsAudioSupported} />
 
       {loading ? (
         <div className="text-oz-muted text-sm animate-pulse">Loading audio data…</div>
       ) : (
         <>
           {/* ── Volume controls ── */}
-          <section>
+          {!windowsAudioSupported && <section>
             <h2 className="text-lg font-medium text-oz-text mb-4">Volume Controls</h2>
 
             {nodeList.length === 0 ? (
@@ -438,7 +835,7 @@ export default function Audio() {
                 )}
               </div>
             )}
-          </section>
+          </section>}
 
           {/* ── VBAN streams ── */}
           <section>
@@ -483,16 +880,18 @@ export default function Audio() {
             )}
           </section>
 
-          {/* ── Routing matrix ── */}
-          <section>
-            <h2 className="text-lg font-medium text-oz-text mb-1">Routing Matrix</h2>
-            <p className="text-oz-muted text-sm mb-4">
-              Active PipeWire links between sources and sinks. Filled dot = connected.
-            </p>
-            <div className="bg-oz-surface rounded-xl border border-white/5 p-4">
-              <RoutingMatrix links={links} />
-            </div>
-          </section>
+          {/* Windows exposes endpoint/session controls, not a realized app-routing graph. */}
+          {!windowsAudioSupported && (
+            <section>
+              <h2 className="text-lg font-medium text-oz-text mb-1">Routing Matrix</h2>
+              <p className="text-oz-muted text-sm mb-4">
+                Active PipeWire links between sources and sinks. Filled dot = connected.
+              </p>
+              <div className="bg-oz-surface rounded-xl border border-white/5 p-4">
+                <RoutingMatrix links={links} />
+              </div>
+            </section>
+          )}
         </>
       )}
 
