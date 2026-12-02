@@ -2,11 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ozma_sync::{
-    blake3_hex, chunk_bytes, classify_file, compress_block, decompress_block,
-    detect_system_indexes, parse_git_lfs_pointer, BlockFetcher, ChunkParams, FileClass, FileEntry,
-    FolderConfig, GitRepoInfo, MerkleEntry, MerkleIndex, OrderingRelation, PublicHashRegistry,
-    PublicMirrorFetcher, ReconcileAction, StorageIndex, SyncEngine, SyncError, SystemIndexKind,
-    VectorClock,
+    allocated_bytes_for_path, blake3_hex, chunk_bytes, classify_file, compress_block,
+    decompress_block, detect_system_indexes, normalize_system_hit, parse_git_lfs_pointer,
+    BlockFetcher, ChunkParams, FileClass, FileEntry, FolderConfig, GitRepoInfo, MerkleEntry,
+    MerkleIndex, OrderingRelation, PublicHashRegistry, PublicMirrorFetcher, ReconcileAction,
+    StorageIndex, SyncEngine, SyncError, SystemIndexKind, VectorClock,
 };
 
 struct TempDir {
@@ -694,13 +694,230 @@ fn storage_index_search_and_detect_system_indexes() {
     let limited = index.search("src/*.rs", 1);
     assert_eq!(limited.len(), 1);
 
-    // Pure PATH/binary probe must always report OzmaNative as available and all 6 kinds.
+    // Pure PATH/binary probe must always report OzmaNative as available and all 8 kinds with platforms.
     let indexes = detect_system_indexes();
-    assert_eq!(indexes.len(), 6);
+    assert_eq!(indexes.len(), 8);
     let ozma = indexes
         .iter()
         .find(|i| i.kind == SystemIndexKind::OzmaNative)
         .expect("OzmaNative present");
     assert!(ozma.available);
     assert!(ozma.binary_path.is_none());
+    assert_eq!(ozma.platform, "all");
+
+    for (kind, expected_platform) in [
+        (SystemIndexKind::Plocate, "linux"),
+        (SystemIndexKind::Mlocate, "linux"),
+        (SystemIndexKind::Baloo, "linux"),
+        (SystemIndexKind::LocalSearch, "linux"),
+        (SystemIndexKind::Spotlight, "macos"),
+        (SystemIndexKind::EverythingNtfs, "windows"),
+        (SystemIndexKind::WindowsSearch, "windows"),
+    ] {
+        let info = indexes
+            .iter()
+            .find(|i| i.kind == kind)
+            .expect("index kind present");
+        assert_eq!(info.platform, expected_platform);
+    }
+
+    // allocated_bytes_for_path works on real files on disk.
+    let alloc = allocated_bytes_for_path(&dir.path().join("notes.txt")).expect("allocated bytes");
+    assert!(alloc >= 5 || alloc == 0);
+}
+
+#[test]
+fn cross_platform_unified_index_hit_normalization() {
+    // Linux plocate (tab-delimited with logical & allocated sizes)
+    let plocate_hit = normalize_system_hit(
+        SystemIndexKind::Plocate,
+        "linux",
+        "/home/matt/Videos/clip.mp4\t12000\t12288\tfile\ttrue",
+    )
+    .expect("plocate hit");
+    assert_eq!(plocate_hit.source, SystemIndexKind::Plocate);
+    assert_eq!(plocate_hit.platform, "linux");
+    assert_eq!(plocate_hit.path, "/home/matt/Videos/clip.mp4");
+    assert_eq!(plocate_hit.name, "clip.mp4");
+    assert_eq!(plocate_hit.extension, "mp4");
+    assert_eq!(plocate_hit.logical_bytes, 12_000);
+    assert_eq!(plocate_hit.allocated_bytes, 12_288);
+    assert!(!plocate_hit.is_dir);
+    assert!(plocate_hit.materialized);
+
+    // Linux baloo (plain path)
+    let baloo_hit = normalize_system_hit(
+        SystemIndexKind::Baloo,
+        "linux",
+        "/home/matt/Documents/Report.PDF",
+    )
+    .expect("baloo hit");
+    assert_eq!(baloo_hit.source, SystemIndexKind::Baloo);
+    assert_eq!(baloo_hit.platform, "linux");
+    assert_eq!(baloo_hit.name, "Report.PDF");
+    assert_eq!(baloo_hit.extension, "pdf");
+    assert!(baloo_hit.materialized);
+
+    // Linux localsearch / tracker3 (file:// URI)
+    let localsearch_hit = normalize_system_hit(
+        SystemIndexKind::LocalSearch,
+        "linux",
+        "file:///home/matt/models/",
+    )
+    .expect("localsearch dir hit");
+    assert_eq!(localsearch_hit.path, "/home/matt/models");
+    assert_eq!(localsearch_hit.name, "models");
+    assert_eq!(localsearch_hit.extension, "");
+    assert!(localsearch_hit.is_dir);
+
+    // Windows Everything NTFS (`es.exe` CSV and non-materialized placeholder)
+    let es_csv_hit = normalize_system_hit(
+        SystemIndexKind::EverythingNtfs,
+        "windows",
+        r#""C:\Users\matt\Videos\clip.mp4",12000"#,
+    )
+    .expect("es csv hit");
+    assert_eq!(es_csv_hit.source, SystemIndexKind::EverythingNtfs);
+    assert_eq!(es_csv_hit.platform, "windows");
+    assert_eq!(es_csv_hit.path, "C:/Users/matt/Videos/clip.mp4");
+    assert_eq!(es_csv_hit.name, "clip.mp4");
+    assert_eq!(es_csv_hit.extension, "mp4");
+    assert_eq!(es_csv_hit.logical_bytes, 12_000);
+    assert_eq!(es_csv_hit.allocated_bytes, 12_000);
+    assert!(es_csv_hit.materialized);
+
+    let es_cloud_hit = normalize_system_hit(
+        SystemIndexKind::EverythingNtfs,
+        "windows",
+        "C:\\Users\\matt\\OneDrive\\llama.gguf\t536870912\t0\tplaceholder\tfalse",
+    )
+    .expect("es cloud hit");
+    assert_eq!(es_cloud_hit.logical_bytes, 536_870_912);
+    assert_eq!(es_cloud_hit.allocated_bytes, 0);
+    assert!(!es_cloud_hit.materialized);
+    assert_eq!(es_cloud_hit.extension, "gguf");
+
+    // Windows Search (`file:///C:/...` URI)
+    let ws_hit = normalize_system_hit(
+        SystemIndexKind::WindowsSearch,
+        "windows",
+        "file:///C:/Users/matt/Docs/notes.docx\t4096",
+    )
+    .expect("windows search hit");
+    assert_eq!(ws_hit.source, SystemIndexKind::WindowsSearch);
+    assert_eq!(ws_hit.platform, "windows");
+    assert_eq!(ws_hit.path, "C:/Users/matt/Docs/notes.docx");
+    assert_eq!(ws_hit.name, "notes.docx");
+    assert_eq!(ws_hit.extension, "docx");
+    assert_eq!(ws_hit.logical_bytes, 4096);
+    assert_eq!(ws_hit.allocated_bytes, 4096);
+
+    // macOS Spotlight (`mdfind`)
+    let spotlight_hit = normalize_system_hit(
+        SystemIndexKind::Spotlight,
+        "macos",
+        "/Users/matt/Movies/demo.mov\t8192\t8192",
+    )
+    .expect("spotlight hit");
+    assert_eq!(spotlight_hit.source, SystemIndexKind::Spotlight);
+    assert_eq!(spotlight_hit.platform, "macos");
+    assert_eq!(spotlight_hit.path, "/Users/matt/Movies/demo.mov");
+    assert_eq!(spotlight_hit.name, "demo.mov");
+    assert_eq!(spotlight_hit.extension, "mov");
+    assert_eq!(spotlight_hit.logical_bytes, 8192);
+    assert_eq!(spotlight_hit.allocated_bytes, 8192);
+    assert!(spotlight_hit.materialized);
+
+    assert!(normalize_system_hit(SystemIndexKind::Plocate, "linux", "   \n").is_none());
+}
+
+fn collect_widget_shape(node: &serde_json::Value, out: &mut Vec<(String, String, String, bool)>) {
+    let id = node["id"].as_str().unwrap_or_default().to_string();
+    let role = node["role"].as_str().unwrap_or_default().to_string();
+    let label = node["label"].as_str().unwrap_or_default().to_string();
+    let interactive = node["interactive"].as_bool().unwrap_or(false);
+    out.push((id, role, label, interactive));
+    if let Some(children) = node["children"].as_array() {
+        for child in children {
+            collect_widget_shape(child, out);
+        }
+    }
+}
+
+#[test]
+fn storage_display_ir_is_platform_neutral_across_linux_windows_and_macos() {
+    let dir = TempDir::new("storage-display-ir");
+    fs::create_dir_all(dir.path().join("media")).expect("mkdir media");
+    let dup = deterministic_bytes(2048, 0xaaaa_bbbb_cccc_dddd);
+    fs::write(dir.path().join("media/a.mp4"), &dup).expect("write a.mp4");
+    fs::write(dir.path().join("media/b.mp4"), &dup).expect("write b.mp4");
+
+    let virtual_entry = FileEntry {
+        path: "models/weights.gguf".to_string(),
+        size: 64 * 1024 * 1024,
+        blocks: vec![blake3_hex(b"weights")],
+        blake3: blake3_hex(b"weights"),
+        stat: None,
+        vclock: VectorClock::new(),
+        deleted: false,
+        modified_by: "peer-a".to_string(),
+        materialized: false,
+        source_peers: vec!["peer-a".to_string()],
+        remote_ref: Some("ozma://peer-a/models/weights.gguf".to_string()),
+        file_class: FileClass::LargeReference,
+        public_urls: Vec::new(),
+        lfs_oid: None,
+        git_remote: None,
+    };
+
+    let mut index = StorageIndex::new();
+    index
+        .scan_dir(dir.path(), &[virtual_entry])
+        .expect("scan_dir");
+
+    let linux_ir = index.build_storage_display_ir("Workspace", SystemIndexKind::Plocate);
+    let windows_ir = index.build_storage_display_ir("Workspace", SystemIndexKind::EverythingNtfs);
+    let macos_ir = index.build_storage_display_ir("Workspace", SystemIndexKind::Spotlight);
+
+    for ir in [&linux_ir, &windows_ir, &macos_ir] {
+        assert_eq!(ir["viewport"]["width"], 1080);
+        assert_eq!(ir["viewport"]["height"], 1920);
+        assert_eq!(ir["nodes"][0]["id"], "storage-wiztree-card");
+        assert_eq!(ir["nodes"][0]["role"], "card");
+    }
+
+    let mut linux_shape = Vec::new();
+    let mut windows_shape = Vec::new();
+    let mut macos_shape = Vec::new();
+    collect_widget_shape(&linux_ir["nodes"][0], &mut linux_shape);
+    collect_widget_shape(&windows_ir["nodes"][0], &mut windows_shape);
+    collect_widget_shape(&macos_ir["nodes"][0], &mut macos_shape);
+
+    assert_eq!(linux_shape, windows_shape);
+    assert_eq!(linux_shape, macos_shape);
+
+    for expected_id in [
+        "storage-wiztree-card",
+        "storage-active-index-badge",
+        "storage-savings-metric",
+        "storage-treemap-dirs",
+        "storage-largest-files",
+        "storage-extension-summary",
+        "storage-duplicates-metric",
+        "storage-scan",
+        "storage-dedupe",
+        "storage-dehydrate-cold",
+    ] {
+        assert!(
+            linux_shape.iter().any(|(id, _, _, _)| id == expected_id),
+            "missing widget {expected_id}"
+        );
+    }
+
+    assert_eq!(linux_ir["nodes"][0]["children"][0]["value"], "plocate");
+    assert_eq!(
+        windows_ir["nodes"][0]["children"][0]["value"],
+        "everything_ntfs"
+    );
+    assert_eq!(macos_ir["nodes"][0]["children"][0]["value"], "spotlight");
 }
