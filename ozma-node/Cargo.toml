@@ -189,3 +189,4 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"
 ozma-client = { path = "../ozma-client" }
+ozma-device-ir = { path = "../ozma-device-ir" }

@@ -1,0 +1,63 @@
+{
+  "ir_version": 1,
+  "id": "iio-analog-input",
+  "name": "Generic Linux IIO analog input",
+  "provenance": {
+    "source": "generic Linux Industrial I/O (IIO) raw-channel binding",
+    "revision": "Ozma generic binding profile",
+    "references": [
+      {"locator": "This definition intentionally models an operator-selected IIO channel, not a named converter IC", "confidence": "inferred"}
+    ]
+  },
+  "buses": [
+    {"id": "adc", "kind": "adc", "device": "iio:device0", "channel": "voltage0", "max_samples_per_second": 10}
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "adc_read", "bus": "adc", "samples": 4, "into": "raw"},
+      {"op": "emit", "output": "raw", "value": {"fn": "var", "name": "raw"}}
+    ],
+    "controls": {}
+  },
+  "planning": {
+    "physical": {
+      "package": "operator-supplied ADC/IIO device",
+      "dimensions_mm": null,
+      "terminal_pitch_mm": null,
+      "mounting": "board-specific",
+      "pinout": [],
+      "layout_notes": ["Replace the generic device/channel binding with the board's reviewed IIO channel and wiring." ]
+    },
+    "electrical": {
+      "supply_voltage_v": null,
+      "logic_high_min_vdd_ratio": null,
+      "logic_low_max_vdd_ratio": null,
+      "interfaces": ["Linux IIO raw ADC channel"],
+      "max_bus_frequency_hz": null
+    },
+    "thermal": {
+      "operating_temperature_c": [],
+      "storage_temperature_c": null,
+      "max_reflow_temperature_c": null,
+      "junction_to_ambient_c_per_w": null,
+      "notes": ["Thermal limits belong to the selected converter and board." ]
+    },
+    "power": {
+      "current_profiles": [],
+      "notes": ["Power data is unknown until a concrete ADC and board are selected." ]
+    }
+  },
+  "evidence": [
+    {"target": "/planning/physical", "references": [{"locator": "Generic profile; package and layout are unknown until an operator selects hardware", "confidence": "inferred"}]},
+    {"target": "/planning/electrical", "references": [{"locator": "Generic profile; supply and electrical limits are unknown until an operator selects hardware", "confidence": "inferred"}]},
+    {"target": "/planning/thermal", "references": [{"locator": "Generic profile; thermal limits are unknown until an operator selects hardware", "confidence": "inferred"}]},
+    {"target": "/planning/power", "references": [{"locator": "Generic profile; power data is unknown until an operator selects hardware", "confidence": "inferred"}]},
+    {"target": "/buses/0", "references": [{"locator": "Generic binding; operator must review the selected IIO device and channel", "confidence": "inferred"}]},
+    {"target": "/program/sample/0", "references": [{"locator": "Generic binding; four-sample bounded average", "confidence": "inferred"}]}
+  ],
+  "outputs": [
+    {"id": "raw", "kind": "analog_input", "unit": "raw", "decimal_places": 0, "range": null, "provenance": {"source": "operator-selected IIO channel", "references": [{"locator": "Raw ADC sample is intentionally unscaled until converter metadata is supplied", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 8, "max_total_delay_ms": 0, "max_transfer_bytes": 4, "max_repeat_count": 1, "max_variables": 4}
+}

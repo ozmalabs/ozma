@@ -90,7 +90,7 @@ capability declarations; and provenance. The validator rejects invalid bus
 references and operation/bus combinations, invalid protocol values, missing
 output evidence, excessive expanded steps/delay, and over-deep expressions.
 
-### 2. Bounded execution engine — core and I²C/SPI node adapter delivered
+### 2. Bounded execution engine — core, I²C/SPI, and sensor lifecycle delivered
 
 Implement a runtime that interprets or lowers the validated IR against Ozma bus
 traits. Start with the operations needed by the selected proof device, while
@@ -114,12 +114,41 @@ delegates every operation to `BusState`, preserving its allowlists.
 `DeviceRunner` owns a persistent `DeviceInstance` and exposes
 initialize/sample/control/value APIs. Fake-backend tests cover exact I²C
 combined transactions, SPI full-duplex clock bytes, allowlist rejection, and
-initialization requirements. The runner is not yet instantiated by a configured
-node device lifecycle, scheduled for sampling, or connected to capability
-publication. CAN, UART, GPIO, ADC, PWM, and 1-Wire remain model-only.
+initialization requirements. `DeviceIrSensor` adapts numeric and boolean IR
+outputs to Ozma's existing sensor API, including units, ranges, history, and
+metrics. The node can select the embedded Si7021 with
+`--expansion-sensor-type si7021 --expansion-sensor-i2c-bus N`; it requires an
+exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
+the normal sensor sampler. A fake-I²C provider test covers the full identity,
+CRC, conversion, and published-output path. The node bus adapter now supports
+bounded classic-CAN frame send and filtered receive through the existing
+operator allowlist; it enforces send permission, classic 8-byte frames, and
+bounded receive deadlines. The same adapter now maps GPIO input/output, IIO
+ADC reads, and PWM set operations through Ozma's existing allowlisted APIs.
+ADC sampling is rate-bounded and averages the requested raw samples; PWM is
+bounded by the definition's frequency and duty range. UART read/write uses
+an explicitly mapped, operator-owned `SerialService`, verifies its line
+settings, and enforces byte and receive-time limits. A persistent
+library-facing `DeviceIrRuntime` supports initialize/sample/named-control
+phases and typed output validation, including control-only artifacts with no
+sensor outputs. The 1-Wire adapter supports a read-only temperature operation
+over Ozma's bounded sysfs service; it requires a validated ROM ID and kernel
+CRC success, and returns milli-Celsius. Other 1-Wire protocols remain
+unsupported. The node mounts named controls from an external
+control-only artifact through a guarded controller API. It initializes one
+persistent runtime at startup, requires logical I²C mappings and exact bus
+allowlists, caps control request bodies at 16 KiB, and skips a second runtime
+when the same external artifact is selected as a sensor. The standalone runner
+supports the broader set of configured bus adapters. Commit `75e58e0`.
 
-### 3. Compiler and distribution integration — embedded and CLI artifact paths
-delivered; runtime loading remains in progress
+**Checkpoint commits:** `3c7a497` connects the persistent IR runner to node
+sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
+classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations;
+`1123546` adds UART through operator-configured serial services; `98740b9`
+exposes the persistent generic runtime API; `723dcff` adds a bounded 1-Wire
+temperature read.
+
+### 3. Compiler and distribution integration — embedded artifacts, standalone runner, and node control routes delivered
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -138,13 +167,26 @@ This remains a validated packaged IR interpreted by the shared engine, not
 native code or lowered bytecode. `ozma-device-compile` now provides a standalone
 spec-to-artifact path (`cargo run -p ozma-device-ir --bin
 ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
-output and CLI tests. The node still embeds the Si7021 artifact at build time;
-it does not dynamically load generated artifacts, and the runner is not yet
-connected to configured node instances or output publication.
+output and CLI tests. The node accepts a bounded external artifact through
+`--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT` when selected with
+`--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
+explicit I²C bus and exact address allowlist, then runs the artifact through
+the same sensor lifecycle and output publication as the embedded Si7021.
+The generic sensor route supports I²C sensor scalar outputs. Control-only
+artifacts can also be loaded with `--device-ir-artifact` and explicit
+`--device-ir-i2c-map ID:BUS` bindings, then invoked through guarded
+`POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed
+and checked by the same IR runtime; `ozma-device-run` also accepts
+`--control-params JSON`. The node control service currently exposes logical
+I²C maps; use the standalone runner for SPI/UART mappings and other configured
+bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
-`6e21da2` added the persistent node runner and I²C/SPI adapters. Both are pushed
-to `origin/main`.
+`6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
+added external artifact loading through the generic sensor provider; `d08215a`
+migrated SHT31 into the embedded catalog; `1123546` added UART operations;
+`98740b9` added the generic persistent runtime API. All are pushed to
+`origin/main`.
 
 ### 4. Datasheet-to-IR acceptance proof — complete
 
@@ -168,31 +210,133 @@ temperatures, thermal resistance, and current profiles. It compiles, is
 embedded by the node build, and its decoded artifact passes identity, CRC,
 conversion, and fault transcript checks.
 
-### 5. Existing-driver migration and format ingestion
+The separate ignored test `ozma-device-ir/tests/renode_si7021.rs` runs the same
+IR against Renode's upstream `Sensors.SI70xx` / `Model.SI7021` definition. It
+sets the simulator's temperature and humidity, obtains raw readings from that
+model, and then executes the Ozma program against them. Renode's current model
+omits wire CRC bytes, which the test bridge adds from the datasheet; transcript
+tests continue to own CRC fault and exact-sequence coverage. The test passed
+with Renode 1.17.1 using
+`OZMA_RENODE_BIN=/path/to/renode cargo test -p ozma-device-ir --test renode_si7021 -- --ignored`.
+Commit `c1f2d69` adds the independent simulator check.
 
-Express SHT31 and BME280, then representative LED, ADC, and CAN devices using
-the same IR/runtime. Add importers for useful register and bus-description
-sources such as DDSL, CMSIS-SVD, DeviceTree bindings, and protocol schemas where
-they provide meaningful input. Keep importer provenance and semantic loss
-reports.
+**BME280 proof:** [`docs/device-ir-bme280-acceptance.md`](device-ir-bme280-acceptance.md)
+records a datasheet-derived BME280 definition with cited package, pin, electrical,
+thermal, and power references. The production compiler produces a loadable
+artifact; deterministic calibration and ADC vectors exercise the Bosch fixed-
+point temperature, pressure, and humidity equations, identity rejection, and
+the zero-pressure-calibration safety boundary. An ignored test also executes
+the artifact against Renode's established `I2C.BME280` model. In Renode 1.17.1
+the model's calibration coefficients are zero, so that independent check proves
+register protocol alignment and safe rejection; it does not establish the
+compensated nominal values, which remain covered by the datasheet-derived
+vectors. Commit `afc8c36`.
+
+### 5. Existing-driver migration and format ingestion — representative migrations and partial importers delivered
+
+SHT31 now uses shared IR execution, while BME280 is available as a compiled
+external artifact. PCA9685 demonstrates parameterized LED control; IIO ADC and
+classic-CAN examples cover additional peripherals. Importers for DDSL,
+CMSIS-SVD, DeviceTree, and CAN DBC produce provenance-aware partial reports
+where source formats do not define executable behavior.
 
 **Exit:** migrated providers use shared execution primitives; imported partial
-definitions remain explicitly partial until completed and validated.
+definitions remain explicitly partial until completed and validated. This
+checkpoint is delivered with the limitations below.
 
-**First migration fixture:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
+**Importer delivered:** `ozma-device-import-svd` produces a separate
+`ozma-device-partial-import` document for CMSIS-SVD with
+`completeness.executable=false`, imported device/peripheral/register/field
+metadata, required-for-execution checklists, and semantic-loss reports. It does
+not create an executable `DeviceSpec`; transaction behavior and calibration
+must still come from protocol documentation. Commit `079acff`.
+
+**CAN DBC ingestion:** `ozma-device-import-dbc` maps frames, signals, scaling,
+comments, and value tables into a bounded partial protocol report. It always
+marks `completeness.executable=false`; it does not choose a physical interface,
+transmit schedule, identity policy, or safety behavior. The importer has parser,
+round-trip, loss-report, size-bound, and CLI tests. See
+[`docs/device-ir-dbc-import.md`](device-ir-dbc-import.md). CAN node execution is
+classic CAN only (8-byte payload maximum); CAN-FD is not represented in this IR
+version. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
+
+**DeviceTree partial import:** `ozma-device-import-devicetree` reads bounded
+DTS source and emits topology, compatible strings, register ranges, phandle
+references, GPIO, interrupt, supply, and retained-property data. It always
+marks the report non-executable and records unresolved semantics. See
+[`docs/device-tree-import.md`](device-tree-import.md); focused importer and CLI
+tests pass. Commit `67f7b62`.
+
+**DDSL partial import:** `ozma-device-import-ddsl` accepts the actual bounded
+text syntax for register/fieldset/field definitions, with a JSON register-map
+fallback for already parsed pipelines. It imports register address, reset,
+width, and bit ranges while retaining an explicit non-executable status and
+semantic-loss checklist. See [`docs/device-ir-ddsl-import.md`](device-ir-ddsl-import.md).
+The importer/CLI tests pass. Commit `df11f3c`.
+
+**Parameterized controls and dynamic writes:** named actions accept typed
+integer, boolean, and bounded byte inputs, with statically checked
+required/default/range rules. Bounded `WriteExpr`, `BytesConcat`, and
+`IntegerToBytes` allow those inputs to drive bus transactions without native
+code. The PCA9685 LED control uses an integer brightness input and writes all
+five bytes of the LED0 register sequence; endpoint tests verify direct 12-bit
+OFF counts. The original parameterless control representation remains valid.
+The typed-control model is in commit `d1a86ac`; bounded dynamic writes and the
+PCA9685 parameterized example are in commit `79667fd`.
+
+**Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
+explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
+then samples or invokes one named control. It emits typed JSON outputs and
+supports the runtime's existing bus adapters. CLI integration tests cover
+control-only execution, missing artifacts, missing mappings, and unknown
+controls. The CLI also accepts typed control inputs through
+`--control-params JSON`. Commit `65e848a` for the runner and `75e58e0` for the
+guarded daemon control route and parameter plumbing.
+
+**SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
 fixed-point conversion, and outputs without device-specific runtime code.
 `ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
-endpoints. This establishes an IR parity fixture only; the existing node SHT31
-provider has not yet been replaced by the shared runner. Commit `3729e47`.
+endpoints. The node build compiles it into the embedded catalog, and selecting
+`--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
+handwritten reader is no longer used by the node startup path. Commits
+`3729e47` and `d08215a`.
+
+**PCA9685 LED control:** [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
+is a datasheet-derived, control-only LED artifact. It configures the PWM
+prescaler and exposes an LED control through bounded I²C transactions. The
+production compiler and interpreter transcript test cover initialization and
+control lifecycle. This proof does not use an established, independently
+authored simulator model; see [`docs/device-ir-pca9685-acceptance.md`](device-ir-pca9685-acceptance.md).
+Commit `b69b0b2`.
+
+**ADC and CAN examples:** [`examples/device/adc-input.device.json`](../examples/device/adc-input.device.json)
+demonstrates bounded, averaged raw IIO input while marking hardware-specific
+scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
+demonstrates bounded classic-CAN receive and signal decoding for an explicitly
+inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
+Both compiler/interpreter transcript tests pass. Commit `27a1a19`.
+
+**BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
+is a full compilable external I²C sensor definition and is accepted through
+the compiler/artifact path. The node can load it with the generic I²C sensor
+provider; it is not yet a built-in catalog entry. Its Renode calibration limit
+and vector coverage are documented above. Commit `afc8c36`.
+
+**Remaining limits:** CAN-FD is not represented; CAN execution is classic 8-byte
+frames. The node daemon control service currently exposes logical I²C mappings,
+while `ozma-device-run` supports additional configured adapters. The generic
+ADC fixture emits raw counts until a concrete converter's scale is supplied.
+Renode's BME280 model does not provide nonzero calibration coefficients, so
+its simulator acceptance remains protocol/safe-guard coverage; Si7021 is the
+full nominal independent-simulator proof.
 
 ## First proof selection
 
-Select the first unsupported target after the inventory checkpoint. Prefer a
-device whose datasheet exercises a protocol pattern absent from current Ozma
-providers, while remaining deterministic to simulate. The acceptance target
-should establish the generation path, not maximize bus coverage in the first
-implementation.
+**Satisfied:** Si7021 is the datasheet-generated unsupported-device proof. Its
+compiled IR executes against Renode's independently authored Si70xx model,
+with transcript vectors covering CRC faults and exact request sequencing. The
+separate BME280 proof records the current independent-model calibration limit.
 
 ## Delivery discipline
 
