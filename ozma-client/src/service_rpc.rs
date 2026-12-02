@@ -205,8 +205,9 @@ pub struct ServiceRpcControllerSummary {
     pub uptime_seconds: u64,
 }
 
-/// Strict success response envelopes. No wire-error envelope is defined here;
-/// transport adapters must not pass arbitrary controller errors through RPC.
+/// Strict success response envelopes. Failures use the sanitized
+/// `ServiceRpcErrorResponse`; adapters must not pass arbitrary controller
+/// errors through RPC.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", deny_unknown_fields)]
 pub enum ServiceRpcResponse {
