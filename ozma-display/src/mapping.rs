@@ -133,10 +133,20 @@ pub fn local_to_global(placement: &DisplayPlacement, local: LocalPoint) -> Resul
         Rotation::Deg270 => (ly, width - 1 - lx),
     };
 
-    Ok(GlobalPoint::new(
-        placement.x + rx as i32,
-        placement.y + ry as i32,
-    ))
+    let rx = i32::try_from(rx)
+        .map_err(|_| ApiError::invalid("Display logical width exceeds coordinate range"))?;
+    let ry = i32::try_from(ry)
+        .map_err(|_| ApiError::invalid("Display logical height exceeds coordinate range"))?;
+    let x = placement
+        .x
+        .checked_add(rx)
+        .ok_or_else(|| ApiError::invalid("Display x placement exceeds coordinate range"))?;
+    let y = placement
+        .y
+        .checked_add(ry)
+        .ok_or_else(|| ApiError::invalid("Display y placement exceeds coordinate range"))?;
+
+    Ok(GlobalPoint::new(x, y))
 }
 
 /// Map host-global logical coordinates into a display's local physical point.
@@ -448,6 +458,14 @@ mod tests {
             let err = local_to_global(&display, LocalPoint::new(point.0, point.1)).unwrap_err();
             assert_eq!(err.code, crate::error::DISPLAY_OUT_OF_BOUNDS);
         }
+    }
+
+    #[test]
+    fn rejects_global_coordinate_overflow() {
+        let mode = DisplayMode::new(1920, 1080, 60);
+        let placement = placement("remote", i32::MAX, 0, &mode, Rotation::Deg0, 100);
+        let error = local_to_global(&placement, LocalPoint::new(1, 0)).unwrap_err();
+        assert_eq!(error.code, ozma_protocol::codes::INVALID_REQUEST);
     }
 
     #[test]
