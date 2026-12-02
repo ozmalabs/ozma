@@ -13,6 +13,8 @@
 //! enqueues into a bounded channel and never touches the device, which keeps a
 //! slow or wedged sound card from blocking the session's control path.
 
+use std::time::Duration;
+
 use ozma_decode::DecodedAudio;
 
 use crate::error::PlaybackError;
@@ -24,7 +26,8 @@ use std::sync::{mpsc as std_mpsc, Arc};
 #[cfg(target_os = "linux")]
 use std::thread::JoinHandle;
 #[cfg(target_os = "linux")]
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
 /// Interactive sample rate required by every Ozma audio sink.
 pub const PLAYBACK_SAMPLE_RATE: u32 = ozma_audio::SAMPLE_RATE;
 
