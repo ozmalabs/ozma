@@ -15,6 +15,7 @@ from .base import BaseImporter, ImportContext, ImportError, ImportResult
 _CANDIDATE_CLASSES: tuple[tuple[str, str], ...] = (
     ("aida64", "Aida64Importer"),
     ("rainmeter", "RainmeterImporter"),
+    ("wallpaper_engine", "WallpaperEngineImporter"),
     ("home_assistant", "HomeAssistantImporter"),
     ("magicmirror", "MagicMirrorImporter"),
     ("grafana", "GrafanaImporter"),

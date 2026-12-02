@@ -553,6 +553,41 @@ class RainmeterImporter(BaseImporter):
         widget["binding"].update(
             {key: value for key, value in binding.items() if key != "metric"}
         )
+        modifiers: list[dict[str, Any]] = []
+        if domain:
+            modifiers.append(
+                {
+                    "id": f"{widget_id}-clamp",
+                    "kind": "clamp",
+                    "target_prop": "value",
+                    "params": {"min": domain["min"], "max": domain["max"]},
+                    "enabled": True,
+                }
+            )
+        plugin_val = (_get(items, "Plugin") or "").strip().lower()
+        if "audiolevel" in plugin_val:
+            modifiers.append(
+                {
+                    "id": f"{widget_id}-audio",
+                    "kind": "audio_reactive",
+                    "target_prop": "scale",
+                    "params": {"band": "bass", "gain": 1.0},
+                    "enabled": True,
+                }
+            )
+        str_effect = (_get(items, "StringEffect") or "").strip().lower()
+        if str_effect == "shadow":
+            modifiers.append(
+                {
+                    "id": f"{widget_id}-shadow",
+                    "kind": "drop_shadow",
+                    "target_prop": "text",
+                    "params": {"dx": 1, "dy": 1, "blur": 2},
+                    "enabled": True,
+                }
+            )
+        if modifiers:
+            widget["modifiers"] = modifiers
         return widget
 
     @staticmethod

@@ -407,3 +407,62 @@ def test_adaptive_card_export_rejects_unbounded_sizes():
 
     with pytest.raises(AdaptiveCardError, match="1.5"):
         export_adaptive_card([widget], {"version": "1.6"})
+
+
+def test_wallpaper_engine_profile_import_maps_shaders_modifiers_and_properties() -> None:
+    import json
+    from display_importers.registry import import_source
+
+    profile = {
+        "title": "Neon Aurora Audio",
+        "type": "scene",
+        "file": "scene.json",
+        "preview": "preview.jpg",
+        "workshopid": "314159265",
+        "audioprocessing": True,
+        "cameraparallax": True,
+        "cameraparallaxamount": 0.4,
+        "effects": [
+            {"name": "Water Ripple", "stage": "post_process"},
+        ],
+        "general": {
+            "properties": {
+                "schemecolor": {"type": "color", "text": "Accent", "value": "0.2 0.6 1.0"},
+                "speed": {"type": "slider", "text": "Animation Speed", "min": 0, "max": 200, "value": 75},
+                "showclock": {"type": "bool", "text": "Show Clock", "value": True},
+            }
+        },
+    }
+    res = import_source("project.json", json.dumps(profile).encode("utf-8"), format="wallpaper_engine")
+    assert res.format == "wallpaper_engine"
+    assert res.extensions["shaders"][0]["preset"] == "water_ripple"
+    scene_card = res.widgets[0]
+    mod_kinds = {m["kind"] for m in scene_card["modifiers"]}
+    assert {"tint", "audio_reactive", "parallax"} <= mod_kinds
+    speed_widget = next(w for w in res.widgets if w["id"] == "we-prop-speed")
+    assert speed_widget["kind"] == "bar"
+    assert speed_widget["modifiers"][0]["kind"] == "clamp"
+
+
+def test_rainmeter_audiolevel_and_shadow_emit_ozma_modifiers() -> None:
+    from display_importers.registry import import_source
+
+    ini = b"""[Rainmeter]
+Update=1000
+
+[MeasureAudio]
+Measure=Plugin
+Plugin=AudioLevel
+MinValue=0
+MaxValue=100
+
+[MeterTitle]
+Meter=String
+StringEffect=Shadow
+Text=Visualizer
+"""
+    res = import_source("visualizer.ini", ini, format="rainmeter")
+    audio_widget = next(w for w in res.widgets if "measureaudio" in w["id"].lower())
+    assert {m["kind"] for m in audio_widget["modifiers"]} == {"clamp", "audio_reactive"}
+    title_widget = next(w for w in res.widgets if "metertitle" in w["id"].lower())
+    assert any(m["kind"] == "drop_shadow" for m in title_widget["modifiers"])
