@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use clap::Parser;
 use ozma_audio::{
-    AudioRouter, PipeWireAudioRouter, PulseAudioAudioRouter, RoomProfileStore, RouterConfig,
+    AudioIntentStore, AudioRouter, PipeWireAudioRouter, PulseAudioAudioRouter, RoomProfileStore,
+    RouterConfig,
     TokioCommandRunner,
 };
 use ozma_input::SinkKind;
@@ -511,6 +512,10 @@ pub struct Args {
     /// typed 501 and nothing is written.
     #[arg(long, env = "OZMA_AUDIO_PROFILE_DIR", value_name = "PATH")]
     pub audio_profile_dir: Option<std::path::PathBuf>,
+
+    /// Opt-in file for durable Plumb and route intent; it does not apply routes.
+    #[arg(long, env = "OZMA_AUDIO_ROUTING_STORE", value_name = "PATH")]
+    pub audio_routing_store: Option<std::path::PathBuf>,
 
     /// Node role advertised to the controller.
     #[arg(long, default_value = "compute")]
@@ -2247,6 +2252,7 @@ async fn run() -> std::process::ExitCode {
         audio_router: args.audio_router,
         audio_track_root: args.audio_track_root.clone(),
         audio_profile_dir: args.audio_profile_dir.clone(),
+        audio_routing_store: args.audio_routing_store.clone(),
         ffmpeg_bin: args.ffmpeg_bin.clone(),
         vaapi_device: args.vaapi_device.clone(),
         nvenc_gpu: args.nvenc_gpu,
@@ -5296,9 +5302,8 @@ where
 ///
 /// `none` keeps the honest 501 surface. A configured backend is marked
 /// unavailable (never crashed) when `pactl` is missing or `pactl info` cannot
-/// reach the audio server; the connection endpoint then reports `failed` plus
-/// `audio_error`, and every `/audio/*` route answers a typed 503 without
-/// claiming success.
+/// reach the audio server. Live graph routes answer typed 503; the optional
+/// intent store remains available because it does not operate on the graph.
 async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     let kind = config.audio_router;
     if !kind.is_configured() {
@@ -5308,6 +5313,11 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         .audio_profile_dir
         .clone()
         .map(RoomProfileStore::new)
+        .map(Arc::new);
+    let intent_store = config
+        .audio_routing_store
+        .clone()
+        .map(AudioIntentStore::new)
         .map(Arc::new);
     // A fresh process cannot own a filter-chain child from an earlier run. Clear
     // any stale active record before a new apply can write one; the child itself
@@ -5323,13 +5333,17 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
                 "`pactl` was not found on PATH; {kind} audio routing requires \
                  pulseaudio-utils or pipewire-pulse"
             ))
-            .with_profile_store(profile_store),
+            .with_backend_name(kind.as_str())
+            .with_profile_store(profile_store)
+            .with_intent_store(intent_store),
         );
     }
     if let Err(error) = probe_audio_server().await {
         return Some(
             AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
-                .with_profile_store(profile_store),
+                .with_backend_name(kind.as_str())
+                .with_profile_store(profile_store)
+                .with_intent_store(intent_store),
         );
     }
 
@@ -5348,7 +5362,8 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     };
     Some(
         AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
-            .with_profile_store(profile_store),
+            .with_profile_store(profile_store)
+            .with_intent_store(intent_store),
     )
 }
 

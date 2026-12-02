@@ -1306,6 +1306,8 @@ pub struct NodeConfig {
     pub audio_track_root: Option<PathBuf>,
     /// Opt-in directory for the last measured room-correction profile.
     pub audio_profile_dir: Option<PathBuf>,
+    /// Opt-in file for durable audio routing intent (not live graph state).
+    pub audio_routing_store: Option<PathBuf>,
     /// ffmpeg executable used by VNC capture and HLS.
     pub ffmpeg_bin: PathBuf,
     /// VAAPI render node used by encoder detection and the HLS VAAPI argv.
@@ -1826,6 +1828,12 @@ impl NodeConfig {
             .map_err(|error| format!("--audio-capture-target: {error}"))?;
         validate_path("--audio-track-root", self.audio_track_root.as_deref())?;
         validate_path("--audio-profile-dir", self.audio_profile_dir.as_deref())?;
+        validate_path("--audio-routing-store", self.audio_routing_store.as_deref())?;
+        if self.audio_routing_store.is_some() && !self.audio_router.is_configured() {
+            return Err(
+                "--audio-routing-store requires --audio-router pipewire or pulseaudio".to_owned(),
+            );
+        }
         if self
             .webrtc_audio_source
             .as_deref()
@@ -2353,6 +2361,7 @@ mod tests {
             audio_router: AudioRouterKind::None,
             audio_track_root: None,
             audio_profile_dir: None,
+            audio_routing_store: None,
             ffmpeg_bin: PathBuf::from("ffmpeg"),
             vaapi_device: PathBuf::from("/dev/dri/renderD128"),
             nvenc_gpu: None,

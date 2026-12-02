@@ -44,7 +44,8 @@ use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
     next_eq_sink_name, validate_profile, AudioError, AudioPlaybackSpec, AudioProfile, AudioRouter,
-    AudioSourceProfile, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
+    AudioIntentDocument, AudioIntentStore, AudioSourceProfile, RoomEqSpec, RoomProfileStore,
+    SweepOutcome, SweepProfile, SweepRequest,
     DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
@@ -1543,6 +1544,8 @@ pub struct AudioControl {
     /// Opt-in storage for the last measured profile. `None` keeps the profile
     /// routes typed 501 and writes nothing.
     profile_store: Option<Arc<RoomProfileStore>>,
+    /// Opt-in durable desired routes, separate from the current audio graph.
+    intent_store: Option<Arc<AudioIntentStore>>,
     /// Last successfully applied profile, used to preserve the Python
     /// controller's empty-body `/audio/remove` call.
     last_profile: Arc<Mutex<Option<String>>>,
@@ -1561,6 +1564,7 @@ impl AudioControl {
             backend: backend.into(),
             error: None,
             profile_store: None,
+            intent_store: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1573,6 +1577,7 @@ impl AudioControl {
             backend: "none".to_owned(),
             error: Some(reason.into()),
             profile_store: None,
+            intent_store: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1587,6 +1592,21 @@ impl AudioControl {
     /// The opt-in profile store, when configured.
     pub fn profile_store(&self) -> Option<&Arc<RoomProfileStore>> {
         self.profile_store.as_ref()
+    }
+
+    pub fn with_intent_store(mut self, store: Option<Arc<AudioIntentStore>>) -> Self {
+        self.intent_store = store;
+        self
+    }
+
+    /// Retain the selected backend name even if its startup probe failed.
+    pub fn with_backend_name(mut self, backend: impl Into<String>) -> Self {
+        self.backend = backend.into();
+        self
+    }
+
+    pub fn intent_store(&self) -> Option<&Arc<AudioIntentStore>> {
+        self.intent_store.as_ref()
     }
 
     /// Stable backend name (`pipewire`, `pulseaudio`, or `none`).
@@ -4801,8 +4821,9 @@ pub fn codec_router(state: ConnectionState) -> Router {
 /// [`AudioRouter`] (`pactl` graph control plus `pw-play`/`paplay`) and return
 /// typed 200/400/502/503 results. The profile routes additionally require
 /// `--audio-profile-dir`; without it they are typed 501. Filter-chain
-/// application is always a typed 501. Without a router every route answers a
-/// typed 501 rather than a success-shaped no-op.
+/// application is always a typed 501. Without a router every live graph route
+/// answers a typed 501 rather than a success-shaped no-op; configured intent
+/// storage remains independent of graph availability.
 pub fn audio_router(state: ConnectionState) -> Router {
     Router::new()
         .route("/audio/sweep", post(audio_sweep))
@@ -4810,6 +4831,10 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/remove", post(audio_remove))
         .route("/audio/play", post(audio_play))
         .route("/audio/stop", post(audio_stop))
+        .route(
+            "/audio/routing-intent",
+            get(audio_intent_get).put(audio_intent_put),
+        )
         .route(
             "/audio/room-correction/profile",
             get(audio_profile_get)
@@ -10164,6 +10189,106 @@ async fn audio_profile_get(State(state): State<ConnectionState>) -> Response {
         .into_response(),
         Err(error) => audio_profile_error_response(error),
     }
+}
+
+/// `GET /audio/routing-intent` — read persisted desired routes only.
+async fn audio_intent_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    match store.load() {
+        Ok(document) => Json(serde_json::json!({
+            "ok": true,
+            "storage_available": true,
+            "document": document,
+            "applies_routes": false,
+            "audio_backend": {
+                "backend": control.backend(),
+                "status": control.status_name(),
+                "error": control.error(),
+            },
+        }))
+        .into_response(),
+        Err(error) => audio_intent_error_response(error),
+    }
+}
+
+/// `PUT /audio/routing-intent` — validate and persist desired routes only.
+async fn audio_intent_put(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_intent_store_unsupported();
+    };
+    let Some(store) = control.intent_store() else {
+        return audio_intent_store_unsupported();
+    };
+    let Json(value) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    let document: AudioIntentDocument = match serde_json::from_value(value) {
+        Ok(document) => document,
+        Err(error) => return audio_intent_error_response(AudioError::InvalidSpec {
+            field: "routing intent document".to_owned(),
+            reason: format!("invalid document JSON: {error}"),
+        }),
+    };
+    match store.save(&document) {
+        Ok(()) => Json(serde_json::json!({
+            "ok": true,
+            "storage_available": true,
+            "document": document,
+            "applies_routes": false,
+            "audio_backend": {
+                "backend": control.backend(),
+                "status": control.status_name(),
+                "error": control.error(),
+            },
+        }))
+        .into_response(),
+        Err(error) => audio_intent_error_response(error),
+    }
+}
+
+fn audio_intent_store_unsupported() -> Response {
+    compat_error_with_remediation(
+        StatusCode::NOT_IMPLEMENTED,
+        "audio-routing-intent-store-unsupported",
+        "audio routing intent storage is not enabled on this node",
+        Some(
+            "Start ozma-node with --audio-router pipewire|pulseaudio and \
+             --audio-routing-store <path> (or OZMA_AUDIO_ROUTING_STORE) to opt in. \
+             This endpoint stores intent only and does not apply routes.",
+        ),
+    )
+}
+
+fn audio_intent_error_response(error: AudioError) -> Response {
+    let status = match &error {
+        AudioError::InvalidSpec { .. } | AudioError::InvalidTarget(_) => StatusCode::BAD_REQUEST,
+        AudioError::Unsupported { .. } => StatusCode::NOT_IMPLEMENTED,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    let api = error.to_api_error();
+    let mut body = serde_json::json!({
+        "ok": false,
+        "storage_available": false,
+        "applies_routes": false,
+        "code": api.code,
+        "error": api.message,
+    });
+    if let Some(remediation) = api.remediation {
+        body["remediation"] = Value::String(remediation);
+    }
+    if !api.details.is_null() {
+        body["details"] = api.details;
+    }
+    (status, Json(body)).into_response()
 }
 
 /// `POST /audio/room-correction/profile` — validate and store a profile.
