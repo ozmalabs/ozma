@@ -1,0 +1,2021 @@
+{
+  "ir_version": 1,
+  "id": "bme280",
+  "name": "Bosch BME280 digital humidity, pressure, and temperature sensor",
+  "provenance": {
+    "source": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+    "revision": "BST-BME280-DS001-24 Revision 1.24, February 2024",
+    "references": [
+      {
+        "locator": "\u00a74.2.2, Table 16, pp.24-25: calibration words and signedness",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "\u00a74.2.3, pp.25-26: fixed-point temperature, pressure, and humidity compensation",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "\u00a75.4.1, p.27: chip ID 0x60; \u00a76.2.2, p.35: I\u00b2C register read protocol",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "i2c",
+      "kind": "i2c",
+      "address": 118,
+      "ten_bit": false
+    }
+  ],
+  "program": {
+    "init": [
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          208
+        ],
+        "read_length": 1,
+        "into": "chip_id"
+      },
+      {
+        "op": "let",
+        "name": "chip_id_value",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "chip_id"
+          },
+          "offset": 0,
+          "width": 1,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "var",
+            "name": "chip_id_value"
+          },
+          "right": {
+            "fn": "const",
+            "value": 96
+          }
+        },
+        "code": "bme280_wrong_chip_id"
+      },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          136
+        ],
+        "read_length": 26,
+        "into": "calib_lo"
+      },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          225
+        ],
+        "read_length": 7,
+        "into": "calib_hi"
+      },
+      {
+        "op": "let",
+        "name": "dig_t1",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 0,
+          "width": 2,
+          "endian": "little",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_t2",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 2,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_t3",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 4,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p1",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 6,
+          "width": 2,
+          "endian": "little",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p2",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 8,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p3",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 10,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p4",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 12,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p5",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 14,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p6",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 16,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p7",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 18,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p8",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 20,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_p9",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 22,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h1",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_lo"
+          },
+          "offset": 25,
+          "width": 1,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h2",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_hi"
+          },
+          "offset": 0,
+          "width": 2,
+          "endian": "little",
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h3",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_hi"
+          },
+          "offset": 2,
+          "width": 1,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h4_raw",
+        "value": {
+          "fn": "binary",
+          "op": "or",
+          "left": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "calib_hi"
+              },
+              "offset": 3,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "right": {
+              "fn": "const",
+              "value": 4
+            }
+          },
+          "right": {
+            "fn": "binary",
+            "op": "and",
+            "left": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "calib_hi"
+              },
+              "offset": 4,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "right": {
+              "fn": "const",
+              "value": 15
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h4",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "var",
+            "name": "dig_h4_raw"
+          },
+          "offset": 0,
+          "width": 12,
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h5_raw",
+        "value": {
+          "fn": "binary",
+          "op": "or",
+          "left": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "calib_hi"
+              },
+              "offset": 4,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "right": {
+              "fn": "const",
+              "value": 4
+            }
+          },
+          "right": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "bytes_int",
+              "value": {
+                "fn": "var",
+                "name": "calib_hi"
+              },
+              "offset": 5,
+              "width": 1,
+              "endian": "big",
+              "signed": false
+            },
+            "right": {
+              "fn": "const",
+              "value": 4
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h5",
+        "value": {
+          "fn": "slice",
+          "value": {
+            "fn": "var",
+            "name": "dig_h5_raw"
+          },
+          "offset": 0,
+          "width": 12,
+          "signed": true
+        }
+      },
+      {
+        "op": "let",
+        "name": "dig_h6",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "calib_hi"
+          },
+          "offset": 6,
+          "width": 1,
+          "endian": "big",
+          "signed": true
+        }
+      }
+    ],
+    "sample": [
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [
+          242,
+          1
+        ]
+      },
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [
+          244,
+          73
+        ]
+      },
+      {
+        "op": "delay",
+        "milliseconds": 10
+      },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [
+          247
+        ],
+        "read_length": 8,
+        "into": "measurement"
+      },
+      {
+        "op": "let",
+        "name": "adc_p",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "measurement"
+            },
+            "offset": 0,
+            "width": 3,
+            "endian": "big",
+            "signed": false
+          },
+          "right": {
+            "fn": "const",
+            "value": 4
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "adc_t",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "measurement"
+            },
+            "offset": 3,
+            "width": 3,
+            "endian": "big",
+            "signed": false
+          },
+          "right": {
+            "fn": "const",
+            "value": 4
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "adc_h",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "measurement"
+          },
+          "offset": 6,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var1_a",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "adc_t"
+          },
+          "right": {
+            "fn": "const",
+            "value": 3
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var1_b",
+        "value": {
+          "fn": "binary",
+          "op": "shift_left",
+          "left": {
+            "fn": "var",
+            "name": "dig_t1"
+          },
+          "right": {
+            "fn": "const",
+            "value": 1
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var1_c",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "var",
+            "name": "t_var1_a"
+          },
+          "right": {
+            "fn": "var",
+            "name": "t_var1_b"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var1_d",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "t_var1_c"
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_t2"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var1",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "t_var1_d"
+          },
+          "right": {
+            "fn": "const",
+            "value": 11
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_delta",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "var",
+              "name": "adc_t"
+            },
+            "right": {
+              "fn": "const",
+              "value": 4
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_t1"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var2_a",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "t_delta"
+          },
+          "right": {
+            "fn": "var",
+            "name": "t_delta"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var2_b",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "t_var2_a"
+          },
+          "right": {
+            "fn": "const",
+            "value": 12
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var2_c",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "t_var2_b"
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_t3"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_var2",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "t_var2_c"
+          },
+          "right": {
+            "fn": "const",
+            "value": 14
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "t_fine",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "t_var1"
+          },
+          "right": {
+            "fn": "var",
+            "name": "t_var2"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "temperature_centi",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "binary",
+              "op": "multiply",
+              "left": {
+                "fn": "var",
+                "name": "t_fine"
+              },
+              "right": {
+                "fn": "const",
+                "value": 5
+              }
+            },
+            "right": {
+              "fn": "const",
+              "value": 128
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 8
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "temperature",
+        "value": {
+          "fn": "var",
+          "name": "temperature_centi"
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "var",
+            "name": "t_fine"
+          },
+          "right": {
+            "fn": "const",
+            "value": 128000
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2_a",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "p_var1"
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var1"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2_b",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "p_var2_a"
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_p6"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2_c",
+        "value": {
+          "fn": "binary",
+          "op": "shift_left",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "p_var1"
+            },
+            "right": {
+              "fn": "var",
+              "name": "dig_p5"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 17
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2_d",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "p_var2_b"
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var2_c"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "p_var2_d"
+          },
+          "right": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "var",
+              "name": "dig_p4"
+            },
+            "right": {
+              "fn": "const",
+              "value": 35
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_b",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "binary",
+              "op": "multiply",
+              "left": {
+                "fn": "var",
+                "name": "p_var1"
+              },
+              "right": {
+                "fn": "var",
+                "name": "p_var1"
+              }
+            },
+            "right": {
+              "fn": "var",
+              "name": "dig_p3"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 8
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_c",
+        "value": {
+          "fn": "binary",
+          "op": "shift_left",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "p_var1"
+            },
+            "right": {
+              "fn": "var",
+              "name": "dig_p2"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 12
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_d",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "p_var1_b"
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var1_c"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_e",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "const",
+              "value": 1
+            },
+            "right": {
+              "fn": "const",
+              "value": 47
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var1_d"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_f",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "p_var1_e"
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_p1"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "p_var1_f"
+          },
+          "right": {
+            "fn": "const",
+            "value": 33
+          }
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "unary",
+          "op": "not",
+          "value": {
+            "fn": "binary",
+            "op": "equal",
+            "left": {
+              "fn": "var",
+              "name": "p_var1"
+            },
+            "right": {
+              "fn": "const",
+              "value": 0
+            }
+          }
+        },
+        "code": "bme280_pressure_calibration_zero"
+      },
+      {
+        "op": "let",
+        "name": "p_value_a",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "const",
+            "value": 1048576
+          },
+          "right": {
+            "fn": "var",
+            "name": "adc_p"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_value_b",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "var",
+              "name": "p_value_a"
+            },
+            "right": {
+              "fn": "const",
+              "value": 31
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var2"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_value_c",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "p_value_b"
+          },
+          "right": {
+            "fn": "const",
+            "value": 3125
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_value",
+        "value": {
+          "fn": "binary",
+          "op": "divide",
+          "left": {
+            "fn": "var",
+            "name": "p_value_c"
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var1"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_g",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "p_value"
+          },
+          "right": {
+            "fn": "const",
+            "value": 13
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_h",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "p_var1_g"
+            },
+            "right": {
+              "fn": "var",
+              "name": "p_var1_g"
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_p9"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var1_i",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "p_var1_h"
+          },
+          "right": {
+            "fn": "const",
+            "value": 25
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_var2_e",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "dig_p8"
+            },
+            "right": {
+              "fn": "var",
+              "name": "p_value"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 19
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_value_d",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "var",
+              "name": "p_value"
+            },
+            "right": {
+              "fn": "var",
+              "name": "p_var1_i"
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "p_var2_e"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_value_e",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "p_value_d"
+          },
+          "right": {
+            "fn": "const",
+            "value": 8
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "p_q24_8",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "p_value_e"
+          },
+          "right": {
+            "fn": "binary",
+            "op": "shift_left",
+            "left": {
+              "fn": "var",
+              "name": "dig_p7"
+            },
+            "right": {
+              "fn": "const",
+              "value": 4
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "pressure_centi",
+        "value": {
+          "fn": "binary",
+          "op": "divide",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "p_q24_8"
+            },
+            "right": {
+              "fn": "const",
+              "value": 100
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 256
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "pressure",
+        "value": {
+          "fn": "var",
+          "name": "pressure_centi"
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_var",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "var",
+            "name": "t_fine"
+          },
+          "right": {
+            "fn": "const",
+            "value": 76800
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_a",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "binary",
+            "op": "subtract",
+            "left": {
+              "fn": "binary",
+              "op": "shift_left",
+              "left": {
+                "fn": "var",
+                "name": "adc_h"
+              },
+              "right": {
+                "fn": "const",
+                "value": 14
+              }
+            },
+            "right": {
+              "fn": "binary",
+              "op": "shift_left",
+              "left": {
+                "fn": "var",
+                "name": "dig_h4"
+              },
+              "right": {
+                "fn": "const",
+                "value": 20
+              }
+            }
+          },
+          "right": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "dig_h5"
+            },
+            "right": {
+              "fn": "var",
+              "name": "h_var"
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_a",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "var",
+              "name": "h_a"
+            },
+            "right": {
+              "fn": "const",
+              "value": 16384
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 15
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b1",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "h_var"
+            },
+            "right": {
+              "fn": "var",
+              "name": "dig_h6"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 10
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b2",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "binary",
+              "op": "multiply",
+              "left": {
+                "fn": "var",
+                "name": "h_var"
+              },
+              "right": {
+                "fn": "var",
+                "name": "dig_h3"
+              }
+            },
+            "right": {
+              "fn": "const",
+              "value": 11
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 32768
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b3",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "h_b1"
+            },
+            "right": {
+              "fn": "var",
+              "name": "h_b2"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 10
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b4",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "var",
+            "name": "h_b3"
+          },
+          "right": {
+            "fn": "const",
+            "value": 2097152
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b5",
+        "value": {
+          "fn": "binary",
+          "op": "add",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "h_b4"
+            },
+            "right": {
+              "fn": "var",
+              "name": "dig_h2"
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 8192
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_b6",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "h_b5"
+          },
+          "right": {
+            "fn": "const",
+            "value": 14
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_var",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "var",
+            "name": "h_a"
+          },
+          "right": {
+            "fn": "var",
+            "name": "h_b6"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_c1",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "var",
+              "name": "h_var"
+            },
+            "right": {
+              "fn": "const",
+              "value": 15
+            }
+          },
+          "right": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "var",
+              "name": "h_var"
+            },
+            "right": {
+              "fn": "const",
+              "value": 15
+            }
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_c2",
+        "value": {
+          "fn": "binary",
+          "op": "multiply",
+          "left": {
+            "fn": "binary",
+            "op": "shift_right",
+            "left": {
+              "fn": "var",
+              "name": "h_c1"
+            },
+            "right": {
+              "fn": "const",
+              "value": 7
+            }
+          },
+          "right": {
+            "fn": "var",
+            "name": "dig_h1"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_c3",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "h_c2"
+          },
+          "right": {
+            "fn": "const",
+            "value": 4
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_var",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "var",
+            "name": "h_var"
+          },
+          "right": {
+            "fn": "var",
+            "name": "h_c3"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_var",
+        "value": {
+          "fn": "select",
+          "condition": {
+            "fn": "binary",
+            "op": "less",
+            "left": {
+              "fn": "var",
+              "name": "h_var"
+            },
+            "right": {
+              "fn": "const",
+              "value": 0
+            }
+          },
+          "yes": {
+            "fn": "const",
+            "value": 0
+          },
+          "no": {
+            "fn": "var",
+            "name": "h_var"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_var",
+        "value": {
+          "fn": "select",
+          "condition": {
+            "fn": "binary",
+            "op": "greater",
+            "left": {
+              "fn": "var",
+              "name": "h_var"
+            },
+            "right": {
+              "fn": "const",
+              "value": 419430400
+            }
+          },
+          "yes": {
+            "fn": "const",
+            "value": 419430400
+          },
+          "no": {
+            "fn": "var",
+            "name": "h_var"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "h_q22_10",
+        "value": {
+          "fn": "binary",
+          "op": "shift_right",
+          "left": {
+            "fn": "var",
+            "name": "h_var"
+          },
+          "right": {
+            "fn": "const",
+            "value": 12
+          }
+        }
+      },
+      {
+        "op": "let",
+        "name": "humidity_centi",
+        "value": {
+          "fn": "binary",
+          "op": "divide",
+          "left": {
+            "fn": "binary",
+            "op": "multiply",
+            "left": {
+              "fn": "var",
+              "name": "h_q22_10"
+            },
+            "right": {
+              "fn": "const",
+              "value": 100
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 1024
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "relative_humidity",
+        "value": {
+          "fn": "var",
+          "name": "humidity_centi"
+        }
+      }
+    ],
+    "controls": {}
+  },
+  "planning": {
+    "physical": {
+      "package": "2.50 mm x 2.50 mm x 0.93 mm metal-lid LGA",
+      "dimensions_mm": {
+        "length": {
+          "min": 2.5,
+          "typical": 2.5,
+          "max": 2.5
+        },
+        "width": {
+          "min": 2.5,
+          "typical": 2.5,
+          "max": 2.5
+        },
+        "height": {
+          "min": 0.93,
+          "typical": 0.93,
+          "max": 0.93
+        }
+      },
+      "terminal_pitch_mm": null,
+      "mounting": "Surface mount",
+      "pinout": [
+        {
+          "number": "1",
+          "name": "GND",
+          "function": "Ground"
+        },
+        {
+          "number": "2",
+          "name": "CSB",
+          "function": "Chip select; tie to VDDIO for I\u00b2C"
+        },
+        {
+          "number": "3",
+          "name": "SDI/SDA",
+          "function": "SPI data input / I\u00b2C data"
+        },
+        {
+          "number": "4",
+          "name": "SCK/SCL",
+          "function": "SPI clock / I\u00b2C clock"
+        },
+        {
+          "number": "5",
+          "name": "SDO",
+          "function": "SPI data output; I\u00b2C address select"
+        },
+        {
+          "number": "6",
+          "name": "VDDIO",
+          "function": "Digital/interface supply"
+        },
+        {
+          "number": "7",
+          "name": "GND",
+          "function": "Ground"
+        },
+        {
+          "number": "8",
+          "name": "VDD",
+          "function": "Main supply"
+        }
+      ],
+      "layout_notes": [
+        "CSB must be connected directly to VDDIO for I\u00b2C operation.",
+        "SDO tied to GND selects I\u00b2C address 0x76; tie to VDDIO for 0x77.",
+        "Provide the datasheet-recommended 100 nF capacitors on VDD and VDDIO."
+      ]
+    },
+    "electrical": {
+      "supply_voltage_v": {
+        "min": 1.71,
+        "typical": 1.8,
+        "max": 3.6
+      },
+      "logic_high_min_vdd_ratio": 0.8,
+      "logic_low_max_vdd_ratio": 0.2,
+      "interfaces": [
+        "I2C",
+        "SPI"
+      ],
+      "max_bus_frequency_hz": 3400000
+    },
+    "thermal": {
+      "operating_temperature_c": [
+        {
+          "variant": "BME280",
+          "range": {
+            "min": -40,
+            "max": 85
+          }
+        }
+      ],
+      "storage_temperature_c": null,
+      "max_reflow_temperature_c": 260,
+      "junction_to_ambient_c_per_w": null,
+      "notes": [
+        "Humidity operating range is non-condensing; reconditioning is required after excursions such as reflow."
+      ]
+    },
+    "power": {
+      "current_profiles": [
+        {
+          "mode": "sleep",
+          "unit": "uA",
+          "typical": 0.1,
+          "max": 0.3,
+          "condition": "Sensor disabled"
+        },
+        {
+          "mode": "standby normal-mode inactive period",
+          "unit": "uA",
+          "typical": 0.2,
+          "max": 0.5,
+          "condition": "Inactive period of normal mode"
+        },
+        {
+          "mode": "forced humidity and temperature at 1 Hz",
+          "unit": "uA",
+          "typical": 1.8,
+          "max": 2.8,
+          "condition": "Humidity and temperature enabled"
+        },
+        {
+          "mode": "forced pressure and temperature, lowest power at 1 Hz",
+          "unit": "uA",
+          "typical": 2.8,
+          "max": 4.2,
+          "condition": "Pressure and temperature enabled"
+        }
+      ],
+      "notes": [
+        "Datasheet also specifies 340 uA max humidity, 714 uA max pressure, and 350 uA max temperature measurement currents."
+      ]
+    }
+  },
+  "evidence": [
+    {
+      "target": "/planning/physical",
+      "references": [
+        {
+          "locator": "\u00a77.1 and \u00a77.5, pp.42-44: 8-pin 2.50 mm x 2.50 mm x 0.93 mm LGA package; \u00a77.2, p.42: I\u00b2C connection requirements",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/electrical",
+      "references": [
+        {
+          "locator": "\u00a71.1, p.8: VDD 1.71-3.6 V and VDDIO 1.2-3.6 V; \u00a76.2.2, p.35: I\u00b2C protocol",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/thermal",
+      "references": [
+        {
+          "locator": "\u00a71.2-1.4, pp.9-12: -40 to +85 \u00b0C operating range; \u00a77.8-7.9, pp.46-47: 260 \u00b0C reflow and reconditioning",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/planning/power",
+      "references": [
+        {
+          "locator": "\u00a71.1-1.3, pp.8-11: sleep, standby, forced-mode currents",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/buses/0",
+      "references": [
+        {
+          "locator": "\u00a76.2.1, p.35: I\u00b2C addresses 0x76/0x77 selected by SDO; this definition uses 0x76",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/init/0",
+      "references": [
+        {
+          "locator": "\u00a75.4.1, p.27: chip ID register 0xD0 reads 0x60",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/init/3",
+      "references": [
+        {
+          "locator": "\u00a74.2.2, Table 16, pp.24-25: calibration data at 0x88-0xA1 and 0xE1-0xE7",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/0",
+      "references": [
+        {
+          "locator": "\u00a75.4.3-5, pp.27-30: humidity/measurement control registers; \u00a73.3.3, p.16: forced mode",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/3",
+      "references": [
+        {
+          "locator": "\u00a74.1, p.23: burst read 0xF7-0xFE yields 20-bit pressure/temperature and 16-bit humidity",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/8",
+      "references": [
+        {
+          "locator": "\u00a74.2.3, p.25: temperature compensation output in 0.01 \u00b0C",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/32",
+      "references": [
+        {
+          "locator": "\u00a74.2.3, p.25: pressure compensation division-by-zero guard",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample/60",
+      "references": [
+        {
+          "locator": "\u00a74.2.3, pp.25-26: humidity compensation clamp to 0..100 %RH",
+          "confidence": "datasheet"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "temperature",
+      "kind": "sensor",
+      "unit": "Cel",
+      "decimal_places": 2,
+      "range": [
+        -40,
+        85
+      ],
+      "provenance": {
+        "source": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+        "references": [
+          {
+            "locator": "\u00a74.2.3, pp.25-26: compensated output format",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pressure",
+      "kind": "sensor",
+      "unit": "Pa",
+      "decimal_places": 2,
+      "range": [
+        30000,
+        110000
+      ],
+      "provenance": {
+        "source": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+        "references": [
+          {
+            "locator": "\u00a74.2.3, pp.25-26: compensated output format",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "relative_humidity",
+      "kind": "sensor",
+      "unit": "%RH",
+      "decimal_places": 2,
+      "range": [
+        0,
+        100
+      ],
+      "provenance": {
+        "source": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+        "references": [
+          {
+            "locator": "\u00a74.2.3, pp.25-26: compensated output format",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    }
+  ],
+  "limits": {
+    "max_steps": 128,
+    "max_total_delay_ms": 100,
+    "max_transfer_bytes": 64,
+    "max_repeat_count": 1,
+    "max_variables": 96
+  }
+}
