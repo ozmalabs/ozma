@@ -140,7 +140,8 @@ impl Headers {
 
     /// Parse and validate a `Content-Length` header, if present.
     pub fn content_length(&self) -> Result<Option<usize>, RtspError> {
-        let Some(value) = self.get("content-length") else {
+        let mut values = self.get_all("content-length");
+        let Some(value) = values.next() else {
             return Ok(None);
         };
         let length = value
@@ -151,6 +152,11 @@ impl Headers {
             return Err(RtspError::MalformedRequest(format!(
                 "Content-Length {length} exceeds the {MAX_BODY_BYTES}-byte limit"
             )));
+        }
+        if values.any(|duplicate| duplicate.trim() != value.trim()) {
+            return Err(RtspError::MalformedRequest(
+                "conflicting Content-Length headers".to_owned(),
+            ));
         }
         Ok(Some(length))
     }
@@ -419,6 +425,10 @@ abcd";
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nBadHeader\r\n\r\n").is_err());
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nCSeq: nope\r\n\r\n").is_ok());
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nContent-Length: x\r\n\r\n").is_err());
+        assert!(parse_request(
+            b"OPTIONS * RTSP/1.0\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\na"
+        )
+        .is_err());
         assert!(parse_request(b"OPTIONS * RTSP/1.0\r\nX-Test: ok\0bad\r\n\r\n").is_err());
     }
 
