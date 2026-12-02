@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ozma_protocol::{
@@ -437,6 +437,23 @@ pub fn host_candidates(
     let mut seen = HashSet::new();
     addresses.retain(|ip| seen.insert(*ip));
     addresses.sort();
+    candidates_for_addresses(&addresses, local_port, expires_at, certificate_fingerprint)
+}
+
+/// Build host candidates from a fixed address list.
+///
+/// Split from interface discovery so IPv4 and IPv6 formatting can be tested
+/// without depending on the host's network configuration.
+fn candidates_for_addresses(
+    addresses: &[IpAddr],
+    local_port: u16,
+    expires_at: u64,
+    certificate_fingerprint: Option<&str>,
+) -> Vec<TransportCandidate> {
+    let mut seen = HashSet::new();
+    let mut addresses = addresses.to_vec();
+    addresses.retain(|ip| seen.insert(*ip));
+    addresses.sort();
     addresses
         .into_iter()
         .map(|ip| TransportCandidate {
@@ -745,6 +762,29 @@ mod tests {
             .map(|candidate| candidate.endpoint.as_str())
             .collect();
         assert_eq!(endpoints, vec!["host:1", "srflx:1", "relay:1"]);
+    }
+
+    #[test]
+    fn host_candidates_include_ipv4_and_ipv6_addresses() {
+        let candidates = candidates_for_addresses(
+            &[
+                "2001:db8::10".parse().unwrap(),
+                "192.0.2.10".parse().unwrap(),
+                "2001:db8::10".parse().unwrap(),
+                "192.0.2.10".parse().unwrap(),
+            ],
+            4433,
+            0,
+            Some("sha256:test"),
+        );
+        let endpoints: Vec<_> = candidates
+            .iter()
+            .map(|candidate| candidate.endpoint.as_str())
+            .collect();
+        assert_eq!(endpoints, vec!["192.0.2.10:4433", "[2001:db8::10]:4433"]);
+        assert!(candidates
+            .iter()
+            .all(|candidate| candidate.kind == TransportCandidateKind::Host));
     }
 
     #[test]

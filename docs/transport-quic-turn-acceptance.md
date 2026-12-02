@@ -1,0 +1,129 @@
+# QUIC/TURN transport acceptance matrix
+
+Status: Phase Q4/Q5 hardening, 2026-12-03.
+Spec: [`transport.quic-turn.md`](./transport.quic-turn.md) §4.3, §4.5, §5 Q4/Q5, §6.
+
+This document records what the QUIC session path, the QUIC mesh tunnel and the
+candidate model prove in automated tests, and what still requires hardware or a
+live deployment. It complements the spec; it does not replace the controller
+and Connect acceptance work.
+
+## Test matrix
+
+| Path | Scenario | Automated coverage | Layer |
+|---|---|---|---|
+| Direct QUIC session | Client connects to the node's host candidate | `ozma-client` candidate tests, `ozma-transport` director tests | In-process |
+| Direct candidate fails | Host candidate is closed; a relay-shaped candidate on a second QUIC listener is tried second and succeeds | `ozma-client/src/session.rs::direct_candidate_failure_falls_back_to_a_relay_candidate` | In-process |
+| All candidates fail | Typed `transport.unavailable` with per-endpoint attempt details | `ozma-client/src/session.rs::unreachable_candidates_are_a_typed_transport_failure` | In-process |
+| Candidate ordering | Host/server-reflexive before relay, priority within a class, expiry and dedupe | `ozma-client-core/src/candidate.rs` | Pure |
+| Candidate IPv6 | Bracketed IPv6 host candidate preserved through ordering | `ozma-client-core/src/candidate.rs` | Pure |
+| Host gathering IPv6 | IPv4 and IPv6 interface addresses become host candidates | `ozma-transport/src/candidate.rs` | Pure |
+| QUIC mesh direct | Two authenticated endpoints exchange inner packets | `ozma-mesh/tests/quic_tunnel.rs` | In-process |
+| QUIC mesh relay | No direct path; two endpoints exchange packets through a fake TURN server | `ozma-mesh/tests/quic_relay.rs` | In-process |
+| QUIC mesh IPv6 | Version-6 inner packets use the same MTU acceptance/rejection rules | `ozma-mesh/tests/quic_tunnel.rs`, `quic_relay.rs` | In-process |
+| MTU 1280 (requested) | Effective MTU is clamped to the QUIC datagram budget and never exceeds 1280 | `ozma-mesh/tests/quic_tunnel.rs::ipv6_packets_use_the_same_mtu_boundary` | In-process |
+| MTU 1200 (relay) | Relayed path never exceeds `TURN_RELAY_QUIC_MTU`; boundary accepted, `+1` typed | `ozma-mesh/tests/quic_relay.rs::relayed_ipv6_packets_stay_inside_the_turn_mtu` | In-process |
+| WG auto preference | Both transports advertised, `auto` selects WireGuard | `ozma-mesh/tests/transport_failover.rs`, `ozma-mesh/src/transport.rs` | In-process |
+| WG failure → QUIC | Drain WG, guard switches to QUIC, packets continue both ways | `ozma-mesh/tests/transport_failover.rs::wireguard_failure_drains_then_quic_takes_over` | In-process |
+| Direct QUIC failure → TURN | QUIC-only peer loses direct socket; connector re-dials and relays through fake TURN | `ozma-mesh/tests/transport_failover.rs::direct_quic_failure_falls_back_to_turn_relayed_quic` | In-process |
+| Explicit `wg`/`quic` | No silent fallback; typed conflict when failover is requested | `ozma-mesh/tests/transport_failover.rs`, `ozma-mesh/src/transport.rs` | In-process |
+| Single active transport | Guard refuses a second transport and switches atomically after drain | `ozma-mesh/src/transport.rs` unit tests | Pure |
+| WebTransport offer | Browser descriptor selection is unchanged; candidates are not consumed by the browser adapter | `ozma-client-core/src/session.rs` unit tests; see divergence below | In-process |
+
+### Failover semantics
+
+- `auto` prefers WireGuard while both peers support it.
+- `MeshManager::failover_transport(peer, failed)` is the only switch entry
+  point. It requires the failed transport to be the active one, closes the old
+  QUIC links (or drops the WireGuard tunnel), and only then dials the
+  replacement.
+- The replacement is selected from the transports both sides still support,
+  excluding the failed transport. A QUIC-only peer keeps QUIC so the
+  direct-first/TURN-second connector can choose a relay. A WireGuard-only peer
+  gets a typed error.
+- `MeshTransportGuard::switch` performs the old→new transition under one lock,
+  so a concurrent selector cannot leave both transports marked active.
+- `send_to_peer` uses a QUIC link only when QUIC is the active transport, so a
+  standby inbound QUIC connection cannot bypass WireGuard selection.
+- Explicit `OZMA_MESH_TRANSPORT=wg|quic` never fails over. Callers get
+  `MeshError::TransportConflict` and the original transport stays active.
+
+### Client candidate selection
+
+Native `ozma-client` connects through `ozma-client-core::session_candidates`:
+
+1. Merge session-wide and per-descriptor candidates.
+2. Drop expired and unsupported-mode candidates; deduplicate by mode/endpoint.
+3. Sort direct host/server-reflexive first, then relay; descending priority
+   inside each class.
+4. Try each endpoint with the descriptor's ALPN and channel map, replacing the
+   endpoint and pin with the candidate's when provided. Relay candidates are
+   dialled at their advertised endpoint; the automated test uses a second QUIC
+   listener as the relay stand-in.
+5. Return `transport.unavailable` with an `attempts` detail list if every
+   candidate fails.
+
+Offers without a `candidates` field keep the legacy single-descriptor endpoint
+path, so older node/controller combinations are unaffected.
+
+Native session TURN allocation (the client allocating its own relay and
+creating permissions for the node's relayed candidate) is not wired into
+`ozma-client` yet. The TURN client, allocation lifecycle and relayed QUIC
+listener are exercised by `ozma-turn` and `ozma-mesh`; the client candidate
+loop currently proves ordering and fallback against a relay-shaped endpoint.
+
+### WebTransport divergence (Q4)
+
+The native and browser clients share the candidate schema and the offer, but
+their selection mechanics differ:
+
+- Native QUIC receives UDP `host:port` candidates and can retry a different
+  endpoint per attempt. It uses the same ordering as the mesh connector:
+  direct first, relay second.
+- WebTransport in a browser is constrained by the W3C API: the page is given
+  one `https://` origin and does not get local ICE candidate gathering or
+  endpoint switching. `webtransport_descriptor()` therefore continues to
+  return the node's WebTransport (HTTPS) descriptor unchanged. Session
+  candidates remain informational for browser diagnostics; the browser relies
+  on HTTP/3 connection migration and the relay origin provided by the node.
+- This is a transport-adapter limitation, not a wire change: the offer still
+  carries the same candidates, and a native WebTransport client may apply the
+  ordering itself.
+
+## Not covered automatically (hardware/live only)
+
+| Area | Why | Required evidence |
+|---|---|---|
+| Real NAT matrix (full cone, symmetric, UDP blocked) | Needs external NAT topology and a real coturn deployment | Live or containerized network-namespace run with controller-issued credentials |
+| Native session TURN allocation | Client-side allocation/permissions are not wired into `ozma-client` yet | Add the TURN socket adapter to the native session connector, then run against coturn |
+| TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client |
+| Kernel QUIC backend | Requires mainline-next `IPPROTO_QUIC` | CI job on a kernel-capable host; wire vectors must match userspace |
+| Hardware WireGuard module absence | In-process managers use userspace boringtun | Boot an SBC/VM without the `wireguard` module and verify mesh routes/DNS |
+| MTU/PMTUD black holes on real links | Loopback does not exercise path MTU discovery | Long-haul/lossy link with 1280/1200 payloads and PMTUD probes |
+| Relay quotas, abuse limits, credential TTL enforcement | Controller/Connect policy | Connect/cloud-controller acceptance suite |
+| Multi-seat and per-VM soft-node transports | Requires QEMU/KVM harness | `dev/` QEMU stack with per-seat candidate offers |
+| Certificate rotation during a live relayed session | Needs wall-clock TTL expiry | Live soak test longer than the leaf/allocation lifetime |
+| Browser WebTransport candidate migration | Browser API lacks candidate switching | Manual browser matrix; document the chosen relay origin |
+
+## Acceptance checklist mapping
+
+- Direct and TURN-relayed native QUIC sessions: automated at the transport and
+  mesh layers; a real coturn container remains a live gate.
+- Offers carry host/srflx/relay candidates with expiry and the client reports a
+  typed path failure: automated.
+- Credentials are short-lived and absent from logs/events: covered by
+  `ozma-turn` redaction tests and `ozma-mesh` relay debug tests; controller
+  issuance remains live.
+- Kernel QUIC parity: not automated here; see hardware/live table.
+- UDP-blocked fallback to TCP/TLS TURN or TCP-interleaved: partially automated
+  in `ozma-turn`; full session fallback remains live.
+- Metrics expose candidate type, RTT/loss, relay usage and fallback reason:
+  transport metrics exist; dashboard wiring is controller work.
+- Mesh link over QUIC without WireGuard: automated in-process.
+- QUIC through TURN and WG→QUIC failover without an indefinite route drop:
+  automated in-process with fake TURN.
+- `auto|wg|quic` selection and single-active transport: automated.
+- MTU/PMTUD at 1280 and lower: automated at the datagram boundary; real path
+  PMTUD remains live.
+- Docs/SDK prose: this document plus the spec; SDK prose is a separate publish
+  step.

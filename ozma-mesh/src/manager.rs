@@ -51,9 +51,9 @@ use crate::discovery::{
 };
 use crate::discovery_auth::{ClusterSigningKey, DEFAULT_REFRESH_INTERVAL};
 use crate::error::{MeshError, Result};
-use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
 #[cfg(feature = "quic")]
 use crate::mesh_ca::MeshCa;
+use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
 #[cfg(feature = "quic")]
 use crate::quic_tunnel::{
     MeshQuicConfig, MeshQuicTrustMode, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
@@ -68,13 +68,13 @@ use crate::relay::{MeshQuicDirector, MeshQuicPath, MeshRelayConfig};
 pub struct MeshQuicConfig;
 use crate::rotation::{validate_grace, KeyRotation, RotationSchedule, RotationStatus};
 #[cfg(feature = "quic")]
+use crate::transport::format_certificate_fingerprint;
+#[cfg(feature = "quic")]
 use crate::transport::{compiled_transports, TunnelDescriptor};
 use crate::transport::{
     format_transport_list, parse_certificate_fingerprint, MeshLink, MeshLinkStats, MeshTransport,
     MeshTransportGuard, MeshTransportPreference,
 };
-#[cfg(feature = "quic")]
-use crate::transport::format_certificate_fingerprint;
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
 
@@ -623,6 +623,9 @@ pub struct MeshManager {
     /// Serialises rotations (the std key mutex cannot be held across awaits).
     rotation_op: Arc<tokio::sync::Mutex<()>>,
 
+    /// Serialises failover drains and guard switches for one manager.
+    failover_op: Arc<tokio::sync::Mutex<()>>,
+
     /// Tunnel constructor seam (real boringtun in production).
     factory: Arc<dyn TunnelFactory>,
 
@@ -658,7 +661,7 @@ pub struct MeshManager {
     quic: Option<Arc<MeshQuicRuntime>>,
 
     /// At most one active transport per peer.
-    transports: MeshTransportGuard,
+    transports: Arc<MeshTransportGuard>,
 }
 
 impl MeshManager {
@@ -892,6 +895,7 @@ impl MeshManager {
             signer,
             rotation,
             rotation_op: Arc::new(tokio::sync::Mutex::new(())),
+            failover_op: Arc::new(tokio::sync::Mutex::new(())),
             factory: Arc::new(BoringtunTunnelFactory),
             started: Arc::new(AtomicBool::new(false)),
             stop_notify: Arc::new(Notify::new()),
@@ -904,7 +908,7 @@ impl MeshManager {
             local_transports,
             #[cfg(feature = "quic")]
             quic: quic_runtime,
-            transports: MeshTransportGuard::default(),
+            transports: Arc::new(MeshTransportGuard::default()),
         };
         manager.spawn_quic_accept_loop();
         Ok(manager)
@@ -923,6 +927,170 @@ impl MeshManager {
     /// Transport currently active for a peer, if any.
     pub fn active_transport(&self, peer_id: &str) -> Option<MeshTransport> {
         self.transports.active(peer_id)
+    }
+
+    /// Fail over a peer after its active link failed.
+    ///
+    /// Only the `auto` preference fails over. An explicit `wg`/`quic`
+    /// preference is a typed [`MeshError::TransportConflict`]; it never
+    /// switches silently. The failed link is drained and closed before the
+    /// replacement is dialled, and the guard is switched atomically, so two
+    /// transports are never active for the same peer.
+    ///
+    /// When no different transport is available, a failed QUIC link is
+    /// re-dialled on the same transport so the direct-first/TURN-second path
+    /// selection can pick a relay. A failed WireGuard link with no alternate
+    /// transport is an error rather than an endless retry.
+    pub async fn failover_transport(
+        &self,
+        peer_id: &str,
+        failed: MeshTransport,
+    ) -> Result<MeshTransport> {
+        let _failover = self.failover_op.lock().await;
+        if self.transport_preference != MeshTransportPreference::Auto {
+            return Err(MeshError::TransportConflict(format!(
+                "peer {peer_id} is pinned to {}; explicit mesh transports never fail over",
+                match self.transport_preference {
+                    MeshTransportPreference::WireGuard => "wg",
+                    MeshTransportPreference::Quic => "quic",
+                    MeshTransportPreference::Auto => "auto",
+                }
+            )));
+        }
+
+        let (peer, endpoint, links) = {
+            let mut guard = self.inner.write().await;
+            let Some(state) = guard.peers.get_mut(peer_id) else {
+                return Err(MeshError::PeerNotFound(peer_id.to_owned()));
+            };
+            let active = self.transports.active(peer_id).ok_or_else(|| {
+                MeshError::TransportConflict(format!(
+                    "peer {peer_id} has no active transport to fail over"
+                ))
+            })?;
+            if active != failed {
+                return Err(MeshError::TransportConflict(format!(
+                    "peer {peer_id} is active on {active}, not the failed {failed}"
+                )));
+            }
+            let peer = state.node.clone();
+            let endpoint = state.endpoint;
+            let links: Vec<Arc<dyn MeshLink>> =
+                [state.quic_outbound.take(), state.quic_inbound.take()]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            // Drop the WireGuard tunnel only after the QUIC handles were taken;
+            // the caller closes the QUIC links before dialling the replacement.
+            state.tunnel.take();
+            (peer, endpoint, links)
+        };
+
+        for link in links {
+            let _ = link.close().await;
+        }
+
+        let next = match self.failover_target(&peer, failed) {
+            Ok(next) => next,
+            Err(error) => {
+                self.transports.deactivate(peer_id);
+                return Err(error);
+            }
+        };
+        let underlay = match endpoint {
+            SocketAddr::V4(address) => Some(*address.ip()),
+            SocketAddr::V6(_) => None,
+        };
+        let quic_link = match next {
+            MeshTransport::Quic => match self.connect_quic(&peer, underlay).await {
+                Ok(link) => Some(link),
+                Err(error) => {
+                    self.transports.deactivate(peer_id);
+                    return Err(error);
+                }
+            },
+            MeshTransport::WireGuard => None,
+        };
+        let tunnel = if next == MeshTransport::WireGuard {
+            let mut guard = self.inner.write().await;
+            match self.create_tunnel(&peer, &mut guard) {
+                Ok(tunnel) => Some(tunnel),
+                Err(error) => {
+                    drop(guard);
+                    self.transports.deactivate(peer_id);
+                    return Err(error);
+                }
+            }
+        } else {
+            None
+        };
+
+        if let Err(error) = self.transports.switch(peer_id, failed, next) {
+            if let Some(link) = quic_link.as_ref() {
+                let _ = link.close().await;
+            }
+            return Err(error);
+        }
+
+        let pending = self.take_pending_quic_inbound(peer_id);
+        {
+            let mut guard = self.inner.write().await;
+            let Some(state) = guard.peers.get_mut(peer_id) else {
+                drop(guard);
+                self.transports.deactivate(peer_id);
+                if let Some(link) = quic_link.as_ref() {
+                    let _ = link.close().await;
+                }
+                return Err(MeshError::PeerNotFound(peer_id.to_owned()));
+            };
+            state.tunnel = tunnel;
+            state.quic_outbound = quic_link.clone();
+            state.quic_inbound = pending.clone();
+        }
+        for link in [quic_link.as_ref(), pending.as_ref()].into_iter().flatten() {
+            spawn_quic_link_receiver(
+                Arc::clone(link),
+                self.packet_tx.clone(),
+                Arc::clone(&self.packet_drops),
+            );
+        }
+        info!(
+            peer_id = %peer_id,
+            from = %failed,
+            to = %next,
+            "MeshManager: mesh transport failed over"
+        );
+        Ok(next)
+    }
+
+    /// Pick the replacement transport after `failed` was drained.
+    ///
+    /// `auto` excludes the failed transport first. A QUIC-only peer keeps QUIC
+    /// so the connector can fall back from a direct socket to TURN; a
+    /// WireGuard-only peer has nothing left and gets a typed error.
+    fn failover_target(&self, peer: &MeshNode, failed: MeshTransport) -> Result<MeshTransport> {
+        let local: Vec<MeshTransport> = self
+            .local_transports
+            .iter()
+            .copied()
+            .filter(|transport| *transport != failed)
+            .collect();
+        let remote: Vec<MeshTransport> = peer
+            .mesh_transports
+            .iter()
+            .copied()
+            .filter(|transport| *transport != failed)
+            .collect();
+        if local.is_empty() || remote.is_empty() {
+            if failed == MeshTransport::Quic {
+                return Ok(MeshTransport::Quic);
+            }
+            return Err(MeshError::TransportUnavailable(format!(
+                "no alternate mesh transport after {failed} failed for peer {}",
+                peer.id
+            )));
+        }
+        MeshTransportPreference::Auto.select(&local, &remote)
     }
 
     /// Local transport preference.
@@ -2363,8 +2531,10 @@ impl MeshManager {
     /// [`start`]: MeshManager::start
     pub async fn initiate_handshake(&self, peer_id: &str) -> Result<()> {
         // QUIC links complete their TLS handshake when they are created; this
-        // is a health confirmation, not a new WireGuard handshake.
-        {
+        // is a health confirmation, not a new WireGuard handshake. Only the
+        // active transport may be used, so a standby inbound QUIC link cannot
+        // silently take over a WireGuard-selected peer.
+        if self.transports.active(peer_id) == Some(MeshTransport::Quic) {
             let guard = self.inner.read().await;
             let peer = guard
                 .peers
@@ -2434,13 +2604,19 @@ impl MeshManager {
     ///
     /// Returns the number of bytes written to the wire.
     pub async fn send_to_peer(&self, peer_id: &str, plaintext: &[u8]) -> Result<usize> {
+        let active = self.transports.active(peer_id);
         let (peer_addr, link) = {
             let guard = self.inner.read().await;
             let peer = guard
                 .peers
                 .get(peer_id)
                 .ok_or_else(|| MeshError::PeerNotFound(peer_id.to_owned()))?;
-            (peer.endpoint, peer.quic_link().map(Arc::clone))
+            let link = if active == Some(MeshTransport::Quic) {
+                peer.quic_link().map(Arc::clone)
+            } else {
+                None
+            };
+            (peer.endpoint, link)
         };
         if let Some(link) = link {
             return link.send_packet(plaintext).await;
@@ -2862,6 +3038,7 @@ mod tests {
             signer: None,
             rotation: Arc::new(StdMutex::new(KeyRotation::new(private_key))),
             rotation_op: Arc::new(tokio::sync::Mutex::new(())),
+            failover_op: Arc::new(tokio::sync::Mutex::new(())),
             factory,
             started: Arc::new(AtomicBool::new(false)),
             stop_notify: Arc::new(Notify::new()),
@@ -2874,7 +3051,7 @@ mod tests {
             local_transports: compiled_transports(),
             #[cfg(feature = "quic")]
             quic: None,
-            transports: MeshTransportGuard::default(),
+            transports: Arc::new(MeshTransportGuard::default()),
         }
     }
 

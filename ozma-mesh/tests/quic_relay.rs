@@ -60,6 +60,28 @@ fn ipv4_packet(tag: u8, length: usize) -> Vec<u8> {
     packet
 }
 
+fn ipv6_packet(tag: u8, length: usize) -> Vec<u8> {
+    assert!(length >= 40, "IPv6 test packet needs a full header");
+    let mut packet = vec![tag; length];
+    packet[0] = 0x60;
+    packet[4..6].copy_from_slice(&((length - 40) as u16).to_be_bytes());
+    packet[6] = 17;
+    packet[7] = 64;
+    packet[8..24].copy_from_slice(
+        &"2001:db8::1"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    packet[24..40].copy_from_slice(
+        &"2001:db8::2"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    packet
+}
+
 async fn recv(link: &dyn MeshLink) -> Vec<u8> {
     tokio::time::timeout(Duration::from_secs(5), link.recv_packet())
         .await
@@ -138,6 +160,41 @@ async fn two_quic_endpoints_exchange_ipv4_through_turn_with_no_direct_path() {
     let from_server = ipv4_packet(0x52, 500);
     server_link.send_packet(&from_server).await.unwrap();
     assert_eq!(recv(&client).await, from_server);
+
+    client.close().await.unwrap();
+    server_link.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn relayed_ipv6_packets_stay_inside_the_turn_mtu() {
+    let server = TestTurnServer::start_udp_with(TestServerConfig::default()).await;
+    let relay = relay_config(&server);
+    let config = QuicTunnelConfig {
+        mtu: 1280,
+        ..QuicTunnelConfig::default()
+    };
+    let (client, server_link, _relay_endpoint) = relayed_pair(&server, &relay, config).await;
+    let mtu = client.mtu();
+    assert!(
+        mtu <= usize::from(ozma_mesh::TURN_RELAY_QUIC_MTU),
+        "a relayed QUIC path must never exceed the TURN datagram budget: {mtu}"
+    );
+    assert_eq!(server_link.mtu(), mtu);
+
+    let boundary = ipv6_packet(0x61, mtu);
+    assert_eq!(boundary[0] >> 4, 6);
+    client.send_packet(&boundary).await.unwrap();
+    assert_eq!(recv(&server_link).await, boundary);
+
+    let oversized = ipv6_packet(0x62, mtu + 1);
+    let error = client.send_packet(&oversized).await.unwrap_err();
+    match error {
+        MeshError::TunnelPacketTooLarge { size, limit } => {
+            assert_eq!(size, mtu + 1);
+            assert_eq!(limit, mtu);
+        }
+        other => panic!("expected TunnelPacketTooLarge, got {other:?}"),
+    }
 
     client.close().await.unwrap();
     server_link.close().await.unwrap();

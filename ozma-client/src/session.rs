@@ -24,7 +24,7 @@ use ozma_protocol::scene::{
 use ozma_protocol::{
     codes, ApiError, ChannelKind, ControlMessage, EndReason, InputEvent, Permission, PermissionSet,
     ProtocolVersion, Session, SessionEvent, SessionOffer, SessionState, TrackId,
-    TransportDescriptor, TransportMode, WireFormat, CURRENT_PROTOCOL_VERSION,
+    TransportCandidate, TransportDescriptor, TransportMode, WireFormat, CURRENT_PROTOCOL_VERSION,
 };
 use ozma_transport::{
     ChannelId, ChannelMap, CloseReason, QuicClient, QuicConfig, QuicTransport, SessionTransport,
@@ -281,32 +281,57 @@ impl NativeSessionClient {
         }
 
         let (descriptor, channels) = select_quic_transport(offer)?;
-        cert::verify_certificate_fingerprint(
-            certificate_der,
-            descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
-        )?;
+        let candidates = ozma_client_core::session_candidates(offer, now_millis());
+        let had_candidates = ozma_client_core::has_candidates(offer);
+        let mut attempts: Vec<(String, ApiError)> = Vec::new();
+        let mut selected = None;
 
-        let endpoint = descriptor
-            .endpoint
-            .as_deref()
-            .ok_or_else(|| error::config("The QUIC transport has no endpoint"))?;
-        let address = resolve_endpoint(endpoint).await?;
-
-        let mut quic = QuicConfig::default()
-            .with_handshake_timeout(config.handshake_timeout)
-            .with_idle_timeout(config.idle_timeout);
-        if let Some(alpn) = descriptor.alpn.as_deref().filter(|alpn| !alpn.is_empty()) {
-            quic = quic.with_alpn(alpn.to_string());
+        if had_candidates {
+            if candidates.is_empty() {
+                return Err(ApiError::new(
+                    codes::TRANSPORT_UNAVAILABLE,
+                    "Every session candidate in the offer has expired",
+                )
+                .with_remediation(
+                    "Request a fresh session offer from the node before connecting.",
+                ));
+            }
+            for candidate in candidates {
+                let path = candidate_descriptor(&descriptor, &candidate);
+                match connect_quic_descriptor(&path, certificate_der, &config, channels.clone())
+                    .await
+                {
+                    Ok(transport) => {
+                        selected = Some((path, transport));
+                        break;
+                    }
+                    Err(error) => attempts.push((candidate.endpoint, error)),
+                }
+            }
+        } else {
+            let transport =
+                connect_quic_descriptor(&descriptor, certificate_der, &config, channels.clone())
+                    .await?;
+            selected = Some((descriptor.clone(), transport));
         }
 
-        let transport = QuicClient::connect_with_config(
-            address,
-            &config.server_name,
-            certificate_der,
-            quic,
-            channels.clone(),
-        )
-        .await?;
+        let Some((descriptor, transport)) = selected else {
+            let details: Vec<Value> = attempts
+                .iter()
+                .map(|(endpoint, error)| json!({"endpoint": endpoint, "error": error.to_string()}))
+                .collect();
+            return Err(ApiError::new(
+                codes::TRANSPORT_UNAVAILABLE,
+                format!(
+                    "None of the {} session candidates was reachable",
+                    attempts.len()
+                ),
+            )
+            .with_details(json!({ "attempts": details }))
+            .with_remediation(
+                "Check the offer expiry, the node's QUIC listener, and any NAT or TURN relay path.",
+            ));
+        };
 
         let display_channel = channels.channel_for_kind(ChannelKind::Display);
         let mut client = Self {
@@ -1310,6 +1335,61 @@ fn now_micros() -> u64 {
         .unwrap_or(0)
 }
 
+/// Apply a candidate's endpoint and pin over the negotiated descriptor.
+///
+/// ALPN, channel layout and any pin not overridden by the candidate are kept
+/// from the node's descriptor, so candidate selection never weakens the
+/// session's original trust or protocol settings.
+fn candidate_descriptor(
+    descriptor: &TransportDescriptor,
+    candidate: &TransportCandidate,
+) -> TransportDescriptor {
+    let mut selected = descriptor.clone();
+    selected.endpoint = Some(candidate.endpoint.clone());
+    if let Some(fingerprint) = &candidate.certificate_fingerprint {
+        selected.certificate_fingerprint = Some(fingerprint.clone());
+    }
+    selected
+}
+
+async fn connect_quic_descriptor(
+    descriptor: &TransportDescriptor,
+    certificate_der: &[u8],
+    config: &NativeClientConfig,
+    channels: ChannelMap,
+) -> Result<QuicTransport, ApiError> {
+    cert::verify_certificate_fingerprint(
+        certificate_der,
+        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+    )?;
+    let endpoint = descriptor
+        .endpoint
+        .as_deref()
+        .ok_or_else(|| error::config("The QUIC transport has no endpoint"))?;
+    let address = resolve_endpoint(endpoint).await?;
+    let mut quic = QuicConfig::default()
+        .with_handshake_timeout(config.handshake_timeout)
+        .with_idle_timeout(config.idle_timeout);
+    if let Some(alpn) = descriptor.alpn.as_deref().filter(|alpn| !alpn.is_empty()) {
+        quic = quic.with_alpn(alpn.to_string());
+    }
+    QuicClient::connect_with_config(
+        address,
+        &config.server_name,
+        certificate_der,
+        quic,
+        channels,
+    )
+    .await
+}
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
 fn select_quic_transport(
     offer: &SessionOffer,
 ) -> Result<(TransportDescriptor, ChannelMap), ApiError> {
@@ -1688,5 +1768,136 @@ mod latency_tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn direct_candidate_failure_falls_back_to_a_relay_candidate() {
+        use ozma_protocol::TransportCandidateKind;
+
+        let server = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let live = server.local_addr().unwrap();
+        let certificate = server.certificate_der().to_vec();
+        let fingerprint = certificate_fingerprint(&certificate);
+
+        // A bound-then-dropped loopback port is closed: the direct dial fails
+        // and the relay candidate on the live listener must be selected.
+        let dead_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let dead = dead_socket.local_addr().unwrap();
+        drop(dead_socket);
+
+        let descriptor = TransportDescriptorBuilder::quic(dead.to_string())
+            .certificate_fingerprint(&fingerprint)
+            .build();
+        let direct = ozma_protocol::TransportCandidate {
+            kind: TransportCandidateKind::Host,
+            mode: TransportMode::Quic,
+            endpoint: dead.to_string(),
+            priority: 1000,
+            expires_at: 0,
+            certificate_fingerprint: Some(fingerprint.clone()),
+            relay: None,
+        };
+        let relay = ozma_protocol::TransportCandidate {
+            kind: TransportCandidateKind::Relay,
+            mode: TransportMode::Relay,
+            endpoint: live.to_string(),
+            priority: 100,
+            expires_at: 0,
+            certificate_fingerprint: Some(fingerprint),
+            relay: Some(ozma_protocol::TurnRelay {
+                server: live.to_string(),
+                realm: "ozma-test".to_owned(),
+                nonce: String::new(),
+                username: "test-user".to_owned(),
+                credential: "test-password".to_owned(),
+                transport: TransportMode::Relay,
+                ttl_seconds: 60,
+            }),
+        };
+        let offer = SessionOfferBuilder::new("session-candidates")
+            .token("token-test")
+            .expires_at(1_700_000_000_000)
+            .transport(descriptor)
+            .candidate(direct)
+            .candidate(relay)
+            .build()
+            .unwrap();
+
+        let server_task = tokio::spawn(async move {
+            let mut transport = server.accept().await.unwrap();
+            let ControlMessage::Hello { .. } = recv_message(&mut transport).await else {
+                panic!("expected Hello");
+            };
+            send_control(
+                &transport,
+                &ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Json,
+                    protocol: None,
+                    display: None,
+                },
+            )
+            .await;
+            drain_until_close(&mut transport).await;
+            let _ = transport.close_with_reason(CloseReason::Normal).await;
+        });
+
+        let config = NativeClientConfig {
+            handshake_timeout: Duration::from_millis(300),
+            hello_timeout: Duration::from_secs(2),
+            ..Default::default()
+        };
+        let mut client = NativeSessionClient::connect_with_config(&offer, &certificate, config)
+            .await
+            .expect("the relay candidate must be reachable");
+        assert_eq!(
+            client.transport_descriptor().endpoint.as_deref(),
+            Some(live.to_string().as_str())
+        );
+        client.close().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), server_task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unreachable_candidates_are_a_typed_transport_failure() {
+        use ozma_protocol::TransportCandidateKind;
+
+        let dead_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let dead = dead_socket.local_addr().unwrap();
+        drop(dead_socket);
+
+        let unused = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let certificate = unused.certificate_der().to_vec();
+        let fingerprint = certificate_fingerprint(&certificate);
+        let descriptor = TransportDescriptorBuilder::quic(dead.to_string())
+            .certificate_fingerprint(&fingerprint)
+            .build();
+        let offer = SessionOfferBuilder::new("session-unreachable")
+            .token("token-test")
+            .expires_at(1_700_000_000_000)
+            .transport(descriptor)
+            .candidate(ozma_protocol::TransportCandidate {
+                kind: TransportCandidateKind::Host,
+                mode: TransportMode::Quic,
+                endpoint: dead.to_string(),
+                priority: 1000,
+                expires_at: 0,
+                certificate_fingerprint: None,
+                relay: None,
+            })
+            .build()
+            .unwrap();
+        let config = NativeClientConfig {
+            handshake_timeout: Duration::from_millis(300),
+            ..Default::default()
+        };
+        let error = NativeSessionClient::connect_with_config(&offer, &certificate, config)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, codes::TRANSPORT_UNAVAILABLE);
+        assert!(!error.details.is_null());
     }
 }

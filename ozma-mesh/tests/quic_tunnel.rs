@@ -39,6 +39,28 @@ fn ipv4_packet(tag: u8, length: usize) -> Vec<u8> {
     packet
 }
 
+fn ipv6_packet(tag: u8, length: usize) -> Vec<u8> {
+    assert!(length >= 40, "IPv6 test packet needs a full header");
+    let mut packet = vec![tag; length];
+    packet[0] = 0x60;
+    packet[4..6].copy_from_slice(&((length - 40) as u16).to_be_bytes());
+    packet[6] = 17;
+    packet[7] = 64;
+    packet[8..24].copy_from_slice(
+        &"2001:db8::1"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    packet[24..40].copy_from_slice(
+        &"2001:db8::2"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    packet
+}
+
 async fn recv(link: &dyn MeshLink) -> Vec<u8> {
     tokio::time::timeout(Duration::from_secs(5), link.recv_packet())
         .await
@@ -137,6 +159,37 @@ async fn mtu_boundary_is_enforced() {
     assert_eq!(recv(&server).await, boundary);
 
     let oversized = ipv4_packet(0x44, mtu + 1);
+    let error = client.send_packet(&oversized).await.unwrap_err();
+    match error {
+        MeshError::TunnelPacketTooLarge { size, limit } => {
+            assert_eq!(size, mtu + 1);
+            assert_eq!(limit, mtu);
+        }
+        other => panic!("expected TunnelPacketTooLarge, got {other:?}"),
+    }
+    client.close().await.unwrap();
+    server.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn ipv6_packets_use_the_same_mtu_boundary() {
+    let config = QuicTunnelConfig {
+        mtu: 1280,
+        ..QuicTunnelConfig::default()
+    };
+    let (_identity_a, _identity_b, _node_a, _node_b, client, server) = connect_pair(config).await;
+    let mtu = client.mtu();
+    assert!(
+        (576..=1280).contains(&mtu),
+        "effective MTU must respect the 1280 ceiling: {mtu}"
+    );
+
+    let boundary = ipv6_packet(0x55, mtu);
+    assert_eq!(boundary[0] >> 4, 6);
+    assert_eq!(client.send_packet(&boundary).await.unwrap(), mtu);
+    assert_eq!(recv(&server).await, boundary);
+
+    let oversized = ipv6_packet(0x66, mtu + 1);
     let error = client.send_packet(&oversized).await.unwrap_err();
     match error {
         MeshError::TunnelPacketTooLarge { size, limit } => {

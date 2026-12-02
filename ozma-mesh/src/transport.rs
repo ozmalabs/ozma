@@ -291,6 +291,30 @@ impl MeshTransportGuard {
         }
     }
 
+    /// Atomically replace the active transport for a peer.
+    ///
+    /// Used by failover after the old link was drained and the replacement is
+    /// established. A mismatch is a typed [`MeshError::TransportConflict`], so
+    /// two concurrent failovers can never leave two transports marked active.
+    pub fn switch(&self, peer_id: &str, from: MeshTransport, to: MeshTransport) -> Result<()> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match active.get(peer_id).copied() {
+            Some(current) if current == from => {
+                active.insert(peer_id.to_owned(), to);
+                Ok(())
+            }
+            Some(current) => Err(MeshError::TransportConflict(format!(
+                "peer {peer_id} has an active {current} link; cannot switch from {from} to {to}"
+            ))),
+            None => Err(MeshError::TransportConflict(format!(
+                "peer {peer_id} has no active link to switch from {from}"
+            ))),
+        }
+    }
+
     /// Remove the active transport for a peer after its link was drained.
     pub fn deactivate(&self, peer_id: &str) -> Option<MeshTransport> {
         self.active
@@ -822,6 +846,27 @@ mod tests {
         assert_eq!(guard.deactivate("peer-a"), Some(MeshTransport::WireGuard));
         guard.activate("peer-a", MeshTransport::Quic).unwrap();
         assert_eq!(guard.active("peer-a"), Some(MeshTransport::Quic));
+    }
+
+    #[test]
+    fn guard_switch_is_atomic_and_refuses_a_stale_source() {
+        let guard = MeshTransportGuard::default();
+        guard.activate("peer-a", MeshTransport::WireGuard).unwrap();
+        guard
+            .switch("peer-a", MeshTransport::WireGuard, MeshTransport::Quic)
+            .unwrap();
+        assert_eq!(guard.active("peer-a"), Some(MeshTransport::Quic));
+
+        let error = guard
+            .switch("peer-a", MeshTransport::WireGuard, MeshTransport::Quic)
+            .unwrap_err();
+        assert!(matches!(error, MeshError::TransportConflict(_)));
+        assert_eq!(guard.active("peer-a"), Some(MeshTransport::Quic));
+
+        let error = guard
+            .switch("missing", MeshTransport::WireGuard, MeshTransport::Quic)
+            .unwrap_err();
+        assert!(matches!(error, MeshError::TransportConflict(_)));
     }
 
     #[test]

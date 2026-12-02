@@ -15,11 +15,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod candidate;
 pub mod framing;
 pub mod session;
 pub mod transport;
 pub mod video;
 
+pub use candidate::{has_candidates, is_relay, session_candidates};
 pub use framing::{encode_datagram, encode_reliable, FrameDecoder, FRAME_HEADER_LEN};
 pub use session::{
     channel_for_kind, channel_map_for, channels_for_kind, encode_control, encode_control_with,

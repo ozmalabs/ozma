@@ -764,6 +764,14 @@ pub fn channels_for_kind(map: &ChannelMap, kind: ChannelKind) -> Vec<ChannelId> 
 /// `https://` endpoint and a certificate fingerprint. This is the descriptor a
 /// browser client uses; the native client uses the same mode with a
 /// `host:port` endpoint.
+///
+/// Browsers do not expose local ICE candidate gathering or per-attempt
+/// endpoint switching, so this deliberately returns the single WebTransport
+/// descriptor unchanged even when the offer also carries host/srflx/relay
+/// candidates. Native clients apply the candidate ordering in
+/// [`crate::candidate::session_candidates`]; the browser relies on HTTP/3
+/// connection migration and the relay origin published by the node. The wire
+/// offer is identical for both adapters.
 pub fn webtransport_descriptor(offer: &SessionOffer) -> Result<&TransportDescriptor, ApiError> {
     offer
         .transports
