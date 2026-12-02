@@ -5113,6 +5113,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-sync"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "thiserror 1.0.69",
+ "tracing",
+ "zstd",
+]
+
+[[package]]
 name = "ozma-target"
 version = "0.1.0"
 dependencies = [

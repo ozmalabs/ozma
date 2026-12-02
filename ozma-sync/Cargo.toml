@@ -1,0 +1,13 @@
+[package]
+name = "ozma-sync"
+version = "0.1.0"
+edition = "2021"
+description = "Content-defined chunking, BLAKE3+Zstd block store, vector clocks, Merkle index diffing, and peer sync engine for Ozma Mesh Sync"
+license = "AGPL-3.0-only"
+
+[dependencies]
+blake3 = "1.8.7"
+zstd = "0.14.4"
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
