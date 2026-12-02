@@ -61,6 +61,7 @@ ozma-client-core = { path = "../ozma-client-core" }
 ozma-mesh     = { path = "../ozma-mesh" }
 # Read-only persisted multiseat plan/status for `--multiseat`.
 ozma-multiseat = { path = "../ozma-multiseat" }
+ozma-sync      = { path = "../ozma-sync" }
 
 # HTTP API
 axum = { version = "0.7", features = ["json", "ws"] }

@@ -5,7 +5,9 @@
 //! - Pillar 3: N x N audio matrix cross-points and multi-room speaker group sync
 //! - Pillar 4: Synergy edge-transition pointer routing, clipboard ring, and USB/IP locks
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::net::UdpSocket;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -13,9 +15,11 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ozma_mesh::{
-    evaluate_fleet_compliance, evaluate_ztna_access, DevicePosture, FleetComplianceReport,
-    FleetPolicySpec, ZtnaDecision, ZtnaRule,
+    evaluate_fleet_compliance, evaluate_ztna_access, summarize_network_health, DevicePosture,
+    FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
+    ZtnaRule,
 };
+use ozma_sync::{BackupChunkStore, SnapshotFileEntry, SnapshotManifest};
 use serde::{Deserialize, Serialize};
 
 // ── Pillar 1: Unified Trigger -> Condition -> Action Fabric ──────────────────
@@ -469,6 +473,74 @@ pub struct NodeParityState {
     pub fabric: Arc<Mutex<TriggerFabricEngine>>,
     pub audio: Arc<Mutex<AudioMatrixState>>,
     pub mesh: Arc<Mutex<PeripheralMeshState>>,
+    pub backup: Arc<Mutex<BackupChunkStore>>,
+}
+
+#[derive(Deserialize)]
+pub struct WindowSnapExecReq {
+    pub backend: WindowSnapBackend,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default = "default_dry_run")]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize)]
+pub struct AmbilightExecReq {
+    pub leds: Vec<[u8; 3]>,
+    #[serde(default = "default_wled_host")]
+    pub host: String,
+    #[serde(default = "default_wled_port")]
+    pub port: u16,
+    #[serde(default = "default_timeout_sec")]
+    pub timeout_sec: u8,
+    #[serde(default = "default_dry_run")]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize)]
+pub struct BrightnessExecReq {
+    pub display_id: String,
+    pub brightness: u8,
+    #[serde(default = "default_ddc_backend")]
+    pub backend: String,
+    #[serde(default = "default_dry_run")]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize)]
+pub struct BackupSnapshotReq {
+    pub id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub root_path: String,
+    pub created_unix_ms: u64,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+#[derive(Deserialize)]
+pub struct BackupRestoreReq {
+    pub entry: SnapshotFileEntry,
+}
+
+const fn default_dry_run() -> bool {
+    true
+}
+fn default_wled_host() -> String {
+    "127.0.0.1".to_owned()
+}
+const fn default_wled_port() -> u16 {
+    21324
+}
+const fn default_timeout_sec() -> u8 {
+    2
+}
+fn default_ddc_backend() -> String {
+    "linux_ddc".to_owned()
 }
 
 #[derive(Deserialize)]
@@ -548,6 +620,9 @@ pub fn parity_router() -> Router {
         .route("/api/v1/node/parity/triggers/flows", post(api_add_flow))
         .route("/api/v1/node/parity/triggers/dispatch", post(api_dispatch))
         .route("/api/v1/node/parity/spatial/cooling", post(api_cooling))
+        .route("/api/v1/node/parity/spatial/snap", post(api_spatial_snap))
+        .route("/api/v1/node/parity/spatial/ambilight", post(api_spatial_ambilight))
+        .route("/api/v1/node/parity/spatial/brightness", post(api_spatial_brightness))
         .route("/api/v1/node/parity/audio/crosspoint", post(api_crosspoint))
         .route("/api/v1/node/parity/peripheral/screen", post(api_screen))
         .route("/api/v1/node/parity/peripheral/edge", post(api_edge))
@@ -556,6 +631,9 @@ pub fn parity_router() -> Router {
         .route("/api/v1/node/parity/peripheral/usb/attach", post(api_usb_attach))
         .route("/api/v1/node/parity/ztna/evaluate", post(api_ztna_eval))
         .route("/api/v1/node/parity/fleet/compliance", post(api_fleet_compliance))
+        .route("/api/v1/node/parity/net/health", post(api_net_health))
+        .route("/api/v1/node/parity/backup/snapshot", post(api_backup_snapshot))
+        .route("/api/v1/node/parity/backup/restore", post(api_backup_restore))
         .with_state(state)
 }
 
@@ -672,6 +750,105 @@ async fn api_fleet_compliance(Json(req): Json<FleetComplianceReq>) -> Json<Fleet
     Json(evaluate_fleet_compliance(&req.policy, &req.posture))
 }
 
+fn run_argv_or_dry_run(argv: &[String], dry_run: bool) -> serde_json::Value {
+    if dry_run || argv.is_empty() {
+        return serde_json::json!({ "executed": false, "dry_run": true, "argv": argv });
+    }
+    match Command::new(&argv[0]).args(&argv[1..]).output() {
+        Ok(out) => serde_json::json!({
+            "executed": true,
+            "dry_run": false,
+            "argv": argv,
+            "status": out.status.code(),
+        }),
+        Err(err) => serde_json::json!({
+            "executed": false,
+            "dry_run": false,
+            "argv": argv,
+            "error": err.to_string(),
+        }),
+    }
+}
+
+async fn api_spatial_snap(Json(req): Json<WindowSnapExecReq>) -> Json<serde_json::Value> {
+    let argv = build_window_snap_argv(req.backend, req.x, req.y, req.w, req.h, &req.target);
+    Json(run_argv_or_dry_run(&argv, req.dry_run))
+}
+
+async fn api_spatial_ambilight(Json(req): Json<AmbilightExecReq>) -> Json<serde_json::Value> {
+    let pkt = encode_wled_drgb_packet(&req.leds, req.timeout_sec);
+    if req.dry_run {
+        return Json(serde_json::json!({
+            "sent": false,
+            "dry_run": true,
+            "host": req.host,
+            "port": req.port,
+            "bytes": pkt.len(),
+        }));
+    }
+    let addr = format!("{}:{}", req.host, req.port);
+    let sent = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|sock| sock.send_to(&pkt, addr))
+        .map(|n| serde_json::json!({ "sent": true, "dry_run": false, "bytes": n }))
+        .unwrap_or_else(|e| serde_json::json!({ "sent": false, "error": e.to_string() }));
+    Json(sent)
+}
+
+async fn api_spatial_brightness(Json(req): Json<BrightnessExecReq>) -> Json<serde_json::Value> {
+    let pct = req.brightness.min(100);
+    let argv = match req.backend.as_str() {
+        "macos_m1ddc" => vec![
+            "m1ddc".into(),
+            "display".into(),
+            req.display_id,
+            "set".into(),
+            "luminance".into(),
+            pct.to_string(),
+        ],
+        _ => vec![
+            "ddcutil".into(),
+            "--display".into(),
+            req.display_id,
+            "setvcp".into(),
+            "10".into(),
+            pct.to_string(),
+        ],
+    };
+    Json(run_argv_or_dry_run(&argv, req.dry_run))
+}
+
+async fn api_net_health(Json(samples): Json<Vec<LinkQualitySample>>) -> Json<NetworkHealthSummary> {
+    Json(summarize_network_health(&samples))
+}
+
+async fn api_backup_snapshot(
+    State(state): State<NodeParityState>,
+    Json(req): Json<BackupSnapshotReq>,
+) -> Result<Json<SnapshotManifest>, (StatusCode, Json<serde_json::Value>)> {
+    let mut guard = state.backup.lock().expect("backup mutex");
+    guard
+        .create_snapshot(
+            &req.id,
+            req.parent_id.as_deref(),
+            &req.root_path,
+            req.created_unix_ms,
+            &req.files,
+        )
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))))
+}
+
+async fn api_backup_restore(
+    State(state): State<NodeParityState>,
+    Json(req): Json<BackupRestoreReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let guard = state.backup.lock().expect("backup mutex");
+    guard
+        .restore_file(&req.entry)
+        .map(|bytes| Json(serde_json::json!({ "bytes": bytes })))
+        .map_err(|e| (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": e.to_string() }))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,6 +933,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
 
         let cool = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -767,5 +945,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cool.status(), StatusCode::OK);
+
+        let snap = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/spatial/snap")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"backend":"linux_sway","x":0,"y":0,"w":960,"h":1080,"target":"code","dry_run":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(snap.status(), StatusCode::OK);
+
+        let backup = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/backup/snapshot")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"id":"s1","root_path":"/tmp","created_unix_ms":1000,"files":{"a.txt":[104,105]}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(backup.status(), StatusCode::OK);
     }
 }
