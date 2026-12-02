@@ -8,6 +8,7 @@
 mod artifact;
 mod execute;
 mod model;
+pub mod svd_import;
 mod validate;
 
 pub use artifact::{

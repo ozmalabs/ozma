@@ -4685,6 +4685,7 @@ name = "ozma-device-ir"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "quick-xml",
  "serde",
  "serde_json",
  "thiserror 1.0.69",

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/device/partial-import-v1.schema.json",
+  "title": "Ozma Partial Device Import v1",
+  "description": "Reviewable imported hardware metadata that is explicitly not executable device IR.",
+  "type": "object",
+  "required": ["format", "format_version", "status", "source", "device", "completeness", "semantic_loss"],
+  "properties": {
+    "format": {"const": "ozma-device-partial-import"},
+    "format_version": {"const": 1},
+    "status": {"const": "partial"},
+    "source": {"type": "object", "required": ["format", "locator"], "properties": {"format": {"const": "CMSIS-SVD"}, "locator": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+    "device": {"$ref": "#/$defs/device"},
+    "completeness": {"type": "object", "required": ["executable", "imported", "required_for_execution"], "properties": {"executable": {"const": false}, "imported": {"type": "array", "items": {"type": "string"}}, "required_for_execution": {"type": "array", "minItems": 1, "items": {"type": "string"}}}, "additionalProperties": false},
+    "semantic_loss": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "device": {"type": "object", "required": ["name", "peripherals"], "properties": {"name": {"type": "string"}, "version": {"type": ["string", "null"]}, "description": {"type": ["string", "null"]}, "address_unit_bits": {"type": ["integer", "null"]}, "width_bits": {"type": ["integer", "null"]}, "peripherals": {"type": "array", "items": {"$ref": "#/$defs/peripheral"}}}, "additionalProperties": false},
+    "peripheral": {"type": "object", "required": ["name", "registers"], "properties": {"name": {"type": "string"}, "description": {"type": ["string", "null"]}, "base_address": {"type": ["integer", "null"], "minimum": 0}, "registers": {"type": "array", "items": {"$ref": "#/$defs/register"}}}, "additionalProperties": false},
+    "register": {"type": "object", "required": ["name", "fields"], "properties": {"name": {"type": "string"}, "description": {"type": ["string", "null"]}, "address_offset": {"type": ["integer", "null"], "minimum": 0}, "size_bits": {"type": ["integer", "null"], "minimum": 1}, "access": {"type": ["string", "null"]}, "reset_value": {"type": ["integer", "null"], "minimum": 0}, "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}}}, "additionalProperties": false},
+    "field": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "description": {"type": ["string", "null"]}, "bit_offset": {"type": ["integer", "null"], "minimum": 0}, "bit_width": {"type": ["integer", "null"], "minimum": 1}, "access": {"type": ["string", "null"]}}, "additionalProperties": false}
+  },
+  "additionalProperties": false
+}
