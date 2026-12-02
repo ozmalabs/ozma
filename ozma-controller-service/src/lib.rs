@@ -9,6 +9,7 @@
 pub mod service_rpc;
 
 pub mod adapter_handshake;
+pub mod adapter_runtime;
 pub mod connect_adapter;
 pub mod dispatch;
 

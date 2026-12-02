@@ -16,11 +16,12 @@ signaling, consume, and renewal, plus a direct-ICE answerer for the grant's
 offer and one ordered DataChannel. It drops private/mDNS candidates before
 applying or publishing SDP, verifies the grant-pinned app key and client
 Finished MAC, waits for encrypted ClientReady, consumes the grant, then sends
-Admitted. Lease renewal failure closes both WebRTC objects. TURN is not
-configured. This is a runtime core, not a deployable sidecar: there is no
-pending-session polling process, controller-user login, authenticated RPC
-backend, configuration/secret loader, or installer. The transport test
-requires no root, TUN, or WireGuard setup.
+Admitted. A bounded process loop polls grants and supervises up to sixteen
+channels; lease renewal failure closes both WebRTC objects. TURN is not
+configured. This is a runtime core, not a deployable sidecar: no production
+binary/configuration/secret loader or controller-user login and authenticated
+RPC handler is wired in. The transport test requires no root, TUN, or
+WireGuard setup.
 
 The client source defines a v2 application-layer channel crypto primitive:
 adapter/client transcript authentication, ephemeral X25519, key confirmation,

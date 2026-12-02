@@ -256,10 +256,10 @@ route changes.
   test and fixed read-only RPC framing/dispatch. It now also has a direct-ICE
   answerer wired to the mTLS Connect client, with public-candidate filtering,
   v2 channel admission, consume-before-Admitted ordering, and lease-driven
-  WebRTC teardown. It is still a library core rather than a running sidecar:
-  pending-session polling, controller-user login, the authenticated RPC
-  backend, production configuration/secret loading, and external v2 acceptance
-  remain open.
+  WebRTC teardown. A bounded runner polls grants and supervises up to sixteen
+  sessions. It is still a library core rather than a deployable sidecar:
+  production configuration/secret loading, controller-user login, the
+  authenticated RPC backend, and external v2 acceptance remain open.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,

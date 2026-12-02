@@ -47,6 +47,7 @@ use crate::{
 const CHANNEL_LABEL: &str = "ozma-service-rpc-v1";
 const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+const SERVICE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_QUEUED_MESSAGES: usize = 8;
 const SIGNAL_SETUP_TIMEOUT: Duration = Duration::from_secs(120);
 const ICE_GATHER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -95,10 +96,51 @@ pub struct AdmittedServiceChannel {
     incoming: mpsc::Receiver<Vec<u8>>,
 }
 
+#[derive(Clone)]
+pub struct ServiceLeaseGuard {
+    session_id: Uuid,
+    peer_connection: Arc<RTCPeerConnection>,
+    data_channel: Arc<RTCDataChannel>,
+}
+
+impl ServiceLeaseGuard {
+    pub async fn maintain_lease(
+        self: Arc<Self>,
+        connect: Arc<ConnectAdapterClient>,
+    ) -> Result<(), AdapterHandshakeError> {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            if self.data_channel.ready_state() == RTCDataChannelState::Closed {
+                return Ok(());
+            }
+            let renewed = timeout(Duration::from_secs(4), connect.renew(self.session_id))
+                .await
+                .map_err(|_| AdapterHandshakeError::Timeout)
+                .and_then(|result| result.map_err(AdapterHandshakeError::Connect));
+            match renewed {
+                Ok(lease) if lease.session_id == self.session_id => {}
+                Ok(_) => {
+                    self.close().await;
+                    return Err(AdapterHandshakeError::InvalidMessage);
+                }
+                Err(error) => {
+                    self.close().await;
+                    return Err(error);
+                }
+            }
+        }
+    }
+
+    pub async fn close(&self) {
+        let _ = self.data_channel.close().await;
+        let _ = self.peer_connection.close().await;
+    }
+}
+
 /// Direct-ICE settings for the adapter answerer. STUN is optional; TURN is
 /// intentionally absent until Connect provisions and enforces paired-peer
 /// relay credentials.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AdapterWebRtcOptions {
     pub stun_urls: Vec<String>,
 }
@@ -128,6 +170,9 @@ pub async fn answer_pending_session(
     options: AdapterWebRtcOptions,
 ) -> Result<AdmittedServiceChannel, AdapterHandshakeError> {
     options.validate()?;
+    if pending.service_id != "ozma.controller.ui-api" {
+        return Err(AdapterHandshakeError::InvalidMessage);
+    }
     let api = APIBuilder::new()
         .with_media_engine(MediaEngine::default())
         .build();
@@ -303,7 +348,7 @@ async fn answer_and_admit(
 impl AdmittedServiceChannel {
     /// Receive one bounded encrypted service frame.
     pub async fn receive(&mut self) -> Result<Vec<u8>, AdapterHandshakeError> {
-        let frame = timeout(HANDSHAKE_TIMEOUT, self.incoming.recv())
+        let frame = timeout(SERVICE_IDLE_TIMEOUT, self.incoming.recv())
             .await
             .map_err(|_| AdapterHandshakeError::Timeout)?
             .ok_or(AdapterHandshakeError::ChannelClosed)?;
@@ -334,33 +379,12 @@ impl AdmittedServiceChannel {
         let _ = self.peer_connection.close().await;
     }
 
-    /// Renew the Connect lease until the channel closes. Any renewal failure
-    /// closes both WebRTC objects before returning the sanitized error.
-    pub async fn maintain_lease(
-        self: Arc<Self>,
-        connect: Arc<ConnectAdapterClient>,
-    ) -> Result<(), AdapterHandshakeError> {
-        loop {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            if self.data_channel.ready_state() == RTCDataChannelState::Closed {
-                return Ok(());
-            }
-            let renewed = timeout(Duration::from_secs(4), connect.renew(self.session_id))
-                .await
-                .map_err(|_| AdapterHandshakeError::Timeout)
-                .and_then(|result| result.map_err(AdapterHandshakeError::Connect));
-            match renewed {
-                Ok(lease) if lease.session_id == self.session_id => {}
-                Ok(_) => {
-                    self.close().await;
-                    return Err(AdapterHandshakeError::InvalidMessage);
-                }
-                Err(error) => {
-                    self.close().await;
-                    return Err(error);
-                }
-            }
-        }
+    pub fn lease_guard(&self) -> Arc<ServiceLeaseGuard> {
+        Arc::new(ServiceLeaseGuard {
+            session_id: self.session_id,
+            peer_connection: self.peer_connection.clone(),
+            data_channel: self.data_channel.clone(),
+        })
     }
 }
 
