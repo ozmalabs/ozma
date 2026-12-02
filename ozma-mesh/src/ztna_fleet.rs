@@ -53,8 +53,14 @@ pub fn evaluate_ztna_access(
     port: u16,
 ) -> ZtnaDecision {
     for rule in rules {
-        let group_ok = rule.identity_groups.iter().any(|g| g == "*" || g == identity_group);
-        let svc_ok = rule.target_services.iter().any(|s| s == "*" || s == service);
+        let group_ok = rule
+            .identity_groups
+            .iter()
+            .any(|g| g == "*" || g == identity_group);
+        let svc_ok = rule
+            .target_services
+            .iter()
+            .any(|s| s == "*" || s == service);
         let port_ok = rule.allowed_ports.is_empty() || rule.allowed_ports.contains(&port);
         if !(group_ok && svc_ok && port_ok) {
             continue;
