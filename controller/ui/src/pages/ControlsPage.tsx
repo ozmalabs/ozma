@@ -7,6 +7,7 @@ interface ControlBinding {
   session?: string | null
   selector?: string | null
   destination_id?: string | null
+  channel_map?: number[] | null
 }
 
 interface Control {

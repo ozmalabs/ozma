@@ -441,6 +441,7 @@ class MidiSurface(ControlSurface):
                     session=b.get("session"),
                     selector=b.get("selector"),
                     destination_id=b.get("destination_id"),
+                    channel_map=b.get("channel_map"),
                     to_target=self._make_transform(b.get("to_target")),
                     from_target=self._make_transform(b.get("from_target")),
                 )

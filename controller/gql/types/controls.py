@@ -29,6 +29,7 @@ class ControlBindingType:
     session: str | None = None
     selector: str | None = None
     destination_id: str | None = None
+    channel_map: list[int] | None = None
 
 
 @strawberry.type

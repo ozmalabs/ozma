@@ -69,6 +69,7 @@ class ControlBinding:
     session: str | None = None  # GSMTC selector for media.seek, separate from continuous value
     selector: str | None = None  # Explicit endpoint/session selector for Core Audio controls
     destination_id: str | None = None  # Stable destination Plumb ID for audio.route.output
+    channel_map: list[int] | None = None  # Static channel map for audio.route.channel_map
     to_target: Callable[[Any], Any] | None = None     # e.g. MIDI 0-127 → float 0-1
     from_target: Callable[[Any], Any] | None = None   # e.g. float 0-1 → MIDI 0-127
 
@@ -80,6 +81,23 @@ class ControlBinding:
             or any(unicodedata.category(char) == "Cc" for char in self.destination_id)
         ):
             raise ValueError("destination_id must be a stable Plumb ID of at most 128 UTF-8 bytes")
+        if self.destination_id is not None and self.action != "audio.route.output":
+            raise ValueError("destination_id is only valid for audio.route.output")
+        if self.action == "audio.route.output" and self.destination_id is None:
+            raise ValueError("audio.route.output requires a stable destination Plumb ID")
+        if self.channel_map is not None and (
+            not isinstance(self.channel_map, list)
+            or not 1 <= len(self.channel_map) <= 8
+            or any(
+                not isinstance(index, int) or isinstance(index, bool) or not 0 <= index <= 7
+                for index in self.channel_map
+            )
+        ):
+            raise ValueError("channel_map must contain 1 to 8 integer source indices from 0 to 7")
+        if self.channel_map is not None and self.action != "audio.route.channel_map":
+            raise ValueError("channel_map is only valid for audio.route.channel_map")
+        if self.action == "audio.route.channel_map" and self.channel_map is None:
+            raise ValueError("audio.route.channel_map requires a static channel_map")
 
 
 @dataclass
@@ -163,6 +181,7 @@ class ControlSurface:
                     "session": c.binding.session if c.binding else None,
                     "selector": c.binding.selector if c.binding else None,
                     "destination_id": c.binding.destination_id if c.binding else None,
+                    "channel_map": c.binding.channel_map if c.binding else None,
                 }
                 for name, c in self.controls.items()
             },
@@ -267,13 +286,18 @@ class ControlManager:
             return
 
         async with self._action_lock:
+            static_action_fields = {}
+            if binding.destination_id is not None:
+                static_action_fields["destination_id"] = binding.destination_id
+            if binding.channel_map is not None:
+                static_action_fields["channel_map"] = binding.channel_map
             await self._execute_action(
                 binding.action,
                 binding.target,
                 action_value,
                 session=binding.session,
                 selector=binding.selector,
-                destination_id=binding.destination_id,
+                **static_action_fields,
             )
 
     async def _start_rust_driver_reader(self) -> None:
@@ -367,6 +391,7 @@ class ControlManager:
         session: str | None = None,
         selector: str | None = None,
         destination_id: str | None = None,
+        channel_map: list[int] | None = None,
     ) -> Any:
         """Execute an ozma action."""
         match action:
@@ -420,14 +445,24 @@ class ControlManager:
                 | "audio.stream.toggle_mute"
                 | "audio.route.gain"
                 | "audio.route.output"
+                | "audio.route.channel_map"
                 | "audio.route.mute"
                 | "audio.route.toggle_mute"
                 | "audio.route.enable"
                 | "audio.route.disable"
             ):
                 if action.startswith("audio.route."):
+                    static_action_fields = {}
+                    if destination_id is not None:
+                        static_action_fields["destination_id"] = destination_id
+                    if channel_map is not None:
+                        static_action_fields["channel_map"] = channel_map
                     return await self._proxy_saved_route_control(
-                        target, selector, action, value, destination_id=destination_id
+                        target,
+                        selector,
+                        action,
+                        value,
+                        **static_action_fields,
                     )
                 return await self._proxy_audio_object_control(
                     target,
@@ -520,6 +555,7 @@ class ControlManager:
         value: Any,
         *,
         destination_id: str | None = None,
+        channel_map: list[int] | None = None,
     ) -> dict[str, Any]:
         """Persist gain/mute for one saved route; this does not apply routing."""
         import urllib.error
@@ -548,6 +584,19 @@ class ControlManager:
             ):
                 return {"ok": False, "status_code": 422, "code": "audio-route-destination-invalid", "detail": "route output action requires an explicit stable destination Plumb ID"}
             body = {"destination_id": destination_id}
+        elif action == "audio.route.channel_map":
+            if (
+                not isinstance(channel_map, list)
+                or not 1 <= len(channel_map) <= 8
+                or any(
+                    not isinstance(index, int)
+                    or isinstance(index, bool)
+                    or not 0 <= index <= 7
+                    for index in channel_map
+                )
+            ):
+                return {"ok": False, "status_code": 422, "code": "audio-route-channel-map-invalid", "detail": "route channel map requires 1 to 8 static integer indices from 0 to 7"}
+            body = {"channel_map": channel_map}
         elif action == "audio.route.gain":
             try:
                 gain_millidb = _normalized_route_gain_millidb(value)
@@ -618,7 +667,7 @@ class ControlManager:
                 "ok": True,
                 "supported": True,
                 "experimental": True,
-                "saved_only": action in {"audio.route.enable", "audio.route.disable", "audio.route.output"},
+                "saved_only": action in {"audio.route.enable", "audio.route.disable", "audio.route.output", "audio.route.channel_map"},
                 "applies_routes": False,
                 "result": result,
             }

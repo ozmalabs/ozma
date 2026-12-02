@@ -14,13 +14,14 @@ type IrNode = {
       | 'media.play' | 'media.pause' | 'media.toggle_play_pause' | 'media.next' | 'media.previous' | 'media.seek'
       | 'audio.endpoint.volume' | 'audio.endpoint.mute' | 'audio.endpoint.toggle_mute'
       | 'audio.stream.volume' | 'audio.stream.mute' | 'audio.stream.toggle_mute'
-      | 'audio.route.gain' | 'audio.route.output' | 'audio.route.mute' | 'audio.route.toggle_mute'
+      | 'audio.route.gain' | 'audio.route.output' | 'audio.route.channel_map' | 'audio.route.mute' | 'audio.route.toggle_mute'
       | 'audio.route.enable' | 'audio.route.disable'
       | 'audio.mix_bus.master_gain' | 'audio.mix_bus.mute'
     target: string
     session?: string
     selector?: string
     destination_id?: string
+    channel_map?: number[]
     muted?: boolean
   }
   interactive?: boolean

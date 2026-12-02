@@ -521,6 +521,37 @@ def test_remote_route_output_action_requires_stable_destination_plumb() -> None:
         )
 
 
+def test_remote_route_channel_map_requires_bounded_static_integer_map() -> None:
+    descriptor = WidgetControlAction(
+        action="audio.route.channel_map",
+        target="windows-node-id",
+        selector="saved-route-id",
+        channel_map=[1, 0],
+    )
+    assert descriptor.channel_map == [1, 0]
+    for invalid_map in ([], [True, 0], [-1, 0], [8], [0] * 9):
+        with pytest.raises(ValidationError):
+            WidgetControlAction(
+                action="audio.route.channel_map",
+                target="windows-node-id",
+                selector="saved-route-id",
+                channel_map=invalid_map,
+            )
+    with pytest.raises(ValidationError):
+        WidgetControlAction(
+            action="audio.route.channel_map",
+            target="windows-node-id",
+            selector="saved-route-id",
+        )
+    with pytest.raises(ValidationError):
+        WidgetControlAction(
+            action="audio.route.gain",
+            target="windows-node-id",
+            selector="saved-route-id",
+            channel_map=[1, 0],
+        )
+
+
 def test_remote_mix_bus_mute_requires_boolean_descriptor_value() -> None:
     descriptor = WidgetControlAction(
         action="audio.mix_bus.mute",
@@ -674,6 +705,18 @@ def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
                         "destination_id": "studio-output-plumb",
                     },
                 },
+                {
+                    "id": "route-channel-map",
+                    "role": "button",
+                    "label": "Map stereo channels",
+                    "action_id": "route-channel-map-action",
+                    "control_action": {
+                        "action": "audio.route.channel_map",
+                        "target": "node-a",
+                        "selector": "saved-route-id",
+                        "channel_map": [1, 0],
+                    },
+                },
             ]
         },
     )
@@ -714,6 +757,25 @@ def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
         },
     )
     assert output.status_code == 200
+    channel_map = client.post(
+        "/api/v1/apps/media-control-test/remote-display-ir/action",
+        json={
+            "frame_seq": 4,
+            "node_id": "route-channel-map",
+            "action_id": "route-channel-map-action",
+        },
+    )
+    assert channel_map.status_code == 200
+    dynamic_channel_map = client.post(
+        "/api/v1/apps/media-control-test/remote-display-ir/action",
+        json={
+            "frame_seq": 5,
+            "node_id": "route-channel-map",
+            "action_id": "route-channel-map-action",
+            "value": [0, 1],
+        },
+    )
+    assert dynamic_channel_map.status_code == 422
     assert controls.actions == [
         ("media.play", "node-a", "app:player.example", {"session": "app:player.example"}),
         ("media.seek", "node-a", 0.75, {"session": "app:player.example"}),
@@ -722,6 +784,12 @@ def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
             "node-a",
             None,
             {"selector": "saved-route-id", "destination_id": "studio-output-plumb"},
+        ),
+        (
+            "audio.route.channel_map",
+            "node-a",
+            None,
+            {"selector": "saved-route-id", "channel_map": [1, 0]},
         ),
     ]
 

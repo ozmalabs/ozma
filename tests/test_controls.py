@@ -179,6 +179,65 @@ class TestControlManager(unittest.TestCase):
         with self.assertRaises(ValueError):
             ControlBinding(action="audio.route.output", destination_id="bad\noutput")
 
+    def test_saved_route_channel_map_posts_static_bounded_map(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"experimental":true,"applies_routes":false}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "audio.route.channel_map",
+                "node1",
+                None,
+                selector="route-1",
+                channel_map=[1, 0],
+            ))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["saved_only"])
+        self.assertFalse(result["applies_routes"])
+        self.assertEqual(json.loads(urlopen.call_args.args[0].data), {"channel_map": [1, 0]})
+
+    def test_physical_control_binding_invokes_saved_route_channel_map(self):
+        surface = ControlSurface("streamdeck")
+        surface.controls["route_map"] = Control(
+            name="route_map",
+            surface_id="streamdeck",
+            binding=ControlBinding(
+                action="audio.route.channel_map",
+                target="node1",
+                selector="route-1",
+                channel_map=[1, 0],
+            ),
+        )
+        self.mgr.register_surface(surface)
+        with patch.object(
+            self.mgr,
+            "_proxy_saved_route_control",
+            new=AsyncMock(return_value={"ok": True, "saved_only": True}),
+        ) as proxy:
+            self._run(self.mgr.on_control_changed("streamdeck", "route_map", True))
+        proxy.assert_awaited_once_with(
+            "node1",
+            "route-1",
+            "audio.route.channel_map",
+            True,
+            channel_map=[1, 0],
+        )
+        self.assertEqual(surface.to_dict()["controls"]["route_map"]["channel_map"], [1, 0])
+
+    def test_control_binding_rejects_invalid_channel_map(self):
+        for invalid_map in ([], [True], [-1], [8], [0] * 9):
+            with self.subTest(invalid_map=invalid_map), self.assertRaises(ValueError):
+                ControlBinding(
+                    action="audio.route.channel_map", channel_map=invalid_map
+                )
+        with self.assertRaises(ValueError):
+            ControlBinding(action="audio.route.channel_map")
+
     def test_saved_route_toggle_rejects_stale_route_without_post(self):
         node = self.state.nodes["node1"]
         node.host = "127.0.0.1"

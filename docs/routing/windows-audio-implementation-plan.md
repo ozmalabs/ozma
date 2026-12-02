@@ -578,6 +578,13 @@ Windows runtime behavior has not yet been qualified.
   Any active manual relay causes a conflict and remains untouched. The action
   changes saved intent only: it reports `applies_routes: false` and does not
   promise duplicate-free playback.
+- Ozma widgets and physical control bindings can set a route's static channel
+  map with `audio.route.channel_map`. The declared map contains 1–8 integer
+  source channel indices in the range `0..7`; invocation values cannot replace
+  it. The action uses the existing route-controls endpoint, which stops
+  associated automatic relays before persistence and rejects an active manual
+  relay without changing it. The map updates saved intent and reports
+  `applies_routes: false`.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `would_update_controls`,

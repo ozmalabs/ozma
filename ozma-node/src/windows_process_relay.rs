@@ -551,6 +551,71 @@ mod saved_route_destination_tests {
         );
         assert!(matches!(stop_rx.try_recv(), Err(TryRecvError::Empty)));
     }
+
+    #[test]
+    fn channel_map_change_rejects_manual_relay_without_stop_or_persist() {
+        let manager = WindowsProcessRelayManager::default();
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let status = Arc::new(Mutex::new(WindowsProcessRelayStatus {
+            route_id: "relay-1".to_owned(),
+            capture_group_id: "group-1".to_owned(),
+            verified_application_id: Some("exe:C:\\app.exe".to_owned()),
+            saved_route_id: Some("saved-route-1".to_owned()),
+            saved_mix_bus_id: None,
+            saved_mix_bus_fingerprint: None,
+            origin: WindowsProcessRelayOrigin::Manual,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+            target_process_id: 100,
+            endpoint_id: "endpoint-1".to_owned(),
+            experimental: true,
+            applies_routes: false,
+            duplicate_prevention_guaranteed: false,
+            status: "experimental_rendering_unverified".to_owned(),
+            input_packets_received: 1,
+            input_frames_received: 128,
+            silent_packets_received: 0,
+            latest_capture_qpc_position_100ns: None,
+            last_capture_to_submit_us: None,
+            source_sessions_initial: 1,
+            source_sessions_tracked: 1,
+            rendered_frames: 128,
+            queued_output_frames: None,
+            estimated_output_queue_ms: None,
+            relay_pcm_peak_dbfs: None,
+            dropped_frames: 0,
+            fanout_dropped_frames: 0,
+            source_session_poll_interval_ms: 500,
+            sources: Vec::new(),
+            detail: None,
+            error: None,
+        }));
+        manager.routes.lock().unwrap().insert(
+            "relay-1".to_owned(),
+            RelayRecord {
+                status: Arc::clone(&status),
+                group_id: "group-1".to_owned(),
+                stop: stop_tx,
+            },
+        );
+        let persisted = std::cell::Cell::new(false);
+
+        let error = manager
+            .update_saved_route_channel_map_with_persist("saved-route-1", Some(&[1, 0]), || {
+                persisted.set(true);
+                Ok(())
+            })
+            .unwrap_err();
+
+        assert!(error.contains("manually started relay"));
+        assert!(!persisted.get());
+        assert_eq!(
+            status.lock().unwrap().status,
+            "experimental_rendering_unverified"
+        );
+        assert!(matches!(stop_rx.try_recv(), Err(TryRecvError::Empty)));
+    }
 }
 
 struct MultiSourceGroupSupervisor {

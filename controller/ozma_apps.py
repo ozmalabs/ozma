@@ -25,7 +25,15 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 try:
     from system_widgets import (
@@ -110,6 +118,7 @@ class WidgetControlAction(BaseModel):
         "audio.stream.toggle_mute",
         "audio.route.gain",
         "audio.route.output",
+        "audio.route.channel_map",
         "audio.route.mute",
         "audio.route.toggle_mute",
         "audio.route.enable",
@@ -121,6 +130,7 @@ class WidgetControlAction(BaseModel):
     session: str | None = Field(default=None, min_length=1, max_length=1024)
     selector: str | None = Field(default=None, min_length=1, max_length=8192)
     destination_id: str | None = Field(default=None, min_length=1, max_length=128)
+    channel_map: list[StrictInt] | None = Field(default=None, min_length=1, max_length=8)
     muted: StrictBool | None = None
 
     @field_validator("target", "session", "selector", "destination_id")
@@ -133,11 +143,25 @@ class WidgetControlAction(BaseModel):
             raise ValueError("must be non-empty and must not contain control characters")
         return value
 
+    @field_validator("channel_map")
+    @classmethod
+    def validate_channel_map(cls, value: list[int] | None) -> list[int] | None:
+        if value is not None and any(index < 0 or index > 7 for index in value):
+            raise ValueError("channel_map indices must be between 0 and 7")
+        return value
+
     @model_validator(mode="after")
     def validate_action_fields(self) -> "WidgetControlAction":
         if self.action.startswith("media."):
-            if self.selector is not None or self.muted is not None or self.destination_id is not None:
-                raise ValueError("media actions use session, not selector, destination_id or muted")
+            if (
+                self.selector is not None
+                or self.muted is not None
+                or self.destination_id is not None
+                or self.channel_map is not None
+            ):
+                raise ValueError(
+                    "media actions use session, not selector, destination_id, channel_map or muted"
+                )
         else:
             if self.session is not None:
                 raise ValueError("audio actions use selector, not session")
@@ -150,6 +174,11 @@ class WidgetControlAction(BaseModel):
                     raise ValueError("audio.route.output requires a stable destination Plumb ID")
             elif self.destination_id is not None:
                 raise ValueError("destination_id is only valid for audio.route.output")
+            if self.action == "audio.route.channel_map":
+                if self.channel_map is None:
+                    raise ValueError("audio.route.channel_map requires a static channel_map")
+            elif self.channel_map is not None:
+                raise ValueError("channel_map is only valid for audio.route.channel_map")
             if self.action.startswith(("audio.route.", "audio.mix_bus.")):
                 try:
                     selector_bytes = len(self.selector.encode("utf-8"))
@@ -1356,7 +1385,15 @@ def build_ozma_apps_router(
                             code="ozma_app.audio_selector_required",
                         )
                     action_value = payload.value
-                    if (
+                    if descriptor.action == "audio.route.channel_map":
+                        if payload.value is not None:
+                            raise OzmaAppError(
+                                "audio.route.channel_map does not accept invocation values; use its declared channel_map",
+                                status_code=422,
+                                code="ozma_app.invalid_route_channel_map_value",
+                            )
+                        action_value = None
+                    elif (
                         descriptor.action.endswith(".volume")
                         or descriptor.action.endswith(".gain")
                         or descriptor.action == "audio.mix_bus.master_gain"
@@ -1386,12 +1423,17 @@ def build_ozma_apps_router(
                                 status_code=422,
                                 code="ozma_app.invalid_audio_mute_value",
                             )
+                    static_action_fields = {}
+                    if descriptor.destination_id is not None:
+                        static_action_fields["destination_id"] = descriptor.destination_id
+                    if descriptor.channel_map is not None:
+                        static_action_fields["channel_map"] = descriptor.channel_map
                     outcome = await controls._execute_action(
                         descriptor.action,
                         descriptor.target,
                         action_value,
                         selector=selector,
-                        destination_id=descriptor.destination_id,
+                        **static_action_fields,
                     )
                     if isinstance(outcome, dict) and outcome.get("ok") is False:
                         raise OzmaAppError(
