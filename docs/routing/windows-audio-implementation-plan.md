@@ -73,8 +73,14 @@ Windows runtime behavior has not yet been qualified.
 - A bounded Windows process-loopback capture spike targets a PID and includes
   that process's descendants (target process tree). The module declares and
   checks Windows build 20348 as its minimum supported build. It is an isolated
-  capture path; it does not feed a renderer or implement graph routing. It has
-  not yet been validated on a Windows host.
+  capture path that does not implement graph routing. It has not yet been
+  validated on a Windows host.
+- A separate Windows WASAPI render consumer now accepts those bounded capture
+  chunks for an explicitly selected endpoint. It negotiates shared-mode format
+  conversion against that endpoint's mix format and bounds render-buffer waits
+  and packet drops. It is not wired into a route API and does not mute or
+  reassign source sessions; using it alone would duplicate source playback.
+  Source-session handling and end-to-end routing remain unimplemented.
 
 The following are not yet implemented or validated:
 

@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Bounded shared-mode WASAPI render consumer for process-loopback PCM chunks.
+//!
+//! This is a standalone transport component. It does not capture audio, mute
+//! source sessions, create routes, or report routing state. Shared-mode
+//! `AUTOCONVERTPCM` negotiates conversion from the supplied capture format to
+//! the selected endpoint's current mix format.
+
+use std::mem::size_of;
+use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use windows::core::PCWSTR;
+use windows::Win32::Media::Audio::{
+    eRender, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, MMDeviceEnumerator, WAVEFORMATEX,
+};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
+
+use crate::windows_process_loopback::{ProcessLoopbackChunk, ProcessLoopbackFormat};
+
+const MAX_FORMAT_BYTES: usize = 256;
+const MAX_RENDER_PACKET_FRAMES: u32 = 8192;
+const MAX_RENDER_PACKET_BYTES: usize = 1024 * 1024;
+const BUFFER_SPACE_TIMEOUT: Duration = Duration::from_millis(100);
+const INPUT_WAIT: Duration = Duration::from_millis(20);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// WASAPI mix format currently reported by the explicitly selected endpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WasapiMixFormat {
+    pub format_tag: u16,
+    pub channels: u16,
+    pub sample_rate_hz: u32,
+    pub bits_per_sample: u16,
+    pub block_align: u16,
+}
+
+/// Input-to-endpoint format negotiation performed for the shared-mode stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WasapiRenderNegotiation {
+    pub endpoint_id: String,
+    pub input: ProcessLoopbackFormat,
+    pub endpoint_mix: WasapiMixFormat,
+    pub render_buffer_frames: u32,
+}
+
+/// Consumer that writes bounded PCM chunks to one selected render endpoint.
+pub struct WindowsWasapiRenderConsumer {
+    cancel: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+    dropped_frames: Arc<AtomicU64>,
+    /// Source-to-endpoint format information returned by WASAPI at startup.
+    pub negotiation: WasapiRenderNegotiation,
+    /// A terminal render error, if the worker stopped because of one.
+    pub errors: mpsc::Receiver<String>,
+}
+
+impl WindowsWasapiRenderConsumer {
+    /// Start rendering to an explicitly selected endpoint.
+    ///
+    /// The receiver is already bounded by the process-loopback capture queue.
+    /// Render packets that cannot fit within the endpoint buffer before the
+    /// bounded wait expires are dropped and counted instead of accumulating.
+    pub fn start(
+        endpoint_id: String,
+        input_format: ProcessLoopbackFormat,
+        chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    ) -> Result<Self, String> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let dropped_frames = Arc::new(AtomicU64::new(0));
+        let worker_cancel = Arc::clone(&cancel);
+        let worker_dropped_frames = Arc::clone(&dropped_frames);
+        let (startup_tx, startup_rx) = mpsc::sync_channel(1);
+        let (error_tx, error_rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("ozma-wasapi-render".to_owned())
+            .spawn(move || {
+                render_worker(
+                    endpoint_id,
+                    input_format,
+                    chunks,
+                    worker_cancel,
+                    worker_dropped_frames,
+                    startup_tx,
+                    error_tx,
+                );
+            })
+            .map_err(|error| format!("could not start WASAPI render worker: {error}"))?;
+        let negotiation = match startup_rx.recv_timeout(STARTUP_TIMEOUT) {
+            Ok(Ok(negotiation)) => negotiation,
+            Ok(Err(error)) => {
+                cancel.store(true, Ordering::Release);
+                let _ = worker.join();
+                return Err(error);
+            }
+            Err(error) => {
+                cancel.store(true, Ordering::Release);
+                let _ = worker.join();
+                return Err(format!("WASAPI render startup timed out: {error}"));
+            }
+        };
+        Ok(Self {
+            cancel,
+            worker: Some(worker),
+            dropped_frames,
+            negotiation,
+            errors: error_rx,
+        })
+    }
+
+    /// Total source frames dropped because the WASAPI render buffer stayed full.
+    pub fn dropped_frames(&self) -> u64 {
+        self.dropped_frames.load(Ordering::Acquire)
+    }
+
+    /// Stop rendering and wait for COM/Core Audio resources to be released.
+    pub fn stop(mut self) {
+        self.cancel.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for WindowsWasapiRenderConsumer {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+struct ComGuard;
+
+impl ComGuard {
+    fn initialize() -> Result<Self, String> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .map(|_| Self)
+            .map_err(|error| format!("could not initialize COM MTA for render: {error}"))
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_worker(
+    endpoint_id: String,
+    input_format: ProcessLoopbackFormat,
+    chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    cancel: Arc<AtomicBool>,
+    dropped_frames: Arc<AtomicU64>,
+    startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
+    errors: mpsc::Sender<String>,
+) {
+    let result = render_loop(
+        &endpoint_id,
+        &input_format,
+        chunks,
+        cancel,
+        &dropped_frames,
+        &startup,
+    );
+    if let Err(error) = result {
+        let _ = startup.send(Err(error.clone()));
+        let _ = errors.send(error);
+    }
+}
+
+fn render_loop(
+    endpoint_id: &str,
+    input_format: &ProcessLoopbackFormat,
+    chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    cancel: Arc<AtomicBool>,
+    dropped_frames: &AtomicU64,
+    startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
+) -> Result<(), String> {
+    let _com = ComGuard::initialize()?;
+    let raw_id = endpoint_id
+        .strip_prefix("windows.wasapi:")
+        .unwrap_or(endpoint_id);
+    if raw_id.is_empty() || raw_id.len() > 2048 || raw_id.chars().any(char::is_control) {
+        return Err("Core Audio render endpoint ID is invalid".to_owned());
+    }
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|error| format!("could not create Core Audio device enumerator: {error}"))?;
+    let mut wide_id: Vec<u16> = raw_id.encode_utf16().collect();
+    wide_id.push(0);
+    let device: IMMDevice = unsafe { enumerator.GetDevice(PCWSTR(wide_id.as_ptr())) }
+        .map_err(|error| format!("render endpoint `{raw_id}` is unavailable: {error}"))?;
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|error| format!("could not activate the render endpoint: {error}"))?;
+
+    let mix_ptr = unsafe { client.GetMixFormat() }
+        .map_err(|error| format!("could not read endpoint mix format: {error}"))?;
+    if mix_ptr.is_null() {
+        return Err("Core Audio returned a null endpoint mix format".to_owned());
+    }
+    let mix = unsafe { ptr::read_unaligned(mix_ptr) };
+    let endpoint_mix = WasapiMixFormat {
+        format_tag: mix.wFormatTag,
+        channels: mix.nChannels,
+        sample_rate_hz: mix.nSamplesPerSec,
+        bits_per_sample: mix.wBitsPerSample,
+        block_align: mix.nBlockAlign,
+    };
+    unsafe { CoTaskMemFree(Some(mix_ptr.cast())) };
+
+    let input_bytes = &input_format.wave_format_bytes;
+    if input_bytes.len() < size_of::<WAVEFORMATEX>() || input_bytes.len() > MAX_FORMAT_BYTES {
+        return Err("capture WAVEFORMATEX description is invalid or exceeds its bound".to_owned());
+    }
+    let word_count = input_bytes.len().div_ceil(size_of::<u128>());
+    let mut aligned_format = vec![0_u128; word_count];
+    unsafe {
+        ptr::copy_nonoverlapping(
+            input_bytes.as_ptr(),
+            aligned_format.as_mut_ptr().cast::<u8>(),
+            input_bytes.len(),
+        );
+    }
+    let format_ptr = aligned_format.as_ptr().cast::<WAVEFORMATEX>();
+    let stream_flags =
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    unsafe {
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            stream_flags,
+            2_000_000,
+            0,
+            format_ptr,
+            None,
+        )
+    }
+    .map_err(|error| {
+        format!(
+            "endpoint could not negotiate shared-mode conversion from capture format: {error}"
+        )
+    })?;
+    let buffer_frames = unsafe { client.GetBufferSize() }
+        .map_err(|error| format!("could not read render buffer size: {error}"))?;
+    if buffer_frames == 0 {
+        return Err("Core Audio returned an empty render buffer".to_owned());
+    }
+    let render: IAudioRenderClient = unsafe { client.GetService() }
+        .map_err(|error| format!("could not acquire WASAPI render client: {error}"))?;
+    unsafe { client.Start() }.map_err(|error| format!("could not start WASAPI render: {error}"))?;
+    let negotiation = WasapiRenderNegotiation {
+        endpoint_id: endpoint_id.to_owned(),
+        input: input_format.clone(),
+        endpoint_mix,
+        render_buffer_frames: buffer_frames,
+    };
+    startup
+        .send(Ok(negotiation))
+        .map_err(|_| "WASAPI render startup receiver closed".to_owned())?;
+
+    let result = loop {
+        if cancel.load(Ordering::Acquire) {
+            break Ok(());
+        }
+        match chunks.recv_timeout(INPUT_WAIT) {
+            Ok(Ok(chunk)) => {
+                if let Err(error) = render_chunk(
+                    &render,
+                    &client,
+                    buffer_frames,
+                    input_format,
+                    chunk,
+                    &cancel,
+                    dropped_frames,
+                ) {
+                    break Err(error);
+                }
+            }
+            Ok(Err(error)) => break Err(format!("capture source failed: {error}")),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+        }
+    };
+    unsafe { client.Stop() }.ok();
+    result
+}
+
+fn render_chunk(
+    render: &IAudioRenderClient,
+    client: &IAudioClient,
+    buffer_frames: u32,
+    format: &ProcessLoopbackFormat,
+    chunk: ProcessLoopbackChunk,
+    cancel: &AtomicBool,
+    dropped_frames: &AtomicU64,
+) -> Result<(), String> {
+    if chunk.frame_count == 0 {
+        return Ok(());
+    }
+    let byte_count = (chunk.frame_count as usize)
+        .checked_mul(format.block_align as usize)
+        .ok_or_else(|| "render packet byte count overflowed".to_owned())?;
+    if chunk.frame_count > MAX_RENDER_PACKET_FRAMES
+        || byte_count > MAX_RENDER_PACKET_BYTES
+        || chunk.data.len() != byte_count
+    {
+        return Err("capture packet does not match the bounded negotiated PCM format".to_owned());
+    }
+    if chunk.frame_count > buffer_frames {
+        dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+        return Ok(());
+    }
+
+    let deadline = Instant::now() + BUFFER_SPACE_TIMEOUT;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let padding = unsafe { client.GetCurrentPadding() }
+            .map_err(|error| format!("could not read render buffer padding: {error}"))?;
+        if buffer_frames.saturating_sub(padding) >= chunk.frame_count {
+            break;
+        }
+        if Instant::now() >= deadline {
+            dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+
+    let output = unsafe { render.GetBuffer(chunk.frame_count) }
+        .map_err(|error| format!("could not acquire render buffer: {error}"))?;
+    if output.is_null() && byte_count > 0 {
+        let _ = unsafe { render.ReleaseBuffer(chunk.frame_count, 0) };
+        return Err("Core Audio returned a null render buffer".to_owned());
+    }
+    let flags = if chunk.silent {
+        unsafe { std::slice::from_raw_parts_mut(output, byte_count) }.fill(0);
+        AUDCLNT_BUFFERFLAGS_SILENT.0 as u32
+    } else {
+        unsafe {
+            ptr::copy_nonoverlapping(chunk.data.as_ptr(), output, byte_count);
+        }
+        0
+    };
+    unsafe { render.ReleaseBuffer(chunk.frame_count, flags) }
+        .map_err(|error| format!("could not submit render buffer: {error}"))
+}

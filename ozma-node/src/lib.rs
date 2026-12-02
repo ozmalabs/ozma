@@ -72,6 +72,8 @@ pub mod windows_audio;
 pub mod windows_media;
 #[cfg(windows)]
 pub mod windows_process_loopback;
+#[cfg(windows)]
+pub mod windows_audio_render;
 
 pub use backend::SessionBackend;
 pub use client_capture::{ClientCaptureHub, ClientCaptureSource};

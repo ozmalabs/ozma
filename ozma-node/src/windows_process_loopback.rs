@@ -47,6 +47,8 @@ pub struct ProcessLoopbackFormat {
     pub sample_rate_hz: u32,
     pub bits_per_sample: u16,
     pub block_align: u16,
+    /// Exact WAVEFORMATEX/WAVEFORMATEXTENSIBLE bytes for shared-mode rendering.
+    pub wave_format_bytes: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -508,6 +510,13 @@ unsafe fn copy_supported_format(
     } else {
         None
     };
+    let format_size = size_of::<WAVEFORMATEX>()
+        .checked_add(extension_size as usize)
+        .ok_or_else(|| "process-loopback format size overflowed".to_owned())?;
+    if format_size > 256 {
+        return Err("process-loopback format description exceeds the configured bound".to_owned());
+    }
+    let wave_format_bytes = slice::from_raw_parts(format.cast::<u8>(), format_size).to_vec();
     Ok(ProcessLoopbackFormat {
         format_tag,
         sub_format_guid,
@@ -515,5 +524,6 @@ unsafe fn copy_supported_format(
         sample_rate_hz,
         bits_per_sample,
         block_align,
+        wave_format_bytes,
     })
 }
