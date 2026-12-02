@@ -14931,6 +14931,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_workspace_parity_router())
 
+    # Hardware/Control Parity (/api/v1/hardware-parity/*)
+    try:
+        from hardware_parity_api import (
+            build_hardware_parity_router as _build_hardware_parity_router,
+        )
+    except ImportError:
+        from .hardware_parity_api import (
+            build_hardware_parity_router as _build_hardware_parity_router,
+        )
+    app.include_router(_build_hardware_parity_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
