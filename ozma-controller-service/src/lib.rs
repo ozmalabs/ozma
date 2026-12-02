@@ -8,6 +8,7 @@
 #[path = "../../ozma-client/src/service_rpc.rs"]
 pub mod service_rpc;
 
+pub mod connect_adapter;
 pub mod dispatch;
 
 #[path = "../../ozma-client/src/service_channel_crypto.rs"]

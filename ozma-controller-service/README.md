@@ -11,10 +11,14 @@ candidate; this test does not expose a fixed service listener.
 The dispatcher depends on a backend trait and maps backend failures to finite,
 sanitized wire error codes. Its fake-backend tests exercise summary, node list,
 node status, authorization/not-found errors, and response bounds. It remains
-test substrate: it does not implement Connect grant admission, user
-authentication, controller authorization, signaling, TURN, remote access, or
-a deployable service endpoint. The transport test requires no root, TUN, or
-WireGuard setup.
+test substrate: it does not implement user authentication, controller
+authorization, a DataChannel listener, TURN, remote access, or a deployable
+sidecar. A new `connect_adapter` module provides an mTLS-only HTTP client for
+the private Connect pending-session, bounded signaling, consume, and lease-
+renew routes. It carries rendezvous metadata only; service bytes remain
+end-to-end encrypted between the client and adapter. It is not yet connected to
+the WebRTC transport or a controller backend. The transport test requires no
+root, TUN, or WireGuard setup.
 
 The client source defines a v2 application-layer channel crypto primitive:
 adapter/client transcript authentication, ephemeral X25519, key confirmation,
@@ -22,9 +26,10 @@ and sequenced AEAD frames. Private Connect now pins the adapter signing key in
 v2 offers and verifies both signatures during atomic consume. The loopback
 test exchanges all four bounded handshake messages over its local DataChannel,
 gates its mocked consume marker on client Finished, verifies adapter Finished,
-then exchanges encrypted RPC frames. This remains test substrate: there is no
-runtime Connect signaling/consume client, selected controller-user
-authentication, production adapter endpoint, or lease-driven channel teardown.
+then exchanges encrypted RPC frames. The mTLS API client now covers Connect
+signaling/consume/renew request shapes, but the local loopback still uses a
+mocked consume marker. There is no runtime answerer, selected controller-user
+authentication, or lease-driven channel teardown.
 
 The `service_rpc` module is included directly from
 `../ozma-client/src/service_rpc.rs` so this experiment exercises the exact

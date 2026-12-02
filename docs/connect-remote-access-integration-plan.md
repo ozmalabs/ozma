@@ -252,9 +252,10 @@ route changes.
   rendezvous are implemented; live sidecar integration remains gated on the
   v2 application-layer handshake.
   The existing `ozma-controller-service` package contains a local DataChannel
-  test and fixed read-only RPC framing/dispatch, but it is not an integrated
-  sidecar and does not use the typed signal APIs, mTLS identity, or admission
-  flow.
+  test and fixed read-only RPC framing/dispatch. It now also has an mTLS
+  Connect API client for bounded pending-session discovery, SDP/ICE signaling,
+  v2 consume, and lease renewal. This client is not yet integrated with the
+  WebRTC answerer, controller-user login, RPC backend, or lease-driven teardown.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,
