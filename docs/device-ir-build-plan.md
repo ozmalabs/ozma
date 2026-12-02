@@ -263,6 +263,14 @@ endpoints. The node build compiles it into the embedded catalog, and selecting
 handwritten reader is no longer used by the node startup path. Commits
 `3729e47` and `d08215a`.
 
+**PCA9685 LED control:** [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
+is a datasheet-derived, control-only LED artifact. It configures the PWM
+prescaler and exposes an LED control through bounded I²C transactions. The
+production compiler and interpreter transcript test cover initialization and
+control lifecycle. This proof does not use an established, independently
+authored simulator model; see [`docs/device-ir-pca9685-acceptance.md`](device-ir-pca9685-acceptance.md).
+Commit `b69b0b2`.
+
 **BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
 is a full compilable external I²C sensor definition and is accepted through
 the compiler/artifact path. The node can load it with the generic I²C sensor

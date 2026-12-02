@@ -7,6 +7,7 @@
 
 mod artifact;
 pub mod dbc_import;
+pub mod devicetree_import;
 mod execute;
 mod model;
 pub mod svd_import;
