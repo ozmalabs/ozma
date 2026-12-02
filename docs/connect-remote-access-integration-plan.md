@@ -243,23 +243,23 @@ route changes.
   identity, then atomically consume only after both signatures and Finished
   checks pass. No peers may be enabled before this gate passes. Private Connect
   v2 offer and consume contracts now have local coverage, while deployed
-  staging acceptance still covers only v1; repeat it with v2. The sidecar is
-  the next implementation slice. Its only controller HTTP calls are the fixed
+  staging acceptance still covers only v1; repeat it with v2. The adapter
+  runtime core is implemented, but the sidecar process and controller backend
+  remain. Its only controller HTTP calls are the fixed
   `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
   trusted interface; it retains the selected user's controller JWT in memory
   for that session and never substitutes Connect credentials. Connect's
   private mTLS listener/auth dependency, v2 consume/renew contract, and bounded
-  rendezvous are implemented; live sidecar integration remains gated on the
-  v2 application-layer handshake.
+  rendezvous are implemented; run v2 external acceptance against the new
+  answerer before any selected users are admitted.
   The existing `ozma-controller-service` package contains a local DataChannel
-  test and fixed read-only RPC framing/dispatch. It now also has an mTLS
-  Connect API client for bounded pending-session discovery, SDP/ICE signaling,
-  v2 consume, and lease renewal, plus an admission component for an already-
-  open DataChannel. The admission component checks the grant-pinned adapter
-  key and client Finished, waits for encrypted ClientReady, consumes before
-  sending Admitted, and closes both WebRTC objects when lease renewal fails.
-  It is not yet wired to the Connect signaling answerer or controller-user
-  login/authenticated RPC backend.
+  test and fixed read-only RPC framing/dispatch. It now also has a direct-ICE
+  answerer wired to the mTLS Connect client, with public-candidate filtering,
+  v2 channel admission, consume-before-Admitted ordering, and lease-driven
+  WebRTC teardown. It is still a library core rather than a running sidecar:
+  pending-session polling, controller-user login, the authenticated RPC
+  backend, production configuration/secret loading, and external v2 acceptance
+  remain open.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,

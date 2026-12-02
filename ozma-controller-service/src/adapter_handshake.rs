@@ -4,16 +4,29 @@
 //! `PendingServiceSession` whose offer was answered. The service payload never
 //! passes through Connect: only the signed transcript is submitted to consume.
 
-use std::{fmt, sync::Arc, time::Duration};
+use std::{
+    fmt,
+    net::IpAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use bytes::Bytes;
 use ring::signature::{Ed25519KeyPair, KeyPair};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
 use uuid::Uuid;
 use webrtc::{
+    api::{media_engine::MediaEngine, APIBuilder},
     data_channel::{data_channel_state::RTCDataChannelState, RTCDataChannel},
-    peer_connection::RTCPeerConnection,
+    ice_transport::{ice_candidate::RTCIceCandidateInit, ice_server::RTCIceServer},
+    peer_connection::{
+        configuration::RTCConfiguration, sdp::session_description::RTCSessionDescription,
+        RTCPeerConnection,
+    },
 };
 
 use crate::{
@@ -35,6 +48,8 @@ const CHANNEL_LABEL: &str = "ozma-service-rpc-v1";
 const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_QUEUED_MESSAGES: usize = 8;
+const SIGNAL_SETUP_TIMEOUT: Duration = Duration::from_secs(120);
+const ICE_GATHER_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub enum AdapterHandshakeError {
@@ -78,6 +93,211 @@ pub struct AdmittedServiceChannel {
     pub data_channel: Arc<RTCDataChannel>,
     pub cipher: ServiceChannelCipher,
     incoming: mpsc::Receiver<Vec<u8>>,
+}
+
+/// Direct-ICE settings for the adapter answerer. STUN is optional; TURN is
+/// intentionally absent until Connect provisions and enforces paired-peer
+/// relay credentials.
+#[derive(Default)]
+pub struct AdapterWebRtcOptions {
+    pub stun_urls: Vec<String>,
+}
+
+impl AdapterWebRtcOptions {
+    fn validate(&self) -> Result<(), AdapterHandshakeError> {
+        if self.stun_urls.len() > 8
+            || self.stun_urls.iter().any(|url| {
+                url.len() > 512
+                    || !(url.starts_with("stun:") || url.starts_with("stuns:"))
+                    || url.chars().any(char::is_whitespace)
+            })
+        {
+            return Err(AdapterHandshakeError::InvalidMessage);
+        }
+        Ok(())
+    }
+}
+
+/// Negotiate the grant's bounded SDP/ICE exchange, answer its single ordered
+/// DataChannel, then perform v2 admission. Remote ICE addresses must be public
+/// unicast to prevent the adapter from probing private/LAN destinations.
+pub async fn answer_pending_session(
+    connect: &ConnectAdapterClient,
+    pending: &PendingServiceSession,
+    app_signing_key: &Ed25519KeyPair,
+    options: AdapterWebRtcOptions,
+) -> Result<AdmittedServiceChannel, AdapterHandshakeError> {
+    options.validate()?;
+    let api = APIBuilder::new()
+        .with_media_engine(MediaEngine::default())
+        .build();
+    let ice_servers = if options.stun_urls.is_empty() {
+        Vec::new()
+    } else {
+        vec![RTCIceServer {
+            urls: options.stun_urls,
+            ..Default::default()
+        }]
+    };
+    let peer_connection = Arc::new(
+        api.new_peer_connection(RTCConfiguration {
+            ice_servers,
+            ..Default::default()
+        })
+        .await
+        .map_err(|_| AdapterHandshakeError::WebRtc)?,
+    );
+
+    let result = answer_and_admit(connect, pending, app_signing_key, peer_connection.clone()).await;
+    if result.is_err() {
+        let _ = peer_connection.close().await;
+    }
+    result
+}
+
+async fn answer_and_admit(
+    connect: &ConnectAdapterClient,
+    pending: &PendingServiceSession,
+    app_signing_key: &Ed25519KeyPair,
+    peer_connection: Arc<RTCPeerConnection>,
+) -> Result<AdmittedServiceChannel, AdapterHandshakeError> {
+    let (channel_sender, mut channel_receiver) = oneshot::channel();
+    let channel_sender = Arc::new(Mutex::new(Some(channel_sender)));
+    peer_connection.on_data_channel(Box::new(move |channel| {
+        let sender = channel_sender.clone();
+        Box::pin(async move {
+            let send = sender.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(send) = send {
+                if send.send(channel.clone()).is_err() {
+                    let _ = channel.close().await;
+                }
+            } else {
+                let _ = channel.close().await;
+            }
+        })
+    }));
+
+    let mut cursor = 0;
+    let mut offer_sdp = None;
+    let mut queued_candidates = Vec::new();
+    let mut end_of_candidates = false;
+    timeout(SIGNAL_SETUP_TIMEOUT, async {
+        while offer_sdp.is_none() {
+            let (events, next_cursor) = connect
+                .read_client_signals(pending.session_id, cursor, 15)
+                .await?;
+            cursor = next_cursor;
+            for event in events {
+                match event.kind.as_str() {
+                    "offer" if offer_sdp.is_none() => {
+                        let sdp = event.sdp.ok_or(AdapterHandshakeError::InvalidMessage)?;
+                        offer_sdp = Some(filter_remote_sdp(&sdp)?);
+                    }
+                    "ice_candidate" => {
+                        let Some(candidate) = to_candidate(&event)? else {
+                            continue;
+                        };
+                        if queued_candidates.len() >= 64 {
+                            return Err(AdapterHandshakeError::InvalidMessage);
+                        }
+                        queued_candidates.push(candidate);
+                    }
+                    "end_of_candidates" => end_of_candidates = true,
+                    _ => return Err(AdapterHandshakeError::InvalidMessage),
+                }
+            }
+        }
+        Ok::<(), AdapterHandshakeError>(())
+    })
+    .await
+    .map_err(|_| AdapterHandshakeError::Timeout)??;
+
+    let offer = RTCSessionDescription::offer(offer_sdp.expect("offer loop completed"))
+        .map_err(|_| AdapterHandshakeError::InvalidMessage)?;
+    peer_connection
+        .set_remote_description(offer)
+        .await
+        .map_err(|_| AdapterHandshakeError::WebRtc)?;
+    for candidate in queued_candidates {
+        peer_connection
+            .add_ice_candidate(candidate)
+            .await
+            .map_err(|_| AdapterHandshakeError::WebRtc)?;
+    }
+    if end_of_candidates {
+        peer_connection
+            .add_ice_candidate(RTCIceCandidateInit::default())
+            .await
+            .map_err(|_| AdapterHandshakeError::WebRtc)?;
+    }
+
+    let answer = peer_connection
+        .create_answer(None)
+        .await
+        .map_err(|_| AdapterHandshakeError::WebRtc)?;
+    let mut gathering_complete = peer_connection.gathering_complete_promise().await;
+    peer_connection
+        .set_local_description(answer)
+        .await
+        .map_err(|_| AdapterHandshakeError::WebRtc)?;
+    timeout(ICE_GATHER_TIMEOUT, gathering_complete.recv())
+        .await
+        .map_err(|_| AdapterHandshakeError::Timeout)?;
+    let local_answer = peer_connection
+        .local_description()
+        .await
+        .ok_or(AdapterHandshakeError::WebRtc)?;
+    let public_answer_sdp = filter_local_sdp(&local_answer.sdp)?;
+    connect
+        .write_signal(
+            pending.session_id,
+            &crate::connect_adapter::AdapterSignal::Answer {
+                sdp: &public_answer_sdp,
+            },
+        )
+        .await?;
+
+    let data_channel = timeout(SIGNAL_SETUP_TIMEOUT, async {
+        loop {
+            tokio::select! {
+                channel = &mut channel_receiver => {
+                    return channel.map_err(|_| AdapterHandshakeError::ChannelClosed);
+                }
+                result = connect.read_client_signals(pending.session_id, cursor, 1) => {
+                    let (events, next_cursor) = result?;
+                    cursor = next_cursor;
+                    for event in events {
+                        match event.kind.as_str() {
+                            "ice_candidate" => {
+                                let Some(candidate) = to_candidate(&event)? else {
+                                    continue;
+                                };
+                                peer_connection.add_ice_candidate(candidate).await
+                                    .map_err(|_| AdapterHandshakeError::WebRtc)?;
+                            }
+                            "end_of_candidates" => {
+                                peer_connection.add_ice_candidate(RTCIceCandidateInit::default()).await
+                                    .map_err(|_| AdapterHandshakeError::WebRtc)?;
+                            }
+                            "offer" => return Err(AdapterHandshakeError::InvalidMessage),
+                            _ => return Err(AdapterHandshakeError::InvalidMessage),
+                        }
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|_| AdapterHandshakeError::Timeout)??;
+
+    admit_data_channel(
+        connect,
+        pending,
+        app_signing_key,
+        peer_connection,
+        data_channel,
+    )
+    .await
 }
 
 impl AdmittedServiceChannel {
@@ -311,6 +531,112 @@ async fn send_handshake(
         .await
         .map_err(|_| AdapterHandshakeError::WebRtc)
         .map(|_| ())
+}
+
+fn filter_remote_sdp(sdp: &str) -> Result<String, AdapterHandshakeError> {
+    filter_public_candidates(sdp, AdapterHandshakeError::InvalidMessage)
+}
+
+fn filter_local_sdp(sdp: &str) -> Result<String, AdapterHandshakeError> {
+    filter_public_candidates(sdp, AdapterHandshakeError::WebRtc)
+}
+
+fn filter_public_candidates(
+    sdp: &str,
+    no_candidate_error: AdapterHandshakeError,
+) -> Result<String, AdapterHandshakeError> {
+    if sdp.is_empty() || sdp.len() > 32 * 1024 {
+        return Err(AdapterHandshakeError::InvalidMessage);
+    }
+    let mut candidate_count = 0usize;
+    let mut public_candidates = 0usize;
+    let mut sanitized = Vec::new();
+    for line in sdp.lines() {
+        if line.starts_with("a=candidate:") {
+            candidate_count += 1;
+            if candidate_count > 64 {
+                return Err(AdapterHandshakeError::InvalidMessage);
+            }
+            if validate_candidate_line(line.strip_prefix("a=").unwrap_or(line))? {
+                public_candidates += 1;
+                sanitized.push(line);
+            }
+        } else {
+            sanitized.push(line);
+        }
+    }
+    if public_candidates == 0 {
+        return Err(no_candidate_error);
+    }
+    Ok(format!("{}\r\n", sanitized.join("\r\n")))
+}
+
+fn validate_remote_candidate(candidate: &Option<String>) -> Result<bool, AdapterHandshakeError> {
+    let candidate = candidate
+        .as_deref()
+        .ok_or(AdapterHandshakeError::InvalidMessage)?;
+    if candidate.len() > 2 * 1024 {
+        return Err(AdapterHandshakeError::InvalidMessage);
+    }
+    validate_candidate_line(candidate.strip_prefix("a=").unwrap_or(candidate))
+}
+
+fn validate_candidate_line(line: &str) -> Result<bool, AdapterHandshakeError> {
+    let fields: Vec<_> = line.split_ascii_whitespace().collect();
+    let address = fields.get(4).ok_or(AdapterHandshakeError::InvalidMessage)?;
+    let Ok(address) = address.parse::<IpAddr>() else {
+        return if address.ends_with(".local") {
+            Ok(false)
+        } else {
+            Err(AdapterHandshakeError::InvalidMessage)
+        };
+    };
+    Ok(is_public_unicast(address))
+}
+
+fn to_candidate(
+    event: &crate::connect_adapter::SignalEvent,
+) -> Result<Option<RTCIceCandidateInit>, AdapterHandshakeError> {
+    if !validate_remote_candidate(&event.candidate)? {
+        return Ok(None);
+    }
+    Ok(Some(RTCIceCandidateInit {
+        candidate: event
+            .candidate
+            .clone()
+            .ok_or(AdapterHandshakeError::InvalidMessage)?,
+        sdp_mid: event.sdp_mid.clone(),
+        sdp_mline_index: event.sdp_mline_index,
+        username_fragment: None,
+    }))
+}
+
+fn is_public_unicast(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let octets = ip.octets();
+            !(ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_broadcast()
+                || ip.is_multicast()
+                || ip.is_unspecified()
+                || octets[0] == 0
+                || octets[0] >= 224
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 2)
+                || (octets[0] == 198 && (18..=19).contains(&octets[1]))
+                || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+                || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113))
+        }
+        IpAddr::V6(ip) => {
+            let segments = ip.segments();
+            segments[0] & 0xe000 == 0x2000
+                && !(segments[0] == 0x2001 && (segments[1] == 0x0db8 || segments[1] == 0))
+                && segments[0] != 0x2002
+        }
+    }
 }
 
 fn map_crypto_error(_error: ServiceChannelCryptoError) -> AdapterHandshakeError {
