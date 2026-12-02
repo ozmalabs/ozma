@@ -157,20 +157,19 @@ impl BusStateIo {
 }
 
 /// A configured, persistent device-program instance backed by Ozma's bus
-/// service. The lifetime ties the interpreter state to the catalog artifact
-/// that owns its spec; callers should keep the decoded catalog alive for as
-/// long as the device is active.
-pub struct DeviceRunner<'a> {
-    instance: DeviceInstance<'a>,
+/// service. The runner owns the validated spec through its device instance, so
+/// a configured sensor can be moved into a long-lived node task.
+pub struct DeviceRunner {
+    instance: DeviceInstance,
     io: BusStateIo,
 }
 
-impl<'a> DeviceRunner<'a> {
+impl DeviceRunner {
     /// Create a runner for one already-decoded artifact. Bus IDs in the spec
     /// must be mapped to node bus numbers explicitly; target addresses remain
     /// subject to the `BusState` allowlist on every operation.
     pub fn new(
-        artifact: &'a CompiledArtifact,
+        artifact: &CompiledArtifact,
         state: BusState,
         i2c_bus_numbers: BTreeMap<String, u16>,
     ) -> Result<Self, ExecutionError> {

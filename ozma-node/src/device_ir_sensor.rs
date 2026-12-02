@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Generic sensor-provider bridge for validated device IR programs.
+//!
+//! This adapter is limited to definitions with an I²C address and sensor-like
+//! outputs because it implements the legacy `ExpansionSensor` interface.
+
+use crate::buses::{device_ir::DeviceRunner, BusState};
+use crate::expansion_sensors::{ExpansionSensor, HISTORY_CAPACITY};
+use ozma_device_ir::{CompiledArtifact, Output, OutputKind, Value as IrValue};
+use serde_json::{Map, Number, Value};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_EXACT_JSON_INTEGER: i64 = 9_007_199_254_740_991;
+
+#[derive(Clone)]
+struct Reading {
+    values: Map<String, Value>,
+    units: Map<String, Value>,
+    timestamp: f64,
+}
+
+struct State {
+    runner: DeviceRunner,
+    initialized: bool,
+    latest: Option<Reading>,
+    history: VecDeque<Reading>,
+}
+
+/// Runs a compiled IR sensor through Ozma's allowlisted bus service and exposes
+/// its declared output names and units through the existing sensor API.
+pub struct DeviceIrSensor {
+    address: u8,
+    device_id: String,
+    outputs: BTreeMap<String, Output>,
+    state: Mutex<State>,
+}
+
+impl DeviceIrSensor {
+    /// Bind every I²C bus in a sensor definition to one explicitly configured
+    /// physical bus number. The device's own address and exact allowlist entry
+    /// must agree before construction succeeds.
+    pub fn on_i2c_bus(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        bus_number: u16,
+    ) -> Result<Self, String> {
+        let mut i2c_bus_numbers = BTreeMap::new();
+        for binding in &artifact.spec.buses {
+            let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus else {
+                return Err(format!(
+                    "node sensor provider does not support {:?} binding `{}` yet",
+                    binding.bus, binding.id
+                ));
+            };
+            if !bus_state.config().i2c.allows_target(bus_number, *address, *ten_bit) {
+                return Err(format!(
+                    "device IR I²C target 0x{address:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{address:x}"
+                ));
+            }
+            i2c_bus_numbers.insert(binding.id.clone(), bus_number);
+        }
+        Self::new(artifact, bus_state, i2c_bus_numbers, BTreeMap::new())
+    }
+
+    /// Construct from a decoded artifact and explicitly configured node bus
+    /// mappings. The artifact must already have passed `decode_artifact`.
+    pub fn new(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        i2c_bus_numbers: BTreeMap<String, u16>,
+        spi_device_paths: BTreeMap<String, String>,
+    ) -> Result<Self, String> {
+        let address = artifact
+            .spec
+            .buses
+            .iter()
+            .find_map(|binding| match &binding.bus {
+                ozma_device_ir::Bus::I2c { address, .. } => Some(*address),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                "ExpansionSensor adapter requires a device definition with an I²C address"
+                    .to_owned()
+            })?;
+        let address = u8::try_from(address)
+            .map_err(|_| "ExpansionSensor adapter requires an 8-bit I²C address".to_owned())?;
+
+        let mut outputs = BTreeMap::new();
+        for output in &artifact.spec.outputs {
+            match &output.kind {
+                OutputKind::Sensor
+                | OutputKind::BinarySensor
+                | OutputKind::AnalogInput
+                | OutputKind::CanSignal
+                | OutputKind::State => {}
+                _ => {
+                    return Err(format!(
+                        "output `{}` has kind {:?}, which is not a sensor output",
+                        output.id, output.kind
+                    ));
+                }
+            }
+            outputs.insert(output.id.clone(), output.clone());
+        }
+        if outputs.is_empty() {
+            return Err("device definition declares no sensor outputs".into());
+        }
+
+        let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
+            .map_err(|error| error.to_string())?
+            .with_spi_device_paths(spi_device_paths);
+        Ok(Self {
+            address,
+            device_id: artifact.device_id.clone(),
+            outputs,
+            state: Mutex::new(State {
+                runner,
+                initialized: false,
+                latest: None,
+                history: VecDeque::new(),
+            }),
+        })
+    }
+
+    fn sample_inner(&self) -> Result<(), String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !state.initialized {
+            state
+                .runner
+                .initialize()
+                .map_err(|error| error.to_string())?;
+            state.initialized = true;
+        }
+        let result = state.runner.sample().map_err(|error| error.to_string())?;
+        let reading = self.reading_from_values(&result.values)?;
+        state.history.push_back(reading.clone());
+        while state.history.len() > HISTORY_CAPACITY {
+            state.history.pop_front();
+        }
+        state.latest = Some(reading);
+        Ok(())
+    }
+
+    fn reading_from_values(&self, values: &BTreeMap<String, IrValue>) -> Result<Reading, String> {
+        let mut converted = Map::new();
+        let mut units = Map::new();
+        for (name, value) in values {
+            let output = self
+                .outputs
+                .get(name)
+                .ok_or_else(|| format!("IR emitted undeclared sensor output `{name}`"))?;
+            converted.insert(name.clone(), convert_output(output, value)?);
+            units.insert(name.clone(), Value::String(output.unit.clone()));
+        }
+        for name in self.outputs.keys() {
+            if !converted.contains_key(name) {
+                return Err(format!("IR did not emit declared sensor output `{name}`"));
+            }
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "system clock is before UNIX epoch".to_owned())?
+            .as_secs_f64();
+        Ok(Reading {
+            values: converted,
+            units,
+            timestamp,
+        })
+    }
+
+    fn reading_json(&self, reading: &Reading) -> Value {
+        serde_json::json!({
+            "type": self.device_id,
+            "values": reading.values,
+            "units": reading.units,
+            "timestamp": reading.timestamp,
+        })
+    }
+}
+
+impl ExpansionSensor for DeviceIrSensor {
+    fn address(&self) -> u8 {
+        self.address
+    }
+
+    fn sensor_type(&self) -> &'static str {
+        "device_ir"
+    }
+
+    fn sample(&self) -> Result<(), String> {
+        self.sample_inner()
+    }
+
+    fn latest_json(&self) -> Option<Value> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .latest
+            .as_ref()
+            .map(|reading| self.reading_json(reading))
+    }
+
+    fn history_json(&self) -> Vec<Value> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .history
+            .iter()
+            .map(|reading| self.reading_json(reading))
+            .collect()
+    }
+
+    fn metrics_json(&self) -> Option<Value> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let latest = state.latest.as_ref()?;
+        let mut metrics = Map::new();
+        for (name, value) in &latest.values {
+            if value.is_number() {
+                let metric_name = format!("sensor.{}.{}", self.device_id, name);
+                metrics.insert(metric_name, value.clone());
+            }
+        }
+        (!metrics.is_empty()).then_some(Value::Object(metrics))
+    }
+}
+
+fn convert_output(output: &Output, value: &IrValue) -> Result<Value, String> {
+    match (&output.kind, value) {
+        (OutputKind::BinarySensor, IrValue::Boolean(value)) => Ok(Value::Bool(*value)),
+        (OutputKind::BinarySensor, _) => Err(format!(
+            "binary sensor output `{}` must be boolean",
+            output.id
+        )),
+        (
+            OutputKind::Sensor
+            | OutputKind::AnalogInput
+            | OutputKind::CanSignal
+            | OutputKind::State,
+            IrValue::Integer(value),
+        ) => {
+            if value.unsigned_abs() > MAX_EXACT_JSON_INTEGER as u64 {
+                return Err(format!(
+                    "numeric output `{}` exceeds exact JSON integer precision",
+                    output.id
+                ));
+            }
+            if output.decimal_places > 6 {
+                return Err(format!(
+                    "numeric output `{}` has unsupported decimal_places {}",
+                    output.id, output.decimal_places
+                ));
+            }
+            let divisor = 10_f64.powi(i32::from(output.decimal_places));
+            let scaled = *value as f64 / divisor;
+            if !scaled.is_finite() {
+                return Err(format!("numeric output `{}` is not finite", output.id));
+            }
+            if let Some((min, max)) = output.range {
+                if scaled < min || scaled > max {
+                    return Err(format!(
+                        "numeric output `{}` value {scaled} is outside declared range [{min}, {max}]",
+                        output.id
+                    ));
+                }
+            }
+            Number::from_f64(scaled).map(Value::Number).ok_or_else(|| {
+                format!(
+                    "numeric output `{}` cannot be represented as JSON",
+                    output.id
+                )
+            })
+        }
+        (_, IrValue::Bytes(_)) => Err(format!(
+            "output `{}` produced bytes; the sensor provider only supports scalar outputs",
+            output.id
+        )),
+        (_, IrValue::Boolean(_)) => Err(format!(
+            "output `{}` produced a boolean but is not a binary sensor",
+            output.id
+        )),
+        _ => Err(format!(
+            "output `{}` has an unsupported value for kind {:?}",
+            output.id, output.kind
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::buses::{i2c, spi, BusConfig, BusError};
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    fn output(kind: OutputKind, decimal_places: u8, range: Option<(f64, f64)>) -> Output {
+        Output {
+            id: "measurement".into(),
+            kind,
+            unit: "unit".into(),
+            decimal_places,
+            range,
+            provenance: ozma_device_ir::Provenance {
+                source: "test".into(),
+                revision: None,
+                references: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn numeric_output_uses_declared_fixed_point_scale() {
+        assert_eq!(
+            convert_output(
+                &output(OutputKind::Sensor, 2, Some((-100.0, 100.0))),
+                &IrValue::Integer(5650)
+            )
+            .unwrap(),
+            serde_json::json!(56.5)
+        );
+    }
+
+    #[test]
+    fn scalar_conversion_rejects_bytes_and_range_violations() {
+        let declared = output(OutputKind::Sensor, 0, Some((0.0, 10.0)));
+        assert!(convert_output(&declared, &IrValue::Bytes(vec![1]))
+            .unwrap_err()
+            .contains("bytes"));
+        assert!(convert_output(&declared, &IrValue::Integer(11))
+            .unwrap_err()
+            .contains("outside declared range"));
+    }
+
+    #[test]
+    fn boolean_output_is_only_accepted_for_binary_sensor_kind() {
+        assert_eq!(
+            convert_output(
+                &output(OutputKind::BinarySensor, 0, None),
+                &IrValue::Boolean(true)
+            )
+            .unwrap(),
+            Value::Bool(true)
+        );
+        assert!(convert_output(
+            &output(OutputKind::Sensor, 0, None),
+            &IrValue::Boolean(true)
+        )
+        .is_err());
+    }
+
+    struct Si7021Bus;
+
+    impl i2c::I2cBackend for Si7021Bus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(&self, _: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            let data = match messages {
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(8), .. }]
+                    if command == &[0xfa, 0x0f] =>
+                {
+                    let mut response = vec![];
+                    for byte in [0x11, 0x22, 0x33, 0x44] {
+                        response.extend([byte, si_crc8(&[byte])]);
+                    }
+                    response
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(6), .. }]
+                    if command == &[0xfc, 0xc9] =>
+                {
+                    let mut response = vec![0x15, 0x62, si_crc8(&[0x15, 0x62])];
+                    response.extend([0x33, 0x44, si_crc8(&[0x33, 0x44])]);
+                    response
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(3), .. }]
+                    if command == &[0xe5] =>
+                {
+                    vec![0x80, 0x00, si_crc8(&[0x80, 0x00])]
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp { kind: Read(2), .. }]
+                    if command == &[0xe0] =>
+                {
+                    vec![0x68, 0x30]
+                }
+                _ => panic!("unexpected SI7021 transaction: {messages:?}"),
+            };
+            Ok(vec![vec![], data])
+        }
+    }
+
+    struct UnusedSpi;
+    impl spi::SpiBackend for UnusedSpi {
+        fn transfer(&self, _: &Path, _: &spi::SpiTransferOp) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+    }
+
+    fn si_crc8(bytes: &[u8]) -> u8 {
+        let mut crc = 0;
+        for byte in bytes {
+            crc ^= byte;
+            for _ in 0..8 {
+                crc = if crc & 0x80 != 0 {
+                    (crc << 1) ^ 0x31
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        crc
+    }
+
+    #[test]
+    fn provider_runs_ir_and_exposes_named_values_units_and_metrics() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x40".to_owned()])
+            .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Si7021Bus), Arc::new(UnusedSpi)).unwrap();
+        let sensor = DeviceIrSensor::new(
+            &artifact,
+            bus_state,
+            BTreeMap::from([("i2c".into(), 1)]),
+            BTreeMap::new(),
+        )
+        .unwrap();
+
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["relative_humidity"], 56.5);
+        assert_eq!(latest["values"]["temperature"], 24.66);
+        assert_eq!(latest["units"]["relative_humidity"], "%RH");
+        assert_eq!(sensor.history_json().len(), 1);
+        let metrics = sensor.metrics_json().unwrap();
+        assert_eq!(metrics["sensor.si7021.relative_humidity"], 56.5);
+        assert_eq!(metrics["sensor.si7021.temperature"], 24.66);
+    }
+
+    #[test]
+    fn i2c_constructor_requires_operator_allowlist_for_spec_address() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
+        let artifact = ozma_device_ir::decode_artifact(
+            &ozma_device_ir::compile(&spec).unwrap(),
+        ).unwrap();
+        let state = BusState::with_backends(
+            BusConfig::new(),
+            Arc::new(Si7021Bus),
+            Arc::new(UnusedSpi),
+        ).unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(&artifact, state, 1) {
+            Ok(_) => panic!("unallowlisted device IR target must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("not allowlisted"));
+        assert!(error.contains("--i2c-allow 1:0x40"));
+    }
+}
