@@ -3993,6 +3993,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node, body = await _audio_proxy_json_body(request)
         return await _proxy_audio_node("POST", node, "/audio/media/command", body)
 
+    @app.post("/api/v1/audio/media/seek")
+    async def proxy_audio_media_seek(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/media/seek", body)
+
     @app.get("/api/v1/audio/process-relays")
     async def proxy_audio_process_relays_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)

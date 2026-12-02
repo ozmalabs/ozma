@@ -51,6 +51,17 @@ Windows runtime behavior has not yet been qualified.
   metadata and advertised transport actions; and app-session discovery with
   per-session volume/mute. Endpoint-level volume/mute is exposed separately.
   These volume and media operations are controls, not app-to-app routing.
+- GSMTC session DTOs now include timeline position/ranges in milliseconds when
+  Windows supplies a coherent timeline. Seek is advertised only when the
+  session reports playback-position support and valid seek bounds. The
+  authenticated node/controller seek API refreshes and resolves the live
+  session, clamps the requested time to its current range, calls the Windows
+  seek operation, and reports the requested target plus OS acceptance. The UI
+  shows elapsed time relative to the session start and offers a slider only
+  for seek-capable sessions. Acceptance does not confirm that playback moved;
+  the UI refreshes metadata but does not claim a readback. ControlManager and
+  widget `media.seek` bindings remain a follow-up because their duration-valued
+  binding contract needs separate design.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching

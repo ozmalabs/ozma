@@ -47,8 +47,8 @@ use ozma_audio::{
     AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
     AudioEndpoint, AudioEndpointKind, AudioEndpointNotificationStatus, AudioError, AudioGraph,
     AudioGraphChanges, AudioIntentDocument, AudioIntentPreflight, AudioIntentStore,
-    AudioMediaCommandResult,
-    AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
+    AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
     preflight_audio_routes, SweepOutcome, SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS,
@@ -1542,6 +1542,11 @@ fn parse_encoder_backend(value: &str) -> Result<Option<EncoderBackend>, String> 
 #[async_trait::async_trait]
 pub trait AudioMediaService: Send + Sync {
     async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String>;
+    async fn seek(
+        &self,
+        session_id: String,
+        requested_position_ms: i64,
+    ) -> Result<AudioMediaSeekResult, String>;
     async fn command(
         &self,
         session_id: String,
@@ -1619,6 +1624,14 @@ pub enum AudioNativeChannelConfigurationError {
 impl AudioMediaService for crate::windows_media::GsmTcService {
     async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String> {
         crate::windows_media::GsmTcService::sessions(self).await
+    }
+
+    async fn seek(
+        &self,
+        session_id: String,
+        requested_position_ms: i64,
+    ) -> Result<AudioMediaSeekResult, String> {
+        crate::windows_media::GsmTcService::seek(self, session_id, requested_position_ms).await
     }
 
     async fn command(
@@ -5331,6 +5344,7 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/stop", post(audio_stop))
         .route("/audio/media/sessions", get(audio_media_sessions_get))
         .route("/audio/media/command", post(audio_media_command_post))
+        .route("/audio/media/seek", post(audio_media_seek_post))
         .route(
             "/audio/process-relays",
             get(audio_process_relays_get).post(audio_process_relay_start_post),
@@ -11079,6 +11093,75 @@ async fn audio_media_command_post(
                 "ok": false,
                 "code": "audio-media-command-rejected",
                 "error": "Windows did not accept the media command",
+                "session_id": request.session_id,
+                "result": result,
+            })),
+        )
+            .into_response(),
+        Ok(result) => Json(serde_json::json!({
+            "ok": true,
+            "session_id": request.session_id,
+            "result": result,
+        }))
+        .into_response(),
+        Err(error) => audio_media_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioMediaSeekRequest {
+    session_id: String,
+    requested_position_ms: i64,
+}
+
+/// `POST /audio/media/seek` clamps the requested milliseconds to the live
+/// session's advertised GSMTC seek range and returns Windows acceptance.
+async fn audio_media_seek_post(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<AudioMediaSeekRequest>, JsonRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_media_service_unsupported();
+    };
+    let Some(service) = control.media_service() else {
+        return audio_media_service_unsupported();
+    };
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.session_id.trim().is_empty()
+        || request.session_id.len() > 1024
+        || request.session_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-media-session-id-invalid",
+            "session_id must be non-empty, at most 1024 bytes, and contain no control characters",
+        );
+    }
+    match service
+        .seek(request.session_id.clone(), request.requested_position_ms)
+        .await
+    {
+        Ok(result) if !result.supported => (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(serde_json::json!({
+                "ok": false,
+                "code": "audio-media-seek-unsupported",
+                "error": "the target media session does not advertise a valid seek range",
+                "session_id": request.session_id,
+                "result": result,
+            })),
+        )
+            .into_response(),
+        Ok(result) if !result.accepted => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({
+                "ok": false,
+                "code": "audio-media-seek-rejected",
+                "error": "Windows did not accept the seek request",
                 "session_id": request.session_id,
                 "result": result,
             })),

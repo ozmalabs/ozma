@@ -3,7 +3,8 @@
 //!
 //! GSMTC is independent of the Core Audio graph. Players may publish no
 //! session, incomplete metadata, or only a subset of transport controls. This
-//! adapter does not provide artwork, timeline seeking, or app-to-route binding.
+//! adapter does not provide artwork or app-to-route binding. Timeline seeking
+//! is exposed only when a session advertises it and provides valid bounds.
 //! Session IDs are snapshot-scoped because GSMTC exposes no durable session ID;
 //! callers should refresh inventory before sending a command.
 
@@ -11,8 +12,8 @@ use std::collections::HashMap;
 use std::thread;
 
 use ozma_audio::{
-    AudioMediaCommandResult, AudioMediaSession, MediaPlaybackState, MediaTransportAction,
-    MediaTransportCapabilities,
+    AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline,
+    MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
@@ -123,6 +124,80 @@ impl GsmTcService {
         })
         .await
     }
+
+    /// Seek to a requested position, clamped to the live session's Windows
+    /// seek bounds. Acceptance does not confirm the resulting position.
+    pub async fn seek(
+        &self,
+        session_id: String,
+        requested_position_ms: i64,
+    ) -> Result<AudioMediaSeekResult, String> {
+        run_in_winrt_worker(move || {
+            let manager = manager()?;
+            let sessions = manager
+                .GetSessions()
+                .map_err(|error| format!("GSMTC session enumeration failed: {error}"))?;
+            let count = sessions
+                .Size()
+                .map_err(|error| format!("GSMTC session count failed: {error}"))?;
+            let mut occurrences = HashMap::<String, usize>::new();
+            for index in 0..count {
+                let session = sessions
+                    .GetAt(index)
+                    .map_err(|error| format!("GSMTC session {index} could not be read: {error}"))?;
+                let snapshot = snapshot_session(&session, &mut occurrences, None)?;
+                if snapshot.id != session_id {
+                    continue;
+                }
+                let Some(timeline) = snapshot.timeline else {
+                    return Ok(AudioMediaSeekResult {
+                        supported: false,
+                        accepted: false,
+                        requested_position_ms,
+                        target_position_ms: None,
+                        detail: Some("the session does not provide a valid seek timeline".to_owned()),
+                    });
+                };
+                if !snapshot.capabilities.seek {
+                    return Ok(AudioMediaSeekResult {
+                        supported: false,
+                        accepted: false,
+                        requested_position_ms,
+                        target_position_ms: None,
+                        detail: Some("the session does not advertise playback-position seeking".to_owned()),
+                    });
+                }
+                let target_position_ms = requested_position_ms
+                    .clamp(timeline.min_seek_ms, timeline.max_seek_ms);
+                let target_ticks = target_position_ms
+                    .checked_mul(10_000)
+                    .ok_or_else(|| "clamped seek target overflows Windows TimeSpan".to_owned())?;
+                let accepted = session
+                    .TryChangePlaybackPositionAsync(target_ticks)
+                    .map_err(|error| format!("GSMTC seek request failed: {error}"))?
+                    .get()
+                    .map_err(|error| format!("GSMTC seek completion failed: {error}"))?;
+                let detail = if !accepted {
+                    Some("Windows did not accept the seek request".to_owned())
+                } else if target_position_ms != requested_position_ms {
+                    Some(format!(
+                        "requested position was clamped to the session seek range ({target_position_ms} ms)"
+                    ))
+                } else {
+                    Some("Windows accepted the seek request; playback position was not read back".to_owned())
+                };
+                return Ok(AudioMediaSeekResult {
+                    supported: true,
+                    accepted,
+                    requested_position_ms,
+                    target_position_ms: Some(target_position_ms),
+                    detail,
+                });
+            }
+            Err(format!("GSMTC session `{session_id}` is no longer available"))
+        })
+        .await
+    }
 }
 
 async fn run_in_winrt_worker<T, F>(operation: F) -> Result<T, String>
@@ -210,6 +285,7 @@ fn snapshot_session(
         .unwrap_or_default();
     let controls = playback_info.as_ref().and_then(|info| info.Controls().ok());
     let capabilities_available = controls.is_some();
+    let timeline = timeline_for_session(session);
     let capabilities = controls
         .map(|controls| MediaTransportCapabilities {
             play: controls.IsPlayEnabled().unwrap_or(false),
@@ -217,6 +293,8 @@ fn snapshot_session(
             toggle_play_pause: controls.IsPlayPauseToggleEnabled().unwrap_or(false),
             next: controls.IsNextEnabled().unwrap_or(false),
             previous: controls.IsPreviousEnabled().unwrap_or(false),
+            seek: controls.IsPlaybackPositionEnabled().unwrap_or(false)
+                && timeline.as_ref().is_some_and(|timeline| timeline.max_seek_ms > timeline.min_seek_ms),
         })
         .unwrap_or_default();
     let is_current = application_id
@@ -230,10 +308,50 @@ fn snapshot_session(
         title,
         artist,
         album,
+        timeline,
         playback_state,
         capabilities,
         capabilities_available,
         is_current,
+    })
+}
+
+fn timeline_for_session(
+    session: &GlobalSystemMediaTransportControlsSession,
+) -> Option<AudioMediaTimeline> {
+    const TICKS_PER_MILLISECOND: i64 = 10_000;
+    let properties = session.GetTimelineProperties().ok()?;
+    let start_ticks = properties.StartTime().ok()?.Duration;
+    let end_ticks = properties.EndTime().ok()?.Duration;
+    let position_ticks = properties.Position().ok()?.Duration;
+    let min_seek_ticks = properties.MinSeekTime().ok()?.Duration;
+    let max_seek_ticks = properties.MaxSeekTime().ok()?.Duration;
+    if start_ticks < 0
+        || start_ticks >= end_ticks
+        || position_ticks < start_ticks
+        || position_ticks > end_ticks
+        || min_seek_ticks < start_ticks
+        || max_seek_ticks > end_ticks
+        || min_seek_ticks > max_seek_ticks
+    {
+        return None;
+    }
+    let start_ms = start_ticks / TICKS_PER_MILLISECOND;
+    let end_ms = end_ticks / TICKS_PER_MILLISECOND;
+    // Round the lower bound up and upper bound down so an integer-millisecond
+    // seek request never falls outside Windows' 100 ns seek range.
+    let min_seek_ms = min_seek_ticks / TICKS_PER_MILLISECOND
+        + if min_seek_ticks % TICKS_PER_MILLISECOND != 0 { 1 } else { 0 };
+    let max_seek_ms = max_seek_ticks / TICKS_PER_MILLISECOND;
+    if start_ms >= end_ms || min_seek_ms > max_seek_ms {
+        return None;
+    }
+    Some(AudioMediaTimeline {
+        start_ms,
+        end_ms,
+        position_ms: position_ticks / TICKS_PER_MILLISECOND,
+        min_seek_ms,
+        max_seek_ms,
     })
 }
 

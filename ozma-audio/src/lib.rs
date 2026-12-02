@@ -137,9 +137,9 @@ pub use model::{
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
     AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent, AudioEndpointNotificationKind,
     AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges, AudioMediaCommandResult, AudioMediaSession,
-    AudioNativeChannelConfiguration,
-    AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
-    AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+    AudioMediaSeekResult, AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute,
+    AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream,
+    MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 pub use opus::{default_config, OpusDecoder, OpusEncoder, MAX_OPUS_PACKET_BYTES, OPUS_ENCODER_ID};
 pub use pipewire::PipeWireCapture;

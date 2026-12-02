@@ -103,6 +103,13 @@ interface WindowsMediaSession {
   artist?: string | null
   album?: string | null
   playback_state?: string
+  timeline?: {
+    start_ms: number
+    end_ms: number
+    position_ms: number
+    min_seek_ms: number
+    max_seek_ms: number
+  } | null
   capabilities_available?: boolean
   capabilities?: {
     play?: boolean
@@ -110,7 +117,16 @@ interface WindowsMediaSession {
     toggle_play_pause?: boolean
     next?: boolean
     previous?: boolean
+    seek?: boolean
   }
+}
+
+interface WindowsMediaSeekResult {
+  supported: boolean
+  accepted: boolean
+  requested_position_ms: number
+  target_position_ms?: number | null
+  detail?: string | null
 }
 
 type WindowsAudioGraph = {
@@ -568,6 +584,74 @@ function WindowsSavedRouteRelay({
   )
 }
 
+function formatMediaTime(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+    : `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
+function WindowsMediaSeekControl({
+  session,
+  disabled,
+  onSeek,
+}: {
+  session: WindowsMediaSession
+  disabled: boolean
+  onSeek: (sessionId: string, positionMs: number, timelineStartMs: number) => void
+}) {
+  const timeline = session.timeline
+  const canSeek = Boolean(
+    session.capabilities?.seek
+      && timeline
+      && Number.isFinite(timeline.min_seek_ms)
+      && Number.isFinite(timeline.max_seek_ms)
+      && timeline.max_seek_ms > timeline.min_seek_ms
+  )
+  const initialPosition = timeline
+    ? Math.min(timeline.max_seek_ms, Math.max(timeline.min_seek_ms, timeline.position_ms))
+    : 0
+  const [positionMs, setPositionMs] = useState(initialPosition)
+
+  useEffect(() => {
+    if (!disabled) setPositionMs(initialPosition)
+  }, [disabled, initialPosition, session.id])
+
+  if (!timeline) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <span className="text-xs text-oz-muted">
+        Position {formatMediaTime(timeline.position_ms - timeline.start_ms)} / {formatMediaTime(timeline.end_ms - timeline.start_ms)}
+        {!canSeek ? ' · Seek unsupported' : ''}
+      </span>
+      {canSeek && (
+        <>
+          <input
+            aria-label={`Seek ${session.title || session.application_id || 'media session'}`}
+            type="range"
+            min={timeline.min_seek_ms}
+            max={timeline.max_seek_ms}
+            step={1000}
+            value={positionMs}
+            onChange={(event) => setPositionMs(Number(event.target.value))}
+            disabled={disabled}
+            className="min-w-32 flex-1 accent-amber-300 disabled:opacity-40"
+          />
+          <span className="min-w-12 text-xs text-oz-muted">{formatMediaTime(positionMs - timeline.start_ms)}</span>
+          <button
+            onClick={() => onSeek(session.id, positionMs, timeline.start_ms)}
+            disabled={disabled}
+            className="rounded bg-white/10 px-2 py-1 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+          >Seek</button>
+        </>
+      )}
+    </div>
+  )
+}
+
 function WindowsNativeChannelConfigurationControls({
   nodeId,
   endpointId,
@@ -753,6 +837,8 @@ function WindowsCoreAudioPanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null)
+  const [mediaSeekPending, setMediaSeekPending] = useState(false)
   const [graph, setGraph] = useState<WindowsAudioGraph | null>(null)
   const [graphNodeId, setGraphNodeId] = useState('')
   const [appliesRoutes, setAppliesRoutes] = useState(false)
@@ -1051,6 +1137,8 @@ function WindowsCoreAudioPanel({
     action: 'play' | 'pause' | 'toggle_play_pause' | 'next' | 'previous'
   ) => {
     try {
+      setMediaError(null)
+      setMediaNotice(null)
       await windowsAudioJson('/audio/media/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1059,6 +1147,48 @@ function WindowsCoreAudioPanel({
       await refresh()
     } catch (e) {
       setMediaError(e instanceof Error ? e.message : 'Media command failed')
+    }
+  }
+
+  const sendMediaSeek = async (
+    sessionId: string,
+    requestedPositionMs: number,
+    timelineStartMs: number
+  ) => {
+    setMediaSeekPending(true)
+    setMediaError(null)
+    setMediaNotice(null)
+    try {
+      const response = await apiFetch(`${API}/audio/media/seek`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          node_id: selectedNodeId,
+          session_id: sessionId,
+          requested_position_ms: requestedPositionMs,
+        }),
+      })
+      const body = await response.json() as { error?: string; result?: WindowsMediaSeekResult }
+      if (body.result) {
+        const target = body.result.target_position_ms
+        const outcome = !body.result.supported
+          ? 'Seeking is unsupported for this session'
+          : body.result.accepted
+            ? 'Windows accepted'
+            : 'Windows did not accept'
+        setMediaNotice(
+          `${outcome} the seek request${target == null ? '' : `; requested ${formatMediaTime(body.result.requested_position_ms - timelineStartMs)}, target ${formatMediaTime(target - timelineStartMs)}`}. Playback position was not read back.`
+        )
+      }
+      if (!response.ok) {
+        if (body.result) await refresh()
+        throw new Error(body.error ?? `Seek failed (${response.status})`)
+      }
+      await refresh()
+    } catch (e) {
+      setMediaError(e instanceof Error ? e.message : 'Media seek failed')
+    } finally {
+      setMediaSeekPending(false)
     }
   }
 
@@ -1458,6 +1588,7 @@ function WindowsCoreAudioPanel({
       <div className="space-y-2">
         <h3 className="text-sm font-medium text-oz-text">Media sessions</h3>
         {mediaError && <p className="text-xs text-red-300">{mediaError}</p>}
+        {mediaNotice && <p className="text-xs text-oz-muted">{mediaNotice}</p>}
         {mediaSessions.length === 0 ? (
           <p className="text-sm text-oz-muted">No cooperating media sessions found.</p>
         ) : (
@@ -1472,6 +1603,11 @@ function WindowsCoreAudioPanel({
                     <p className="text-xs text-oz-muted mt-1">
                       {[session.artist, session.album, session.playback_state].filter(Boolean).join(' · ') || 'State unavailable'}
                     </p>
+                    <WindowsMediaSeekControl
+                      session={session}
+                      disabled={mediaSeekPending}
+                      onSeek={(sessionId, positionMs, startMs) => void sendMediaSeek(sessionId, positionMs, startMs)}
+                    />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {session.capabilities_available &&

@@ -189,6 +189,9 @@ pub struct AudioMediaSession {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// Current and seekable position bounds when GSMTC provides a coherent timeline.
+    #[serde(default)]
+    pub timeline: Option<AudioMediaTimeline>,
     pub playback_state: MediaPlaybackState,
     pub capabilities: MediaTransportCapabilities,
     /// False means Windows could not query control support for this session.
@@ -220,13 +223,40 @@ pub enum MediaTransportAction {
     Previous,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioMediaTimeline {
+    /// Timeline start in milliseconds.
+    pub start_ms: i64,
+    /// Timeline end in milliseconds.
+    pub end_ms: i64,
+    /// Observed position in milliseconds.
+    pub position_ms: i64,
+    /// Earliest position Windows permits seeking to, in milliseconds.
+    pub min_seek_ms: i64,
+    /// Latest position Windows permits seeking to, in milliseconds.
+    pub max_seek_ms: i64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MediaTransportCapabilities {
     pub play: bool,
     pub pause: bool,
     pub toggle_play_pause: bool,
     pub next: bool,
     pub previous: bool,
+    pub seek: bool,
+}
+
+/// Result of a GSMTC seek request. `target_position_ms` is the clamped target
+/// passed to Windows, not a readback of the resulting playback position.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioMediaSeekResult {
+    pub supported: bool,
+    pub accepted: bool,
+    pub requested_position_ms: i64,
+    pub target_position_ms: Option<i64>,
+    pub detail: Option<String>,
 }
 
 /// Result returned by the backend after requesting a transport operation.
