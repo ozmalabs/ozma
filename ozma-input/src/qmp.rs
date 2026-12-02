@@ -81,6 +81,9 @@ const MODIFIER_USAGE_END: u8 = 0xE7;
 const BACK_BUTTON: &str = "side";
 const FORWARD_BUTTON: &str = "extra";
 
+/// Bound one wheel event before expanding it into QMP button pairs.
+pub const MAX_WHEEL_STEPS: u32 = 128;
+
 /// Background task returned by [`QmpSink::spawn`].
 pub type QmpSinkHandle = tokio::task::JoinHandle<()>;
 
@@ -251,6 +254,9 @@ impl QmpSinkState {
         }
 
         let steps = wheel_steps(dy);
+        if steps > MAX_WHEEL_STEPS {
+            return Err(error::wheel_limit(steps));
+        }
         let mut events = Vec::with_capacity((steps as usize).saturating_mul(2));
         if dy > 0 {
             for _ in 0..steps {
@@ -794,6 +800,21 @@ mod tests {
     #[test]
     fn wheel_steps_handles_minimum_delta_without_negation_overflow() {
         assert_eq!(wheel_steps(i32::MIN), 1u32 << 31);
+    }
+
+    #[test]
+    fn rejects_wheel_deltas_that_would_expand_without_bound() {
+        let (sink, mut receiver) = QmpSink::channel();
+        let error = sink
+            .submit(&InputEvent::Wheel {
+                dx: 0,
+                dy: i32::MIN,
+            })
+            .unwrap_err();
+        assert_eq!(error.code, codes::INVALID_REQUEST);
+        assert_eq!(error.details["wheel_steps"], 1u32 << 31);
+        assert_eq!(error.details["max_wheel_steps"], MAX_WHEEL_STEPS);
+        assert_no_batch(&mut receiver);
     }
 
     #[test]

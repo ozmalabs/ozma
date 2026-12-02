@@ -30,6 +30,20 @@ pub(crate) fn invalid_key(code: u32) -> ApiError {
     .with_details(json!({ "keycode": code }))
 }
 
+pub(crate) fn wheel_limit(steps: u32) -> ApiError {
+    ApiError::new(
+        codes::INVALID_REQUEST,
+        format!(
+            "Wheel delta requests {steps} steps; the QMP sink allows at most {}",
+            crate::qmp::MAX_WHEEL_STEPS
+        ),
+    )
+    .with_details(json!({
+        "wheel_steps": steps,
+        "max_wheel_steps": crate::qmp::MAX_WHEEL_STEPS,
+    }))
+}
+
 pub(crate) fn key_limit(keycode: u8, held: usize) -> ApiError {
     ApiError::new(
         codes::INPUT_KEY_LIMIT,
