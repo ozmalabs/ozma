@@ -1512,7 +1512,7 @@ function WindowsCoreAudioPanel({
       {!nonWindowsNode && <div>
         <h2 className="text-lg font-medium text-oz-text">Windows Core Audio</h2>
         <p className="text-sm text-oz-muted mt-1">
-          Endpoint and session volume/mute plus advertised media controls. Saved routes are not applied; general app-to-app routing and a Windows routing matrix are not available.
+          Endpoint and session volume/mute plus advertised media controls. Saved routes are not applied. Windows Sound Settings and Volume Mixer links provide user-driven recovery and per-app device selection where Windows exposes them.
         </p>
       </div>}
       <div className="flex items-center gap-3">
@@ -1576,6 +1576,20 @@ function WindowsCoreAudioPanel({
               {(changes.endpoints_added.length || changes.endpoints_removed.length || changes.endpoint_states_changed.length) && changes.system_defaults_changed ? '; ' : ''}
               {changes.system_defaults_changed ? 'Windows system default changed' : ''}
               {!changes.endpoints_added.length && !changes.endpoints_removed.length && !changes.endpoint_states_changed.length && !changes.system_defaults_changed ? 'No endpoint/default changes observed' : ''}
+            </p>
+          )}
+          {changes?.observed && changes.system_defaults_changed && (
+            <p className="text-xs text-amber-200">
+              Windows changed a system default endpoint. Ozma cannot prevent or reverse this change, but you can review the new destination in{' '}
+              <a
+                href="ms-settings:sound"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-oz-accent underline underline-offset-2"
+              >
+                Windows Sound Settings
+              </a>
+              . Saved Ozma routes remain unapplied.
             </p>
           )}
           {changes?.notifications && (
@@ -1944,6 +1958,16 @@ function WindowsCoreAudioPanel({
                                   ? 'Dormant · no current stream'
                                   : `${app.streams.length} session${app.streams.length === 1 ? '' : 's'}`}
                               </span>
+                              {app.streams.length > 0 && (
+                                <a
+                                  href="ms-settings:apps-volume"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mt-1 inline-block text-[10px] font-normal text-oz-accent underline underline-offset-2"
+                                >
+                                  Windows Volume Mixer
+                                </a>
+                              )}
                             </th>
                             {visibleMatrixEndpoints.map((endpoint) => {
                               const endpointPlumbs = intentDocument.plumbs.filter((plumb) =>
