@@ -1,0 +1,85 @@
+name: Windows audio driver package audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-vad-package:
+    name: Verify pinned VAD package signatures and catalog membership
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Windows SDK SignTool
+        shell: pwsh
+        run: |
+          $candidates = @(
+            Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object { [version]($_.Directory.Parent.Name) } -Descending
+          )
+          if (-not $candidates) { throw 'Windows SDK SignTool was not found on this runner.' }
+          "SIGNTOOL_PATH=$($candidates[0].FullName)" >> $env:GITHUB_ENV
+          Write-Host "Using $($candidates[0].FullName)"
+
+      - name: Download and verify pinned VAD-only archive
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualAudioDriver-x86.Driver.Only.zip'
+          $expected = 'ad5c773deabe850fac89bafb4a62ded266fe6069aa07fc6f61c154e7fcb1a825'
+          $archive = Join-Path $env:RUNNER_TEMP 'VirtualAudioDriver-x86.Driver.Only.zip'
+          $package = Join-Path $env:RUNNER_TEMP 'vad-package'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Archive SHA-256 mismatch: expected $expected, got $actual" }
+          Expand-Archive -LiteralPath $archive -DestinationPath $package
+          "VAD_PACKAGE_DIRECTORY=$package" >> $env:GITHUB_ENV
+
+      - name: Verify catalog signature and package membership
+        id: verify
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'windows-audio-driver-package-audit.json'
+          try {
+            & ./tools/verify-windows-audio-driver-package.ps1 `
+              -PackageDirectory $env:VAD_PACKAGE_DIRECTORY `
+              -SignToolPath $env:SIGNTOOL_PATH `
+              -ReportPath $report
+            if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Verifier exited with code $LASTEXITCODE" }
+          } catch {
+            $failure = [ordered]@{
+              schema_version = 1
+              verified_at_utc = [DateTime]::UtcNow.ToString('o')
+              package = 'VirtualAudioDriver-x86.Driver.Only.zip (release 25.7.23)'
+              error = $_.Exception.Message
+              scope = 'SignTool kernel-policy catalog signature and package membership checks; not an install, redistribution, WHQL, or cross-OS certification result.'
+            }
+            $failure | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $report -Encoding utf8
+            throw
+          }
+          "report_path=$report" >> $env:GITHUB_OUTPUT
+
+      - name: Ensure an audit report exists
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'windows-audio-driver-package-audit.json'
+          if (-not (Test-Path -LiteralPath $report)) {
+            [ordered]@{
+              schema_version = 1
+              verified_at_utc = [DateTime]::UtcNow.ToString('o')
+              package = 'VirtualAudioDriver-x86.Driver.Only.zip (release 25.7.23)'
+              error = 'Audit stopped before SignTool verification; inspect earlier workflow steps.'
+              scope = 'SignTool kernel-policy catalog signature and package membership checks; not an install, redistribution, WHQL, or cross-OS certification result.'
+            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $report -Encoding utf8
+          }
+
+      - name: Upload audit JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-audio-driver-package-audit
+          path: ${{ runner.temp }}/windows-audio-driver-package-audit.json
+          if-no-files-found: warn
