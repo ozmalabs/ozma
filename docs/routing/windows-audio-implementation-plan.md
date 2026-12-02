@@ -118,6 +118,13 @@ Windows runtime behavior has not yet been qualified.
   session polling interval can allow duplicate audio. Whether source mute also
   silences process-loopback capture is unknown until Windows runtime testing.
   Frame counts mean `ReleaseBuffer` succeeded, not that audio was audible.
+- Enabled saved app→output route rows can now launch this experimental relay as
+  a convenience: the app Plumb's stable `application_id` resolves to current
+  render streams/PIDs, and the output Plumb's stable device ID resolves to a
+  currently active endpoint. The UI shows missing app/endpoint/PID, relay state
+  and submitted/dropped frame counts, another active relay on the PID, and the
+  four-relay limit. Starting from a saved row still uses a transient PID; the
+  durable intent remains saved and unapplied.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute

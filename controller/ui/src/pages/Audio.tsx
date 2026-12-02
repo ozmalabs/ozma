@@ -414,6 +414,127 @@ function WindowsProcessRelayControls({
   )
 }
 
+function WindowsSavedRouteRelay({
+  route,
+  source,
+  destination,
+  endpoint,
+  appStreams,
+  inventoryTruncated,
+  relays,
+  activeRelayCount,
+  pending,
+  onStart,
+  onStop,
+}: {
+  route: AudioIntentRoute
+  source?: AudioIntentPlumb
+  destination?: AudioIntentPlumb
+  endpoint?: WindowsEndpoint
+  appStreams: WindowsStream[]
+  inventoryTruncated: boolean
+  relays: WindowsProcessRelay[]
+  activeRelayCount: number
+  pending: boolean
+  onStart: (processId: number, endpointId: string) => void
+  onStop: (routeId: string) => void
+}) {
+  const applicationId = source?.kind === 'application' ? source.matching.application_id : undefined
+  const endpointId = destination?.kind === 'physical_device'
+    ? destination.matching.device?.stable_id
+    : undefined
+  const processCandidates = Array.from(new Map(
+    appStreams
+      .filter((stream) => typeof stream.process_id === 'number' && Number.isInteger(stream.process_id))
+      .map((stream) => [stream.process_id as number, stream] as const)
+  ).entries()).sort(([left], [right]) => left - right)
+
+  return (
+    <div className="mt-3 rounded border border-white/5 bg-black/10 p-3 space-y-2">
+      <p className="text-xs font-medium text-oz-text">Experimental relay check · saved intent remains not applied</p>
+      {!route.enabled ? (
+        <p className="text-xs text-oz-muted">This saved route is disabled, so it cannot start a relay.</p>
+      ) : !applicationId ? (
+        <p className="text-xs text-oz-muted">The app Plumb has no stable application_id matcher.</p>
+      ) : destination?.kind !== 'physical_device' ? (
+        <p className="text-xs text-oz-muted">The saved output is not a physical Windows endpoint supported by this relay.</p>
+      ) : !endpointId ? (
+        <p className="text-xs text-oz-muted">The physical output Plumb has no stable device ID.</p>
+      ) : !endpoint ? (
+        <p className="text-xs text-oz-muted">The saved output endpoint is missing from the current inventory.</p>
+      ) : !endpoint.active ? (
+        <p className="text-xs text-oz-muted">The saved output endpoint is present but inactive.</p>
+      ) : appStreams.length === 0 ? (
+        <p className="text-xs text-oz-muted">
+          No matching render stream is currently visible{inventoryTruncated ? ' (the inventory is truncated, so the app may be outside the visible list)' : ' (the app may not be running)'}.
+        </p>
+      ) : processCandidates.length === 0 ? (
+        <p className="text-xs text-oz-muted">A matching app stream is present, but no transient PID is available to target.</p>
+      ) : (
+        <>
+          <p className="text-xs text-oz-muted">
+            Target: {endpoint.name}. Stable app and device IDs resolve to current streams and endpoints; each relay uses a transient PID and is not durable routing.
+          </p>
+          {processCandidates.map(([processId, stream]) => {
+            const processRelays = relays.filter((relay) => relay.target_process_id === processId)
+            const activeRelay = [...processRelays].reverse().find((relay) =>
+              relay.status !== 'stopped' && relay.status !== 'failed'
+            )
+            const isThisTarget = Boolean(activeRelay && activeRelay.endpoint_id === endpointId)
+            const activeElsewhere = Boolean(activeRelay && activeRelay.endpoint_id !== endpointId)
+            const atCapacity = !activeRelay && activeRelayCount >= 4
+            const latestRelay = activeRelay ?? [...processRelays].reverse()[0]
+            const stateLabel = latestRelay?.status === 'experimental_starting'
+              ? 'Starting'
+              : latestRelay?.status === 'experimental_rendering_unverified'
+                ? 'Rendering · unverified'
+                : latestRelay?.status === 'failed'
+                  ? 'Failed'
+                  : latestRelay?.status === 'stopped'
+                    ? 'Stopped'
+                    : latestRelay?.status
+            return (
+              <div key={processId} className="flex flex-col gap-2 rounded bg-white/5 p-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs text-oz-text">{stream.name} · PID {processId}</p>
+                  {latestRelay && (
+                    <p className="text-xs text-oz-muted">
+                      {stateLabel} · {latestRelay.rendered_frames} frames submitted · {latestRelay.dropped_frames} dropped
+                      {latestRelay.endpoint_id !== endpointId ? ` · output ${latestRelay.endpoint_id}` : ''}
+                    </p>
+                  )}
+                  {latestRelay?.error && <p className="text-xs text-red-300">{latestRelay.error}</p>}
+                  {latestRelay?.detail && <p className="text-xs text-oz-muted">{latestRelay.detail}</p>}
+                  {activeElsewhere && (
+                    <p className="text-xs text-amber-100">Another relay is active for this PID on a different endpoint; stop it before starting this saved target.</p>
+                  )}
+                  {atCapacity && <p className="text-xs text-amber-100">The four-relay active limit has been reached.</p>}
+                </div>
+                {isThisTarget && activeRelay ? (
+                  <button
+                    onClick={() => onStop(activeRelay.route_id)}
+                    disabled={pending}
+                    className="shrink-0 rounded bg-white/10 px-3 py-2 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+                  >Stop experimental relay</button>
+                ) : (
+                  <button
+                    onClick={() => onStart(processId, endpointId)}
+                    disabled={pending || Boolean(activeRelay) || atCapacity}
+                    className="shrink-0 rounded bg-amber-400/15 px-3 py-2 text-xs text-amber-100 hover:bg-amber-400/25 disabled:opacity-40"
+                  >Start experimental relay</button>
+                )}
+              </div>
+            )
+          })}
+        </>
+      )}
+      <p className="text-xs text-oz-muted">
+        Experimental and transient only. The 500 ms source-session polling window and unvalidated capture/mute interaction mean duplicate-free playback is not guaranteed.
+      </p>
+    </div>
+  )
+}
+
 function WindowsNativeChannelConfigurationControls({
   nodeId,
   endpointId,
@@ -883,6 +1004,9 @@ function WindowsCoreAudioPanel({
   const outputEndpoints = endpoints.filter((endpoint) => endpoint.direction === 'sink')
   const mediaSessions = graph?.media_sessions ?? []
   const routes = graph?.routes ?? []
+  const activeRelayCount = processRelays.filter((relay) =>
+    relay.status !== 'stopped' && relay.status !== 'failed'
+  ).length
   const changes = graph?.changes
   const visibleStreams = streams.slice(0, 40)
   const observedOutputId = graph?.defaults.system_output_id
@@ -1165,19 +1289,43 @@ function WindowsCoreAudioPanel({
                 {intentDocument.routes.map((route) => {
                   const source = intentDocument.plumbs.find((plumb) => plumb.id === route.source_id)
                   const destination = intentDocument.plumbs.find((plumb) => plumb.id === route.destination_id)
+                  const endpointId = destination?.kind === 'physical_device'
+                    ? destination.matching.device?.stable_id
+                    : undefined
                   return (
-                    <li key={route.id} className="flex items-center justify-between gap-3 rounded bg-black/10 px-3 py-2">
-                      <span className="min-w-0 text-xs text-oz-text">
-                        {source?.name ?? route.source_id} → {destination?.name ?? route.destination_id}
-                        <span className="ml-2 text-oz-muted">{route.enabled ? 'Saved · not applied' : 'Disabled · not applied'}</span>
-                      </span>
-                      <button
-                        onClick={() => void removeIntentRoute(route.id)}
-                        disabled={intentSaving}
-                        className="shrink-0 rounded bg-white/10 px-2 py-1 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
-                      >
-                        Remove
-                      </button>
+                    <li key={route.id} className="rounded bg-black/10 px-3 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 text-xs text-oz-text">
+                          {source?.name ?? route.source_id} → {destination?.name ?? route.destination_id}
+                          <span className="ml-2 text-oz-muted">{route.enabled ? 'Saved · not applied' : 'Disabled · not applied'}</span>
+                        </span>
+                        <button
+                          onClick={() => void removeIntentRoute(route.id)}
+                          disabled={intentSaving}
+                          className="shrink-0 rounded bg-white/10 px-2 py-1 text-xs text-oz-text hover:bg-white/20 disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      {route.enabled && (
+                        <WindowsSavedRouteRelay
+                          route={route}
+                          source={source}
+                          destination={destination}
+                          endpoint={outputEndpoints.find((item) => item.id === endpointId)}
+                          appStreams={intentStreams.filter((stream) =>
+                            Boolean(source?.kind === 'application'
+                              && source.matching.application_id
+                              && stream.application_id === source.matching.application_id)
+                          )}
+                          inventoryTruncated={truncated}
+                          relays={processRelays}
+                          activeRelayCount={activeRelayCount}
+                          pending={relayActionPending}
+                          onStart={(processId, selectedEndpointId) => void startProcessRelay(processId, selectedEndpointId)}
+                          onStop={(relayId) => void stopProcessRelay(relayId)}
+                        />
+                      )}
                     </li>
                   )
                 })}
