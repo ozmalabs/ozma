@@ -15,6 +15,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ozma_display_ir::{compute_cvt_rb_timing, DetailedTimingSpec, ZoneLayoutSpec, ZoneRect};
 use ozma_mesh::{
     evaluate_fleet_compliance, evaluate_ztna_access, summarize_network_health, DevicePosture,
     FleetComplianceReport, FleetPolicySpec, LinkQualitySample, NetworkHealthSummary, ZtnaDecision,
@@ -655,6 +656,29 @@ pub struct StorageAnalyzeReq {
     pub root_path: String,
 }
 
+#[derive(Deserialize)]
+pub struct ZonesResolveReq {
+    pub layout: ZoneLayoutSpec,
+    pub viewport_w: f64,
+    pub viewport_h: f64,
+    #[serde(default)]
+    pub snap_x: Option<f64>,
+    #[serde(default)]
+    pub snap_y: Option<f64>,
+}
+
+#[derive(Deserialize)]
+pub struct CruTimingReq {
+    pub h_active: u32,
+    pub v_active: u32,
+    #[serde(default = "default_refresh_hz")]
+    pub refresh_hz: f64,
+}
+
+const fn default_refresh_hz() -> f64 {
+    60.0
+}
+
 /// Build the `/api/v1/node/parity/*` Axum router for `ozma-node`.
 pub fn parity_router() -> Router {
     let state = NodeParityState::default();
@@ -663,6 +687,8 @@ pub fn parity_router() -> Router {
         .route("/api/v1/node/parity/triggers/flows", post(api_add_flow))
         .route("/api/v1/node/parity/triggers/dispatch", post(api_dispatch))
         .route("/api/v1/node/parity/spatial/cooling", post(api_cooling))
+        .route("/api/v1/node/parity/spatial/zones", post(api_spatial_zones))
+        .route("/api/v1/node/parity/spatial/cru_timing", post(api_cru_timing))
         .route("/api/v1/node/parity/spatial/snap", post(api_spatial_snap))
         .route(
             "/api/v1/node/parity/spatial/ambilight",
@@ -751,6 +777,22 @@ async fn api_dispatch(
                     let mut audio = state.audio.lock().expect("audio mutex");
                     let cp = audio.set_crosspoint(&action.target, "master", 0.0, true);
                     serde_json::json!({ "kind": action.kind, "muted": cp.muted })
+                }
+                "audio.volume" => {
+                    let level = event.value.unwrap_or(100.0).clamp(0.0, 100.0);
+                    let gain_db = if level <= 0.0 {
+                        -96.0
+                    } else {
+                        20.0 * (level / 100.0).log10()
+                    };
+                    let mut audio = state.audio.lock().expect("audio mutex");
+                    let cp = audio.set_crosspoint(&action.target, "master", gain_db, false);
+                    serde_json::json!({ "kind": action.kind, "gain_db": cp.gain_db, "linear_gain": cp.linear_gain })
+                }
+                "peripheral.usb_attach" => {
+                    let mut mesh = state.mesh.lock().expect("mesh mutex");
+                    let attached = mesh.attach_usb(&action.target, "local-node").is_ok();
+                    serde_json::json!({ "kind": action.kind, "bus_id": action.target, "attached": attached })
                 }
                 "cooling.curve" => {
                     let duty = evaluate_fan_curve(
@@ -998,6 +1040,24 @@ async fn api_storage_analyze(
     )))
 }
 
+async fn api_spatial_zones(
+    Json(req): Json<ZonesResolveReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    req.layout
+        .validate()
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "error": e.to_string() }))))?;
+    let zones: Vec<ZoneRect> = req.layout.resolve_zones(req.viewport_w, req.viewport_h);
+    let snapped = match (req.snap_x, req.snap_y) {
+        (Some(px), Some(py)) => req.layout.snap_point(px, py, req.viewport_w, req.viewport_h),
+        _ => None,
+    };
+    Ok(Json(serde_json::json!({ "zones": zones, "snapped_zone": snapped })))
+}
+
+async fn api_cru_timing(Json(req): Json<CruTimingReq>) -> Json<DetailedTimingSpec> {
+    Json(compute_cvt_rb_timing(req.h_active, req.v_active, req.refresh_hz))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1140,6 +1200,7 @@ mod tests {
         assert_eq!(clip.status(), StatusCode::OK);
 
         let storage = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -1151,5 +1212,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(storage.status(), StatusCode::OK);
+
+        let zones = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/spatial/zones")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"layout":{"id":"p1","name":"Priority","kind":"priority_grid","zone_count":3},"viewport_w":1920,"viewport_h":1080,"snap_x":960,"snap_y":540}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(zones.status(), StatusCode::OK);
+
+        let cru = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/spatial/cru_timing")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"h_active":2560,"v_active":1440,"refresh_hz":144.0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cru.status(), StatusCode::OK);
     }
 }
