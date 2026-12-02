@@ -189,7 +189,20 @@ pub(crate) fn parse_negotiated(param: &Pod) -> Result<NegotiatedFormat, PipeWire
         ));
     };
 
-    NegotiatedFormat::new(info.rate(), info.channels() as u16, format)
+    let channels = validated_channels(info.channels())?;
+    NegotiatedFormat::new(info.rate(), channels, format)
+}
+
+fn validated_channels(raw: u32) -> Result<u16, PipeWireError> {
+    let channels = u16::try_from(raw)
+        .map_err(|_| PipeWireError::format_mismatch(format!("{raw} channels"), "1..32 channels"))?;
+    if !(1..=32).contains(&channels) {
+        return Err(PipeWireError::format_mismatch(
+            format!("{raw} channels"),
+            "1..32 channels",
+        ));
+    }
+    Ok(channels)
 }
 
 #[cfg(test)]
@@ -241,5 +254,12 @@ mod tests {
     fn invalid_channel_count_is_a_typed_error() {
         let error = build_format_pod(SampleFormat::S16Le, 48_000, 0).unwrap_err();
         assert_eq!(error.code(), "pipewire.format_mismatch");
+    }
+
+    #[test]
+    fn oversized_channel_count_is_rejected_before_narrowing() {
+        assert!(validated_channels(65_537).is_err());
+        assert!(validated_channels(65_535).is_err());
+        assert_eq!(validated_channels(2).unwrap(), 2);
     }
 }
