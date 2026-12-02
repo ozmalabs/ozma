@@ -78,10 +78,11 @@ Windows runtime behavior has not yet been qualified.
 - `ozma-audio` now provides a bounded block-level float PCM mix primitive for
   saved bus inputs. It validates bus/sample-rate/channel/frame bounds, honors
   gain, pan, mute, solo, phase inversion, and explicit channel routing, and
-  leaves float headroom unclipped. It does not resample, encode the configured
-  output sample format, open devices, run a real-time callback, or connect
-  saved buses to Windows/PipeWire capture and render; route realization remains
-  unimplemented.
+  leaves float headroom unclipped and rejects non-finite mixed results. This
+  primitive accepts only Float32 bus output; PCM integer encoding remains
+  unsupported. It does not resample, open devices, run a real-time callback,
+  or connect saved buses to Windows/PipeWire capture and render; route
+  realization remains unimplemented.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a

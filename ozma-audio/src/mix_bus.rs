@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Bounded, backend-neutral float PCM mixing for saved audio mix buses.
 //!
-//! This is a block-processing primitive. It does not open devices, convert
-//! sample rates, schedule real-time callbacks, or apply saved routes.
+//! This is a Float32 block-processing primitive. It does not open devices,
+//! convert sample rates, schedule real-time callbacks, or apply saved routes.
 
 use crate::routing_store::{
     AudioIntentMixBus, AudioIntentMixBusInput, MAX_AUDIO_INTENT_BUS_INPUTS,
@@ -112,6 +112,10 @@ pub fn mix_bus_pcm(
     for sample in output.iter_mut() {
         *sample *= master_gain;
     }
+    if output.iter().any(|sample| !sample.is_finite()) {
+        output.clear();
+        return Err("mixed PCM output contains a non-finite sample".to_owned());
+    }
     Ok(())
 }
 
@@ -124,6 +128,9 @@ fn validate_bus(bus: &AudioIntentMixBus) -> Result<(), String> {
     }
     if !(-60_000..=12_000).contains(&bus.master_gain_millidb) {
         return Err("mix-bus master gain is outside the saved bounds".to_owned());
+    }
+    if format.sample_format != crate::routing_store::AudioIntentBusSampleFormat::Float32 {
+        return Err("float PCM mixer requires a Float32 bus output format".to_owned());
     }
     if bus.inputs.len() > MAX_AUDIO_INTENT_BUS_INPUTS {
         return Err("mix-bus input count exceeds the saved bounds".to_owned());
@@ -321,5 +328,23 @@ mod tests {
         let mut output = Vec::new();
         assert!(mix_bus_pcm(&bus, &[input("a", &samples)], &mut output).is_err());
         assert!(mix_bus_pcm(&bus, &[], &mut output).is_err());
+    }
+
+    #[test]
+    fn rejects_non_finite_mix_results_and_clears_output() {
+        let mut bus = bus(vec![config("a")]);
+        bus.inputs[0].gain_millidb = 12_000;
+        let mut output = vec![1.0, 1.0];
+        let huge = input("a", &[f32::MAX, f32::MAX]);
+        assert!(mix_bus_pcm(&bus, &[huge], &mut output).is_err());
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn rejects_non_float32_bus_output_format() {
+        let mut bus = bus(vec![config("a")]);
+        bus.output_format.sample_format = AudioIntentBusSampleFormat::Pcm16;
+        let mut output = Vec::new();
+        assert!(mix_bus_pcm(&bus, &[input("a", &[0.1, 0.2])], &mut output).is_err());
     }
 }
