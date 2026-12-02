@@ -261,12 +261,19 @@ marks the report non-executable and records unresolved semantics. See
 [`docs/device-tree-import.md`](device-tree-import.md); focused importer and CLI
 tests pass. Commit `67f7b62`.
 
+**DDSL partial import:** `ozma-device-import-ddsl` accepts the actual bounded
+text syntax for register/fieldset/field definitions, with a JSON register-map
+fallback for already parsed pipelines. It imports register address, reset,
+width, and bit ranges while retaining an explicit non-executable status and
+semantic-loss checklist. See [`docs/device-ir-ddsl-import.md`](device-ir-ddsl-import.md).
+The importer/CLI tests pass. Commit to be recorded with this checkpoint.
+
 **Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
 explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
 then samples or invokes one named control. It emits typed JSON outputs and
 supports the runtime's existing bus adapters. CLI integration tests cover
 control-only execution, missing artifacts, missing mappings, and unknown
-controls. Commit to be recorded with this checkpoint.
+controls. Commit `65e848a`.
 
 **SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
