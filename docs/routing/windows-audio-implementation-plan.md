@@ -298,6 +298,14 @@ Windows runtime behavior has not yet been qualified.
   `keep_selected_routes`. It shows the observed system output, selected target
   presence/activity, and graph policy status. These values are desired intent
   only; Ozma does not call `SetDefault` or enforce the target after hot-plug.
+  The backend-neutral status reducer was added in
+  [3c6b53e](https://github.com/ozmalabs/ozma/commit/3c6b53e), and the Windows
+  graph integration followed in
+  [ef76cf4](https://github.com/ozmalabs/ozma/commit/ef76cf4). It reports a
+  known absent or inactive pinned output as unavailable and leaves other
+  states `NotApplied`. This derives status from the current endpoint inventory;
+  it does not compare historical defaults, observe a default-change event for
+  this status, or enforce either policy.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
@@ -679,6 +687,18 @@ ZIP/MSI packaging, passed on commit `e050047` in
 This validates compilation, focused tests, and packaging; it does not replace
 the live Windows host, hardware, duplicate-playback, or driver lifecycle gates
 below.
+
+For live-host work, first capture a read-only baseline with
+[`tools/collect-windows-audio-qualification.ps1`](../../tools/collect-windows-audio-qualification.ps1)
+and retain its JSON report alongside the Ozma build and hardware/test notes.
+The collector records OS/build and architecture, render/capture endpoint
+identity and state, shared-mode mix formats, default endpoints by Windows role,
+and Windows signed-driver inventory metadata. See the
+[capture guide](../../tools/windows-audio-qualification-capture.md) for its
+scope and invocation. This inventory is preparation for qualification, not
+evidence of acoustic output, routing, hot-plug recovery, latency, drift,
+sleep/resume, application compatibility, driver Code Integrity acceptance,
+or install/update/rollback/removal behavior.
 
 The milestone exit gates below remain unchanged. In particular, the existing
 Milestone 0 routing/no-duplicate proof and subsequent service, driver, and
