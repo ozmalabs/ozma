@@ -27,6 +27,111 @@ const FRAME_HEADER_BYTES: usize = 10;
 /// Largest encrypted frame accepted: the existing RPC response limit plus
 /// protocol header and AEAD tag.
 pub const MAX_SERVICE_CHANNEL_FRAME_BYTES: usize = 64 * 1024 + FRAME_HEADER_BYTES + 16;
+/// Maximum handshake-message size. Current messages are fixed-width and no
+/// handshake message exceeds 166 bytes including its header.
+pub const MAX_SERVICE_CHANNEL_HANDSHAKE_MESSAGE_BYTES: usize = 256;
+const HANDSHAKE_MAGIC: &[u8; 4] = b"OZSC";
+const HANDSHAKE_VERSION: u8 = 2;
+const HANDSHAKE_HEADER_BYTES: usize = 6;
+
+/// One bounded wire message for the four-step service-channel handshake.
+/// The codec uses fixed-width fields so it never allocates based on peer input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceChannelHandshakeMessage {
+    ClientHello(ClientChannelHello),
+    AdapterHello(AdapterChannelHello),
+    ClientProof {
+        proof: ClientChannelProof,
+        finished: [u8; 32],
+    },
+    AdapterFinished([u8; 32]),
+}
+
+/// Encode a handshake message using the versioned OZSC wire format.
+pub fn encode_service_channel_handshake_message(
+    message: &ServiceChannelHandshakeMessage,
+) -> Vec<u8> {
+    let (kind, payload_len) = match message {
+        ServiceChannelHandshakeMessage::ClientHello(_) => (1, 64),
+        ServiceChannelHandshakeMessage::AdapterHello(_) => (2, 160),
+        ServiceChannelHandshakeMessage::ClientProof { .. } => (3, 96),
+        ServiceChannelHandshakeMessage::AdapterFinished(_) => (4, 32),
+    };
+    let mut wire = Vec::with_capacity(HANDSHAKE_HEADER_BYTES + payload_len);
+    wire.extend_from_slice(HANDSHAKE_MAGIC);
+    wire.push(HANDSHAKE_VERSION);
+    wire.push(kind);
+    match message {
+        ServiceChannelHandshakeMessage::ClientHello(hello) => {
+            wire.extend_from_slice(&hello.client_nonce);
+            wire.extend_from_slice(&hello.client_ephemeral_key);
+        }
+        ServiceChannelHandshakeMessage::AdapterHello(hello) => {
+            wire.extend_from_slice(&hello.adapter_challenge);
+            wire.extend_from_slice(&hello.adapter_ephemeral_key);
+            wire.extend_from_slice(&hello.adapter_signing_public_key);
+            wire.extend_from_slice(&hello.signature);
+        }
+        ServiceChannelHandshakeMessage::ClientProof { proof, finished } => {
+            wire.extend_from_slice(&proof.signature);
+            wire.extend_from_slice(finished);
+        }
+        ServiceChannelHandshakeMessage::AdapterFinished(finished) => {
+            wire.extend_from_slice(finished);
+        }
+    }
+    wire
+}
+
+/// Decode exactly one handshake message. Trailing bytes, unknown versions or
+/// kinds, and truncated fields are rejected; the input is size-checked first.
+pub fn decode_service_channel_handshake_message(
+    wire: &[u8],
+) -> Result<ServiceChannelHandshakeMessage, ServiceChannelCryptoError> {
+    if wire.len() > MAX_SERVICE_CHANNEL_HANDSHAKE_MESSAGE_BYTES {
+        return Err(ServiceChannelCryptoError::FrameTooLarge);
+    }
+    if wire.len() < HANDSHAKE_HEADER_BYTES
+        || &wire[..4] != HANDSHAKE_MAGIC
+        || wire[4] != HANDSHAKE_VERSION
+    {
+        return Err(ServiceChannelCryptoError::InvalidFrame);
+    }
+    let (kind, payload_len) = match wire[5] {
+        1 => (1, 64),
+        2 => (2, 160),
+        3 => (3, 96),
+        4 => (4, 32),
+        _ => return Err(ServiceChannelCryptoError::InvalidFrame),
+    };
+    if wire.len() != HANDSHAKE_HEADER_BYTES + payload_len {
+        return Err(ServiceChannelCryptoError::InvalidFrame);
+    }
+    let payload = &wire[HANDSHAKE_HEADER_BYTES..];
+    let message = match kind {
+        1 => ServiceChannelHandshakeMessage::ClientHello(ClientChannelHello {
+            client_nonce: payload[..32].try_into().expect("fixed-width checked"),
+            client_ephemeral_key: payload[32..64].try_into().expect("fixed-width checked"),
+        }),
+        2 => ServiceChannelHandshakeMessage::AdapterHello(AdapterChannelHello {
+            adapter_challenge: payload[..32].try_into().expect("fixed-width checked"),
+            adapter_ephemeral_key: payload[32..64].try_into().expect("fixed-width checked"),
+            adapter_signing_public_key: payload[64..96].try_into().expect("fixed-width checked"),
+            signature: payload[96..160].try_into().expect("fixed-width checked"),
+        }),
+        3 => ServiceChannelHandshakeMessage::ClientProof {
+            proof: ClientChannelProof {
+                signature: payload[..64].try_into().expect("fixed-width checked"),
+            },
+            finished: payload[64..96].try_into().expect("fixed-width checked"),
+        },
+        4 => ServiceChannelHandshakeMessage::AdapterFinished(
+            payload[..32].try_into().expect("fixed-width checked"),
+        ),
+        _ => unreachable!("handshake kind checked above"),
+    };
+    Ok(message)
+}
 
 /// Public identities and one-time values that every handshake signature binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -566,6 +671,84 @@ mod tests {
         let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
             .expect("generate test signing key");
         Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse test signing key")
+    }
+
+    #[test]
+    fn handshake_wire_codec_round_trips_all_message_types() {
+        let messages = [
+            ServiceChannelHandshakeMessage::ClientHello(ClientChannelHello {
+                client_nonce: [1; 32],
+                client_ephemeral_key: [2; 32],
+            }),
+            ServiceChannelHandshakeMessage::AdapterHello(AdapterChannelHello {
+                adapter_challenge: [3; 32],
+                adapter_ephemeral_key: [4; 32],
+                adapter_signing_public_key: [5; 32],
+                signature: [6; 64],
+            }),
+            ServiceChannelHandshakeMessage::ClientProof {
+                proof: ClientChannelProof { signature: [7; 64] },
+                finished: [8; 32],
+            },
+            ServiceChannelHandshakeMessage::AdapterFinished([9; 32]),
+        ];
+
+        for message in messages {
+            let wire = encode_service_channel_handshake_message(&message);
+            assert!(wire.len() <= MAX_SERVICE_CHANNEL_HANDSHAKE_MESSAGE_BYTES);
+            assert_eq!(decode_service_channel_handshake_message(&wire), Ok(message));
+        }
+    }
+
+    #[test]
+    fn handshake_wire_codec_rejects_malformed_and_oversized_messages() {
+        let valid = encode_service_channel_handshake_message(
+            &ServiceChannelHandshakeMessage::ClientHello(ClientChannelHello {
+                client_nonce: [11; 32],
+                client_ephemeral_key: [12; 32],
+            }),
+        );
+
+        let mut bad_magic = valid.clone();
+        bad_magic[0] ^= 0xff;
+        assert_eq!(
+            decode_service_channel_handshake_message(&bad_magic),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        let mut bad_version = valid.clone();
+        bad_version[4] = HANDSHAKE_VERSION + 1;
+        assert_eq!(
+            decode_service_channel_handshake_message(&bad_version),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        let mut unknown_kind = valid.clone();
+        unknown_kind[5] = 0xff;
+        assert_eq!(
+            decode_service_channel_handshake_message(&unknown_kind),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        assert_eq!(
+            decode_service_channel_handshake_message(&valid[..valid.len() - 1]),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        assert_eq!(
+            decode_service_channel_handshake_message(&trailing),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        assert_eq!(
+            decode_service_channel_handshake_message(&[]),
+            Err(ServiceChannelCryptoError::InvalidFrame)
+        );
+        assert_eq!(
+            decode_service_channel_handshake_message(&vec![
+                0;
+                MAX_SERVICE_CHANNEL_HANDSHAKE_MESSAGE_BYTES
+                    + 1
+            ]),
+            Err(ServiceChannelCryptoError::FrameTooLarge)
+        );
     }
 
     #[test]
