@@ -252,7 +252,9 @@ impl VbanAudioFrame {
     /// Expected payload size in bytes given the header fields.
     pub fn expected_payload_size(&self) -> Option<usize> {
         let bps = bytes_per_sample(self.header.data_format())?;
-        Some(self.header.samples_per_frame() as usize * self.header.channels() as usize * bps)
+        (self.header.samples_per_frame() as usize)
+            .checked_mul(self.header.channels() as usize)?
+            .checked_mul(bps)
     }
 }
 
@@ -389,6 +391,15 @@ mod tests {
         assert_eq!(bytes_per_sample(data_format::FLOAT64), Some(8));
         assert_eq!(bytes_per_sample(data_format::INT12), Some(2));
         assert_eq!(bytes_per_sample(data_format::INT10), Some(2));
+    }
+
+    #[test]
+    fn expected_payload_size_uses_checked_arithmetic() {
+        let frame = VbanAudioFrame {
+            header: VbanHeader::new_audio(3, 255, 2, data_format::INT16, "t", 0),
+            payload: Vec::new(),
+        };
+        assert_eq!(frame.expected_payload_size(), Some(255 * 2 * 2));
     }
 
     // --- VbanAudioFrame ---
