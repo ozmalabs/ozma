@@ -568,6 +568,16 @@ Windows runtime behavior has not yet been qualified.
   node control API accepts partial gain or mute updates to avoid overwriting
   the other field. These actions still report `experimental: true` and
   `applies_routes: false`, including when they also update an active relay.
+- Ozma widgets/control surfaces can select a saved route's output with the
+  explicit `audio.route.output` action. The descriptor names both the stable
+  route ID and the destination Plumb ID. The node checks that the saved Plumb
+  is a physical/virtual sink, that its stable endpoint appears exactly once in
+  a complete current inventory, and that the endpoint is active. Changing the
+  destination stops associated automatic experimental relays before saving;
+  the reconciler may start an opted-in relay again on its next fresh cycle.
+  Any active manual relay causes a conflict and remains untouched. The action
+  changes saved intent only: it reports `applies_routes: false` and does not
+  promise duplicate-free playback.
 - Read-only `GET /audio/routing-reconciliation-preview` evaluates fresh
   preflight eligibility against saved route associations and current relay
   status. It reports `would_start`, `would_stop`, `would_update_controls`,

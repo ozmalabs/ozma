@@ -478,6 +478,81 @@ mod multi_source_output_registry_tests {
     }
 }
 
+#[cfg(test)]
+mod saved_route_destination_tests {
+    use super::{
+        RelayRecord, WindowsProcessRelayManager, WindowsProcessRelayOrigin,
+        WindowsProcessRelayStatus,
+    };
+    use std::sync::mpsc::{self, TryRecvError};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn destination_change_rejects_manual_relay_without_stop_or_persist() {
+        let manager = WindowsProcessRelayManager::default();
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let status = Arc::new(Mutex::new(WindowsProcessRelayStatus {
+            route_id: "relay-1".to_owned(),
+            capture_group_id: "group-1".to_owned(),
+            verified_application_id: Some("exe:C:\\app.exe".to_owned()),
+            saved_route_id: Some("saved-route-1".to_owned()),
+            saved_mix_bus_id: None,
+            saved_mix_bus_fingerprint: None,
+            origin: WindowsProcessRelayOrigin::Manual,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+            target_process_id: 100,
+            endpoint_id: "endpoint-1".to_owned(),
+            experimental: true,
+            applies_routes: false,
+            duplicate_prevention_guaranteed: false,
+            status: "experimental_rendering_unverified".to_owned(),
+            input_packets_received: 1,
+            input_frames_received: 128,
+            silent_packets_received: 0,
+            latest_capture_qpc_position_100ns: None,
+            last_capture_to_submit_us: None,
+            source_sessions_initial: 1,
+            source_sessions_tracked: 1,
+            rendered_frames: 128,
+            queued_output_frames: None,
+            estimated_output_queue_ms: None,
+            relay_pcm_peak_dbfs: None,
+            dropped_frames: 0,
+            fanout_dropped_frames: 0,
+            source_session_poll_interval_ms: 500,
+            sources: Vec::new(),
+            detail: None,
+            error: None,
+        }));
+        manager.routes.lock().unwrap().insert(
+            "relay-1".to_owned(),
+            RelayRecord {
+                status: Arc::clone(&status),
+                group_id: "group-1".to_owned(),
+                stop: stop_tx,
+            },
+        );
+        let persisted = std::cell::Cell::new(false);
+
+        let error = manager
+            .update_saved_route_destination_with_persist("saved-route-1", || {
+                persisted.set(true);
+                Ok(())
+            })
+            .unwrap_err();
+
+        assert!(error.contains("manually started relay"));
+        assert!(!persisted.get());
+        assert_eq!(
+            status.lock().unwrap().status,
+            "experimental_rendering_unverified"
+        );
+        assert!(matches!(stop_rx.try_recv(), Err(TryRecvError::Empty)));
+    }
+}
+
 struct MultiSourceGroupSupervisor {
     group_id: String,
     outputs: Mutex<MultiSourceOutputRegistry<MultiSourceRelayOutput>>,
@@ -2830,6 +2905,83 @@ impl WindowsProcessRelayManager {
             }
         }
         for relay_id in multi_routes {
+            self.stop(&relay_id)?;
+            stopped += 1;
+        }
+        persist()?;
+        Ok(stopped)
+    }
+
+    /// Stop automatic relay owners before persisting a different destination.
+    /// Manual relays are left running and make the update fail so a control
+    /// surface cannot silently move a user-started output behind their back.
+    /// The reconciler may start the opted-in route again on its next fresh
+    /// graph cycle, using the new destination.
+    pub fn update_saved_route_destination_with_persist<F>(
+        &self,
+        saved_route_id: &str,
+        persist: F,
+    ) -> Result<usize, String>
+    where
+        F: FnOnce() -> Result<(), String>,
+    {
+        let _start = self
+            .start_gate
+            .lock()
+            .map_err(|_| "process relay start lock poisoned".to_owned())?;
+        let mut active = self
+            .routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?
+            .iter()
+            .filter_map(|(relay_id, record)| {
+                record.status.lock().ok().and_then(|status| {
+                    (status.saved_route_id.as_deref() == Some(saved_route_id)
+                        && status.status != "stopped"
+                        && status.status != "failed")
+                        .then(|| (relay_id.clone(), status.origin))
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let multi_outputs = self
+            .multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .values()
+            .flat_map(|group| {
+                group
+                    .route_ids()
+                    .into_iter()
+                    .filter_map(|relay_id| {
+                        group.status_for(&relay_id).and_then(|status| {
+                            status.lock().ok().and_then(|status| {
+                                (status.saved_route_id.as_deref() == Some(saved_route_id)
+                                    && status.status != "stopped"
+                                    && status.status != "failed")
+                                    .then(|| (relay_id, status.origin))
+                            })
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        active.extend(multi_outputs);
+        active.sort_by(|left, right| left.0.cmp(&right.0));
+        active.dedup_by(|left, right| left.0 == right.0);
+
+        if active
+            .iter()
+            .any(|(_, origin)| *origin == WindowsProcessRelayOrigin::Manual)
+        {
+            return Err(
+                "stop the manually started relay before changing its saved output destination"
+                    .to_owned(),
+            );
+        }
+
+        let mut stopped = 0;
+        for (relay_id, _) in active {
             self.stop(&relay_id)?;
             stopped += 1;
         }

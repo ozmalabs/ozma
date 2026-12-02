@@ -498,6 +498,29 @@ def test_remote_audio_route_and_bus_actions_require_stable_selectors(action: str
         WidgetControlAction(action=action, target="windows-node-id")
 
 
+def test_remote_route_output_action_requires_stable_destination_plumb() -> None:
+    descriptor = WidgetControlAction(
+        action="audio.route.output",
+        target="windows-node-id",
+        selector="saved-route-id",
+        destination_id="output-plumb-id",
+    )
+    assert descriptor.destination_id == "output-plumb-id"
+    with pytest.raises(ValidationError):
+        WidgetControlAction(
+            action="audio.route.output",
+            target="windows-node-id",
+            selector="saved-route-id",
+        )
+    with pytest.raises(ValidationError):
+        WidgetControlAction(
+            action="audio.route.gain",
+            target="windows-node-id",
+            selector="saved-route-id",
+            destination_id="output-plumb-id",
+        )
+
+
 def test_remote_mix_bus_mute_requires_boolean_descriptor_value() -> None:
     descriptor = WidgetControlAction(
         action="audio.mix_bus.mute",
@@ -639,6 +662,18 @@ def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
                         "session": "app:player.example",
                     },
                 },
+                {
+                    "id": "route-output",
+                    "role": "button",
+                    "label": "Use Studio Output",
+                    "action_id": "route-output-action",
+                    "control_action": {
+                        "action": "audio.route.output",
+                        "target": "node-a",
+                        "selector": "saved-route-id",
+                        "destination_id": "studio-output-plumb",
+                    },
+                },
             ]
         },
     )
@@ -670,9 +705,24 @@ def test_remote_media_widget_dispatches_transport_and_seek_with_session_context(
         },
     )
     assert seek.status_code == 200
+    output = client.post(
+        "/api/v1/apps/media-control-test/remote-display-ir/action",
+        json={
+            "frame_seq": 3,
+            "node_id": "route-output",
+            "action_id": "route-output-action",
+        },
+    )
+    assert output.status_code == 200
     assert controls.actions == [
         ("media.play", "node-a", "app:player.example", {"session": "app:player.example"}),
         ("media.seek", "node-a", 0.75, {"session": "app:player.example"}),
+        (
+            "audio.route.output",
+            "node-a",
+            None,
+            {"selector": "saved-route-id", "destination_id": "studio-output-plumb"},
+        ),
     ]
 
 

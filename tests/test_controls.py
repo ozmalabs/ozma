@@ -120,6 +120,31 @@ class TestControlManager(unittest.TestCase):
         self.assertEqual(request.full_url, "http://127.0.0.1:1234/audio/routing-intent/route%20%2Fone/controls")
         self.assertEqual(json.loads(request.data), {"gain_millidb": -24000})
 
+    def test_saved_route_output_control_uses_stable_destination_plumb_id(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"experimental":true,"applies_routes":false}'
+        response.code = 200
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "audio.route.output",
+                "node1",
+                None,
+                selector="route-1",
+                destination_id="output-plumb-1",
+            ))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["saved_only"])
+        self.assertFalse(result["applies_routes"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            json.loads(request.data), {"destination_id": "output-plumb-1"}
+        )
+
     def test_saved_route_toggle_rejects_stale_route_without_post(self):
         node = self.state.nodes["node1"]
         node.host = "127.0.0.1"

@@ -109,6 +109,7 @@ class WidgetControlAction(BaseModel):
         "audio.stream.mute",
         "audio.stream.toggle_mute",
         "audio.route.gain",
+        "audio.route.output",
         "audio.route.mute",
         "audio.route.toggle_mute",
         "audio.route.enable",
@@ -119,9 +120,10 @@ class WidgetControlAction(BaseModel):
     target: str = Field(min_length=1, max_length=128)
     session: str | None = Field(default=None, min_length=1, max_length=1024)
     selector: str | None = Field(default=None, min_length=1, max_length=8192)
+    destination_id: str | None = Field(default=None, min_length=1, max_length=128)
     muted: StrictBool | None = None
 
-    @field_validator("target", "session", "selector")
+    @field_validator("target", "session", "selector", "destination_id")
     @classmethod
     def reject_control_characters(cls, value: str | None) -> str | None:
         if value is not None and (
@@ -134,8 +136,8 @@ class WidgetControlAction(BaseModel):
     @model_validator(mode="after")
     def validate_action_fields(self) -> "WidgetControlAction":
         if self.action.startswith("media."):
-            if self.selector is not None or self.muted is not None:
-                raise ValueError("media actions use session, not selector or muted")
+            if self.selector is not None or self.muted is not None or self.destination_id is not None:
+                raise ValueError("media actions use session, not selector, destination_id or muted")
         else:
             if self.session is not None:
                 raise ValueError("audio actions use selector, not session")
@@ -143,6 +145,11 @@ class WidgetControlAction(BaseModel):
                 raise ValueError("audio actions require an explicit selector")
             if self.muted is not None and not self.action.endswith(".mute"):
                 raise ValueError("muted is only valid for an explicit mute action")
+            if self.action == "audio.route.output":
+                if self.destination_id is None:
+                    raise ValueError("audio.route.output requires a stable destination Plumb ID")
+            elif self.destination_id is not None:
+                raise ValueError("destination_id is only valid for audio.route.output")
             if self.action.startswith(("audio.route.", "audio.mix_bus.")):
                 try:
                     selector_bytes = len(self.selector.encode("utf-8"))
@@ -1384,6 +1391,7 @@ def build_ozma_apps_router(
                         descriptor.target,
                         action_value,
                         selector=selector,
+                        destination_id=descriptor.destination_id,
                     )
                     if isinstance(outcome, dict) and outcome.get("ok") is False:
                         raise OzmaAppError(

@@ -11216,11 +11216,73 @@ async fn audio_intent_put(
 #[serde(deny_unknown_fields)]
 struct AudioSavedRouteControlsRequest {
     enabled: Option<bool>,
+    destination_id: Option<String>,
     gain_millidb: Option<i32>,
     muted: Option<bool>,
     channel_map: Option<Vec<u8>>,
     #[serde(default)]
     clear_channel_map: bool,
+}
+
+fn validate_saved_route_output_destination(
+    document: &AudioIntentDocument,
+    graph: &AudioGraph,
+    destination_id: &str,
+) -> Result<String, String> {
+    if graph.truncated {
+        return Err(
+            "the current audio inventory is incomplete; refresh it before changing a route output"
+                .to_owned(),
+        );
+    }
+    let candidates = document
+        .plumbs
+        .iter()
+        .filter(|plumb| plumb.id == destination_id)
+        .collect::<Vec<_>>();
+    if candidates.len() != 1 {
+        return Err("destination_id must resolve to exactly one saved Plumb".to_owned());
+    }
+    let destination = candidates[0];
+    if !matches!(
+        destination.kind,
+        ozma_audio::AudioIntentPlumbKind::PhysicalDevice
+            | ozma_audio::AudioIntentPlumbKind::VirtualDevice
+    ) || !matches!(
+        destination.direction,
+        AudioDirection::Sink | AudioDirection::Bidirectional
+    ) {
+        return Err("destination Plumb must be a physical or virtual audio sink".to_owned());
+    }
+    let stable_endpoint_id = destination
+        .matching
+        .device
+        .as_ref()
+        .and_then(|device| device.stable_id.as_deref())
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "destination Plumb has no stable device ID".to_owned())?;
+    let endpoints = graph
+        .endpoints
+        .iter()
+        .filter(|endpoint| endpoint.id == stable_endpoint_id)
+        .collect::<Vec<_>>();
+    if endpoints.len() != 1 {
+        return Err(
+            "destination endpoint is missing or ambiguous in the current audio inventory"
+                .to_owned(),
+        );
+    }
+    let endpoint = endpoints[0];
+    if !matches!(
+        endpoint.direction,
+        AudioDirection::Sink | AudioDirection::Bidirectional
+    ) {
+        return Err("current destination endpoint is not a render sink".to_owned());
+    }
+    if !endpoint.active {
+        return Err("destination endpoint is not active; select a connected output".to_owned());
+    }
+    Ok(stable_endpoint_id.to_owned())
 }
 
 /// Persist bounded enable/gain/mute/map controls and update or restart live
@@ -11244,6 +11306,7 @@ async fn audio_saved_route_controls_post(
         Err(error) => return json_rejection(error),
     };
     if payload.enabled.is_none()
+        && payload.destination_id.is_none()
         && payload.gain_millidb.is_none()
         && payload.muted.is_none()
         && payload.channel_map.is_none()
@@ -11267,6 +11330,18 @@ async fn audio_saved_route_controls_post(
             return audio_intent_error_response(error);
         }
     }
+    if let Some(destination_id) = &payload.destination_id {
+        if destination_id.trim().is_empty()
+            || destination_id.len() > 128
+            || destination_id.chars().any(char::is_control)
+        {
+            return compat_error(
+                StatusCode::BAD_REQUEST,
+                "audio-route-destination-invalid",
+                "destination_id must be a stable Plumb ID of at most 128 bytes",
+            );
+        }
+    }
     if payload
         .gain_millidb
         .is_some_and(|gain| !(-60_000..=12_000).contains(&gain))
@@ -11282,6 +11357,18 @@ async fn audio_saved_route_controls_post(
     };
     let Some(store) = control.intent_store() else {
         return audio_intent_store_unsupported();
+    };
+    let destination_graph = if payload.destination_id.is_some() {
+        let snapshot_document = match store.load() {
+            Ok(document) => document,
+            Err(error) => return audio_intent_error_response(error),
+        };
+        match audio_graph_snapshot(control, snapshot_document, false).await {
+            Ok(graph) => Some(graph),
+            Err(response) => return response,
+        }
+    } else {
+        None
     };
     let mutation_lock = audio_intent_mutation_lock(store);
     let _mutation_guard = lock(&mutation_lock);
@@ -11301,6 +11388,27 @@ async fn audio_saved_route_controls_post(
             "route_id must resolve to exactly one saved route",
         );
     }
+    let validated_destination_id = if let Some(destination_id) = payload.destination_id.as_deref() {
+        let Some(graph) = destination_graph.as_ref() else {
+            return compat_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio-route-destination-inventory-unavailable",
+                "a fresh audio inventory is required to change route output",
+            );
+        };
+        if let Err(error) =
+            validate_saved_route_output_destination(&document, graph, destination_id)
+        {
+            return compat_error(
+                StatusCode::CONFLICT,
+                "audio-route-destination-unavailable",
+                &error,
+            );
+        }
+        Some(destination_id.to_owned())
+    } else {
+        None
+    };
     let Some(route) = document
         .routes
         .iter_mut()
@@ -11313,6 +11421,11 @@ async fn audio_saved_route_controls_post(
         );
     };
     let saved_route_id = route.id.clone();
+    let previous_destination_id = route.destination_id.clone();
+    if let Some(destination_id) = validated_destination_id {
+        route.destination_id = destination_id;
+    }
+    let destination_changed = route.destination_id != previous_destination_id;
     if let Some(enabled) = payload.enabled {
         route.enabled = enabled;
     }
@@ -11333,6 +11446,79 @@ async fn audio_saved_route_controls_post(
     route.muted = muted;
     route.channel_map = channel_map.clone();
     let enabled = route.enabled;
+    let current_destination_id = route.destination_id.clone();
+    let output_only_request = payload.destination_id.is_some()
+        && payload.enabled.is_none()
+        && payload.gain_millidb.is_none()
+        && payload.muted.is_none()
+        && payload.channel_map.is_none()
+        && !payload.clear_channel_map;
+    if output_only_request && !destination_changed {
+        return Json(serde_json::json!({
+            "ok": true,
+            "route_id": saved_route_id,
+            "destination_id": current_destination_id,
+            "destination_changed": false,
+            "saved_only": true,
+            "experimental": true,
+            "applies_routes": false,
+        }))
+        .into_response();
+    }
+    if destination_changed {
+        #[cfg(windows)]
+        let automatic_relays_stopped =
+            if let Some(manager) = control.process_relay_manager().cloned() {
+                match manager.update_saved_route_destination_with_persist(&saved_route_id, || {
+                    store
+                        .save(&document)
+                        .map_err(|error| format!("persist failed: {error}"))
+                }) {
+                    Ok(stopped) => stopped,
+                    Err(error) if error.starts_with("persist failed:") => {
+                        return compat_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "audio-route-destination-persist-failed",
+                            &error,
+                        );
+                    }
+                    Err(error) => {
+                        return compat_error(
+                            StatusCode::CONFLICT,
+                            "audio-route-destination-relay-conflict",
+                            &error,
+                        );
+                    }
+                }
+            } else {
+                if let Err(error) = store.save(&document) {
+                    return audio_intent_error_response(error);
+                }
+                0
+            };
+        #[cfg(not(windows))]
+        let automatic_relays_stopped = {
+            if let Err(error) = store.save(&document) {
+                return audio_intent_error_response(error);
+            }
+            0
+        };
+        return Json(serde_json::json!({
+            "ok": true,
+            "route_id": saved_route_id,
+            "destination_id": current_destination_id,
+            "destination_changed": true,
+            "enabled": enabled,
+            "gain_millidb": gain_millidb,
+            "muted": muted,
+            "channel_map": channel_map,
+            "automatic_relays_stopped": automatic_relays_stopped,
+            "live_update_status": if automatic_relays_stopped > 0 { "automatic_relays_stopped_for_destination_change" } else { "saved_for_next_relay_start" },
+            "experimental": true,
+            "applies_routes": false,
+        }))
+        .into_response();
+    }
     if channel_map_changed {
         #[cfg(windows)]
         let stopped_automatic = if let Some(manager) = control.process_relay_manager().cloned() {
@@ -16716,6 +16902,7 @@ mod tests {
         calls: Arc<Mutex<Vec<String>>>,
         failure: Option<AudioError>,
         active_eq: Arc<Mutex<Option<RoomEqApplication>>>,
+        extra_graph_nodes: Vec<AudioGraphNode>,
     }
 
     impl FakeAudioRouter {
@@ -16724,6 +16911,7 @@ mod tests {
                 calls: Arc::new(Mutex::new(Vec::new())),
                 failure: None,
                 active_eq: Arc::new(Mutex::new(None)),
+                extra_graph_nodes: Vec::new(),
             }
         }
 
@@ -16732,7 +16920,13 @@ mod tests {
                 calls: Arc::new(Mutex::new(Vec::new())),
                 failure: Some(error),
                 active_eq: Arc::new(Mutex::new(None)),
+                extra_graph_nodes: Vec::new(),
             }
+        }
+
+        fn with_extra_graph_nodes(mut self, nodes: Vec<AudioGraphNode>) -> Self {
+            self.extra_graph_nodes = nodes;
+            self
         }
 
         fn calls(&self) -> Vec<String> {
@@ -16826,19 +17020,21 @@ mod tests {
 
         async fn graph(&self) -> Result<AudioGraphSnapshot, AudioError> {
             self.record("graph".to_owned())?;
+            let mut nodes = vec![AudioGraphNode {
+                id: 1,
+                name: "ozma-vm1".to_owned(),
+                description: "Ozma VM 1".to_owned(),
+                media_class: "Audio/Sink".to_owned(),
+                default: true,
+                state: "RUNNING".to_owned(),
+                mute: false,
+                volume_percent: Some(75.0),
+                monitor_source: Some("ozma-vm1.monitor".to_owned()),
+                monitor_of_sink: None,
+            }];
+            nodes.extend(self.extra_graph_nodes.clone());
             Ok(AudioGraphSnapshot {
-                nodes: vec![AudioGraphNode {
-                    id: 1,
-                    name: "ozma-vm1".to_owned(),
-                    description: "Ozma VM 1".to_owned(),
-                    media_class: "Audio/Sink".to_owned(),
-                    default: true,
-                    state: "RUNNING".to_owned(),
-                    mute: false,
-                    volume_percent: Some(75.0),
-                    monitor_source: Some("ozma-vm1.monitor".to_owned()),
-                    monitor_of_sink: None,
-                }],
+                nodes,
                 streams: Vec::new(),
                 links: Vec::new(),
                 default_sink: Some("ozma-vm1".to_owned()),
@@ -24062,10 +24258,179 @@ mod tests {
     }
 
     fn audio_state_with_intent_store(store: Arc<AudioIntentStore>) -> ConnectionState {
+        audio_state_with_intent_store_and_router(store, Arc::new(FakeAudioRouter::new()))
+    }
+
+    fn audio_state_with_intent_store_and_router(
+        store: Arc<AudioIntentStore>,
+        router: Arc<FakeAudioRouter>,
+    ) -> ConnectionState {
         let (state, _) = input_state(SINK_FAKE_RECORDING);
-        let audio = AudioControl::configured(Arc::new(FakeAudioRouter::new()), None, "pipewire")
-            .with_intent_store(Some(store));
+        let audio =
+            AudioControl::configured(router, None, "pipewire").with_intent_store(Some(store));
         state.with_audio(Some(audio))
+    }
+
+    #[tokio::test]
+    async fn saved_route_output_control_rejects_disconnected_and_persists_active_sink() {
+        let directory = profile_directory("route-output-control");
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
+        let mut document = AudioIntentDocument::default();
+        document.plumbs = vec![
+            ozma_audio::AudioIntentPlumb {
+                id: "app".to_owned(),
+                name: "App".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::Application,
+                direction: AudioDirection::Source,
+                matching: ozma_audio::AudioMatchPreference {
+                    application_id: Some("exe:/app.exe".to_owned()),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "current-output".to_owned(),
+                name: "Current Output".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("pipewire.pulse.endpoint:ozma-vm1".to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "studio-output".to_owned(),
+                name: "Studio Output".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("pipewire.pulse.endpoint:ozma-vm2".to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+            ozma_audio::AudioIntentPlumb {
+                id: "disconnected-output".to_owned(),
+                name: "Disconnected Output".to_owned(),
+                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                direction: AudioDirection::Sink,
+                matching: ozma_audio::AudioMatchPreference {
+                    device: Some(ozma_audio::AudioDeviceMatch {
+                        stable_id: Some("pipewire.pulse.endpoint:gone".to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            },
+        ];
+        document.routes.push(ozma_audio::AudioIntentRoute {
+            id: "route-1".to_owned(),
+            source_id: "app".to_owned(),
+            destination_id: "current-output".to_owned(),
+            enabled: true,
+            experimental_auto_reconcile: true,
+            gain_millidb: -6000,
+            muted: false,
+            channel_map: None,
+        });
+        store.save(&document).unwrap();
+        let router =
+            Arc::new(
+                FakeAudioRouter::new().with_extra_graph_nodes(vec![AudioGraphNode {
+                    id: 2,
+                    name: "ozma-vm2".to_owned(),
+                    description: "Ozma VM 2".to_owned(),
+                    media_class: "Audio/Sink".to_owned(),
+                    default: false,
+                    state: "RUNNING".to_owned(),
+                    mute: false,
+                    volume_percent: Some(50.0),
+                    monitor_source: Some("ozma-vm2.monitor".to_owned()),
+                    monitor_of_sink: None,
+                }]),
+            );
+        let app = audio_router(audio_state_with_intent_store_and_router(
+            Arc::clone(&store),
+            router,
+        ));
+
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/route-1/controls",
+            serde_json::json!({"destination_id": "disconnected-output"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            store.load().unwrap().routes[0].destination_id,
+            "current-output"
+        );
+
+        let (status, body) = post_json(
+            &app,
+            "/audio/routing-intent/route-1/controls",
+            serde_json::json!({"destination_id": "studio-output"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["destination_id"], "studio-output");
+        assert_eq!(body["applies_routes"], false);
+        assert_eq!(
+            store.load().unwrap().routes[0].destination_id,
+            "studio-output"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn saved_route_output_destination_requires_an_active_unique_sink() {
+        let mut document = AudioIntentDocument::default();
+        document.plumbs.push(ozma_audio::AudioIntentPlumb {
+            id: "output".to_owned(),
+            name: "Output".to_owned(),
+            kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+            direction: AudioDirection::Sink,
+            matching: ozma_audio::AudioMatchPreference {
+                device: Some(ozma_audio::AudioDeviceMatch {
+                    stable_id: Some("endpoint-1".to_owned()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        });
+        let endpoint = AudioEndpoint {
+            id: "endpoint-1".to_owned(),
+            name: "Endpoint".to_owned(),
+            kind: AudioEndpointKind::Unknown,
+            direction: AudioDirection::Sink,
+            active: false,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime::default(),
+        };
+        let graph = AudioGraph {
+            endpoints: vec![endpoint],
+            ..Default::default()
+        };
+        assert!(validate_saved_route_output_destination(&document, &graph, "output").is_err());
+        let mut active_graph = graph.clone();
+        active_graph.endpoints[0].active = true;
+        assert!(
+            validate_saved_route_output_destination(&document, &active_graph, "output").is_ok()
+        );
+        active_graph
+            .endpoints
+            .push(active_graph.endpoints[0].clone());
+        assert!(
+            validate_saved_route_output_destination(&document, &active_graph, "output").is_err()
+        );
     }
 
     fn profile_directory(label: &str) -> std::path::PathBuf {

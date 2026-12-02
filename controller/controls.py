@@ -354,6 +354,7 @@ class ControlManager:
         *,
         session: str | None = None,
         selector: str | None = None,
+        destination_id: str | None = None,
     ) -> Any:
         """Execute an ozma action."""
         match action:
@@ -406,13 +407,16 @@ class ControlManager:
                 | "audio.stream.mute"
                 | "audio.stream.toggle_mute"
                 | "audio.route.gain"
+                | "audio.route.output"
                 | "audio.route.mute"
                 | "audio.route.toggle_mute"
                 | "audio.route.enable"
                 | "audio.route.disable"
             ):
                 if action.startswith("audio.route."):
-                    return await self._proxy_saved_route_control(target, selector, action, value)
+                    return await self._proxy_saved_route_control(
+                        target, selector, action, value, destination_id=destination_id
+                    )
                 return await self._proxy_audio_object_control(
                     target,
                     selector,
@@ -497,7 +501,13 @@ class ControlManager:
                 log.debug("Unknown action: %s", action)
 
     async def _proxy_saved_route_control(
-        self, target: str, selector: str | None, action: str, value: Any
+        self,
+        target: str,
+        selector: str | None,
+        action: str,
+        value: Any,
+        *,
+        destination_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist gain/mute for one saved route; this does not apply routing."""
         import urllib.error
@@ -513,6 +523,19 @@ class ControlManager:
             return {"ok": False, "status_code": 422, "code": "audio-route-selector-invalid", "detail": "saved route actions require an explicit route ID selector"}
         if action in {"audio.route.enable", "audio.route.disable"}:
             body = {"enabled": action == "audio.route.enable"}
+        elif action == "audio.route.output":
+            try:
+                destination_bytes = len(destination_id.encode("utf-8")) if isinstance(destination_id, str) else 0
+            except UnicodeEncodeError:
+                destination_bytes = 129
+            if (
+                not isinstance(destination_id, str)
+                or not destination_id.strip()
+                or destination_bytes > 128
+                or any(unicodedata.category(char) == "Cc" for char in destination_id)
+            ):
+                return {"ok": False, "status_code": 422, "code": "audio-route-destination-invalid", "detail": "route output action requires an explicit stable destination Plumb ID"}
+            body = {"destination_id": destination_id}
         elif action == "audio.route.gain":
             try:
                 gain_millidb = _normalized_route_gain_millidb(value)
@@ -583,7 +606,7 @@ class ControlManager:
                 "ok": True,
                 "supported": True,
                 "experimental": True,
-                "saved_only": action in {"audio.route.enable", "audio.route.disable"},
+                "saved_only": action in {"audio.route.enable", "audio.route.disable", "audio.route.output"},
                 "applies_routes": False,
                 "result": result,
             }
