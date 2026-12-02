@@ -2220,6 +2220,18 @@ function WindowsCoreAudioPanel({
             {routes.length} persisted route {routes.length === 1 ? 'intent' : 'intents'} · {routes.length ? [...new Set(routes.map((route) => route.status))].join(', ') : 'none'} · applies_routes: {String(appliesRoutes)}
           </p>
           <p className="text-xs text-oz-muted">Stored route intent is visible here; Windows routing is not currently applied.</p>
+          <p className="text-xs text-oz-muted">
+            Windows Volume Mixer can assign an output device to each app. This is a Windows-managed preference; Ozma cannot read or write it through the supported audio APIs.{' '}
+            <a
+              href="ms-settings:apps-volume"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-oz-accent underline underline-offset-2"
+            >
+              Open Windows Volume Mixer
+            </a>
+            .
+          </p>
           {changes?.observed && (
             <p className="text-xs text-oz-muted">
               Since the prior snapshot: {changes.endpoints_added.length ? `connected ${changes.endpoints_added.length} endpoint(s)` : ''}
