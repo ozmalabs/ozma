@@ -880,7 +880,7 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, or external `device-ir`).
+    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, `scd40`, `lis3dh`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
 
@@ -4231,6 +4231,18 @@ async fn run() -> std::process::ExitCode {
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
+                    "lis3dh" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "lis3dh")
+                        .ok_or_else(|| "embedded LIS3DH device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "device-ir" => external_device_ir
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
@@ -4243,7 +4255,7 @@ async fn run() -> std::process::ExitCode {
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, or device-ir"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, lis3dh, or device-ir"
                     )),
                 };
             match sensor {

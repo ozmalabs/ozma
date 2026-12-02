@@ -1,0 +1,55 @@
+{
+  "ir_version": 1,
+  "id": "lis3dh",
+  "name": "ST LIS3DH three-axis accelerometer",
+  "provenance": {
+    "source": "https://www.st.com/resource/en/datasheet/lis3dh.pdf",
+    "revision": "LIS3DH datasheet, DocID17530 Rev 2, December 2016",
+    "references": [
+      {"locator": "§6.1, Table 16, p.25: 7-bit I2C address 0x18 when SA0 is low; 0x19 when high", "confidence": "datasheet"},
+      {"locator": "§8.5, Table 24, p.34: WHO_AM_I register 0x0F reads 0x33", "confidence": "datasheet"},
+      {"locator": "§8.8, Tables 29–31, pp.35–36: CTRL_REG1 0x20 selects 100 Hz with ODR=0101 and enables XYZ", "confidence": "datasheet"},
+      {"locator": "§8.11, Tables 37–38, p.37: CTRL_REG4 0x23 BDU=1 and HR=1 select stable high-resolution output at ±2 g", "confidence": "datasheet"},
+      {"locator": "§3.2.1, Table 10, p.16 and §2.1, Table 4, p.10: high-resolution ±2 g sensitivity is 1 mg/digit; data is 12-bit left aligned", "confidence": "datasheet"},
+      {"locator": "§6.1, p.25: I2C SUB[7] enables register auto-increment for multiple-byte reads", "confidence": "datasheet"},
+      {"locator": "§7, Table 21, pp.31–32: boot procedure completes about 5 ms after power-up", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [
+    {"id": "i2c", "kind": "i2c", "address": 24, "ten_bit": false}
+  ],
+  "program": {
+    "init": [
+      {"op": "delay", "milliseconds": 5},
+      {"op": "write_read", "bus": "i2c", "write": [15], "read_length": 1, "into": "who_am_i"},
+      {"op": "let", "name": "identity", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "who_am_i"}, "offset": 0, "width": 1, "endian": "big", "signed": false}},
+      {"op": "assert", "condition": {"fn": "binary", "op": "equal", "left": {"fn": "var", "name": "identity"}, "right": {"fn": "const", "value": 51}}, "code": "lis3dh_identity_mismatch"},
+      {"op": "write", "bus": "i2c", "data": [32, 87]},
+      {"op": "write", "bus": "i2c", "data": [35, 136]},
+      {"op": "delay", "milliseconds": 70}
+    ],
+    "sample": [
+      {"op": "write_read", "bus": "i2c", "write": [168], "read_length": 6, "into": "xyz"},
+      {"op": "let", "name": "x_left", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 0, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "y_left", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 2, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "z_left", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "xyz"}, "offset": 4, "width": 2, "endian": "little", "signed": true}},
+      {"op": "let", "name": "x_mg", "value": {"fn": "binary", "op": "shift_right", "left": {"fn": "var", "name": "x_left"}, "right": {"fn": "const", "value": 4}}},
+      {"op": "let", "name": "y_mg", "value": {"fn": "binary", "op": "shift_right", "left": {"fn": "var", "name": "y_left"}, "right": {"fn": "const", "value": 4}}},
+      {"op": "let", "name": "z_mg", "value": {"fn": "binary", "op": "shift_right", "left": {"fn": "var", "name": "z_left"}, "right": {"fn": "const", "value": 4}}},
+      {"op": "emit", "output": "acceleration_x_mg", "value": {"fn": "var", "name": "x_mg"}},
+      {"op": "emit", "output": "acceleration_y_mg", "value": {"fn": "var", "name": "y_mg"}},
+      {"op": "emit", "output": "acceleration_z_mg", "value": {"fn": "var", "name": "z_mg"}}
+    ],
+    "controls": {}
+  },
+  "outputs": [
+    {"id": "acceleration_x_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2048, 2047], "provenance": {"source": "LIS3DH Rev. 2 §2.1, §3.2.1", "references": [{"locator": "High-resolution mode at ±2 g has sensitivity 1 mg/digit; output samples are signed 12-bit values left-aligned in the 16-bit registers", "confidence": "datasheet"}]}},
+    {"id": "acceleration_y_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2048, 2047], "provenance": {"source": "LIS3DH Rev. 2 §2.1, §3.2.1", "references": [{"locator": "High-resolution mode at ±2 g has sensitivity 1 mg/digit; output samples are signed 12-bit values left-aligned in the 16-bit registers", "confidence": "datasheet"}]}},
+    {"id": "acceleration_z_mg", "kind": "sensor", "unit": "mg", "decimal_places": 0, "range": [-2048, 2047], "provenance": {"source": "LIS3DH Rev. 2 §2.1, §3.2.1", "references": [{"locator": "High-resolution mode at ±2 g has sensitivity 1 mg/digit; output samples are signed 12-bit values left-aligned in the 16-bit registers", "confidence": "datasheet"}]}}
+  ],
+  "evidence": [
+    {"target": "/program/init", "references": [{"locator": "WHO_AM_I check, 100 Hz XYZ setup, BDU/high-resolution ±2 g mode and mode turn-on delay follow §7, §8.5, §8.8 and §8.11", "confidence": "datasheet"}]},
+    {"target": "/program/sample", "references": [{"locator": "§6.1 and §8.16–§8.18: auto-increment read of six little-endian output bytes; signed 12-bit high-resolution value is left-aligned and shifted right four bits", "confidence": "datasheet"}]}
+  ],
+  "limits": {"max_steps": 17, "max_total_delay_ms": 75, "max_transfer_bytes": 7, "max_repeat_count": 1, "max_variables": 9}
+}

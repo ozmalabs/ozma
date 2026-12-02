@@ -5,7 +5,7 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("build output dir"));
     for device_id in [
-        "si7021", "sht31", "ina219", "ina226", "bme280", "scd40", "ws2812",
+        "si7021", "sht31", "ina219", "ina226", "bme280", "scd40", "lis3dh", "ws2812",
     ] {
         let spec_path = manifest_dir.join(format!("../examples/device/{device_id}.device.json"));
         println!("cargo:rerun-if-changed={}", spec_path.display());

@@ -394,6 +394,19 @@ the exact `--i2c-allow 1:0x62` requirement are covered in
 [`docs/device-ir-scd40-acceptance.md`](device-ir-scd40-acceptance.md). This is
 transcript/provider-mock evidence only; no live SCD40 hardware was validated.
 
+**LIS3DH declarative accelerometer:** [`examples/device/lis3dh.device.json`](../examples/device/lis3dh.device.json)
+enables the address-map entry that the legacy Python reader never sampled.
+The artifact verifies the identity register, configures 100 Hz XYZ high-
+resolution ±2 g output with block-data-update, then uses the generic I²C
+multi-byte path and signed fixed-point conversion to emit mg values. The
+embedded `lis3dh` selector runs the spec through `DeviceIrSensor`; it does not
+add a LIS3DH-specific Rust driver. Datasheet vectors cover startup, identity
+rejection, register auto-increment and all three signed axes; a node provider
+test checks the exact `--i2c-allow 1:0x18` entry. See
+[`docs/device-ir-lis3dh-acceptance.md`](device-ir-lis3dh-acceptance.md). This
+adds a missing sensor definition rather than migrating implemented Python
+behavior; no live hardware validation is claimed.
+
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
 operator must configure an FD-capable SocketCAN link before execution. The node

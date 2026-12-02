@@ -969,6 +969,87 @@ mod tests {
         assert!(error.contains("--i2c-allow 1:0x62"));
     }
 
+    struct Lis3dhProviderBus;
+
+    impl i2c::I2cBackend for Lis3dhProviderBus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+            assert_eq!(bus, 1);
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [i2c::I2cRdwrOp {
+                    kind: Write(command), ..
+                }] if command == &[0x20, 0x57] || command == &[0x23, 0x88] => {
+                    Ok(vec![vec![]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command), ..
+                }, i2c::I2cRdwrOp { kind: Read(1), .. }] if command == &[0x0f] => {
+                    Ok(vec![vec![], vec![0x33]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command), ..
+                }, i2c::I2cRdwrOp { kind: Read(6), .. }] if command == &[0xa8] => {
+                    // -1234 mg, +500 mg and +1000 mg in 12-bit HR, left-aligned format.
+                    Ok(vec![vec![], vec![0xe0, 0xb2, 0x40, 0x1f, 0x80, 0x3e]])
+                }
+                _ => panic!("unexpected LIS3DH transaction: {messages:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn lis3dh_catalog_provider_uses_generic_sensor_and_exact_allowlist() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/lis3dh.device.json"))
+                .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x18".to_owned()])
+            .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Lis3dhProviderBus), Arc::new(UnusedSpi))
+                .unwrap();
+        let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
+        assert_eq!(sensor.address(), 0x18);
+        assert_eq!(sensor.sensor_type(), "lis3dh");
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(
+            latest["values"]["acceleration_x_mg"].as_f64(),
+            Some(-1234.0)
+        );
+        assert_eq!(latest["values"]["acceleration_y_mg"].as_f64(), Some(500.0));
+        assert_eq!(latest["values"]["acceleration_z_mg"].as_f64(), Some(1000.0));
+
+        let denied_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x19".to_owned()])
+            .unwrap();
+        let denied_state = BusState::with_backends(
+            denied_config,
+            Arc::new(Lis3dhProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(&artifact, denied_state, 1) {
+            Ok(_) => panic!("unallowlisted LIS3DH target must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("--i2c-allow 1:0x18"));
+    }
+
     #[test]
     fn sht31_address_override_is_allowlisted_and_reported() {
         let spec: ozma_device_ir::DeviceSpec =
