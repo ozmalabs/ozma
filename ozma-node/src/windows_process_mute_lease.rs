@@ -1,48 +1,58 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Reversible, bounded mute lease for current render sessions in a process tree.
+//! Reversible, bounded mute lease for render sessions in a process tree.
 //!
-//! Core Audio COM interfaces stay on the worker's MTA thread. This lease only
-//! covers processes and active sessions observed at acquisition; it does not
-//! monitor later process/session creation and cannot guarantee duplicate-free
-//! routing. It is an internal primitive and is not wired to a route API.
+//! Core Audio COM interfaces stay on the worker's MTA thread. Membership is
+//! polled while the lease is active. Polling cannot close the interval between
+//! a new process/session starting and the next mute operation, so this primitive
+//! does not guarantee duplicate-free routing. It remains internal and is not
+//! wired to a route API.
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-use windows::core::Interface;
+use windows::core::{Interface, PWSTR};
 use windows::Win32::Foundation::BOOL;
 use windows::Win32::Media::Audio::{
-    eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2,
+    eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
-    COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 
 use crate::windows_process_session_targets::process_tree;
 
 const MAX_ENDPOINTS: u32 = 256;
+const MAX_PROCESS_TREE: usize = 4096;
+const MAX_INSPECTED_SESSIONS: usize = 16_384;
 const MAX_MATCHED_SESSIONS: usize = 256;
+const MAX_TRACKED_SESSIONS: usize = MAX_MATCHED_SESSIONS * 2;
+const MEMBERSHIP_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug)]
 pub struct ProcessMuteLeaseInfo {
     pub target_pid: u32,
+    /// Process tree observed at initial acquisition; refreshes may update it.
     pub process_ids: Vec<u32>,
-    pub muted_session_count: usize,
+    /// Sessions covered at initial acquisition; this is not a live counter.
+    pub initial_session_count: usize,
 }
 
 enum Command {
     Restore(Sender<Result<(), String>>),
 }
 
-/// A worker-owned lease that mutes current active render sessions belonging to
-/// a target PID and its current descendants. Call `restore` to observe restore
-/// errors; dropping the lease requests restore and waits best-effort.
+/// A worker-owned lease that mutes current matching render sessions and polls
+/// for new ones. Call `restore` to observe restore errors; dropping the lease
+/// requests restore and waits best-effort.
 pub struct WindowsProcessMuteLease {
     pub info: ProcessMuteLeaseInfo,
     commands: Option<Sender<Command>>,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<JoinHandle<Result<(), String>>>,
 }
 
 impl WindowsProcessMuteLease {
@@ -72,24 +82,29 @@ impl WindowsProcessMuteLease {
         }
     }
 
-    /// Restore captured volume/mute values and wait for the worker to release
-    /// all COM interfaces. Errors report any setting Windows refused to restore.
+    /// Restore original mute states and release all COM interfaces. If a
+    /// refresh failure already caused automatic restoration, return that cause.
     pub fn restore(mut self) -> Result<(), String> {
         let (response_tx, response_rx) = mpsc::channel();
-        if let Some(commands) = self.commands.take() {
-            commands
-                .send(Command::Restore(response_tx))
-                .map_err(|_| "session-mute worker stopped before restore".to_owned())?;
-        }
-        let result = response_rx
-            .recv()
-            .map_err(|error| format!("could not receive restore result: {error}"))?;
-        if let Some(worker) = self.worker.take() {
-            worker
-                .join()
-                .map_err(|_| "session-mute worker panicked during restore".to_owned())?;
-        }
-        result
+        let command_sent = self
+            .commands
+            .take()
+            .is_some_and(|commands| commands.send(Command::Restore(response_tx)).is_ok());
+        let response = if command_sent {
+            response_rx.recv().ok()
+        } else {
+            None
+        };
+        let worker_result = self
+            .worker
+            .take()
+            .map(|worker| {
+                worker
+                    .join()
+                    .map_err(|_| "session-mute worker panicked during restore".to_owned())?
+            })
+            .unwrap_or_else(|| Ok(()));
+        response.unwrap_or(worker_result)
     }
 }
 
@@ -122,20 +137,48 @@ impl Drop for ComGuard {
     }
 }
 
+#[derive(Clone, Debug, Eq)]
+struct SessionKey {
+    endpoint_id: String,
+    session_id: String,
+    process_id: u32,
+}
+
+impl PartialEq for SessionKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.endpoint_id == other.endpoint_id
+            && self.session_id == other.session_id
+            && self.process_id == other.process_id
+    }
+}
+
+impl Hash for SessionKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.endpoint_id.hash(state);
+        self.session_id.hash(state);
+        self.process_id.hash(state);
+    }
+}
+
+struct SessionCandidate {
+    key: SessionKey,
+    volume: ISimpleAudioVolume,
+    original_muted: bool,
+}
+
 struct SavedSession {
     volume: ISimpleAudioVolume,
-    muted: bool,
+    original_muted: bool,
 }
 
 struct WorkerLease {
-    sessions: Vec<SavedSession>,
+    sessions: HashMap<SessionKey, SavedSession>,
     restored: bool,
 }
 
 impl WorkerLease {
     fn restore(&mut self) -> Result<(), String> {
-        let indexes = (0..self.sessions.len()).collect::<Vec<_>>();
-        let result = restore_sessions(&self.sessions, &indexes);
+        let result = restore_sessions(self.sessions.values());
         self.restored = result.is_ok();
         result
     }
@@ -144,8 +187,7 @@ impl WorkerLease {
 impl Drop for WorkerLease {
     fn drop(&mut self) {
         if !self.restored {
-            let indexes = (0..self.sessions.len()).collect::<Vec<_>>();
-            let _ = restore_sessions(&self.sessions, &indexes);
+            let _ = restore_sessions(self.sessions.values());
         }
     }
 }
@@ -154,44 +196,151 @@ fn mute_worker(
     target_pid: u32,
     commands: Receiver<Command>,
     startup: Sender<Result<ProcessMuteLeaseInfo, String>>,
-) {
+) -> Result<(), String> {
     let _com = match ComGuard::initialize() {
         Ok(guard) => guard,
         Err(error) => {
-            let _ = startup.send(Err(error));
-            return;
+            let _ = startup.send(Err(error.clone()));
+            return Err(error);
         }
     };
-    let result = acquire_on_worker(target_pid);
-    let (info, saved) = match result {
-        Ok(pair) => pair,
+    let (process_ids, candidates) = match enumerate_matching_sessions(target_pid) {
+        Ok(value) => value,
         Err(error) => {
-            let _ = startup.send(Err(error));
-            return;
+            let _ = startup.send(Err(error.clone()));
+            return Err(error);
         }
     };
+    let sessions = candidates
+        .into_iter()
+        .map(|candidate| {
+            (
+                candidate.key,
+                SavedSession {
+                    volume: candidate.volume,
+                    original_muted: candidate.original_muted,
+                },
+            )
+        })
+        .collect::<HashMap<_, _>>();
     let mut lease = WorkerLease {
-        sessions: saved,
+        sessions,
         restored: false,
     };
+    let initial_keys = lease.sessions.keys().cloned().collect::<Vec<_>>();
+    if let Err(error) = mute_saved_transactionally(&lease.sessions, &initial_keys) {
+        let _ = startup.send(Err(error.clone()));
+        return Err(error);
+    }
+    let info = ProcessMuteLeaseInfo {
+        target_pid,
+        process_ids,
+        initial_session_count: lease.sessions.len(),
+    };
     if startup.send(Ok(info)).is_err() {
-        return;
+        return lease.restore();
     }
 
-    match commands.recv() {
-        Ok(Command::Restore(response)) => {
-            let _ = response.send(lease.restore());
+    loop {
+        match commands.recv_timeout(MEMBERSHIP_POLL_INTERVAL) {
+            Ok(Command::Restore(response)) => {
+                let result = lease.restore();
+                let _ = response.send(result.clone());
+                return result;
+            }
+            Err(RecvTimeoutError::Disconnected) => return lease.restore(),
+            Err(RecvTimeoutError::Timeout) => {
+                if let Err(error) = refresh_membership(target_pid, &mut lease) {
+                    let restore = lease.restore();
+                    return Err(match restore {
+                        Ok(()) => format!(
+                            "process/session refresh failed; all leased mute states were restored: {error}"
+                        ),
+                        Err(restore_error) => format!(
+                            "process/session refresh failed ({error}); automatic restore also failed: {restore_error}"
+                        ),
+                    });
+                }
+            }
         }
-        Err(_) => {}
     }
 }
 
-fn acquire_on_worker(target_pid: u32) -> Result<(ProcessMuteLeaseInfo, Vec<SavedSession>), String> {
+fn refresh_membership(target_pid: u32, lease: &mut WorkerLease) -> Result<(), String> {
+    let (_process_ids, mut candidates) = enumerate_matching_sessions(target_pid)?;
+    let present = candidates
+        .iter()
+        .map(|candidate| candidate.key.clone())
+        .collect::<HashSet<_>>();
+    // Keep existing sessions muted if an application changes its mute state
+    // while the lease is active. The original state remains the restore value.
+    for candidate in candidates
+        .iter()
+        .filter(|candidate| lease.sessions.contains_key(&candidate.key))
+    {
+        if !candidate.original_muted {
+            unsafe { candidate.volume.SetMute(BOOL(1), std::ptr::null()) }.map_err(|error| {
+                format!("could not maintain mute on a matched session: {error}")
+            })?;
+        }
+    }
+    candidates.retain(|candidate| !lease.sessions.contains_key(&candidate.key));
+
+    // Snapshot all original mute states before changing any newly discovered
+    // session. Keep each in the worker's restore set before muting, so the
+    // full-lease rollback can retry if a per-refresh rollback fails.
+    let mut new_keys = Vec::with_capacity(candidates.len());
+    if lease.sessions.len().saturating_add(candidates.len()) > MAX_TRACKED_SESSIONS {
+        return Err(format!(
+            "tracked session set would exceed safety cap {MAX_TRACKED_SESSIONS}"
+        ));
+    }
+    for candidate in candidates {
+        new_keys.push(candidate.key.clone());
+        lease.sessions.insert(
+            candidate.key,
+            SavedSession {
+                volume: candidate.volume,
+                original_muted: candidate.original_muted,
+            },
+        );
+    }
+    mute_saved_transactionally(&lease.sessions, &new_keys)?;
+
+    let removed = lease
+        .sessions
+        .keys()
+        .filter(|key| !present.contains(*key))
+        .cloned()
+        .collect::<Vec<_>>();
+    for key in removed {
+        let session = lease.sessions.get(&key).expect("key came from session map");
+        unsafe {
+            session
+                .volume
+                .SetMute(BOOL(i32::from(session.original_muted)), std::ptr::null())
+        }
+        .map_err(|error| {
+            format!("could not restore a session that left the process tree: {error}")
+        })?;
+        lease.sessions.remove(&key);
+    }
+    Ok(())
+}
+
+fn enumerate_matching_sessions(
+    target_pid: u32,
+) -> Result<(Vec<u32>, Vec<SessionCandidate>), String> {
     if target_pid == 0 {
         return Err("target PID must be nonzero".to_owned());
     }
     let process_ids = process_tree(target_pid)?;
-    let process_set: std::collections::HashSet<u32> = process_ids.iter().copied().collect();
+    if process_ids.len() > MAX_PROCESS_TREE {
+        return Err(format!(
+            "process tree exceeds safety cap {MAX_PROCESS_TREE}"
+        ));
+    }
+    let process_set = process_ids.iter().copied().collect::<HashSet<_>>();
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
             .map_err(|error| format!("could not create Core Audio enumerator: {error}"))?;
@@ -205,10 +354,14 @@ fn acquire_on_worker(target_pid: u32) -> Result<(ProcessMuteLeaseInfo, Vec<Saved
         ));
     }
 
-    let mut matched = Vec::<(ISimpleAudioVolume, bool)>::new();
+    let mut inspected = 0usize;
+    let mut matched = Vec::new();
     for endpoint_index in 0..endpoint_count {
         let device = unsafe { devices.Item(endpoint_index) }
             .map_err(|error| format!("could not read render endpoint {endpoint_index}: {error}"))?;
+        let raw_endpoint_id = unsafe { device.GetId() }
+            .map_err(|error| format!("could not read render endpoint ID: {error}"))?;
+        let endpoint_id = take_pwstr(raw_endpoint_id)?;
         let manager: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|error| format!("could not activate session manager: {error}"))?;
         let sessions = unsafe { manager.GetSessionEnumerator() }
@@ -216,17 +369,26 @@ fn acquire_on_worker(target_pid: u32) -> Result<(ProcessMuteLeaseInfo, Vec<Saved
         let count = unsafe { sessions.GetCount() }
             .map_err(|error| format!("could not read endpoint session count: {error}"))?;
         for index in 0..count {
+            inspected += 1;
+            if inspected > MAX_INSPECTED_SESSIONS {
+                return Err(format!(
+                    "inspected session count exceeds safety cap {MAX_INSPECTED_SESSIONS}"
+                ));
+            }
             let session = unsafe { sessions.GetSession(index) }
                 .map_err(|error| format!("could not read endpoint session {index}: {error}"))?;
             let session: IAudioSessionControl2 = session
                 .cast()
                 .map_err(|error| format!("session lacks IAudioSessionControl2: {error}"))?;
-            if unsafe { session.GetState() }.ok() != Some(AudioSessionStateActive) {
+            if unsafe { session.GetState() }
+                .map_err(|error| format!("could not read session state: {error}"))?
+                == AudioSessionStateExpired
+            {
                 continue;
             }
-            let pid = unsafe { session.GetProcessId() }
+            let process_id = unsafe { session.GetProcessId() }
                 .map_err(|error| format!("could not read session process ID: {error}"))?;
-            if !process_set.contains(&pid) {
+            if !process_set.contains(&process_id) {
                 continue;
             }
             if matched.len() >= MAX_MATCHED_SESSIONS {
@@ -234,60 +396,71 @@ fn acquire_on_worker(target_pid: u32) -> Result<(ProcessMuteLeaseInfo, Vec<Saved
                     "matched session count exceeds safety cap {MAX_MATCHED_SESSIONS}"
                 ));
             }
+            let session_id = take_pwstr(
+                unsafe { session.GetSessionInstanceIdentifier() }
+                    .map_err(|error| format!("could not read session instance ID: {error}"))?,
+            )?;
             let volume: ISimpleAudioVolume = session.cast().map_err(|error| {
                 format!("matched session does not expose ISimpleAudioVolume: {error}")
             })?;
-            let muted = unsafe { volume.GetMute() }
+            let original_muted = unsafe { volume.GetMute() }
                 .map_err(|error| format!("could not read original session mute state: {error}"))?
                 .0
                 != 0;
-            matched.push((volume, muted));
+            matched.push(SessionCandidate {
+                key: SessionKey {
+                    endpoint_id: endpoint_id.clone(),
+                    session_id,
+                    process_id,
+                },
+                volume,
+                original_muted,
+            });
         }
     }
+    Ok((process_ids, matched))
+}
 
-    let mut saved = Vec::with_capacity(matched.len());
-    for (volume, muted) in matched {
-        saved.push(SavedSession { volume, muted });
-    }
+fn mute_saved_transactionally(
+    sessions: &HashMap<SessionKey, SavedSession>,
+    keys: &[SessionKey],
+) -> Result<(), String> {
     let mut changed = Vec::new();
-    for (index, session) in saved.iter().enumerate() {
-        if session.muted {
+    for key in keys {
+        let Some(session) = sessions.get(key) else {
+            continue;
+        };
+        if session.original_muted {
             continue;
         }
         if let Err(error) = unsafe { session.volume.SetMute(BOOL(1), std::ptr::null()) } {
-            changed.push(index); // Include possibly partially applied failing call.
-            let rollback = restore_sessions(&saved, &changed);
+            changed.push(key.clone()); // Include a call that may have partially applied.
+            let rollback = restore_saved_keys(sessions, &changed);
             return Err(match rollback {
-                Ok(()) => format!("Windows rejected session mute; prior changes were rolled back: {error}"),
-                Err(rollback_error) => format!("Windows rejected session mute ({error}); rollback also failed: {rollback_error}"),
+                Ok(()) => format!("Windows rejected session mute; changes from this refresh were rolled back: {error}"),
+                Err(rollback_error) => format!("Windows rejected session mute ({error}); refresh rollback also failed: {rollback_error}"),
             });
         }
-        changed.push(index);
+        changed.push(key.clone());
     }
-    Ok((
-        ProcessMuteLeaseInfo {
-            target_pid,
-            process_ids,
-            muted_session_count: saved.len(),
-        },
-        saved,
-    ))
+    Ok(())
 }
 
-fn restore_sessions(sessions: &[SavedSession], indexes: &[usize]) -> Result<(), String> {
+fn restore_saved_keys(
+    sessions: &HashMap<SessionKey, SavedSession>,
+    keys: &[SessionKey],
+) -> Result<(), String> {
     let mut errors = Vec::new();
-    for &index in indexes.iter().rev() {
-        let Some(session) = sessions.get(index) else {
+    for key in keys.iter().rev() {
+        let Some(session) = sessions.get(key) else {
             continue;
         };
-        // The lease never writes master volume, so preserve any volume change
-        // made by the application or user while the lease was active.
         if let Err(error) = unsafe {
             session
                 .volume
-                .SetMute(BOOL(i32::from(session.muted)), std::ptr::null())
+                .SetMute(BOOL(i32::from(session.original_muted)), std::ptr::null())
         } {
-            errors.push(format!("mute restore for session {index} failed: {error}"));
+            errors.push(format!("refresh rollback for session failed: {error}"));
         }
     }
     if errors.is_empty() {
@@ -295,4 +468,30 @@ fn restore_sessions(sessions: &[SavedSession], indexes: &[usize]) -> Result<(), 
     } else {
         Err(errors.join("; "))
     }
+}
+
+fn restore_sessions<'a>(sessions: impl Iterator<Item = &'a SavedSession>) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for session in sessions {
+        // The lease never writes master volume, so preserve any volume change
+        // made by the application or user while the lease was active.
+        if let Err(error) = unsafe {
+            session
+                .volume
+                .SetMute(BOOL(i32::from(session.original_muted)), std::ptr::null())
+        } {
+            errors.push(format!("mute restore failed: {error}"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+fn take_pwstr(value: PWSTR) -> Result<String, String> {
+    let converted = unsafe { value.to_string() };
+    unsafe { CoTaskMemFree(Some(value.as_ptr().cast())) };
+    converted.map_err(|error| format!("Core Audio returned invalid UTF-16: {error}"))
 }

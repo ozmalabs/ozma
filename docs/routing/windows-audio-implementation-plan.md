@@ -95,7 +95,8 @@ Windows runtime behavior has not yet been qualified.
   conversion against that endpoint's mix format and bounds render-buffer waits
   and packet drops. It is not wired into a route API and does not mute or
   reassign source sessions; using it alone would duplicate source playback.
-  Source-session handling and end-to-end routing remain unimplemented.
+  It remains separate from the opt-in source mute lease below; end-to-end
+  routing remains unimplemented.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
@@ -106,9 +107,14 @@ Windows runtime behavior has not yet been qualified.
   transactionally. It leaves master volume untouched, rolls back earlier mute
   changes if acquisition fails, offers explicit fallible restoration, and
   restores mute best-effort on drop. COM sessions stay on the lease worker
-  thread. It does not track newly created processes or
-  sessions, so it is not wired as routing and cannot guarantee duplicate
-  prevention. This primitive has not been validated on a Windows host.
+  thread. While active, it polls the bounded process tree and render-session set
+  every 500 ms, mutes new matching sessions, and restores sessions that leave
+  the matched set. A refresh failure triggers best-effort restoration of the
+  full lease and terminates the worker. Polling leaves a process/session
+  creation-to-mute window: the nominal interval is 500 ms, and the delay can be
+  longer if enumeration or OS control calls stall. This is not wired as routing
+  and does not guarantee duplicate prevention. It has not been validated on a
+  Windows host.
 
 The following are not yet implemented or validated:
 
