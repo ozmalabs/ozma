@@ -2,11 +2,14 @@
 
 **Status:** the Linux `connect-account` CLI supports hidden-prompt invite
 redemption/login, owner-scoped inventory, and logout with an origin-bound
-Secret Service session. The current Connect tunnel is an optional Linux
-kernel-WireGuard/TUN slice that requires administrative privileges. It does
-not satisfy standard alpha remote access on non-admin devices. A userspace,
-service-scoped remote-access path is a required alpha dependency and is not
-implemented by the current client contract. The Rust API/tunnel details and current constraints are in
+Secret Service session. The Linux kernel-WireGuard/TUN tunnel is an optional
+administrator-enabled IP mode, not the standard alpha path. Private Connect
+now has bounded grant-bound SDP/ICE signaling and proof-checked mTLS adapter
+admission implemented and synthetic-staging-accepted. The public Rust client
+has typed signal read/write methods, but lacks DataChannel integration; the
+controller adapter and end-to-end non-admin service path remain unimplemented
+and block alpha.
+The Rust client details and platform constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
 ## Boundary and platform scope
@@ -80,18 +83,21 @@ switch to a different Secret Service identity.
 
 #### Required alpha path: userspace service access
 
-- Define the service-access contract with the private Connect service before
-  implementing a client data path. The current public API exposes login,
-  inventory, device enrollment/configuration, and revocation; its device config
-  describes a WireGuard peer and does not grant an application service channel.
+- The service-access contract and private backend signaling/admission slice
+  are implemented and accepted in synthetic staging. The public Rust client
+  now has typed signal read/write methods, but they are not yet driven by a
+  WebRTC DataChannel offerer or controller adapter. Its device config describes
+  a WireGuard peer; it does not itself grant or establish an application
+  service channel. Keep Connect backend code private.
 - Let the user select an owned controller and a named, explicitly supported
   service. Keep the allowed service set and authorization bound to the signed-in
   account, enrolled device, and controller/node identity. Do not infer access
   from discovery or from possession of a WireGuard key.
 - Use an unprivileged WebRTC DataChannel for the fixed typed controller RPC.
   The client is the offerer and the controller-side adapter is the answerer.
-  Try direct ICE first, then use session-scoped TURN credentials to relay opaque
-  DTLS packets. TURN provides transport only; Connect authorization and
+  Try direct ICE first. TURN stays disabled until paired-peer destination
+  restrictions and abuse limits are implemented and proven; only then may it
+  relay opaque DTLS packets. TURN provides transport only; Connect authorization and
   controller JWT permissions remain separate. Do not prompt for elevation or
   install system routes during this flow.
 - Show service identity, authorization state, selected path (direct or
@@ -108,7 +114,7 @@ possible and force direct-path failure to prove TURN packet relay, then verify
 reconnect, revoke, expiry, Connect outage, and truthful path status without OS
 route changes.
 
-#### Next planned signaling and session admission work (not implemented)
+#### Private Connect signaling and session-admission status (staging accepted)
 
 - Implemented in the private server: enrollment accepts and validates an
   optional standard-base64 raw 32-byte Ed25519 `service_proof_public_key`,
@@ -123,8 +129,8 @@ route changes.
   change host routes. Unsupported platforms and custom stores without protected
   proof-key support omit the field and remain ineligible for service-session
   offers. Windows/macOS native-target compile CI is defined, but native-store
-  acceptance remains pending before claiming alpha support; no service channel
-  is implemented yet.
+  acceptance remains pending before claiming alpha support; no end-to-end
+  application service channel is implemented yet.
 - A Windows/macOS `ozma-client` native-target compile workflow is now defined;
   it checks the library and binaries on native Windows and macOS runners.
   This is a compile gate only and does not exercise the OS credential stores.
@@ -136,16 +142,26 @@ route changes.
   bindings; removal of a bound proof key during device cleanup; and removal of
   a pending proof key during registration cleanup. Each acceptance run must
   clean up all generated native-store entries, including after failed steps.
-- Add bounded Connect rendezvous for SDP offers/answers and trickled ICE only;
-  Connect must not forward DataChannel bytes. Bind signaling to the live grant,
-  selected controller, device, and service, with strict size and expiry limits.
-  Issue session-scoped, short-lived TURN credentials to both peers. TURN
-  credentials alone can authorize relaying to arbitrary peer IPs and ports, so
-  configure server-side allow/deny policies that block private, loopback,
-  link-local, and metadata-service destinations. Enforce allocation,
-  bandwidth, and lifetime quotas, and verify that a credential cannot be used
-  as a general UDP relay. Never put a Connect bearer token or TURN password in
-  a URL or log.
+- **Implemented and staging-accepted in private Connect:** bounded SDP/ICE
+  rendezvous uses separate user-bearer and paired-adapter mTLS directions,
+  exact live-grant/controller/device/service binding, ordered PostgreSQL
+  writes, request/session/rate/lifetime bounds, no-store responses, and
+  consume/revoke/expiry cleanup. Migration `0011_service_session_signals` is
+  deployed to the isolated staging database. Synthetic staging acceptance
+  passed concurrent offer serialization, client offer/ICE, adapter mTLS
+  offer-read/answer/ICE, Ed25519 challenge proof, one-time ticket consumption,
+  replay denial, and signaling closure/event purge on consume. Synthetic rows
+  were removed, the temporary client certificate was revoked, and its refreshed
+  CRL was deployed and verified at the edge. The backend code and hosted APIs
+  remain in the private Connect repository; none of them has been moved into
+  this public Ozma tree. Connect carries signaling only, never DataChannel
+  bytes.
+- **TURN remains disabled.** Do not issue TURN credentials until a deployed
+  peer-permission policy proves that a grant can relay only to its paired
+  WebRTC peer and blocks private, loopback, link-local, metadata-service, and
+  unpaired public destinations. Prove allocation, bandwidth, lifetime, and
+  abuse limits, and that credentials cannot be used as a general UDP relay.
+  Never put a Connect bearer token or TURN password in a URL or log.
 - The controller-side adapter answers the WebRTC offer. After DTLS establishes
   the DataChannel, it sends a fresh 32-byte challenge inside that encrypted
   channel. The client proof helper now signs the exact transcript: domain bytes
@@ -154,15 +170,25 @@ route changes.
   big-endian length, then the challenge bytes. This proves possession for the
   one-time grant challenge; it does not bind the signature to a particular
   DataChannel or DTLS transport, and the helper is not wired into channel
-  admission yet. The Connect server now has internal admission primitives that
-  verify this proof, recheck current ownership/lifecycle state, atomically
-  consume the grant, and issue/renew a short status lease when given an adapter
-  record from the verified private mTLS boundary. These helpers are not routed:
-  there is no adapter mTLS dependency or HTTP consume/status endpoint, so no
-  controller adapter can call them. The channel challenge, signer, and server
-  admission core are separate pieces and do not yet establish or admit a
-  DataChannel. TURN relays opaque DTLS packets; it cannot inspect or authorize
-  their contents and is not an application gateway.
+  admission yet. **DTLS channel binding is an open gate:** the W3C WebRTC API
+  exposes DTLS state and peer-certificate fingerprints but no DTLS exporter to
+  browser JavaScript ([WebRTC specification](https://www.w3.org/TR/webrtc/)).
+  The current webrtc-rs 0.11 `RTCDtlsTransport` also keeps its DTLS connection
+  private, so this app cannot access the underlying exporter even though the
+  lower-level DTLS crate implements exporter support. A native cross-stack
+  binding requires a public transport API or maintained library change plus
+  client/adapter test vectors. If that cannot be delivered, obtain an explicit
+  alpha decision to accept the live relay/proxy risk; the challenge and
+  one-time ticket alone do not prevent a live relay. Private Connect's proof
+  verification, atomic grant consume, short-lease renewal, and adapter mTLS
+  routes are implemented and passed the
+  synthetic staging acceptance above. The public `ConnectClient` now exposes
+  typed user-bearer signal read/write methods, but they are not yet called by a
+  WebRTC offerer or integrated with channel setup. No controller-side adapter
+  invokes the signer, consumes the grant, or renews
+  the lease yet, so there is still no established service channel. TURN remains
+  disabled pending paired-peer policy proof; if enabled later it will relay
+  opaque DTLS packets only, never authorize service requests.
 - Keep controller-user authentication separate from Connect account auth. The
   proposed selected-tester flow below provisions a local controller user and
   uses a fixed `auth.login` operation after channel admission; the adapter
@@ -176,13 +202,13 @@ route changes.
   unreachable, fail closed within 15 seconds. Polling current grant state is
   the initial alpha mechanism; a durable push/outbox can follow if measured
   needs justify it.
-- The typed offer client receives authorization offers, and the protected-key
-  API can sign the specified challenge transcript. No DataChannel challenge
-  exchange invokes that signer; no adapter verifies the proof or calls the
-  currently unrouted Connect admission helpers. The ticket therefore remains
-  unconsumed and no service channel is established. UI must not report the
-  service connected until the controller-side adapter accepts the session
-  through the routed admission flow.
+- The typed offer client receives authorization offers; `ConnectClient` can
+  now write client-direction signals and read adapter-direction signal batches;
+  the protected-key API can sign the specified challenge transcript. No
+  DataChannel setup calls these APIs yet, and no controller adapter invokes the
+  signer, consumes the ticket, authenticates to the controller, or renews a
+  lease. No end-to-end service channel is established. UI must not report
+  connected until that complete path is implemented and accepted.
 
 #### Service transport endpoint and DataChannel scope (selected; read-only RPC implemented)
 
@@ -195,22 +221,29 @@ route changes.
   relays opaque DTLS packets when direct ICE fails. There is no separate
   application-data gateway in this first WebRTC path, and Connect does not
   forward service bytes.
-- **Controller adapter placement (not implemented):** build a small
+- **Controller adapter placement (next implementation slice):** build a small
   `ozma-controller-service-adapter` sidecar alongside the Python controller,
   with its own Rust workspace/lockfile and only the `webrtc-rs` DataChannel
   dependencies. Do not extend `ozma-webrtc-native`: it is a node-side media
   helper with OpenH264/PipeWire dependencies and a Unix-socket protocol for
   video offers/candidates/bitrate, not the controller API. The new sidecar
-  must not expose an offer endpoint or accept peers until its Connect mTLS
-  identity is verified and the grant has been atomically consumed after the
-  Ed25519 challenge. Its only controller HTTP calls are the fixed
+  must not expose an offer endpoint or accept peers until DTLS channel binding
+  is implemented and confirmed for that session. Verify its registered Connect
+  mTLS identity, complete the binding proof, and only then atomically consume
+  the grant. No peers may be enabled before this channel-binding gate passes.
+  Private Connect's adapter mTLS boundary, consume/renew routes, and bounded
+  signaling are already deployed and staging-accepted; the sidecar is the next
+  implementation slice, gated on channel binding. Its only controller HTTP calls are the fixed
   `/api/v1/auth/token` and `/api/v1/remote-control` endpoints over the local
   trusted interface; it retains the selected user's controller JWT in memory
-  for that session and never substitutes Connect credentials. Start this
-  sidecar only after Connect's private mTLS listener/auth dependency,
-  consume/status contract, and bounded rendezvous are available. A standalone
-  transport skeleton now would have no admission gate and is not an alpha-safe
-  implementation slice.
+  for that session and never substitutes Connect credentials. Connect's
+  private mTLS listener/auth dependency, consume/status contract, and bounded
+  rendezvous are already available in staging; implementation of the sidecar
+  remains gated on channel binding.
+  The existing `ozma-controller-service` package contains a local DataChannel
+  test and fixed read-only RPC framing/dispatch, but it is not an integrated
+  sidecar and does not use the typed signal APIs, mTLS identity, or admission
+  flow.
 - **Implemented target-side slice:** `POST /api/v1/remote-control` accepts
   only `controller.summary`, `nodes.list`, and `nodes.get_status`. It uses
   strict request/response models, requires enabled controller authentication,
@@ -262,25 +295,31 @@ route changes.
   provisioning/identity federation is deferred. Code can start on the fixed adapter login contract
   and its credential-handling review, but end-to-end implementation must wait
   for the answerer/admission path and selected-tester UX to be designed.
-- **Proposed DataChannel RPC v1 framing (contract only; not implemented):** use
-  one ordered, reliable DataChannel and UTF-8 JSON messages. Every message is a
-  strict object with `version: 1`, `id` (a UUID string), and `type` (`request`,
-  `response`, or `error`). A request additionally contains `operation` and
-  `payload`; pre-authentication is limited to the single `auth.login` request
-  described above. After login, allowed operations are exactly
-  `controller.summary`, `nodes.list`, and `nodes.get_status`, with payload
-  fields matching the existing `/api/v1/remote-control` request model (`node_id` only for
-  `nodes.get_status`). A response echoes `id` and `operation` and carries the
-  existing typed `result`; an error echoes `id` and carries a bounded stable
-  error `code` and safe `message`. Reject unknown fields, versions, operations,
-  and malformed IDs; never accept URLs, paths, host/port, or transport
-  candidates inside RPC messages.
-- **Proposed resource limits:** maximum 64 KiB encoded message, 16 in-flight
+- **DataChannel RPC v1 framing and local transport experiment:** the public
+  `ozma-client/src/service_rpc.rs` defines strict typed request/response frames,
+  with an 8 KiB request bound and 64 KiB response bound. The isolated
+  `ozma-controller-service` crate tests a local loopback DataChannel and has a
+  fixed read-only dispatcher. These are local building blocks only: the crate
+  is not wired to Connect, controller authentication, or a remote sidecar. Use
+  one ordered, reliable DataChannel and UTF-8 JSON messages. The implemented
+  frame shape uses `contract_version`, `request_id`, `operation`, and optional
+  `node_id`; success frames echo the version, request ID, and operation with a
+  typed `result`, while error frames carry a finite `error.code` and no free-
+  form message. It supports only `controller.summary`, `nodes.list`, and
+  `nodes.get_status`; it does not yet encode the proposed `auth.login` request
+  or a `type`/`payload` envelope. The adapter must map these fields to the
+  controller's existing `/api/v1/remote-control` request model and maintain
+  controller authentication separately. Reject unknown fields, versions,
+  operations, and malformed IDs; never accept URLs, paths, host/port, or
+  transport candidates inside RPC messages.
+- **Proposed adapter runtime limits (not yet enforced end to end):** 16 in-flight
   requests, 30-second request deadline, 60-second idle timeout, and 30 requests
-  per second with a burst of 60 per session. Reject oversized frames before
-  JSON parsing, close on repeated protocol violations, and close on channel
-  loss. V1 has no chunking, binary payloads, streaming responses, or arbitrary
-  method calls; any display/media feature needs a separately reviewed contract.
+  per second with a burst of 60 per session. The local framing bounds requests
+  to 8 KiB and responses to 64 KiB; enforce frame limits before parsing in the
+  adapter. Reject oversized frames before JSON parsing, close on repeated
+  protocol violations, and close on channel loss. V1 has no chunking, binary
+  payloads, streaming responses, or arbitrary method calls; any display/media
+  feature needs a separately reviewed contract.
 - The adapter must bind the channel to the admitted grant's exact device,
   controller, and service tuple, but must still call the existing target RPC
   under a real controller JWT so target-side scopes and node permissions are

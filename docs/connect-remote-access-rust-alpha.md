@@ -9,9 +9,12 @@ scope, and external acceptance gates.
 **Alpha status:** the CLI/account and owner-scoped API work is usable without
 administrative privileges. `LinuxConnectTunnel` is an experimental,
 administrator-enabled IP-access option; its kernel WireGuard/TUN setup needs
-root and is not the standard alpha remote-access path. The current Connect
-client contract has no userspace application-service channel, so non-admin
-remote service access remains unimplemented and is an alpha blocker. See the
+root and is not the standard alpha remote-access path. Private Connect now has
+bounded signaling and proof-checked mTLS admission deployed and synthetically
+accepted in staging. The public Rust client has typed user-bearer signal
+read/write methods, but they are not yet wired to a WebRTC DataChannel or
+controller adapter. The end-to-end non-admin service path remains an alpha
+blocker. See the
 [integration plan](connect-remote-access-integration-plan.md).
 
 `ozma-client` now exposes `ConnectClient`, a native HTTP API client for the
@@ -27,6 +30,10 @@ client device. It covers:
 - `POST /api/v1/devices` for enrollment, `DELETE
   /api/v1/devices/{device_id}` for revocation, and `GET
   /api/v1/devices/{device_id}/config` for configuration reads.
+- `POST /api/v1/service-sessions` for an authorization offer, plus bounded
+  `POST`/`GET /api/v1/service-sessions/{id}/signals` client-role methods. These
+  only broker SDP/ICE through private Connect; they do not establish or admit a
+  DataChannel. No adapter mTLS credential is stored or used by this client.
 
 `ConnectSession` owns distinct access and refresh token types. Tokens are not
 serializable, `Debug` redacts them, the Connect HTTP client does not install a
@@ -85,9 +92,19 @@ The key provides a helper to sign the defined one-time controller-service
 admission challenge after validating the offer tuple and matching public key.
 The transcript binds the session, device, controller, fixed service, and fresh
 32-byte challenge; it does not bind to a particular DataChannel or DTLS
-transport. This helper is not yet wired into a channel or adapter admission
-flow. Windows/macOS compile CI is defined, while native credential-store
-acceptance remains pending before claiming those platforms alpha-supported.
+transport. The private Connect signaling, consume, and lease endpoints are
+implemented and passed synthetic staging acceptance; their backend remains in
+the private repository. `ConnectClient` now has typed methods to read and write
+the bounded client-direction signals, but no DataChannel setup calls them yet.
+No client invokes the signer during channel admission or consumes a grant
+through a controller-side adapter. The current W3C WebRTC browser API exposes
+DTLS state and certificate fingerprints but no DTLS exporter to JavaScript;
+the current webrtc-rs 0.11 `RTCDtlsTransport` similarly does not expose its
+underlying DTLS connection to the application. Resolve this channel-binding
+gate with a reviewed native API/library change and cross-stack vectors, or make
+an explicit alpha decision about the residual live relay/proxy risk. Windows/
+macOS compile CI is defined, while native credential-store acceptance remains
+pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
 `10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
 and a resolved relay endpoint. It reports connected only after a recent kernel
@@ -98,7 +115,9 @@ can be retried.
 
 `cargo check -p ozma-client` passes with the installed stable Rust toolchain
 and the PipeWire clang include path configured. Formatting and whitespace checks
-also pass. No test suite or real remote network flow has been run. The optional
+also pass. The focused signal API test and complete `ozma-client` test suite
+pass; no DataChannel integration test or real remote service flow has been run.
+The optional
 Linux IP tunnel requires root, `ip`, `wg`, WireGuard kernel support, and an
 unlocked Secret Service; it is not the default alpha path. The CLI currently
 does not start or stop tunnels. Running the whole client as root can select a
@@ -140,10 +159,14 @@ service origin, for example `https://connect.example`; the client appends the
 
 ## Remaining work before alpha remote-access acceptance
 
-1. Define the missing userspace service-access contract with private Connect;
-   then implement and accept a non-admin external flow with named controller
-   and node services, direct-path attempt, authorized relay fallback, reconnect,
-   and revoke/expiry.
+1. Wire the client's typed signal methods into a WebRTC offerer and implement
+   the controller adapter: direct ICE, channel admission, fixed read-only
+   controller RPC, and lease/revoke handling against private Connect. The
+   private signaling and admission endpoints are already staging-accepted.
+   Resolve and confirm DTLS channel binding before consuming a grant or
+   enabling any peer; no peers may be enabled before this gate passes. Keep TURN disabled
+   until paired-peer policy and abuse limits are proven, then accept the
+   complete non-admin flow externally.
 2. Exercise failure recovery for that service path, including pending
    authorization, API timeouts, relay loss/restart, network changes, and
    Secret Service restart.
