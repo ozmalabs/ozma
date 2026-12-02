@@ -125,6 +125,8 @@ Windows runtime behavior has not yet been qualified.
   `keep_selected_routes`. It shows the observed system output, selected target
   presence/activity, and graph policy status. These values are desired intent
   only; Ozma does not call `SetDefault` or enforce the target after hot-plug.
+  The supported API boundary and virtual-endpoint path are recorded in the
+  [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
   works when that node has its optional intent store enabled. The Audio page
   also groups stable app identities against output endpoints in a bounded
