@@ -2288,7 +2288,12 @@ pub fn router(service: Option<SerialService>) -> Router {
         .route("/serial/state", get(legacy_state_handler))
         .route("/serial/buffer", get(legacy_buffer_handler))
         .route("/serial/text", get(legacy_text_handler))
-        .route("/serial/write", post(write_handler))
+        .route(
+            "/serial/write",
+            post(write_handler).layer(axum::extract::DefaultBodyLimit::max(
+                MAX_LEGACY_SEND_BODY_BYTES,
+            )),
+        )
         .route(
             "/serial/send",
             post(legacy_send_handler).layer(axum::extract::DefaultBodyLimit::max(
@@ -2471,13 +2476,20 @@ async fn legacy_send_handler(
 
 async fn write_handler(
     State(state): State<SerialRouteState>,
-    body: Option<Json<SerialWriteRequest>>,
+    body: Result<Json<SerialWriteRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let Some(service) = state.service else {
         return not_configured();
     };
-    let Some(Json(request)) = body else {
-        return SerialError::InvalidPayload.into_response();
+    let Json(request) = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return SerialError::PayloadTooLarge {
+                max: MAX_LEGACY_SEND_BODY_BYTES,
+            }
+            .into_response()
+        }
+        Err(_) => return SerialError::InvalidPayload.into_response(),
     };
     let result = tokio::task::spawn_blocking(move || service.write(request)).await;
     match result {
@@ -3807,6 +3819,26 @@ mod tests {
 
         let (status, body) = post(&app, "/serial/write", json!({"text": "toolong"})).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body_json(&body)["code"], "serial.payload-too-large");
+    }
+
+    #[tokio::test]
+    async fn write_rejects_oversized_encoded_request_body() {
+        let service = SerialService::fake(test_config("/dev/fake-serial-body"), b"", false);
+        let app = router(Some(service));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/serial/write")
+                    .header("content-type", "application/json")
+                    .body(Body::from(vec![b'x'; MAX_LEGACY_SEND_BODY_BYTES + 1]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(body_json(&body)["code"], "serial.payload-too-large");
     }
 
