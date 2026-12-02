@@ -1,0 +1,221 @@
+# Windows Audio Implementation Plan
+
+**Status:** Proposed
+**Parent specification:** [Audio Routing](audio.md)
+
+## Goal
+
+Deliver a native Windows audio graph that provides configurable app-to-app and
+app-to-device routing, mixing, endpoint management, and media controls through
+Ozma's UI. PipeWire is the feature reference; Windows APIs and drivers are the
+implementation. Users should not need VoiceMeeter.
+
+This plan builds on the current Ozma audio graph and preserves existing Linux
+PipeWire behavior. It does not assume the Windows backend can control every
+application: streams that select an exclusive or private audio path must be
+identified as limitations in the UI.
+
+## Current starting point
+
+- `agent/multiseat/audio_windows.py` enumerates endpoints through PowerShell or
+  pycaw, defers sink creation, and records seat assignments. Its current
+  `assign_output` may call `Set-AudioDevice`, which changes the Windows default
+  rather than implementing independent per-app routing.
+- `ozma-audio` contains audio frame, processing, PipeWire, and ALSA code, but no
+  native Windows graph backend.
+- The controller's audio API and `controller/ui/src/pages/Audio.tsx` expose a
+  PipeWire-shaped graph today. The UI will need a backend-neutral contract
+  before it can manage Windows streams.
+- `docs/routing/audio.md` already defines persistent Plumbs, routes, channel
+  mapping, mixing, and the Windows backend requirements. This plan turns those
+  requirements into an implementation sequence.
+
+## Milestone 0 — Prove the Windows audio path
+
+Build a small Windows-only technical spike before committing to a driver or
+making broad API changes.
+
+- Enumerate render and capture endpoints with stable IDs, names, state,
+  supported formats, channel layouts, and default roles.
+- Capture system loopback and per-process loopback where supported. Identify
+  whether the original stream can be muted or reassigned reliably enough to
+  avoid duplicate audio when Ozma processes and re-renders it.
+- Play to a selected physical endpoint and measure round-trip latency, device
+  removal recovery, and clock drift for two output devices.
+- Enumerate Windows media sessions and inspect metadata, playback state, and
+  which transport commands each session accepts.
+- Evaluate a maintained signed Sysvad-derived virtual audio driver for the
+  needed render and capture endpoints. Record its license, signature chain,
+  supported Windows versions, channel limits, installation privileges,
+  update path, and redistribution terms.
+- Probe `IAudioChannelConfig` on representative physical devices. Separate
+  endpoint configuration controls from channel mapping Ozma can perform in
+  software.
+
+**Exit gate:** demonstrate one source app routed through Ozma to a physical
+output and to a virtual capture endpoint, with no duplicate playback; capture
+one app independently of another; recover from endpoint removal; and document
+which apps and driver paths cannot be controlled. If the candidate driver
+cannot meet requirements or cannot be redistributed, estimate a Sysvad-derived
+Ozma driver and its Microsoft signing/release costs before proceeding.
+
+## Milestone 1 — Define the backend-neutral control contract
+
+Extend the routing graph and controller API before making the page Windows-
+specific.
+
+- Model endpoint, application stream, virtual endpoint, route, mix bus,
+  channel map, and media session as distinct objects with durable Ozma IDs and
+  transient runtime IDs.
+- Report backend capabilities per endpoint and per stream: route, capture,
+  playback, volume, mute, channel configuration, media metadata, and available
+  transport commands.
+- Represent desired routes separately from runtime realization, including
+  active, absent, blocked, degraded, and unsupported states with reason codes.
+- Add an explicit default-device policy: follow Windows, or keep the selected
+  outputs and per-app routes. Store endpoint identity robustly and handle
+  endpoint re-enumeration without losing the user's selection.
+- Version the API contract and keep PipeWire graph responses compatible while
+  the UI migrates to the common model.
+
+**Exit gate:** the same controller/UI data model can describe a PipeWire graph
+and a mocked Windows graph without backend-specific branching in the route
+editor.
+
+## Milestone 2 — Implement the Windows audio service
+
+Implement the service behind the contract using native Windows audio APIs.
+Keep the existing PipeWire adapter unchanged.
+
+- Put the reusable graph and route policy in `ozma-audio`; keep Windows COM,
+  WASAPI, and WinRT bindings in a Windows-only module or a small companion
+  crate if that gives cleaner dependency and packaging boundaries.
+- Use MMDevice APIs for endpoint discovery, endpoint state, default-role
+  notifications, and device lifecycle. Keep COM callback work bounded and
+  transfer state changes onto the service's async control loop.
+- Use WASAPI shared-mode clients for capture and render. Add process-loopback
+  capture where supported, session volume/mute controls, format conversion,
+  bounded buffers, and explicit latency reporting.
+- Implement graph mixing, gains, mute/solo, channel mapping, and filter stages
+  in user mode. Do not put routing policy or the UI in the kernel driver.
+- Preserve routes as app streams start, stop, and restart. Use executable/app
+  identity plus user overrides instead of transient session IDs.
+- Do not change the system default endpoint as a side effect of choosing a
+  route. Any action that changes Windows defaults must be explicit and
+  reversible.
+
+**Exit gate:** the service can enumerate, observe, capture, mix, render, and
+reconcile desired routes without the dashboard or PowerShell audio modules.
+
+## Milestone 3 — Add virtual endpoints and installer lifecycle
+
+- Integrate the signed candidate driver behind a versioned installer
+  component, if Milestone 0 validates its functionality, signature, license,
+  and redistribution terms.
+- Expose stable Ozma render and capture endpoints to ordinary Windows apps.
+  Verify sample rates, channel counts, shared-mode formats, reconnect, sleep,
+  upgrade, rollback, and uninstall behavior.
+- If no candidate meets the requirements, make the go/no-go decision for a
+  Sysvad-derived Ozma driver. Keep it minimal: endpoint transport only; all
+  graph management remains in user mode. Include Microsoft signing and driver
+  support as release requirements.
+- Make driver status visible to Ozma. Missing, blocked, or incompatible
+  drivers must produce an actionable state; never claim app-to-app routing is
+  active when the required endpoint is unavailable.
+- Preserve endpoint IDs and user settings across driver updates wherever the
+  Windows driver model permits.
+
+**Exit gate:** a clean Windows installation can install, use, upgrade, and
+remove the endpoint component without manual test-signing or instructions to
+disable Windows security.
+
+## Milestone 4 — Ship the Ozma mixer and routing UI
+
+Replace the PipeWire-only assumptions in the Audio page with the common graph
+contract.
+
+- Show active and saved application Plumbs, physical/virtual devices, network
+endpoints, stream activity, format, latency, and capability limitations.
+- Let users create and rename buses and routes, connect one source to multiple
+destinations, set per-route gain/mute, and choose channel mappings.
+- Provide a simple default view and an editable graph/matrix view; expose
+  detailed controls only when the user opens a Stream, route, bus, or device.
+- Add per-app route persistence and easy assignment for apps that are not
+currently playing. Show when the app has to be launched or configured to use
+an Ozma endpoint.
+- Add `Follow Windows default` and `Keep my routes` policies with a visible
+current physical destination. Show a hot-plug change and let the user override
+it; do not silently redirect a pinned route.
+- Reuse Ozma's existing widget/control-surface model for mute, volume, route,
+  bus, monitor, and media actions instead of hardcoding a single console
+  layout.
+
+**Exit gate:** a user can build and save a multi-app, multi-output mix in Ozma,
+restart the apps and Ozma, and see the same route intent restored.
+
+## Milestone 5 — Add endpoint configuration and media controls
+
+- Surface supported device formats, channel layouts, and device controls from
+  Windows. Use native controls when supported; otherwise offer software
+  channel mapping and label it clearly as graph processing.
+- Provide a speaker setup flow that tests channel order and lets users save a
+  layout per endpoint. Do not write undocumented registry settings or imply
+  that software remapping reconfigured hardware.
+- Associate Global System Media Transport Controls sessions with application
+  Plumbs using app identity. Show title, artist, artwork when available,
+  playback state, and timeline.
+- Expose only supported media commands (play/pause, previous/next, seek, etc.)
+  and report command acceptance. A missing controllable session must not hide
+  the application's audio route.
+- Make media actions available to Ozma widgets and external control surfaces.
+
+**Exit gate:** media metadata and controls work for cooperating players, and
+unsupported sessions or speaker-layout operations have clear per-capability
+status.
+
+## Milestone 6 — Reliability and release qualification
+
+- Exercise endpoint hot-plug, Bluetooth profile changes, HDMI/display changes,
+  USB interfaces, default-role changes, sleep/resume, app restarts, and driver
+  restart while preserving selected route policy.
+- Validate common desktop apps, browsers, conferencing apps, games, DAWs, and
+  applications that use exclusive or vendor-specific audio paths. Document
+  limitations and recovery steps.
+- Measure latency, drift, CPU, memory, and underruns across common sample
+  rates, channel layouts, and simultaneous routes. Add bounded buffering and
+  fail-safe behavior so a service or plugin failure does not leave a silent
+  route appearing healthy.
+- Qualify driver signing, installer elevation prompts, clean install, update,
+  rollback, removal, and Windows security configurations. Keep a supported
+  driver version matrix and release notes.
+- Keep media transport control optional and isolate it from real-time audio
+  so a stalled media session cannot interrupt playback.
+
+## Recommended first release slice
+
+Target a useful MVP before advanced DAW features:
+
+1. Endpoint and app-session discovery with capability reporting.
+2. Persistent per-app routing to physical devices, plus an Ozma virtual render
+   and capture endpoint for generic app-to-app paths.
+3. A simple custom Ozma mixer with multiple outputs, gain, mute, and meters.
+4. Follow-default versus keep-route hot-plug policy.
+5. Basic Windows media session metadata and play/pause/next/previous where
+   supported.
+
+Defer VST hosting, ASIO device aggregation, sample-accurate inter-device sync,
+and room correction on Windows until the core route and driver lifecycle are
+stable. Keep the graph schema capable of representing them so the MVP does not
+lock Ozma into a fixed bus layout.
+
+## Main risks and decisions
+
+| Risk or decision | Plan |
+|---|---|
+| Driver signing, license, and maintenance burden | Validate reusable signed driver first; gate custom driver work on real gaps and a funded signing/release plan. |
+| Capturing and replaying app audio can duplicate sound or add latency | Prove source muting/reassignment and latency in Milestone 0; prefer routing into virtual endpoints where possible. |
+| Windows default-device behavior may change on hot-plug | Store explicit user policy, observe endpoint events, and use the Ozma virtual endpoint as an opt-in stable default. |
+| App support varies, especially exclusive/vendor audio paths | Report capabilities and route status per stream; expose manual endpoint choice or unsupported state rather than pretending full control. |
+| Physical speaker configuration is driver-specific | Use supported Windows endpoint controls and fall back to explicit Ozma software mapping. |
+| Media control support varies by application | Treat sessions and individual commands as optional capabilities associated with, but distinct from, audio routes. |
+| Real-time audio must remain stable while control/UI changes | Keep real-time graph work independent from controller, media session, and widget event loops. |

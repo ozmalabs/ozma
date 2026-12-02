@@ -181,6 +181,62 @@ configuration MUST remain in the Ozma model rather than being equated with a
 transient PipeWire object. Other backends (including Windows audio graphs and
 remote transports) use equivalent adapters.
 
+#### Windows audio backend
+
+On Windows, PipeWire is the feature reference, not a runtime dependency. A
+native Ozma audio service MUST implement the same logical graph using Windows
+audio APIs. It MUST support generic application-to-application routing,
+application-to-device routing, and mixing, with configurable Ozma UI controls
+rather than a fixed set of mixer strips or buses. Applications, virtual
+endpoints, physical devices, and network endpoints MUST be representable in
+the same Ozma graph.
+
+The backend SHOULD use Windows' existing audio capabilities when they meet the
+requested behavior, including per-application endpoint preferences, supported
+formats, channel layouts, and device controls. Capability support MUST be
+queried per endpoint. For example, Windows exposes `IAudioChannelConfig`, but
+changing a physical endpoint's speaker configuration through it depends on
+support from that endpoint's driver. When hardware configuration is not
+available, Ozma MAY provide software channel mapping or mixing in its graph;
+the UI MUST distinguish that from changing the physical device configuration.
+
+WASAPI system and process loopback MAY be used for observing or capturing
+application audio. A signed virtual audio endpoint driver is required when
+applications must select Ozma as a render or capture device. The driver
+provides endpoints; the Ozma audio service owns graph routing and mixing. The
+implementation SHOULD first evaluate a maintained, compatible, signed
+Sysvad-derived driver. An Ozma-maintained driver SHOULD be considered only if
+existing drivers cannot provide the required endpoints or distribution
+control. Driver install, update, and removal MUST be part of the Ozma product
+lifecycle.
+
+Windows can select a new default endpoint when devices are added, removed, or
+re-enumerated. The backend MUST observe endpoint and default-role changes and
+preserve saved routes according to an explicit user policy: follow Windows'
+default, or keep the selected physical output and per-application routes. In
+keep-route mode, a newly attached endpoint MUST NOT silently replace existing
+destinations. A managed Ozma virtual endpoint MAY remain the Windows-facing
+default while the physical destination changes inside the Ozma graph. Endpoint
+selections SHOULD use stable endpoint identity where the platform provides
+it. Applications that explicitly choose another endpoint or bypass the shared
+Windows audio path MUST be reported as outside Ozma's control.
+
+#### Media sessions
+
+An application Plumb MAY be associated with one or more media sessions. A
+session carries metadata and playback state separately from the audio signal
+and route, allowing the UI to show track information and control playback
+alongside routing. Session metadata and supported commands SHOULD be exposed
+to Ozma widgets and control surfaces. A media command is best-effort: the
+backend MUST report whether the target session accepted it, and MUST represent
+unsupported commands as unavailable rather than implying success.
+
+On Windows, the adapter SHOULD use Global System Media Transport Controls to
+enumerate cooperating application sessions, observe metadata and playback
+changes, and issue supported playback commands. Application support varies;
+the presence of an audio Plumb does not imply the application publishes a
+controllable media session.
+
 ### 3. Channel Mapping
 
 Channel mapping MUST use ITU-R BS.2051 labels. `AudioFormat` specifies
