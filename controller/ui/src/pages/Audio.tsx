@@ -1716,6 +1716,26 @@ function WindowsCoreAudioPanel({
                       : 'Unknown; endpoint inventory is incomplete'}
                 {intentDocument.default_policy !== 'keep_selected_routes' ? ' · Choose Keep selected routes to edit this target' : ''}
               </p>
+              {intentDocument.default_policy === 'keep_selected_routes'
+                && graph?.defaults.policy === 'keep_selected_routes'
+                && intentDocument.selected_output_id
+                && graph.defaults.selected_output_id === intentDocument.selected_output_id
+                && graph.defaults.selected_output_present === true
+                && graph.defaults.selected_output_active === true
+                && graph.defaults.system_output_id !== intentDocument.selected_output_id && (
+                  <p className="text-xs text-oz-muted">
+                    Ozma stores this selected output but does not change the Windows default. You can choose it manually in Windows Sound Settings:{' '}
+                    <a
+                      href="ms-settings:sound"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-oz-accent underline underline-offset-2"
+                    >
+                      Open Windows Sound Settings
+                    </a>
+                    .
+                  </p>
+                )}
               <p className="text-xs text-oz-muted">
                 Policy and selected endpoint are saved intent only. Ozma does not change Windows defaults, enforce this selection after hot-plug, or keep routes active yet.
               </p>

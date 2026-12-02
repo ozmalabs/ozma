@@ -117,7 +117,11 @@ Windows runtime behavior has not yet been qualified.
   app-to-output intent matrix. Matrix cells create/re-enable or disable saved
   routes using stable app/device Plumbs, show the read-only preflight status,
   and remain explicitly saved/not applied; toggling a cell never starts an
-  experimental relay.
+  experimental relay. When the selected target is present and active but is
+  not the observed Windows default, the Windows panel offers a user-triggered
+  `ms-settings:sound` link. It opens Windows Sound Settings for the user to
+  select the target manually; Ozma does not change the default through this
+  action. The URI is listed in Microsoft's [Settings URI reference](https://learn.microsoft.com/en-us/windows/uwp/launch-resume/launch-settings-app).
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the
