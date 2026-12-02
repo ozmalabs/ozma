@@ -441,3 +441,300 @@ test('planToLvgl emits deterministic primitives for the core widgets', () => {
   assert.ok(types.has('lv_obj'));
   assert.equal(JSON.stringify(lvgl), JSON.stringify(planToLvgl(plan)));
 });
+
+/* ------------------------------------------------------------------------- */
+/* Rich visualization widget kinds                                            */
+/* ------------------------------------------------------------------------- */
+
+function assertOpsWithinBounds(ops, bounds) {
+  const eps = 0.5;
+  for (const op of ops) {
+    if (op.op === 'rect') {
+      assert.ok(op.x >= bounds.x - eps && op.y >= bounds.y - eps, `rect ${op.id} top-left out of bounds`);
+      assert.ok(
+        op.x + op.w <= bounds.x + bounds.w + eps && op.y + op.h <= bounds.y + bounds.h + eps,
+        `rect ${op.id} bottom-right out of bounds`,
+      );
+    } else if (op.op === 'line') {
+      assert.ok(
+        op.x1 >= bounds.x - eps && op.x1 <= bounds.x + bounds.w + eps
+        && op.y1 >= bounds.y - eps && op.y1 <= bounds.y + bounds.h + eps,
+        `line ${op.id} p1 out of bounds`,
+      );
+      assert.ok(
+        op.x2 >= bounds.x - eps && op.x2 <= bounds.x + bounds.w + eps
+        && op.y2 >= bounds.y - eps && op.y2 <= bounds.y + bounds.h + eps,
+        `line ${op.id} p2 out of bounds`,
+      );
+    } else if (op.op === 'arc') {
+      assert.ok(
+        op.cx >= bounds.x - eps && op.cx <= bounds.x + bounds.w + eps
+        && op.cy >= bounds.y - eps && op.cy <= bounds.y + bounds.h + eps,
+        `arc ${op.id} center out of bounds`,
+      );
+    } else if (op.op === 'polyline') {
+      for (const [px, py] of op.points) {
+        assert.ok(
+          px >= bounds.x - eps && px <= bounds.x + bounds.w + eps
+          && py >= bounds.y - eps && py <= bounds.y + bounds.h + eps,
+          `polyline ${op.id} point out of bounds`,
+        );
+      }
+    }
+  }
+}
+
+test('sankey emits source/target node rects, flow lines, and labels within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 300, h: 200 };
+  const plan = irToRenderPlan(layout([{
+    type: 'sankey',
+    ...bounds,
+    label: 'Energy Flow',
+    nodes: [
+      { id: 'solar', label: 'Solar', column: 0 },
+      { id: 'grid', label: 'Grid', column: 0 },
+      { id: 'home', label: 'Home', column: 1 },
+      { id: 'ev', label: 'EV', column: 1 },
+    ],
+    links: [
+      { source: 'solar', target: 'home', value: 60 },
+      { source: 'solar', target: 'ev', value: 30 },
+      { source: 'grid', target: 'home', value: 20 },
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.equal(ops.filter((op) => op.role === 'sankey-node').length, 4);
+  assert.equal(ops.filter((op) => op.role === 'sankey-flow').length, 3);
+  assert.ok(ops.some((op) => op.op === 'text' && op.text === 'Energy Flow'));
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<svg'));
+  assert.ok(planToLvgl(plan).length > 0);
+});
+
+test('treemap emits proportional nested rects and labels within bounds', () => {
+  const bounds = { x: 0, y: 0, w: 280, h: 200 };
+  const plan = irToRenderPlan(layout([{
+    type: 'treemap',
+    ...bounds,
+    label: 'Disk Usage',
+    items: [
+      { label: 'Logs', value: 50 },
+      {
+        label: 'Media',
+        value: 30,
+        children: [
+          { label: 'Video', value: 20 },
+          { label: 'Audio', value: 10 },
+        ],
+      },
+      { label: 'Cache', value: 20 },
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.ok(ops.filter((op) => op.role === 'treemap-cell').length >= 4);
+  assert.ok(ops.some((op) => op.role === 'treemap-group'));
+  assert.ok(ops.some((op) => op.op === 'text' && op.text === 'Logs'));
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<rect'));
+  assert.ok(planToLvgl(plan).length > 0);
+});
+
+test('radial_treemap and sunburst emit concentric multi-ring arc segments', () => {
+  const items = [
+    {
+      label: 'Core',
+      value: 60,
+      children: [
+        { label: 'User', value: 40 },
+        { label: 'Sys', value: 20 },
+      ],
+    },
+    {
+      label: 'IO',
+      value: 40,
+      children: [
+        { label: 'Net', value: 25 },
+        { label: 'Disk', value: 15 },
+      ],
+    },
+  ];
+  for (const kind of ['radial_treemap', 'sunburst']) {
+    const bounds = { x: 10, y: 10, w: 200, h: 200 };
+    const plan = irToRenderPlan(layout([{ type: kind, ...bounds, label: kind, items }]));
+    assert.equal(plan.warnings.length, 0);
+    const ops = allOps(plan);
+    const segs = ops.filter((op) => op.role === `${kind}-segment`);
+    assert.equal(segs.length, 6);
+    const radii = new Set(segs.map((op) => op.r));
+    assert.equal(radii.size, 2);
+    assertOpsWithinBounds(ops, bounds);
+    assert.ok(planToSvg(plan).includes('<path'));
+    assert.ok(planToLvgl(plan).some((p) => p.type === 'lv_arc'));
+  }
+});
+
+test('donut and pie emit segmented arc slices within bounds', () => {
+  const segments = [
+    { label: 'Used', value: 65, color: '#5b6fff' },
+    { label: 'Free', value: 35, color: '#42d392' },
+  ];
+  const bounds = { x: 10, y: 10, w: 180, h: 180 };
+
+  const donutPlan = irToRenderPlan(layout([{
+    type: 'donut',
+    ...bounds,
+    metric: 'mem',
+    unit: '%',
+    decimals: 0,
+    segments,
+  }]), { data: { mem: 65 } });
+  assert.equal(donutPlan.warnings.length, 0);
+  const donutOps = allOps(donutPlan);
+  assert.equal(donutOps.filter((op) => op.role === 'donut-slice').length, 2);
+  assert.ok(donutOps.some((op) => op.role === 'value-text' && op.text === '65%'));
+  assertOpsWithinBounds(donutOps, bounds);
+
+  const piePlan = irToRenderPlan(layout([{
+    type: 'pie',
+    ...bounds,
+    segments,
+  }]));
+  assert.equal(piePlan.warnings.length, 0);
+  const pieOps = allOps(piePlan);
+  assert.equal(pieOps.filter((op) => op.role === 'pie-slice').length, 2);
+  assertOpsWithinBounds(pieOps, bounds);
+});
+
+test('heatmap emits 2D grid of color-intensity rect cells within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 200, h: 150 };
+  const plan = irToRenderPlan(layout([{
+    type: 'heatmap',
+    ...bounds,
+    label: 'Load Matrix',
+    matrix: [
+      [10, 40, 80],
+      [20, 60, 95],
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  const cells = ops.filter((op) => op.role === 'heatmap-cell');
+  assert.equal(cells.length, 6);
+  assert.ok(cells.every((c) => typeof c.opacity === 'number' && c.opacity > 0 && c.opacity <= 1));
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<rect'));
+});
+
+test('radar emits multi-axis spokes and polygon lines within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 200, h: 200 };
+  const plan = irToRenderPlan(layout([{
+    type: 'radar',
+    ...bounds,
+    axes: ['CPU', 'RAM', 'Disk', 'Net', 'GPU'],
+    series: [
+      { label: 'Node A', values: [80, 65, 40, 90, 55] },
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.equal(ops.filter((op) => op.role === 'radar-spoke').length, 5);
+  assert.equal(ops.filter((op) => op.role === 'radar-polygon').length, 1);
+  assert.equal(ops.filter((op) => op.role === 'radar-edge').length, 5);
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<polygon'));
+});
+
+test('area emits baseline and filled time-series lines within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 240, h: 120 };
+  const plan = irToRenderPlan(layout([{
+    type: 'area',
+    ...bounds,
+    label: 'Throughput',
+    values: [12, 28, 22, 45, 38, 60],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.ok(ops.some((op) => op.role === 'area-baseline' && op.op === 'line'));
+  assert.ok(ops.some((op) => op.role === 'area-fill' && op.op === 'polyline' && op.close === true));
+  assert.equal(ops.filter((op) => op.role === 'area-line').length, 5);
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<polygon'));
+});
+
+test('scatter emits bounded XY point markers', () => {
+  const bounds = { x: 10, y: 10, w: 220, h: 160 };
+  const plan = irToRenderPlan(layout([{
+    type: 'scatter',
+    ...bounds,
+    points: [
+      [10, 20],
+      [30, 50],
+      { x: 80, y: 90, r: 5, color: '#f0b94a' },
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.equal(ops.filter((op) => op.role === 'scatter-point').length, 3);
+  assertOpsWithinBounds(ops, bounds);
+  assert.ok(planToSvg(plan).includes('<line'));
+});
+
+test('topology emits graph nodes and edges within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 260, h: 180 };
+  const plan = irToRenderPlan(layout([{
+    type: 'topology',
+    ...bounds,
+    nodes: [
+      { id: 'gw', label: 'Gateway', x: 0.2, y: 0.5, shape: 'rect' },
+      { id: 'sw', label: 'Switch', x: 0.5, y: 0.5 },
+      { id: 'nas', label: 'NAS', x: 0.8, y: 0.5 },
+    ],
+    edges: [
+      { source: 'gw', target: 'sw' },
+      { source: 'sw', target: 'nas' },
+    ],
+  }]));
+  assert.equal(plan.warnings.length, 0);
+  const ops = allOps(plan);
+  assert.equal(ops.filter((op) => op.role === 'topology-node').length, 3);
+  assert.equal(ops.filter((op) => op.role === 'topology-edge').length, 2);
+  assert.ok(ops.some((op) => op.role === 'topology-node' && op.op === 'rect'));
+  assert.ok(ops.some((op) => op.role === 'topology-node' && op.op === 'arc'));
+  assertOpsWithinBounds(ops, bounds);
+});
+
+test('waterfall and candlestick emit delta/range bars and wicks within bounds', () => {
+  const bounds = { x: 10, y: 10, w: 260, h: 160 };
+
+  const wfPlan = irToRenderPlan(layout([{
+    type: 'waterfall',
+    ...bounds,
+    steps: [
+      { label: 'Start', delta: 100 },
+      { label: 'Add', delta: 40 },
+      { label: 'Loss', delta: -25 },
+      { label: 'Total', total: true },
+    ],
+  }]));
+  assert.equal(wfPlan.warnings.length, 0);
+  const wfOps = allOps(wfPlan);
+  assert.equal(wfOps.filter((op) => op.role === 'waterfall-bar').length, 4);
+  assertOpsWithinBounds(wfOps, bounds);
+
+  const csPlan = irToRenderPlan(layout([{
+    type: 'candlestick',
+    ...bounds,
+    candles: [
+      { open: 100, high: 112, low: 95, close: 108 },
+      { open: 108, high: 115, low: 102, close: 103 },
+      [103, 120, 100, 118],
+    ],
+  }]));
+  assert.equal(csPlan.warnings.length, 0);
+  const csOps = allOps(csPlan);
+  assert.equal(csOps.filter((op) => op.role === 'candlestick-wick').length, 3);
+  assert.equal(csOps.filter((op) => op.role === 'candlestick-body').length, 3);
+  assertOpsWithinBounds(csOps, bounds);
+});

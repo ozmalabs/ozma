@@ -58,6 +58,19 @@ const WIDGET_KINDS = new Set([
   'table',
   'card',
   'custom',
+  'sankey',
+  'treemap',
+  'radial_treemap',
+  'sunburst',
+  'donut',
+  'pie',
+  'heatmap',
+  'radar',
+  'area',
+  'scatter',
+  'topology',
+  'waterfall',
+  'candlestick',
 ]);
 
 const KIND_ALIASES = Object.freeze({
@@ -738,11 +751,12 @@ function rectOp(id, x, y, w, h, descriptor = {}) {
   if (descriptor.lineWidth !== undefined) op.lineWidth = roundNumber(Math.max(0, descriptor.lineWidth));
   if (descriptor.radius !== undefined) op.radius = roundNumber(Math.max(0, descriptor.radius));
   if (descriptor.opacity !== undefined) op.opacity = roundNumber(clamp(descriptor.opacity, 0, 1));
+  if (descriptor.role) op.role = descriptor.role;
   return op;
 }
 
 function lineOp(id, x1, y1, x2, y2, descriptor = {}) {
-  return {
+  const op = {
     op: 'line',
     id,
     x1: roundNumber(x1),
@@ -753,6 +767,8 @@ function lineOp(id, x1, y1, x2, y2, descriptor = {}) {
     lineWidth: roundNumber(clamp(finiteNumber(descriptor.lineWidth, 1), 0.1, 64)),
     cap: descriptor.cap === 'round' ? 'round' : 'butt',
   };
+  if (descriptor.role) op.role = descriptor.role;
+  return op;
 }
 
 function arcOp(id, cx, cy, radius, startAngle, endAngle, descriptor = {}) {
@@ -1476,6 +1492,966 @@ function renderCard(widget, normalized, options) {
   return children;
 }
 
+function seriesPalette(palette) {
+  return [
+    palette.accent,
+    palette.ok,
+    palette.warn,
+    palette.crit,
+    '#38bdf8',
+    '#a78bfa',
+    '#f472b6',
+    '#fb923c',
+  ];
+}
+
+function pickSeriesColor(item, index, palette, tokens) {
+  const colors = seriesPalette(palette);
+  const raw = isPlainObject(item) ? (item.color ?? item.fill) : undefined;
+  if (typeof raw === 'string' && raw.trim()) {
+    return safeColor(resolveToken(raw, tokens), colors[index % colors.length]);
+  }
+  return colors[index % colors.length];
+}
+
+function vizSurface(normalized, palette, children) {
+  const { bounds } = normalized;
+  children.push(rectOp(`${normalized.id}.surface`, bounds.x, bounds.y, bounds.w, bounds.h, {
+    fill: palette.surface,
+    radius: 4,
+    opacity: 0.6,
+  }));
+  const fontSize = clampInt(normalized.widget.font_size, 6, 48, 11);
+  if (normalized.label && bounds.h >= fontSize + 10) {
+    children.push(textOp(`${normalized.id}.label`, bounds.x + 6, bounds.y + 4 + fontSize * 0.5, normalized.label, {
+      fill: palette.muted,
+      fontSize,
+      align: 'left',
+      baseline: 'middle',
+    }));
+    const padTop = Math.min(bounds.h * 0.35, fontSize + 8);
+    return {
+      x: bounds.x + 4,
+      y: bounds.y + padTop,
+      w: Math.max(1, bounds.w - 8),
+      h: Math.max(1, bounds.h - padTop - 4),
+    };
+  }
+  const pad = Math.min(4, bounds.w * 0.05, bounds.h * 0.05);
+  return {
+    x: bounds.x + pad,
+    y: bounds.y + pad,
+    w: Math.max(1, bounds.w - pad * 2),
+    h: Math.max(1, bounds.h - pad * 2),
+  };
+}
+
+function readVizData(widget, normalized, options, keys) {
+  for (const key of keys) {
+    if (widget[key] !== undefined) return widget[key];
+  }
+  if (normalized.metric) {
+    const bound = readValue(options.data, normalized.metric);
+    if (bound !== undefined) return bound;
+  }
+  return undefined;
+}
+
+function clampToPlot(x, y, w, h, plot) {
+  const x1 = clamp(x, plot.x, plot.x + plot.w);
+  const y1 = clamp(y, plot.y, plot.y + plot.h);
+  const x2 = clamp(x + w, x1, plot.x + plot.w);
+  const y2 = clamp(y + h, y1, plot.y + plot.h);
+  return { x: x1, y: y1, w: Math.max(0, x2 - x1), h: Math.max(0, y2 - y1) };
+}
+
+function renderSankey(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const bound = normalized.metric ? readValue(options.data, normalized.metric) : undefined;
+  const rawNodes = Array.isArray(widget.nodes)
+    ? widget.nodes
+    : (isPlainObject(bound) && Array.isArray(bound.nodes) ? bound.nodes : []);
+  const rawLinks = Array.isArray(widget.links ?? widget.edges ?? widget.flows)
+    ? (widget.links ?? widget.edges ?? widget.flows)
+    : (isPlainObject(bound) && Array.isArray(bound.links ?? bound.edges) ? (bound.links ?? bound.edges) : []);
+
+  const nodeMap = new Map();
+  const nodes = [];
+  for (let i = 0; i < Math.min(rawNodes.length, MAX_ROWS); i += 1) {
+    const item = rawNodes[i];
+    const id = asString(isPlainObject(item) ? (item.id ?? item.name ?? item.label) : item, `n${i}`, 64) || `n${i}`;
+    if (nodeMap.has(id)) continue;
+    const node = {
+      id,
+      label: asString(isPlainObject(item) ? (item.label ?? item.name ?? id) : id, id, 64),
+      col: isPlainObject(item) ? clampInt(item.column ?? item.layer ?? item.depth, 0, 16, -1) : -1,
+      value: isPlainObject(item) ? Math.max(0, finiteNumber(item.value, 0)) : 0,
+      color: pickSeriesColor(item, i, palette, options.tokens),
+    };
+    nodeMap.set(id, node);
+    nodes.push(node);
+  }
+
+  const links = [];
+  for (let i = 0; i < Math.min(rawLinks.length, MAX_POINTS); i += 1) {
+    const link = rawLinks[i];
+    if (!isPlainObject(link)) continue;
+    const srcId = asString(link.source ?? link.from, '', 64);
+    const dstId = asString(link.target ?? link.to, '', 64);
+    if (!srcId || !dstId) continue;
+    if (!nodeMap.has(srcId)) {
+      const n = { id: srcId, label: srcId, col: 0, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
+      nodeMap.set(srcId, n);
+      nodes.push(n);
+    }
+    if (!nodeMap.has(dstId)) {
+      const n = { id: dstId, label: dstId, col: 1, value: 0, color: pickSeriesColor(null, nodes.length, palette, options.tokens) };
+      nodeMap.set(dstId, n);
+      nodes.push(n);
+    }
+    const val = Math.max(0.1, finiteNumber(link.value ?? link.weight, 1));
+    links.push({
+      source: srcId,
+      target: dstId,
+      value: val,
+      color: typeof link.color === 'string' ? safeColor(resolveToken(link.color, options.tokens), palette.accent) : nodeMap.get(srcId).color,
+    });
+  }
+
+  if (nodes.length === 0) return children;
+
+  const incoming = new Set(links.map((l) => l.target));
+  const outgoing = new Set(links.map((l) => l.source));
+  for (const node of nodes) {
+    if (node.col < 0) {
+      if (!incoming.has(node.id)) node.col = 0;
+      else if (!outgoing.has(node.id)) node.col = 2;
+      else node.col = 1;
+    }
+  }
+  const cols = [...new Set(nodes.map((n) => n.col))].sort((a, b) => a - b);
+  const colIndex = new Map(cols.map((c, idx) => [c, idx]));
+  const colBuckets = cols.map(() => []);
+  for (const node of nodes) colBuckets[colIndex.get(node.col)].push(node);
+
+  const inTotals = new Map();
+  const outTotals = new Map();
+  for (const link of links) {
+    outTotals.set(link.source, (outTotals.get(link.source) || 0) + link.value);
+    inTotals.set(link.target, (inTotals.get(link.target) || 0) + link.value);
+  }
+  for (const node of nodes) {
+    node.weight = Math.max(1, node.value, inTotals.get(node.id) || 0, outTotals.get(node.id) || 0);
+  }
+
+  const nodeWidth = clamp(plot.w * 0.08, 4, 18);
+  const colCount = cols.length;
+  const colSpan = colCount > 1 ? (plot.w - nodeWidth) / (colCount - 1) : 0;
+  const maxFlow = links.reduce((m, l) => Math.max(m, l.value), 1);
+  const fontSize = clampInt(widget.font_size, 6, 20, 9);
+
+  colBuckets.forEach((bucket, cIdx) => {
+    const totalWeight = bucket.reduce((sum, n) => sum + n.weight, 0) || 1;
+    const gap = bucket.length > 1 ? Math.min(6, (plot.h * 0.2) / (bucket.length - 1)) : 0;
+    const availH = Math.max(1, plot.h - gap * Math.max(0, bucket.length - 1));
+    let curY = plot.y;
+    const x = colCount > 1 ? plot.x + cIdx * colSpan : plot.x + (plot.w - nodeWidth) / 2;
+    bucket.forEach((node) => {
+      const h = Math.max(2, (node.weight / totalWeight) * availH);
+      node.rect = clampToPlot(x, curY, nodeWidth, h, plot);
+      node.outY = node.rect.y;
+      node.inY = node.rect.y;
+      curY = node.rect.y + node.rect.h + gap;
+    });
+  });
+
+  links.forEach((link, idx) => {
+    const src = nodeMap.get(link.source);
+    const dst = nodeMap.get(link.target);
+    if (!src?.rect || !dst?.rect) return;
+    const bandH = clamp((link.value / maxFlow) * Math.min(18, plot.h * 0.22), 1, 24);
+    const y1 = clamp(src.outY + bandH * 0.5, src.rect.y, src.rect.y + src.rect.h);
+    const y2 = clamp(dst.inY + bandH * 0.5, dst.rect.y, dst.rect.y + dst.rect.h);
+    src.outY = Math.min(src.rect.y + src.rect.h, src.outY + bandH * 0.7);
+    dst.inY = Math.min(dst.rect.y + dst.rect.h, dst.inY + bandH * 0.7);
+    children.push(lineOp(
+      `${normalized.id}.flow.${idx}`,
+      src.rect.x + src.rect.w,
+      y1,
+      dst.rect.x,
+      y2,
+      { stroke: link.color, lineWidth: bandH, role: 'sankey-flow' },
+    ));
+  });
+
+  nodes.forEach((node, idx) => {
+    if (!node.rect) return;
+    children.push(rectOp(`${normalized.id}.node.${idx}`, node.rect.x, node.rect.y, node.rect.w, node.rect.h, {
+      fill: node.color,
+      radius: 2,
+      role: 'sankey-node',
+    }));
+    if (node.rect.h >= fontSize + 2 && plot.w >= 48) {
+      const isRight = node.rect.x > plot.x + plot.w * 0.6;
+      const textX = isRight ? node.rect.x - 3 : node.rect.x + node.rect.w + 3;
+      children.push(textOp(
+        `${normalized.id}.node.${idx}.label`,
+        clamp(textX, plot.x + 2, plot.x + plot.w - 2),
+        node.rect.y + node.rect.h / 2,
+        node.label,
+        {
+          fill: palette.text,
+          fontSize,
+          align: isRight ? 'right' : 'left',
+          baseline: 'middle',
+        },
+      ));
+    }
+  });
+
+  return children;
+}
+
+function layoutTreemapItems(items, rect, depth, idPrefix, palette, tokens, out) {
+  if (!Array.isArray(items) || items.length === 0 || rect.w < 1 || rect.h < 1 || depth > 3) return;
+  const bounded = items.slice(0, MAX_ROWS).map((item, idx) => {
+    const val = isPlainObject(item) ? finiteNumber(item.value ?? item.size ?? item.weight, 0) : finiteNumber(item, 0);
+    return {
+      item,
+      idx,
+      value: Math.max(0.001, val),
+      label: isPlainObject(item) ? asString(item.label ?? item.name, '', 64) : '',
+      color: pickSeriesColor(item, idx, palette, tokens),
+      children: isPlainObject(item) && Array.isArray(item.children) ? item.children : null,
+    };
+  });
+  const total = bounded.reduce((s, entry) => s + entry.value, 0) || 1;
+  const horizontal = rect.w >= rect.h;
+  let offset = 0;
+
+  bounded.forEach((entry, idx) => {
+    const frac = entry.value / total;
+    const isLast = idx === bounded.length - 1;
+    const tile = horizontal
+      ? {
+          x: rect.x + offset,
+          y: rect.y,
+          w: isLast ? Math.max(0, rect.x + rect.w - (rect.x + offset)) : rect.w * frac,
+          h: rect.h,
+        }
+      : {
+          x: rect.x,
+          y: rect.y + offset,
+          w: rect.w,
+          h: isLast ? Math.max(0, rect.y + rect.h - (rect.y + offset)) : rect.h * frac,
+        };
+    offset += horizontal ? tile.w : tile.h;
+    const padded = clampToPlot(tile.x + 0.5, tile.y + 0.5, Math.max(1, tile.w - 1), Math.max(1, tile.h - 1), rect);
+    if (padded.w < 1 || padded.h < 1) return;
+
+    if (entry.children && entry.children.length > 0 && depth < 3) {
+      out.push(rectOp(`${idPrefix}.${idx}`, padded.x, padded.y, padded.w, padded.h, {
+        fill: entry.color,
+        opacity: 0.25,
+        stroke: palette.bg,
+        lineWidth: 1,
+        role: 'treemap-group',
+      }));
+      layoutTreemapItems(entry.children, padded, depth + 1, `${idPrefix}.${idx}`, palette, tokens, out);
+    } else {
+      out.push(rectOp(`${idPrefix}.${idx}`, padded.x, padded.y, padded.w, padded.h, {
+        fill: entry.color,
+        stroke: palette.bg,
+        lineWidth: 1,
+        radius: 1,
+        role: 'treemap-cell',
+      }));
+      if (entry.label && padded.w >= 24 && padded.h >= 14) {
+        out.push(textOp(`${idPrefix}.${idx}.label`, padded.x + 4, padded.y + Math.min(12, padded.h * 0.5), entry.label, {
+          fill: palette.text,
+          fontSize: clampInt(Math.min(padded.h * 0.35, 11), 6, 16, 9),
+          align: 'left',
+          baseline: 'middle',
+          maxWidth: Math.max(4, padded.w - 6),
+        }));
+      }
+    }
+  });
+}
+
+function renderTreemap(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const raw = readVizData(widget, normalized, options, ['items', 'nodes', 'children_data', 'values', 'data']);
+  const items = Array.isArray(raw) ? raw : [];
+  layoutTreemapItems(items, plot, 0, `${normalized.id}.tile`, palette, options.tokens, children);
+  return children;
+}
+
+function collectSunburstRings(items, startDeg, endDeg, depth, maxDepth, palette, tokens, rings) {
+  if (!Array.isArray(items) || items.length === 0 || depth >= maxDepth) return;
+  if (!rings[depth]) rings[depth] = [];
+  const entries = items.slice(0, MAX_ROWS).map((item, idx) => ({
+    item,
+    idx,
+    value: Math.max(0.001, isPlainObject(item) ? finiteNumber(item.value ?? item.size, 0) : finiteNumber(item, 0)),
+    label: isPlainObject(item) ? asString(item.label ?? item.name, '', 48) : '',
+    color: pickSeriesColor(item, idx + depth * 2, palette, tokens),
+    children: isPlainObject(item) && Array.isArray(item.children) ? item.children : null,
+  }));
+  const total = entries.reduce((s, e) => s + e.value, 0) || 1;
+  let cur = startDeg;
+  entries.forEach((entry, idx) => {
+    const span = idx === entries.length - 1 ? (endDeg - cur) : ((endDeg - startDeg) * entry.value) / total;
+    if (span > 0.2) {
+      rings[depth].push({
+        startAngle: cur,
+        endAngle: cur + span,
+        color: entry.color,
+        label: entry.label,
+      });
+      if (entry.children && entry.children.length > 0) {
+        collectSunburstRings(entry.children, cur, cur + span, depth + 1, maxDepth, palette, tokens, rings);
+      }
+    }
+    cur += span;
+  });
+}
+
+function renderRadialHierarchy(widget, normalized, options, kind) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const cx = plot.x + plot.w / 2;
+  const cy = plot.y + plot.h / 2;
+  const maxR = Math.max(4, Math.min(plot.w, plot.h) / 2 - 2);
+  const innerR = maxR * (kind === 'radial_treemap' ? 0.18 : 0.24);
+  const startBase = finiteNumber(widget.start_angle, -90);
+
+  const rawRings = Array.isArray(widget.rings) ? widget.rings : null;
+  const rings = [];
+  if (rawRings) {
+    rawRings.slice(0, 5).forEach((ringItems) => {
+      if (!Array.isArray(ringItems)) return;
+      const collected = [];
+      collectSunburstRings(ringItems, startBase, startBase + 360, 0, 1, palette, options.tokens, collected);
+      if (collected[0]) rings.push(collected[0]);
+    });
+  } else {
+    const raw = readVizData(widget, normalized, options, ['items', 'nodes', 'values', 'data']);
+    if (Array.isArray(raw)) {
+      collectSunburstRings(raw, startBase, startBase + 360, 0, 4, palette, options.tokens, rings);
+    }
+  }
+
+  const ringCount = Math.max(1, rings.length);
+  const ringWidth = Math.max(1, (maxR - innerR) / ringCount);
+  const gapDeg = rings.length > 0 ? 1.2 : 0;
+
+  rings.forEach((segments, rIdx) => {
+    const radius = innerR + (rIdx + 0.5) * ringWidth;
+    const strokeW = Math.max(1, ringWidth - 1.5);
+    segments.forEach((seg, sIdx) => {
+      const a0 = seg.startAngle;
+      const a1 = seg.endAngle - a0 > gapDeg * 2 ? seg.endAngle - gapDeg : seg.endAngle;
+      children.push(arcOp(`${normalized.id}.r${rIdx}.s${sIdx}`, cx, cy, radius, a0, a1, {
+        stroke: seg.color,
+        lineWidth: strokeW,
+        role: `${kind}-segment`,
+      }));
+      if (seg.label && (a1 - a0) >= 32 && ringWidth >= 12) {
+        const midRad = (((a0 + a1) / 2) * Math.PI) / 180;
+        children.push(textOp(
+          `${normalized.id}.r${rIdx}.s${sIdx}.label`,
+          cx + Math.cos(midRad) * radius,
+          cy + Math.sin(midRad) * radius,
+          seg.label,
+          { fill: palette.text, fontSize: clampInt(ringWidth * 0.45, 6, 12, 8), align: 'center', baseline: 'middle' },
+        ));
+      }
+    });
+  });
+
+  if (rings.length === 0) {
+    children.push(arcOp(`${normalized.id}.track`, cx, cy, (innerR + maxR) / 2, 0, 360, {
+      stroke: palette.track,
+      lineWidth: Math.max(2, maxR - innerR),
+    }));
+  }
+  return children;
+}
+
+function renderDonutOrPie(widget, normalized, options, isDonut) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const cx = plot.x + plot.w / 2;
+  const cy = plot.y + plot.h / 2;
+  const maxR = Math.max(4, Math.min(plot.w, plot.h) / 2 - 2);
+  const thickness = isDonut
+    ? clamp(finiteNumber(widget.thickness, maxR * 0.34), 2, maxR * 0.85)
+    : maxR;
+  const ringR = isDonut ? Math.max(1, maxR - thickness / 2) : Math.max(1, maxR / 2);
+
+  const raw = readVizData(widget, normalized, options, ['segments', 'slices', 'items', 'values', 'data']);
+  let segments = [];
+  if (Array.isArray(raw)) {
+    segments = raw.slice(0, MAX_ROWS).map((item, idx) => ({
+      value: Math.max(0, isPlainObject(item) ? finiteNumber(item.value ?? item.count, 0) : finiteNumber(item, 0)),
+      label: isPlainObject(item) ? asString(item.label ?? item.name, '', 48) : '',
+      color: pickSeriesColor(item, idx, palette, options.tokens),
+    })).filter((s) => s.value > 0);
+  } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const val = clamp(raw, normalized.min, normalized.max);
+    const span = Math.max(1, normalized.max - normalized.min);
+    const pct = (val - normalized.min) / span;
+    segments = [
+      { value: pct, label: normalized.label, color: palette.accent },
+      { value: Math.max(0, 1 - pct), label: '', color: palette.track },
+    ].filter((s) => s.value > 0);
+  }
+
+  const total = segments.reduce((s, seg) => s + seg.value, 0);
+  if (total <= 0) {
+    children.push(arcOp(`${normalized.id}.track`, cx, cy, ringR, 0, 360, {
+      stroke: palette.track,
+      lineWidth: thickness,
+    }));
+    return children;
+  }
+
+  const startBase = finiteNumber(widget.start_angle, -90);
+  let cur = startBase;
+  segments.forEach((seg, idx) => {
+    const sweep = idx === segments.length - 1 ? (startBase + 360 - cur) : (seg.value / total) * 360;
+    children.push(arcOp(`${normalized.id}.slice.${idx}`, cx, cy, ringR, cur, cur + sweep, {
+      stroke: seg.color,
+      lineWidth: thickness,
+      role: isDonut ? 'donut-slice' : 'pie-slice',
+    }));
+    cur += sweep;
+  });
+
+  if (isDonut && normalized.metric) {
+    const val = readValue(options.data, normalized.metric);
+    if (typeof val === 'number') {
+      children.push(textOp(
+        `${normalized.id}.value-text`,
+        cx,
+        cy,
+        formatValue(val, { decimals: normalized.decimals, unit: normalized.unit }),
+        {
+          fill: palette.text,
+          fontSize: clampInt(maxR * 0.34, 6, 36, 12),
+          align: 'center',
+          baseline: 'middle',
+          fontWeight: 'bold',
+          role: 'value-text',
+          binding: bindingFor(widget, normalized, palette, collectThresholds(widget, palette)),
+        },
+      ));
+    }
+  }
+  return children;
+}
+
+function renderHeatmap(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const raw = readVizData(widget, normalized, options, ['matrix', 'cells', 'grid', 'rows', 'values', 'data']);
+
+  let matrix = [];
+  if (Array.isArray(raw) && raw.length > 0 && Array.isArray(raw[0])) {
+    matrix = raw.slice(0, MAX_ROWS).map((row) => (Array.isArray(row) ? row.slice(0, MAX_ROWS) : []));
+  } else if (Array.isArray(raw) && raw.length > 0) {
+    const cols = clampInt(widget.cols ?? widget.columns, 1, MAX_ROWS, Math.ceil(Math.sqrt(raw.length)));
+    for (let r = 0; r < raw.length && matrix.length < MAX_ROWS; r += cols) {
+      matrix.push(raw.slice(r, r + cols));
+    }
+  }
+
+  const rowCount = matrix.length;
+  const colCount = matrix.reduce((m, r) => Math.max(m, r.length), 0);
+  if (rowCount === 0 || colCount === 0) return children;
+
+  let min = finiteNumber(widget.min, NaN);
+  let max = finiteNumber(widget.max, NaN);
+  const flatVals = [];
+  for (const row of matrix) {
+    for (const cell of row) {
+      const v = isPlainObject(cell) ? finiteNumber(cell.value, NaN) : finiteNumber(cell, NaN);
+      if (Number.isFinite(v)) flatVals.push(v);
+    }
+  }
+  if (!Number.isFinite(min) && flatVals.length > 0) min = Math.min(...flatVals);
+  if (!Number.isFinite(max) && flatVals.length > 0) max = Math.max(...flatVals);
+  min = Number.isFinite(min) ? min : 0;
+  max = Number.isFinite(max) && max > min ? max : min + 1;
+  const span = max - min;
+
+  const cellW = plot.w / colCount;
+  const cellH = plot.h / rowCount;
+  const gap = Math.min(1.5, cellW * 0.1, cellH * 0.1);
+
+  for (let r = 0; r < rowCount; r += 1) {
+    for (let c = 0; c < matrix[r].length; c += 1) {
+      const cell = matrix[r][c];
+      const v = isPlainObject(cell) ? finiteNumber(cell.value, min) : finiteNumber(cell, min);
+      const t = clamp((v - min) / span, 0, 1);
+      const color = t >= 0.8 ? palette.crit : (t >= 0.5 ? palette.warn : palette.accent);
+      const rect = clampToPlot(
+        plot.x + c * cellW + gap * 0.5,
+        plot.y + r * cellH + gap * 0.5,
+        Math.max(1, cellW - gap),
+        Math.max(1, cellH - gap),
+        plot,
+      );
+      children.push(rectOp(`${normalized.id}.cell.${r}.${c}`, rect.x, rect.y, rect.w, rect.h, {
+        fill: color,
+        opacity: roundNumber(0.18 + t * 0.82),
+        radius: 1,
+        role: 'heatmap-cell',
+      }));
+    }
+  }
+  return children;
+}
+
+function renderRadar(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const rawSeries = Array.isArray(widget.series) ? widget.series : null;
+  const rawValues = readVizData(widget, normalized, options, ['values', 'data']);
+  const seriesList = rawSeries
+    ? rawSeries.slice(0, 8).map((s, idx) => ({
+        values: Array.isArray(s?.values) ? s.values : [],
+        color: pickSeriesColor(s, idx, palette, options.tokens),
+      }))
+    : (Array.isArray(rawValues) ? [{ values: rawValues, color: palette.accent }] : []);
+
+  const rawAxes = Array.isArray(widget.axes ?? widget.labels) ? (widget.axes ?? widget.labels) : [];
+  const axisCount = clampInt(
+    Math.max(rawAxes.length, seriesList[0]?.values?.length || 0),
+    3,
+    24,
+    Math.max(3, rawAxes.length),
+  );
+  if (seriesList.length === 0 && rawAxes.length === 0) return children;
+
+  const cx = plot.x + plot.w / 2;
+  const cy = plot.y + plot.h / 2;
+  const radius = Math.max(4, Math.min(plot.w, plot.h) / 2 - 12);
+  const min = finiteNumber(widget.min, 0);
+  const max = finiteNumber(widget.max, 100);
+  const span = max > min ? max - min : 1;
+
+  for (let ring = 1; ring <= 3; ring += 1) {
+    children.push(arcOp(`${normalized.id}.ring.${ring}`, cx, cy, (radius * ring) / 3, 0, 360, {
+      stroke: palette.track,
+      lineWidth: 1,
+    }));
+  }
+
+  for (let i = 0; i < axisCount; i += 1) {
+    const angle = (-Math.PI / 2) + (i * 2 * Math.PI) / axisCount;
+    const tx = cx + Math.cos(angle) * radius;
+    const ty = cy + Math.sin(angle) * radius;
+    children.push(lineOp(`${normalized.id}.spoke.${i}`, cx, cy, tx, ty, {
+      stroke: palette.track,
+      lineWidth: 1,
+      role: 'radar-spoke',
+    }));
+    const axisLabel = rawAxes[i] !== undefined
+      ? asString(isPlainObject(rawAxes[i]) ? (rawAxes[i].label ?? rawAxes[i].name) : rawAxes[i], '', 24)
+      : '';
+    if (axisLabel) {
+      const lx = clamp(cx + Math.cos(angle) * (radius + 7), plot.x + 4, plot.x + plot.w - 4);
+      const ly = clamp(cy + Math.sin(angle) * (radius + 7), plot.y + 4, plot.y + plot.h - 4);
+      children.push(textOp(`${normalized.id}.axis.${i}`, lx, ly, axisLabel, {
+        fill: palette.muted,
+        fontSize: 8,
+        align: 'center',
+        baseline: 'middle',
+      }));
+    }
+  }
+
+  seriesList.forEach((series, sIdx) => {
+    const polyPoints = [];
+    for (let i = 0; i < axisCount; i += 1) {
+      const val = finiteNumber(series.values[i], min);
+      const pct = clamp((val - min) / span, 0, 1);
+      const angle = (-Math.PI / 2) + (i * 2 * Math.PI) / axisCount;
+      polyPoints.push([
+        roundNumber(cx + Math.cos(angle) * radius * pct),
+        roundNumber(cy + Math.sin(angle) * radius * pct),
+      ]);
+    }
+    if (polyPoints.length >= 2) {
+      children.push(polylineOp(`${normalized.id}.poly.${sIdx}`, polyPoints, {
+        stroke: series.color,
+        fill: series.color,
+        lineWidth: 1.5,
+        close: true,
+        role: 'radar-polygon',
+      }));
+      for (let i = 0; i < polyPoints.length; i += 1) {
+        const next = polyPoints[(i + 1) % polyPoints.length];
+        children.push(lineOp(
+          `${normalized.id}.edge.${sIdx}.${i}`,
+          polyPoints[i][0],
+          polyPoints[i][1],
+          next[0],
+          next[1],
+          { stroke: series.color, lineWidth: 1.5, role: 'radar-edge' },
+        ));
+      }
+    }
+  });
+
+  return children;
+}
+
+function renderArea(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const values = sparklineValues(widget, normalized, options);
+  let min = finiteNumber(widget.min, NaN);
+  let max = finiteNumber(widget.max, NaN);
+  if (!Number.isFinite(min) && values.length > 0) min = Math.min(...values);
+  if (!Number.isFinite(max) && values.length > 0) max = Math.max(...values);
+  min = Number.isFinite(min) ? min : 0;
+  max = Number.isFinite(max) && max > min ? max : min + 1;
+
+  const baseY = roundNumber(plot.y + plot.h);
+  children.push(lineOp(`${normalized.id}.baseline`, plot.x, baseY, plot.x + plot.w, baseY, {
+    stroke: palette.track,
+    lineWidth: 1,
+    role: 'area-baseline',
+  }));
+
+  const points = sparklinePoints(values, plot, min, max);
+  if (points.length >= 2) {
+    const areaPoly = [[points[0][0], baseY], ...points, [points[points.length - 1][0], baseY]];
+    children.push(polylineOp(`${normalized.id}.fill`, areaPoly, {
+      stroke: palette.accent,
+      fill: palette.accent,
+      lineWidth: 1.5,
+      close: true,
+      role: 'area-fill',
+    }));
+    for (let i = 0; i < points.length - 1; i += 1) {
+      children.push(lineOp(
+        `${normalized.id}.seg.${i}`,
+        points[i][0],
+        points[i][1],
+        points[i + 1][0],
+        points[i + 1][1],
+        { stroke: palette.accent, lineWidth: 1.5, role: 'area-line' },
+      ));
+    }
+  }
+  return children;
+}
+
+function renderScatter(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const raw = readVizData(widget, normalized, options, ['points', 'values', 'data']);
+  const pts = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (pts.length >= MAX_POINTS) break;
+    if (Array.isArray(item) && item.length >= 2) {
+      const x = finiteNumber(item[0], NaN);
+      const y = finiteNumber(item[1], NaN);
+      if (Number.isFinite(x) && Number.isFinite(y)) pts.push({ x, y, r: 3, color: palette.accent });
+    } else if (isPlainObject(item)) {
+      const x = finiteNumber(item.x, NaN);
+      const y = finiteNumber(item.y, NaN);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        pts.push({
+          x,
+          y,
+          r: clamp(finiteNumber(item.r ?? item.size, 3), 1.5, 16),
+          color: pickSeriesColor(item, pts.length, palette, options.tokens),
+        });
+      }
+    }
+  }
+
+  children.push(lineOp(`${normalized.id}.xaxis`, plot.x, plot.y + plot.h, plot.x + plot.w, plot.y + plot.h, {
+    stroke: palette.track,
+    lineWidth: 1,
+  }));
+  children.push(lineOp(`${normalized.id}.yaxis`, plot.x, plot.y, plot.x, plot.y + plot.h, {
+    stroke: palette.track,
+    lineWidth: 1,
+  }));
+  if (pts.length === 0) return children;
+
+  let xMin = finiteNumber(widget.x_min, Math.min(...pts.map((p) => p.x)));
+  let xMax = finiteNumber(widget.x_max, Math.max(...pts.map((p) => p.x)));
+  let yMin = finiteNumber(widget.y_min, Math.min(...pts.map((p) => p.y)));
+  let yMax = finiteNumber(widget.y_max, Math.max(...pts.map((p) => p.y)));
+  if (xMax <= xMin) xMax = xMin + 1;
+  if (yMax <= yMin) yMax = yMin + 1;
+
+  const markerSquare = widget.marker === 'square' || widget.shape === 'rect';
+  pts.forEach((p, idx) => {
+    const px = clamp(plot.x + ((p.x - xMin) / (xMax - xMin)) * plot.w, plot.x + p.r, plot.x + plot.w - p.r);
+    const py = clamp(plot.y + plot.h - ((p.y - yMin) / (yMax - yMin)) * plot.h, plot.y + p.r, plot.y + plot.h - p.r);
+    if (markerSquare) {
+      children.push(rectOp(`${normalized.id}.pt.${idx}`, px - p.r, py - p.r, p.r * 2, p.r * 2, {
+        fill: p.color,
+        role: 'scatter-point',
+      }));
+    } else {
+      children.push(arcOp(`${normalized.id}.pt.${idx}`, px, py, p.r, 0, 360, {
+        fill: p.color,
+        lineWidth: 0,
+        role: 'scatter-point',
+      }));
+    }
+  });
+  return children;
+}
+
+function renderTopology(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const bound = normalized.metric ? readValue(options.data, normalized.metric) : undefined;
+  const rawNodes = Array.isArray(widget.nodes)
+    ? widget.nodes
+    : (isPlainObject(bound) && Array.isArray(bound.nodes) ? bound.nodes : []);
+  const rawEdges = Array.isArray(widget.edges ?? widget.links)
+    ? (widget.edges ?? widget.links)
+    : (isPlainObject(bound) && Array.isArray(bound.edges ?? bound.links) ? (bound.edges ?? bound.links) : []);
+
+  const nodes = [];
+  const nodeMap = new Map();
+  const count = Math.min(rawNodes.length, MAX_ROWS);
+  const cx = plot.x + plot.w / 2;
+  const cy = plot.y + plot.h / 2;
+  const orbitR = Math.max(4, Math.min(plot.w, plot.h) * 0.36);
+  const nodeR = clamp(Math.min(plot.w, plot.h) * 0.08, 4, 16);
+
+  for (let i = 0; i < count; i += 1) {
+    const item = rawNodes[i];
+    const id = asString(isPlainObject(item) ? (item.id ?? item.name ?? item.label) : item, `n${i}`, 64) || `n${i}`;
+    let nx = isPlainObject(item) ? finiteNumber(item.x, NaN) : NaN;
+    let ny = isPlainObject(item) ? finiteNumber(item.y, NaN) : NaN;
+    if (Number.isFinite(nx) && Number.isFinite(ny)) {
+      if (nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1) {
+        nx = plot.x + nx * plot.w;
+        ny = plot.y + ny * plot.h;
+      } else {
+        nx = plot.x + nx;
+        ny = plot.y + ny;
+      }
+    } else {
+      const angle = (-Math.PI / 2) + (i * 2 * Math.PI) / Math.max(1, count);
+      nx = count === 1 ? cx : cx + Math.cos(angle) * orbitR;
+      ny = count === 1 ? cy : cy + Math.sin(angle) * orbitR;
+    }
+    nx = clamp(nx, plot.x + nodeR, plot.x + plot.w - nodeR);
+    ny = clamp(ny, plot.y + nodeR, plot.y + plot.h - nodeR);
+    const node = {
+      id,
+      label: asString(isPlainObject(item) ? (item.label ?? item.name ?? id) : id, id, 48),
+      x: nx,
+      y: ny,
+      shape: isPlainObject(item) && (item.shape === 'rect' || item.shape === 'box') ? 'rect' : 'arc',
+      color: pickSeriesColor(item, i, palette, options.tokens),
+    };
+    nodes.push(node);
+    nodeMap.set(id, node);
+  }
+
+  rawEdges.slice(0, MAX_POINTS).forEach((edge, idx) => {
+    if (!isPlainObject(edge)) return;
+    const src = nodeMap.get(asString(edge.source ?? edge.from, '', 64));
+    const dst = nodeMap.get(asString(edge.target ?? edge.to, '', 64));
+    if (!src || !dst) return;
+    const stroke = typeof edge.color === 'string'
+      ? safeColor(resolveToken(edge.color, options.tokens), palette.muted)
+      : palette.muted;
+    children.push(lineOp(`${normalized.id}.edge.${idx}`, src.x, src.y, dst.x, dst.y, {
+      stroke,
+      lineWidth: clamp(finiteNumber(edge.width, 1.5), 0.5, 8),
+      role: 'topology-edge',
+    }));
+  });
+
+  nodes.forEach((node, idx) => {
+    if (node.shape === 'rect') {
+      children.push(rectOp(`${normalized.id}.node.${idx}`, node.x - nodeR, node.y - nodeR, nodeR * 2, nodeR * 2, {
+        fill: node.color,
+        radius: 3,
+        role: 'topology-node',
+      }));
+    } else {
+      children.push(arcOp(`${normalized.id}.node.${idx}`, node.x, node.y, nodeR, 0, 360, {
+        fill: node.color,
+        lineWidth: 0,
+        role: 'topology-node',
+      }));
+    }
+    if (node.label && plot.h >= 36) {
+      children.push(textOp(
+        `${normalized.id}.node.${idx}.label`,
+        node.x,
+        clamp(node.y + nodeR + 7, plot.y + 6, plot.y + plot.h - 4),
+        node.label,
+        { fill: palette.text, fontSize: 8, align: 'center', baseline: 'middle' },
+      ));
+    }
+  });
+  return children;
+}
+
+function renderWaterfall(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const raw = readVizData(widget, normalized, options, ['steps', 'items', 'values', 'data']);
+  if (!Array.isArray(raw) || raw.length === 0) return children;
+
+  const bars = [];
+  let running = 0;
+  let minVal = 0;
+  let maxVal = 0;
+  for (const item of raw.slice(0, MAX_ROWS)) {
+    const isTotal = isPlainObject(item) && item.total === true;
+    const delta = isPlainObject(item) ? finiteNumber(item.delta ?? item.value, 0) : finiteNumber(item, 0);
+    const start = isTotal ? 0 : running;
+    const end = isTotal ? (item.value !== undefined ? finiteNumber(item.value, running) : running) : running + delta;
+    running = end;
+    minVal = Math.min(minVal, start, end);
+    maxVal = Math.max(maxVal, start, end);
+    const defaultColor = isTotal ? palette.accent : (delta >= 0 ? palette.ok : palette.crit);
+    bars.push({
+      start,
+      end,
+      label: isPlainObject(item) ? asString(item.label ?? item.name, '', 24) : '',
+      color: isPlainObject(item) && typeof item.color === 'string'
+        ? safeColor(resolveToken(item.color, options.tokens), defaultColor)
+        : defaultColor,
+    });
+  }
+
+  const span = maxVal > minVal ? maxVal - minVal : 1;
+  const yFor = (val) => plot.y + plot.h - ((val - minVal) / span) * plot.h;
+  const zeroY = clamp(yFor(0), plot.y, plot.y + plot.h);
+  children.push(lineOp(`${normalized.id}.zero`, plot.x, zeroY, plot.x + plot.w, zeroY, {
+    stroke: palette.track,
+    lineWidth: 1,
+  }));
+
+  const stepW = plot.w / bars.length;
+  const barW = Math.max(2, stepW * 0.65);
+  bars.forEach((bar, idx) => {
+    const x = plot.x + idx * stepW + (stepW - barW) / 2;
+    const y1 = yFor(bar.start);
+    const y2 = yFor(bar.end);
+    const rect = clampToPlot(x, Math.min(y1, y2), barW, Math.max(1.5, Math.abs(y2 - y1)), plot);
+    children.push(rectOp(`${normalized.id}.bar.${idx}`, rect.x, rect.y, rect.w, rect.h, {
+      fill: bar.color,
+      radius: 1,
+      role: 'waterfall-bar',
+    }));
+    if (idx > 0) {
+      const prevEndY = clamp(yFor(bars[idx - 1].end), plot.y, plot.y + plot.h);
+      const prevX = plot.x + (idx - 1) * stepW + (stepW + barW) / 2;
+      children.push(lineOp(`${normalized.id}.conn.${idx}`, prevX, prevEndY, rect.x, prevEndY, {
+        stroke: palette.muted,
+        lineWidth: 1,
+      }));
+    }
+    if (bar.label && stepW >= 18) {
+      children.push(textOp(`${normalized.id}.step.${idx}`, rect.x + rect.w / 2, plot.y + plot.h - 4, bar.label, {
+        fill: palette.muted,
+        fontSize: 7,
+        align: 'center',
+        baseline: 'bottom',
+      }));
+    }
+  });
+  return children;
+}
+
+function renderCandlestick(widget, normalized, options) {
+  const palette = buildPalette(options.tokens, widget);
+  const children = [];
+  const plot = vizSurface(normalized, palette, children);
+  const raw = readVizData(widget, normalized, options, ['candles', 'bars', 'values', 'data']);
+  if (!Array.isArray(raw) || raw.length === 0) return children;
+
+  const candles = [];
+  for (const item of raw.slice(0, MAX_ROWS)) {
+    let o;
+    let h;
+    let l;
+    let c;
+    if (Array.isArray(item) && item.length >= 4) {
+      [o, h, l, c] = item.map((v) => finiteNumber(v, NaN));
+    } else if (isPlainObject(item)) {
+      o = finiteNumber(item.open ?? item.o, NaN);
+      h = finiteNumber(item.high ?? item.h, NaN);
+      l = finiteNumber(item.low ?? item.l, NaN);
+      c = finiteNumber(item.close ?? item.c, NaN);
+    }
+    if ([o, h, l, c].every(Number.isFinite)) {
+      const hi = Math.max(h, o, c, l);
+      const lo = Math.min(l, o, c, h);
+      candles.push({ open: o, high: hi, low: lo, close: c });
+    }
+  }
+  if (candles.length === 0) return children;
+
+  const min = Math.min(...candles.map((c) => c.low));
+  const max = Math.max(...candles.map((c) => c.high));
+  const span = max > min ? max - min : 1;
+  const yFor = (val) => clamp(plot.y + plot.h - ((val - min) / span) * plot.h, plot.y, plot.y + plot.h);
+
+  const stepW = plot.w / candles.length;
+  const bodyW = Math.max(2, stepW * 0.58);
+  candles.forEach((c, idx) => {
+    const cx = clamp(plot.x + idx * stepW + stepW / 2, plot.x + 1, plot.x + plot.w - 1);
+    const yHigh = yFor(c.high);
+    const yLow = yFor(c.low);
+    const yOpen = yFor(c.open);
+    const yClose = yFor(c.close);
+    const color = c.close >= c.open ? palette.ok : palette.crit;
+
+    children.push(lineOp(`${normalized.id}.wick.${idx}`, cx, yHigh, cx, yLow, {
+      stroke: color,
+      lineWidth: 1,
+      role: 'candlestick-wick',
+    }));
+    const bodyRect = clampToPlot(
+      cx - bodyW / 2,
+      Math.min(yOpen, yClose),
+      bodyW,
+      Math.max(1.5, Math.abs(yClose - yOpen)),
+      plot,
+    );
+    children.push(rectOp(`${normalized.id}.body.${idx}`, bodyRect.x, bodyRect.y, bodyRect.w, bodyRect.h, {
+      fill: color,
+      radius: 1,
+      role: 'candlestick-body',
+    }));
+  });
+  return children;
+}
+
 function renderWidgetChildren(widget, normalized, options, depth) {
   if (options.widgetBudget) {
     options.widgetBudget.count += 1;
@@ -1503,6 +2479,31 @@ function renderWidgetChildren(widget, normalized, options, depth) {
       return renderImage(widget, normalized, options);
     case 'table':
       return renderTable(widget, normalized, options);
+    case 'sankey':
+      return renderSankey(widget, normalized, options);
+    case 'treemap':
+      return renderTreemap(widget, normalized, options);
+    case 'radial_treemap':
+    case 'sunburst':
+      return renderRadialHierarchy(widget, normalized, options, normalized.kind);
+    case 'donut':
+      return renderDonutOrPie(widget, normalized, options, true);
+    case 'pie':
+      return renderDonutOrPie(widget, normalized, options, false);
+    case 'heatmap':
+      return renderHeatmap(widget, normalized, options);
+    case 'radar':
+      return renderRadar(widget, normalized, options);
+    case 'area':
+      return renderArea(widget, normalized, options);
+    case 'scatter':
+      return renderScatter(widget, normalized, options);
+    case 'topology':
+      return renderTopology(widget, normalized, options);
+    case 'waterfall':
+      return renderWaterfall(widget, normalized, options);
+    case 'candlestick':
+      return renderCandlestick(widget, normalized, options);
     case 'card':
     case 'custom':
     default: {
