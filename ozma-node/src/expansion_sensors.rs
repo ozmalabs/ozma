@@ -11,6 +11,30 @@ pub const HISTORY_CAPACITY: usize = 300;
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const SHT31_DEFAULT_ADDRESS: u16 = 0x44;
 pub const SHT31_ALT_ADDRESS: u16 = 0x45;
+pub const INA226_I2C_ADDRESSES: [u16; 16] = [
+    0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
+    0x4e, 0x4f,
+];
+
+/// Convert a human-unit decimal setting to a bounded integer IR parameter.
+pub fn scale_decimal_parameter(
+    value: f64,
+    scale: f64,
+    minimum: i64,
+    maximum: i64,
+    name: &str,
+) -> Result<i64, String> {
+    if !value.is_finite() || !scale.is_finite() || scale <= 0.0 {
+        return Err(format!("{name} must be a finite number"));
+    }
+    let scaled = (value * scale).round();
+    if !scaled.is_finite() || scaled < minimum as f64 || scaled > maximum as f64 {
+        return Err(format!(
+            "{name} must map to an integer in {minimum}..={maximum} at scale {scale}"
+        ));
+    }
+    Ok(scaled as i64)
+}
 
 /// Common object-safe interface used by the node's sensor routes and sampler.
 pub trait ExpansionSensor: Send + Sync {

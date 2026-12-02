@@ -1,0 +1,62 @@
+{
+  "ir_version": 1,
+  "id": "ina226",
+  "name": "Texas Instruments INA226 current/power monitor",
+  "provenance": {
+    "source": "https://www.ti.com/lit/ds/symlink/ina226.pdf",
+    "revision": "INA226 Rev. C, SBOS547C, revised August 2026",
+    "references": [
+      {"locator": "§6.5.1, Equations 1–4: calibration and current/power register scaling", "confidence": "datasheet"},
+      {"locator": "§7.1, Table 7-1: configuration and measurement register addresses/endianness", "confidence": "datasheet"},
+      {"locator": "§7.1.1: configuration register POR value 0x4127 and continuous shunt+bus mode", "confidence": "datasheet"},
+      {"locator": "§7.1.2–§7.1.4: signed shunt/current and unsigned voltage/power registers", "confidence": "datasheet"},
+      {"locator": "§7.1.7: Mask/Enable register OVF bit 2 indicates current and power data may be invalid after math overflow", "confidence": "datasheet"},
+      {"locator": "§6.5.5.1, Table 6-2: 16 I²C target addresses 0x40–0x4f", "confidence": "datasheet"}
+    ]
+  },
+  "buses": [{"id": "i2c", "kind": "i2c", "address": 65, "ten_bit": false}],
+  "program": {
+    "init": [
+      {"op": "write", "bus": "i2c", "data": [0, 65, 39]}
+    ],
+    "sample": [
+      {"op": "write_read", "bus": "i2c", "write": [2], "read_length": 2, "into": "bus"},
+      {"op": "write_read", "bus": "i2c", "write": [4], "read_length": 2, "into": "current"},
+      {"op": "write_read", "bus": "i2c", "write": [3], "read_length": 2, "into": "power"},
+      {"op": "write_read", "bus": "i2c", "write": [6], "read_length": 2, "into": "mask_enable"},
+      {"op": "let", "name": "bus_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "bus"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "current_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "current"}, "offset": 0, "width": 2, "endian": "big", "signed": true}},
+      {"op": "let", "name": "power_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "power"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "let", "name": "mask_enable_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "mask_enable"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "assert", "condition": {"fn": "binary", "op": "equal", "left": {"fn": "binary", "op": "and", "left": {"fn": "var", "name": "mask_enable_raw"}, "right": {"fn": "const", "value": 4}}, "right": {"fn": "const", "value": 0}}, "code": "ina226_math_overflow"},
+      {"op": "let", "name": "voltage_microvolts", "value": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "bus_raw"}, "right": {"fn": "const", "value": 1250}}},
+      {"op": "let", "name": "power_milliwatts", "value": {"fn": "binary", "op": "multiply", "left": {"fn": "var", "name": "power_raw"}, "right": {"fn": "const", "value": 25}}},
+      {"op": "emit", "output": "current_ma", "value": {"fn": "var", "name": "current_raw"}},
+      {"op": "emit", "output": "voltage_v", "value": {"fn": "var", "name": "voltage_microvolts"}},
+      {"op": "emit", "output": "power_mw", "value": {"fn": "var", "name": "power_milliwatts"}}
+    ],
+    "controls": {
+      "configure": {
+        "parameters": {"shunt_microohms": {"type": "integer", "required": true, "min": 100, "max": 5120000}},
+        "steps": [
+          {"op": "write_expr", "bus": "i2c", "max_length": 3, "data": {"fn": "bytes_concat", "values": [
+            {"fn": "integer_to_bytes", "value": {"fn": "const", "value": 5}, "width": 1, "endian": "big", "signed": false},
+            {"fn": "integer_to_bytes", "value": {"fn": "binary", "op": "divide", "left": {"fn": "const", "value": 5120000}, "right": {"fn": "var", "name": "shunt_microohms"}}, "width": 2, "endian": "big", "signed": false}
+          ]}},
+          {"op": "delay", "milliseconds": 10}
+        ]
+      }
+    }
+  },
+  "outputs": [
+    {"id": "current_ma", "kind": "sensor", "unit": "mA", "decimal_places": 0, "range": [-32768, 32767], "provenance": {"source": "INA226 Rev. C §6.5.1", "references": [{"locator": "Current_LSB is selected here as 1 mA/bit; Current Register is signed two's-complement and its LSB equals Current_LSB", "confidence": "inferred"}]}},
+    {"id": "voltage_v", "kind": "sensor", "unit": "V", "decimal_places": 6, "range": [0, 36], "provenance": {"source": "INA226 Rev. C §7.1.3", "references": [{"locator": "Bus Voltage Register is unsigned, LSB is 1.25 mV, and D15 is always zero; operating input range is 0 V to 36 V", "confidence": "datasheet"}]}},
+    {"id": "power_mw", "kind": "sensor", "unit": "mW", "decimal_places": 0, "range": [0, 1180000], "provenance": {"source": "INA226 Rev. C §6.5.1", "references": [{"locator": "Power Register LSB is 25 times the selected Current_LSB; with 1 mA/bit the power LSB is 25 mW/bit", "confidence": "inferred"}]}}
+  ],
+  "evidence": [
+    {"target": "/program/init", "references": [{"locator": "§7.1.1: continuous shunt and bus measurement mode, configuration POR value 0x4127", "confidence": "datasheet"}]},
+    {"target": "/program/sample", "references": [{"locator": "§7.1.3–§7.1.5: measurement register pointers, 16-bit MSB-first format and scaling; §7.1.7 bit 2 gates invalid math-overflow readings", "confidence": "datasheet"}]},
+    {"target": "/program/controls/configure", "references": [{"locator": "§6.5.1 Equation 1: CAL=0.00512/(Current_LSB×Rshunt); chosen Current_LSB=1mA yields CAL=5120000/Rshunt(µΩ)", "confidence": "inferred"}]}
+  ],
+  "limits": {"max_steps": 17, "max_total_delay_ms": 10, "max_transfer_bytes": 16, "max_repeat_count": 1, "max_variables": 12}
+}

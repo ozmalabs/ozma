@@ -183,7 +183,10 @@ bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
 The datasheet-accepted BME280 definition is also compiled into the embedded
 catalog and can be selected with `--expansion-sensor-type bme280`; its
 `--bme280-i2c-address` override accepts only `0x76` or `0x77` and still
-requires the matching exact node I²C allowlist entry.
+requires the matching exact node I²C allowlist entry. INA226 is likewise
+compiled into the catalog and selected through the generic provider, with
+typed startup calibration from `--ina226-shunt-ohms` and a validated
+`--ina226-i2c-address` in the device's `0x40`–`0x4f` range.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
@@ -320,6 +323,16 @@ one-second sampling, bounded history, and unconfigured responses retain their
 compatibility contract without an INA219 register driver in Rust. Transcript
 tests cover positive/negative current, voltage/power scaling, invalid and
 failed setup; node tests cover the compatibility adapter.
+
+**INA226 migration:** [`examples/device/ina226.device.json`](../examples/device/ina226.device.json)
+is derived from TI datasheet Rev. C and packaged in the embedded catalog. It
+uses the generic startup-control path for a typed shunt calibration, a bounded
+conversion wait, and the common sensor provider for current, voltage, power,
+metrics, and history. The selected 1 mA/bit current resolution is explicitly
+marked as an Ozma configuration choice in the artifact provenance. Transcript
+vectors reproduce TI's calibration/current/bus/power example, and provider
+tests cover the `0x77` address override and exact allowlist enforcement. See
+[`docs/device-ir-ina226-acceptance.md`](device-ir-ina226-acceptance.md).
 
 **PCA9685 LED control:** [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
 is a datasheet-derived, control-only LED artifact. It configures the PWM

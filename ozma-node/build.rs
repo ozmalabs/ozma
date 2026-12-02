@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("build output dir"));
-    for device_id in ["si7021", "sht31", "ina219", "bme280"] {
+    for device_id in ["si7021", "sht31", "ina219", "ina226", "bme280"] {
         let spec_path = manifest_dir.join(format!("../examples/device/{device_id}.device.json"));
         println!("cargo:rerun-if-changed={}", spec_path.display());
         let spec_bytes = fs::read(&spec_path)

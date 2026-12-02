@@ -718,6 +718,94 @@ mod tests {
         assert!(error.contains("0x77"));
     }
 
+    struct Ina226ProviderBus;
+
+    impl i2c::I2cBackend for Ina226ProviderBus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(
+            &self,
+            bus: u16,
+            messages: &[i2c::I2cRdwrOp],
+        ) -> Result<Vec<Vec<u8>>, BusError> {
+            assert_eq!(bus, 1);
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [i2c::I2cRdwrOp {
+                    kind: Write(data), ..
+                }] => {
+                    assert!(data == &[0, 0x41, 0x27] || data == &[5, 0x0a, 0]);
+                    Ok(vec![vec![]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command), ..
+                }, i2c::I2cRdwrOp {
+                    kind: Read(length), ..
+                }] => {
+                    let data = match command.as_slice() {
+                        [2] => vec![0x25, 0x70],
+                        [4] => vec![0x27, 0x10],
+                        [3] => vec![0x12, 0xb8],
+                        [6] => vec![0, 0],
+                        _ => {
+                            return Err(BusError::IoFailed {
+                                detail: format!("unexpected INA226 register {command:?}"),
+                            })
+                        }
+                    };
+                    assert_eq!(*length, data.len());
+                    Ok(vec![vec![], data])
+                }
+                _ => panic!("unexpected INA226 transaction: {messages:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn ina226_catalog_artifact_runs_through_generic_sensor_provider() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/ina226.device.json"))
+                .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x41".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Ina226ProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let params = BTreeMap::from([("shunt_microohms".into(), IrValue::Integer(2_000))]);
+        let sensor = DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
+            &artifact,
+            bus_state,
+            1,
+            0x41,
+            "configure".into(),
+            params,
+        )
+        .unwrap();
+        assert_eq!(sensor.sensor_type(), "ina226");
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["current_ma"].as_f64(), Some(10_000.0));
+        assert_eq!(latest["values"]["voltage_v"].as_f64(), Some(11.98));
+        assert_eq!(latest["values"]["power_mw"].as_f64(), Some(119_800.0));
+        assert_eq!(sensor.history_json().len(), 1);
+    }
+
     fn si_crc8(bytes: &[u8]) -> u8 {
         let mut crc = 0;
         for byte in bytes {

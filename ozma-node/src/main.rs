@@ -880,7 +880,7 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// Expansion sensor implementation (`sht31`, `si7021`, `bme280`, or external `device-ir`).
+    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
 
@@ -910,6 +910,24 @@ pub struct Args {
         value_parser = clap::value_parser!(u16)
     )]
     pub bme280_i2c_address: u16,
+
+    /// INA226 7-bit I²C address (0x40–0x4f, selected by A0/A1 pins).
+    #[arg(
+        long,
+        env = "OZMA_INA226_I2C_ADDRESS",
+        default_value = "65",
+        value_parser = clap::value_parser!(u16)
+    )]
+    pub ina226_i2c_address: u16,
+
+    /// INA226 shunt resistance in ohms; the IR control converts it to calibration.
+    #[arg(
+        long,
+        env = "OZMA_INA226_SHUNT_OHMS",
+        default_value = "0.002",
+        value_parser = clap::value_parser!(f64)
+    )]
+    pub ina226_shunt_ohms: f64,
 
     /// Opt in to WS2812/SK6812 RGB output on an explicit SPI bus/device.
     #[arg(long, env = "OZMA_RGB_LED_COUNT")]
@@ -4168,6 +4186,37 @@ async fn run() -> std::process::ExitCode {
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
+                    "ina226" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "ina226")
+                        .ok_or_else(|| "embedded INA226 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            let address = expansion_sensors::validate_configured_address(
+                                args.ina226_i2c_address,
+                                &expansion_sensors::INA226_I2C_ADDRESSES,
+                                "INA226",
+                            )?;
+                            let shunt_microohms = expansion_sensors::scale_decimal_parameter(
+                                args.ina226_shunt_ohms,
+                                1_000_000.0,
+                                100,
+                                5_120_000,
+                                "INA226 shunt resistance in ohms",
+                            )?;
+                            let params = std::collections::BTreeMap::from([(
+                                "shunt_microohms".to_owned(),
+                                ozma_device_ir::Value::Integer(shunt_microohms),
+                            )]);
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                                u16::from(address),
+                                "configure".to_owned(),
+                                params,
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "device-ir" => external_device_ir
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
@@ -4180,7 +4229,7 @@ async fn run() -> std::process::ExitCode {
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, bme280, or device-ir"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, or device-ir"
                     )),
                 };
             match sensor {
