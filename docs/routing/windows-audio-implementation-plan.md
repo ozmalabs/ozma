@@ -546,8 +546,12 @@ The following are not yet implemented or validated:
   to that bus route's selected endpoint when the captured format matches
   exactly. The controller reports the relay and bus ID, and the UI exposes
   start/stop actions. It does not support multiple sources, resampling, virtual
-  capture outputs, automatic route application, or a no-duplicate guarantee;
-  source muting/reassignment is not integrated into this path. Although the
+  capture outputs, automatic route application, or a no-duplicate guarantee.
+  The relay starts process-loopback capture and then acquires a verified
+  process-tree session mute lease, which restores prior mute state at teardown.
+  Capture can begin before the lease is acquired, and session discovery/mute
+  updates are not atomic with playback, so the lease does not guarantee
+  duplicate-free playback or reassign an app's existing stream. Although the
   saved graph renderer accepts multiple PCM sources, the live relay manager
   currently starts one process-loopback capture per relay group and passes each
   capture block directly to one render worker. Multi-source buses therefore
@@ -568,8 +572,9 @@ The following are not yet implemented or validated:
   and enforcement of stored route/default policy.
 
 The manual Windows workflow, including `cargo test -p ozma-audio`, the Windows
-agent/node checks, and release ZIP packaging, passed on commit `f972daf` in
-[run 46946131211](https://github.com/ozmalabs/ozma/actions/runs/46946131211).
+agent/node checks, focused mute-lease and endpoint-loopback tests, and release
+ZIP/MSI packaging, passed on commit `e050047` in
+[run 46949016294](https://github.com/ozmalabs/ozma/actions/runs/46949016294).
 This validates compilation, focused tests, and packaging; it does not replace
 the live Windows host, hardware, duplicate-playback, or driver lifecycle gates
 below.
