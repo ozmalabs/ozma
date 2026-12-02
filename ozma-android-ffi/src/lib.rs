@@ -53,11 +53,20 @@ const fn default_sensitivity() -> f32 {
     1.0
 }
 
+/// Maximum UTF-8 payload accepted by a C-ABI string input.
+pub const MAX_FFI_INPUT_BYTES: usize = 8 * 1024 * 1024;
+
 unsafe fn read_c_str(ptr: *const c_char) -> Result<String, String> {
     if ptr.is_null() {
         return Err("null pointer passed to FFI function".to_string());
     }
     let cstr = unsafe { CStr::from_ptr(ptr) };
+    if cstr.to_bytes().len() > MAX_FFI_INPUT_BYTES {
+        return Err(format!(
+            "FFI input exceeds the {} byte limit",
+            MAX_FFI_INPUT_BYTES
+        ));
+    }
     cstr.to_str()
         .map(str::to_string)
         .map_err(|err| format!("invalid UTF-8 input: {err}"))
@@ -311,6 +320,14 @@ mod tests {
         assert_eq!(val["ok"], true);
         assert_eq!(val["data"]["host"], "ctrl.ozma.local");
         assert_eq!(val["data"]["port"], 8443);
+    }
+
+    #[test]
+    fn ffi_rejects_oversized_c_strings() {
+        let input = CString::new("x".repeat(MAX_FFI_INPUT_BYTES + 1)).unwrap();
+        let value = unsafe { take_and_free(ozma_ffi_parse_enrollment_uri(input.as_ptr())) };
+        assert_eq!(value["ok"], false);
+        assert!(value["error"].as_str().unwrap().contains("byte limit"));
     }
 
     #[test]
