@@ -271,6 +271,22 @@ impl MultiSourceMixBusPcmBlockProcessor {
     /// next call. Missing input frames are zero-filled and remain visible via
     /// [`Self::source_stats`].
     pub fn render_window(&mut self, start_qpc: u64, frames: usize) -> Result<&[u8], String> {
+        let mut output = std::mem::take(&mut self.output);
+        let result = self.render_window_into(start_qpc, frames, &mut output);
+        self.output = output;
+        result?;
+        Ok(&self.output)
+    }
+
+    /// Render and encode into a caller-owned reusable buffer. A relay can use
+    /// a bounded buffer pool and return each encoded block after WASAPI consumes
+    /// it, avoiding one allocation per render window.
+    pub fn render_window_into(
+        &mut self,
+        start_qpc: u64,
+        frames: usize,
+        output: &mut Vec<u8>,
+    ) -> Result<(), String> {
         if frames == 0 || frames > self.max_frames {
             return Err(format!(
                 "multi-source mix block exceeds configured frame limit {}",
@@ -286,8 +302,7 @@ impl MultiSourceMixBusPcmBlockProcessor {
         if samples.len() != frames * usize::from(self.output_channels) {
             return Err("multi-source target output has an unexpected channel count".to_owned());
         }
-        crate::pcm_convert::encode_pcm_into(samples, self.output_format, &mut self.output)?;
-        Ok(&self.output)
+        crate::pcm_convert::encode_pcm_into(samples, self.output_format, output)
     }
 
     pub fn source_stats(
@@ -744,7 +759,7 @@ impl MixGraphWorkspace {
                             return Err(format!(
                                 "mix graph input {} channel routing is invalid",
                                 input.id
-                            ))
+                            ));
                         }
                         None if source_bus.output_format.channels
                             == config.output_format.channels => {}
@@ -752,7 +767,7 @@ impl MixGraphWorkspace {
                             return Err(format!(
                                 "mix graph input {} needs explicit channel routing",
                                 input.id
-                            ))
+                            ));
                         }
                     }
                     bindings.push(WorkspaceInput::Bus(position));
@@ -1096,7 +1111,7 @@ fn validate_workspace_input(
             return Err(format!(
                 "input {} needs explicit channel routing",
                 config.id
-            ))
+            ));
         }
     }
     Ok(())
@@ -1279,7 +1294,7 @@ fn validate_input(
             return Err(format!(
                 "input {} needs explicit channel routing",
                 config.id
-            ))
+            ));
         }
     }
     Ok(())

@@ -1494,7 +1494,7 @@ fn parse_video_codec(value: &str) -> Result<Codec, String> {
         other => {
             return Err(format!(
                 "codec `{other}` is not a supported video encoder on this node"
-            ))
+            ));
         }
     };
     Ok(codec)
@@ -1510,7 +1510,7 @@ fn parse_bitrate_kbps(value: &Value) -> Result<u32, String> {
         other => {
             return Err(format!(
                 "bitrate must be a string like `8M`/`8000k` or a positive number, got {other}"
-            ))
+            ));
         }
     };
     if text.is_empty() {
@@ -6461,10 +6461,10 @@ async fn video_stream(
     State(state): State<ConnectionState>,
     Query(params): Query<VideoParams>,
 ) -> Response {
-    let options =
-        match params.options() {
-            Ok(options) => options,
-            Err(error) => return compat_error_with_remediation(
+    let options = match params.options() {
+        Ok(options) => options,
+        Err(error) => {
+            return compat_error_with_remediation(
                 StatusCode::BAD_REQUEST,
                 "video.invalid_query",
                 error.message,
@@ -6473,8 +6473,9 @@ async fn video_stream(
                      &console=<N|label|Console_N|source-id>; numeric values outside those bounds \
                      are clamped.",
                 ),
-            ),
-        };
+            );
+        }
+    };
 
     if options.codec.is_encoded() {
         return encoded_video_stream(&state, &params, options).await;
@@ -9840,7 +9841,7 @@ async fn rpa_enter_bios(
                     "entered": false,
                     "elapsed_seconds": started.elapsed().as_secs_f64(),
                 }))
-                .into_response()
+                .into_response();
             }
         };
 
@@ -9887,7 +9888,7 @@ async fn rpa_enter_bios(
                         "entered": false,
                         "elapsed_seconds": started.elapsed().as_secs_f64(),
                     }))
-                    .into_response()
+                    .into_response();
                 }
             }
         }
@@ -10290,7 +10291,7 @@ async fn rpa_wait_for_text(
                     "found": false,
                     "elapsed_seconds": started.elapsed().as_secs_f64(),
                 }))
-                .into_response()
+                .into_response();
             }
         };
         if text.to_lowercase().contains(&needle) {
@@ -10405,7 +10406,7 @@ async fn rpa_wait_for_any_text(
                     "matched_text": null,
                     "elapsed_seconds": started.elapsed().as_secs_f64(),
                 }))
-                .into_response()
+                .into_response();
             }
         };
         let full_lower = full_text.to_lowercase();
@@ -11146,7 +11147,7 @@ async fn audio_intent_put(
             return audio_intent_error_response(AudioError::InvalidSpec {
                 field: "routing intent document".to_owned(),
                 reason: format!("invalid document JSON: {error}"),
-            })
+            });
         }
     };
     if document.schema_version == 1 && document.selected_output_id.is_some() {
@@ -11316,21 +11317,21 @@ async fn audio_saved_route_controls_post(
                         StatusCode::CONFLICT,
                         "audio-route-channel-map-manual-relay-active",
                         &error,
-                    )
+                    );
                 }
                 Err(error) if error.starts_with("persist failed:") => {
                     return compat_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "audio-route-channel-map-persist-failed",
                         &error,
-                    )
+                    );
                 }
                 Err(error) => {
                     return compat_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "audio-route-channel-map-relay-stop-failed",
                         &error,
-                    )
+                    );
                 }
             }
         } else {
@@ -12165,14 +12166,14 @@ async fn audio_routing_reconciliation_preview_get(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "audio-route-reconciliation-relays-unavailable",
                     &error,
-                )
+                );
             }
             Err(error) => {
                 return compat_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "audio-route-reconciliation-worker-failed",
                     &error.to_string(),
-                )
+                );
             }
         }
     } else {
@@ -12452,7 +12453,7 @@ async fn reconcile_audio_routes_once(
                         continue;
                     }
                     Err(error) => {
-                        return Err(format!("relay control update worker failed: {error}"))
+                        return Err(format!("relay control update worker failed: {error}"));
                     }
                 }
             }
@@ -12839,11 +12840,13 @@ async fn audio_saved_route_experimental_relay_start_post(
             .collect::<Vec<_>>();
         let saved_route = match saved_routes.as_slice() {
             [route] => *route,
-            _ => return compat_error(
-                StatusCode::CONFLICT,
-                "audio-route-relay-route-ambiguous",
-                "route_id must resolve to exactly one saved route in the current intent document",
-            ),
+            _ => {
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-relay-route-ambiguous",
+                    "route_id must resolve to exactly one saved route in the current intent document",
+                );
+            }
         };
         let gain_millidb = saved_route.gain_millidb;
         let muted = saved_route.muted;
@@ -12858,6 +12861,52 @@ async fn audio_saved_route_experimental_relay_start_post(
             .find(|plumb| plumb.id == saved_route.source_id);
         if source_plumb.is_some_and(|plumb| plumb.kind == ozma_audio::AudioIntentPlumbKind::MixBus)
         {
+            let saved_bus = document
+                .mix_buses
+                .iter()
+                .find(|bus| bus.id == saved_route.source_id);
+            if saved_bus.is_some_and(|bus| bus.inputs.len() > 1) {
+                let target = match resolve_saved_multi_source_mix_bus_relay_target(
+                    &document,
+                    saved_route,
+                    &graph,
+                ) {
+                    Ok(target) => target,
+                    Err(error) => {
+                        return compat_error(
+                            StatusCode::CONFLICT,
+                            "audio-route-relay-mix-bus-ineligible",
+                            &error,
+                        );
+                    }
+                };
+                let saved_route_id = route_id.to_owned();
+                let target_bus_id = target.bus.id.clone();
+                let buses = document.mix_buses.clone();
+                let status = tokio::task::spawn_blocking(move || {
+                    manager.start_verified_multi_source_mix_bus(
+                        target.sources,
+                        target.endpoint_backend_id,
+                        saved_route_id,
+                        buses,
+                        target_bus_id,
+                        gain_millidb,
+                        muted,
+                        channel_map,
+                    )
+                })
+                .await;
+                return match status {
+                    Ok(Ok(relay)) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+                        "ok": true, "experimental": true, "applies_routes": false,
+                        "duplicate_prevention_guaranteed": false,
+                        "limitation": "multi-source process-loopback relay uses a fixed QPC preroll/window policy, no sample-rate conversion, and no duplicate-prevention guarantee; runtime behavior requires Windows host qualification",
+                        "relay": relay,
+                    }))).into_response(),
+                    Ok(Err(error)) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-start-failed", &error),
+                    Err(error) => compat_error(StatusCode::SERVICE_UNAVAILABLE, "audio-route-relay-worker-failed", &error.to_string()),
+                };
+            }
             let (bus, application_id, source_id, stable_endpoint) =
                 match validate_saved_mix_bus_relay_intent(&document, saved_route) {
                     Ok(intent) => intent,
@@ -12866,7 +12915,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                             StatusCode::CONFLICT,
                             "audio-route-relay-mix-bus-ineligible",
                             &error,
-                        )
+                        );
                     }
                 };
             let matches = graph
@@ -12882,7 +12931,11 @@ async fn audio_saved_route_experimental_relay_start_post(
                 || matches.len() != 1
                 || matches[0].process_id.is_none_or(|pid| pid == 0)
             {
-                return compat_error(StatusCode::CONFLICT, "audio-route-relay-app-ambiguous", "the stable executable must resolve to exactly one active process stream in a complete inventory");
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-relay-app-ambiguous",
+                    "the stable executable must resolve to exactly one active process stream in a complete inventory",
+                );
             }
             let endpoints = graph
                 .endpoints
@@ -12898,7 +12951,11 @@ async fn audio_saved_route_experimental_relay_start_post(
             if endpoints.len() != 1
                 || endpoints[0].runtime.backend.as_deref() != Some("windows.wasapi")
             {
-                return compat_error(StatusCode::CONFLICT, "audio-route-relay-endpoint-ambiguous", "saved stable endpoint must resolve to exactly one active Windows render endpoint");
+                return compat_error(
+                    StatusCode::CONFLICT,
+                    "audio-route-relay-endpoint-ambiguous",
+                    "saved stable endpoint must resolve to exactly one active Windows render endpoint",
+                );
             }
             let Some(endpoint_backend_id) = endpoints[0].runtime.backend_object_id.clone() else {
                 return compat_error(
@@ -12948,7 +13005,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                     StatusCode::CONFLICT,
                     "audio-route-relay-route-ambiguous",
                     "route_id did not resolve to exactly one preflight row",
-                )
+                );
             }
         };
         if route.experimental_relay_eligibility != ExperimentalRelayEligibility::Eligible {
@@ -13108,6 +13165,163 @@ struct SavedMixBusRelayTarget {
     process_id: u32,
     stable_endpoint_id: String,
     endpoint_backend_id: String,
+}
+
+#[cfg(windows)]
+#[derive(Debug)]
+struct SavedMultiSourceMixBusRelayTarget {
+    bus: ozma_audio::AudioIntentMixBus,
+    sources: Vec<crate::windows_process_relay::VerifiedProcessLoopbackSource>,
+    endpoint_backend_id: String,
+}
+
+#[cfg(windows)]
+fn resolve_saved_multi_source_mix_bus_relay_target(
+    document: &AudioIntentDocument,
+    route: &ozma_audio::AudioIntentRoute,
+    graph: &AudioGraph,
+) -> Result<SavedMultiSourceMixBusRelayTarget, String> {
+    use ozma_audio::{AudioDirection, AudioIntentPlumbKind, AudioRuntimeStatus};
+    if graph.truncated {
+        return Err("Windows audio inventory is truncated".to_owned());
+    }
+    if !route.enabled {
+        return Err("saved mix-bus route is disabled".to_owned());
+    }
+    let bus_plumb = document
+        .plumbs
+        .iter()
+        .find(|plumb| plumb.id == route.source_id)
+        .ok_or_else(|| "saved route source Plumb is missing".to_owned())?;
+    if bus_plumb.kind != AudioIntentPlumbKind::MixBus
+        || bus_plumb.direction != AudioDirection::Bidirectional
+    {
+        return Err("saved route source must be the exact bidirectional MixBus Plumb".to_owned());
+    }
+    let bus = document
+        .mix_buses
+        .iter()
+        .find(|bus| bus.id == route.source_id)
+        .cloned()
+        .ok_or_else(|| {
+            "route source must resolve to a saved mix bus with the same stable ID".to_owned()
+        })?;
+    if bus.inputs.len() < 2 || bus.inputs.len() > 16 {
+        return Err(
+            "multi-source relay requires between 2 and 16 direct application inputs".to_owned(),
+        );
+    }
+    let mut sources = Vec::with_capacity(bus.inputs.len());
+    let mut seen_plumbs = std::collections::HashSet::new();
+    let mut seen_pids = std::collections::HashSet::new();
+    for input in &bus.inputs {
+        if !seen_plumbs.insert(input.source_id.as_str()) {
+            return Err("saved mix bus contains duplicate source Plumb IDs".to_owned());
+        }
+        let plumb = document
+            .plumbs
+            .iter()
+            .find(|plumb| plumb.id == input.source_id)
+            .ok_or_else(|| format!("source Plumb `{}` is missing", input.source_id))?;
+        if plumb.kind != AudioIntentPlumbKind::Application
+            || plumb.direction != AudioDirection::Source
+        {
+            return Err(format!(
+                "source Plumb `{}` must be a direct Application source",
+                input.source_id
+            ));
+        }
+        let application_id = plumb
+            .matching
+            .application_id
+            .clone()
+            .filter(|identity| {
+                identity
+                    .strip_prefix("exe:")
+                    .is_some_and(is_full_windows_executable_path)
+            })
+            .ok_or_else(|| {
+                format!(
+                    "source Plumb `{}` must use a stable exe:<full path> identity",
+                    input.source_id
+                )
+            })?;
+        let streams = graph
+            .streams
+            .iter()
+            .filter(|stream| {
+                stream.application_id == application_id
+                    && stream.direction == AudioDirection::Source
+                    && stream.runtime.status == AudioRuntimeStatus::Active
+            })
+            .collect::<Vec<_>>();
+        if streams.len() != 1 {
+            return Err(format!(
+                "stable executable `{application_id}` must resolve to exactly one active process stream"
+            ));
+        }
+        let process_id = streams[0]
+            .process_id
+            .filter(|pid| *pid != 0)
+            .ok_or_else(|| format!("active source `{application_id}` has no current process ID"))?;
+        if !seen_pids.insert(process_id) {
+            return Err("multiple saved sources resolve to the same process ID".to_owned());
+        }
+        sources.push(
+            crate::windows_process_relay::VerifiedProcessLoopbackSource {
+                source_plumb_id: input.source_id.clone(),
+                application_id,
+                process_id,
+            },
+        );
+    }
+    let destination = document
+        .plumbs
+        .iter()
+        .find(|plumb| plumb.id == route.destination_id)
+        .ok_or_else(|| "saved route destination Plumb is missing".to_owned())?;
+    if !matches!(
+        destination.kind,
+        AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
+    ) || destination.direction != AudioDirection::Sink
+    {
+        return Err(
+            "saved route destination must be a physical or virtual output endpoint".to_owned(),
+        );
+    }
+    let stable_endpoint = destination
+        .matching
+        .device
+        .as_ref()
+        .and_then(|device| device.stable_id.as_deref())
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "saved route destination must have a stable endpoint identity".to_owned())?;
+    let endpoints = graph
+        .endpoints
+        .iter()
+        .filter(|endpoint| {
+            endpoint.active
+                && endpoint.direction == AudioDirection::Sink
+                && (endpoint.id == stable_endpoint
+                    || endpoint.runtime.backend_object_id.as_deref() == Some(stable_endpoint))
+        })
+        .collect::<Vec<_>>();
+    if endpoints.len() != 1 || endpoints[0].runtime.backend.as_deref() != Some("windows.wasapi") {
+        return Err(
+            "stable output endpoint must resolve to exactly one active Windows render endpoint"
+                .to_owned(),
+        );
+    }
+    let endpoint_backend_id = endpoints[0]
+        .runtime
+        .backend_object_id
+        .clone()
+        .ok_or_else(|| "active endpoint has no current Core Audio backend ID".to_owned())?;
+    Ok(SavedMultiSourceMixBusRelayTarget {
+        bus,
+        sources,
+        endpoint_backend_id,
+    })
 }
 
 /// Resolve a one-source saved bus route only against one complete current
@@ -13748,7 +13962,7 @@ async fn audio_endpoint_controls_get(
     let Query(query) = match query {
         Ok(query) => query,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text());
         }
     };
     if !valid_audio_endpoint_id(&query.endpoint_id) {
@@ -13789,7 +14003,7 @@ async fn audio_endpoint_controls_post(
     let Json(request) = match request {
         Ok(request) => request,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text());
         }
     };
     if !valid_audio_endpoint_id(&request.endpoint_id) {
@@ -13898,7 +14112,7 @@ async fn audio_channel_test_start_post(
     let Json(request) = match request {
         Ok(request) => request,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text());
         }
     };
     if !valid_audio_endpoint_id(&request.endpoint_id) {
@@ -13924,7 +14138,7 @@ async fn audio_channel_test_cancel_delete(
     let Query(query) = match query {
         Ok(query) => query,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text());
         }
     };
     let Some(test_id) = query
@@ -14025,7 +14239,7 @@ async fn audio_stream_controls_get(
     let Query(query) = match query {
         Ok(query) => query,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text());
         }
     };
     if !valid_audio_stream_id(&query.stream_id) {
@@ -14058,7 +14272,7 @@ async fn audio_stream_controls_post(
     let Json(request) = match request {
         Ok(request) => request,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-json", error.body_text());
         }
     };
     if !valid_audio_stream_id(&request.stream_id) {
@@ -14156,7 +14370,7 @@ async fn audio_native_channel_configuration_get(
     let Query(query) = match query {
         Ok(query) => query,
         Err(error) => {
-            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text())
+            return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text());
         }
     };
     let endpoint_id = query.endpoint_id.trim();
@@ -14328,7 +14542,9 @@ fn audio_media_service_unavailable(error: &str) -> Response {
         StatusCode::SERVICE_UNAVAILABLE,
         "audio-media-controls-unavailable",
         format!("Windows media controls are unavailable: {error}"),
-        Some("Check that the target session is still present and that its application exposes GSMTC controls, then refresh the session list."),
+        Some(
+            "Check that the target session is still present and that its application exposes GSMTC controls, then refresh the session list.",
+        ),
     )
 }
 
@@ -14392,7 +14608,7 @@ async fn audio_profile_put(
             return audio_profile_error_response(AudioError::InvalidSpec {
                 field: "room profile".to_owned(),
                 reason: "`profile` must be an object, not null".to_owned(),
-            })
+            });
         }
         None => body,
     };
@@ -14402,7 +14618,7 @@ async fn audio_profile_put(
             return audio_profile_error_response(AudioError::InvalidSpec {
                 field: "room profile".to_owned(),
                 reason: format!("invalid profile JSON: {error}"),
-            })
+            });
         }
     };
     match store.store(&profile) {
@@ -14485,7 +14701,7 @@ async fn audio_room_correction_apply(
             return audio_eq_error_response(AudioError::InvalidSpec {
                 field: "room eq profile_id".to_owned(),
                 reason: "must be a string".to_owned(),
-            })
+            });
         }
     };
 
@@ -14526,7 +14742,7 @@ async fn audio_room_correction_apply(
             return audio_eq_error_response(AudioError::InvalidSpec {
                 field: "room eq sink".to_owned(),
                 reason: "must be a string".to_owned(),
-            })
+            });
         }
     };
     let target_sink = match control.sink_or_default(requested_sink) {
@@ -14857,7 +15073,7 @@ async fn audio_nodes(State(state): State<ConnectionState>) -> Response {
                     return audio_graph_unavailable(
                         &format!("could not serialise graph snapshot: {error}"),
                         "This is an internal error; no nodes were fabricated.",
-                    )
+                    );
                 }
             };
             if let Some(object) = body.as_object_mut() {
@@ -15038,7 +15254,7 @@ fn sweep_success_response(
             return audio_sweep_error_response(AudioError::Process {
                 command: "sweep profile".to_owned(),
                 message: error.to_string(),
-            })
+            });
         }
     };
     let measurement = profile.get("measurement").cloned().unwrap_or(Value::Null);
@@ -15843,6 +16059,78 @@ mod tests {
             }],
             ..AudioGraph::default()
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn multi_source_mix_bus_resolution_preserves_saved_input_order_and_unique_pids() {
+        let mut document = mix_bus_relay_document();
+        document.plumbs.push(ozma_audio::AudioIntentPlumb {
+            id: "app-two".into(),
+            name: "App two".into(),
+            kind: ozma_audio::AudioIntentPlumbKind::Application,
+            direction: AudioDirection::Source,
+            matching: ozma_audio::AudioMatchPreference {
+                application_id: Some("exe:C:\\Apps\\second.exe".into()),
+                ..Default::default()
+            },
+        });
+        document.mix_buses[0]
+            .inputs
+            .push(ozma_audio::AudioIntentMixBusInput {
+                id: "input-two".into(),
+                source_id: "app-two".into(),
+                gain_millidb: 0,
+                pan_milli: 0,
+                muted: false,
+                solo: false,
+                phase_invert: false,
+                channel_routing: None,
+            });
+        let mut graph = complete_mix_bus_relay_graph();
+        graph.streams.push(AudioStream {
+            id: "stream-two".into(),
+            application_id: "exe:C:\\Apps\\second.exe".into(),
+            process_id: Some(84),
+            name: "App two".into(),
+            direction: AudioDirection::Source,
+            endpoint_id: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".into()),
+                backend_object_id: Some("stream-two".into()),
+                detail: None,
+            },
+        });
+        let target =
+            resolve_saved_multi_source_mix_bus_relay_target(&document, &document.routes[0], &graph)
+                .unwrap();
+        assert_eq!(
+            target
+                .sources
+                .iter()
+                .map(|source| source.source_plumb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["app-plumb", "app-two"]
+        );
+        assert_eq!(
+            target
+                .sources
+                .iter()
+                .map(|source| source.process_id)
+                .collect::<Vec<_>>(),
+            [42, 84]
+        );
+
+        graph.streams[1].process_id = Some(42);
+        assert!(resolve_saved_multi_source_mix_bus_relay_target(
+            &document,
+            &document.routes[0],
+            &graph,
+        )
+        .unwrap_err()
+        .contains("same process ID"));
     }
 
     #[test]
@@ -26657,9 +26945,7 @@ mod tests {
                     [cmd, addr] if cmd == "info" => format!(
                         "Device {addr} (public)\n\tName: Speaker\n\tConnected: yes\n\tUUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n"
                     ),
-                    [cmd, _addr, _uuid] if cmd == "connect" => {
-                        "Connection successful\n".to_owned()
-                    }
+                    [cmd, _addr, _uuid] if cmd == "connect" => "Connection successful\n".to_owned(),
                     other => panic!("unexpected bluetoothctl args: {other:?}"),
                 };
                 Ok(BluetoothOutput {

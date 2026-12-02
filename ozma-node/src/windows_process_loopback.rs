@@ -54,6 +54,10 @@ pub struct ProcessLoopbackFormat {
     /// must fail closed for this format.
     pub sample_encoding: Option<ozma_audio::gain::SampleEncoding>,
     pub channels: u16,
+    /// Exact speaker-position mask when Windows supplies a WAVEFORMATEXTENSIBLE
+    /// format. `None` means channel ordering is not established by the capture
+    /// format and multi-source synchronization must fail closed for wide layouts.
+    pub channel_mask: Option<u32>,
     pub sample_rate_hz: u32,
     pub bits_per_sample: u16,
     pub block_align: u16,
@@ -61,7 +65,7 @@ pub struct ProcessLoopbackFormat {
     pub wave_format_bytes: Vec<u8>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct ProcessLoopbackChunk {
     pub frame_count: u32,
     /// Core Audio's QPC position for the first frame, in 100 ns units.
@@ -70,6 +74,31 @@ pub struct ProcessLoopbackChunk {
     /// Interleaved bytes in the exact format reported by `ProcessLoopbackFormat`.
     pub data: Vec<u8>,
     pub silent: bool,
+    /// Optional return path for bounded render-buffer pools. Cloned capture
+    /// fan-out packets intentionally drop this handle so cloned bytes are not
+    /// incorrectly returned to a producer-owned pool.
+    pub(crate) return_buffer: Option<mpsc::SyncSender<Vec<u8>>>,
+}
+
+impl Clone for ProcessLoopbackChunk {
+    fn clone(&self) -> Self {
+        Self {
+            frame_count: self.frame_count,
+            qpc_position_100ns: self.qpc_position_100ns,
+            data: self.data.clone(),
+            silent: self.silent,
+            return_buffer: None,
+        }
+    }
+}
+
+impl Drop for ProcessLoopbackChunk {
+    fn drop(&mut self) {
+        if let Some(return_buffer) = self.return_buffer.take() {
+            let bytes = std::mem::take(&mut self.data);
+            let _ = return_buffer.try_send(bytes);
+        }
+    }
 }
 
 pub struct WindowsProcessLoopbackCapture {
@@ -541,6 +570,7 @@ fn capture_packets(
                     qpc_position_100ns: qpc_position,
                     data: vec![0; byte_count],
                     silent: true,
+                    return_buffer: None,
                 }
             } else if data.is_null() && byte_count > 0 {
                 let _ = unsafe { capture.ReleaseBuffer(frames) };
@@ -551,6 +581,7 @@ fn capture_packets(
                     qpc_position_100ns: qpc_position,
                     data: unsafe { slice::from_raw_parts(data, byte_count) }.to_vec(),
                     silent: false,
+                    return_buffer: None,
                 }
             };
             unsafe { capture.ReleaseBuffer(frames) }
@@ -617,7 +648,7 @@ pub(crate) fn verify_process_image_handle(
         other => {
             return Err(format!(
                 "could not confirm verified process is running: {other:?}"
-            ))
+            ));
         }
     }
     Ok(())
@@ -664,6 +695,17 @@ unsafe fn copy_supported_format(
         None
     };
     let sub_format_guid = sub_format.map(|guid| format!("{guid:?}"));
+    let channel_mask = if format_tag == 0xfffe && extension_size >= 22 {
+        Some(
+            ptr::addr_of!(
+                (*format.cast::<windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE>())
+                    .dwChannelMask
+            )
+            .read_unaligned(),
+        )
+    } else {
+        None
+    };
     let pcm_guid = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
     let float_guid = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
     let valid_bits = if format_tag == 0xfffe && extension_size >= 22 {
@@ -710,6 +752,7 @@ unsafe fn copy_supported_format(
         sub_format_guid,
         sample_encoding,
         channels,
+        channel_mask,
         sample_rate_hz,
         bits_per_sample,
         block_align,

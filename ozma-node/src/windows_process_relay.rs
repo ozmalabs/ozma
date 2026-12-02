@@ -30,6 +30,12 @@ const MAX_FANOUT_OUTPUTS: usize = 4;
 const FANOUT_OUTPUT_QUEUE_CAPACITY: usize = 4;
 const FANOUT_COMMAND_CAPACITY: usize = 16;
 const FANOUT_SOURCE_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const MAX_MULTI_SOURCE_RELAY_SOURCES: usize = 16;
+const MULTI_SOURCE_QUEUE_FRAMES: usize = 8192;
+const MULTI_SOURCE_QUEUE_SEGMENTS: usize = 128;
+const MULTI_SOURCE_PREROLL: Duration = Duration::from_millis(40);
+const MULTI_SOURCE_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
+const MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY: usize = 4;
 
 fn create_mix_bus_processor(
     bus: &ozma_audio::AudioIntentMixBus,
@@ -61,6 +67,107 @@ fn create_mix_bus_processor(
         format.channels as u8,
         sample_format,
     )
+}
+
+fn create_multi_source_mix_bus_processor(
+    buses: &[ozma_audio::AudioIntentMixBus],
+    target_bus_id: &str,
+    source_formats: &[(String, ProcessLoopbackFormat)],
+    output_format: &ProcessLoopbackFormat,
+) -> Result<ozma_audio::mix_bus::MultiSourceMixBusPcmBlockProcessor, String> {
+    if source_formats.is_empty() || source_formats.len() > MAX_MULTI_SOURCE_RELAY_SOURCES {
+        return Err(format!(
+            "experimental multi-source relay requires 1..={MAX_MULTI_SOURCE_RELAY_SOURCES} sources"
+        ));
+    }
+    let first = &source_formats[0].1;
+    for (source_id, format) in source_formats {
+        if format.sample_rate_hz != first.sample_rate_hz
+            || format.channels != first.channels
+            || format.channel_mask != first.channel_mask
+        {
+            return Err(format!(
+                "source {source_id} capture format does not share the group's sample rate, channel count, and speaker-position mask"
+            ));
+        }
+        if format.channels > 2
+            && format
+                .channel_mask
+                .is_none_or(|mask| mask == 0 || mask.count_ones() != u32::from(format.channels))
+        {
+            return Err(format!(
+                "source {source_id} does not expose a valid speaker-position mask for {} channels",
+                format.channels
+            ));
+        }
+    }
+    let to_bus_format = |format: &ProcessLoopbackFormat| match format.sample_encoding {
+        Some(ozma_audio::gain::SampleEncoding::Signed16) => {
+            Ok(ozma_audio::AudioIntentBusSampleFormat::Pcm16)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Signed24) => {
+            Ok(ozma_audio::AudioIntentBusSampleFormat::Pcm24)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Signed32) => {
+            Ok(ozma_audio::AudioIntentBusSampleFormat::Pcm32)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Float32) => {
+            Ok(ozma_audio::AudioIntentBusSampleFormat::Float32)
+        }
+        Some(ozma_audio::gain::SampleEncoding::Unsigned8) | None => Err(
+            "experimental multi-source relay requires signed 16/24/32-bit or Float32 capture PCM"
+                .to_owned(),
+        ),
+    };
+    let target = buses
+        .iter()
+        .find(|bus| bus.id == target_bus_id)
+        .ok_or_else(|| "target mix bus is absent from the saved graph".to_owned())?;
+    if target.output_format.sample_rate_hz != output_format.sample_rate_hz
+        || target.output_format.channels != output_format.channels as u8
+        || Some(target.output_format.sample_format) != to_bus_format(output_format).ok()
+    {
+        return Err(
+            "target mix-bus output format must exactly match the selected WASAPI render input format; sample-rate and channel conversion are unavailable"
+                .to_owned(),
+        );
+    }
+    let source_formats = source_formats
+        .iter()
+        .map(|(source_id, format)| {
+            Ok(ozma_audio::mix_bus::MultiSourcePcmFormat {
+                source_id: source_id.clone(),
+                sample_rate_hz: format.sample_rate_hz,
+                channels: format.channels as u8,
+                sample_format: to_bus_format(format)?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    ozma_audio::mix_bus::MultiSourceMixBusPcmBlockProcessor::new(
+        buses,
+        target_bus_id,
+        &source_formats,
+        10_000_000,
+        ozma_audio::mix_bus::MAX_MIX_BLOCK_FRAMES,
+        MULTI_SOURCE_QUEUE_FRAMES,
+        MULTI_SOURCE_QUEUE_SEGMENTS,
+    )
+}
+
+fn restore_multi_source_start(
+    mut captures: Vec<WindowsProcessLoopbackCapture>,
+    mut leases: Vec<WindowsProcessMuteLease>,
+) -> Vec<String> {
+    while let Some(capture) = captures.pop() {
+        capture.stop();
+    }
+    let mut errors = Vec::new();
+    while let Some(lease) = leases.pop() {
+        if let Err(error) = lease.restore() {
+            errors.push(error);
+        }
+    }
+    errors
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -116,8 +223,38 @@ pub struct WindowsProcessRelayStatus {
     /// Source frames dropped before reaching this output's render worker.
     pub fanout_dropped_frames: u64,
     pub source_session_poll_interval_ms: u64,
+    /// Per-source state for a multi-application saved mix-bus relay.
+    #[serde(default)]
+    pub sources: Vec<WindowsProcessRelaySourceStatus>,
     pub detail: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct WindowsProcessRelaySourceStatus {
+    pub source_plumb_id: String,
+    pub application_id: String,
+    pub process_id: u32,
+    pub sample_rate_hz: u32,
+    pub channels: u16,
+    pub channel_mask: Option<u32>,
+    pub capture_packets: u64,
+    pub capture_frames: u64,
+    pub capture_dropped_frames: u64,
+    pub underrun_frames: u64,
+    pub late_frames: u64,
+    pub mute_sessions_initial: u64,
+    pub mute_sessions_tracked: u64,
+    pub error: Option<String>,
+}
+
+/// Verified saved-application process selected by the controller from a fresh
+/// complete Windows graph snapshot.
+#[derive(Clone, Debug)]
+pub struct VerifiedProcessLoopbackSource {
+    pub source_plumb_id: String,
+    pub application_id: String,
+    pub process_id: u32,
 }
 
 struct RelayRecord {
@@ -192,6 +329,207 @@ impl Drop for GroupSupervisor {
                 let _ = worker.join();
             }
         }
+    }
+}
+
+struct MultiSourceGroupSupervisor {
+    group_id: String,
+    route_id: String,
+    status: Arc<Mutex<WindowsProcessRelayStatus>>,
+    stop: Sender<()>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    captures: Mutex<Option<Vec<WindowsProcessLoopbackCapture>>>,
+    mute_leases: Mutex<Option<Vec<WindowsProcessMuteLease>>>,
+    renderer: Mutex<Option<WindowsWasapiRenderConsumer>>,
+    gain_control: RenderGainControl,
+    operation_gate: Mutex<()>,
+}
+
+impl MultiSourceGroupSupervisor {
+    fn new(
+        group_id: String,
+        route_id: String,
+        status: Arc<Mutex<WindowsProcessRelayStatus>>,
+        worker: JoinHandle<()>,
+        captures: Vec<WindowsProcessLoopbackCapture>,
+        mute_leases: Vec<WindowsProcessMuteLease>,
+        renderer: WindowsWasapiRenderConsumer,
+        gain_control: RenderGainControl,
+        stop: Sender<()>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            group_id,
+            route_id,
+            status,
+            stop,
+            worker: Mutex::new(Some(worker)),
+            captures: Mutex::new(Some(captures)),
+            mute_leases: Mutex::new(Some(mute_leases)),
+            renderer: Mutex::new(Some(renderer)),
+            gain_control,
+            operation_gate: Mutex::new(()),
+        })
+    }
+
+    fn update_controls(
+        &self,
+        route_id: &str,
+        saved_route_id: &str,
+        gain: i32,
+        muted: bool,
+    ) -> Result<(), String> {
+        if route_id != self.route_id {
+            return Err("multi-source relay route owner does not match".to_owned());
+        }
+        let current = self
+            .status
+            .lock()
+            .map_err(|_| "relay status lock poisoned".to_owned())?;
+        if current.saved_route_id.as_deref() != Some(saved_route_id)
+            || current.status == "stopped"
+            || current.status == "failed"
+        {
+            return Err("saved route does not own an active multi-source relay".to_owned());
+        }
+        drop(current);
+        self.gain_control.update(gain, muted)?;
+        if let Ok(mut status) = self.status.lock() {
+            status.gain_millidb = gain;
+            status.muted = muted;
+        }
+        Ok(())
+    }
+
+    fn refresh_status(&self) {
+        let mut failed_error = None;
+        if let Ok(mut renderer_guard) = self.renderer.lock() {
+            if let Some(renderer) = renderer_guard.as_mut() {
+                if let Ok(error) = renderer.errors.try_recv() {
+                    failed_error = Some(error);
+                }
+                if let Ok(mut status) = self.status.lock() {
+                    status.input_packets_received = renderer.input_packets_received();
+                    status.input_frames_received = renderer.input_frames_received();
+                    status.silent_packets_received = renderer.silent_packets_received();
+                    status.latest_capture_qpc_position_100ns =
+                        renderer.latest_capture_qpc_position_100ns();
+                    status.last_capture_to_submit_us = renderer.last_capture_to_submit_us();
+                    status.queued_output_frames = renderer.queued_output_frames();
+                    status.estimated_output_queue_ms = renderer.estimated_output_queue_ms();
+                    status.relay_pcm_peak_dbfs = renderer.relay_pcm_peak_dbfs();
+                    status.rendered_frames = renderer.rendered_frames();
+                    status.dropped_frames = renderer.dropped_frames();
+                }
+            }
+        }
+        if let Ok(leases_guard) = self.mute_leases.lock() {
+            if let (Some(leases), Ok(mut status)) = (leases_guard.as_ref(), self.status.lock()) {
+                for (source, lease) in status.sources.iter_mut().zip(leases) {
+                    source.mute_sessions_tracked = lease.tracked_session_count() as u64;
+                }
+                status.source_sessions_tracked = status
+                    .sources
+                    .iter()
+                    .map(|source| source.mute_sessions_tracked)
+                    .sum();
+            }
+        }
+        if let Some(error) = failed_error {
+            if let Ok(mut status) = self.status.lock() {
+                status.status = "failed".to_owned();
+                status.error = Some(error);
+                status.detail = Some("The shared multi-source WASAPI renderer stopped.".to_owned());
+            }
+        }
+        let worker_finished = self
+            .worker
+            .lock()
+            .ok()
+            .and_then(|worker| worker.as_ref().map(JoinHandle::is_finished))
+            .unwrap_or(false);
+        let state = self
+            .status
+            .lock()
+            .map(|status| status.status.clone())
+            .unwrap_or_else(|_| "failed".to_owned());
+        if worker_finished && state != "stopped" && state != "failed" {
+            if let Ok(mut status) = self.status.lock() {
+                status.status = "failed".to_owned();
+                status.error = Some("multi-source coordinator exited unexpectedly".to_owned());
+                status.detail = Some(
+                    "The coordinator exited; captures and mute leases are being torn down."
+                        .to_owned(),
+                );
+            }
+        }
+        if worker_finished && state != "stopped" {
+            if let Err(error) = self.stop_and_join() {
+                if let Ok(mut status) = self.status.lock() {
+                    status.error = Some(match status.error.take() {
+                        Some(previous) => format!("{previous}; cleanup failed: {error}"),
+                        None => format!("multi-source cleanup failed: {error}"),
+                    });
+                    status.status = "failed".to_owned();
+                }
+            }
+        }
+    }
+
+    fn stop_and_join(&self) -> Result<(), String> {
+        let _ = self.stop.send(());
+        if let Ok(mut worker) = self.worker.lock() {
+            if let Some(worker) = worker.take() {
+                worker
+                    .join()
+                    .map_err(|_| "multi-source coordinator panicked".to_owned())?;
+            }
+        }
+        if let Ok(mut renderer) = self.renderer.lock() {
+            if let Some(renderer) = renderer.take() {
+                renderer.stop();
+            }
+        }
+        if let Ok(mut captures) = self.captures.lock() {
+            if let Some(mut captures) = captures.take() {
+                while let Some(capture) = captures.pop() {
+                    capture.stop();
+                }
+            }
+        }
+        let mut restore_errors = Vec::new();
+        if let Ok(mut leases) = self.mute_leases.lock() {
+            if let Some(mut leases) = leases.take() {
+                while let Some(lease) = leases.pop() {
+                    if let Err(error) = lease.restore() {
+                        restore_errors.push(error);
+                    }
+                }
+            }
+        }
+        if let Ok(mut status) = self.status.lock() {
+            status.source_sessions_tracked = 0;
+            for source in &mut status.sources {
+                source.mute_sessions_tracked = 0;
+            }
+            if !restore_errors.is_empty() {
+                let error = restore_errors.join("; ");
+                status.status = "failed".to_owned();
+                status.error = Some(format!("multi-source mute restore failed: {error}"));
+                status.detail = Some("The relay stopped, but at least one original source mute state could not be restored.".to_owned());
+                return Err(error);
+            }
+            if status.status != "failed" {
+                status.status = "stopped".to_owned();
+                status.detail = Some("Multi-source relay stopped; original source mute states were restored in reverse acquisition order.".to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for MultiSourceGroupSupervisor {
+    fn drop(&mut self) {
+        let _ = self.stop_and_join();
     }
 }
 
@@ -723,6 +1061,7 @@ impl Drop for ProcessCaptureGroup {
 pub struct WindowsProcessRelayManager {
     routes: Mutex<HashMap<String, RelayRecord>>,
     groups: Mutex<HashMap<String, Arc<GroupSupervisor>>>,
+    multi_source_groups: Mutex<HashMap<String, Arc<MultiSourceGroupSupervisor>>>,
     start_gate: Mutex<()>,
     next_id: AtomicU64,
     next_group_id: AtomicU64,
@@ -839,6 +1178,447 @@ impl WindowsProcessRelayManager {
             channel_map,
             WindowsProcessRelayOrigin::Automatic,
         )
+    }
+
+    /// Start a manually requested multi-application saved mix-bus route.
+    /// Every root is verified by its stable executable identity. Process-tree
+    /// mute leases are acquired transactionally and overlapping trees fail
+    /// closed before a renderer is started.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_verified_multi_source_mix_bus(
+        &self,
+        sources: Vec<VerifiedProcessLoopbackSource>,
+        endpoint_id: String,
+        saved_route_id: String,
+        buses: Vec<ozma_audio::AudioIntentMixBus>,
+        target_bus_id: String,
+        gain_millidb: i32,
+        muted: bool,
+        channel_map: Option<Vec<u8>>,
+    ) -> Result<WindowsProcessRelayStatus, String> {
+        if sources.len() < 2 || sources.len() > MAX_MULTI_SOURCE_RELAY_SOURCES {
+            return Err(format!(
+                "experimental multi-source bus relay requires 2..={MAX_MULTI_SOURCE_RELAY_SOURCES} application sources"
+            ));
+        }
+        if !(-60_000..=12_000).contains(&gain_millidb) {
+            return Err("gain must be between -60000 and 12000 millidecibels".to_owned());
+        }
+        if saved_route_id.trim().is_empty()
+            || saved_route_id.len() > 128
+            || saved_route_id.chars().any(char::is_control)
+        {
+            return Err("saved_route_id is invalid".to_owned());
+        }
+        if endpoint_id.trim().is_empty()
+            || endpoint_id.len() > 4096
+            || endpoint_id.chars().any(char::is_control)
+        {
+            return Err("endpoint_id is invalid".to_owned());
+        }
+        if let Some(channel_map) = &channel_map {
+            ozma_audio::validate_channel_map(channel_map)
+                .map_err(|error| format!("invalid channel map: {error}"))?;
+        }
+        let ids = sources
+            .iter()
+            .map(|source| source.source_plumb_id.clone())
+            .collect::<Vec<_>>();
+        let workspace =
+            ozma_audio::MixGraphWorkspace::new(&buses, ozma_audio::mix_bus::MAX_MIX_BLOCK_FRAMES)?;
+        if workspace.source_ids() != ids {
+            return Err(
+                "verified application Plumbs do not exactly match the saved mix-bus graph's external source IDs and order"
+                    .to_owned(),
+            );
+        }
+        let mut source_ids = std::collections::HashSet::new();
+        let mut applications = std::collections::HashSet::new();
+        let mut pids = std::collections::HashSet::new();
+        for source in &sources {
+            if source.source_plumb_id.trim().is_empty()
+                || source.process_id == 0
+                || !source_ids.insert(source.source_plumb_id.as_str())
+                || !applications.insert(source.application_id.as_str())
+                || !pids.insert(source.process_id)
+                || !source
+                    .application_id
+                    .strip_prefix("exe:")
+                    .is_some_and(|path| !path.trim().is_empty())
+            {
+                return Err(
+                    "each source requires a unique stable Plumb, executable identity, and active PID"
+                        .to_owned(),
+                );
+            }
+        }
+
+        let _start = self
+            .start_gate
+            .lock()
+            .map_err(|_| "process relay start lock poisoned".to_owned())?;
+        let mut routes = self
+            .routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?;
+        routes.retain(|_, record| {
+            record
+                .status
+                .lock()
+                .is_ok_and(|status| status.status != "stopped" && status.status != "failed")
+        });
+        if routes.len() >= MAX_RETAINED_RELAYS || routes.len() >= MAX_ACTIVE_OUTPUT_OWNERS {
+            return Err("process relay owner registry is full".to_owned());
+        }
+        let active_groups = self
+            .groups
+            .lock()
+            .map_err(|_| "process relay group registry lock poisoned".to_owned())?
+            .values()
+            .filter(|group| {
+                group
+                    .worker
+                    .lock()
+                    .is_ok_and(|worker| worker.as_ref().is_some_and(|w| !w.is_finished()))
+            })
+            .count()
+            + self
+                .multi_source_groups
+                .lock()
+                .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+                .values()
+                .filter(|group| {
+                    group
+                        .worker
+                        .lock()
+                        .is_ok_and(|worker| worker.as_ref().is_some_and(|w| !w.is_finished()))
+                })
+                .count();
+        if active_groups >= MAX_ACTIVE_RELAYS {
+            return Err(format!(
+                "active process capture group limit reached ({MAX_ACTIVE_RELAYS})"
+            ));
+        }
+        let route_id = format!(
+            "windows-process-relay-{}",
+            self.next_id.fetch_add(1, Ordering::Relaxed) + 1
+        );
+        let group_id = format!(
+            "windows-multi-source-group-{}",
+            self.next_group_id.fetch_add(1, Ordering::Relaxed) + 1
+        );
+        let fingerprint = {
+            use sha2::Digest as _;
+            let bytes = serde_json::to_vec(&buses)
+                .map_err(|error| format!("could not fingerprint saved mix-bus graph: {error}"))?;
+            format!("{:x}", sha2::Sha256::digest(bytes))
+        };
+        let representative = &sources[0];
+        let status = Arc::new(Mutex::new(WindowsProcessRelayStatus {
+            route_id: route_id.clone(),
+            capture_group_id: group_id.clone(),
+            verified_application_id: None,
+            saved_route_id: Some(saved_route_id.clone()),
+            saved_mix_bus_id: Some(target_bus_id.clone()),
+            saved_mix_bus_fingerprint: Some(fingerprint),
+            origin: WindowsProcessRelayOrigin::Manual,
+            gain_millidb,
+            muted,
+            channel_map: channel_map.clone(),
+            target_process_id: representative.process_id,
+            endpoint_id: endpoint_id.clone(),
+            experimental: true,
+            applies_routes: false,
+            duplicate_prevention_guaranteed: false,
+            status: "experimental_starting".to_owned(),
+            input_packets_received: 0,
+            input_frames_received: 0,
+            silent_packets_received: 0,
+            latest_capture_qpc_position_100ns: None,
+            last_capture_to_submit_us: None,
+            source_sessions_initial: 0,
+            source_sessions_tracked: 0,
+            rendered_frames: 0,
+            queued_output_frames: None,
+            estimated_output_queue_ms: None,
+            relay_pcm_peak_dbfs: None,
+            dropped_frames: 0,
+            fanout_dropped_frames: 0,
+            source_session_poll_interval_ms: 500,
+            sources: sources
+                .iter()
+                .map(|source| WindowsProcessRelaySourceStatus {
+                    source_plumb_id: source.source_plumb_id.clone(),
+                    application_id: source.application_id.clone(),
+                    process_id: source.process_id,
+                    sample_rate_hz: 0,
+                    channels: 0,
+                    channel_mask: None,
+                    capture_packets: 0,
+                    capture_frames: 0,
+                    capture_dropped_frames: 0,
+                    underrun_frames: 0,
+                    late_frames: 0,
+                    mute_sessions_initial: 0,
+                    mute_sessions_tracked: 0,
+                    error: None,
+                })
+                .collect(),
+            detail: Some(format!(
+                "Starting {} verified process-loopback sources for saved mix bus `{target_bus_id}`. A fixed 40 ms preroll precedes 10 ms windows; source muting is reversible and no-duplicate behavior is not guaranteed.",
+                sources.len()
+            )),
+            error: None,
+        }));
+        drop(routes);
+
+        let mut captures = Vec::with_capacity(sources.len());
+        let mut formats = Vec::with_capacity(sources.len());
+        for source in &sources {
+            match WindowsProcessLoopbackCapture::start_verified(
+                source.process_id,
+                source.application_id.clone(),
+            ) {
+                Ok(capture) => {
+                    formats.push(capture.format.clone());
+                    captures.push(capture);
+                }
+                Err(error) => {
+                    let _ = restore_multi_source_start(captures, Vec::new());
+                    return Err(format!(
+                        "source {} process-loopback startup failed: {error}",
+                        source.source_plumb_id
+                    ));
+                }
+            }
+        }
+        if let Err(error) = create_multi_source_mix_bus_processor(
+            &buses,
+            &target_bus_id,
+            &sources
+                .iter()
+                .zip(&formats)
+                .map(|(source, format)| (source.source_plumb_id.clone(), format.clone()))
+                .collect::<Vec<_>>(),
+            &formats[0],
+        ) {
+            let _ = restore_multi_source_start(captures, Vec::new());
+            return Err(error);
+        }
+        let mut leases = Vec::with_capacity(sources.len());
+        for (source_index, source) in sources.iter().enumerate() {
+            let lease = match WindowsProcessMuteLease::acquire_verified(
+                source.process_id,
+                source.application_id.clone(),
+            ) {
+                Ok(lease) => lease,
+                Err(error) => {
+                    let restore_errors = restore_multi_source_start(captures, leases);
+                    return Err(if restore_errors.is_empty() {
+                        format!(
+                            "source {} mute lease startup failed: {error}",
+                            source.source_plumb_id
+                        )
+                    } else {
+                        format!(
+                            "source {} mute lease startup failed: {error}; rollback restore errors: {}",
+                            source.source_plumb_id,
+                            restore_errors.join("; ")
+                        )
+                    });
+                }
+            };
+            if leases.iter().any(|existing: &WindowsProcessMuteLease| {
+                process_trees_overlap(&existing.info.process_ids, &lease.info.process_ids)
+            }) {
+                let mut restore_errors = Vec::new();
+                if let Err(error) = lease.restore() {
+                    restore_errors.push(format!("new overlapping lease: {error}"));
+                }
+                restore_errors.extend(restore_multi_source_start(captures, leases));
+                return Err(if restore_errors.is_empty() {
+                    format!(
+                        "source {} process tree overlaps another source's verified mute tree; multi-source relay failed closed",
+                        source.source_plumb_id
+                    )
+                } else {
+                    format!(
+                        "source {} process tree overlaps another source; rollback restore errors: {}",
+                        source.source_plumb_id,
+                        restore_errors.join("; ")
+                    )
+                });
+            }
+            if let Ok(mut status) = status.lock() {
+                let initial = lease.info.initial_session_count as u64;
+                let tracked = lease.tracked_session_count() as u64;
+                {
+                    let source_status = &mut status.sources[source_index];
+                    source_status.sample_rate_hz = formats[source_index].sample_rate_hz;
+                    source_status.channels = formats[source_index].channels;
+                    source_status.channel_mask = formats[source_index].channel_mask;
+                    source_status.mute_sessions_initial = initial;
+                    source_status.mute_sessions_tracked = tracked;
+                }
+                status.source_sessions_initial =
+                    status.source_sessions_initial.saturating_add(initial);
+                status.source_sessions_tracked =
+                    status.source_sessions_tracked.saturating_add(tracked);
+            }
+            leases.push(lease);
+        }
+
+        let mut receivers = Vec::with_capacity(captures.len());
+        for (source_index, capture) in captures.iter_mut().enumerate() {
+            match capture.take_chunks() {
+                Ok(receiver) => receivers.push(receiver),
+                Err(error) => {
+                    let restore_errors = restore_multi_source_start(captures, leases);
+                    return Err(if restore_errors.is_empty() {
+                        format!(
+                            "source {} capture queue setup failed: {error}",
+                            sources[source_index].source_plumb_id
+                        )
+                    } else {
+                        format!(
+                            "source {} capture queue setup failed: {error}; rollback restore errors: {}",
+                            sources[source_index].source_plumb_id,
+                            restore_errors.join("; ")
+                        )
+                    });
+                }
+            }
+        }
+        let processor = match create_multi_source_mix_bus_processor(
+            &buses,
+            &target_bus_id,
+            &sources
+                .iter()
+                .zip(&formats)
+                .map(|(source, format)| (source.source_plumb_id.clone(), format.clone()))
+                .collect::<Vec<_>>(),
+            &formats[0],
+        ) {
+            Ok(processor) => processor,
+            Err(error) => {
+                let restore_errors = restore_multi_source_start(captures, leases);
+                return Err(if restore_errors.is_empty() {
+                    error
+                } else {
+                    format!(
+                        "{error}; rollback restore errors: {}",
+                        restore_errors.join("; ")
+                    )
+                });
+            }
+        };
+        let controls = match RenderGainControl::new(gain_millidb, muted) {
+            Ok(controls) => controls,
+            Err(error) => {
+                let restore_errors = restore_multi_source_start(captures, leases);
+                return Err(if restore_errors.is_empty() {
+                    error
+                } else {
+                    format!("{error}; rollback restore errors: {}", restore_errors.join("; "))
+                });
+            }
+        };
+        let (output_tx, output_rx) = mpsc::sync_channel(MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY);
+        let (return_buffer, output_buffers) =
+            mpsc::sync_channel(MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY + 1);
+        let output_buffer_capacity = (formats[0].sample_rate_hz as usize / 100)
+            .max(1)
+            .saturating_mul(formats[0].channels as usize)
+            .saturating_mul(4);
+        for _ in 0..(MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY + 1) {
+            let _ = return_buffer.try_send(Vec::with_capacity(output_buffer_capacity));
+        }
+        let renderer = match WindowsWasapiRenderConsumer::start(
+            endpoint_id.clone(),
+            formats[0].clone(),
+            output_rx,
+            controls.clone(),
+            channel_map,
+            None,
+        ) {
+            Ok(renderer) => renderer,
+            Err(error) => {
+                let restore_errors = restore_multi_source_start(captures, leases);
+                return Err(if restore_errors.is_empty() {
+                    format!("multi-source WASAPI renderer startup failed: {error}")
+                } else {
+                    format!(
+                        "multi-source WASAPI renderer startup failed: {error}; rollback restore errors: {}",
+                        restore_errors.join("; ")
+                    )
+                });
+            }
+        };
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let source_ids = sources
+            .iter()
+            .map(|source| source.source_plumb_id.clone())
+            .collect::<Vec<_>>();
+        let worker_status = Arc::clone(&status);
+        let worker = match thread::Builder::new()
+            .name(format!("ozma-multisource-audio-{}", route_id))
+            .spawn(move || {
+                coordinate_multi_source_bus(
+                    source_ids,
+                    formats,
+                    receivers,
+                    processor,
+                    output_tx,
+                    output_buffers,
+                    return_buffer,
+                    stop_rx,
+                    worker_status,
+                )
+            }) {
+            Ok(worker) => worker,
+            Err(error) => {
+                renderer.stop();
+                let restore_errors = restore_multi_source_start(captures, leases);
+                return Err(if restore_errors.is_empty() {
+                    format!("could not start multi-source coordinator: {error}")
+                } else {
+                    format!(
+                        "could not start multi-source coordinator: {error}; rollback restore errors: {}",
+                        restore_errors.join("; ")
+                    )
+                });
+            }
+        };
+        let supervisor = MultiSourceGroupSupervisor::new(
+            group_id.clone(),
+            route_id.clone(),
+            Arc::clone(&status),
+            worker,
+            captures,
+            leases,
+            renderer,
+            controls,
+            stop_tx,
+        );
+        self.routes
+            .lock()
+            .map_err(|_| "process relay registry lock poisoned".to_owned())?
+            .insert(
+                route_id.clone(),
+                RelayRecord {
+                    status: Arc::clone(&status),
+                    group_id: group_id.clone(),
+                    stop: supervisor.stop.clone(),
+                },
+            );
+        self.multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .insert(group_id, supervisor);
+        status
+            .lock()
+            .map(|current| current.clone())
+            .map_err(|_| "process relay status lock poisoned".to_owned())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1122,8 +1902,12 @@ impl WindowsProcessRelayManager {
             dropped_frames: 0,
             fanout_dropped_frames: 0,
             source_session_poll_interval_ms: 500,
+            sources: Vec::new(),
             detail: Some(if let Some((bus, _)) = &mix_bus {
-                format!("Validating and starting manual one-source mix bus `{}`; exact capture format required, no resampling. Virtual capture endpoint/driver remains unresolved; this is not an applied route and duplicate prevention is not guaranteed.", bus.id)
+                format!(
+                    "Validating and starting manual one-source mix bus `{}`; exact capture format required, no resampling. Virtual capture endpoint/driver remains unresolved; this is not an applied route and duplicate prevention is not guaranteed.",
+                    bus.id
+                )
             } else {
                 "Reserving a shared process capture group and output renderer.".to_owned()
             }),
@@ -1242,7 +2026,10 @@ impl WindowsProcessRelayManager {
             current.source_sessions_initial = source_sessions_initial;
             current.source_sessions_tracked = source_sessions_tracked;
             current.detail = Some(if let Some((bus, _)) = &mix_bus {
-                format!("Capture format matched saved bus `{}` and the source mute lease started; initializing bus processing and renderer. This remains experimental, unapplied, and without duplicate prevention.", bus.id)
+                format!(
+                    "Capture format matched saved bus `{}` and the source mute lease started; initializing bus processing and renderer. This remains experimental, unapplied, and without duplicate prevention.",
+                    bus.id
+                )
             } else {
                 "Capture and mute lease started; initializing renderer.".to_owned()
             });
@@ -1349,6 +2136,16 @@ impl WindowsProcessRelayManager {
     }
 
     pub fn list(&self) -> Result<Vec<WindowsProcessRelayStatus>, String> {
+        let multi_groups = self
+            .multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        for group in multi_groups {
+            group.refresh_status();
+        }
         let routes = self
             .routes
             .lock()
@@ -1409,6 +2206,20 @@ impl WindowsProcessRelayManager {
                 })
             })
             .collect::<Vec<_>>();
+        let multi_groups = self
+            .multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .values()
+            .filter_map(|group| {
+                group.status.lock().ok().and_then(|status| {
+                    (status.saved_route_id.as_deref() == Some(saved_route_id)
+                        && status.status != "stopped"
+                        && status.status != "failed")
+                        .then(|| Arc::clone(group))
+                })
+            })
+            .collect::<Vec<_>>();
         let groups_by_id = self
             .groups
             .lock()
@@ -1453,6 +2264,17 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process capture group lock poisoned".to_owned())?
                 .can_update_output_controls(relay_id, saved_route_id, gain_millidb, muted)?;
         }
+        for group in &multi_groups {
+            let status = group
+                .status
+                .lock()
+                .map_err(|_| "relay status lock poisoned".to_owned())?;
+            if status.route_id != group.route_id
+                || status.saved_route_id.as_deref() != Some(saved_route_id)
+            {
+                return Err("saved route does not own an active multi-source relay".to_owned());
+            }
+        }
         persist()?;
         for (relay_id, group_id) in &owners {
             let group = groups
@@ -1465,7 +2287,10 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process capture group lock poisoned".to_owned())?
                 .update_output_controls(relay_id, gain_millidb, muted)?;
         }
-        Ok(owners.len())
+        for group in &multi_groups {
+            group.update_controls(&group.route_id, saved_route_id, gain_millidb, muted)?;
+        }
+        Ok(owners.len() + multi_groups.len())
     }
 
     /// Stop automatic owners before persisting a new channel map. Holding the
@@ -1503,16 +2328,36 @@ impl WindowsProcessRelayManager {
                 })
             })
             .collect::<Vec<_>>();
-        if owners
-            .iter()
-            .any(|(_, origin)| *origin == WindowsProcessRelayOrigin::Manual)
-        {
+        let multi_routes = self
+            .multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .values()
+            .filter_map(|group| {
+                group.status.lock().ok().and_then(|status| {
+                    (status.saved_route_id.as_deref() == Some(saved_route_id)
+                        && status.status != "stopped"
+                        && status.status != "failed")
+                        .then(|| group.route_id.clone())
+                })
+            })
+            .collect::<Vec<_>>();
+        if owners.iter().any(|(relay_id, origin)| {
+            *origin == WindowsProcessRelayOrigin::Manual
+                && !multi_routes.iter().any(|multi| multi == relay_id)
+        }) {
             return Err(
                 "stop the manually started relay before changing its saved channel map".to_owned(),
             );
         }
         let mut stopped = 0;
         for (relay_id, _) in owners {
+            if !multi_routes.iter().any(|multi| multi == &relay_id) {
+                self.stop(&relay_id)?;
+                stopped += 1;
+            }
+        }
+        for relay_id in multi_routes {
             self.stop(&relay_id)?;
             stopped += 1;
         }
@@ -1538,6 +2383,27 @@ impl WindowsProcessRelayManager {
             .map_err(|_| "process relay group registry lock poisoned".to_owned())?
             .get(&group_id)
             .cloned();
+        let multi_group = self
+            .multi_source_groups
+            .lock()
+            .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+            .get(&group_id)
+            .cloned();
+        if let Some(group) = multi_group {
+            let _operation = group
+                .operation_gate
+                .lock()
+                .map_err(|_| "multi-source relay operation lock poisoned".to_owned())?;
+            group.stop_and_join()?;
+            self.multi_source_groups
+                .lock()
+                .map_err(|_| "multi-source relay group registry lock poisoned".to_owned())?
+                .remove(&group_id);
+            return status
+                .lock()
+                .map(|value| value.clone())
+                .map_err(|_| "process relay status lock poisoned".to_owned());
+        }
         if let Some(group) = group {
             let _operation = group
                 .operation_gate
@@ -1574,6 +2440,425 @@ impl WindowsProcessRelayManager {
 
 fn stop_was_requested(stop: &Receiver<()>) -> bool {
     matches!(stop.try_recv(), Ok(()) | Err(TryRecvError::Disconnected))
+}
+
+fn process_trees_overlap(left: &[u32], right: &[u32]) -> bool {
+    left.iter().any(|pid| right.contains(pid))
+}
+
+fn qpc_100ns_to_frame(qpc: u64, sample_rate_hz: u32) -> Result<u64, String> {
+    let frame = u128::from(qpc)
+        .checked_mul(u128::from(sample_rate_hz))
+        .ok_or_else(|| "capture QPC-to-frame conversion overflowed".to_owned())?
+        / 10_000_000;
+    u64::try_from(frame)
+        .map_err(|_| "capture QPC frame position exceeds the supported range".to_owned())
+}
+
+fn frame_to_qpc_100ns(frame: u64, sample_rate_hz: u32) -> Result<u64, String> {
+    let qpc = u128::from(frame)
+        .checked_mul(10_000_000)
+        .ok_or_else(|| "render frame-to-QPC conversion overflowed".to_owned())?
+        / u128::from(sample_rate_hz);
+    u64::try_from(qpc).map_err(|_| "render QPC position exceeds the supported range".to_owned())
+}
+
+fn coordinate_multi_source_bus(
+    source_ids: Vec<String>,
+    formats: Vec<ProcessLoopbackFormat>,
+    receivers: Vec<Receiver<Result<ProcessLoopbackChunk, String>>>,
+    mut processor: ozma_audio::mix_bus::MultiSourceMixBusPcmBlockProcessor,
+    output: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
+    output_buffers: Receiver<Vec<u8>>,
+    return_buffer: mpsc::SyncSender<Vec<u8>>,
+    stop: Receiver<()>,
+    status: Arc<Mutex<WindowsProcessRelayStatus>>,
+) {
+    let source_count = source_ids.len();
+    let sample_rate_hz = formats.first().map_or(0, |format| format.sample_rate_hz);
+    let window_frames = (sample_rate_hz as usize / 100).max(1);
+    let preroll_frames = (u64::from(sample_rate_hz) * MULTI_SOURCE_PREROLL.as_millis() as u64
+        / 1000)
+        .max(window_frames as u64);
+    let mut first_frames = vec![None; source_count];
+    let mut latest_end_frames = vec![None; source_count];
+    let startup_at = Instant::now();
+    let mut origin_frame = None;
+
+    loop {
+        if stop.try_recv().is_ok() {
+            return;
+        }
+        for source_index in 0..source_count {
+            for _ in 0..8 {
+                match receivers[source_index].try_recv() {
+                    Ok(Ok(chunk)) => {
+                        let Some(qpc) = chunk.qpc_position_100ns else {
+                            if let Ok(mut status) = status.lock() {
+                                status.sources[source_index].capture_dropped_frames +=
+                                    u64::from(chunk.frame_count);
+                                status.sources[source_index].error =
+                                    Some("capture packet timestamp was not valid".to_owned());
+                            }
+                            continue;
+                        };
+                        let start_frame = match qpc_100ns_to_frame(qpc, sample_rate_hz) {
+                            Ok(frame) => frame,
+                            Err(error) => {
+                                if let Ok(mut status) = status.lock() {
+                                    status.sources[source_index].error = Some(error.clone());
+                                    status.sources[source_index].capture_dropped_frames +=
+                                        u64::from(chunk.frame_count);
+                                }
+                                continue;
+                            }
+                        };
+                        let source_id = &source_ids[source_index];
+                        let sample_format = formats[source_index].sample_encoding.and_then(
+                            |encoding| match encoding {
+                                ozma_audio::gain::SampleEncoding::Signed16 => {
+                                    Some(ozma_audio::AudioIntentBusSampleFormat::Pcm16)
+                                }
+                                ozma_audio::gain::SampleEncoding::Signed24 => {
+                                    Some(ozma_audio::AudioIntentBusSampleFormat::Pcm24)
+                                }
+                                ozma_audio::gain::SampleEncoding::Signed32 => {
+                                    Some(ozma_audio::AudioIntentBusSampleFormat::Pcm32)
+                                }
+                                ozma_audio::gain::SampleEncoding::Float32 => {
+                                    Some(ozma_audio::AudioIntentBusSampleFormat::Float32)
+                                }
+                                ozma_audio::gain::SampleEncoding::Unsigned8 => None,
+                            },
+                        );
+                        let Some(sample_format) = sample_format else {
+                            if let Ok(mut status) = status.lock() {
+                                status.sources[source_index].error = Some(
+                                    "capture sample representation is unsupported for mixing"
+                                        .to_owned(),
+                                );
+                                status.sources[source_index].capture_dropped_frames +=
+                                    u64::from(chunk.frame_count);
+                            }
+                            continue;
+                        };
+                        let queued = processor.queue_source_pcm(
+                            source_id,
+                            qpc,
+                            formats[source_index].sample_rate_hz,
+                            formats[source_index].channels as u8,
+                            sample_format,
+                            &chunk.data,
+                        );
+                        match queued {
+                            Ok(()) => {
+                                first_frames[source_index].get_or_insert(start_frame);
+                                let end_frame =
+                                    start_frame.saturating_add(u64::from(chunk.frame_count));
+                                latest_end_frames[source_index] = Some(
+                                    latest_end_frames[source_index]
+                                        .map_or(end_frame, |previous: u64| previous.max(end_frame)),
+                                );
+                                if let Ok(mut status) = status.lock() {
+                                    let source = &mut status.sources[source_index];
+                                    source.capture_packets =
+                                        source.capture_packets.saturating_add(1);
+                                    source.capture_frames = source
+                                        .capture_frames
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    status.latest_capture_qpc_position_100ns = Some(
+                                        status
+                                            .latest_capture_qpc_position_100ns
+                                            .map_or(qpc, |previous| previous.max(qpc)),
+                                    );
+                                    status.input_packets_received =
+                                        status.input_packets_received.saturating_add(1);
+                                    status.input_frames_received = status
+                                        .input_frames_received
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    if chunk.silent {
+                                        status.silent_packets_received =
+                                            status.silent_packets_received.saturating_add(1);
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                if let Ok(mut status) = status.lock() {
+                                    let source = &mut status.sources[source_index];
+                                    source.capture_dropped_frames = source
+                                        .capture_dropped_frames
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    source.error = Some(error.to_string());
+                                }
+                            }
+                        }
+                    }
+                    Ok(Err(error)) => {
+                        if let Ok(mut status) = status.lock() {
+                            status.status = "failed".to_owned();
+                            status.error = Some(format!(
+                                "source {} process-loopback capture failed: {error}",
+                                source_ids[source_index]
+                            ));
+                            status.detail = Some("The multi-source coordinator stopped after a source capture failure.".to_owned());
+                        }
+                        return;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        if let Ok(mut status) = status.lock() {
+                            status.status = "failed".to_owned();
+                            status.error = Some(format!(
+                                "source {} process-loopback capture channel closed",
+                                source_ids[source_index]
+                            ));
+                        }
+                        return;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                }
+            }
+        }
+
+        if origin_frame.is_none() && first_frames.iter().all(Option::is_some) {
+            origin_frame = first_frames.iter().flatten().copied().max();
+        }
+        if let Some(origin) = origin_frame {
+            let preroll_end = origin.saturating_add(preroll_frames);
+            if latest_end_frames
+                .iter()
+                .all(|end| end.is_some_and(|end| end >= preroll_end))
+            {
+                break;
+            }
+        }
+        if startup_at.elapsed() >= MULTI_SOURCE_STARTUP_TIMEOUT {
+            if let Ok(mut status) = status.lock() {
+                status.status = "failed".to_owned();
+                status.error = Some("multi-source preroll timed out before every source supplied a bounded capture window".to_owned());
+                status.detail = Some("No rendered output was submitted; source mute restoration will run during teardown.".to_owned());
+            }
+            return;
+        }
+        match stop.recv_timeout(Duration::from_millis(2)) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+
+    let Some(origin_frame) = origin_frame else {
+        return;
+    };
+    let schedule_start = Instant::now();
+    let mut window_index = 0_u64;
+    if let Ok(mut status) = status.lock() {
+        status.status = "experimental_preroll_complete".to_owned();
+        status.detail = Some(format!(
+            "All {} sources supplied the fixed {} ms preroll; rendering {}-frame QPC-aligned windows. Underruns remain visible per source.",
+            source_count,
+            MULTI_SOURCE_PREROLL.as_millis(),
+            window_frames
+        ));
+    }
+    loop {
+        let elapsed_ns = (u128::from(window_index) * window_frames as u128 * 1_000_000_000)
+            / u128::from(sample_rate_hz.max(1));
+        let deadline =
+            schedule_start + Duration::from_nanos(elapsed_ns.min(u128::from(u64::MAX)) as u64);
+        let now = Instant::now();
+        if deadline > now {
+            match stop.recv_timeout((deadline - now).min(Duration::from_millis(2))) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => continue,
+            }
+        }
+        if stop_was_requested(&stop) {
+            return;
+        }
+        for source_index in 0..source_count {
+            for _ in 0..8 {
+                match receivers[source_index].try_recv() {
+                    Ok(Ok(chunk)) => {
+                        let Some(qpc) = chunk.qpc_position_100ns else {
+                            if let Ok(mut status) = status.lock() {
+                                status.sources[source_index].capture_dropped_frames +=
+                                    u64::from(chunk.frame_count);
+                                status.sources[source_index].error =
+                                    Some("capture packet timestamp was not valid".to_owned());
+                            }
+                            continue;
+                        };
+                        let sample_format = match formats[source_index].sample_encoding {
+                            Some(ozma_audio::gain::SampleEncoding::Signed16) => {
+                                Some(ozma_audio::AudioIntentBusSampleFormat::Pcm16)
+                            }
+                            Some(ozma_audio::gain::SampleEncoding::Signed24) => {
+                                Some(ozma_audio::AudioIntentBusSampleFormat::Pcm24)
+                            }
+                            Some(ozma_audio::gain::SampleEncoding::Signed32) => {
+                                Some(ozma_audio::AudioIntentBusSampleFormat::Pcm32)
+                            }
+                            Some(ozma_audio::gain::SampleEncoding::Float32) => {
+                                Some(ozma_audio::AudioIntentBusSampleFormat::Float32)
+                            }
+                            Some(ozma_audio::gain::SampleEncoding::Unsigned8) | None => None,
+                        };
+                        let Some(sample_format) = sample_format else {
+                            continue;
+                        };
+                        match processor.queue_source_pcm(
+                            &source_ids[source_index],
+                            qpc,
+                            formats[source_index].sample_rate_hz,
+                            formats[source_index].channels as u8,
+                            sample_format,
+                            &chunk.data,
+                        ) {
+                            Ok(()) => {
+                                let start_frame = match qpc_100ns_to_frame(qpc, sample_rate_hz) {
+                                    Ok(frame) => frame,
+                                    Err(error) => {
+                                        if let Ok(mut status) = status.lock() {
+                                            status.sources[source_index].error = Some(error);
+                                        }
+                                        continue;
+                                    }
+                                };
+                                latest_end_frames[source_index] =
+                                    Some(start_frame.saturating_add(u64::from(chunk.frame_count)));
+                                if let Ok(mut status) = status.lock() {
+                                    let source = &mut status.sources[source_index];
+                                    source.capture_packets =
+                                        source.capture_packets.saturating_add(1);
+                                    source.capture_frames = source
+                                        .capture_frames
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    status.latest_capture_qpc_position_100ns = Some(
+                                        status
+                                            .latest_capture_qpc_position_100ns
+                                            .map_or(qpc, |previous| previous.max(qpc)),
+                                    );
+                                    status.input_packets_received =
+                                        status.input_packets_received.saturating_add(1);
+                                    status.input_frames_received = status
+                                        .input_frames_received
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    if chunk.silent {
+                                        status.silent_packets_received =
+                                            status.silent_packets_received.saturating_add(1);
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                if let Ok(mut status) = status.lock() {
+                                    let source = &mut status.sources[source_index];
+                                    source.capture_dropped_frames = source
+                                        .capture_dropped_frames
+                                        .saturating_add(u64::from(chunk.frame_count));
+                                    source.error = Some(error.to_string());
+                                }
+                            }
+                        }
+                    }
+                    Ok(Err(error)) => {
+                        if let Ok(mut status) = status.lock() {
+                            status.status = "failed".to_owned();
+                            status.error = Some(format!(
+                                "source {} process-loopback capture failed: {error}",
+                                source_ids[source_index]
+                            ));
+                        }
+                        return;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        if let Ok(mut status) = status.lock() {
+                            status.status = "failed".to_owned();
+                            status.error = Some(format!(
+                                "source {} process-loopback capture channel closed",
+                                source_ids[source_index]
+                            ));
+                        }
+                        return;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                }
+            }
+        }
+
+        let window_start_frame =
+            origin_frame.saturating_add(window_index.saturating_mul(window_frames as u64));
+        let window_start_qpc = match frame_to_qpc_100ns(window_start_frame, sample_rate_hz) {
+            Ok(qpc) => qpc,
+            Err(error) => {
+                if let Ok(mut status) = status.lock() {
+                    status.status = "failed".to_owned();
+                    status.error = Some(error);
+                }
+                return;
+            }
+        };
+        let mut output_data = match output_buffers.try_recv() {
+            Ok(buffer) => buffer,
+            Err(mpsc::TryRecvError::Empty) => {
+                if let Ok(mut status) = status.lock() {
+                    status.dropped_frames =
+                        status.dropped_frames.saturating_add(window_frames as u64);
+                }
+                window_index = window_index.saturating_add(1);
+                continue;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => return,
+        };
+        if let Err(error) =
+            processor.render_window_into(window_start_qpc, window_frames, &mut output_data)
+        {
+            let _ = return_buffer.try_send(output_data);
+            {
+                if let Ok(mut status) = status.lock() {
+                    status.status = "failed".to_owned();
+                    status.error = Some(format!("saved multi-source bus render failed: {error}"));
+                }
+            }
+            return;
+        }
+        let silent = output_data.iter().all(|sample| *sample == 0);
+        for (source_index, source_id) in source_ids.iter().enumerate() {
+            if let Some(stats) = processor.source_stats(source_id) {
+                if let Ok(mut status) = status.lock() {
+                    status.sources[source_index].underrun_frames = status.sources[source_index]
+                        .underrun_frames
+                        .saturating_add(stats.underrun_frames as u64);
+                    status.sources[source_index].late_frames = status.sources[source_index]
+                        .late_frames
+                        .saturating_add(stats.late_frames as u64);
+                }
+            }
+        }
+        let packet = ProcessLoopbackChunk {
+            frame_count: window_frames as u32,
+            qpc_position_100ns: Some(window_start_qpc),
+            data: output_data,
+            silent,
+            return_buffer: Some(return_buffer.clone()),
+        };
+        match output.try_send(Ok(packet)) {
+            Ok(()) => {
+                if let Ok(mut status) = status.lock() {
+                    status.rendered_frames =
+                        status.rendered_frames.saturating_add(window_frames as u64);
+                    status.status = "experimental_rendering_unverified".to_owned();
+                    status.detail = Some("QPC-aligned source PCM was mixed and submitted to the WASAPI queue. Acoustic output and no-duplicate behavior are unverified.".to_owned());
+                }
+            }
+            Err(mpsc::TrySendError::Full(_)) => {
+                if let Ok(mut status) = status.lock() {
+                    status.dropped_frames =
+                        status.dropped_frames.saturating_add(window_frames as u64);
+                }
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => return,
+        }
+        window_index = window_index.saturating_add(1);
+    }
 }
 
 fn supervise_group(
