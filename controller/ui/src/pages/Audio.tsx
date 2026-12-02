@@ -2683,6 +2683,42 @@ function WindowsCoreAudioPanel({
                 && graph?.defaults.policy === 'keep_selected_routes'
                 && intentDocument.selected_output_id
                 && graph.defaults.selected_output_id === intentDocument.selected_output_id
+                && graph.defaults.selected_output_present === false && (
+                  <p className="text-xs text-amber-200">
+                    The saved output is currently disconnected. Ozma keeps its endpoint ID, but Windows may use another default and existing apps are not redirected. Reconnect the device or choose an available replacement above. For manual recovery, open{' '}
+                    <a
+                      href="ms-settings:sound"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-oz-accent underline underline-offset-2"
+                    >
+                      Windows Sound Settings
+                    </a>
+                    {' '}or{' '}
+                    <a
+                      href="ms-settings:apps-volume"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-oz-accent underline underline-offset-2"
+                    >
+                      Windows Volume Mixer
+                    </a>
+                    .
+                  </p>
+                )}
+              {intentDocument.default_policy === 'keep_selected_routes'
+                && graph?.defaults.policy === 'keep_selected_routes'
+                && intentDocument.selected_output_id
+                && graph.defaults.selected_output_id === intentDocument.selected_output_id
+                && graph.defaults.selected_output_present == null && (
+                  <p className="text-xs text-amber-200">
+                    Windows endpoint inventory is incomplete, so Ozma cannot confirm whether the saved output is available. The selection is retained; choose a fallback only after checking the endpoint list.
+                  </p>
+                )}
+              {intentDocument.default_policy === 'keep_selected_routes'
+                && graph?.defaults.policy === 'keep_selected_routes'
+                && intentDocument.selected_output_id
+                && graph.defaults.selected_output_id === intentDocument.selected_output_id
                 && graph.defaults.selected_output_present === true
                 && graph.defaults.selected_output_active === true
                 && graph.defaults.system_output_id !== intentDocument.selected_output_id && (

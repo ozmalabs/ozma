@@ -311,6 +311,12 @@ Windows runtime behavior has not yet been qualified.
   `ms-settings:apps-volume` for Windows' per-app output selection. The URIs
   are listed in Microsoft's
   [Settings URI reference](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings-app).
+  When the pinned endpoint is absent, the page now calls out that Windows may
+  continue on another default, keeps the stable selection, and offers direct
+  links to Sound Settings and Volume Mixer plus the available-output selector
+  for a manual replacement. An incomplete endpoint inventory is reported as
+  unknown and does not trigger a guessed fallback. This is user-mediated
+  recovery only; it does not reroute existing application streams.
   MMDevice's documented enumerator supports endpoint enumeration, reading
   default endpoints, and registering endpoint notifications; it does not
   expose a public default-endpoint setter ([interface methods](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immdeviceenumerator), [device events](https://learn.microsoft.com/en-us/windows/win32/coreaudio/device-events)). Windows stream switching is

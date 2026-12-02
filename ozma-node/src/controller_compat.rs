@@ -16051,6 +16051,38 @@ mod tests {
         assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
     }
 
+    #[test]
+    fn windows_default_policy_reports_inactive_selected_output_for_recovery_ui() {
+        let endpoint = AudioEndpoint {
+            id: "windows.endpoint:usb-dac".to_owned(),
+            name: "USB DAC".to_owned(),
+            kind: AudioEndpointKind::Physical,
+            direction: AudioDirection::Sink,
+            active: false,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Unavailable,
+                backend: Some("windows.wasapi".to_owned()),
+                backend_object_id: None,
+                detail: None,
+            },
+        };
+
+        let defaults = windows_audio_defaults(
+            &[endpoint],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            true,
+        );
+
+        assert_eq!(defaults.selected_output_present, Some(true));
+        assert_eq!(defaults.selected_output_active, Some(false));
+        assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
+    }
+
     fn mix_bus_relay_document() -> AudioIntentDocument {
         let mut document = AudioIntentDocument::default();
         document.plumbs = vec![
