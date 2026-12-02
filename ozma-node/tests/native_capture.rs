@@ -28,7 +28,7 @@ use ozma_node::backend::SessionBackend;
 use ozma_node::transport::QuicRuntime;
 use ozma_protocol::{
     AudioFormat, AudioSpec, ClientId, Codec, ControlMessage, NodeCapabilities, Permission,
-    PermissionSet, SessionSpec, TrackId, TrackKind, TrackSpec,
+    PermissionSet, SessionSpec, TrackId, TrackKind, TrackSpec, WireFormat,
 };
 use tokio::time::timeout;
 use tower::ServiceExt;
@@ -399,7 +399,11 @@ async fn native_client_camera_and_microphone_reach_the_node() {
     .await
     .expect("encoder did not produce enough frames");
 
-    let payload = serde_json::to_vec(&ControlMessage::KeyframeRequest { track: None }).unwrap();
+    let payload = ozma_protocol_convert::encode(
+        WireFormat::Protobuf,
+        &ControlMessage::KeyframeRequest { track: None },
+    )
+    .unwrap();
     let event = client
         .handle_control_for_test(&payload)
         .expect("keyframe control");

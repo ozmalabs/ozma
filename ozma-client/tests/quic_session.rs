@@ -104,13 +104,21 @@ async fn send_raw_control(transport: &QuicTransport, value: &Value) {
 }
 
 async fn drain_until_close(transport: &mut QuicTransport, seen: &mut Vec<Value>) {
+    drain_until_close_with(transport, seen, WireFormat::Json).await
+}
+
+async fn drain_until_close_with(
+    transport: &mut QuicTransport,
+    seen: &mut Vec<Value>,
+    wire_format: WireFormat,
+) {
     loop {
         match transport.recv().await {
             TransportEvent::Payload { channel, payload } if channel == ChannelId::CONTROL => {
-                let value: Value = serde_json::from_slice(&payload).unwrap();
-                let kind = value["type"].as_str().unwrap_or_default().to_string();
-                seen.push(value);
-                if kind == "bye" {
+                let message = ozma_protocol_convert::decode(wire_format, &payload).unwrap();
+                let bye = matches!(message, ControlMessage::Bye { .. });
+                seen.push(serde_json::to_value(&message).unwrap());
+                if bye {
                     break;
                 }
             }
@@ -613,7 +621,7 @@ async fn protobuf_scene_snapshot_is_decoded_from_the_display_channel() {
         transport.send(display, Bytes::from(frame)).await.unwrap();
 
         let mut seen = Vec::new();
-        drain_until_close(&mut transport, &mut seen).await;
+        drain_until_close_with(&mut transport, &mut seen, WireFormat::Protobuf).await;
         let _ = transport.close_with_reason(CloseReason::Normal).await;
     });
 
@@ -733,7 +741,7 @@ async fn protobuf_definition_and_data_update_are_applied_from_the_display_channe
         }
 
         let mut seen = Vec::new();
-        drain_until_close(&mut transport, &mut seen).await;
+        drain_until_close_with(&mut transport, &mut seen, WireFormat::Protobuf).await;
         let _ = transport.close_with_reason(CloseReason::Normal).await;
     });
 
@@ -835,7 +843,7 @@ async fn malformed_and_unknown_display_frames_are_non_fatal() {
             .unwrap();
 
         let mut seen = Vec::new();
-        drain_until_close(&mut transport, &mut seen).await;
+        drain_until_close_with(&mut transport, &mut seen, WireFormat::Protobuf).await;
         let _ = transport.close_with_reason(CloseReason::Normal).await;
     });
 

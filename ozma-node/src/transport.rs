@@ -299,7 +299,12 @@ async fn handle_connection(
     let claims = match backend.verify_token(&hello_token) {
         Ok(claims) => claims,
         Err(error) => {
-            let _ = send_control(&transport, &ControlMessage::Error { error }).await;
+            let _ = send_control(
+                &transport,
+                WireFormat::Json,
+                &ControlMessage::Error { error },
+            )
+            .await;
             let _ = transport
                 .close_with_reason(CloseReason::ProtocolError)
                 .await;
@@ -309,6 +314,7 @@ async fn handle_connection(
     if claims.session_id != hello_session_id {
         let _ = send_control(
             &transport,
+            WireFormat::Json,
             &ControlMessage::Error {
                 error: ozma_protocol::ApiError::new(
                     ozma_protocol::error::codes::FORBIDDEN,
@@ -326,7 +332,12 @@ async fn handle_connection(
     let session = match backend.manager().get(&claims.session_id) {
         Ok(session) => session,
         Err(error) => {
-            let _ = send_control(&transport, &ControlMessage::Error { error }).await;
+            let _ = send_control(
+                &transport,
+                WireFormat::Json,
+                &ControlMessage::Error { error },
+            )
+            .await;
             let _ = transport
                 .close_with_reason(CloseReason::ProtocolError)
                 .await;
@@ -336,6 +347,7 @@ async fn handle_connection(
     if !session.state.is_active() {
         let _ = send_control(
             &transport,
+            WireFormat::Json,
             &ControlMessage::Error {
                 error: ozma_protocol::ApiError::new(
                     ozma_protocol::error::codes::SESSION_NOT_READY,
@@ -369,6 +381,7 @@ async fn handle_connection(
         .map(|caps| caps.select(ChannelId::VIDEO.raw()));
     send_control(
         &transport,
+        WireFormat::Json,
         &ControlMessage::HelloAck {
             session: session.clone(),
             wire_format,
@@ -380,7 +393,7 @@ async fn handle_connection(
     let mut pipeline = match start_media(&backend, &session).await {
         Ok(pipeline) => pipeline,
         Err(error) => {
-            let _ = send_control(&transport, &ControlMessage::Error { error }).await;
+            let _ = send_control(&transport, wire_format, &ControlMessage::Error { error }).await;
             let _ = transport
                 .close_with_reason(CloseReason::TransportError)
                 .await;
@@ -411,6 +424,7 @@ async fn handle_connection(
         &backend,
         &session_id,
         &client_id,
+        wire_format,
         &mut pipeline,
         &mut audio,
         &mut events,
@@ -679,6 +693,7 @@ async fn send_scene_updates(
         }
         send_control(
             transport,
+            wire_format,
             &ControlMessage::SceneCommit {
                 commit: update.commit,
             },
@@ -730,6 +745,7 @@ async fn session_loop(
     backend: &Arc<SessionBackend>,
     session_id: &SessionId,
     client_id: &ClientId,
+    wire_format: WireFormat,
     pipeline: &mut RunningPipeline,
     audio: &mut Option<AudioRuntime>,
     events: &mut broadcast::Receiver<SessionEvent>,
@@ -755,11 +771,12 @@ async fn session_loop(
                                 capture,
                                 pipeline,
                                 &*transport,
+                                wire_format,
                                 &payload,
                             )
                             .await
                             {
-                                let _ = send_control(&*transport, &ControlMessage::Error { error }).await;
+                                let _ = send_control(&*transport, wire_format, &ControlMessage::Error { error }).await;
                             }
                         } else if Some(channel) == camera_channel {
                             feed_camera(capture, &mut camera_assembler, &payload);
@@ -771,7 +788,7 @@ async fn session_loop(
                     }
                     TransportEvent::Closed { .. } => break,
                     TransportEvent::Error { error } => {
-                        let _ = send_control(&*transport, &ControlMessage::Error { error }).await;
+                        let _ = send_control(&*transport, wire_format, &ControlMessage::Error { error }).await;
                         break;
                     }
                 }
@@ -823,7 +840,7 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
-                        let _ = send_control(transport, &ControlMessage::Event { event }).await;
+                        let _ = send_control(transport, wire_format, &ControlMessage::Event { event }).await;
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
@@ -866,15 +883,16 @@ async fn handle_control(
     capture: &ClientCaptureHub,
     pipeline: &RunningPipeline,
     transport: &dyn SessionTransport,
+    wire_format: WireFormat,
     payload: &[u8],
 ) -> Result<(), ozma_protocol::ApiError> {
     // Capture receive time before parsing so the ack measures the node's
-    // handling path rather than serde's cost.
+    // handling path rather than the codec's cost.
     let server_received_micros = now_micros();
-    let message: ControlMessage = serde_json::from_slice(payload).map_err(|error| {
+    let message = ozma_protocol_convert::decode(wire_format, payload).map_err(|error| {
         ozma_protocol::ApiError::new(
             ozma_protocol::error::codes::INVALID_REQUEST,
-            format!("invalid control message: {error}"),
+            format!("invalid control message: {}", error.message),
         )
     })?;
     match message {
@@ -885,11 +903,12 @@ async fn handle_control(
             {
                 Ok(()) => {
                     if let Err(error) = backend.input_sink().submit(&event) {
-                        send_control(transport, &ControlMessage::Error { error }).await?;
+                        send_control(transport, wire_format, &ControlMessage::Error { error })
+                            .await?;
                     }
                 }
                 Err(error) => {
-                    send_control(transport, &ControlMessage::Error { error }).await?;
+                    send_control(transport, wire_format, &ControlMessage::Error { error }).await?;
                 }
             }
         }
@@ -912,12 +931,14 @@ async fn handle_control(
                 server_received_micros,
                 latest_frame_sequence.load(Ordering::Relaxed),
             ) {
-                Ok(ack) => send_control(transport, &ack).await?,
-                Err(error) => send_control(transport, &ControlMessage::Error { error }).await?,
+                Ok(ack) => send_control(transport, wire_format, &ack).await?,
+                Err(error) => {
+                    send_control(transport, wire_format, &ControlMessage::Error { error }).await?
+                }
             }
         }
         ControlMessage::Ping { nonce } => {
-            send_control(transport, &ControlMessage::Pong { nonce }).await?;
+            send_control(transport, wire_format, &ControlMessage::Pong { nonce }).await?;
         }
         ControlMessage::Bye { reason } => {
             let _ = backend.manager().stop(session_id, reason);
@@ -1042,10 +1063,15 @@ async fn read_hello(
 
 async fn send_control(
     transport: &dyn SessionTransport,
+    wire_format: WireFormat,
     message: &ControlMessage,
 ) -> Result<(), ozma_protocol::ApiError> {
-    let payload = serde_json::to_vec(message).map_err(|error| {
-        ozma_protocol::ApiError::internal(format!("encoding control message: {error}"))
+    let payload = ozma_protocol_convert::encode(wire_format, message).map_err(|error| {
+        ozma_protocol::ApiError::internal(format!(
+            "encoding {} control message: {}",
+            wire_format.wire_name(),
+            error.message
+        ))
     })?;
     transport
         .send(ChannelId::CONTROL, Bytes::from(payload))
@@ -1055,12 +1081,13 @@ async fn send_control(
 /// A client-side helper used by tests and the native client crate.
 pub async fn send_input(
     transport: &dyn SessionTransport,
+    wire_format: WireFormat,
     event: &InputEvent,
 ) -> Result<(), ozma_protocol::ApiError> {
     let message = ControlMessage::Input {
         event: event.clone(),
     };
-    send_control(transport, &message).await
+    send_control(transport, wire_format, &message).await
 }
 
 /// A client-side helper to send a display/edge update. Display ids are carried

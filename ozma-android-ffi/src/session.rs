@@ -524,7 +524,9 @@ async fn connect_and_handshake(
                 .unwrap_or_else(|| "android-session".to_string()),
         ),
         token: config.token.clone().unwrap_or_default(),
-        wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+        // The Android control path still encodes with the JSON helper, so it
+        // must not negotiate a format it cannot honour.
+        wire_formats: vec![WireFormat::Json],
         display: None,
     })
     .map_err(|err| err.to_string())?;

@@ -972,9 +972,14 @@ impl NativeSessionClient {
     }
 
     async fn send_control(&self, message: &ControlMessage) -> Result<(), ApiError> {
-        let payload = serde_json::to_vec(message).map_err(|error| {
-            error::protocol(format!("Could not encode a control message: {error}"))
-        })?;
+        let payload =
+            ozma_protocol_convert::encode(self.wire_format, message).map_err(|error| {
+                error::protocol(format!(
+                    "Could not encode a {} control message: {}",
+                    self.wire_format.wire_name(),
+                    error.message
+                ))
+            })?;
         self.transport
             .send(ChannelId::CONTROL, Bytes::from(payload))
             .await
@@ -1055,6 +1060,9 @@ impl NativeSessionClient {
     }
 
     fn handle_control_payload(&mut self, payload: &[u8]) -> Result<ClientEvent, ApiError> {
+        if self.wire_format == WireFormat::Protobuf {
+            return self.handle_protobuf_control(payload);
+        }
         let value: Value = serde_json::from_slice(payload).map_err(|error| {
             error::protocol(format!("Invalid control JSON from the node: {error}"))
         })?;
@@ -1104,6 +1112,60 @@ impl NativeSessionClient {
             }
             other => Ok(ClientEvent::UnknownControl {
                 kind: other.to_string(),
+            }),
+        }
+    }
+
+    /// Handle one protobuf control frame after `HelloAck` negotiated protobuf.
+    ///
+    /// The JSON path above stays in place for the legacy compatibility window;
+    /// this path decodes the same domain messages from `ozma-protocol-convert`.
+    fn handle_protobuf_control(&mut self, payload: &[u8]) -> Result<ClientEvent, ApiError> {
+        let message =
+            ozma_protocol_convert::decode(WireFormat::Protobuf, payload).map_err(|error| {
+                error::protocol(format!(
+                    "Invalid protobuf control message from the node: {}",
+                    error.message
+                ))
+            })?;
+        match message {
+            ControlMessage::SceneCommit { commit } if self.scene.is_some() => {
+                self.apply_scene_commit(commit)
+            }
+            ControlMessage::Event { event } => Ok(ClientEvent::Session(event)),
+            ControlMessage::Error { error } => {
+                self.server_error = Some(error.clone());
+                Ok(ClientEvent::Error { error })
+            }
+            ControlMessage::Pong { nonce } => Ok(ClientEvent::Pong { nonce }),
+            ControlMessage::InputLatencyAck {
+                nonce,
+                client_sent_micros,
+                server_received_micros,
+                latest_frame_sequence,
+            } => Ok(ClientEvent::InputLatencyAck {
+                nonce,
+                client_sent_micros,
+                server_received_micros,
+                latest_frame_sequence,
+            }),
+            ControlMessage::KeyframeRequest { .. } => {
+                // A node-side keyframe request targets the camera uplink. It is
+                // deliberately reported as an unknown control message so this
+                // client does not grow a breaking public variant.
+                if let Some(capture) = &self.capture {
+                    capture.request_keyframe();
+                }
+                Ok(ClientEvent::UnknownControl {
+                    kind: "keyframe_request".to_string(),
+                })
+            }
+            ControlMessage::Bye { reason } => {
+                self.end_reason = Some(reason);
+                Ok(ClientEvent::Bye { reason })
+            }
+            other => Ok(ClientEvent::UnknownControl {
+                kind: control_kind_name(&other).to_string(),
             }),
         }
     }
@@ -1306,6 +1368,31 @@ fn control_kind(value: &Value) -> Result<&str, ApiError> {
 
 fn control_data(value: &Value) -> &Value {
     value.get("data").unwrap_or(&Value::Null)
+}
+
+/// The wire name of a control message, for the tolerant
+/// [`ClientEvent::UnknownControl`] surface.
+///
+/// The JSON path reports the `type` tag directly; this function keeps the
+/// protobuf path identical without going back through JSON.
+fn control_kind_name(message: &ControlMessage) -> &'static str {
+    match message {
+        ControlMessage::Hello { .. } => "hello",
+        ControlMessage::HelloAck { .. } => "hello_ack",
+        ControlMessage::SceneCommit { .. } => "scene_commit",
+        ControlMessage::Input { .. } => "input",
+        ControlMessage::InputLatency { .. } => "input_latency",
+        ControlMessage::InputLatencyAck { .. } => "input_latency_ack",
+        ControlMessage::Event { .. } => "event",
+        ControlMessage::Ping { .. } => "ping",
+        ControlMessage::Pong { .. } => "pong",
+        ControlMessage::Error { .. } => "error",
+        ControlMessage::Bye { .. } => "bye",
+        ControlMessage::CaptureStart { .. } => "capture_start",
+        ControlMessage::CaptureStop { .. } => "capture_stop",
+        ControlMessage::CaptureState { .. } => "capture_state",
+        ControlMessage::KeyframeRequest { .. } => "keyframe_request",
+    }
 }
 
 fn parse_hello_ack(value: &Value) -> Result<Session, ApiError> {

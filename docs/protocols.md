@@ -364,6 +364,19 @@ encoding sniffing. `HelloAck.wire_format` selects the encoding for every later
 control message: native peers select protobuf, browser and legacy peers keep
 JSON for the documented compatibility window.
 
+Post-handshake control therefore follows `HelloAck.wire_format`. Both sides
+encode and decode with one shared codec (`ozma-protocol-convert`): protobuf for
+native sessions and JSON for the legacy/debug path. Consequences:
+
+- A `Hello` or `HelloAck` encoded as protobuf is rejected with a typed
+  `invalid_request`; the handshake is JSON.
+- A frame that fails to decode in the negotiated format is a typed error. There
+  is no fallback to the other format and no encoding sniffing.
+- Unknown protobuf fields are skipped by the generated decoder, so a newer peer
+  can add fields without breaking an older one.
+- Browser WebTransport negotiates JSON until its out-of-band control senders
+  move to the shared codec.
+
 The legacy UDP AEAD envelope is separate from the session protocol and remains
 in use by controller-compatible HID/audio until the encrypted path is
 implemented by the Rust node. The table above is the implementation contract;

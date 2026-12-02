@@ -4578,6 +4578,7 @@ dependencies = [
  "ozma-mesh",
  "ozma-playback",
  "ozma-protocol",
+ "ozma-protocol-convert",
  "ozma-transport",
  "png",
  "reqwest",
@@ -4603,6 +4604,7 @@ dependencies = [
  "async-trait",
  "bytes 1.11.1",
  "ozma-protocol",
+ "ozma-protocol-convert",
  "ozma-transport",
  "serde",
  "serde_json",
@@ -4935,6 +4937,7 @@ dependencies = [
  "ozma-multiseat",
  "ozma-power",
  "ozma-protocol",
+ "ozma-protocol-convert",
  "ozma-qmp",
  "ozma-rtsp",
  "ozma-session",
@@ -5029,6 +5032,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ozma-protocol-convert"
+version = "0.1.0"
+dependencies = [
+ "ozma-protocol",
+ "ozma-protocol-proto",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]

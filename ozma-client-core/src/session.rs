@@ -204,6 +204,27 @@ impl<T: ChannelTransport> ClientDriver<T> {
         offer: &SessionOffer,
         display: Option<DisplayCapabilities>,
     ) -> Result<Self, ApiError> {
+        Self::connect_with_display_and_formats(
+            transport,
+            offer,
+            display,
+            vec![WireFormat::Protobuf, WireFormat::Json],
+        )
+        .await
+    }
+
+    /// Like [`ClientDriver::connect_with_display`] but with explicit wire
+    /// format preferences.
+    ///
+    /// Clients whose out-of-band control senders still emit JSON (the browser
+    /// facade) pass `[WireFormat::Json]` so the node never selects a format
+    /// they cannot honour.
+    pub async fn connect_with_display_and_formats(
+        transport: T,
+        offer: &SessionOffer,
+        display: Option<DisplayCapabilities>,
+        wire_formats: Vec<WireFormat>,
+    ) -> Result<Self, ApiError> {
         let channels = transport.channel_map().clone();
         let control = channel_for_kind(&channels, ChannelKind::Control)?;
 
@@ -227,7 +248,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
             .send_control(ControlMessage::Hello {
                 session_id: offer.session_id.clone(),
                 token: offer.token.clone(),
-                wire_formats: vec![WireFormat::Protobuf, WireFormat::Json],
+                wire_formats,
                 display,
             })
             .await?;
@@ -406,8 +427,10 @@ impl<T: ChannelTransport> ClientDriver<T> {
     }
 
     /// Send any control message on the reliable control channel.
+    ///
+    /// The message is encoded in the format negotiated in `HelloAck`.
     pub async fn send_control(&self, message: ControlMessage) -> Result<(), ApiError> {
-        let payload = encode_control(&message)?;
+        let payload = encode_control_with(self.wire_format, &message)?;
         self.transport
             .send(self.control, Bytes::from(payload))
             .await
@@ -506,7 +529,9 @@ impl<T: ChannelTransport> ClientDriver<T> {
         loop {
             match self.transport.recv().await {
                 TransportEvent::Payload { channel, payload } if channel == self.control => {
-                    let message = decode_control_payload(&payload)?;
+                    // The handshake is always JSON, including a handshake
+                    // `Error`. The negotiated format only starts after Ack.
+                    let message = decode_control_payload(WireFormat::Json, &payload)?;
                     match message {
                         ControlMessage::HelloAck {
                             session,
@@ -543,7 +568,7 @@ impl<T: ChannelTransport> ClientDriver<T> {
     }
 
     fn handle_control(&mut self, payload: &[u8]) -> Result<Option<ClientEvent>, ApiError> {
-        let message = decode_control_payload(payload)?;
+        let message = decode_control_payload(self.wire_format, payload)?;
         match message {
             ControlMessage::Error { error } => {
                 self.server_error = Some(error.clone());
@@ -651,25 +676,40 @@ impl<T: ChannelTransport> ClientDriver<T> {
     }
 }
 
-/// Serialize a control message for the reliable control channel.
+/// Serialize a control message as legacy JSON.
 ///
 /// Exposed so a platform facade can send a control frame through a cloned
 /// transport handle without borrowing the driver. [`ClientDriver::send_control`]
-/// uses the same encoding.
+/// uses the negotiated format via [`encode_control_with`]; this helper remains
+/// for JSON-only facades and the handshake.
 pub fn encode_control(message: &ControlMessage) -> Result<Vec<u8>, ApiError> {
-    serde_json::to_vec(message)
-        .map_err(|error| protocol_error(format!("Could not encode a control message: {error}")))
+    encode_control_with(WireFormat::Json, message)
 }
 
-fn decode_control_payload(payload: &[u8]) -> Result<ControlMessage, ApiError> {
+/// Serialize a control message in the selected wire format.
+///
+/// `Hello` and `HelloAck` are rejected for protobuf; they are always JSON.
+pub fn encode_control_with(
+    format: WireFormat,
+    message: &ControlMessage,
+) -> Result<Vec<u8>, ApiError> {
+    ozma_protocol_convert::encode(format, message).map_err(|error| protocol_error(error.message))
+}
+
+fn decode_control_payload(format: WireFormat, payload: &[u8]) -> Result<ControlMessage, ApiError> {
     if payload.len() > MAX_CONTROL_PAYLOAD_BYTES {
         return Err(protocol_error(format!(
             "Control payload exceeds the {} byte limit",
             MAX_CONTROL_PAYLOAD_BYTES
         )));
     }
-    serde_json::from_slice(payload)
-        .map_err(|error| protocol_error(format!("Invalid control JSON from the node: {error}")))
+    ozma_protocol_convert::decode(format, payload).map_err(|error| {
+        protocol_error(format!(
+            "Invalid {} control message from the node: {}",
+            format.wire_name(),
+            error.message
+        ))
+    })
 }
 
 /// Find the first channel of `kind` in a negotiated map.
@@ -930,9 +970,9 @@ mod tests {
     }
 
     #[test]
-    fn oversized_control_payload_is_rejected_before_json_parsing() {
+    fn oversized_control_payload_is_rejected_before_parsing() {
         let payload = vec![b' '; MAX_CONTROL_PAYLOAD_BYTES + 1];
-        let error = decode_control_payload(&payload).unwrap_err();
+        let error = decode_control_payload(WireFormat::Json, &payload).unwrap_err();
         assert_eq!(error.code, codes::CLIENT_PROTOCOL);
     }
 
@@ -986,6 +1026,117 @@ mod tests {
             driver.recv().await,
             ClientEvent::Control(ControlMessage::Event { event })
         );
+    }
+
+    #[tokio::test]
+    async fn negotiated_protobuf_uses_the_codec_for_later_control() {
+        let (client, mut server) = pair();
+        let offer = offer();
+        let event = SessionEvent::StateChanged {
+            session_id: SessionId::new("session-test"),
+            state: SessionState::Streaming,
+        };
+
+        let (driver, ()) = tokio::join!(ClientDriver::connect(client, &offer), async {
+            let _ = server.recv_control().await;
+            server
+                .send_control(ControlMessage::HelloAck {
+                    session: session(),
+                    wire_format: WireFormat::Protobuf,
+                    display: None,
+                })
+                .await;
+            // After HelloAck the format is protobuf, not JSON.
+            let payload = encode_control_with(
+                WireFormat::Protobuf,
+                &ControlMessage::Event {
+                    event: event.clone(),
+                },
+            )
+            .unwrap();
+            server.send_payload(ChannelId::CONTROL, payload).await;
+        });
+
+        let mut driver = driver.unwrap();
+        assert_eq!(driver.wire_format(), WireFormat::Protobuf);
+        assert_eq!(
+            driver.recv().await,
+            ClientEvent::Control(ControlMessage::Event { event })
+        );
+
+        // Outgoing control also uses the negotiated format.
+        driver.send_input(&InputEvent::ReleaseAll).await.unwrap();
+        match server.next_event().await {
+            TransportEvent::Payload { channel, payload } => {
+                assert_eq!(channel, ChannelId::CONTROL);
+                assert_eq!(
+                    ozma_protocol_convert::decode(WireFormat::Protobuf, &payload).unwrap(),
+                    ControlMessage::Input {
+                        event: InputEvent::ReleaseAll
+                    }
+                );
+            }
+            other => panic!("expected the input payload, got {other:?}"),
+        }
+
+        // A JSON frame after negotiation is an error; there is no sniffing or
+        // silent fallback.
+        server
+            .send_payload(
+                ChannelId::CONTROL,
+                serde_json::to_vec(&ControlMessage::Ping { nonce: 1 }).unwrap(),
+            )
+            .await;
+        match driver.recv().await {
+            ClientEvent::Error(error) => assert_eq!(error.code, codes::CLIENT_PROTOCOL),
+            other => panic!("expected a protocol error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn json_only_negotiation_keeps_the_legacy_control_path() {
+        let (client, mut server) = pair();
+        let offer = offer();
+
+        let (driver, ()) = tokio::join!(
+            ClientDriver::connect_with_display_and_formats(
+                client,
+                &offer,
+                None,
+                vec![WireFormat::Json],
+            ),
+            async {
+                match server.recv_control().await {
+                    ControlMessage::Hello { wire_formats, .. } => {
+                        assert_eq!(wire_formats, vec![WireFormat::Json]);
+                    }
+                    other => panic!("expected Hello, got {other:?}"),
+                }
+                server
+                    .send_control(ControlMessage::HelloAck {
+                        session: session(),
+                        wire_format: WireFormat::Json,
+                        display: None,
+                    })
+                    .await;
+            }
+        );
+
+        let driver = driver.unwrap();
+        assert_eq!(driver.wire_format(), WireFormat::Json);
+        driver.send_input(&InputEvent::ReleaseAll).await.unwrap();
+        match server.next_event().await {
+            TransportEvent::Payload { payload, .. } => {
+                let message: ControlMessage = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(
+                    message,
+                    ControlMessage::Input {
+                        event: InputEvent::ReleaseAll
+                    }
+                );
+            }
+            other => panic!("expected the input payload, got {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -1389,6 +1540,19 @@ mod tests {
         let encoded = encode_control(&message).unwrap();
         let decoded: ControlMessage = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(decoded, message);
+
+        let encoded = encode_control_with(WireFormat::Protobuf, &message).unwrap();
+        assert_eq!(
+            ozma_protocol_convert::decode(WireFormat::Protobuf, &encoded).unwrap(),
+            message
+        );
+        let hello = ControlMessage::Hello {
+            session_id: SessionId::new("s"),
+            token: "t".into(),
+            wire_formats: vec![WireFormat::Json],
+            display: None,
+        };
+        assert!(encode_control_with(WireFormat::Protobuf, &hello).is_err());
     }
 
     #[test]

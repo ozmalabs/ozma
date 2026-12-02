@@ -92,9 +92,20 @@ async fn wait_for_payload(client: &mut QuicTransport, channel: ChannelId, reliab
 }
 
 async fn next_control(client: &mut QuicTransport) -> ControlMessage {
+    next_control_with(client, WireFormat::Json).await
+}
+
+async fn next_control_with(client: &mut QuicTransport, wire_format: WireFormat) -> ControlMessage {
     loop {
         let payload = wait_for_payload(client, ChannelId::CONTROL, true).await;
-        let message: ControlMessage = serde_json::from_slice(&payload).unwrap();
+        let message =
+            ozma_protocol_convert::decode(wire_format, &payload).unwrap_or_else(|error| {
+                panic!(
+                    "control payload is not valid {}: {}",
+                    wire_format.wire_name(),
+                    error.message
+                )
+            });
         if matches!(message, ControlMessage::Event { .. }) {
             continue;
         }
@@ -326,6 +337,139 @@ async fn native_quic_session_authenticates_and_streams_video() {
         backend.input_sink().held().keys.is_empty(),
         "disconnect must release held keys in the sink"
     );
+}
+
+#[tokio::test]
+async fn protobuf_negotiation_uses_the_control_codec() {
+    let backend = backend();
+    let permissions = PermissionSet::from_iter([Permission::View, Permission::Control]);
+    let (mut client, session, offer) = connect(&backend, permissions, session_spec(true)).await;
+
+    let hello = ControlMessage::Hello {
+        session_id: session.id.clone(),
+        token: offer.token.clone(),
+        wire_formats: vec![WireFormat::Protobuf],
+        display: None,
+    };
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&hello).unwrap()),
+        )
+        .await
+        .unwrap();
+
+    // HelloAck is always JSON and selects protobuf for everything after it.
+    match next_control(&mut client).await {
+        ControlMessage::HelloAck { wire_format, .. } => {
+            assert_eq!(wire_format, WireFormat::Protobuf)
+        }
+        other => panic!("expected a JSON HelloAck, got {other:?}"),
+    }
+
+    // A JSON frame after negotiation is rejected by the node on the selected
+    // codec; there is no silent JSON fallback.
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&ControlMessage::Ping { nonce: 1 }).unwrap()),
+        )
+        .await
+        .unwrap();
+    match next_control_with(&mut client, WireFormat::Protobuf).await {
+        ControlMessage::Error { error } => {
+            assert_eq!(error.code, ozma_protocol::error::codes::INVALID_REQUEST)
+        }
+        other => panic!("expected a protobuf invalid_request error, got {other:?}"),
+    }
+
+    // Protobuf control works in both directions.
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(
+                ozma_protocol_convert::encode(
+                    WireFormat::Protobuf,
+                    &ControlMessage::Ping { nonce: 9 },
+                )
+                .unwrap(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        next_control_with(&mut client, WireFormat::Protobuf).await,
+        ControlMessage::Pong { nonce: 9 }
+    );
+
+    let input = ControlMessage::Input {
+        event: InputEvent::Key {
+            code: 0x04,
+            down: true,
+            modifiers: KeyModifiers::new(0),
+        },
+    };
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(ozma_protocol_convert::encode(WireFormat::Protobuf, &input).unwrap()),
+        )
+        .await
+        .unwrap();
+    timeout(STEP_TIMEOUT, async {
+        loop {
+            if backend.input_sink().held().has_key(0x04) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the protobuf input event must reach the node input sink");
+
+    client.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn json_only_client_still_completes_a_session() {
+    let backend = backend();
+    let permissions = PermissionSet::from_iter([Permission::View]);
+    let (mut client, session, offer) = connect(&backend, permissions, session_spec(false)).await;
+
+    let hello = ControlMessage::Hello {
+        session_id: session.id.clone(),
+        token: offer.token,
+        wire_formats: vec![WireFormat::Json],
+        display: None,
+    };
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&hello).unwrap()),
+        )
+        .await
+        .unwrap();
+
+    match next_control(&mut client).await {
+        ControlMessage::HelloAck { wire_format, .. } => {
+            assert_eq!(wire_format, WireFormat::Json)
+        }
+        other => panic!("expected a JSON HelloAck, got {other:?}"),
+    }
+
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&ControlMessage::Ping { nonce: 3 }).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        next_control(&mut client).await,
+        ControlMessage::Pong { nonce: 3 }
+    );
+
+    client.close().await.unwrap();
 }
 
 #[tokio::test]

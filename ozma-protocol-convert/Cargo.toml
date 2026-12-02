@@ -1,0 +1,12 @@
+[package]
+name        = "ozma-protocol-convert"
+version     = "0.1.0"
+edition     = "2021"
+description = "Bidirectional conversions and the control-channel codec between the domain protocol model and generated protobuf."
+license     = "AGPL-3.0-only"
+
+[dependencies]
+ozma-protocol       = { path = "../ozma-protocol" }
+ozma-protocol-proto = { path = "../ozma-protocol-proto" }
+prost               = { workspace = true }
+serde_json          = { workspace = true }

@@ -474,9 +474,35 @@ Wave 1 of `internal/specs/protocol.proto-completion.md` is complete:
 - Python bindings were regenerated and committed.
 - `proto/baseline.bin` was rebuilt with source info.
 
-Wave 2 (control codec per negotiated `WireFormat`) and Wave 3 (version
-negotiation in mDNS/registration/HTTP) are next; the canonical files then move
-to `ozma-sdk` as described in `internal/specs/sdk.ozma-sdk.md`.
+Wave 2 (control codec per negotiated `WireFormat`) is complete:
+
+- `ozma-protocol-convert` is a new runtime crate (not in the SDK) with the
+  bidirectional domain/protobuf conversions and the `ControlCodec` entry points
+  `encode(WireFormat, &ControlMessage)` and `decode(WireFormat, &[u8])`.
+- `ozma-node` stores the negotiated format for the connection and decodes and
+  encodes all post-handshake control with it. Handshake errors and `HelloAck`
+  stay JSON.
+- `ozma-client-core`'s `ClientDriver` does the same; its `encode_control`
+  helper remains JSON for JSON-only facades, and `encode_control_with` is the
+  negotiated path. `ozma-client`'s native session uses the codec after
+  `HelloAck`.
+- Browser and Android clients negotiate JSON explicitly: their out-of-band
+  control senders still use the JSON helper, so the node never selects protobuf
+  for them.
+- Golden vectors live in `tests/fixtures/control/` (JSON plus `.bin`) for
+  `hello`, `input`, `ping`, `error`, `bye`, `capture_state` (and a JSON-only
+  `hello_ack`). Unit tests round-trip every domain variant in both formats and
+  pin unknown-field skipping, malformed-payload errors, and the JSON-only
+  handshake rejection.
+- `ozma-node/tests/quic_session.rs` forces `WIRE_FORMAT_PROTOBUF` and asserts
+  real protobuf exchange plus rejection of a post-negotiation JSON frame; a
+  JSON-only client test completes a session unchanged.
+- `HelloAck` display profiles and the proto prepared-session view remain lossy;
+  the documented projections are in the crate documentation. `SessionEvent::Ended`
+  has no proto variant and is emitted as `state_changed(ENDED)`.
+
+Wave 3 (version negotiation in mDNS/registration/HTTP) is next; the canonical
+files then move to `ozma-sdk` as described in `internal/specs/sdk.ozma-sdk.md`.
 
 Completed in this execution:
 
@@ -531,8 +557,8 @@ Verification run:
 
 ```sh
 cargo test -p ozma-protocol-proto -p ozma-display-protocol \
-  -p ozma-display-definition -p ozma-protocol -p ozma-transport \
-  -p ozma-client-core
+  -p ozma-display-definition -p ozma-protocol-convert -p ozma-protocol \
+  -p ozma-transport -p ozma-client-core
 cargo check -p ozma-node --tests -p ozma-client -p ozma-web
 cargo check --workspace
 cargo test -p ozma-node --test quic_session --test scene_reconnect \

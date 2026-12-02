@@ -19,6 +19,7 @@ window = ["ozma-playback/window"]
 
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
+ozma-protocol-convert = { path = "../ozma-protocol-convert" }
 ozma-client-core = { path = "../ozma-client-core" }
 ozma-mesh = { path = "../ozma-mesh" }
 ozma-transport = { path = "../ozma-transport" }

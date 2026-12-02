@@ -1,0 +1,1 @@
+{"type":"hello","data":{"session_id":"session-fixture","token":"token-fixture","wire_formats":["protobuf","json"]}}

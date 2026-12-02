@@ -30,6 +30,7 @@ thiserror          = { workspace = true }
 
 # Ozma plan crates
 ozma-protocol = { path = "../ozma-protocol" }
+ozma-protocol-convert = { path = "../ozma-protocol-convert" }
 ozma-api      = { path = "../ozma-api" }
 ozma-media    = { path = "../ozma-media" }
 ozma-capture  = { path = "../ozma-capture" }

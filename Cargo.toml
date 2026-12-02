@@ -10,6 +10,7 @@ members = [
     "ozma-proto",
     "ozma-protocol",
     "ozma-protocol-proto",
+    "ozma-protocol-convert",
     "ozma-display-protocol",
     "ozma-display-definition",
     "ozma-aperture",

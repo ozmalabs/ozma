@@ -31,7 +31,7 @@ use ozma_client_core::session::{
     channel_map_for, encode_control, webtransport_descriptor, ClientDriver, ClientEvent,
 };
 use ozma_protocol::{
-    ChannelKind, ControlMessage, EndReason, InputEvent, SessionOffer, TransportMode,
+    ChannelKind, ControlMessage, EndReason, InputEvent, SessionOffer, TransportMode, WireFormat,
 };
 use ozma_transport::{ChannelId, ChannelMap, CloseReason};
 use ozma_transport_web::{BrowserConnectOptions, BrowserSender, BrowserTransport};
@@ -232,9 +232,17 @@ impl OzmaClient {
                     format!("WebTransport connection failed: {failure}"),
                 )
             })?;
-        let driver = ClientDriver::connect(transport, &offer)
-            .await
-            .map_err(|api| error::from_api_error(&api))?;
+        // The browser facade still sends some control messages from cloned
+        // sender handles with the JSON helper, so it negotiates JSON until
+        // those paths move to the shared codec.
+        let driver = ClientDriver::connect_with_display_and_formats(
+            transport,
+            &offer,
+            None,
+            vec![WireFormat::Json],
+        )
+        .await
+        .map_err(|api| error::from_api_error(&api))?;
 
         // Keep the send half outside the media loop. Everything below this
         // point can enqueue input, capture control, and uplink media while the
