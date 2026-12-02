@@ -83,7 +83,7 @@ pub fn map_interleaved_channels_into(
     if input_channels == 0
         || input_channels > 8
         || usize::from(input_block_align) != input_align
-        || input.len() % input_align != 0
+        || !input.len().is_multiple_of(input_align)
     {
         return Err("PCM packet has a malformed channel or block alignment".to_owned());
     }
@@ -162,7 +162,7 @@ pub fn peak_interleaved_samples(
         .ok_or_else(|| "PCM block alignment overflowed".to_owned())?;
     if channels == 0
         || usize::from(block_align) != expected_align
-        || data.len() % expected_align != 0
+        || !data.len().is_multiple_of(expected_align)
     {
         return Err("PCM packet has a malformed channel or block alignment".to_owned());
     }
@@ -173,14 +173,18 @@ pub fn peak_interleaved_samples(
             .map(|sample| (i16::from(*sample) - 128).unsigned_abs() as f32 / 128.0)
             .fold(0.0_f32, f32::max),
         SampleEncoding::Signed16 => data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|bytes| {
                 let sample = i16::from_le_bytes([bytes[0], bytes[1]]);
                 i32::from(sample).unsigned_abs() as f32 / 32_768.0
             })
             .fold(0.0_f32, f32::max),
         SampleEncoding::Signed24 => data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|bytes| {
                 let raw =
                     i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
@@ -189,16 +193,20 @@ pub fn peak_interleaved_samples(
             })
             .fold(0.0_f32, f32::max),
         SampleEncoding::Signed32 => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|bytes| {
-                let sample = i32::from_le_bytes(bytes.try_into().expect("four-byte sample"));
+                let sample = i32::from_le_bytes(*bytes);
                 sample.unsigned_abs() as f64 / 2_147_483_648.0
             })
             .map(|sample| sample as f32)
             .fold(0.0_f32, f32::max),
         SampleEncoding::Float32 => data
-            .chunks_exact(4)
-            .map(|bytes| f32::from_le_bytes(bytes.try_into().expect("four-byte sample")))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes))
             .map(|sample| {
                 if sample.is_finite() {
                     sample.abs().min(1.0)
@@ -230,7 +238,7 @@ pub fn scale_interleaved_samples(
         .ok_or_else(|| "PCM block alignment overflowed".to_owned())?;
     if channels == 0
         || usize::from(block_align) != expected_align
-        || data.len() % expected_align != 0
+        || !data.len().is_multiple_of(expected_align)
     {
         return Err("PCM packet has a malformed channel or block alignment".to_owned());
     }
@@ -253,7 +261,7 @@ pub fn scale_interleaved_samples(
             }
         }
         SampleEncoding::Signed16 => {
-            for bytes in data.chunks_exact_mut(2) {
+            for bytes in data.as_chunks_mut::<2>().0 {
                 let value = i16::from_le_bytes([bytes[0], bytes[1]]);
                 let scaled = (f64::from(value) * multiplier)
                     .round()
@@ -263,7 +271,7 @@ pub fn scale_interleaved_samples(
             }
         }
         SampleEncoding::Signed24 => {
-            for bytes in data.chunks_exact_mut(3) {
+            for bytes in data.as_chunks_mut::<3>().0 {
                 let raw =
                     i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
                 let value = (raw << 8) >> 8;
@@ -275,8 +283,8 @@ pub fn scale_interleaved_samples(
             }
         }
         SampleEncoding::Signed32 => {
-            for bytes in data.chunks_exact_mut(4) {
-                let value = i32::from_le_bytes(bytes.try_into().expect("four-byte sample"));
+            for bytes in data.as_chunks_mut::<4>().0 {
+                let value = i32::from_le_bytes(*bytes);
                 let scaled = (f64::from(value) * multiplier)
                     .round()
                     .clamp(f64::from(i32::MIN), f64::from(i32::MAX))
@@ -285,8 +293,8 @@ pub fn scale_interleaved_samples(
             }
         }
         SampleEncoding::Float32 => {
-            for bytes in data.chunks_exact_mut(4) {
-                let value = f32::from_le_bytes(bytes.try_into().expect("four-byte sample"));
+            for bytes in data.as_chunks_mut::<4>().0 {
+                let value = f32::from_le_bytes(*bytes);
                 let scaled = if value.is_finite() {
                     (f64::from(value) * multiplier).clamp(-1.0, 1.0) as f32
                 } else {
@@ -431,7 +439,9 @@ mod tests {
         )
         .unwrap();
         let samples = output
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
             .collect::<Vec<_>>();
         assert_eq!(samples, [4, 3, 2, 1, 8, 7, 6, 5]);
@@ -446,7 +456,9 @@ mod tests {
         assert_eq!(output.len(), 8);
         assert_eq!(
             output
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
                 .collect::<Vec<_>>(),
             [1000, 1000, -1000, -1000]
@@ -465,7 +477,9 @@ mod tests {
         assert_eq!(output.len(), 24);
         assert_eq!(
             output
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
                 .collect::<Vec<_>>(),
             [1, 1, 2, 2, 1, 2, 3, 3, 4, 4, 3, 4]

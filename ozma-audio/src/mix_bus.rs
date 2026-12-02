@@ -202,10 +202,8 @@ impl MultiSourceMixBusPcmBlockProcessor {
                 "multi-source bus encoded output exceeds {MAX_MIX_GRAPH_OUTPUT_BYTES} bytes"
             ));
         }
-        let mut decoded = Vec::new();
-        decoded.reserve(max_samples);
-        let mut output = Vec::new();
-        output.reserve(output_bytes);
+        let decoded = Vec::with_capacity(max_samples);
+        let output = Vec::with_capacity(output_bytes);
         Ok(Self {
             bus_id: target_bus_id.to_owned(),
             source_formats: source_formats.to_vec(),
@@ -250,7 +248,7 @@ impl MultiSourceMixBusPcmBlockProcessor {
             .checked_mul(bytes_per_sample)
             .ok_or(crate::multi_source_sync::SyncError::InvalidBlock)?;
         if input.is_empty()
-            || input.len() % frame_bytes != 0
+            || !input.len().is_multiple_of(frame_bytes)
             || input.len() / frame_bytes > self.max_frames
         {
             return Err(crate::multi_source_sync::SyncError::InvalidBlock);
@@ -921,9 +919,8 @@ impl MixGraphWorkspace {
             return Err("PCM source count does not match the prepared graph".to_owned());
         }
         let mut total_source_bytes = 0usize;
-        for index in 0..source_count {
+        for (index, expected_id) in self.source_ids.iter().enumerate().take(source_count) {
             let source = source_at(index);
-            let expected_id = &self.source_ids[index];
             if source.source_id != expected_id {
                 return Err(format!(
                     "PCM source order mismatch: expected {}, received {}",

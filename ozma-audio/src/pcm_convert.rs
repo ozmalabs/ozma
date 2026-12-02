@@ -85,7 +85,7 @@ pub fn decode_pcm_into(
     output: &mut Vec<f32>,
 ) -> Result<(), String> {
     let width = bytes_per_sample(format);
-    if bytes.len() % width != 0 {
+    if !bytes.len().is_multiple_of(width) {
         return Err("PCM byte length is not a whole number of samples".to_owned());
     }
     let sample_count = bytes.len() / width;
@@ -96,8 +96,8 @@ pub fn decode_pcm_into(
     }
     match format {
         AudioIntentBusSampleFormat::Float32 => {
-            for sample in bytes.chunks_exact(4) {
-                let value = f32::from_le_bytes(sample.try_into().expect("four-byte chunk"));
+            for sample in bytes.as_chunks::<4>().0 {
+                let value = f32::from_le_bytes(*sample);
                 if !value.is_finite() {
                     return Err("PCM input contains a non-finite sample".to_owned());
                 }
@@ -105,21 +105,21 @@ pub fn decode_pcm_into(
             }
         }
         AudioIntentBusSampleFormat::Pcm16 => {
-            for sample in bytes.chunks_exact(2) {
-                let value = i16::from_le_bytes(sample.try_into().expect("two-byte chunk"));
+            for sample in bytes.as_chunks::<2>().0 {
+                let value = i16::from_le_bytes(*sample);
                 output.push(value as f32 / 32_768.0);
             }
         }
         AudioIntentBusSampleFormat::Pcm24 => {
-            for sample in bytes.chunks_exact(3) {
+            for sample in bytes.as_chunks::<3>().0 {
                 let sign_extension = if sample[2] & 0x80 == 0 { 0 } else { 0xff };
                 let raw = i32::from_le_bytes([sample[0], sample[1], sample[2], sign_extension]);
                 output.push(decode_integer_sample(raw, 24));
             }
         }
         AudioIntentBusSampleFormat::Pcm32 => {
-            for sample in bytes.chunks_exact(4) {
-                let value = i32::from_le_bytes(sample.try_into().expect("four-byte chunk"));
+            for sample in bytes.as_chunks::<4>().0 {
+                let value = i32::from_le_bytes(*sample);
                 output.push(decode_integer_sample(value, 32));
             }
         }

@@ -261,10 +261,10 @@ impl AudioIntentStore {
         reject_legacy_mix_buses(&value)?;
         let mut document: AudioIntentDocument = serde_json::from_value(value)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
-        if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1 {
-            if document.selected_output_id.is_some() {
-                return Err(invalid("selected_output_id", "requires schema version 2"));
-            }
+        if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1
+            && document.selected_output_id.is_some()
+        {
+            return Err(invalid("selected_output_id", "requires schema version 2"));
         }
         if version != AUDIO_INTENT_STORE_SCHEMA_VERSION {
             document.schema_version = AUDIO_INTENT_STORE_SCHEMA_VERSION;
@@ -882,6 +882,7 @@ fn invalid(field: &str, reason: impl Into<String>) -> AudioError {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 

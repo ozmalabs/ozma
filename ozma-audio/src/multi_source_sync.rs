@@ -367,7 +367,7 @@ impl MultiSourcePcmSynchronizer {
         if sample_rate_hz != self.sample_rate_hz || channels != self.channels {
             return Err(SyncError::FormatMismatch);
         }
-        if samples.is_empty() || samples.len() % usize::from(channels) != 0 {
+        if samples.is_empty() || !samples.len().is_multiple_of(usize::from(channels)) {
             return Err(SyncError::InvalidBlock);
         }
         let frames = samples.len() / usize::from(channels);

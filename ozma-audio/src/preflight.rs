@@ -146,8 +146,7 @@ pub fn preflight_audio_routes_with_experimental_relay(
         }
         let source_is_active = route.stream_id.as_deref().is_some_and(|stream_id| {
             graph.streams.iter().any(|stream| {
-                stream.id == stream_id
-                    && stream.runtime.status == AudioRuntimeStatus::Active
+                stream.id == stream_id && stream.runtime.status == AudioRuntimeStatus::Active
             })
         });
         let endpoint_is_active_sink = route.endpoint_id.as_deref().is_some_and(|endpoint_id| {
@@ -169,15 +168,18 @@ pub fn preflight_audio_routes_with_experimental_relay(
             source.is_some_and(|source| {
                 source.kind == AudioIntentPlumbKind::Application
                     && source.direction == AudioDirection::Source
-                    && source.matching.application_id.as_deref()
-                        == route.application_id.as_deref()
+                    && source.matching.application_id.as_deref() == route.application_id.as_deref()
                     && route.application_id.is_some()
             }) && destination.is_some_and(|destination| {
                 matches!(
                     destination.kind,
                     AudioIntentPlumbKind::PhysicalDevice | AudioIntentPlumbKind::VirtualDevice
                 ) && destination.direction == AudioDirection::Sink
-                    && destination.matching.device.as_ref().and_then(|device| device.stable_id.as_deref())
+                    && destination
+                        .matching
+                        .device
+                        .as_ref()
+                        .and_then(|device| device.stable_id.as_deref())
                         == route.endpoint_stable_id.as_deref()
                     && route.endpoint_stable_id.is_some()
             })
@@ -192,29 +194,32 @@ pub fn preflight_audio_routes_with_experimental_relay(
             AudioRoutePreflightStatus::ReadyButUnapplied
                 | AudioRoutePreflightStatus::UnsupportedCapability
         );
-        let unique_active_target =
-            route.application_candidates_observed == 1
-                && route.endpoint_candidates_observed == 1
-                && source_is_active
-                && endpoint_is_active_sink
-                && intent_shape_is_relayable
-                && application_identity_is_verifiable
-                && route.process_id.is_some_and(|pid| pid != 0)
-                && route.endpoint_id.as_ref().is_some_and(|id| !id.trim().is_empty())
-                && route
-                    .endpoint_backend_object_id
-                    .as_ref()
-                    .is_some_and(|id| !id.trim().is_empty())
-                && !route.inventory_truncated
-                && route_status_relayable;
+        let unique_active_target = route.application_candidates_observed == 1
+            && route.endpoint_candidates_observed == 1
+            && source_is_active
+            && endpoint_is_active_sink
+            && intent_shape_is_relayable
+            && application_identity_is_verifiable
+            && route.process_id.is_some_and(|pid| pid != 0)
+            && route
+                .endpoint_id
+                .as_ref()
+                .is_some_and(|id| !id.trim().is_empty())
+            && route
+                .endpoint_backend_object_id
+                .as_ref()
+                .is_some_and(|id| !id.trim().is_empty())
+            && !route.inventory_truncated
+            && route_status_relayable;
         if unique_active_target {
             route.experimental_relay_eligibility = ExperimentalRelayEligibility::Eligible;
             route.experimental_relay_detail = "an exact application and active endpoint resolve uniquely in a complete inventory; this only permits a manual experimental relay and does not apply the saved route".to_owned();
         } else {
             route.experimental_relay_eligibility = ExperimentalRelayEligibility::Ineligible;
             route.experimental_relay_detail = if route.inventory_truncated {
-                "the graph is truncated, so relay target uniqueness cannot be established".to_owned()
-            } else if route.process_id.map_or(true, |pid| pid == 0) {
+                "the graph is truncated, so relay target uniqueness cannot be established"
+                    .to_owned()
+            } else if route.process_id.is_none_or(|pid| pid == 0) {
                 "the unique matching render stream has no valid transient process ID".to_owned()
             } else if !source_is_active {
                 "the unique matching render stream is not currently active".to_owned()
@@ -225,16 +230,25 @@ pub fn preflight_audio_routes_with_experimental_relay(
             } else if !application_identity_is_verifiable {
                 "the application identity is not an exe:<full Windows image path> that can be verified on the process handle".to_owned()
             } else if !route_status_relayable {
-                format!("route preflight is not eligible for experimental relay: {}", route.detail)
-            } else if route.endpoint_id.as_ref().map_or(true, |id| id.trim().is_empty())
+                format!(
+                    "route preflight is not eligible for experimental relay: {}",
+                    route.detail
+                )
+            } else if route
+                .endpoint_id
+                .as_ref()
+                .is_none_or(|id| id.trim().is_empty())
                 || route
                     .endpoint_backend_object_id
                     .as_ref()
-                    .map_or(true, |id| id.trim().is_empty())
+                    .is_none_or(|id| id.trim().is_empty())
             {
                 "the unique matching output endpoint has no live backend ID".to_owned()
             } else {
-                format!("route preflight is not eligible for experimental relay: {}", route.detail)
+                format!(
+                    "route preflight is not eligible for experimental relay: {}",
+                    route.detail
+                )
             };
         }
     }

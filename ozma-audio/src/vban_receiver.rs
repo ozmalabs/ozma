@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::process::Stdio;
 
-use ozma_proto::vban::{VbanAudioFrame, data_format, sub_proto};
+use ozma_proto::vban::{data_format, sub_proto, VbanAudioFrame};
 use thiserror::Error;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::net::UdpSocket;
@@ -269,7 +269,7 @@ async fn receive_packets<W: AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ozma_proto::vban::{HEADER_SIZE, SAMPLE_RATES, VbanHeader};
+    use ozma_proto::vban::{VbanHeader, HEADER_SIZE, SAMPLE_RATES};
     use tokio::io::AsyncReadExt;
 
     fn packet() -> Vec<u8> {
@@ -375,14 +375,12 @@ mod tests {
         let rejected_sender = UdpSocket::bind("127.0.0.2:0").await.unwrap();
         rejected_sender.send_to(&frame, destination).await.unwrap();
         let mut payload = vec![0; VBAN_PCM16_STEREO_PAYLOAD_BYTES];
-        assert!(
-            tokio::time::timeout(
-                std::time::Duration::from_millis(40),
-                reader.read_exact(&mut payload)
-            )
-            .await
-            .is_err()
-        );
+        assert!(tokio::time::timeout(
+            std::time::Duration::from_millis(40),
+            reader.read_exact(&mut payload)
+        )
+        .await
+        .is_err());
 
         let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         sender.send_to(&frame, destination).await.unwrap();
