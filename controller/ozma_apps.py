@@ -1324,12 +1324,20 @@ def build_ozma_apps_router(
                         # ControlManager's media command contract takes its
                         # session selector as the action value.
                         action_value = session
-                    await controls._execute_action(
+                    outcome = await controls._execute_action(
                         descriptor.action,
                         descriptor.target,
                         action_value,
                         session=session,
                     )
+                    if isinstance(outcome, dict) and outcome.get("ok") is False:
+                        raise OzmaAppError(
+                            str(outcome.get("detail") or "Media command was not accepted"),
+                            status_code=int(outcome.get("status_code") or 502),
+                            code=str(outcome.get("code") or "ozma_app.media_control_failed"),
+                        )
+                    if isinstance(outcome, dict):
+                        audio_control_outcome = outcome
                 else:
                     # Endpoint/stream/route selectors are trusted only from the
                     # server-owned widget descriptor, never invocation text.

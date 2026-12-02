@@ -188,6 +188,55 @@ class TestControlManager(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["status_code"], 422)
 
+    def test_media_widget_command_reports_target_acceptance(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+
+        def response(body):
+            item = MagicMock()
+            item.__enter__.return_value = item
+            item.read.return_value = json.dumps(body).encode()
+            item.code = 200
+            return item
+
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", side_effect=[
+                 response({"ok": True, "sessions": [
+                     {"id": "ephemeral-session", "application_id": "player.test", "is_current": True}
+                 ]}),
+                 response({"ok": True, "result": {"accepted": True}}),
+             ]) as urlopen:
+            result = self._run(self.mgr._execute_action(
+                "media.play", "node1", "app:player.test"
+            ))
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["result"]["result"]["accepted"])
+        command_request = urlopen.call_args_list[1].args[0]
+        self.assertEqual(command_request.full_url, "http://127.0.0.1:1234/audio/media/command")
+        self.assertEqual(json.loads(command_request.data), {
+            "session_id": "ephemeral-session", "action": "play"
+        })
+
+    def test_media_widget_command_reports_unsupported_session(self):
+        node = self.state.nodes["node1"]
+        node.host = "127.0.0.1"
+        node.api_port = 1234
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":false,"code":"audio-media-command-unsupported"}'
+        response.code = 501
+        with patch("controls.node_api_headers_for_state", return_value={}), \
+             patch("urllib.request.urlopen", return_value=response):
+            result = self._run(self.mgr._execute_action(
+                "media.next", "node1", "session-1"
+            ))
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status_code"], 501)
+        self.assertEqual(result["code"], "audio-media-command-unsupported")
+
 
     def setUp(self):
         self.state = MockAppState()

@@ -78,6 +78,7 @@ export default function RemoteAppWindowPage() {
   const [frame, setFrame] = useState<Frame | null>(null)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [actionNotice, setActionNotice] = useState('')
   const [screenDetailsReady, setScreenDetailsReady] = useState(false)
 
   const refresh = useCallback(async () => {
@@ -158,6 +159,7 @@ export default function RemoteAppWindowPage() {
   async function invoke(node: IrNode, value?: number) {
     if (!frame) return
     setActionError('')
+    setActionNotice('')
     const controlAction = node.control_action
     const response = await apiFetch(`/api/v1/apps/${encodeURIComponent(appId)}/remote-display-ir/action`, {
       method: 'POST',
@@ -183,7 +185,10 @@ export default function RemoteAppWindowPage() {
       setActionError(message)
       return
     }
-    const result = await response.json() as { next_frame?: Frame }
+    const result = await response.json() as { next_frame?: Frame; control_result?: { ok?: boolean } }
+    if (result.control_result?.ok === true) {
+      setActionNotice('Control action accepted by the target. This does not confirm playback state changed.')
+    }
     if (result.next_frame) setFrame(result.next_frame)
   }
 
@@ -197,6 +202,7 @@ export default function RemoteAppWindowPage() {
         <h1 className="text-xl font-semibold">{winNode.title || windowId}</h1>
       </header>
       {actionError && <p role="alert" className="mb-3 text-sm text-red-300">{actionError}</p>}
+      {actionNotice && <p role="status" className="mb-3 text-sm text-emerald-300">{actionNotice}</p>}
       <div className="space-y-3">
         {selectedNodes.map((node) => (
           <RemoteWidget key={node.id} node={node} interactive={frame.interactive} onAction={invoke} />

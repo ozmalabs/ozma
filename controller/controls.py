@@ -430,10 +430,10 @@ class ControlManager:
                 | "media.next"
                 | "media.previous"
             ):
-                await self._proxy_media_command(target, str(value or ""), action.split(".", 1)[1])
+                return await self._proxy_media_command(target, str(value or ""), action.split(".", 1)[1])
 
             case "media.seek":
-                await self._proxy_media_seek(target, session, value)
+                return await self._proxy_media_seek(target, session, value)
 
             case "motion.move":
                 # target format: "device_id:axis" e.g. "crane:pan"
@@ -860,7 +860,7 @@ class ControlManager:
         except Exception as e:
             log.warning("Power %s → %s failed: %s", action, node.id, e)
 
-    async def _proxy_media_command(self, target: str, session_id: str, action: str) -> None:
+    async def _proxy_media_command(self, target: str, session_id: str, action: str) -> dict[str, Any]:
         """Send a GSMTC transport action to a registered node.
 
         A ``app:<application_id>`` selector is resolved against a fresh session
@@ -884,7 +884,7 @@ class ControlManager:
             )
         if not node or not node.api_port:
             log.warning("media.%s: target node %r is unavailable or has no API port", action, target)
-            return
+            return {"ok": False, "status_code": 503, "code": "audio-media-node-unavailable", "detail": "media target node is unavailable"}
 
         host = node.host
         if ":" in host and not host.startswith("["):
@@ -919,7 +919,7 @@ class ControlManager:
                 or any(unicodedata.category(c) == "Cc" for c in application_id)
             ):
                 log.warning("media.%s: app selector has an invalid application_id", action)
-                return
+                return {"ok": False, "status_code": 422, "code": "audio-media-selector-invalid", "detail": "media app selector is invalid"}
             try:
                 loop = asyncio.get_running_loop()
                 inventory_status, inventory = await loop.run_in_executor(
@@ -932,7 +932,7 @@ class ControlManager:
                     node.id,
                     type(error).__name__,
                 )
-                return
+                return {"ok": False, "status_code": 502, "code": "audio-media-session-lookup-failed", "detail": "media session lookup failed"}
             if inventory_status != 200 or inventory.get("ok") is not True:
                 code = str(inventory.get("code") or "unknown")[:96]
                 log.warning(
@@ -942,11 +942,11 @@ class ControlManager:
                     inventory_status,
                     code,
                 )
-                return
+                return {"ok": False, "status_code": inventory_status if 400 <= inventory_status <= 599 else 502, "code": "audio-media-session-inventory-unavailable", "detail": "media session inventory is unavailable"}
             sessions = inventory.get("sessions")
             if not isinstance(sessions, list):
                 log.warning("media.%s → %s returned an invalid session inventory", action, node.id)
-                return
+                return {"ok": False, "status_code": 502, "code": "audio-media-session-inventory-invalid", "detail": "media session inventory is invalid"}
             matches = [
                 session
                 for session in sessions
@@ -957,7 +957,7 @@ class ControlManager:
             ]
             if not matches:
                 log.info("media.%s → %s has no current session for the selected app", action, node.id)
-                return
+                return {"ok": False, "status_code": 404, "code": "audio-media-session-not-found", "detail": "no current media session matches the selected app"}
             # Prefer the current session; when multiple candidates have the
             # same current status, pick the lexically first ephemeral ID.
             selected = min(
@@ -971,7 +971,7 @@ class ControlManager:
             or any(unicodedata.category(c) == "Cc" for c in session_id)
         ):
             log.warning("media.%s: binding value must be a current session ID or app:<application_id>", action)
-            return
+            return {"ok": False, "status_code": 422, "code": "audio-media-selector-invalid", "detail": "media session selector is invalid"}
 
         body = json.dumps({"session_id": session_id, "action": action}).encode("utf-8")
         try:
@@ -983,17 +983,21 @@ class ControlManager:
             log.warning(
                 "media.%s → %s request failed (%s)", action, node.id, type(error).__name__
             )
-            return
+            return {"ok": False, "status_code": 502, "code": "audio-media-command-request-failed", "detail": "media command request failed"}
 
         if status == 501 or result.get("code") == "audio-media-command-unsupported":
             log.info("media.%s → %s unsupported by the target session", action, node.id)
+            return {"ok": False, "status_code": 501, "code": "audio-media-command-unsupported", "detail": "the media session does not support this command"}
         elif status == 502 or result.get("code") == "audio-media-command-rejected":
             log.warning("media.%s → %s was rejected by the target session", action, node.id)
+            return {"ok": False, "status_code": 502, "code": "audio-media-command-rejected", "detail": "the media session rejected this command"}
         elif 200 <= status < 300 and result.get("ok") is True:
             log.info("media.%s accepted by %s", action, node.id)
+            return {"ok": True, "supported": True, "result": result}
         else:
             code = str(result.get("code") or "unknown")[:96]
             log.warning("media.%s → %s failed (HTTP %d, %s)", action, node.id, status, code)
+            return {"ok": False, "status_code": status if 400 <= status <= 599 else 502, "code": code, "detail": "media command was not accepted"}
 
     async def _proxy_media_seek(
         self,
