@@ -66,3 +66,36 @@ cargo check --manifest-path ozma-controller-service/Cargo.toml --offline
 The loopback DataChannel exercise uses in-process peer connections and a
 mocked consume marker; it does not substitute for deployed Connect v2 or
 external-network acceptance.
+
+## systemd installation profile
+
+The example unit runs without Linux capabilities and restricts filesystem,
+process, and address-family access while retaining network access for Connect,
+the local controller API, and ICE. Review and install it on a controller host
+only after a registered staging adapter identity and its credentials are
+available:
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin ozma-connect-adapter
+sudo install -o root -g root -m 0755 target/release/ozma-controller-service \
+  /usr/local/bin/ozma-controller-service
+sudo install -d -o root -g root -m 0755 /etc/ozma
+sudo install -o root -g root -m 0600 \
+  ozma-controller-service/systemd/controller-service.env.example \
+  /etc/ozma/controller-service.env
+sudo install -d -o ozma-connect-adapter -g ozma-connect-adapter -m 0700 \
+  /etc/ozma/controller-service
+sudo install -o root -g root -m 0644 \
+  ozma-controller-service/systemd/ozma-controller-service.service \
+  /etc/systemd/system/ozma-controller-service.service
+```
+
+Edit the environment file for the registered staging/alpha adapter and install
+the three key/certificate files at the configured paths, owned by
+`ozma-connect-adapter` with mode `0600` (the directory is mode `0700`). Confirm
+the controller's named-user authentication and remote-control scope settings,
+then open and test the configured ICE UDP range on the host firewall and any
+NAT before starting the service. Enable/start it with systemd only after the
+v2 staging acceptance fixture and external-network run are available. The
+systemd profile is a deployment template; no controller host has been deployed
+or externally accepted by this repository change.
