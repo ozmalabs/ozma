@@ -43,10 +43,10 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::stream;
 use ozma_audio::{
-    next_eq_sink_name, validate_profile, AudioError, AudioPlaybackSpec, AudioProfile, AudioRouter,
-    AudioIntentDocument, AudioIntentStore, AudioSourceProfile, RoomEqSpec, RoomProfileStore,
-    SweepOutcome, SweepProfile, SweepRequest,
-    DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
+    next_eq_sink_name, validate_profile, AudioError, AudioMediaCommandResult, AudioMediaSession,
+    AudioPlaybackSpec, AudioProfile, AudioRouter, AudioIntentDocument, AudioIntentStore,
+    AudioSourceProfile, MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome,
+    SweepProfile, SweepRequest, DEFAULT_EQ_CHANNELS, DEFAULT_EQ_RATE,
 };
 use ozma_encode::{
     backend_name, CodecOverrideState, CodecPreference, EncoderOverride, EncoderRegistry,
@@ -1529,12 +1529,39 @@ fn parse_encoder_backend(value: &str) -> Result<Option<EncoderBackend>, String> 
     }
 }
 
+/// Platform media-session inventory and transport commands.
+#[async_trait::async_trait]
+pub trait AudioMediaService: Send + Sync {
+    async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String>;
+    async fn command(
+        &self,
+        session_id: String,
+        action: MediaTransportAction,
+    ) -> Result<AudioMediaCommandResult, String>;
+}
+
+#[cfg(windows)]
+#[async_trait::async_trait]
+impl AudioMediaService for crate::windows_media::GsmTcService {
+    async fn sessions(&self) -> Result<Vec<AudioMediaSession>, String> {
+        crate::windows_media::GsmTcService::sessions(self).await
+    }
+
+    async fn command(
+        &self,
+        session_id: String,
+        action: MediaTransportAction,
+    ) -> Result<AudioMediaCommandResult, String> {
+        crate::windows_media::GsmTcService::command(self, session_id, action).await
+    }
+}
+
 /// Runtime audio routing control for the `/audio/*` compatibility routes.
 ///
 /// `router` is `None` when the configured backend failed its startup check
-/// (for example `pactl` is missing); `error` then carries the reason and the
-/// routes answer a typed 503. A node with no `--audio-router` does not build a
-/// control at all and keeps the typed 501 surface.
+/// (for example `pactl` is missing); `error` then carries the reason and live
+/// graph routes answer a typed 503. Windows media controls are attached
+/// independently and can be present when no graph router is configured.
 #[derive(Clone)]
 pub struct AudioControl {
     router: Option<Arc<dyn AudioRouter>>,
@@ -1546,6 +1573,8 @@ pub struct AudioControl {
     profile_store: Option<Arc<RoomProfileStore>>,
     /// Opt-in durable desired routes, separate from the current audio graph.
     intent_store: Option<Arc<AudioIntentStore>>,
+    /// Platform media transport service, independent of graph availability.
+    media_service: Option<Arc<dyn AudioMediaService>>,
     /// Last successfully applied profile, used to preserve the Python
     /// controller's empty-body `/audio/remove` call.
     last_profile: Arc<Mutex<Option<String>>>,
@@ -1565,6 +1594,7 @@ impl AudioControl {
             error: None,
             profile_store: None,
             intent_store: None,
+            media_service: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1578,6 +1608,21 @@ impl AudioControl {
             error: Some(reason.into()),
             profile_store: None,
             intent_store: None,
+            media_service: None,
+            last_profile: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// An audio control with no graph router configured.
+    pub fn unconfigured() -> Self {
+        Self {
+            router: None,
+            default_sink: None,
+            backend: "none".to_owned(),
+            error: None,
+            profile_store: None,
+            intent_store: None,
+            media_service: None,
             last_profile: Arc::new(Mutex::new(None)),
         }
     }
@@ -1609,6 +1654,15 @@ impl AudioControl {
         self.intent_store.as_ref()
     }
 
+    pub fn with_media_service(mut self, service: Arc<dyn AudioMediaService>) -> Self {
+        self.media_service = Some(service);
+        self
+    }
+
+    pub fn media_service(&self) -> Option<&Arc<dyn AudioMediaService>> {
+        self.media_service.as_ref()
+    }
+
     /// Stable backend name (`pipewire`, `pulseaudio`, or `none`).
     pub fn backend(&self) -> &str {
         &self.backend
@@ -1626,10 +1680,10 @@ impl AudioControl {
 
     /// Connection status token.
     pub fn status_name(&self) -> &'static str {
-        if self.is_available() {
-            "running"
-        } else {
-            "failed"
+        match (&self.router, &self.error) {
+            (Some(_), None) => "running",
+            (_, Some(_)) => "failed",
+            (None, None) => "not-configured",
         }
     }
 
@@ -4831,6 +4885,8 @@ pub fn audio_router(state: ConnectionState) -> Router {
         .route("/audio/remove", post(audio_remove))
         .route("/audio/play", post(audio_play))
         .route("/audio/stop", post(audio_stop))
+        .route("/audio/media/sessions", get(audio_media_sessions_get))
+        .route("/audio/media/command", post(audio_media_command_post))
         .route(
             "/audio/routing-intent",
             get(audio_intent_get).put(audio_intent_put),
@@ -10253,6 +10309,120 @@ async fn audio_intent_put(
         .into_response(),
         Err(error) => audio_intent_error_response(error),
     }
+}
+
+/// `GET /audio/media/sessions` — enumerate cooperating OS media sessions.
+async fn audio_media_sessions_get(State(state): State<ConnectionState>) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_media_service_unsupported();
+    };
+    let Some(service) = control.media_service() else {
+        return audio_media_service_unsupported();
+    };
+    match service.sessions().await {
+        Ok(sessions) => Json(serde_json::json!({
+            "ok": true,
+            "backend": "windows.gstmtc",
+            "sessions": sessions,
+        }))
+        .into_response(),
+        Err(error) => audio_media_service_unavailable(&error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioMediaCommandRequest {
+    session_id: String,
+    action: MediaTransportAction,
+}
+
+/// `POST /audio/media/command` accepts
+/// `{"session_id":"...","action":"play|pause|toggle_play_pause|next|previous"}`.
+async fn audio_media_command_post(
+    State(state): State<ConnectionState>,
+    payload: Result<Json<AudioMediaCommandRequest>, JsonRejection>,
+) -> Response {
+    let Some(control) = state.audio.as_ref() else {
+        return audio_media_service_unsupported();
+    };
+    let Some(service) = control.media_service() else {
+        return audio_media_service_unsupported();
+    };
+    let Json(request) = match payload {
+        Ok(payload) => payload,
+        Err(error) => return json_rejection(error),
+    };
+    if request.session_id.trim().is_empty()
+        || request.session_id.len() > 1024
+        || request.session_id.chars().any(char::is_control)
+    {
+        return compat_error(
+            StatusCode::BAD_REQUEST,
+            "audio-media-session-id-invalid",
+            "session_id must be non-empty, at most 1024 bytes, and contain no control characters",
+        );
+    }
+    match service.command(request.session_id.clone(), request.action).await {
+        Ok(result) if !result.supported => (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(serde_json::json!({
+                "ok": false,
+                "code": "audio-media-command-unsupported",
+                "error": "the target media session does not support this command",
+                "session_id": request.session_id,
+                "result": result,
+            })),
+        )
+            .into_response(),
+        Ok(result) if !result.accepted => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({
+                "ok": false,
+                "code": "audio-media-command-rejected",
+                "error": "Windows did not accept the media command",
+                "session_id": request.session_id,
+                "result": result,
+            })),
+        )
+            .into_response(),
+        Ok(result) => Json(serde_json::json!({
+            "ok": true,
+            "session_id": request.session_id,
+            "result": result,
+        }))
+        .into_response(),
+        Err(error) => audio_media_service_unavailable(&error),
+    }
+}
+
+fn audio_media_service_unsupported() -> Response {
+    let (error, remediation) = if cfg!(windows) {
+        (
+            "Windows media controls are not configured on this node",
+            "Use a Windows node with the GSMTC media service enabled. A controllable player must publish a Windows media session.",
+        )
+    } else {
+        (
+            "system media controls are only available on Windows",
+            "Run this request against an Ozma node running on Windows; other audio backends do not provide GSMTC sessions.",
+        )
+    };
+    compat_error_with_remediation(
+        StatusCode::NOT_IMPLEMENTED,
+        "audio-media-controls-unsupported",
+        error,
+        Some(remediation),
+    )
+}
+
+fn audio_media_service_unavailable(error: &str) -> Response {
+    compat_error_with_remediation(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audio-media-controls-unavailable",
+        format!("Windows media controls are unavailable: {error}"),
+        Some("Check that the target session is still present and that its application exposes GSMTC controls, then refresh the session list."),
+    )
 }
 
 fn audio_intent_store_unsupported() -> Response {

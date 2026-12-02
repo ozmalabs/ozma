@@ -2959,17 +2959,21 @@ async fn run() -> std::process::ExitCode {
     }
 
     // Audio routing controls an existing PipeWire/PulseAudio graph. `none`
-    // leaves /audio/* at typed 501. A missing `pactl` marks the backend failed
-    // (reported on /api/v1/connection) instead of claiming success later.
+    // leaves live graph routes at typed 501. Windows GSMTC media controls are
+    // attached independently of this graph router.
     let audio_control = build_audio_control(&config).await;
     if let Some(control) = audio_control.as_ref() {
-        match control.error() {
-            Some(error) => warn!(
-                backend = control.backend(),
-                error = %error,
-                "Audio routing unavailable: no success will be claimed on /audio/*"
-            ),
-            None => info!(backend = control.backend(), "Audio router ready"),
+        if control.backend() == "none" {
+            info!("Windows media controls ready; audio routing is not configured");
+        } else {
+            match control.error() {
+                Some(error) => warn!(
+                    backend = control.backend(),
+                    error = %error,
+                    "Audio routing unavailable: no success will be claimed on /audio/*"
+                ),
+                None => info!(backend = control.backend(), "Audio router ready"),
+            }
         }
     }
 
@@ -5307,7 +5311,14 @@ where
 async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     let kind = config.audio_router;
     if !kind.is_configured() {
-        return None;
+        #[cfg(windows)]
+        {
+            return Some(attach_platform_media_service(AudioControl::unconfigured()));
+        }
+        #[cfg(not(windows))]
+        {
+            return None;
+        }
     }
     let profile_store = config
         .audio_profile_dir
@@ -5329,21 +5340,25 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
     }
     if !command_on_path("pactl") {
         return Some(
-            AudioControl::failed(format!(
-                "`pactl` was not found on PATH; {kind} audio routing requires \
-                 pulseaudio-utils or pipewire-pulse"
-            ))
-            .with_backend_name(kind.as_str())
-            .with_profile_store(profile_store)
-            .with_intent_store(intent_store),
+            attach_platform_media_service(
+                AudioControl::failed(format!(
+                    "`pactl` was not found on PATH; {kind} audio routing requires \
+                     pulseaudio-utils or pipewire-pulse"
+                ))
+                .with_backend_name(kind.as_str())
+                .with_profile_store(profile_store)
+                .with_intent_store(intent_store),
+            ),
         );
     }
     if let Err(error) = probe_audio_server().await {
         return Some(
-            AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
-                .with_backend_name(kind.as_str())
-                .with_profile_store(profile_store)
-                .with_intent_store(intent_store),
+            attach_platform_media_service(
+                AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
+                    .with_backend_name(kind.as_str())
+                    .with_profile_store(profile_store)
+                    .with_intent_store(intent_store),
+            ),
         );
     }
 
@@ -5361,10 +5376,23 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         AudioRouterKind::None => return None,
     };
     Some(
-        AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
-            .with_profile_store(profile_store)
-            .with_intent_store(intent_store),
+        attach_platform_media_service(
+            AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
+                .with_profile_store(profile_store)
+                .with_intent_store(intent_store),
+        ),
     )
+}
+
+fn attach_platform_media_service(control: AudioControl) -> AudioControl {
+    #[cfg(windows)]
+    {
+        control.with_media_service(Arc::new(ozma_node::windows_media::GsmTcService))
+    }
+    #[cfg(not(windows))]
+    {
+        control
+    }
 }
 
 /// Ask `pactl` for server information with a bounded timeout.
