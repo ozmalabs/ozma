@@ -176,6 +176,8 @@ impl VbanHeader {
         if &b[0..4] != VBAN_MAGIC.as_ref() {
             return None;
         }
+        let name_end = b[8..24].iter().position(|&byte| byte == 0).unwrap_or(16);
+        core::str::from_utf8(&b[8..8 + name_end]).ok()?;
         let mut stream_name = [0u8; 16];
         stream_name.copy_from_slice(&b[8..24]);
         let frame_counter = u32::from_le_bytes([b[24], b[25], b[26], b[27]]);
@@ -305,6 +307,13 @@ mod tests {
     fn header_bad_magic_returns_none() {
         let mut bytes = make_header().to_bytes();
         bytes[0] = b'X';
+        assert!(VbanHeader::from_bytes(bytes).is_none());
+    }
+
+    #[test]
+    fn header_invalid_utf8_stream_name_is_rejected() {
+        let mut bytes = make_header().to_bytes();
+        bytes[8] = 0xff;
         assert!(VbanHeader::from_bytes(bytes).is_none());
     }
 
