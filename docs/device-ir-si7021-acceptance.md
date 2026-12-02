@@ -53,12 +53,13 @@ electrical readings against a live Si7021.
 ## Independent Renode model check
 
 The IR is also exercised against Renode's upstream `Sensors.SI70xx` peripheral
-with `Model.SI7021`, which is used in Renode's SiFive FU540 tests. The test sets
-the simulator's humidity to 56.5%RH and temperature to 24.66°C, asks that
-model for its raw command responses, then executes the compiled Ozma IR against
-those bytes. The expected IR outputs are 5650 hundredths of %RH and 2465
-hundredths of °C; Renode quantizes the configured temperature to a 16-bit code,
-and the device's status-bit mask removes the lowest two bits.
+with `Model.SI7021`, which is used in Renode's SiFive FU540 tests. The test first
+runs the production `ozma-device-compile` CLI on the generated JSON, decodes the
+resulting artifact (the same load boundary used by the node), and executes that
+decoded artifact against Renode's model. The simulator's humidity is set to
+56.5%RH and temperature to 24.66°C; the expected IR outputs are 5650 hundredths
+of %RH and 2465 hundredths of °C. Renode quantizes the configured temperature
+to a 16-bit code, and the device's status-bit mask removes the lowest two bits.
 
 Run it with an installed Renode binary:
 

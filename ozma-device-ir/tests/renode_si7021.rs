@@ -3,7 +3,9 @@
 //! SI70xx peripheral model. Set OZMA_RENODE_BIN to the Renode executable and
 //! run this ignored test explicitly.
 
-use ozma_device_ir::{Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, DeviceSpec, Value};
+use ozma_device_ir::{
+    decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value,
+};
 use std::collections::VecDeque;
 use std::fs;
 use std::process::Command;
@@ -97,6 +99,34 @@ fn datasheet_generated_ir_runs_against_renode_si70xx_model() {
         .replace('"', "\\\"");
     let script_path = directory.join("si7021.resc");
     fs::write(&script_path, MODEL_SCRIPT.replace("@OUTPUT@", &output_path)).unwrap();
+
+    // Exercise the same boundary used for an unsupported device: compile the
+    // generated JSON with the production CLI, then load the artifact that the
+    // node would receive. Renode remains independent of this definition.
+    let spec_path = directory.join("si7021.device.json");
+    let artifact_path = directory.join("si7021.artifact.json");
+    fs::write(
+        &spec_path,
+        include_str!("../../examples/device/si7021.device.json"),
+    )
+    .unwrap();
+    let compiler = env!("CARGO_BIN_EXE_ozma-device-compile");
+    let compiled = Command::new(compiler)
+        .arg(&spec_path)
+        .args(["--output", artifact_path.to_str().unwrap()])
+        .output()
+        .unwrap_or_else(|error| panic!("failed to launch {compiler}: {error}"));
+    assert!(
+        compiled.status.success(),
+        "device artifact compilation failed: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let artifact_bytes = fs::read(&artifact_path)
+        .unwrap_or_else(|error| panic!("compiler did not write a loadable artifact: {error}"));
+    let artifact = decode_artifact(&artifact_bytes)
+        .unwrap_or_else(|error| panic!("compiled device artifact could not be loaded: {error}"));
+    assert_eq!(artifact.device_id, "si7021");
+
     let output = Command::new(&renode)
         .args(["--console", "--disable-gui", "--hide-log"])
         .arg(&script_path)
@@ -122,9 +152,7 @@ fn datasheet_generated_ir_runs_against_renode_si70xx_model() {
         .unwrap();
     assert_eq!(frames.len(), 4);
 
-    let spec: DeviceSpec =
-        serde_json::from_str(include_str!("../../examples/device/si7021.device.json")).unwrap();
-    let mut instance = DeviceInstance::new(&spec).unwrap();
+    let mut instance = DeviceInstance::new(&artifact.spec).unwrap();
     let mut io = RenodeFrames(frames);
     instance.initialize(&mut io).unwrap();
     let sample = instance.sample(&mut io).unwrap();
