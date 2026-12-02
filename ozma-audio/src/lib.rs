@@ -167,11 +167,14 @@ pub use router::{
     NULL_SINK_MODULE, PACTL, PAPLAY, PW_PLAY, REMAP_SOURCE_MODULE,
 };
 pub use routing_store::{
-    AudioDeviceMatch, AudioIntentDocument, AudioIntentPlumb, AudioIntentPlumbKind,
+    AudioDeviceMatch, AudioIntentBusFormat, AudioIntentBusSampleFormat, AudioIntentDocument,
+    AudioIntentMixBus, AudioIntentMixBusInput, AudioIntentPlumb, AudioIntentPlumbKind,
     AudioIntentRoute, AudioIntentStore, AudioMatchPreference, AUDIO_INTENT_STORE_SCHEMA_VERSION,
-    MAX_AUDIO_INTENT_ID_BYTES, MAX_AUDIO_INTENT_NAME_BYTES, MAX_AUDIO_INTENT_PLUMBS,
-    MAX_AUDIO_INTENT_ROUTES, MAX_AUDIO_INTENT_STORE_BYTES,
-    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map, validate_channel_map,
+    MAX_AUDIO_INTENT_BUS_INPUTS, MAX_AUDIO_INTENT_ID_BYTES, MAX_AUDIO_INTENT_MIX_BUSES,
+    MAX_AUDIO_INTENT_NAME_BYTES, MAX_AUDIO_INTENT_PLUMBS, MAX_AUDIO_INTENT_ROUTES,
+    MAX_AUDIO_INTENT_STORE_BYTES, MAX_AUDIO_INTENT_TOTAL_BUS_INPUTS,
+    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map, reject_legacy_mix_buses,
+    validate_channel_map,
 };
 pub use sweep::{
     run_sweep, BandAnalysis, CaptureSession, PlaybackSession, RoomBand, SweepBand, SweepDescriptor,

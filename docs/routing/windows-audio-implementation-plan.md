@@ -41,6 +41,15 @@ Windows runtime behavior has not yet been qualified.
   it does not qualify Core Audio behavior on representative physical devices,
   driver signing/installation, or endpoint hot-plug and sleep/resume behavior.
   The hardware and driver release gates below remain open.
+- Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
+  must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
+  carry output PCM format, master gain/mute, and bounded input refs with gain,
+  pan, mute, solo, phase inversion, and optional source-channel selection.
+  Input references must resolve to source or mix-bus Plumbs, duplicate/cyclic
+  bus graphs are rejected, and route endpoints are direction-checked. Schema
+  v5 documents migrate with an empty bus list and existing routes unchanged.
+  This is saved intent only: neither Windows nor PipeWire currently realizes
+  these buses, and no mixer UI or active runtime status is claimed.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
