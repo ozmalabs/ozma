@@ -34,6 +34,7 @@ members = [
     "ozma-rtp",
     "ozma-api",
     "ozma-mesh",
+    "ozma-sync",
     "ozma-crypto",
     "ozma-hid",
     "ozma-clipboard",
