@@ -254,6 +254,20 @@ round-trip, loss-report, size-bound, and CLI tests. See
 classic CAN only (8-byte payload maximum); CAN-FD is not represented in this IR
 version. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
 
+**DeviceTree partial import:** `ozma-device-import-devicetree` reads bounded
+DTS source and emits topology, compatible strings, register ranges, phandle
+references, GPIO, interrupt, supply, and retained-property data. It always
+marks the report non-executable and records unresolved semantics. See
+[`docs/device-tree-import.md`](device-tree-import.md); focused importer and CLI
+tests pass. Commit `67f7b62`.
+
+**Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
+explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
+then samples or invokes one named control. It emits typed JSON outputs and
+supports the runtime's existing bus adapters. CLI integration tests cover
+control-only execution, missing artifacts, missing mappings, and unknown
+controls. Commit to be recorded with this checkpoint.
+
 **SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
 fixed-point conversion, and outputs without device-specific runtime code.
