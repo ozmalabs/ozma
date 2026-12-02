@@ -22,3 +22,6 @@
 [submodule "ecosystem/jellyfin-plugin-ozma"]
 	path = ecosystem/jellyfin-plugin-ozma
 	url = https://github.com/ozmalabs/jellyfin-plugin-ozma.git
+[submodule "sdk"]
+	path = sdk
+	url = https://github.com/ozmalabs/ozma-sdk.git
