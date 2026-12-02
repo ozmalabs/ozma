@@ -34,6 +34,14 @@ Milestone 1 has a first implementation slice, and parts of Milestones 0, 4, and
 5 have discovery/control spikes. These are implementation milestones only;
 Windows runtime behavior has not yet been qualified.
 
+- `MultiSourcePcmSynchronizer::push_with_drift_ppm` now provides an opt-in,
+  bounded linear resampling path for a caller-measured source clock error up to
+  ±2,000 ppm. It carries fractional phase and the boundary sample across
+  packets, uses preallocated storage, and keeps packet placement tied to QPC.
+  It does not estimate the error, provide a high-quality audio resampler, or
+  qualify live drift behavior; the experimental relay still needs an estimator
+  and Windows hardware validation before claiming drift correction in use.
+
 - Commit `977ee05` adds the endpoint's current shared-mode mix format to the
   Windows endpoint graph and Audio panel: channel count, sample rate, bit depth,
   WAVE format tag, and the extensible channel mask/subformat when present. This

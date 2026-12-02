@@ -3,10 +3,10 @@
 //!
 //! Callers push capture packets with their start QPC position and pull aligned
 //! source blocks for a render window. Storage is allocated at construction;
-//! push and render do not grow queues or allocate. There is no resampling or
-//! clock-drift correction: callers must reject sources that do not share the
-//! configured rate and channel layout, and must treat repeated underruns as a
-//! reason to stop or reconfigure the live route. `qpc_frequency` describes the
+//! push and render do not grow queues or allocate. The opt-in
+//! `push_with_drift_ppm` path applies bounded linear sample-rate correction to
+//! a source whose clock differs slightly from the configured rate. It does not
+//! estimate drift; callers must supply a measured correction. `qpc_frequency` describes the
 //! units used by both timestamps and the pull window. WASAPI's
 //! `IAudioCaptureClient::GetBuffer` QPC timestamp is already in 10 MHz (100 ns)
 //! units, so use `10_000_000` for those values. Raw QueryPerformanceCounter
@@ -19,6 +19,77 @@ pub const MAX_SYNC_SOURCES: usize = 32;
 pub const MAX_SYNC_BLOCK_FRAMES: usize = 8192;
 pub const MAX_SYNC_QUEUE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_SYNC_SEGMENTS_PER_SOURCE: usize = 128;
+/// Maximum caller-supplied source clock correction, in parts per million.
+pub const MAX_SYNC_DRIFT_PPM: i32 = 2_000;
+
+struct DriftResampler {
+    phase: f64,
+    output: Vec<f32>,
+    previous_frame: Vec<f32>,
+    has_previous: bool,
+}
+
+impl DriftResampler {
+    fn new(max_frames: usize, channels: u8) -> Self {
+        // At the maximum negative correction the output grows by at most 0.2%.
+        let output_frames = max_frames + max_frames.div_ceil(400) + 2;
+        Self {
+            phase: 0.0,
+            output: Vec::with_capacity(output_frames * usize::from(channels)),
+            previous_frame: vec![0.0; usize::from(channels)],
+            has_previous: false,
+        }
+    }
+
+    fn process(
+        &mut self,
+        samples: &[f32],
+        channels: u8,
+        drift_ppm: i32,
+    ) -> Result<&[f32], SyncError> {
+        if drift_ppm.unsigned_abs() > MAX_SYNC_DRIFT_PPM as u32 {
+            return Err(SyncError::InvalidConfiguration);
+        }
+        let channels = usize::from(channels);
+        let input_frames = samples.len() / channels;
+        let step = 1.0 + f64::from(drift_ppm) / 1_000_000.0;
+        let mut position = self.phase;
+        self.output.clear();
+        while position <= (input_frames - 1) as f64 {
+            let (left, fraction, cross_packet) = if position < 0.0 {
+                if !self.has_previous || position < -1.0 {
+                    break;
+                }
+                (0, (position + 1.0) as f32, true)
+            } else {
+                let left = position.floor() as usize;
+                let fraction = (position - left as f64) as f32;
+                if fraction > 0.0 && left + 1 >= input_frames {
+                    break;
+                }
+                (left, fraction, false)
+            };
+            for channel in 0..channels {
+                let (a, b) = if cross_packet {
+                    (self.previous_frame[channel], samples[channel])
+                } else {
+                    let right = (left + 1).min(input_frames - 1);
+                    (
+                        samples[left * channels + channel],
+                        samples[right * channels + channel],
+                    )
+                };
+                self.output.push(a + (b - a) * fraction);
+            }
+            position += step;
+        }
+        self.phase = position - input_frames as f64;
+        self.previous_frame
+            .copy_from_slice(&samples[(input_frames - 1) * channels..]);
+        self.has_previous = true;
+        Ok(&self.output)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncError {
@@ -268,6 +339,7 @@ impl SourceQueue {
 pub struct MultiSourcePcmSynchronizer {
     source_ids: Vec<String>,
     queues: Vec<SourceQueue>,
+    drift_resamplers: Vec<DriftResampler>,
     sample_rate_hz: u32,
     channels: u8,
     qpc_frequency: u64,
@@ -317,8 +389,16 @@ impl MultiSourcePcmSynchronizer {
             .and_then(|frames| frames.checked_mul(usize::from(channels)))
             .and_then(|samples| samples.checked_mul(std::mem::size_of::<f32>()))
             .ok_or(SyncError::InvalidConfiguration)?;
+        let resampler_bytes = source_ids
+            .len()
+            .checked_mul(max_block_frames + max_block_frames.div_ceil(400) + 2)
+            .and_then(|frames| frames.checked_mul(usize::from(channels)))
+            .and_then(|samples| samples.checked_add(source_ids.len() * usize::from(channels)))
+            .and_then(|samples| samples.checked_mul(std::mem::size_of::<f32>()))
+            .ok_or(SyncError::InvalidConfiguration)?;
         if sample_bytes
             .checked_add(output_bytes)
+            .and_then(|bytes| bytes.checked_add(resampler_bytes))
             .is_none_or(|bytes| bytes > MAX_SYNC_QUEUE_BYTES)
         {
             return Err(SyncError::InvalidConfiguration);
@@ -334,6 +414,9 @@ impl MultiSourcePcmSynchronizer {
                         channels,
                     )
                 })
+                .collect(),
+            drift_resamplers: (0..source_ids.len())
+                .map(|_| DriftResampler::new(max_block_frames, channels))
                 .collect(),
             sample_rate_hz,
             channels,
@@ -380,6 +463,68 @@ impl MultiSourcePcmSynchronizer {
             .get_mut(source_index)
             .ok_or(SyncError::InvalidSource)?;
         queue.push(start_frame, frames, samples, channels)
+    }
+
+    /// Queue one capture packet after opt-in clock-drift correction.
+    /// `drift_ppm` is the measured source clock error: positive values mean
+    /// the source clock runs faster than nominal. The bounded linear
+    /// resampler converts it to the synchronizer's nominal sample clock.
+    /// Supply a stable measured value for every packet of this source; this
+    /// method does not estimate drift or correct channel layout. The source
+    /// must use either `push` or this method consistently for its lifetime.
+    pub fn push_with_drift_ppm(
+        &mut self,
+        source_index: usize,
+        start_qpc: u64,
+        sample_rate_hz: u32,
+        channels: u8,
+        samples: &[f32],
+        drift_ppm: i32,
+    ) -> Result<(), SyncError> {
+        if sample_rate_hz != self.sample_rate_hz || channels != self.channels {
+            return Err(SyncError::FormatMismatch);
+        }
+        if samples.is_empty() || !samples.len().is_multiple_of(usize::from(channels)) {
+            return Err(SyncError::InvalidBlock);
+        }
+        let input_frames = samples.len() / usize::from(channels);
+        if input_frames > self.max_block_frames {
+            return Err(SyncError::InvalidBlock);
+        }
+        if samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(SyncError::NonFiniteSample);
+        }
+        let start_frame = self.qpc_to_frame(start_qpc)?;
+        let resampler = self
+            .drift_resamplers
+            .get_mut(source_index)
+            .ok_or(SyncError::InvalidSource)?;
+        let old_phase = resampler.phase;
+        let old_has_previous = resampler.has_previous;
+        let mut old_previous = [0.0; 8];
+        old_previous[..usize::from(channels)].copy_from_slice(&resampler.previous_frame);
+        let converted = resampler.process(samples, channels, drift_ppm)?;
+        if converted.is_empty() {
+            return Ok(());
+        }
+        let queue = self
+            .queues
+            .get_mut(source_index)
+            .ok_or(SyncError::InvalidSource)?;
+        if let Err(error) = queue.push(
+            start_frame,
+            converted.len() / usize::from(channels),
+            converted,
+            channels,
+        ) {
+            self.drift_resamplers[source_index].phase = old_phase;
+            self.drift_resamplers[source_index].has_previous = old_has_previous;
+            self.drift_resamplers[source_index]
+                .previous_frame
+                .copy_from_slice(&old_previous[..usize::from(channels)]);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Align every source to the render start QPC. Missing intervals are
@@ -517,5 +662,50 @@ mod tests {
                 .unwrap(),
             SyncError::InvalidConfiguration
         );
+    }
+
+    #[test]
+    fn drift_resampler_interpolates_and_bounds_correction() {
+        let mut resampler = DriftResampler::new(512, 1);
+        let input = (0..501).map(|v| v as f32).collect::<Vec<_>>();
+        let corrected = resampler.process(&input, 1, 2_000).unwrap();
+        assert_eq!(corrected.len(), 500);
+        assert!((corrected[1] - 1.002).abs() < 0.0001);
+        assert_eq!(
+            resampler.process(&input, 1, MAX_SYNC_DRIFT_PPM + 1).err(),
+            Some(SyncError::InvalidConfiguration)
+        );
+    }
+
+    #[test]
+    fn drift_resampler_carries_fractional_phase_across_packets() {
+        let mut resampler = DriftResampler::new(512, 1);
+        let input = vec![1.0; 500];
+        let mut outputs = 0;
+        for _ in 0..100 {
+            outputs += resampler.process(&input, 1, 2_000).unwrap().len();
+        }
+        // The packet edge remains continuous; over time the faster source
+        // contributes fewer output samples.
+        assert!((49_899..=49_901).contains(&outputs));
+        assert!((-1.0..=0.0).contains(&resampler.phase));
+    }
+
+    #[test]
+    fn drift_corrected_packets_follow_qpc_packet_starts() {
+        let ids = vec!["a".to_owned()];
+        let mut sync =
+            MultiSourcePcmSynchronizer::new(&ids, 8_000, 1, 8_000, 512, 1_024, 8).unwrap();
+        let packet = vec![1.0; 500];
+        sync.push_with_drift_ppm(0, 0, 8_000, 1, &packet, 2_000)
+            .unwrap();
+        // A +2,000 ppm source clock presents the next 500-frame packet after
+        // about 499 frames on the nominal QPC/sample clock.
+        sync.push_with_drift_ppm(0, 499, 8_000, 1, &packet, 2_000)
+            .unwrap();
+        sync.render(0, 499).unwrap();
+        assert_eq!(sync.source_stats(0).unwrap().queued_frames, 499);
+        sync.render(499, 499).unwrap();
+        assert_eq!(sync.source_stats(0).unwrap().underrun_frames, 0);
     }
 }
