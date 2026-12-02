@@ -206,7 +206,7 @@ fn bridge_loop(src: &PCM, dst: &PCM, stop: &AtomicBool) -> Result<()> {
         };
 
         // Write the frames to the destination (playback direction).
-        let frames = &buf[..n * CHANNELS as usize];
+        let frames = interleaved_frames(&buf, n)?;
         match dst_io.writei(frames) {
             Ok(_) => {}
             Err(e) => {
@@ -216,6 +216,16 @@ fn bridge_loop(src: &PCM, dst: &PCM, stop: &AtomicBool) -> Result<()> {
             }
         }
     }
+}
+
+/// Return the interleaved samples for an ALSA frame count without allowing a
+/// malformed device report to overflow the multiplication or panic the slice.
+fn interleaved_frames(buf: &[i16], frames: usize) -> Result<&[i16]> {
+    let samples = frames
+        .checked_mul(CHANNELS as usize)
+        .context("ALSA frame count overflows interleaved sample count")?;
+    buf.get(..samples)
+        .context("ALSA frame count exceeds the period buffer")
 }
 
 // ── public API ────────────────────────────────────────────────────────────────
@@ -598,6 +608,13 @@ mod tests {
         assert_eq!(cfg.speaker_output_device, "default");
         assert!(cfg.alsa_probe_timeout > Duration::ZERO);
         assert!(cfg.poll_interval > Duration::ZERO);
+    }
+
+    #[test]
+    fn interleaved_frame_count_is_bounded_by_buffer() {
+        let buffer = [0i16; 4];
+        assert_eq!(interleaved_frames(&buffer, 2).unwrap().len(), 4);
+        assert!(interleaved_frames(&buffer, 3).is_err());
     }
 
     /// Verify that the card-number parser handles leading spaces correctly.
