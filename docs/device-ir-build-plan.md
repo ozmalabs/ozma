@@ -120,11 +120,14 @@ metrics. The node can select the embedded Si7021 with
 `--expansion-sensor-type si7021 --expansion-sensor-i2c-bus N`; it requires an
 exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
 the normal sensor sampler. A fake-I²C provider test covers the full identity,
-CRC, conversion, and published-output path. CAN, UART, GPIO, ADC, PWM, and
-1-Wire remain model-only.
+CRC, conversion, and published-output path. The node bus adapter now supports
+bounded classic-CAN frame send and filtered receive through the existing
+operator allowlist; it enforces send permission, classic 8-byte frames, and
+bounded receive deadlines. UART, GPIO, ADC, PWM, and 1-Wire remain model-only.
 
 **Checkpoint commit:** `3c7a497` connects the persistent IR runner to node
-sampling and publication for the embedded Si7021.
+sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
+classic-CAN send and receive operations to Ozma's bus service.
 
 ### 3. Compiler and distribution integration — embedded, CLI, and external I²C
 sensor artifact paths delivered
@@ -208,6 +211,15 @@ definitions remain explicitly partial until completed and validated.
 metadata, required-for-execution checklists, and semantic-loss reports. It does
 not create an executable `DeviceSpec`; transaction behavior and calibration
 must still come from protocol documentation. Commit `079acff`.
+
+**CAN DBC ingestion:** `ozma-device-import-dbc` maps frames, signals, scaling,
+comments, and value tables into a bounded partial protocol report. It always
+marks `completeness.executable=false`; it does not choose a physical interface,
+transmit schedule, identity policy, or safety behavior. The importer has parser,
+round-trip, loss-report, size-bound, and CLI tests. See
+[`docs/device-ir-dbc-import.md`](device-ir-dbc-import.md). CAN node execution is
+classic CAN only (8-byte payload maximum); CAN-FD is not represented in this IR
+version. Checkpoints `ec5ea24` and `73dcc77`.
 
 **SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
