@@ -97,14 +97,18 @@ implemented and passed synthetic staging acceptance; their backend remains in
 the private repository. `ConnectClient` now has typed methods to read and write
 the bounded client-direction signals, but no DataChannel setup calls them yet.
 No client invokes the signer during channel admission or consumes a grant
-through a controller-side adapter. The current W3C WebRTC browser API exposes
-DTLS state and certificate fingerprints but no DTLS exporter to JavaScript;
-the current webrtc-rs 0.11 `RTCDtlsTransport` similarly does not expose its
-underlying DTLS connection to the application. Resolve this channel-binding
-gate with a reviewed native API/library change and cross-stack vectors, or make
-an explicit alpha decision about the residual live relay/proxy risk. Windows/
-macOS compile CI is defined, while native credential-store acceptance remains
-pending before claiming those platforms alpha-supported.
+through a controller-side adapter. The first connected alpha should target
+native Rust clients only, pending a narrow upstream webrtc-rs DTLS-exporter
+API; do not vendor the large WebRTC fork for this probe. The current W3C WebRTC
+browser API exposes DTLS state and certificate fingerprints but no DTLS
+exporter to JavaScript; webrtc-rs 0.11 similarly keeps the underlying DTLS
+connection private. Validate peer-equal exporter bytes, pre-handshake failure,
+connection separation, transcript mismatch rejection, and a proxy terminating
+two independent peer connections. Browser support is deferred unless alpha
+requires it; it needs versioned application-layer authenticated ECDH, adapter
+signing-key pinning through Connect, and authenticated/encrypted DataChannel
+frames. Windows/macOS compile CI is defined, while native credential-store
+acceptance remains pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
 `10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
 and a resolved relay endpoint. It reports connected only after a recent kernel
