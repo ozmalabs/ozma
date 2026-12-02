@@ -137,7 +137,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `prometheus_metrics.py` | `ozma-node` metrics | **Partial** | `/agent/metrics` exposes flat CPU/RAM/disk/net/uptime; GPU, temperature, fan, and power-draw are explicitly unavailable. |
 | `virtual_usb.py`, `usb_mass_storage.py`, `virtual_media.py` | `ozma-usb` + node `/usb`, `/usb/media/*`, `/usb/nbd*` | **Partial** | ConfigFS model/controller, HID/mass-storage/UAC2/FunctionFS models, FAT32/ISO synthesis, read-only/writable NBD, overlay, and USB/IP argv exist and `cargo test -p ozma-usb` is green. Missing: dummy_hcd virtual USB passthrough, a wired FunctionFS mass-storage daemon, live FAT32 synthesis/sync into the SCSI path, node-side USB/IP attach, and the UAC2→ALSA bridge. |
 | `hyperv_node.py` | none | **Gap** | No Hyper-V backend in Rust. |
-| `wallpaper.py` | none | **Gap** | No wallpaper command provider. |
+| `wallpaper.py` | `ozma-node` desktop compatibility + controller `/api/v1/nodes/{id}/wallpaper` | **Partial** | Linux X11 (`feh`/`xwallpaper`) and Wayland (`swaybg`) providers are implemented with bounded local-path validation and scoped controller read/write proxies. Windows/macOS providers, remote image transfer, and live host validation remain open. |
 | `meeting_detect.py` | `ozma-meeting-detect` (`ozma-softnode`) | **Partial** | Optional binary is installed by `install-rust.sh` when built/present; the supervisor can spawn or attach to it, and the controller exposes its status report. It remains on-demand with no system unit by design because it needs the owning user session's calendar and PipeWire access. |
 | `install/install.sh`, udev, AppArmor, libvirt snippet | `scripts/install-system.sh` + `scripts/system/*` | **Done (scripted)** | Renders user/groups, udev, AppArmor drop-in, tmpfiles/modules-load, copy-only `cgroup_device_acl`, and units; rootless verification passes. Privileged host run remains operator work. |
 
@@ -218,7 +218,7 @@ it.
 | Mesh/Connect | controller mesh/Connect APIs | `softnode/connect_client.py`, `mesh_interface.py` | Rust mesh service exposes authenticated status, peers, events, key rotation, and node-scoped controller proxies; TUN/routing/cloud relay parity remains open |
 | Seat identity | `controller/seats.py` grouping | `seat_id` in direct registration | Rust emits explicit `seat_id` when `OZMA_SEAT_ID` is configured; controller grouping retains the name fallback |
 | Meeting detection | controller meeting report | `softnode/meeting_detect.py` | `ozma-meeting-detect` exists but is not installed/integrated |
-| Wallpaper | desktop commands | `softnode/wallpaper.py` | None |
+| Wallpaper | desktop commands | `ozma-node` desktop compatibility + controller proxy | Linux X11/Wayland provider and node-scoped controller proxy are implemented; Windows/macOS parity, image transfer, and live validation remain open. |
 | Hyper-V | VM discovery/supervision | `softnode/hyperv_node.py` | None |
 
 ## 5. Runtime references to Python binaries and trees
@@ -433,8 +433,10 @@ Do not delete any tree until **all** are true on a frozen, tagged commit:
 - [ ] Virtual USB/media/UAC2/FunctionFS/PD work is either ported to
       `ozma-usb` + node routes or explicitly dropped, with controller `/usb`
       behavior documented.
-- [ ] Hyper-V, wallpaper, mesh/Connect, meeting detection, VNC registration,
-      and v4l2loopback `capture_device` are ported, stubbed, or dropped.
+- [ ] Hyper-V, mesh/Connect, meeting detection, VNC registration, and
+      v4l2loopback `capture_device` are ported, stubbed, or dropped.
+- [x] Wallpaper has a bounded Linux X11/Wayland provider and scoped controller
+      proxy; Windows/macOS parity and live validation remain open.
 - [ ] `softnode/install/install.sh` is deleted or reduced to a pointer to
       `scripts/install-system.sh`; no docs tell operators to run it.
 - [ ] `tests/unit/softnode/*`, `tests/test_virtual_node_agent.py`, the Proxmox
@@ -764,7 +766,7 @@ step; **Gap** = no Rust path.
 | `virtual_capture.py`, `looking_glass.py` | `ozma-capture` | Partial | **Partial** | No real v4l2loopback feed and no node `capture_device` registration. |
 | VNC registration/serving | `ozma-node --vnc-server` | Gap/Partial | **Partial (server green)** | RFB 3.8 (3.3/3.7/3.8), Raw, loopback default, real geometry, key/pointer into the shared sink; live `asyncvnc`/TigerVNC. Optional security type 2 via `--vnc-password-file`; non-loopback binds require a password or `--vnc-allow-unauthenticated`. Registration liveness retracts a stopped listener. Transport is still plaintext (no TLS); password auth is not encryption. Raw only, one source, one shared input sink. |
 | `meeting_detect.py` | `ozma-meeting-detect` | Partial | **Partial** | Optional binary is installed by `install-rust.sh` when built/present; the supervisor can spawn or attach to it, and the controller exposes its status report. It remains on-demand with no system unit by design because it needs the owning user session's calendar and PipeWire access. |
-| `hyperv_node.py`, `wallpaper.py` | none | Gap | **Gap** | No Rust Hyper-V backend or wallpaper provider. |
+| `hyperv_node.py`, `wallpaper.py` | `ozma-node` desktop compatibility for wallpaper; no Hyper-V backend | Gap / Partial | **Partial (wallpaper)** | Wallpaper has Linux X11/Wayland providers plus a scoped node controller proxy. Hyper-V remains absent; Windows/macOS wallpaper parity and live validation remain open. |
 | `prometheus_metrics.py` | `ozma-node` metrics | Partial | **Partial** | Flat CPU/RAM/disk/net/uptime only; GPU/temp/fan/power explicitly unavailable. |
 | `install/install.sh`, udev/AppArmor/libvirt | `scripts/install-system.sh` + `scripts/system/*` | Done (scripted) | **Done (scripted)** | Still present at `softnode/install/install.sh` for the overlap; privileged run outstanding. |
 
@@ -813,8 +815,8 @@ step; **Gap** = no Rust path.
    (2579 passed), but the demo harness itself was not rerun here.
 5. **Python-only surfaces still have no Rust provider.** `/rpa/*`, `/backup/*`,
    `/ui/windows`, `/serial/*`, `/rgb/*`, `/current` are honest typed 501s but
-   real behavior (including controller proxies and any UI that expects data) is
-   still Python. Meeting detection, Hyper-V, wallpaper, VBAN, v4l2loopback
+  real behavior (including controller proxies and any UI that expects data) is
+  still Python. Meeting detection, Hyper-V, VBAN, v4l2loopback
    capture, GPIO power, USB PD/emulation, and agent storage/backup/hardware
    inventory are not even stubbed in some cases.
 6. **Runtime/CI references to the Python trees remain.** `ruff`/`py_compile`
@@ -946,7 +948,7 @@ Common gate (§9):
 | `verify-system-install.sh` / `verify-units.sh` | **Satisfied** — via clean-host host run. |
 | `git grep` has no runtime/CI/build/Dockerfile/test reference | **Outstanding** — CI, `build.yml`, `release.yml`, dev scripts, and Python tests still reference the trees. Dockerfile is controller-only and `demo/record.py` now defaults to Rust. |
 | One-release overlap shipped + rollback tag | **Outstanding** — no rollback tag, no overlap release. |
-| No parity row whose only provider is the deleted tree | **Outstanding** — typed 501s cover several surfaces, but Hyper-V, wallpaper, meeting detection, mesh dataplane, PD/emulation, GPIO power, and agent storage/backup/inventory still have Python-only providers (or no provider at all). |
+| No parity row whose only provider is the deleted tree | **Outstanding** — typed 501s cover several surfaces, but Hyper-V, meeting detection, mesh dataplane, PD/emulation, GPIO power, and agent storage/backup/inventory still have Python-only providers (or no provider at all). |
 
 Per tree:
 
@@ -955,7 +957,7 @@ Per tree:
   FunctionFS/SCSI media and UAC2 software bridge; mesh service; registration
   parity for seat/VNC/vm_ip. Outstanding: live packaged supervisor run; GPU
   passthrough into argv; libvirt power/PCI metadata; real UDC/USB-IP kernel
-  path/PD/emulation; Hyper-V, wallpaper, meeting detection wiring, VBAN,
+  path/PD/emulation; Hyper-V, meeting detection wiring, VBAN,
   v4l2loopback `capture_device`; `softnode/install/install.sh` still present;
   softnode tests/conftest still import the tree; CI/build/dev references.
 - **`node/` — not ready.** Satisfied: hardware core routes and typed 501s for
