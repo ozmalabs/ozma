@@ -291,7 +291,7 @@ impl BrowserTransport {
         spawn_writer_task(writer, write_rx, event_tx.clone());
         spawn_stream_task(reader, max_payload, event_tx.clone());
         spawn_datagram_task(datagrams, event_tx.clone());
-        spawn_resource_task(transport.clone(), resource_tx);
+        spawn_resource_task(transport.clone(), max_payload, resource_tx);
         spawn_closed_task(transport.clone(), event_tx.clone());
 
         let shared = Rc::new(Shared {
@@ -345,6 +345,13 @@ impl BrowserTransport {
     pub async fn send_resource(&self, payload: Bytes) -> Result<(), WebTransportError> {
         if let Some(reason) = self.shared.closed.get() {
             return Err(WebTransportError::Closed(reason.as_str().into()));
+        }
+        if !crate::resource_payload_fits(payload.len(), self.shared.max_payload) {
+            return Err(WebTransportError::PayloadTooLarge {
+                channel: ChannelId::BULK.into(),
+                len: payload.len(),
+                max: self.shared.max_payload,
+            });
         }
         let stream = JsFuture::from(self.shared.transport.create_unidirectional_stream())
             .await
@@ -548,6 +555,7 @@ fn spawn_datagram_task(
 
 fn spawn_resource_task(
     transport: WebTransport,
+    max_payload: usize,
     mut resources: mpsc::Sender<Result<Bytes, WebTransportError>>,
 ) {
     spawn_local(async move {
@@ -559,7 +567,7 @@ fn spawn_resource_task(
             match read_chunk(&reader).await {
                 Ok(Some(value)) => {
                     let stream: ReadableStream = value.unchecked_into();
-                    let result = read_all(&stream).await;
+                    let result = read_all(&stream, max_payload).await;
                     if resources.send(result).await.is_err() {
                         return;
                     }
@@ -607,11 +615,28 @@ async fn read_chunk(
 }
 
 /// Drain a resource stream into one byte vector.
-async fn read_all(stream: &ReadableStream) -> Result<Bytes, WebTransportError> {
+async fn read_all(stream: &ReadableStream, max_payload: usize) -> Result<Bytes, WebTransportError> {
     let reader: ReadableStreamDefaultReader = stream.get_reader().unchecked_into();
     let mut buffer = Vec::new();
     while let Some(value) = read_chunk(&reader).await? {
-        buffer.extend_from_slice(&js_sys::Uint8Array::new(&value).to_vec());
+        let chunk = js_sys::Uint8Array::new(&value).to_vec();
+        let next_len =
+            buffer
+                .len()
+                .checked_add(chunk.len())
+                .ok_or(WebTransportError::PayloadTooLarge {
+                    channel: ChannelId::BULK.into(),
+                    len: usize::MAX,
+                    max: max_payload,
+                })?;
+        if !crate::resource_payload_fits(next_len, max_payload) {
+            return Err(WebTransportError::PayloadTooLarge {
+                channel: ChannelId::BULK.into(),
+                len: next_len,
+                max: max_payload,
+            });
+        }
+        buffer.extend_from_slice(&chunk);
     }
     Ok(Bytes::from(buffer))
 }

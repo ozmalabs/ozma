@@ -93,6 +93,12 @@ pub(crate) fn datagram_payload_fits(payload_len: usize, datagram_limit: usize) -
         .is_some_and(|framed_len| framed_len <= datagram_limit)
 }
 
+/// Check whether a dedicated resource fits the negotiated bulk limit.
+#[allow(dead_code)]
+pub(crate) fn resource_payload_fits(payload_len: usize, max_payload: usize) -> bool {
+    payload_len <= max_payload
+}
+
 /// Everything [`BrowserTransport::connect`] needs.
 #[derive(Clone, Debug)]
 pub struct BrowserConnectOptions {
@@ -300,6 +306,13 @@ mod tests {
         assert!(!datagram_payload_fits(usize::MAX, usize::MAX));
         assert!(datagram_payload_fits(1199, 1200));
         assert!(!datagram_payload_fits(1200, 1200));
+    }
+
+    #[test]
+    fn resource_length_is_bounded_by_bulk_limit() {
+        assert!(resource_payload_fits(1024, 1024));
+        assert!(!resource_payload_fits(1025, 1024));
+        assert!(!resource_payload_fits(usize::MAX, usize::MAX - 1));
     }
 
     #[test]
