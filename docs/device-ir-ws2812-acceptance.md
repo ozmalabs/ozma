@@ -39,7 +39,8 @@ then checks a transcript for GRB order, MSB-first `0xC0`/`0xF0` symbols, the
 permutations. The timing vector checks high/low durations, bit period and reset
 minimum. `ozma-node/src/rgb.rs` adapter tests check the exact allowlisted path,
 SPI mode/rate, encoded frame and insufficient transfer-bound rejection.
-The new serialized operations use Device IR runtime ABI 3, and the node build
-compiles the entire embedded catalog against that ABI.
+The serialized operations were introduced with Device IR runtime ABI 3. The
+current ABI is 4 after adding generic sensor polling metadata for SCD40; the
+node build recompiles the entire embedded catalog against the active ABI.
 
 No physical LED device was available for live electrical validation.

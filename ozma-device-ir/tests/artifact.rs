@@ -69,4 +69,14 @@ fn artifact_rejects_tampered_spec_and_incompatible_abi() {
         decode_artifact(&incompatible),
         Err(ArtifactError::RuntimeAbi { .. })
     ));
+
+    json["runtime_abi"] = 3.into();
+    let prior_abi = serde_json::to_vec(&json).unwrap();
+    assert!(matches!(
+        decode_artifact(&prior_abi),
+        Err(ArtifactError::RuntimeAbi {
+            found: 3,
+            expected: 4
+        })
+    ));
 }

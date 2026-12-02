@@ -10,7 +10,7 @@ use ozma_device_ir::{CompiledArtifact, Output, OutputKind, Value as IrValue};
 use serde_json::{Map, Number, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_EXACT_JSON_INTEGER: i64 = 9_007_199_254_740_991;
 
@@ -35,6 +35,7 @@ struct State {
 pub struct DeviceIrSensor {
     address: u8,
     device_id: String,
+    sampling_interval: Duration,
     outputs: BTreeMap<String, Output>,
     state: Mutex<State>,
 }
@@ -203,6 +204,13 @@ impl DeviceIrSensor {
         Ok(Self {
             address,
             device_id: artifact.device_id.clone(),
+            sampling_interval: Duration::from_millis(u64::from(
+                artifact
+                    .spec
+                    .limits
+                    .minimum_sampling_interval_ms
+                    .unwrap_or(crate::expansion_sensors::SAMPLE_INTERVAL.as_millis() as u32),
+            )),
             outputs,
             state: Mutex::new(State {
                 runner,
@@ -299,6 +307,10 @@ impl ExpansionSensor for DeviceIrSensor {
 
     fn sensor_type(&self) -> &str {
         &self.device_id
+    }
+
+    fn sampling_interval(&self) -> Duration {
+        self.sampling_interval
     }
 
     fn sample(&self) -> Result<(), String> {
@@ -733,11 +745,7 @@ mod tests {
             unreachable!()
         }
 
-        fn rdwr(
-            &self,
-            bus: u16,
-            messages: &[i2c::I2cRdwrOp],
-        ) -> Result<Vec<Vec<u8>>, BusError> {
+        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
             assert_eq!(bus, 1);
             use i2c::I2cRdwrOpKind::{Read, Write};
             match messages {
@@ -748,7 +756,8 @@ mod tests {
                     Ok(vec![vec![]])
                 }
                 [i2c::I2cRdwrOp {
-                    kind: Write(command), ..
+                    kind: Write(command),
+                    ..
                 }, i2c::I2cRdwrOp {
                     kind: Read(length), ..
                 }] => {
@@ -865,11 +874,99 @@ mod tests {
         let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
         assert_eq!(sensor.sensor_type(), "sht31");
         assert_eq!(sensor.address(), 0x44);
+        assert_eq!(
+            sensor.sampling_interval(),
+            crate::expansion_sensors::SAMPLE_INTERVAL
+        );
 
         ExpansionSensor::sample(&sensor).unwrap();
         let latest = sensor.latest_json().unwrap();
         assert_eq!(latest["values"]["temperature"], 25.0);
         assert_eq!(latest["values"]["relative_humidity"], 50.0);
+    }
+
+    struct Scd40ProviderBus;
+
+    impl i2c::I2cBackend for Scd40ProviderBus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(
+            &self,
+            bus: u16,
+            messages: &[i2c::I2cRdwrOp],
+        ) -> Result<Vec<Vec<u8>>, BusError> {
+            assert_eq!(bus, 1);
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [i2c::I2cRdwrOp {
+                    kind: Write(command), ..
+                }] => {
+                    assert!(command == &[0x21, 0xb1] || command == &[0xec, 0x05]);
+                    Ok(vec![vec![]])
+                }
+                [i2c::I2cRdwrOp { kind: Read(9), .. }] => {
+                    // SCD4x v1.7 §3.6.2 published 500 ppm / 25 °C / 37 %RH frame.
+                    Ok(vec![vec![
+                        0x01, 0xf4, 0x33, 0x66, 0x67, 0xa2, 0x5e, 0xb9, 0x3c,
+                    ]])
+                }
+                _ => panic!("unexpected SCD40 transaction: {messages:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn scd40_catalog_provider_uses_declared_interval_startup_and_exact_allowlist() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/scd40.device.json")).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x62".to_owned()])
+            .unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, Arc::new(Scd40ProviderBus), Arc::new(UnusedSpi))
+                .unwrap();
+        let sensor = DeviceIrSensor::on_i2c_bus_with_startup_control(
+            &artifact,
+            bus_state,
+            1,
+            "start_periodic_measurement".to_owned(),
+            BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(sensor.address(), 0x62);
+        assert_eq!(sensor.sampling_interval(), Duration::from_secs(5));
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["co2"].as_f64(), Some(500.0));
+        assert_eq!(latest["values"]["temperature"], 25.0);
+        assert_eq!(latest["values"]["relative_humidity"], 37.0);
+
+        let denied_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x61".to_owned()])
+            .unwrap();
+        let denied_state = BusState::with_backends(
+            denied_config,
+            Arc::new(Scd40ProviderBus),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(&artifact, denied_state, 1) {
+            Ok(_) => panic!("unallowlisted SCD40 target must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("--i2c-allow 1:0x62"));
     }
 
     #[test]

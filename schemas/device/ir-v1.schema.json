@@ -83,7 +83,7 @@
       "additionalProperties": false
     },
     "limits": {
-      "type": "object", "properties": {"max_steps": {"type": "integer", "minimum": 1}, "max_total_delay_ms": {"type": "integer", "minimum": 0}, "max_transfer_bytes": {"type": "integer", "minimum": 1}, "max_repeat_count": {"type": "integer", "minimum": 1}, "max_variables": {"type": "integer", "minimum": 1}}, "additionalProperties": false
+      "type": "object", "properties": {"max_steps": {"type": "integer", "minimum": 1}, "max_total_delay_ms": {"type": "integer", "minimum": 0}, "max_transfer_bytes": {"type": "integer", "minimum": 1}, "max_repeat_count": {"type": "integer", "minimum": 1}, "max_variables": {"type": "integer", "minimum": 1}, "minimum_sampling_interval_ms": {"type": ["integer", "null"], "minimum": 1, "maximum": 60000}}, "additionalProperties": false
     }
   },
   "additionalProperties": false

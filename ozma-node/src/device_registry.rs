@@ -10,6 +10,7 @@ const SHT31: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sht31.device-arti
 const INA219: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ina219.device-artifact.json"));
 const INA226: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ina226.device-artifact.json"));
 const BME280: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bme280.device-artifact.json"));
+const SCD40: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/scd40.device-artifact.json"));
 const WS2812: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ws2812.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
@@ -22,6 +23,7 @@ pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
         decode_artifact(INA219)?,
         decode_artifact(INA226)?,
         decode_artifact(BME280)?,
+        decode_artifact(SCD40)?,
         decode_artifact(WS2812)?,
     ])
 }
@@ -85,6 +87,7 @@ mod tests {
                 .iter()
                 .any(|artifact| artifact.device_id == "bme280")
         );
+        assert!(catalog.iter().any(|artifact| artifact.device_id == "scd40"));
         assert!(
             catalog
                 .iter()

@@ -1434,3 +1434,15 @@ remain unresolved.
 
 Python-tree deletion remains **NO-GO** until the required parity and reference
 gates are resolved.
+
+### Device IR sensor follow-up (2026-12-02)
+
+The embedded SCD40 definition now executes through the generic Device IR
+sensor provider at address `0x62`, with a datasheet-derived five-second
+minimum sampling interval and a one-time periodic-measurement startup control.
+The serialized interval capability increments Device IR runtime ABI to 4;
+embedded catalog artifacts are rebuilt for that ABI. Transcript and provider
+mock tests cover the published response vector, CRC rejection, conversion,
+polling interval, and exact allowlist. No live SCD40 hardware validation was
+performed; frozen-tree cutover remains **NO-GO** for the other gates listed
+above.

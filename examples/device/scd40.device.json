@@ -1,0 +1,439 @@
+{
+  "ir_version": 1,
+  "id": "scd40",
+  "name": "Sensirion SCD40 CO2, temperature and relative humidity sensor",
+  "provenance": {
+    "source": "https://sensirion.com/media/documents/48C4B7FB/67FE0194/CD_DS_SCD4x_Datasheet_D1.pdf",
+    "revision": "SCD4x Data Sheet, Version 1.7, April 2025",
+    "references": [
+      {
+        "locator": "§3.2, Table 8, p.7: 7-bit I2C address 0x62",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.6.1, Table 10, pp.9-10: start_periodic_measurement command 0x21B1",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.6.2, Table 11, p.10: read_measurement command 0xEC05, 1 ms execution time, three words and conversions",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.6, p.9: periodic measurement updates every 5 seconds",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.12, Table 26, p.23: CRC-8 polynomial 0x31, initial value 0xFF",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.6.3, p.10: stop_periodic_measurement command 0x3F86; wait 500 ms before sending other commands",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "i2c",
+      "kind": "i2c",
+      "address": 98,
+      "ten_bit": false
+    }
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {
+        "op": "write",
+        "bus": "i2c",
+        "data": [
+          236,
+          5
+        ]
+      },
+      {
+        "op": "delay",
+        "milliseconds": 1
+      },
+      {
+        "op": "read",
+        "bus": "i2c",
+        "length": 9,
+        "into": "measurement"
+      },
+      {
+        "op": "let",
+        "name": "co2_crc_ok",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "crc",
+            "algorithm": "crc8_sensirion",
+            "value": {
+              "fn": "bytes_slice",
+              "value": {
+                "fn": "var",
+                "name": "measurement"
+              },
+              "offset": 0,
+              "length": 2
+            }
+          },
+          "right": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "measurement"
+            },
+            "offset": 2,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          }
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "var",
+          "name": "co2_crc_ok"
+        },
+        "code": "scd40_co2_crc_mismatch"
+      },
+      {
+        "op": "let",
+        "name": "temperature_crc_ok",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "crc",
+            "algorithm": "crc8_sensirion",
+            "value": {
+              "fn": "bytes_slice",
+              "value": {
+                "fn": "var",
+                "name": "measurement"
+              },
+              "offset": 3,
+              "length": 2
+            }
+          },
+          "right": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "measurement"
+            },
+            "offset": 5,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          }
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "var",
+          "name": "temperature_crc_ok"
+        },
+        "code": "scd40_temperature_crc_mismatch"
+      },
+      {
+        "op": "let",
+        "name": "humidity_crc_ok",
+        "value": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "crc",
+            "algorithm": "crc8_sensirion",
+            "value": {
+              "fn": "bytes_slice",
+              "value": {
+                "fn": "var",
+                "name": "measurement"
+              },
+              "offset": 6,
+              "length": 2
+            }
+          },
+          "right": {
+            "fn": "bytes_int",
+            "value": {
+              "fn": "var",
+              "name": "measurement"
+            },
+            "offset": 8,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          }
+        }
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "var",
+          "name": "humidity_crc_ok"
+        },
+        "code": "scd40_humidity_crc_mismatch"
+      },
+      {
+        "op": "let",
+        "name": "co2_ppm",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "measurement"
+          },
+          "offset": 0,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "emit",
+        "output": "co2",
+        "value": {
+          "fn": "var",
+          "name": "co2_ppm"
+        }
+      },
+      {
+        "op": "let",
+        "name": "temperature_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "measurement"
+          },
+          "offset": 3,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "temperature_centi",
+        "value": {
+          "fn": "binary",
+          "op": "subtract",
+          "left": {
+            "fn": "binary",
+            "op": "divide",
+            "left": {
+              "fn": "binary",
+              "op": "add",
+              "left": {
+                "fn": "binary",
+                "op": "multiply",
+                "left": {
+                  "fn": "var",
+                  "name": "temperature_raw"
+                },
+                "right": {
+                  "fn": "const",
+                  "value": 17500
+                }
+              },
+              "right": {
+                "fn": "const",
+                "value": 32767
+              }
+            },
+            "right": {
+              "fn": "const",
+              "value": 65535
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 4500
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "temperature",
+        "value": {
+          "fn": "var",
+          "name": "temperature_centi"
+        }
+      },
+      {
+        "op": "let",
+        "name": "humidity_raw",
+        "value": {
+          "fn": "bytes_int",
+          "value": {
+            "fn": "var",
+            "name": "measurement"
+          },
+          "offset": 6,
+          "width": 2,
+          "endian": "big",
+          "signed": false
+        }
+      },
+      {
+        "op": "let",
+        "name": "humidity_centi",
+        "value": {
+          "fn": "binary",
+          "op": "divide",
+          "left": {
+            "fn": "binary",
+            "op": "add",
+            "left": {
+              "fn": "binary",
+              "op": "multiply",
+              "left": {
+                "fn": "var",
+                "name": "humidity_raw"
+              },
+              "right": {
+                "fn": "const",
+                "value": 10000
+              }
+            },
+            "right": {
+              "fn": "const",
+              "value": 32767
+            }
+          },
+          "right": {
+            "fn": "const",
+            "value": 65535
+          }
+        }
+      },
+      {
+        "op": "emit",
+        "output": "relative_humidity",
+        "value": {
+          "fn": "var",
+          "name": "humidity_centi"
+        }
+      }
+    ],
+    "controls": {
+      "start_periodic_measurement": [
+        {
+          "op": "write",
+          "bus": "i2c",
+          "data": [
+            33,
+            177
+          ]
+        },
+        {
+          "op": "delay",
+          "milliseconds": 5000
+        }
+      ]
+    }
+  },
+  "evidence": [
+    {
+      "target": "/program/controls/start_periodic_measurement",
+      "references": [
+        {
+          "locator": "§3.6.1 and §3.6, pp.9-10: command 0x21B1 starts a 5-second periodic update cycle",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/program/sample",
+      "references": [
+        {
+          "locator": "§3.6.2, Table 11, p.10: command 0xEC05; wait 1 ms before reading nine bytes",
+          "confidence": "datasheet"
+        }
+      ]
+    },
+    {
+      "target": "/limits/minimum_sampling_interval_ms",
+      "references": [
+        {
+          "locator": "§3.6, p.9: signal update interval is 5 seconds",
+          "confidence": "datasheet"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "co2",
+      "kind": "sensor",
+      "unit": "ppm",
+      "decimal_places": 0,
+      "range": [
+        0,
+        40000
+      ],
+      "provenance": {
+        "source": "SCD4x Data Sheet Version 1.7 §3.6.2",
+        "references": [
+          {
+            "locator": "p.10: CO2 ppm = word[0]",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "temperature",
+      "kind": "sensor",
+      "unit": "Cel",
+      "decimal_places": 2,
+      "range": [
+        -45,
+        130
+      ],
+      "provenance": {
+        "source": "SCD4x Data Sheet Version 1.7 §3.6.2",
+        "references": [
+          {
+            "locator": "p.10: T = -45 + 175 * word[1] / (2^16 - 1)",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "relative_humidity",
+      "kind": "sensor",
+      "unit": "%RH",
+      "decimal_places": 2,
+      "range": [
+        0,
+        100
+      ],
+      "provenance": {
+        "source": "SCD4x Data Sheet Version 1.7 §3.6.2",
+        "references": [
+          {
+            "locator": "p.10: RH = 100 * word[2] / (2^16 - 1)",
+            "confidence": "datasheet"
+          }
+        ]
+      }
+    }
+  ],
+  "limits": {
+    "max_steps": 64,
+    "max_total_delay_ms": 5100,
+    "max_transfer_bytes": 16,
+    "max_repeat_count": 1,
+    "max_variables": 16,
+    "minimum_sampling_interval_ms": 5000
+  }
+}

@@ -204,6 +204,17 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
         }
     }
     validate_planning(&spec.planning, &mut errors);
+    if spec
+        .limits
+        .minimum_sampling_interval_ms
+        .is_some_and(|interval| interval == 0 || interval > 60_000)
+    {
+        fail(
+            &mut errors,
+            "limits.minimum_sampling_interval_ms".into(),
+            "minimum sampling interval must be between 1 and 60000 ms".into(),
+        );
+    }
     if spec.program.init.is_empty()
         && spec.program.sample.is_empty()
         && spec.program.controls.is_empty()

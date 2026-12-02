@@ -206,8 +206,9 @@ permutations, complete groups, input/output bounds and suffix-inclusive
 transfer sizes; the runtime repeats the structural guards. `ozma-node` embeds
 the artifact and routes RGB frame bytes through `DeviceRunner` and the exact
 operator `--spi-allow` path. `rgb.rs` keeps only frame/effect generation.
-The serialized IR extension increments the device runtime ABI to 3; all
-embedded definitions are recompiled into ABI-3 artifacts by the node build.
+The serialized IR operations incremented the device runtime ABI to 3. The
+generic sampling-interval field added for SCD40 increments the current ABI to
+4; the node build recompiles all embedded definitions for the active ABI.
 
 The artifact follows Worldsemi WS2812B-Mini-V6 timing at 6.4 MHz: 0xC0 encodes
 zero, 0xF0 encodes one, and 225 zero bytes provide a 281.25 µs reset. This
@@ -378,6 +379,20 @@ provider without a BME280-specific Rust driver. The same definition remains
 usable through the external artifact path. Its Renode calibration limit and
 vector coverage are documented above. The built-in selector and 0x76/0x77
 address override are covered by the node provider tests.
+
+**SCD40 declarative sensor:** [`examples/device/scd40.device.json`](../examples/device/scd40.device.json)
+adds the previously missing SCD40 definition; the legacy expansion sensor
+list had its address but no sampling implementation. The artifact follows
+Sensirion SCD4x Data Sheet Version 1.7 (April 2025), uses the shared IR I²C
+operations and generic `DeviceIrSensor`, starts periodic measurement through
+a one-time startup control, and sets the generic `minimum_sampling_interval_ms`
+to the datasheet's five-second update interval. Definitions without that field
+retain the node's two-second polling default. The shared sampler delays missed
+ticks so a long startup conversion cannot trigger a catch-up burst. CRC and
+conversion vectors, generic provider routing, ABI 4, interval behavior, and
+the exact `--i2c-allow 1:0x62` requirement are covered in
+[`docs/device-ir-scd40-acceptance.md`](device-ir-scd40-acceptance.md). This is
+transcript/provider-mock evidence only; no live SCD40 hardware was validated.
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the

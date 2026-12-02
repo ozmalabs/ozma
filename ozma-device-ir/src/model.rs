@@ -564,6 +564,10 @@ pub struct ProgramLimits {
     pub max_transfer_bytes: u32,
     pub max_repeat_count: u16,
     pub max_variables: u16,
+    /// Minimum polling interval requested by the device definition. `None`
+    /// keeps the node's established two-second default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_sampling_interval_ms: Option<u32>,
 }
 
 impl Default for ProgramLimits {
@@ -574,6 +578,7 @@ impl Default for ProgramLimits {
             max_transfer_bytes: 4096,
             max_repeat_count: 1024,
             max_variables: 128,
+            minimum_sampling_interval_ms: None,
         }
     }
 }

@@ -4217,6 +4217,20 @@ async fn run() -> std::process::ExitCode {
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
+                    "scd40" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "scd40")
+                        .ok_or_else(|| "embedded SCD40 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_startup_control(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                                "start_periodic_measurement".to_owned(),
+                                std::collections::BTreeMap::new(),
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "device-ir" => external_device_ir
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
@@ -4229,7 +4243,7 @@ async fn run() -> std::process::ExitCode {
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, or device-ir"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, or device-ir"
                     )),
                 };
             match sensor {

@@ -40,6 +40,9 @@ pub fn scale_decimal_parameter(
 pub trait ExpansionSensor: Send + Sync {
     fn address(&self) -> u8;
     fn sensor_type(&self) -> &str;
+    fn sampling_interval(&self) -> Duration {
+        SAMPLE_INTERVAL
+    }
     fn sample(&self) -> Result<(), String>;
     fn latest_json(&self) -> Option<Value>;
     fn history_json(&self) -> Vec<Value>;
@@ -47,7 +50,8 @@ pub trait ExpansionSensor: Send + Sync {
 }
 
 pub async fn run_sampler(sensor: Arc<dyn ExpansionSensor>, shutdown: CancellationToken) {
-    let mut ticker = time::interval(SAMPLE_INTERVAL);
+    let mut ticker = time::interval(sensor.sampling_interval());
+    ticker.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             _ = shutdown.cancelled() => break,
@@ -55,8 +59,57 @@ pub async fn run_sampler(sensor: Arc<dyn ExpansionSensor>, shutdown: Cancellatio
                 if let Err(error) = sensor.sample() {
                     tracing::debug!(sensor = sensor.sensor_type(), error = %error, "expansion sensor sample unavailable");
                 }
+                // Sampling is synchronous, so it can take longer than the
+                // interval. Start the next period after completion to avoid
+                // an immediate catch-up sample when a tick was missed.
+                ticker.reset_after(sensor.sampling_interval());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct SlowFirstSample(AtomicUsize);
+
+    impl ExpansionSensor for SlowFirstSample {
+        fn address(&self) -> u8 {
+            0x62
+        }
+        fn sensor_type(&self) -> &str {
+            "slow-test"
+        }
+        fn sampling_interval(&self) -> Duration {
+            Duration::from_millis(50)
+        }
+        fn sample(&self) -> Result<(), String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(100));
+            Ok(())
+        }
+        fn latest_json(&self) -> Option<Value> {
+            None
+        }
+        fn history_json(&self) -> Vec<Value> {
+            Vec::new()
+        }
+        fn metrics_json(&self) -> Option<Value> {
+            None
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn delayed_ticks_do_not_burst_after_an_overlong_sample() {
+        let sensor = Arc::new(SlowFirstSample(AtomicUsize::new(0)));
+        let cancellation = CancellationToken::new();
+        let task = tokio::spawn(run_sampler(sensor.clone(), cancellation.clone()));
+        tokio::time::sleep(Duration::from_millis(125)).await;
+        cancellation.cancel();
+        task.await.unwrap();
+        assert_eq!(sensor.0.load(Ordering::SeqCst), 1);
     }
 }
 
