@@ -45,8 +45,9 @@ use futures_util::stream;
 use ozma_audio::{
     next_eq_sink_name, validate_profile, AudioBackendState, AudioCapabilities,
     AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
-    AudioEndpoint, AudioEndpointKind, AudioError, AudioGraph, AudioGraphChanges, AudioIntentDocument,
-    AudioIntentStore, AudioMediaCommandResult, AudioIntentPreflight,
+    AudioEndpoint, AudioEndpointKind, AudioEndpointNotificationStatus, AudioError, AudioGraph,
+    AudioGraphChanges, AudioIntentDocument, AudioIntentPreflight, AudioIntentStore,
+    AudioMediaCommandResult,
     AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
     AudioSourceProfile, AudioStream, MediaTransportAction, RoomEqSpec, RoomProfileStore,
@@ -1552,6 +1553,7 @@ pub trait AudioMediaService: Send + Sync {
 #[async_trait::async_trait]
 pub trait AudioEndpointService: Send + Sync {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String>;
+    fn take_notifications(&self) -> AudioEndpointNotificationStatus;
     async fn streams(&self) -> Result<Vec<AudioStream>, String>;
     async fn stream_controls(
         &self,
@@ -1629,15 +1631,25 @@ impl AudioMediaService for crate::windows_media::GsmTcService {
 }
 
 #[cfg(windows)]
-struct WindowsAudioEndpointService;
+struct WindowsAudioEndpointService {
+    notifications: Arc<crate::windows_audio::EndpointNotificationService>,
+}
 
 #[cfg(windows)]
 #[async_trait::async_trait]
 impl AudioEndpointService for WindowsAudioEndpointService {
     async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String> {
-        tokio::task::spawn_blocking(crate::windows_audio::discover_endpoints)
+        let notifications = Arc::clone(&self.notifications);
+        tokio::task::spawn_blocking(move || {
+            notifications.ensure_started();
+            crate::windows_audio::discover_endpoints()
+        })
             .await
             .map_err(|error| format!("Windows endpoint inventory worker failed: {error}"))?
+    }
+
+    fn take_notifications(&self) -> AudioEndpointNotificationStatus {
+        self.notifications.take_status()
     }
 
     async fn streams(&self) -> Result<Vec<AudioStream>, String> {
@@ -2031,6 +2043,7 @@ impl AudioControl {
                         !previous.endpoint_states.contains_key(id)
                             && !current.default_roles.is_empty()
                     }),
+                notifications: AudioEndpointNotificationStatus::default(),
             },
             None => AudioGraphChanges::default(),
         };
@@ -2045,7 +2058,9 @@ impl AudioControl {
     #[cfg(windows)]
     pub fn with_windows_audio_services(self) -> Self {
         self.with_media_service(Arc::new(crate::windows_media::GsmTcService))
-            .with_endpoint_service(Arc::new(WindowsAudioEndpointService))
+            .with_endpoint_service(Arc::new(WindowsAudioEndpointService {
+                notifications: Arc::new(crate::windows_audio::EndpointNotificationService::default()),
+            }))
             .with_process_relay_manager(Arc::new(
                 crate::windows_process_relay::WindowsProcessRelayManager::default(),
             ))
@@ -11286,7 +11301,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     };
     let windows_backend = control.endpoint_service().is_some();
     let route_intent_count = intent_document.routes.len();
-    let graph = match audio_graph_snapshot(control, intent_document).await {
+    let graph = match audio_graph_snapshot(control, intent_document, true).await {
         Ok(graph) => graph,
         Err(response) => return response,
     };
@@ -11322,6 +11337,7 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
 async fn audio_graph_snapshot(
     control: &AudioControl,
     intent_document: AudioIntentDocument,
+    drain_endpoint_notifications: bool,
 ) -> Result<AudioGraph, Response> {
     if control.endpoint_service().is_none() {
         let router = control.router().map_err(|response| response)?;
@@ -11357,11 +11373,14 @@ async fn audio_graph_snapshot(
         .await
         .map_err(|error| audio_media_service_unavailable(&error))?;
     let mut defaults = windows_audio_defaults(&endpoints, intent_document.default_policy);
-    let changes = control.observe_windows_graph(
+    let mut changes = control.observe_windows_graph(
         &endpoints,
         defaults.system_output_id.as_deref(),
         defaults.system_input_id.as_deref(),
     );
+    if drain_endpoint_notifications {
+        changes.notifications = endpoint_service.take_notifications();
+    }
     if changes.system_defaults_changed {
         defaults.status = AudioDefaultStatus::ObservedSystemChange;
     }
@@ -11468,7 +11487,7 @@ async fn audio_routing_preflight_get(State(state): State<ConnectionState>) -> Re
             other => other,
         }
     };
-    let graph = match audio_graph_snapshot(control, document.clone()).await {
+    let graph = match audio_graph_snapshot(control, document.clone(), false).await {
         Ok(graph) => graph,
         Err(response) => return response,
     };

@@ -6,17 +6,23 @@
 
 use ozma_audio::{
     AudioCapabilities, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
-    AudioNativeChannelConfiguration, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
-    AudioStream,
+    AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
+    AudioEndpointNotificationKind,
+    AudioEndpointNotificationStatus, AudioNativeChannelConfiguration, AudioRuntime,
+    AudioRuntimeStatus, AudioSpeakerPosition, AudioStream,
 };
-use windows::core::{Interface, GUID, PCWSTR, PWSTR};
+use std::collections::VecDeque;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use windows::core::{implement, Interface, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
     AudioSessionStateExpired, IAudioChannelConfig, IAudioSessionControl2, IAudioSessionManager2,
-    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart, ISimpleAudioVolume, MMDeviceEnumerator,
-    DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
+    IMMNotificationClient_Impl, IPart, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE,
+    DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -33,6 +39,7 @@ const DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
 };
 const MAX_AUDIO_SESSION_STREAMS: usize = 4096;
 const KNOWN_SPEAKER_MASK: u32 = 0x0003_ffff;
+const MAX_ENDPOINT_NOTIFICATION_EVENTS: usize = 128;
 
 #[derive(Clone, Copy, Debug)]
 pub struct StreamControlState {
@@ -90,6 +97,226 @@ impl Drop for ComGuard {
             unsafe { CoUninitialize() };
         }
     }
+}
+
+#[derive(Default)]
+struct NotificationAccumulator {
+    status: AudioEndpointNotificationAvailability,
+    detail: Option<String>,
+    dropped_events: u64,
+    events: VecDeque<AudioEndpointNotificationEvent>,
+}
+
+/// Owns the MTA worker and exposes recent native endpoint notifications.
+/// The callback journal is capped; graph reads drain only the recent events.
+#[derive(Default)]
+pub struct EndpointNotificationService {
+    accumulator: Arc<Mutex<NotificationAccumulator>>,
+    worker: Mutex<Option<EndpointNotificationWorker>>,
+}
+
+struct EndpointNotificationWorker {
+    stop: mpsc::Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EndpointNotificationService {
+    /// Start registration once. Failure is recorded for graph/API reporting;
+    /// endpoint discovery continues independently.
+    pub fn ensure_started(&self) {
+        let Ok(mut worker_slot) = self.worker.lock() else {
+            self.record_startup_error("endpoint notification worker state lock is poisoned");
+            return;
+        };
+        if worker_slot.is_some() {
+            return;
+        }
+
+        let accumulator = Arc::clone(&self.accumulator);
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        if let Ok(mut accumulator) = accumulator.lock() {
+            accumulator.status = AudioEndpointNotificationAvailability::Starting;
+            accumulator.detail = Some("MMDevice notification registration is starting".to_owned());
+        }
+        let worker_accumulator = Arc::clone(&accumulator);
+        let thread = match thread::Builder::new()
+            .name("ozma-mmdevice-notifications".to_owned())
+            .spawn(move || {
+                if let Err(error) = run_notification_worker(accumulator, stop_rx) {
+                    if let Ok(mut accumulator) = worker_accumulator.lock() {
+                        accumulator.status = AudioEndpointNotificationAvailability::Unavailable;
+                        accumulator.detail = Some(error);
+                    }
+                }
+            })
+        {
+            Ok(thread) => thread,
+            Err(error) => {
+                self.record_startup_error(&format!("could not start notification worker: {error}"));
+                *worker_slot = Some(EndpointNotificationWorker {
+                    stop: stop_tx,
+                    thread: None,
+                });
+                return;
+            }
+        };
+        *worker_slot = Some(EndpointNotificationWorker {
+            stop: stop_tx,
+            thread: Some(thread),
+        });
+    }
+
+    fn record_startup_error(&self, detail: &str) {
+        if let Ok(mut accumulator) = self.accumulator.lock() {
+            accumulator.status = AudioEndpointNotificationAvailability::Unavailable;
+            accumulator.detail = Some(detail.to_owned());
+        }
+    }
+
+    /// Return notification availability and drain the bounded event delta.
+    pub fn take_status(&self) -> AudioEndpointNotificationStatus {
+        let Ok(mut accumulator) = self.accumulator.lock() else {
+            return AudioEndpointNotificationStatus {
+                status: AudioEndpointNotificationAvailability::Unavailable,
+                detail: Some("endpoint notification state lock is poisoned".to_owned()),
+                ..AudioEndpointNotificationStatus::default()
+            };
+        };
+        AudioEndpointNotificationStatus {
+            status: accumulator.status,
+            detail: accumulator.detail.clone(),
+            dropped_events: accumulator.dropped_events,
+            events: accumulator.events.drain(..).collect(),
+        }
+    }
+}
+
+impl Drop for EndpointNotificationWorker {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn run_notification_worker(
+    accumulator: Arc<Mutex<NotificationAccumulator>>,
+    stop: mpsc::Receiver<()>,
+) -> Result<(), String> {
+    let _com = ComGuard::initialize()?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|error| format!("could not create notification enumerator: {error}"))?;
+    let sink = EndpointNotificationClient(Arc::clone(&accumulator));
+    let client: IMMNotificationClient = sink.into();
+    unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }
+        .map_err(|error| format!("could not register MMDevice notifications: {error}"))?;
+    if let Ok(mut accumulator) = accumulator.lock() {
+        accumulator.status = AudioEndpointNotificationAvailability::Available;
+        accumulator.detail = Some("MMDevice callbacks registered; event deltas are separate from graph polling".to_owned());
+    }
+    let _ = stop.recv();
+    let unregister = unsafe { enumerator.UnregisterEndpointNotificationCallback(&client) };
+    if let Err(error) = unregister {
+        if let Ok(mut accumulator) = accumulator.lock() {
+            accumulator.status = AudioEndpointNotificationAvailability::Unavailable;
+            accumulator.detail = Some(format!("MMDevice callback unregister failed: {error}"));
+        }
+    }
+    Ok(())
+}
+
+#[implement(IMMNotificationClient)]
+struct EndpointNotificationClient(Arc<Mutex<NotificationAccumulator>>);
+
+impl EndpointNotificationClient {
+    fn push(&self, event: AudioEndpointNotificationEvent) {
+        let Ok(mut accumulator) = self.0.lock() else {
+            return;
+        };
+        if accumulator.events.len() == MAX_ENDPOINT_NOTIFICATION_EVENTS {
+            accumulator.events.pop_front();
+            accumulator.dropped_events = accumulator.dropped_events.saturating_add(1);
+        }
+        accumulator.events.push_back(event);
+    }
+}
+
+impl IMMNotificationClient_Impl for EndpointNotificationClient_Impl {
+    fn OnDeviceStateChanged(&self, device_id: &PCWSTR, new_state: DEVICE_STATE) -> windows::core::Result<()> {
+        self.this.push(AudioEndpointNotificationEvent {
+            kind: AudioEndpointNotificationKind::StateChanged,
+            endpoint_id: notification_endpoint_id(device_id),
+            direction: None,
+            role: None,
+            active: Some(new_state.0 & DEVICE_STATE_ACTIVE.0 != 0),
+        });
+        Ok(())
+    }
+
+    fn OnDeviceAdded(&self, device_id: &PCWSTR) -> windows::core::Result<()> {
+        self.this.push(AudioEndpointNotificationEvent {
+            kind: AudioEndpointNotificationKind::DeviceAdded,
+            endpoint_id: notification_endpoint_id(device_id),
+            direction: None,
+            role: None,
+            active: None,
+        });
+        Ok(())
+    }
+
+    fn OnDeviceRemoved(&self, device_id: &PCWSTR) -> windows::core::Result<()> {
+        self.this.push(AudioEndpointNotificationEvent {
+            kind: AudioEndpointNotificationKind::DeviceRemoved,
+            endpoint_id: notification_endpoint_id(device_id),
+            direction: None,
+            role: None,
+            active: None,
+        });
+        Ok(())
+    }
+
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        device_id: &PCWSTR,
+    ) -> windows::core::Result<()> {
+        self.this.push(AudioEndpointNotificationEvent {
+            kind: AudioEndpointNotificationKind::DefaultChanged,
+            endpoint_id: notification_endpoint_id(device_id),
+            direction: match flow {
+                value if value == eRender => Some(AudioDirection::Sink),
+                value if value == eCapture => Some(AudioDirection::Source),
+                _ => None,
+            },
+            role: match role {
+                value if value == eConsole => Some(AudioDeviceRole::Console),
+                value if value == eMultimedia => Some(AudioDeviceRole::Multimedia),
+                value if value == eCommunications => Some(AudioDeviceRole::Communications),
+                _ => None,
+            },
+            active: None,
+        });
+        Ok(())
+    }
+
+    fn OnPropertyValueChanged(
+        &self,
+        _device_id: &PCWSTR,
+        _key: &windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+fn notification_endpoint_id(device_id: &PCWSTR) -> Option<String> {
+    if device_id.is_null() {
+        return None;
+    }
+    let id = unsafe { device_id.to_string().ok()? };
+    (!id.is_empty()).then(|| format!("windows.wasapi:{id}"))
 }
 
 /// Enumerate active and inactive render/capture endpoints and their default roles.

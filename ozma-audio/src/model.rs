@@ -50,6 +50,51 @@ pub struct AudioGraphChanges {
     /// The OS-reported input or output default changed since the prior snapshot.
     #[serde(default)]
     pub system_defaults_changed: bool,
+    /// MMDevice endpoint notifications received since the prior graph read.
+    /// This is separate from the snapshot-to-snapshot fields above.
+    #[serde(default)]
+    pub notifications: AudioEndpointNotificationStatus,
+}
+
+/// Availability and bounded event journal for native endpoint notifications.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioEndpointNotificationStatus {
+    #[serde(default)]
+    pub status: AudioEndpointNotificationAvailability,
+    pub detail: Option<String>,
+    /// Cumulative callbacks omitted because the bounded journal was full.
+    pub dropped_events: u64,
+    /// Recent callbacks since the previous graph snapshot, oldest first.
+    pub events: Vec<AudioEndpointNotificationEvent>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioEndpointNotificationAvailability {
+    Starting,
+    Available,
+    #[default]
+    Unavailable,
+}
+
+/// A native MMDevice lifecycle/default event, kept separate from polling diffs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioEndpointNotificationEvent {
+    pub kind: AudioEndpointNotificationKind,
+    /// Stable namespaced endpoint ID when Windows supplied one.
+    pub endpoint_id: Option<String>,
+    pub direction: Option<AudioDirection>,
+    pub role: Option<AudioDeviceRole>,
+    pub active: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioEndpointNotificationKind {
+    DeviceAdded,
+    DeviceRemoved,
+    StateChanged,
+    DefaultChanged,
 }
 
 /// Health and broad capabilities of one graph adapter.

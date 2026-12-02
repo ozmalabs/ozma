@@ -88,12 +88,20 @@ Windows runtime behavior has not yet been qualified.
   their existing read-only inventory. The adapter reports stream targets and
   current defaults, but does not invent realized graph links or claim stored
   route intents/default policies are enforced.
-- Windows graph polling now compares successive endpoint IDs and OS default
-  endpoint IDs plus endpoint active state in the running node process. The
-  graph reports added/removed endpoints, active-state transitions, and a
-  changed-default observation; policy status remains non-enforcing. The first
-  snapshot establishes a baseline, and restarting the node resets it. This is
-  polling-based observation, not an MMDevice event notification service.
+- Windows graph polling compares successive endpoint IDs and OS default
+  endpoint IDs plus endpoint active state in the running node process. A
+  Windows-only MMDevice notification worker now separately receives native
+  endpoint-added/removed/state and default-role callbacks on its own COM MTA
+  thread. Its graph status reports registration availability or startup error,
+  up to 128 recent callbacks since the previous graph read, and a cumulative
+  dropped-event count since service start. The Audio page summarizes the latest
+  five callbacks with endpoint ID, direction/role, and active state when
+  Windows supplies those values. Snapshot comparison deltas remain
+  polling-based; native callback events are distinguishable in the common
+  graph. These observations do not prevent Windows from changing defaults or
+  enforce `KeepSelectedRoutes`. The first polling snapshot establishes a
+  baseline, and restarting the node resets it. Runtime callback behavior still
+  requires Windows validation.
 - A bounded Windows process-loopback capture spike targets a PID and includes
   that process's descendants (target process tree). The module declares and
   checks Windows build 20348 as its minimum supported build. It is an isolated

@@ -146,6 +146,18 @@ type WindowsAudioGraph = {
     endpoints_removed: string[]
     endpoint_states_changed: string[]
     system_defaults_changed: boolean
+    notifications?: {
+      status: 'starting' | 'available' | 'unavailable'
+      detail?: string | null
+      dropped_events: number
+      events: Array<{
+        kind: string
+        endpoint_id?: string | null
+        direction?: string | null
+        role?: string | null
+        active?: boolean | null
+      }>
+    }
   }
   truncated: boolean
 }
@@ -1137,7 +1149,26 @@ function WindowsCoreAudioPanel({
               {!changes.endpoints_added.length && !changes.endpoints_removed.length && !changes.endpoint_states_changed.length && !changes.system_defaults_changed ? 'No endpoint/default changes observed' : ''}
             </p>
           )}
-          <p className="text-xs text-oz-muted">Change detection compares graph polls; it does not enforce a device or route policy.</p>
+          {changes?.notifications && (
+            <div className="space-y-1 text-xs text-oz-muted">
+              <p>
+                Native MMDevice notifications: {changes.notifications.status.replaceAll('_', ' ')} · {changes.notifications.events.length} recent event(s) since the previous graph read · {changes.notifications.dropped_events} journal event(s) dropped cumulatively since service start.
+                {changes.notifications.detail ? ` ${changes.notifications.detail}` : ''}
+              </p>
+              {changes.notifications.events.length > 0 && (
+                <p>
+                  Recent callbacks: {changes.notifications.events.slice(-5).map((event) => [
+                    event.kind.replaceAll('_', ' '),
+                    event.endpoint_id ?? (event.kind === 'default_changed' ? 'default cleared' : 'endpoint ID unavailable'),
+                    event.direction,
+                    event.role,
+                    event.active == null ? null : (event.active ? 'active' : 'inactive'),
+                  ].filter(Boolean).join(' · ')).join(' | ')}
+                </p>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-oz-muted">Snapshot differences are poll-based; native callback events are reported separately. Neither path enforces a device or route policy.</p>
         </div>
       )}
 
