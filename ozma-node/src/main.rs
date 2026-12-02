@@ -880,7 +880,7 @@ pub struct Args {
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
-    /// Expansion sensor implementation (`sht31`, embedded `si7021`, or external `device-ir`).
+    /// Expansion sensor implementation (`sht31`, `si7021`, `bme280`, or external `device-ir`).
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
     pub expansion_sensor_type: String,
 
@@ -901,6 +901,15 @@ pub struct Args {
         value_parser = clap::value_parser!(u16)
     )]
     pub expansion_sensor_i2c_address: u16,
+
+    /// BME280 7-bit I²C address override (must be 0x76 or 0x77).
+    #[arg(
+        long,
+        env = "OZMA_BME280_I2C_ADDRESS",
+        default_value = "118",
+        value_parser = clap::value_parser!(u16)
+    )]
+    pub bme280_i2c_address: u16,
 
     /// Opt in to WS2812/SK6812 RGB output on an explicit SPI bus/device.
     #[arg(long, env = "OZMA_RGB_LED_COUNT")]
@@ -4141,6 +4150,24 @@ async fn run() -> std::process::ExitCode {
                             )
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
+                    "bme280" => embedded_devices
+                        .iter()
+                        .find(|artifact| artifact.device_id == "bme280")
+                        .ok_or_else(|| "embedded BME280 device IR artifact is missing".to_owned())
+                        .and_then(|artifact| {
+                            let address = expansion_sensors::validate_configured_address(
+                                args.bme280_i2c_address,
+                                &[0x76, 0x77],
+                                "BME280",
+                            )?;
+                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
+                                artifact,
+                                bus_state.clone(),
+                                bus,
+                                u16::from(address),
+                            )
+                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+                        }),
                     "device-ir" => external_device_ir
                         .as_ref()
                         .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
@@ -4153,7 +4180,7 @@ async fn run() -> std::process::ExitCode {
                             .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
                         }),
                     other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, or device-ir"
+                        "unsupported expansion sensor type {other:?}; use sht31, si7021, bme280, or device-ir"
                     )),
                 };
             match sensor {

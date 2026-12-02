@@ -8,6 +8,7 @@ use std::path::Path;
 const SI7021: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/si7021.device-artifact.json"));
 const SHT31: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sht31.device-artifact.json"));
 const INA219: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ina219.device-artifact.json"));
+const BME280: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bme280.device-artifact.json"));
 
 /// Load and verify the embedded declarative device catalog. No hardware is
 /// opened; callers may select a definition only after bus capabilities and
@@ -17,6 +18,7 @@ pub fn embedded_catalog() -> Result<Vec<CompiledArtifact>, ArtifactError> {
         decode_artifact(SI7021)?,
         decode_artifact(SHT31)?,
         decode_artifact(INA219)?,
+        decode_artifact(BME280)?,
     ])
 }
 
@@ -65,6 +67,9 @@ mod tests {
         assert!(catalog
             .iter()
             .any(|artifact| artifact.device_id == "ina219"));
+        assert!(catalog
+            .iter()
+            .any(|artifact| artifact.device_id == "bme280"));
     }
 
     #[test]

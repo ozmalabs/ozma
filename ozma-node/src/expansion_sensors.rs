@@ -36,15 +36,36 @@ pub async fn run_sampler(sensor: Arc<dyn ExpansionSensor>, shutdown: Cancellatio
     }
 }
 
+/// Validate an address against those supported by a declarative device
+/// definition. The generic IR adapter separately checks the operator's
+/// allowlist for the selected address.
+pub fn validate_configured_address(
+    address: u16,
+    supported: &[u16],
+    device_name: &str,
+) -> Result<u8, String> {
+    if supported.contains(&address) {
+        return u8::try_from(address)
+            .map_err(|_| format!("{device_name} I²C address must fit 7-bit form"));
+    }
+    let choices = supported
+        .iter()
+        .map(|value| format!("0x{value:02x}"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    Err(format!(
+        "{device_name} address must be {choices}, got 0x{address:02x}"
+    ))
+}
+
 /// SHT31 has two legal 7-bit I²C addresses. Transactions are handled by the
 /// generic device IR runner; this validator remains for the legacy CLI option.
 pub fn validate_address(address: u16) -> Result<u8, String> {
-    match address {
-        SHT31_DEFAULT_ADDRESS | SHT31_ALT_ADDRESS => Ok(address as u8),
-        _ => Err(format!(
-            "SHT31 address must be 0x44 or 0x45, got 0x{address:02x}"
-        )),
-    }
+    validate_configured_address(
+        address,
+        &[SHT31_DEFAULT_ADDRESS, SHT31_ALT_ADDRESS],
+        "SHT31",
+    )
 }
 
 #[cfg(test)]
@@ -56,5 +77,18 @@ mod tests {
         assert!(validate_address(0x40).is_err());
         assert!(validate_address(0x44).is_ok());
         assert!(validate_address(0x45).is_ok());
+    }
+
+    #[test]
+    fn validates_supported_bme280_address_configuration() {
+        assert_eq!(
+            validate_configured_address(0x76, &[0x76, 0x77], "BME280").unwrap(),
+            0x76
+        );
+        assert_eq!(
+            validate_configured_address(0x77, &[0x76, 0x77], "BME280").unwrap(),
+            0x77
+        );
+        assert!(validate_configured_address(0x75, &[0x76, 0x77], "BME280").is_err());
     }
 }

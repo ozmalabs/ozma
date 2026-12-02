@@ -180,6 +180,10 @@ and checked by the same IR runtime; `ozma-device-run` also accepts
 `--control-params JSON`. The node control service currently exposes logical
 I²C maps; use the standalone runner for SPI/UART mappings and other configured
 bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
+The datasheet-accepted BME280 definition is also compiled into the embedded
+catalog and can be selected with `--expansion-sensor-type bme280`; its
+`--bme280-i2c-address` override accepts only `0x76` or `0x77` and still
+requires the matching exact node I²C allowlist entry.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
@@ -332,11 +336,12 @@ demonstrates bounded classic-CAN receive and signal decoding for an explicitly
 inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
 Both compiler/interpreter transcript tests pass. Commit `27a1a19`.
 
-**BME280 fixture:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
-is a full compilable external I²C sensor definition and is accepted through
-the compiler/artifact path. The node can load it with the generic I²C sensor
-provider; it is not yet a built-in catalog entry. Its Renode calibration limit
-and vector coverage are documented above. Commit `afc8c36`.
+**BME280 embedded provider:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
+is compiled into the node catalog and runs through the generic I²C sensor
+provider without a BME280-specific Rust driver. The same definition remains
+usable through the external artifact path. Its Renode calibration limit and
+vector coverage are documented above. The built-in selector and 0x76/0x77
+address override are covered by the node provider tests.
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the

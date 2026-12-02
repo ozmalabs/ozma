@@ -568,6 +568,156 @@ mod tests {
         }
     }
 
+    struct Bme280Bus {
+        reads: Mutex<VecDeque<(Vec<u8>, Vec<u8>)>>,
+    }
+
+    impl i2c::I2cBackend for Bme280Bus {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            unreachable!()
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            unreachable!()
+        }
+
+        fn rdwr(
+            &self,
+            address: u16,
+            messages: &[i2c::I2cRdwrOp],
+        ) -> Result<Vec<Vec<u8>>, BusError> {
+            assert_eq!(address, 1);
+            use i2c::I2cRdwrOpKind::{Read, Write};
+            match messages {
+                [i2c::I2cRdwrOp {
+                    kind: Write(data), ..
+                }] => {
+                    assert!(data == &[0xf2, 1] || data == &[0xf4, 0x49]);
+                    Ok(vec![vec![]])
+                }
+                [i2c::I2cRdwrOp {
+                    kind: Write(command),
+                    ..
+                }, i2c::I2cRdwrOp {
+                    kind: Read(length), ..
+                }] => {
+                    let (expected_command, data) =
+                        self.reads.lock().unwrap().pop_front().ok_or_else(|| {
+                            BusError::IoFailed {
+                                detail: "unexpected BME280 read".into(),
+                            }
+                        })?;
+                    assert_eq!(command, &expected_command);
+                    assert_eq!(*length, data.len());
+                    Ok(vec![vec![], data])
+                }
+                _ => panic!("unexpected BME280 transaction: {messages:?}"),
+            }
+        }
+    }
+
+    fn bme280_registers() -> VecDeque<(Vec<u8>, Vec<u8>)> {
+        let le16 = |value: i64| (value as i16).to_le_bytes().to_vec();
+        let t = [27_504, 26_435, -1_000];
+        let p = [
+            36_477, -10_685, 3_024, 2_855, 140, -7, 15_500, -14_600, 6_000,
+        ];
+        let mut calib_lo = Vec::new();
+        calib_lo.extend(le16(t[0]));
+        for value in &t[1..] {
+            calib_lo.extend(le16(*value));
+        }
+        for value in p {
+            calib_lo.extend(le16(value));
+        }
+        calib_lo.extend([0, 75]);
+        let h = [362_i64, 0, 325, 50, 30];
+        let mut calib_hi = le16(h[0]);
+        calib_hi.extend([
+            h[1] as u8,
+            (h[2] >> 4) as u8,
+            ((h[2] & 0xf) | ((h[3] & 0xf) << 4)) as u8,
+            (h[3] >> 4) as u8,
+            h[4] as u8,
+        ]);
+        let adc_p = 415_148_u32;
+        let adc_t = 519_888_u32;
+        let adc_h = 32_257_u16;
+        let measurement = vec![
+            (adc_p >> 12) as u8,
+            (adc_p >> 4) as u8,
+            ((adc_p & 0xf) << 4) as u8,
+            (adc_t >> 12) as u8,
+            (adc_t >> 4) as u8,
+            ((adc_t & 0xf) << 4) as u8,
+            (adc_h >> 8) as u8,
+            adc_h as u8,
+        ];
+        VecDeque::from([
+            (vec![0xd0], vec![0x60]),
+            (vec![0x88], calib_lo),
+            (vec![0xe1], calib_hi),
+            (vec![0xf7], measurement),
+        ])
+    }
+
+    #[test]
+    fn embedded_bme280_runs_through_generic_sensor_provider() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/bme280.device.json")).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x77".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Bme280Bus {
+                reads: Mutex::new(bme280_registers()),
+            }),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let sensor =
+            DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x77).unwrap();
+        assert_eq!(sensor.sensor_type(), "bme280");
+        assert_eq!(sensor.address(), 0x77);
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["temperature"], 25.08);
+        assert_eq!(latest["values"]["pressure"], 100_653.25);
+        assert_eq!(latest["values"]["relative_humidity"], 63.27);
+        assert_eq!(sensor.history_json().len(), 1);
+    }
+
+    #[test]
+    fn bme280_address_override_requires_exact_operator_allowlist() {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/bme280.device.json")).unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let bus_config = BusConfig::new()
+            .with_i2c_allow(&["1:0x76".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Bme280Bus {
+                reads: Mutex::new(VecDeque::new()),
+            }),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
+        let error = DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x77)
+            .err()
+            .expect("unallowlisted BME280 address must be rejected");
+        assert!(error.contains("not allowlisted"));
+        assert!(error.contains("0x77"));
+    }
+
     fn si_crc8(bytes: &[u8]) -> u8 {
         let mut crc = 0;
         for byte in bytes {

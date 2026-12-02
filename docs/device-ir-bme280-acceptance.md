@@ -20,6 +20,18 @@ pin functions, VDD/VDDIO and I²C constraints, operating/reflow limits, and the
 sleep, standby, and forced-mode current profiles. Each planning, bus, program,
 and output entry has a data-sheet locator in the IR evidence/provenance fields.
 
+The node compiles this definition into its embedded device catalog. Select the
+generic provider with `--expansion-sensor-type bme280` and an explicit bus:
+
+```text
+ozma-node --expansion-sensor-type bme280 --expansion-sensor-i2c-bus 1 \
+  --bme280-i2c-address 118 --i2c-allow 1:0x76
+```
+
+`--bme280-i2c-address` accepts `118` (`0x76`) or `119` (`0x77`); whichever
+address is selected must be present in `--i2c-allow`. The external artifact
+loading path remains available for modified or separately compiled definitions.
+
 ## Proofs and boundaries
 
 The regular test invokes the production `ozma-device-compile` binary, decodes
