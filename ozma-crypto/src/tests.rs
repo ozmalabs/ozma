@@ -341,6 +341,30 @@ fn test_session_replay_rejected() {
 }
 
 #[test]
+fn test_session_invalid_packet_does_not_consume_counter() {
+    let (send_key, recv_key, nonce_seed, session_id) = derive_session_keys(
+        &DH_SECRET,
+        &CTRL_EPH_PUB,
+        &NODE_EPH_PUB,
+        "ctrl-01",
+        "node-01",
+    );
+    let mut ctrl = SessionState::new("node-01".into(), send_key, recv_key, nonce_seed, session_id);
+    let mut node = SessionState::new("ctrl-01".into(), recv_key, send_key, nonce_seed, session_id);
+
+    let _ = ctrl.encrypt(PKT_KEYBOARD, b"first");
+    let valid = ctrl.encrypt(PKT_KEYBOARD, b"second");
+    let mut forged = valid.clone();
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    assert!(node.decrypt(&forged).is_none());
+    assert_eq!(
+        node.decrypt(&valid),
+        Some((PKT_KEYBOARD, b"second".to_vec()))
+    );
+}
+
+#[test]
 fn test_session_from_dh() {
     let sess = SessionState::from_dh(
         &DH_SECRET,
