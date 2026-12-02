@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 DRIVE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 REMOTE_SPEC_RE = re.compile(r"^[a-zA-Z0-9._-]+:[a-zA-Z0-9._/@ -]*$")
-VALID_DRIVE_KINDS = frozenset({"mesh", "rclone", "local"})
+VALID_DRIVE_KINDS = frozenset({"mesh", "rclone", "local", "ozma_connect"})
 VALID_SYNC_MODES = frozenset({"bidirectional", "upload", "download", "mount"})
 VALID_CONFLICT_POLICIES = frozenset({"keep_both", "prefer_local", "prefer_remote"})
 
@@ -219,10 +219,12 @@ class CloudDriveManager:
         *,
         state_path: str | Path | None = None,
         exec_rclone: ExecRcloneFn | None = None,
+        connect_client: Any | None = None,
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self._state_path = Path(state_path) if state_path is not None else None
         self._exec_rclone: ExecRcloneFn = exec_rclone or _default_exec_rclone
+        self._connect_client = connect_client
         self._now = now_fn
         self._drives: dict[str, CloudDriveConfig] = {}
         self._conflicts: dict[str, list[DriveConflict]] = {}
@@ -503,6 +505,9 @@ class CloudDriveManager:
                 "last_sync_at": drive.last_sync_at,
             }
 
+        if drive.kind == "ozma_connect":
+            return await self._sync_ozma_connect(drive)
+
         # Mesh / local manifest reconciliation
         manifest, total_bytes = self._scan_local_manifest(Path(drive.local_path))
         self._mesh_manifests[drive_id] = manifest
@@ -522,6 +527,115 @@ class CloudDriveManager:
             "peers": list(drive.peers),
             "last_sync_at": drive.last_sync_at,
         }
+
+    async def _sync_ozma_connect(self, drive: CloudDriveConfig) -> dict[str, Any]:
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise CloudDriveError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="cloud_drive.connect_unauthenticated",
+            )
+        prefix = (drive.remote or f"drives/{drive.drive_id}").strip("/")
+        local_root = Path(drive.local_path).resolve()
+        local_manifest, local_bytes = self._scan_local_manifest(local_root)
+
+        remote_objs = await self._connect_client.list_storage_objects(prefix=f"{prefix}/")
+        remote_by_rel: dict[str, dict[str, Any]] = {}
+        for obj in remote_objs:
+            key = str(obj.get("key") or "")
+            if key.startswith(f"{prefix}/"):
+                rel = key[len(prefix) + 1 :]
+                if rel:
+                    remote_by_rel[rel] = obj
+
+        uploaded = 0
+        downloaded = 0
+        transferred_bytes = 0
+
+        if drive.sync_mode in ("bidirectional", "upload"):
+            for rel, local_sha in local_manifest.items():
+                remote_meta = remote_by_rel.get(rel)
+                if remote_meta is None or remote_meta.get("sha256") != local_sha:
+                    data = (local_root / rel).read_bytes()
+                    res = await self._connect_client.upload_storage_object(
+                        f"{prefix}/{rel}",
+                        data,
+                    )
+                    if not res or not res.get("ok"):
+                        drive.last_status = "error"
+                        drive.last_error = f"failed uploading {rel} to Ozma Connect"
+                        self._save_state()
+                        raise CloudDriveError(
+                            drive.last_error,
+                            status_code=502,
+                            code="cloud_drive.connect_upload_failed",
+                        )
+                    uploaded += 1
+                    transferred_bytes += len(data)
+
+        if drive.sync_mode in ("bidirectional", "download"):
+            for rel, remote_meta in remote_by_rel.items():
+                if rel not in local_manifest or (
+                    drive.sync_mode == "download" and local_manifest[rel] != remote_meta.get("sha256")
+                ):
+                    data = await self._connect_client.download_storage_object(f"{prefix}/{rel}")
+                    if data is None:
+                        drive.last_status = "error"
+                        drive.last_error = f"failed downloading {rel} from Ozma Connect"
+                        self._save_state()
+                        raise CloudDriveError(
+                            drive.last_error,
+                            status_code=502,
+                            code="cloud_drive.connect_download_failed",
+                        )
+                    self.write_file(drive.drive_id, rel, data)
+                    downloaded += 1
+                    transferred_bytes += len(data)
+
+        final_manifest, final_bytes = self._scan_local_manifest(local_root)
+        drive.last_sync_at = self._now()
+        drive.last_status = "ok"
+        drive.last_error = None
+        drive.files_synced = len(final_manifest)
+        drive.bytes_transferred += transferred_bytes
+        self._save_state()
+        return {
+            "ok": True,
+            "drive_id": drive.drive_id,
+            "kind": drive.kind,
+            "sync_mode": drive.sync_mode,
+            "prefix": prefix,
+            "uploaded": uploaded,
+            "downloaded": downloaded,
+            "files_synced": drive.files_synced,
+            "bytes_scanned": final_bytes,
+            "last_sync_at": drive.last_sync_at,
+        }
+
+    async def get_connect_quota(self) -> dict[str, Any]:
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise CloudDriveError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="cloud_drive.connect_unauthenticated",
+            )
+        quota = await self._connect_client.get_storage_quota()
+        if quota is None:
+            raise CloudDriveError(
+                "failed to fetch Ozma Connect storage quota",
+                status_code=502,
+                code="cloud_drive.connect_unavailable",
+            )
+        return quota
+
+    async def list_connect_objects(self, prefix: str = "") -> list[dict[str, Any]]:
+        if self._connect_client is None or not getattr(self._connect_client, "authenticated", False):
+            raise CloudDriveError(
+                "Ozma Connect account is not authenticated",
+                status_code=401,
+                code="cloud_drive.connect_unauthenticated",
+            )
+        return await self._connect_client.list_storage_objects(prefix=prefix)
 
     @staticmethod
     def _build_rclone_sync_args(drive: CloudDriveConfig) -> list[str]:
@@ -684,6 +798,20 @@ def build_cloud_drive_router(manager: CloudDriveManager) -> APIRouter:
                 media_type="application/octet-stream",
                 headers={"Content-Disposition": f'attachment; filename="{filename}"'},
             )
+        except CloudDriveError as err:
+            raise _http_err(err) from err
+
+    @router.get("/connect/quota")
+    async def connect_storage_quota() -> dict[str, Any]:
+        try:
+            return await manager.get_connect_quota()
+        except CloudDriveError as err:
+            raise _http_err(err) from err
+
+    @router.get("/connect/objects")
+    async def connect_storage_objects(prefix: str = Query("")) -> dict[str, Any]:
+        try:
+            return {"prefix": prefix, "objects": await manager.list_connect_objects(prefix)}
         except CloudDriveError as err:
             raise _http_err(err) from err
 

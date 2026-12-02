@@ -15,6 +15,7 @@ if _CONTROLLER_DIR not in sys.path:
     sys.path.insert(0, _CONTROLLER_DIR)
 
 from cloud_drive import CloudDriveManager, build_cloud_drive_router  # noqa: E402
+from connect import OzmaConnect  # noqa: E402
 
 
 class FakeClock:
@@ -204,3 +205,175 @@ def test_rejects_denied_roots_and_path_traversal(tmp_path: Path) -> None:
         content=b"nope",
     )
     assert traversal.status_code == 400
+
+
+class _FakeConnectBackend:
+    """In-memory fake Ozma Connect cloud storage backend wired to OzmaConnect._api_request."""
+
+    def __init__(self, *, quota_bytes: int = 10 * 1024 * 1024) -> None:
+        self.quota_bytes = quota_bytes
+        self.objects: dict[str, dict] = {}
+
+    async def handle_request(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        token: str | None = None,
+        retry_401: bool = True,
+    ) -> dict | None:
+        del token, retry_401
+        if method == "GET" and path == "/storage/quota":
+            used = sum(int(item["size"]) for item in self.objects.values())
+            return {
+                "ok": True,
+                "tier": "pro",
+                "quota_bytes": self.quota_bytes,
+                "used_bytes": used,
+                "remaining_bytes": max(0, self.quota_bytes - used),
+                "object_count": len(self.objects),
+            }
+        if method == "GET" and path.startswith("/storage/objects?"):
+            from urllib.parse import parse_qs, urlparse
+
+            qs = parse_qs(urlparse(path).query)
+            prefix = (qs.get("prefix") or [""])[0]
+            items = [
+                {
+                    "key": k,
+                    "size": v["size"],
+                    "sha256": v["sha256"],
+                    "encrypted": v["encrypted"],
+                }
+                for k, v in sorted(self.objects.items())
+                if k.startswith(prefix)
+            ]
+            return {"ok": True, "objects": items}
+        if method == "POST" and path == "/storage/objects":
+            assert body is not None
+            key = body["key"]
+            self.objects[key] = {
+                "key": key,
+                "size": body["size"],
+                "sha256": body["sha256"],
+                "encrypted": body["encrypted"],
+                "data_b64": body["data_b64"],
+            }
+            return {"ok": True, "key": key, "sha256": body["sha256"], "size": body["size"]}
+        if method == "GET" and path.startswith("/storage/objects/"):
+            from urllib.parse import unquote
+
+            key = unquote(path[len("/storage/objects/") :])
+            return self.objects.get(key)
+        if method == "DELETE" and path.startswith("/storage/objects/"):
+            from urllib.parse import unquote
+
+            key = unquote(path[len("/storage/objects/") :])
+            existed = key in self.objects
+            self.objects.pop(key, None)
+            return {"ok": existed}
+        if method == "POST" and path == "/storage/presign":
+            assert body is not None
+            return {
+                "ok": True,
+                "url": f"https://connect.ozma.dev/dl/{body['key']}?ttl={body['ttl_seconds']}",
+                "expires_in": body["ttl_seconds"],
+            }
+        return None
+
+
+async def test_ozma_connect_cloud_storage_client_roundtrip() -> None:
+    backend = _FakeConnectBackend()
+    connect = OzmaConnect(api_base="https://connect.test")
+    connect._authenticated = True
+    connect._token = "test-jwt"
+    connect._api_request = backend.handle_request  # type: ignore[method-assign]
+
+    up = await connect.upload_storage_object(
+        "drives/work/readme.txt",
+        b"connect storage payload",
+        passphrase="correct-horse-battery-staple",
+    )
+    assert up is not None and up["ok"] is True
+
+    quota = await connect.get_storage_quota()
+    assert quota is not None
+    assert quota["object_count"] == 1
+    assert quota["used_bytes"] == len(b"connect storage payload")
+
+    listed = await connect.list_storage_objects(prefix="drives/work/")
+    assert len(listed) == 1
+    assert listed[0]["key"] == "drives/work/readme.txt"
+
+    downloaded = await connect.download_storage_object(
+        "drives/work/readme.txt",
+        passphrase="correct-horse-battery-staple",
+    )
+    assert downloaded == b"connect storage payload"
+
+    presigned = await connect.create_storage_presigned_url("drives/work/readme.txt", ttl_seconds=600)
+    assert presigned is not None and "ttl=600" in presigned["url"]
+
+    assert await connect.delete_storage_object("drives/work/readme.txt") is True
+    assert await connect.list_storage_objects(prefix="drives/work/") == []
+
+
+def test_ozma_connect_cloud_drive_bidirectional_sync_and_quota(tmp_path: Path) -> None:
+    import base64
+
+    backend = _FakeConnectBackend()
+    remote_bytes = b"from-another-device"
+    backend.objects["drives/sync-box/remote.txt"] = {
+        "key": "drives/sync-box/remote.txt",
+        "size": len(remote_bytes),
+        "sha256": hashlib.sha256(remote_bytes).hexdigest(),
+        "encrypted": False,
+        "data_b64": base64.b64encode(remote_bytes).decode(),
+    }
+
+    connect = OzmaConnect(api_base="https://connect.test")
+    connect._authenticated = True
+    connect._token = "test-jwt"
+    connect._api_request = backend.handle_request  # type: ignore[method-assign]
+
+    mgr = CloudDriveManager(
+        state_path=tmp_path / "cloud_drive_state.json",
+        connect_client=connect,
+    )
+    app = FastAPI()
+    app.include_router(build_cloud_drive_router(mgr))
+    client = TestClient(app)
+
+    local_dir = tmp_path / "sync-box"
+    local_dir.mkdir()
+    (local_dir / "local.txt").write_bytes(b"from-local-node")
+
+    create_resp = client.post(
+        "/api/v1/cloud-drive/drives",
+        json={
+            "drive_id": "sync-box",
+            "name": "Connect Sync Box",
+            "kind": "ozma_connect",
+            "local_path": str(local_dir),
+            "remote": "drives/sync-box",
+            "sync_mode": "bidirectional",
+        },
+    )
+    assert create_resp.status_code == 201
+
+    sync_resp = client.post("/api/v1/cloud-drive/drives/sync-box/sync")
+    assert sync_resp.status_code == 200
+    body = sync_resp.json()
+    assert body["uploaded"] == 1
+    assert body["downloaded"] == 1
+    assert body["files_synced"] == 2
+    assert (local_dir / "remote.txt").read_bytes() == remote_bytes
+    assert "drives/sync-box/local.txt" in backend.objects
+
+    quota_resp = client.get("/api/v1/cloud-drive/connect/quota")
+    assert quota_resp.status_code == 200
+    assert quota_resp.json()["object_count"] == 2
+
+    objs_resp = client.get("/api/v1/cloud-drive/connect/objects", params={"prefix": "drives/sync-box/"})
+    assert objs_resp.status_code == 200
+    assert len(objs_resp.json()["objects"]) == 2

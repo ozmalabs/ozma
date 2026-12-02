@@ -14655,7 +14655,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             CloudDriveManager as _CloudDriveManager,
             build_cloud_drive_router as _build_cloud_drive_router,
         )
-    _cloud_drive = cloud_drive_manager if cloud_drive_manager is not None else _CloudDriveManager()
+    _cloud_drive = (
+        cloud_drive_manager
+        if cloud_drive_manager is not None
+        else _CloudDriveManager(connect_client=connect)
+    )
     app.state.cloud_drive_manager = _cloud_drive
     app.include_router(_build_cloud_drive_router(_cloud_drive))
 

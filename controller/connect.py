@@ -849,6 +849,149 @@ class OzmaConnect:
         """Return the current Connect auth token for use in outgoing requests."""
         return self._token
 
+    # ── Ozma Connect Cloud Storage ──────────────────────────────────────────
+
+    @staticmethod
+    def _clean_storage_key(key: str) -> str:
+        clean = (key or "").strip().lstrip("/")
+        if not clean or "\x00" in clean or "\\" in clean or ".." in clean.split("/"):
+            raise ValueError(f"invalid storage key: {key!r}")
+        return clean
+
+    async def get_storage_quota(self) -> dict | None:
+        """Fetch account storage quota and usage from Ozma Connect."""
+        if not self._authenticated:
+            return None
+        return await self._api_get("/storage/quota")
+
+    async def list_storage_objects(self, prefix: str = "", limit: int = 200) -> list[dict]:
+        """List stored objects under an optional key prefix."""
+        if not self._authenticated:
+            return []
+        import urllib.parse
+
+        qs = urllib.parse.urlencode({"prefix": prefix, "limit": max(1, min(int(limit), 1000))})
+        result = await self._api_get(f"/storage/objects?{qs}")
+        if not result:
+            return []
+        objects = result.get("objects", [])
+        return list(objects) if isinstance(objects, list) else []
+
+    async def upload_storage_object(
+        self,
+        key: str,
+        data: bytes,
+        *,
+        content_type: str = "application/octet-stream",
+        passphrase: str = "",
+    ) -> dict | None:
+        """Upload an object to Ozma Connect cloud storage (with optional client-side encryption)."""
+        if not self._authenticated:
+            return None
+        import base64
+        import hashlib
+
+        clean_key = self._clean_storage_key(key)
+        plaintext_sha256 = hashlib.sha256(data).hexdigest()
+        payload_bytes = data
+        encrypted = False
+        if _HAS_NACL and passphrase:
+            import nacl.pwhash
+            import nacl.secret
+            import nacl.utils
+
+            salt = nacl.utils.random(16)
+            secret_key = nacl.pwhash.argon2id.kdf(
+                32,
+                passphrase.encode(),
+                salt,
+                opslimit=nacl.pwhash.argon2id.OPSLIMIT_MODERATE,
+                memlimit=nacl.pwhash.argon2id.MEMLIMIT_MODERATE,
+            )
+            box = nacl.secret.SecretBox(secret_key)
+            payload_bytes = salt + box.encrypt(data)
+            encrypted = True
+
+        return await self._api_post(
+            "/storage/objects",
+            {
+                "key": clean_key,
+                "content_type": content_type,
+                "size": len(data),
+                "sha256": plaintext_sha256,
+                "encrypted": encrypted,
+                "data_b64": base64.b64encode(payload_bytes).decode(),
+            },
+        )
+
+    async def download_storage_object(
+        self,
+        key: str,
+        *,
+        passphrase: str = "",
+    ) -> bytes | None:
+        """Download (and optionally decrypt) an object from Ozma Connect cloud storage."""
+        if not self._authenticated:
+            return None
+        import base64
+        import urllib.parse
+
+        clean_key = self._clean_storage_key(key)
+        encoded = urllib.parse.quote(clean_key, safe="/")
+        result = await self._api_get(f"/storage/objects/{encoded}")
+        if not result or "data_b64" not in result:
+            return None
+        raw = base64.b64decode(result["data_b64"])
+        if result.get("encrypted"):
+            if not passphrase or not _HAS_NACL:
+                return None
+            import nacl.pwhash
+            import nacl.secret
+
+            salt = raw[:16]
+            ciphertext = raw[16:]
+            secret_key = nacl.pwhash.argon2id.kdf(
+                32,
+                passphrase.encode(),
+                salt,
+                opslimit=nacl.pwhash.argon2id.OPSLIMIT_MODERATE,
+                memlimit=nacl.pwhash.argon2id.MEMLIMIT_MODERATE,
+            )
+            box = nacl.secret.SecretBox(secret_key)
+            return bytes(box.decrypt(ciphertext))
+        return raw
+
+    async def delete_storage_object(self, key: str) -> bool:
+        """Delete an object from Ozma Connect cloud storage."""
+        if not self._authenticated:
+            return False
+        import urllib.parse
+
+        clean_key = self._clean_storage_key(key)
+        encoded = urllib.parse.quote(clean_key, safe="/")
+        result = await self._api_delete(f"/storage/objects/{encoded}")
+        return bool(result and result.get("ok"))
+
+    async def create_storage_presigned_url(
+        self,
+        key: str,
+        *,
+        ttl_seconds: int = 3600,
+        method: str = "GET",
+    ) -> dict | None:
+        """Request a short-lived presigned URL for an Ozma Connect storage object."""
+        if not self._authenticated:
+            return None
+        clean_key = self._clean_storage_key(key)
+        return await self._api_post(
+            "/storage/presign",
+            {
+                "key": clean_key,
+                "ttl_seconds": max(1, min(int(ttl_seconds), 7 * 24 * 3600)),
+                "method": method.upper(),
+            },
+        )
+
     # ── API helpers ─────────────────────────────────────────────────────────
 
     async def _api_get_public(self, path: str) -> dict | None:
