@@ -51,6 +51,16 @@ Windows runtime behavior has not yet been qualified.
   policy-chain, and catalog checks only; it did not test installation,
   redistribution, WHQL, or OS compatibility. Evaluation of Thesycon and other
   candidates continues, and the Sysvad decision gate remains open.
+- Hosted Windows SDK SignTool audit run `46933498200` verified the archive
+  SHA-256 for Virtual Audio Driver release 25.7.14, then rejected its catalog
+  under `/kp`: the SignPath Foundation / GlobalSign signing chain does not
+  reach a Microsoft Root Cert. SignTool verified the timestamp and zero files;
+  INF/SYS catalog-membership checks were not reached. The JSON report is
+  retained in the `windows-audio-driver-package-audit-25714` artifact. Reject
+  this exact package for normal-security retail release and integration/
+  packaging. This does not test installation, redistribution, WHQL, revocation,
+  or OS compatibility. The Thesycon and other candidate reviews and the Sysvad
+  decision gate remain open.
 - Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
   must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
   carry output PCM format, master gain/mute, and bounded input refs with gain,

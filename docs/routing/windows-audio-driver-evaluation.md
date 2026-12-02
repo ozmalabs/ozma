@@ -126,9 +126,22 @@ its catalog relationship under kernel policy.
 
 The inspected SYS is AMD64 and the INF selects an `NTamd64` Windows
 build-22000 section. This package evidence does not substantiate the README's
-Windows 10 1903+ or ARM64 compatibility claims. No driver was installed and no
-Windows host was available, so retail-mode trust, actual catalog membership,
-supported OS matrix, and clean installation remain open validation items.
+Windows 10 1903+ or ARM64 compatibility claims. No driver was installed.
+
+#### Hosted Windows kernel-policy audit — 2026-12-03
+
+The manually dispatched [Windows audit run 46933498200](https://github.com/ozmalabs/ozma/actions/runs/46933498200)
+downloaded the pinned 25.7.14 ZIP and verified its SHA-256 against the
+published digest. Windows SDK SignTool found the catalog signature and
+verified its timestamp, but `/kp` rejected the catalog because its signing
+certificate chain does not reach a Microsoft Root Cert. The SignPath
+Foundation / GlobalSign chain therefore fails Ozma's normal-security retail
+kernel-policy gate. SignTool reported zero files successfully verified; the
+INF/SYS catalog-membership checks did not run after catalog verification
+failed. The uploaded `windows-audio-driver-package-audit-25714` JSON artifact
+contains the failure output. This rejects 25.7.14 for normal-security retail
+release and integration/packaging. It does not establish install behavior,
+redistribution rights, WHQL status, revocation state, or OS compatibility.
 
 ### Scream 4.0 candidate review — 2026-12-03
 
@@ -409,6 +422,13 @@ Boot changes, or driver-signature enforcement changes.
   workflow artifact. Reject this package for normal-security retail release;
   the result does not establish installation, redistribution, WHQL, or OS
   compatibility.
+- [x] On hosted Windows, run SignTool `/kp` against the exact 25.7.14 VAD ZIP
+  in workflow run `46933498200`. Its archive SHA-256 passed, but catalog
+  verification failed because the SignPath Foundation / GlobalSign chain did
+  not reach a Microsoft Root Cert. SignTool verified the timestamp and zero
+  files; catalog membership was not reached. Retain the
+  `windows-audio-driver-package-audit-25714` artifact and reject this package
+  for normal-security retail release and integration/packaging.
 - [ ] On Windows, verify the exact `.sys` signature and catalog signature/chain
   with kernel policy, confirm the INF is covered by the signed catalog, and
   record signer, timestamp, revocation, and trust results. Do not substitute
