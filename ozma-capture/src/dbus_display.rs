@@ -835,7 +835,10 @@ impl Encoder {
     }
 
     fn patch_u32(&mut self, offset: usize, value: u32) {
-        if let Some(bytes) = self.buf.get_mut(offset..offset + 4) {
+        let Some(end) = offset.checked_add(4) else {
+            return;
+        };
+        if let Some(bytes) = self.buf.get_mut(offset..end) {
             bytes.copy_from_slice(&value.to_le_bytes());
         }
     }
@@ -3096,6 +3099,14 @@ mod tests {
     fn align_up_does_not_wrap_at_usize_limit() {
         assert_eq!(align_up(usize::MAX - 7, 8), usize::MAX - 7);
         assert_eq!(align_up(usize::MAX, 8), usize::MAX);
+    }
+
+    #[test]
+    fn message_builder_ignores_unrepresentable_patch_range() {
+        let mut builder = Encoder::new();
+        builder.u32(0);
+        builder.patch_u32(usize::MAX, 1);
+        assert_eq!(builder.finish(), 0u32.to_le_bytes());
     }
     use crate::CaptureRegistry;
     use std::sync::atomic::{AtomicUsize, Ordering};
