@@ -36,6 +36,7 @@ pub struct BusStateIo {
     state: BusState,
     i2c_bus_numbers: BTreeMap<String, u16>,
     i2c_addresses: BTreeMap<String, u16>,
+    adc_channels: BTreeMap<String, (String, String)>,
     spi_device_paths: BTreeMap<String, String>,
     serial_services: BTreeMap<String, SerialService>,
     uart_cursors: BTreeMap<String, u64>,
@@ -51,6 +52,7 @@ impl BusStateIo {
             state,
             i2c_bus_numbers,
             i2c_addresses: BTreeMap::new(),
+            adc_channels: BTreeMap::new(),
             spi_device_paths: BTreeMap::new(),
             serial_services: BTreeMap::new(),
             uart_cursors: BTreeMap::new(),
@@ -71,6 +73,13 @@ impl BusStateIo {
     /// adapter and is not encoded as a device-specific runtime branch.
     pub fn with_i2c_addresses(mut self, addresses: BTreeMap<String, u16>) -> Self {
         self.i2c_addresses = addresses;
+        self
+    }
+
+    /// Override logical ADC bindings with an explicit operator-selected IIO
+    /// device and channel. BusState still enforces its exact IIO allowlist.
+    pub fn with_adc_channels(mut self, channels: BTreeMap<String, (String, String)>) -> Self {
+        self.adc_channels = channels;
         self
     }
 
@@ -570,27 +579,19 @@ impl BusStateIo {
         // the requested number of samples and return their integer average so
         // the IR's integer value model remains deterministic.
         let mut total = 0i128;
+        let (device, channel) = self
+            .adc_channels
+            .get(&binding.id)
+            .map(|(device, channel)| (device.as_str(), channel.as_str()))
+            .unwrap_or((device.as_str(), channel.as_str()));
         for _ in 0..samples {
             let reading = self
                 .state
                 .iio_channel(device, channel)
                 .map_err(|error| error.to_string())?;
-            let value = reading
-                .raw
-                .or_else(|| {
-                    reading.processed.and_then(|value| {
-                        value
-                            .is_finite()
-                            .then_some(value.round())
-                            .and_then(|value| {
-                                (value >= i64::MIN as f64 && value <= i64::MAX as f64)
-                                    .then_some(value as i64)
-                            })
-                    })
-                })
-                .ok_or_else(|| {
-                    format!("ADC channel {device}:{channel} did not return an integer reading")
-                })?;
+            let value = reading.raw.ok_or_else(|| {
+                format!("ADC channel {device}:{channel} did not expose a raw IIO reading")
+            })?;
             total = total
                 .checked_add(i128::from(value))
                 .ok_or_else(|| "ADC sample sum overflowed".to_owned())?;
@@ -717,6 +718,11 @@ impl DeviceRunner {
     /// Override IR I²C target addresses using validated operator mappings.
     pub fn with_i2c_addresses(mut self, addresses: BTreeMap<String, u16>) -> Self {
         self.io = self.io.with_i2c_addresses(addresses);
+        self
+    }
+
+    pub fn with_adc_channels(mut self, channels: BTreeMap<String, (String, String)>) -> Self {
+        self.io = self.io.with_adc_channels(channels);
         self
     }
 

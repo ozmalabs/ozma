@@ -42,6 +42,42 @@ pub struct DeviceIrSensor {
 }
 
 impl DeviceIrSensor {
+    /// Bind a single-ADC artifact to an explicitly selected IIO channel.
+    /// The channel must also be present in BusState's exact IIO allowlist.
+    pub fn on_iio_channel(
+        artifact: &CompiledArtifact,
+        bus_state: BusState,
+        binding_id: &str,
+        device: &str,
+        channel: &str,
+    ) -> Result<Self, String> {
+        if artifact.spec.buses.len() != 1 {
+            return Err("IIO sensor provider requires exactly one ADC binding".into());
+        }
+        let binding = &artifact.spec.buses[0];
+        if binding.id != binding_id || !matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }) {
+            return Err("IIO sensor provider requires an ADC binding".into());
+        }
+        let device = crate::buses::iio::parse_device(device).map_err(|error| error.to_string())?;
+        let channel = crate::buses::iio::validate_channel(channel)
+            .map_err(|error| error.to_string())?;
+        if !bus_state.config().iio.allows(&device, &channel) {
+            return Err(format!(
+                "IIO channel {device}:{channel} is not allowlisted; add --iio-allow {device}:{channel}"
+            ));
+        }
+        let channels = BTreeMap::from([(binding_id.to_owned(), (device.clone(), channel.clone()))]);
+        let runner = DeviceRunner::new(artifact, bus_state, BTreeMap::new())
+            .map_err(|error| error.to_string())?
+            .with_adc_channels(channels);
+        Self::with_runner(
+            artifact,
+            runner,
+            None,
+            format!("{}-{device}-{channel}", artifact.device_id),
+        )
+    }
+
     /// Bind a one-wire-only artifact to one operator-selected ROM id. Every
     /// temperature read in the artifact must name that same validated ROM id.
     pub fn on_onewire(
@@ -528,12 +564,76 @@ fn convert_output(output: &Output, value: &IrValue) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{i2c, spi, BusConfig, BusError};
+    use crate::buses::{i2c, spi, BusConfig, BusError, BusState};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
 
     const ONE_WIRE_ROM: &str = "28-000000000001";
+
+    fn adc_artifact() -> CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/adc-input.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn iio_adc_artifact_samples_allowlisted_raw_channel_and_publishes_metrics_history() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let device = temp.path().join("iio:device7");
+        std::fs::create_dir(&device).unwrap();
+        std::fs::write(device.join("in_voltage0_raw"), "137\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device7:voltage0".into()])
+            .unwrap();
+        let sensor = DeviceIrSensor::on_iio_channel(
+            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device7", "voltage0",
+        )
+        .unwrap();
+        assert_eq!(sensor.i2c_address(), None);
+        ExpansionSensor::sample(&sensor).unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["raw"], 137.0);
+        assert_eq!(latest["units"]["raw"], "raw");
+        assert_eq!(sensor.history_json().len(), 1);
+        assert_eq!(sensor.metrics_json().unwrap()["sensor.iio-analog-input.raw"], 137.0);
+    }
+
+    #[test]
+    fn iio_sensor_rejects_channel_without_exact_allowlist_entry_at_construction() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage1".into()])
+            .unwrap();
+        let result = DeviceIrSensor::on_iio_channel(
+            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device0", "voltage0",
+        );
+        assert!(result.err().unwrap().contains("--iio-allow iio:device0:voltage0"));
+    }
+
+    #[test]
+    fn iio_adc_artifact_does_not_publish_processed_values_as_raw() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let device = temp.path().join("iio:device0");
+        std::fs::create_dir(&device).unwrap();
+        std::fs::write(device.join("in_voltage0_input"), "12.5\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage0".into()])
+            .unwrap();
+        let sensor = DeviceIrSensor::on_iio_channel(
+            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device0", "voltage0",
+        ).unwrap();
+        assert!(ExpansionSensor::sample(&sensor).unwrap_err().contains("raw IIO reading"));
+        assert!(sensor.latest_json().is_none());
+    }
 
     fn one_wire_artifact() -> CompiledArtifact {
         let spec: ozma_device_ir::DeviceSpec = serde_json::from_value(serde_json::json!({

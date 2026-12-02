@@ -948,6 +948,11 @@ pub struct Args {
     #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
     pub device_ir_i2c_map: Vec<String>,
 
+    /// Bind one logical ADC bus to an explicit allowlisted IIO device/channel
+    /// (ID:DEVICE:CHANNEL), e.g. adc:iio:device0:voltage0.
+    #[arg(long = "device-ir-iio-map", env = "OZMA_DEVICE_IR_IIO_MAP")]
+    pub device_ir_iio_map: Option<String>,
+
     /// SHT31 7-bit address override (must be 0x44 or 0x45).
     #[arg(
         long,
@@ -2255,9 +2260,10 @@ async fn run() -> std::process::ExitCode {
     if wants_external_device_ir
         && args.expansion_sensor_i2c_bus.is_none()
         && args.device_ir_onewire_rom_id.is_none()
+        && args.device_ir_iio_map.is_none()
     {
         error!(
-            "device IR sensors require --expansion-sensor-i2c-bus or --device-ir-onewire-rom-id"
+            "device IR sensors require --expansion-sensor-i2c-bus, --device-ir-onewire-rom-id, or --device-ir-iio-map"
         );
         return std::process::ExitCode::FAILURE;
     }
@@ -2274,6 +2280,14 @@ async fn run() -> std::process::ExitCode {
         args.ui_accessibility || args.ui_vision || args.ui_cdp_endpoint.is_some();
     if ui_scene_requested && args.profile != NodeProfile::Desktop {
         error!("UI scene providers require --profile desktop");
+        std::process::exit(2);
+    }
+    if args.device_ir_iio_map.is_some()
+        && (!wants_external_device_ir
+            || args.expansion_sensor_i2c_bus.is_some()
+            || args.device_ir_onewire_rom_id.is_some())
+    {
+        error!("--device-ir-iio-map requires --expansion-sensor-type device-ir and cannot be combined with I²C or 1-Wire bindings");
         std::process::exit(2);
     }
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
@@ -4356,7 +4370,45 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
-    let expansion_sensor = if let Some(rom_id) = args.device_ir_onewire_rom_id.as_deref() {
+    let expansion_sensor = if let Some(mapping) = args.device_ir_iio_map.as_deref() {
+        #[cfg(target_os = "linux")]
+        {
+            let result = parse_device_ir_iio_map(mapping).and_then(|(id, device, channel)| {
+                let artifact = external_device_ir.as_ref().ok_or_else(|| {
+                    "--device-ir-artifact is required for IIO device-ir".to_owned()
+                })?;
+                ozma_node::device_ir_sensor::DeviceIrSensor::on_iio_channel(
+                    artifact,
+                    bus_state.clone(),
+                    &id,
+                    &device,
+                    &channel,
+                )
+                .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+            });
+            match result {
+                Ok(sensor) => {
+                    info!(
+                        sensor = sensor.sensor_id(),
+                        sensor_type = sensor.sensor_type(),
+                        "IIO Device IR sensor configured"
+                    );
+                    set_capability(&mut args, &mut config, "sensors", true);
+                    Some(sensor)
+                }
+                Err(error) => {
+                    error!(error = %error, "IIO Device IR sensor configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = mapping;
+            error!("IIO Device IR sensors are supported only on Linux");
+            std::process::exit(2);
+        }
+    } else if let Some(rom_id) = args.device_ir_onewire_rom_id.as_deref() {
         #[cfg(target_os = "linux")]
         {
             let sensor = external_device_ir
@@ -5619,6 +5671,33 @@ fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>,
         }
     }
     Ok(maps)
+}
+
+fn parse_device_ir_iio_map(entry: &str) -> Result<(String, String, String), String> {
+    let (id, target) = entry.split_once(':').unwrap_or(("", ""));
+    let (device, channel) = target.rsplit_once(':').unwrap_or(("", ""));
+    let id = id.trim();
+    if id.is_empty() || device.trim().is_empty() || channel.trim().is_empty() {
+        return Err(format!(
+            "invalid --device-ir-iio-map {entry:?}; expected ID:DEVICE:CHANNEL"
+        ));
+    }
+    let device = ozma_node::buses::iio::parse_device(device)
+        .map_err(|error| format!("invalid IIO device in --device-ir-iio-map: {error}"))?;
+    let channel = ozma_node::buses::iio::validate_channel(channel)
+        .map_err(|error| format!("invalid IIO channel in --device-ir-iio-map: {error}"))?;
+    Ok((id.to_owned(), device, channel))
+}
+
+#[cfg(test)]
+mod device_ir_iio_map_tests {
+    #[test]
+    fn parses_canonical_iio_binding() {
+        assert_eq!(
+            super::parse_device_ir_iio_map("adc:iio:device0:voltage0").unwrap(),
+            ("adc".into(), "iio:device0".into(), "voltage0".into())
+        );
+    }
 }
 
 fn validate_power_device_ir_options(

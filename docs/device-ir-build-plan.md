@@ -379,7 +379,10 @@ demonstrates bounded, averaged raw IIO input while marking hardware-specific
 scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
 demonstrates bounded classic-CAN receive and signal decoding for an explicitly
 inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
-Both compiler/interpreter transcript tests pass. Commit `27a1a19`.
+Both compiler/interpreter transcript tests pass. The ADC artifact also runs
+through generic node sensor sampling with `--device-ir-iio-map` and the exact
+read-only `--iio-allow` target; see
+[`device-ir-adc-acceptance.md`](device-ir-adc-acceptance.md). Commit `27a1a19`.
 
 **BME280 embedded provider:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
 is compiled into the node catalog and runs through the generic I²C sensor
