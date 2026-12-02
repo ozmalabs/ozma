@@ -698,6 +698,11 @@ pub fn parity_router() -> Router {
             "/api/v1/node/parity/backup/restore",
             post(api_backup_restore),
         )
+        .route(
+            "/api/v1/node/parity/peripheral/clipboard",
+            post(api_push_clipboard).get(api_query_clipboard),
+        )
+        .route("/api/v1/node/parity/storage/analyze", post(api_storage_analyze))
         .with_state(state)
 }
 
@@ -723,12 +728,49 @@ async fn api_dispatch(
     State(state): State<NodeParityState>,
     Json(event): Json<TriggerEvent>,
 ) -> Json<serde_json::Value> {
-    let matched = state
+    let flows_snapshot: Vec<TriggerFlow> = state
         .fabric
         .lock()
-        .map(|g| g.dispatch(&event))
+        .map(|g| {
+            let matched = g.dispatch(&event);
+            g.flows
+                .iter()
+                .filter(|f| matched.contains(&f.id))
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
-    Json(serde_json::json!({ "matched_flows": matched }))
+
+    let mut matched_ids = Vec::with_capacity(flows_snapshot.len());
+    let mut executed_actions = Vec::new();
+    for flow in flows_snapshot {
+        matched_ids.push(flow.id.clone());
+        for action in flow.actions {
+            let outcome = match action.kind.as_str() {
+                "audio.mute" => {
+                    let mut audio = state.audio.lock().expect("audio mutex");
+                    let cp = audio.set_crosspoint(&action.target, "master", 0.0, true);
+                    serde_json::json!({ "kind": action.kind, "muted": cp.muted })
+                }
+                "cooling.curve" => {
+                    let duty = evaluate_fan_curve(
+                        &[(30.0, 20.0), (80.0, 100.0)],
+                        &[event.value.unwrap_or(55.0)],
+                        None,
+                        2.0,
+                        None,
+                    );
+                    serde_json::json!({ "kind": action.kind, "duty_pct": duty })
+                }
+                _ => serde_json::json!({ "kind": action.kind, "target": action.target, "dispatched": true }),
+            };
+            executed_actions.push(outcome);
+        }
+    }
+    Json(serde_json::json!({
+        "matched_flows": matched_ids,
+        "executed_actions": executed_actions,
+    }))
 }
 
 async fn api_cooling(Json(req): Json<CoolingEvalReq>) -> Json<serde_json::Value> {
@@ -925,6 +967,37 @@ async fn api_backup_restore(
         })
 }
 
+async fn api_push_clipboard(
+    State(state): State<NodeParityState>,
+    Json(entry): Json<ClipboardEntry>,
+) -> StatusCode {
+    if let Ok(mut guard) = state.mesh.lock() {
+        guard.push_clipboard(entry);
+    }
+    StatusCode::OK
+}
+
+async fn api_query_clipboard(
+    State(state): State<NodeParityState>,
+    Query(q): Query<ClipboardQuery>,
+) -> Json<Vec<ClipboardEntry>> {
+    let guard = state.mesh.lock().expect("mesh mutex");
+    Json(guard.query_clipboard(&q.query, q.pinned_only))
+}
+
+async fn api_storage_analyze(
+    Json(req): Json<StorageAnalyzeReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let mut index = StorageIndex::new();
+    index
+        .scan_dir(Path::new(&req.root_path), &[])
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))))?;
+    Ok(Json(index.build_storage_display_ir(
+        &req.root_path,
+        SystemIndexKind::OzmaNative,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1039,6 +1112,7 @@ mod tests {
         assert_eq!(snap.status(), StatusCode::OK);
 
         let backup = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -1050,5 +1124,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(backup.status(), StatusCode::OK);
+
+        let clip = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/peripheral/clipboard")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"source_node":"desk","format":"text/plain","content":"hello","pinned":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(clip.status(), StatusCode::OK);
+
+        let storage = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/node/parity/storage/analyze")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"root_path":"."}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(storage.status(), StatusCode::OK);
     }
 }
