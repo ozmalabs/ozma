@@ -109,18 +109,21 @@ Windows runtime behavior has not yet been qualified.
   order; graph edits require constructing a new workspace. It does not own a
   callback, capture/render device I/O, or apply routes, and is not evidence of
   real-time performance.
-- `ozma-audio` now also offers an immutable `MixGraphWorkspace` for repeated
-  Float32 block rendering. It validates the graph once, fixes dependency order,
-  preallocates all bus output storage under the existing 8 MiB cap, and requires
-  source blocks in a documented stable order. Repeated renders reuse those
-  buffers; graph edits require constructing a new workspace. This is preparation
-  for a real-time owner, not a real-time scheduler or device route engine.
 - Hosted Windows Rust CI passed audio format conversion in run
   `46935325492`, the encoded graph in `46935533307`, and route/mix-bus widget
   controls plus node APIs in `46938155301`, including the Windows agent/node
   checks, `ozma-audio` tests, and release ZIP build. These runs validate hosted
   software compilation/tests and packaging only; they do not qualify audio
   behavior on physical devices, a driver, or the end-to-end routing gates.
+- Hosted Windows Rust CI run `46941834888` for the reusable `MixGraphWorkspace`
+  passed the Windows agent/node compile checks, focused mute-notification and
+  endpoint-loopback tests, Windows `ozma-audio` and `ozma-agent` tests, and the
+  release ZIP build. It does not establish real-time performance or Windows
+  device behavior. In the same commit, the broader Linux workspace test job
+  failed three unrelated `ozma-node` device-IR tests and three registration
+  parity tests; advisory workspace Clippy/format jobs also failed outside the
+  changed audio files. The dedicated Windows audio workflow is green, but the
+  broader repository CI is not fully green.
 - `ozma-audio` now has backend-neutral graph DTOs, route/default intent types,
   and a durable intent store. Store schema v4 persists a default-off
   `experimental_auto_reconcile` flag per route. The Windows node now starts a
