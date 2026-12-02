@@ -211,3 +211,90 @@ def test_compile_and_export_system_widgets_windows_macos_kde_gnome(tmp_path: Pat
     assert gnome_exp.status_code == 200
     assert (gnome_dir / "metadata.json").exists()
     assert "OzmaWidgetExtension" in (gnome_dir / "extension.js").read_text(encoding="utf-8")
+
+
+def test_full_app_native_sets_standard_and_per_app_hints_and_remote_display_ir(
+    tmp_path: Path,
+) -> None:
+    registry = OzmaAppRegistry(state_path=tmp_path / "apps.json")
+    app = FastAPI()
+    app.include_router(build_ozma_apps_router(registry))
+    client = TestClient(app)
+
+    sets_resp = client.get("/api/v1/apps/native-sets")
+    assert sets_resp.status_code == 200
+    assert set(sets_resp.json()["native_sets"]) >= {
+        "kde-kirigami",
+        "gnome-libadwaita",
+        "winui-adaptive",
+        "swiftui-widgetkit",
+        "compose",
+        "web-html",
+        "remote-display-ir",
+    }
+
+    # Create a custom app with optional multi-set hinting across KDE, GNOME, and Remote Display IR
+    created = client.post(
+        "/api/v1/apps",
+        json={
+            "app_id": "rack-console",
+            "name": "Rack Console",
+            "category": "interactive",
+            "set_hints": {
+                "kde-kirigami": {"navigation": "column-view", "root_component": "Kirigami.ApplicationWindow"},
+                "gnome-libadwaita": {"breakpoint_width": 720, "header": "AdwHeaderBar"},
+                "remote-display-ir": {"overlay_mode": "hud", "z_index": 12},
+            },
+            "widgets_ir": {
+                "schema": "org.ozma.physical-scene/1",
+                "viewport": {"x": 0, "y": 0, "width": 1280, "height": 720},
+                "nodes": [
+                    {
+                        "id": "rack-root",
+                        "role": "card",
+                        "label": "Rack Console",
+                        "children": [
+                            {"id": "power-metric", "role": "metric", "label": "Draw", "value": "340 W"},
+                            {"id": "reboot-btn", "role": "button", "label": "Reboot", "action_id": "rack-reboot"},
+                        ],
+                    }
+                ],
+            },
+        },
+    )
+    assert created.status_code == 201
+
+    # KDE Kirigami merges standard hints + app-specific override
+    kde = client.get("/api/v1/apps/rack-console/render", params={"delivery": "kde-kirigami"})
+    assert kde.status_code == 200
+    kde_ui = kde.json()["native_ui"]
+    assert kde_ui["schema"] == "org.ozma.native-app.kde-kirigami/1"
+    assert kde_ui["hints"]["navigation"] == "column-view"
+    assert kde_ui["hints"]["units"] == "Kirigami.Units"
+    assert "Kirigami.ApplicationWindow" in kde_ui["main_qml"]
+
+    # GNOME Libadwaita merges standard hints + app-specific override
+    gnome = client.get("/api/v1/apps/rack-console/render", params={"delivery": "gnome-libadwaita"})
+    assert gnome.status_code == 200
+    gnome_ui = gnome.json()["native_ui"]
+    assert gnome_ui["hints"]["framework"] == "Libadwaita"
+    assert gnome_ui["hints"]["breakpoint_width"] == 720
+    assert any(c["widget"] == "AdwActionRow" for c in gnome_ui["controls"])
+
+    # WinUI + SwiftUI use standard hints cleanly without app-specific overrides
+    assert client.get("/api/v1/apps/rack-console/render", params={"delivery": "winui-adaptive"}).json()["native_ui"]["hints"]["framework"] == "WinUI3"
+    assert client.get("/api/v1/apps/rack-console/render", params={"delivery": "swiftui-widgetkit"}).json()["native_ui"]["hints"]["framework"] == "SwiftUI"
+
+    # Transmissible Remote Display UI IR frame
+    rd_frame = client.get(
+        "/api/v1/apps/rack-console/remote-display-ir",
+        params={"frame_seq": 42, "overlay_mode": "hud"},
+    )
+    assert rd_frame.status_code == 200
+    frame = rd_frame.json()
+    assert frame["schema"] == "org.ozma.remote-display-ir/1"
+    assert frame["frame_seq"] == 42
+    assert frame["hints"]["overlay_mode"] == "hud"
+    assert frame["hints"]["z_index"] == 12
+    assert frame["viewport"]["width"] == 1280
+    assert len(frame["nodes"]) == 1

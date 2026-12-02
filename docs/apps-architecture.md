@@ -20,3 +20,8 @@ In Ozma, an **App** is an interface composition rather than a siloed binary:
      - `kde-plasmoid` → **KDE Plasma 6 Plasmoid** (`metadata.json` + `contents/ui/main.qml`)
      - `gnome-widget` → **GNOME Shell Extension** (`metadata.json` + `extension.js` GJS)
    - Exposed via `GET /api/v1/apps/system-widgets/hosts`, `GET /api/v1/apps/{app_id}/render?delivery=<target>`, and `POST /api/v1/apps/{app_id}/export-widget`.
+
+6. **Full Applications with Native UI Sets, Standard & Multi-Set Hinting, and Remote Display IR (`controller/native_ui_sets.py`)**:
+   - Full apps (not just small widgets) compile to each platform's native application toolkit: `web-html`, `compose`, `winui-adaptive`, `swiftui-widgetkit`, `kde-kirigami`, `gnome-libadwaita`, and `remote-display-ir`.
+   - `STANDARD_SET_HINTS` provides canonical layout/navigation defaults per set, while optional `set_hints` on an `OzmaAppDefinition` lets an app override hints across multiple native sets simultaneously.
+   - `GET /api/v1/apps/{app_id}/remote-display-ir` emits a transmissible `org.ozma.remote-display-ir/1` frame so any app's UI IR can be transmitted directly over Ozma's remote display transport and composited on a remote display client.

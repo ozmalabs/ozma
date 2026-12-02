@@ -39,6 +39,21 @@ except ImportError:
         export_system_widget_bundle,
     )
 
+try:
+    from native_ui_sets import (
+        NATIVE_UI_SETS,
+        STANDARD_SET_HINTS,
+        compile_app_for_native_set,
+        compile_remote_display_ir_frame,
+    )
+except ImportError:
+    from .native_ui_sets import (
+        NATIVE_UI_SETS,
+        STANDARD_SET_HINTS,
+        compile_app_for_native_set,
+        compile_remote_display_ir_frame,
+    )
+
 APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 VALID_CATEGORIES = frozenset({"interactive", "dashboard", "console", "automation", "custom"})
 VALID_ORIGINS = frozenset({"reference", "user", "connect"})
@@ -55,6 +70,7 @@ VALID_DELIVERY_METHODS = frozenset(
         "macos-widget",
         "kde-plasmoid",
         "gnome-widget",
+        *NATIVE_UI_SETS,
     }
 )
 
@@ -101,10 +117,12 @@ class OzmaAppDefinition:
             "macos-widget",
             "kde-plasmoid",
             "gnome-widget",
+            *sorted(NATIVE_UI_SETS),
         ]
     )
     fabric_bindings: list[FabricBinding] = field(default_factory=list)
     widgets_ir: dict[str, Any] = field(default_factory=dict)
+    set_hints: dict[str, dict[str, Any]] = field(default_factory=dict)
     connect_app_id: str | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
@@ -458,6 +476,7 @@ class OzmaAppRegistry:
         delivery_methods: list[str] | None = None,
         fabric_bindings: list[dict[str, Any]] | None = None,
         widgets_ir: dict[str, Any] | None = None,
+        set_hints: dict[str, dict[str, Any]] | None = None,
         connect_app_id: str | None = None,
     ) -> OzmaAppDefinition:
         if app_id in self._apps:
@@ -480,6 +499,7 @@ class OzmaAppRegistry:
                 "macos-widget",
                 "kde-plasmoid",
                 "gnome-widget",
+                *sorted(NATIVE_UI_SETS),
             ]
         )
         self._validate_app_fields(
@@ -502,6 +522,7 @@ class OzmaAppRegistry:
             delivery_methods=resolved_deliveries,
             fabric_bindings=bindings,
             widgets_ir=dict(widgets_ir or _ir_scene(app_id, name or app_id, [])),
+            set_hints={k: dict(v) for k, v in (set_hints or {}).items()},
             connect_app_id=connect_app_id,
             created_at=now,
             updated_at=now,
@@ -584,7 +605,23 @@ class OzmaAppRegistry:
         }
         if delivery in SYSTEM_WIDGET_TARGETS:
             payload["system_widget"] = compile_system_widget(app.to_dict(), delivery)
+        if delivery in NATIVE_UI_SETS:
+            payload["native_ui"] = compile_app_for_native_set(app.to_dict(), delivery)
         return payload
+
+    def remote_display_ir(
+        self,
+        app_id: str,
+        *,
+        frame_seq: int = 1,
+        overlay_mode: str | None = None,
+    ) -> dict[str, Any]:
+        app = self.get_app(app_id)
+        return compile_remote_display_ir_frame(
+            app.to_dict(),
+            frame_seq=frame_seq,
+            overlay_mode=overlay_mode,
+        )
 
     def export_system_widget(self, app_id: str, *, target: str, output_dir: str) -> dict[str, Any]:
         if target not in SYSTEM_WIDGET_TARGETS:
@@ -666,6 +703,7 @@ class _CreateAppRequest(BaseModel):
     delivery_methods: list[str] | None = None
     fabric_bindings: list[dict[str, Any]] = Field(default_factory=list)
     widgets_ir: dict[str, Any] | None = None
+    set_hints: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class _UpdateAppRequest(BaseModel):
@@ -721,9 +759,14 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
                 delivery_methods=payload.delivery_methods,
                 fabric_bindings=payload.fabric_bindings,
                 widgets_ir=payload.widgets_ir,
+                set_hints=payload.set_hints,
             ).to_dict()
         except OzmaAppError as err:
             raise _http_err(err) from err
+
+    @router.get("/native-sets")
+    def list_native_sets() -> dict[str, Any]:
+        return {"native_sets": sorted(NATIVE_UI_SETS), "standard_hints": STANDARD_SET_HINTS}
 
     @router.get("/system-widgets/hosts")
     def list_system_widget_hosts() -> dict[str, Any]:
@@ -761,6 +804,7 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
                 delivery_methods=payload.delivery_methods,
                 fabric_bindings=payload.fabric_bindings,
                 widgets_ir=payload.widgets_ir,
+                set_hints=payload.set_hints,
             ).to_dict()
         except OzmaAppError as err:
             raise _http_err(err) from err
@@ -793,6 +837,21 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
                 app_id,
                 target=payload.target,
                 output_dir=payload.output_dir,
+            )
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.get("/{app_id}/remote-display-ir")
+    def get_remote_display_ir(
+        app_id: str,
+        frame_seq: int = Query(1, ge=1),
+        overlay_mode: str | None = Query(None),
+    ) -> dict[str, Any]:
+        try:
+            return registry.remote_display_ir(
+                app_id,
+                frame_seq=frame_seq,
+                overlay_mode=overlay_mode,
             )
         except OzmaAppError as err:
             raise _http_err(err) from err
