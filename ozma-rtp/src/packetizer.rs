@@ -341,7 +341,10 @@ impl H264Packetizer {
         let mut offset = 1usize;
         let mut first = true;
         while offset < nal.len() {
-            let end = (offset + max_fragment).min(nal.len());
+            // `max_fragment` comes from the configured MTU.  Keep the
+            // cursor arithmetic bounded even for callers that construct a
+            // very large configuration value.
+            let end = offset.saturating_add(max_fragment).min(nal.len());
             let last = end == nal.len();
             let mut fu_header = nal_type;
             if first {
@@ -435,6 +438,24 @@ pub fn nals_to_annex_b(nals: &[Vec<u8>]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragment_cursor_saturates_large_payload_limit() {
+        let mut packetizer = H264Packetizer::with_config(
+            1,
+            PacketizerConfig {
+                mtu: MIN_MTU,
+                ..PacketizerConfig::default()
+            },
+        )
+        .unwrap();
+        let mut bodies = Vec::new();
+        packetizer
+            .push_nal_body(&mut bodies, &[0, 1, 2], 0, usize::MAX)
+            .unwrap();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0].len(), 4);
+    }
 
     #[test]
     fn timestamp_clock_is_monotonic() {
