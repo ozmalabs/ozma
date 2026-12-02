@@ -870,6 +870,7 @@ PROXY_CASES = [
     ("get", f"/api/v1/nodes/{NODE_ID}/ui/hints", None, "/ui/hints"),
     ("get", f"/api/v1/nodes/{NODE_ID}/ui/windows", None, "/ui/windows"),
     ("get", f"/api/v1/nodes/{NODE_ID}/power/state", None, "/power/state"),
+    ("get", f"/api/v1/nodes/{NODE_ID}/pd/state", None, "/pd/state"),
     ("post", f"/api/v1/nodes/{NODE_ID}/power/pause", {}, "/power/pause"),
     ("post", f"/api/v1/nodes/{NODE_ID}/power/resume", {}, "/power/resume"),
     ("get", f"/api/v1/nodes/{NODE_ID}/display", None, "/api/v1/connection"),
@@ -2851,6 +2852,8 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
         lambda token, _key: (
             {"sub": "reader", "scopes": ["read"]}
             if token == "read-token"
+            else {"sub": "writer", "scopes": ["write"]}
+            if token == "write-only-token"
             else {"sub": "writer", "scopes": ["read", "write"]}
             if token == "write-token"
             else None
@@ -2869,6 +2872,7 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
 
     read_urls = [
         f"/api/v1/nodes/{NODE_ID}/power/state",
+        f"/api/v1/nodes/{NODE_ID}/pd/state",
         f"/api/v1/nodes/{NODE_ID}/current",
         f"/api/v1/nodes/{NODE_ID}/current/history",
         f"/api/v1/nodes/{NODE_ID}/sensors",
@@ -2877,9 +2881,9 @@ def test_power_current_and_rgb_proxies_require_matching_scopes(
         f"/api/v1/nodes/{NODE_ID}/rgb/state",
     ]
     for url in read_urls:
-        denied = client.get(url, headers={"Authorization": "Bearer write-token"})
+        denied = client.get(url, headers={"Authorization": "Bearer write-only-token"})
         allowed = client.get(url, headers=read_headers)
-        assert denied.status_code == 200
+        assert denied.status_code == 403
         assert allowed.status_code == 200
 
     for url, body in [
@@ -3002,6 +3006,41 @@ def test_per_node_registration_token_wins_over_global(fake_node, tmp_path):
 
     assert response.status_code == 200, response.text
     assert fake_node.requests[-1]["headers"]["authorization"] == "Bearer per-node-token"
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/pd/state")
+    assert response.status_code == 200, response.text
+    assert fake_node.requests[-1]["path"] == "/pd/state"
+    assert fake_node.requests[-1]["headers"]["authorization"] == "Bearer per-node-token"
+
+
+def test_pd_state_proxy_preserves_unconfigured_node_status(fake_node, tmp_path):
+    state = {
+        "available": False,
+        "connected": False,
+        "port": None,
+        "role": "none",
+        "data_role": None,
+        "negotiated_voltage": None,
+        "negotiated_current": None,
+        "max_voltage": None,
+        "max_current": None,
+        "actual_voltage": None,
+        "actual_current": None,
+        "actual_power": None,
+        "cable_5a": None,
+        "device_type": "unknown",
+        "telemetry_source": "linux_typec_sysfs",
+        "error": "Type-C sysfs is not configured",
+    }
+    fake_node.responder = lambda _method, _record: (200, state, "application/json")
+    app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/pd/state")
+
+    assert response.status_code == 200
+    assert response.json() == state
+    assert fake_node.requests[-1]["path"] == "/pd/state"
+    assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
 def test_registration_accepts_token_without_serializing_it(fake_node, tmp_path):

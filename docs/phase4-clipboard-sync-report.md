@@ -32,7 +32,14 @@ nodes that have the same explicit controller `owner_id`.
   including a fake-controller round-trip, local updates, echo suppression, and
   preserving a local change made while a poll is in flight;
   `cargo check -p ozma-node --bin ozma-node --offline` passed.
-- No live multi-node clipboard session was run. The desktop clipboard provider
-  currently targets Linux X11/Wayland; Windows/macOS sync behavior is not
-  validated. The standalone `ozma-clipboard` local IPC/history process remains
-  separate from this latest-text sync path.
+- Live Linux validation ran three real `ozma-node --profile desktop` processes
+  against a disposable controller and separate Xvfb displays. Nodes A and B
+  registered with distinct per-node tokens and the same explicit owner; node C
+  registered with a different owner. Text copied with `xclip` on A arrived on
+  B, text copied on B arrived on A, and neither value arrived on C. The run
+  used throwaway local data and was shut down after the check. The controller
+  emitted an unrelated optional widget-pack load warning during startup; it did
+  not prevent registration or clipboard sync.
+- Live behavior is validated for Linux X11 only. Wayland and Windows/macOS
+  sync behavior are not validated. The standalone `ozma-clipboard` local
+  IPC/history process remains separate from this latest-text sync path.
