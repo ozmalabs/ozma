@@ -20,8 +20,9 @@ use tokio::{
 };
 use uuid::Uuid;
 use webrtc::{
-    api::{media_engine::MediaEngine, APIBuilder},
+    api::{media_engine::MediaEngine, setting_engine::SettingEngine, APIBuilder},
     data_channel::{data_channel_state::RTCDataChannelState, RTCDataChannel},
+    ice::udp_network::{EphemeralUDP, UDPNetwork},
     ice_transport::{ice_candidate::RTCIceCandidateInit, ice_server::RTCIceServer},
     peer_connection::{
         configuration::RTCConfiguration, sdp::session_description::RTCSessionDescription,
@@ -143,6 +144,7 @@ impl ServiceLeaseGuard {
 #[derive(Clone, Default)]
 pub struct AdapterWebRtcOptions {
     pub stun_urls: Vec<String>,
+    pub udp_port_range: Option<(u16, u16)>,
 }
 
 impl AdapterWebRtcOptions {
@@ -153,6 +155,9 @@ impl AdapterWebRtcOptions {
                     || !(url.starts_with("stun:") || url.starts_with("stuns:"))
                     || url.chars().any(char::is_whitespace)
             })
+            || self
+                .udp_port_range
+                .is_some_and(|(minimum, maximum)| minimum < 1024 || maximum < minimum)
         {
             return Err(AdapterHandshakeError::InvalidMessage);
         }
@@ -173,8 +178,15 @@ pub async fn answer_pending_session(
     if pending.service_id != "ozma.controller.ui-api" {
         return Err(AdapterHandshakeError::InvalidMessage);
     }
+    let mut setting_engine = SettingEngine::default();
+    if let Some((minimum, maximum)) = options.udp_port_range {
+        let udp = EphemeralUDP::new(minimum, maximum)
+            .map_err(|_| AdapterHandshakeError::InvalidMessage)?;
+        setting_engine.set_udp_network(UDPNetwork::Ephemeral(udp));
+    }
     let api = APIBuilder::new()
         .with_media_engine(MediaEngine::default())
+        .with_setting_engine(setting_engine)
         .build();
     let ice_servers = if options.stun_urls.is_empty() {
         Vec::new()

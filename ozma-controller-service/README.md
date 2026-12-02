@@ -40,15 +40,17 @@ Run `target/release/ozma-controller-service` with these environment variables:
 | `OZMACONNECT_ADAPTER_SIGNING_KEY_DER_FILE` | Registered Ed25519 PKCS#8 DER app-signing key |
 | `OZMACONNECT_ADAPTER_SERVER_CA_FILE` | Optional private CA PEM for adapter API mTLS |
 | `OZMACONNECT_ADAPTER_STUN_URLS` | Optional comma-separated `stun:`/`stuns:` URLs |
+| `OZMACONNECT_ADAPTER_UDP_PORT_MIN` and `OZMACONNECT_ADAPTER_UDP_PORT_MAX` | Optional inclusive local ICE UDP port range; configure both or neither |
 
 Key files must be regular, non-symlink files no larger than 128 KiB and have
 owner-only permissions on Unix. Keep the process unprivileged, store keys in a
 secret manager or protected files, and run it on the same host/network namespace
-as the controller API. STUN is optional. The adapter uses direct ICE and has no
-fixed UDP port range; validate host firewall/NAT and direct ICE reachability in
-the target deployment before selecting alpha users. TURN is intentionally
-absent until Connect can issue scoped paired-peer credentials and a relay
-enforces them.
+as the controller API. STUN is optional. For a restricted firewall, set both
+UDP range variables to an inclusive range starting at port 1024 or higher and
+open that range to the adapter host; leave both unset to use ephemeral ports.
+Validate NAT mapping and direct ICE reachability in the target deployment
+before selecting alpha users. TURN is intentionally absent until Connect can
+issue scoped paired-peer credentials and a relay enforces them.
 
 ## Local checks
 

@@ -63,6 +63,7 @@ async fn run() -> Result<(), ()> {
         .filter(|url| !url.is_empty())
         .map(str::to_owned)
         .collect();
+    let udp_port_range = optional_udp_port_range()?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     tokio::spawn(async move {
@@ -74,7 +75,10 @@ async fn run() -> Result<(), ()> {
     match run_adapter(
         connect,
         app_signing_key,
-        AdapterWebRtcOptions { stun_urls },
+        AdapterWebRtcOptions {
+            stun_urls,
+            udp_port_range,
+        },
         handler,
         shutdown_rx,
         None,
@@ -97,6 +101,34 @@ fn optional_protected_file(name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, ()>
     match env::var(name) {
         Ok(path) if !path.trim().is_empty() => read_protected_path(Path::new(&path)).map(Some),
         _ => Ok(None),
+    }
+}
+
+fn optional_udp_port_range() -> Result<Option<(u16, u16)>, ()> {
+    let minimum = optional_port("OZMACONNECT_ADAPTER_UDP_PORT_MIN")?;
+    let maximum = optional_port("OZMACONNECT_ADAPTER_UDP_PORT_MAX")?;
+    match (minimum, maximum) {
+        (None, None) => Ok(None),
+        (Some(minimum), Some(maximum)) if minimum >= 1024 && maximum >= minimum => {
+            Ok(Some((minimum, maximum)))
+        }
+        _ => Err(startup_error(
+            "adapter UDP port range configuration is invalid",
+        )),
+    }
+}
+
+fn optional_port(name: &str) -> Result<Option<u16>, ()> {
+    match env::var(name) {
+        Ok(value) if value.trim().is_empty() => Ok(None),
+        Ok(value) => value
+            .parse::<u16>()
+            .map(Some)
+            .map_err(|_| startup_error("adapter UDP port range configuration is invalid")),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(startup_error(
+            "adapter UDP port range configuration is invalid",
+        )),
     }
 }
 
