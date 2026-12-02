@@ -173,8 +173,10 @@ Windows runtime behavior has not yet been qualified.
   remote Ozma App widgets can opt in through a node-level `control_action`
   descriptor. Only the declared `media.*` action and target are dispatched
   through `ControlManager`; seek widgets send normalized slider value and
-  session selector as separate invocation fields. Legacy widget action IDs
-  retain their existing behavior.
+  session selector as separate invocation fields. Widget actions report
+  accepted, unsupported, rejected, or lookup-failure outcomes to the app API
+  and remote widget window. Acceptance is explicitly not confirmation that
+  playback changed. Legacy widget action IDs retain their existing behavior.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
@@ -218,7 +220,11 @@ Windows runtime behavior has not yet been qualified.
   The supported API boundary and virtual-endpoint path are recorded in the
   [Windows default-policy API audit](windows-default-policy-audit.md).
   The target remains stored when missing or when policy changes. This only
-  works when that node has its optional intent store enabled. The Audio page
+  works when that node has its optional intent store enabled. Focused
+  controller tests cover a missing selected output remaining persisted and a
+  truncated endpoint inventory reporting presence as unknown. These tests
+  protect intent/status reporting; they do not enforce the selected target.
+  The Audio page
   also groups stable app identities against output endpoints in a bounded
   app-to-output intent matrix. Matrix cells create/re-enable or disable saved
   routes using stable app/device Plumbs, show the read-only preflight status,
