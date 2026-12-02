@@ -14964,6 +14964,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
     app.include_router(_build_spatial_runtime_router())
 
+    # Unified Audio & Multi-Room Fabric (/api/v1/audio-fabric/*)
+    try:
+        from audio_fabric import (
+            build_audio_fabric_router as _build_audio_fabric_router,
+        )
+    except ImportError:
+        from .audio_fabric import (
+            build_audio_fabric_router as _build_audio_fabric_router,
+        )
+    app.include_router(_build_audio_fabric_router())
+
     # GraphQL API (optional — requires strawberry-graphql)
     if _GRAPHQL_AVAILABLE and _gql_create_router is not None:
         graphql_router = _gql_create_router(state, _auth, mesh_ca)
