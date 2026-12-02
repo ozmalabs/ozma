@@ -123,7 +123,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Status | Evidence / remaining gap |
 |---|---|---|---|
-| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). Remaining gaps are `/display/ws` and `/input/ws`, VBAN microphone/outbound transport, a `capture_device` v4l2loopback feed, and full demo WebRTC wiring; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
+| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). Remaining gaps are `/input/ws`, VBAN microphone/outbound transport, a `capture_device` v4l2loopback feed, and full demo WebRTC wiring; `/display/ws` is now implemented as a bearer-guarded binary JPEG stream; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
 | `virtual_node.py` — multi-VM supervisor, Proxmox/libvirt/QMP discovery, provisioning, agent install, GPU passthrough, ports | `ozma-softnode` / `ozma-virtual-node` | **Partial** | Discovery (`src/discovery/{libvirt,proxmox,qmp_scan}.rs`), port allocation, restart/backoff, `--provision` QMP/display/evdev/audio, guest-agent provisioning, and opt-in child argv forwarding are implemented and tested. `build_child_argv` forwards HLS/codec, display/guest-IP, WebRTC, VNC, USB, Looking Glass, audio, libvirt power/domain, and registration metadata, with `--help` probing and typed unsupported-option warnings. Remaining gaps are live packaged-systemd validation, RTSP/WebTransport host service/firewall setup, and GPU-specific capture validation. |
 | `desktop_node.py` — desktop soft node: HID, audio, screen capture, mDNS | `ozma-node --profile desktop` | **Partial** | PipeWire/X11/portal capture, uinput-first input, audio capture/router, `/status`, `/snapshot`, `/display/info`, `/display/mjpeg`, `/health`, `/api/v1/connection`, metrics are implemented and tested. Gaps: Windows/macOS capture/input and live host validation; audio graph/sweep require a configured router and return typed 503s when unavailable. |
 | `qmp_client.py`, `hid_to_qmp.py` | `ozma-qmp`, `ozma-input` | **Done** | Unit/fake-QMP and Gate 2 live evidence; HID→qcode state machines, shared QMP client, `screendump`, input events. |
@@ -757,7 +757,7 @@ step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
-| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | Newly closed: `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, and a real RFB server. Still: no `/display/ws`/`/input/ws`, inbound-only VBAN with no mic/outbound transport, no v4l2loopback `capture_device` feed, no auth/TLS/Tight VNC. |
+| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | Newly closed: `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, and a real RFB server. New: bearer-guarded `/display/ws` binary JPEG stream with latest-frame delivery, console selection, shared stream cap, and disconnect cleanup. Still: no `/input/ws`, inbound-only VBAN with no mic/outbound transport, no v4l2loopback `capture_device` feed, no auth/TLS/Tight VNC. |
 | `virtual_node.py` — supervisor | `ozma-softnode` / `ozma-virtual-node` | Partial | **Partial** | `build_child_argv` parity is code- and test-complete (125 tests) with an opt-in `--help` probe. Still: GPU passthrough is discovered but not turned into capture/agent argv; no `--libvirt-domain` power/PCI metadata; no live packaged systemd supervisor run; USB is single-VM. |
 | `desktop_node.py` | `ozma-node --profile desktop` | Partial | **Partial** | Core capture/input/audio/routes plus router-backed `/audio/nodes`, `/audio/sweep`, and `/display/mjpeg` are implemented. Still: portal fd/restore-token persistence, Windows/macOS validation, and no-router/live-host coverage. |
 | `gst_webrtc*.py`, `webrtc_*.py` | `controller_compat` WebRTC helper | Partial | **Partial (relocated)** | The canonical worker now lives at `scripts/webrtc/gst_webrtc_worker.py`; `softnode/gst_webrtc_worker.py` is a compatibility shim. Demo wires `--webrtc` with `--webrtc-fit-capture`; two live peers survived a 720x400→1280x800 modeset. Still Python (no native Rust WebRTC), helper can fit the transient boot head, audio unvalidated, geometry absent from `/api/v1/connection`. |
@@ -1509,3 +1509,17 @@ port selection, disconnect reset, missing ports, invalid names, and symlinked
 attribute rejection. No live Type-C hardware was available. This is an OS
 status adapter rather than a chip driver; STUSB4500 I²C support and broader
 USB-PD profiles remain separate and no write operations are exposed.
+
+
+### Read-only display WebSocket follow-up (2026-12-03)
+
+The Rust VM compatibility router now provides bearer-guarded `GET
+/display/ws`, which sends binary JPEG frames (not multipart chunks) using the
+existing capture and console-selection path. Its default is 30 fps; explicit
+`fps` values retain the existing 1–30 clamp. A one-value watch slot replaces
+stale frames for slow clients. The route shares `/video`'s stream cap and
+releases capture resources and its slot when the client disconnects. Multipart
+`/video` and `/display/mjpeg` behavior is unchanged. Focused coverage checks
+JPEG frames, non-active console selection, query/default frame rate, bearer
+authentication, stream-cap enforcement, latest-frame replacement, and
+disconnect cleanup. `/input/ws` remains open.

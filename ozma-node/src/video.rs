@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::display_compat::{SnapshotControl, SnapshotFrame};
@@ -166,7 +166,7 @@ impl VideoContainer {
 const STREAM_QUEUE_DEPTH: usize = 1;
 
 /// Raw `/video` query fields.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct VideoParams {
     /// Console index, label, `Console_N`, or capture source id.
     #[serde(default)]
@@ -807,6 +807,57 @@ pub fn spawn_stream(
     (receiver, task)
 }
 
+/// Start a latest-frame JPEG stream for WebSocket consumers.
+///
+/// Unlike the multipart `/video` queue, this watch channel replaces a pending
+/// JPEG whenever a newer frame arrives. A slow WebSocket client therefore
+/// resumes with the newest frame, matching the legacy `/display/ws` contract.
+/// Dropping the receiver stops capture and releases the same shared stream
+/// slot used by `/video`.
+pub fn spawn_latest_jpeg_stream(
+    control: SnapshotControl,
+    first: SnapshotFrame,
+    options: VideoOptions,
+    guard: VideoStreamGuard,
+) -> (watch::Receiver<Option<Bytes>>, JoinHandle<()>) {
+    let (sender, receiver) = watch::channel(None);
+    let period = Duration::from_secs_f64(1.0 / f64::from(options.fps.max(MIN_FPS)));
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        sender.send_replace(Some(Bytes::from(first.jpeg)));
+        let mut deadline = tokio::time::Instant::now() + period;
+        loop {
+            tokio::select! {
+                _ = sender.closed() => break,
+                _ = tokio::time::sleep_until(deadline) => {}
+            }
+
+            let frame = tokio::select! {
+                result = control.capture() => result,
+                _ = sender.closed() => break,
+            };
+            match frame {
+                Ok(snapshot) => {
+                    sender.send_replace(Some(Bytes::from(snapshot.jpeg)));
+                }
+                Err(error) => {
+                    tracing::debug!(error = %error, "JPEG WebSocket stream ended");
+                    break;
+                }
+            }
+
+            let now = tokio::time::Instant::now();
+            deadline += period;
+            if deadline <= now {
+                deadline = now + period;
+            }
+        }
+
+        control.shutdown().await;
+    });
+    (receiver, task)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -987,6 +1038,42 @@ mod tests {
                 .expect("stream task joins");
             assert_eq!(streams.active(), 0);
         }
+    }
+
+    #[tokio::test]
+    async fn websocket_latest_frame_slot_replaces_stale_pending_jpegs() {
+        let control = SnapshotControl::new(CaptureRegistry::new().with(FakeCaptureProvider::new()))
+            .streaming(Some(DEFAULT_QUALITY));
+        let first = control.capture().await.expect("first real JPEG");
+        let initial = Bytes::copy_from_slice(&first.jpeg);
+        let streams = VideoStreams::new(1);
+        let guard = streams.try_start().expect("stream slot available");
+        let (mut frames, task) = spawn_latest_jpeg_stream(
+            control,
+            first,
+            VideoOptions {
+                fps: MAX_FPS,
+                ..VideoOptions::default()
+            },
+            guard,
+        );
+
+        // Leave the one-value watch unread while several frames are captured.
+        let _ = frames.borrow_and_update();
+        tokio::time::sleep(Duration::from_millis(180)).await;
+        frames.changed().await.expect("latest frame is available");
+        let latest = frames.borrow_and_update().clone().expect("JPEG frame");
+        assert_ne!(
+            latest, initial,
+            "the pending value is not the stale first JPEG"
+        );
+
+        drop(frames);
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("capture task stops after the receiver closes")
+            .expect("capture task joins");
+        assert_eq!(streams.active(), 0, "stream slot is released");
     }
 
     #[test]

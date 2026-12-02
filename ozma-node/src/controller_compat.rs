@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -5322,12 +5323,17 @@ pub struct ConnectionResponse {
 /// `/node/status`, `/ui/hints`, `/agent/metrics`, `/audio/nodes`). Those live
 /// in [`public_router`] and must be merged **after** the guard layer so the
 /// unmodified controller can poll them without a bearer token. Control
-/// surfaces (`/input/*`, `/power/*`, `/audio/*`, `/codec`, `/webrtc/*`, and the
-/// legacy mutating aliases) stay
+/// surfaces (`/display/ws`, `/input/*`, `/power/*`, `/audio/*`, `/codec`,
+/// `/webrtc/*`, and the legacy mutating aliases) stay
 /// here and stay guarded. `GET /ui/scene` is also guarded because its OCR-backed
 /// projection reads guest screen content and can invoke Tesseract.
 pub fn compat_router(state: ConnectionState) -> Router {
     connection_router(state.clone())
+        .merge(
+            Router::new()
+                .route("/display/ws", get(display_ws))
+                .with_state(state.clone()),
+        )
         .merge(typec_router(state.clone()))
         .merge(power_router(state.clone()))
         .merge(input_router(state.clone()))
@@ -6562,6 +6568,112 @@ async fn video_stream(
         HeaderValue::from_str(&options.quality.to_string()).expect("quality is numeric"),
     );
     response
+}
+
+/// Authenticated binary JPEG WebSocket, compatible with the legacy soft node.
+///
+/// The route deliberately lives in [`compat_router`] rather than
+/// [`public_router`]: unlike the public read-only HTTP snapshot/video paths,
+/// this continuously streams guest display content and stays behind the
+/// node's bearer guard.
+async fn display_ws(
+    State(state): State<ConnectionState>,
+    Query(params): Query<VideoParams>,
+    websocket: WebSocketUpgrade,
+) -> Response {
+    let options = match display_ws_options(&params) {
+        Ok(options) => options,
+        Err(error) => {
+            return compat_error_with_remediation(
+                StatusCode::BAD_REQUEST,
+                "video.invalid_query",
+                error.to_string(),
+                Some("Use ?console=<N|label|Console_N|source-id>&fps=1..30&quality=1..100."),
+            );
+        }
+    };
+    if options.codec != VideoCodec::Mjpeg {
+        return compat_error_with_remediation(
+            StatusCode::BAD_REQUEST,
+            "video.websocket_codec_unsupported",
+            "`/display/ws` sends binary JPEG frames; encoded codecs are not supported here."
+                .to_owned(),
+            Some("Omit `codec` or use `codec=mjpeg`; use `/video` for H.264, HEVC, or AV1."),
+        );
+    }
+
+    let control = match video_control(&state, params.console.as_deref(), options.quality).await {
+        Ok(control) => control,
+        Err(error) => return snapshot_error_response(error),
+    };
+    let Some(guard) = state.video_streams.try_start() else {
+        control.shutdown().await;
+        return video_stream_limit_response(&state);
+    };
+    let first = match control.capture().await {
+        Ok(frame) => frame,
+        Err(error) => {
+            control.shutdown().await;
+            drop(guard);
+            return snapshot_error_response(error);
+        }
+    };
+
+    websocket
+        .on_upgrade(move |socket| stream_display_websocket(socket, control, first, options, guard))
+        .into_response()
+}
+
+fn display_ws_options(
+    params: &VideoParams,
+) -> Result<crate::video::VideoOptions, crate::video::VideoQueryError> {
+    let mut params = params.clone();
+    if params.fps.is_none() {
+        params.fps = Some(crate::video::MAX_FPS.to_string());
+    }
+    params.options()
+}
+
+async fn stream_display_websocket(
+    mut socket: WebSocket,
+    control: SnapshotControl,
+    first: SnapshotFrame,
+    options: crate::video::VideoOptions,
+    guard: crate::video::VideoStreamGuard,
+) {
+    let (mut frames, task) = crate::video::spawn_latest_jpeg_stream(control, first, options, guard);
+    loop {
+        tokio::select! {
+            changed = frames.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let frame = frames.borrow_and_update().clone();
+                if let Some(frame) = frame {
+                    if socket.send(Message::Binary(frame.to_vec())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            message = socket.recv() => {
+                match message {
+                    Some(Ok(Message::Ping(payload))) => {
+                        if socket.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(frame))) => {
+                        let _ = socket.send(Message::Close(frame)).await;
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) | None => break,
+                }
+            }
+        }
+    }
+    drop(frames);
+    let _ = task.await;
 }
 
 /// Encoded H.264/HEVC/AV1 branch of `/video`.
@@ -18771,6 +18883,144 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(after.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn display_ws_defaults_to_30_fps_and_clamps_explicit_rates() {
+        assert_eq!(display_ws_options(&VideoParams::default()).unwrap().fps, 30);
+        assert_eq!(
+            display_ws_options(&VideoParams {
+                fps: Some("7".into()),
+                ..VideoParams::default()
+            })
+            .unwrap()
+            .fps,
+            7
+        );
+        assert_eq!(
+            display_ws_options(&VideoParams {
+                fps: Some("120".into()),
+                ..VideoParams::default()
+            })
+            .unwrap()
+            .fps,
+            30
+        );
+    }
+
+    async fn serve_compat_ws_app(
+        state: ConnectionState,
+    ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+        let backend: Arc<dyn ozma_api::NodeBackend> =
+            Arc::new(crate::backend::SessionBackend::new(
+                ozma_protocol::NodeCapabilities::fake(ozma_protocol::NodeId::new("test-node")),
+                ozma_auth::ConsentPolicy::for_machine(ozma_auth::MachineClass::Server),
+            ));
+        let app = ozma_api::router::router_with_sinks_and_extra(
+            backend,
+            None,
+            None,
+            Some("secret-token".to_owned()),
+            Some(compat_router(state)),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (address, task)
+    }
+
+    fn bearer_ws_request(url: String) -> tokio_tungstenite::tungstenite::http::Request<()> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let mut request = url.into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer secret-token".parse().unwrap());
+        request
+    }
+
+    #[tokio::test]
+    async fn display_ws_streams_binary_jpegs_with_bearer_cap_and_console_selection() {
+        use tokio_tungstenite::tungstenite::Message as ClientMessage;
+
+        let streams = VideoStreams::new(1);
+        let state = video_console_state().with_video_streams(streams.clone());
+        let (address, server) = serve_compat_ws_app(state).await;
+        let url = format!("ws://{address}/display/ws?console=Console_1&fps=120");
+
+        let denied = tokio_tungstenite::connect_async(url.as_str())
+            .await
+            .expect_err("display WebSocket requires bearer auth");
+        match denied {
+            tokio_tungstenite::tungstenite::Error::Http(response) => {
+                assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            }
+            error => panic!("unexpected WebSocket auth failure: {error}"),
+        }
+
+        let (mut websocket, _) = tokio_tungstenite::connect_async(bearer_ws_request(url.clone()))
+            .await
+            .expect("authorized WebSocket connects");
+        assert_eq!(streams.active(), 1);
+        let mut received = Vec::new();
+        for _ in 0..3 {
+            let message = tokio::time::timeout(Duration::from_secs(2), websocket.next())
+                .await
+                .expect("frame arrives")
+                .expect("connection remains open")
+                .expect("valid WebSocket frame");
+            let ClientMessage::Binary(jpeg) = message else {
+                panic!("expected binary JPEG frame, got {message:?}");
+            };
+            assert!(jpeg.starts_with(&[0xff, 0xd8]), "frame is not JPEG");
+            assert_eq!(jpeg_size(&jpeg), (64, 48), "Console_1 was selected");
+            received.push(jpeg);
+        }
+        assert!(received.windows(2).any(|pair| pair[0] != pair[1]));
+
+        let rejected = tokio_tungstenite::connect_async(bearer_ws_request(format!(
+            "ws://{address}/display/ws?console=missing"
+        )))
+        .await
+        .expect_err("invalid console is rejected before upgrade");
+        match rejected {
+            tokio_tungstenite::tungstenite::Error::Http(response) => {
+                assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            }
+            error => panic!("unexpected console-selection failure: {error}"),
+        }
+
+        let capped = tokio_tungstenite::connect_async(bearer_ws_request(format!(
+            "ws://{address}/display/ws"
+        )))
+        .await
+        .expect_err("shared video cap applies to WebSocket clients");
+        match capped {
+            tokio_tungstenite::tungstenite::Error::Http(response) => {
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            }
+            error => panic!("unexpected stream-cap failure: {error}"),
+        }
+
+        websocket.close(None).await.unwrap();
+        wait_for_video_idle(&streams).await;
+        let (mut reopened, _) = tokio_tungstenite::connect_async(bearer_ws_request(format!(
+            "ws://{address}/display/ws"
+        )))
+        .await
+        .expect("slot is released after client disconnect");
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), reopened.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap(),
+            ClientMessage::Binary(_)
+        ));
+        reopened.close(None).await.unwrap();
+        wait_for_video_idle(&streams).await;
+        server.abort();
     }
 
     #[tokio::test]
