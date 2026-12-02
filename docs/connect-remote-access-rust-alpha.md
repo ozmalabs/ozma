@@ -8,8 +8,10 @@ scope, and external acceptance gates.
 
 **Alpha status:** the CLI/account and owner-scoped API work is usable without
 administrative privileges. `LinuxConnectTunnel` is an experimental,
-administrator-enabled IP-access option; its kernel WireGuard/TUN setup needs
-root and is not the standard alpha remote-access path. Private Connect now has
+administrator-enabled IP-access option with kernel WireGuard or pinned-TLS
+QUIC transport. Both variants use TUN and host route changes; QUIC removes the
+kernel WireGuard dependency but still needs root and is not the standard alpha
+remote-access path. Private Connect now has
 bounded signaling and proof-checked mTLS admission deployed and synthetically
 accepted in staging. The public Rust client has typed user-bearer signal
 read/write methods, but they are not yet wired to a WebRTC DataChannel or
@@ -110,24 +112,26 @@ signing-key pinning through Connect, and authenticated/encrypted DataChannel
 frames. Windows/macOS compile CI is defined, while native credential-store
 acceptance remains pending before claiming those platforms alpha-supported.
 It accepts only the configured controller
-`10.200.0.254/32` route, a client address in `10.200.0.2`–`10.200.0.253`, a canonical relay key,
-and a resolved relay endpoint. It reports connected only after a recent kernel
-WireGuard handshake and HTTP 200 from the supplied controller `/health` URL.
-Disconnect preserves its kernel handle on stop failure. Revoke revokes the
-server peer even if local stop fails, while retaining the local key so teardown
-can be retried.
+`10.200.0.254/32` route and a client address in `10.200.0.2`–`10.200.0.253`.
+WireGuard requires a canonical relay key; QUIC requires a resolved endpoint and
+pinned certificate fingerprint. It reports connected only after a recent
+WireGuard handshake or established QUIC mesh link and HTTP 200 from the supplied
+controller `/health` URL. Disconnect preserves its tunnel handle on stop
+failure. Revoke removes the server peer even if local stop fails, while
+retaining the local key so teardown can be retried.
 
 `cargo check -p ozma-client` passes with the installed stable Rust toolchain
 and the PipeWire clang include path configured. Formatting and whitespace checks
 also pass. The focused signal API test and complete `ozma-client` test suite
 pass; no DataChannel integration test or real remote service flow has been run.
-The optional
-Linux IP tunnel requires root, `ip`, `wg`, WireGuard kernel support, and an
-unlocked Secret Service; it is not the default alpha path. The CLI currently
-does not start or stop tunnels. Running the whole client as root can select a
-different keyring, so the optional IP mode needs a dedicated native helper and
-explicit privilege/consent flow. That helper does not address the required
-non-admin service-access path.
+The optional Linux IP tunnel requires root, `ip`, a TUN device, and an unlocked
+Secret Service. The WireGuard mode additionally requires `wg` and kernel
+WireGuard support; the QUIC mode uses TLS 1.3 and the advertised certificate
+pin. Neither mode is the default alpha path. The CLI currently does not start
+or stop tunnels. Running the whole client as root can select a different
+keyring, so the optional IP mode needs a dedicated native helper and explicit
+privilege/consent flow. That helper does not address the required no-admin
+service-access path.
 
 ## Exact Connect contract
 

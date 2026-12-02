@@ -2,13 +2,15 @@
 
 **Status:** the Linux `connect-account` CLI supports hidden-prompt invite
 redemption/login, owner-scoped inventory, and logout with an origin-bound
-Secret Service session. The Linux kernel-WireGuard/TUN tunnel is an optional
-administrator-enabled IP mode, not the standard alpha path. Private Connect
-now has bounded grant-bound SDP/ICE signaling and proof-checked mTLS adapter
-admission implemented and synthetic-staging-accepted. The public Rust client
-has typed signal read/write methods, but lacks DataChannel integration; the
-controller adapter and end-to-end non-admin service path remain unimplemented
-and block alpha.
+Secret Service session. The optional Linux routed tunnel now supports both
+kernel WireGuard and a pinned-certificate QUIC transport on current `main`.
+Both use TUN and host route configuration requiring administrator privileges;
+QUIC removes the kernel WireGuard dependency but does not provide the standard
+no-admin alpha path. Private Connect has bounded grant-bound SDP/ICE signaling
+and proof-checked mTLS adapter admission implemented and synthetic-staging-
+accepted. The public Rust client has typed signal read/write methods, but lacks
+DataChannel integration; the controller adapter and end-to-end no-admin service
+path remain unimplemented and block alpha.
 The Rust client details and platform constraints are in
 [`connect-remote-access-rust-alpha.md`](connect-remote-access-rust-alpha.md).
 
@@ -27,9 +29,11 @@ Windows-only; platform-specific userspace transports still need acceptance on
 each supported alpha platform. The standard alpha journey must not depend on a
 Linux-only tunnel adapter.
 
-Keep TUN/kernel WireGuard as a separate optional mode for users who explicitly
-want transparent IP access and can grant host privileges. If the browser setup
-UI controls that optional Linux component, use an explicit native app handoff
+Keep the TUN-based WireGuard and QUIC routed tunnels as separate optional modes
+for users who explicitly want transparent IP access and can grant host
+privileges. QUIC is an implemented transport choice for the current Linux
+`/32` tunnel contract, not the SDK's complete routed mesh roadmap. If the
+browser setup UI controls those optional Linux components, use an explicit native app handoff
 or a narrow loopback protocol with strict origin/CSRF checks, fixed operations,
 and no generic command execution. Any privileged helper must use OS
 authorization and keep Connect credentials outside helper IPC. Private-key
@@ -402,9 +406,16 @@ general setup journey. The optional privileged IP mode has a separate gate.
 
 ### 5. Evaluate QUIC and HTTPS/2 transport resilience
 
-Keep WireGuard as the initial alpha default. After its external-network flow
-passes, prototype alternatives for restrictive networks; do not make either
-alternative a prerequisite for the first WireGuard alpha release.
+The public Rust `main` branch now has a first QUIC transport for the optional
+Linux Connect `/32` tunnel. It uses `ozma-mesh` QUIC DATAGRAM framing, ALPN
+`ozma-mesh/1`, TLS 1.3 certificate pinning, and an in-process loopback packet
+test. The Connect client selects WireGuard when available and advertised, or
+QUIC when WireGuard is unavailable and QUIC config is advertised; explicit
+selection does not silently downgrade. Both paths still require TUN, host
+routes, root, and a controller health probe, so this does not satisfy the
+no-admin alpha requirement. Private Connect does not yet advertise QUIC config
+or manage the corresponding certificate lifecycle, and there is no external
+QUIC flow acceptance. Keep this transport behind that separate routed-IP gate.
 
 - Evaluate raw QUIC DATAGRAM over UDP/443 for unreliable IP packets and
   reliable QUIC streams for control/configuration. Define application packet
@@ -413,7 +424,7 @@ alternative a prerequisite for the first WireGuard alpha release.
   use, unauthenticated-handshake exposure, and MTU behavior. QUIC DATAGRAM frames
   cannot be fragmented; do not use 0-RTT for auth or tunnel payloads until a
   replay-safe design is reviewed.
-- Keep FastAPI in the control plane and prototype QUIC/MASQUE data plane as a
+- Keep FastAPI in the control plane and implement QUIC/MASQUE data plane as a
   separate Rust gateway on the relay host. Connect owns account/device
   authorization and revocation, then supplies the gateway an authenticated,
   short-lived authorized roster. Do not forward packets in FastAPI handlers or
@@ -430,21 +441,28 @@ alternative a prerequisite for the first WireGuard alpha release.
   capsule handling without downgrading or rewriting requests. Restrict proxy
   targets to the authorized controller route and bind the connection to the
   same account/device authorization and revoke behavior.
+- Complete a versioned Connect capability/config response, endpoint and
+  certificate lifecycle, and explicit server-side selection before enabling
+  the existing client QUIC option for any users. Then exercise UDP/443 reachability,
+  authorization freshness, revocation, reconnect, MTU/PMTUD, and failure
+  isolation against the Melbourne relay and representative external networks.
+- The SDK's fuller QUIC/TURN roadmap also includes host/server-reflexive/relay
+  candidates, TURN allocation and refresh, selected-path telemetry, and reuse
+  of TURN for service sessions. These are additional work; the current
+  `ozma-mesh` DATAGRAM path is not MASQUE CONNECT-IP and is not TURN-relayed.
 - Use a versioned capability/transport response and explicit selection logic.
   Fail closed on downgrade, revoked identity, or unsupported policy; never
   expose arbitrary forwarding or LAN routes. Measure latency, throughput,
   CPU/memory, loss, reconnect, MTU, and proxy compatibility. Account for
   head-of-line blocking and nested loss recovery over HTTP/2/TCP.
 
-**Gate:** retain WireGuard as default unless trials show a concrete need for a
-second transport. Enable QUIC or HTTPS/2 only after external acceptance proves
-service identity, account/device authorization, restricted routing, immediate
-revocation, reconnect, MTU handling, failure isolation, and acceptable measured
-performance. Prototype gates: define the control/data-plane contract; run a
-loopback prototype without privileged routing; stage TUN, MTU, loss, and
-reconnect behavior; reject wrong-owner, wrong-key, expired, and replayed tickets;
-prove bounded revoke and restart recovery; then test QUIC on UDP/443 and
-HTTP/2/TCP 443 through representative proxies. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
+**Gate:** keep this routed-IP milestone separate from the no-admin alpha
+service channel. Enable QUIC for selected users only after Connect-side
+advertisement and credentials are implemented and external acceptance proves
+identity, account/device authorization, restricted routing, bounded revocation,
+reconnect, MTU handling, failure isolation, and acceptable measured performance.
+Keep HTTPS/2 MASQUE behind evidence that UDP/443 and TURN cannot serve the
+required networks. References: [Octelium's comparison](https://octelium.com/blog/quic-vs-wireguard-tunneling-vpn-ztna-security), [RFC 9001 (TLS for QUIC)](https://www.rfc-editor.org/rfc/rfc9001.html), [RFC 9221 (QUIC DATAGRAM)](https://www.rfc-editor.org/rfc/rfc9221.html), [RFC 9484 (CONNECT-IP)](https://www.rfc-editor.org/rfc/rfc9484.html), [RFC 9298 (CONNECT-UDP)](https://www.rfc-editor.org/rfc/rfc9298.html), and [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113.html).
 
 ## Explicitly not part of this integration
 
