@@ -94,7 +94,7 @@ fn sample_transcript(frame: Vec<u8>) -> Transcript {
 #[test]
 fn datasheet_vector_checks_big_endian_crc_conversion_and_abi() {
     let artifact = artifact();
-    assert_eq!(artifact.runtime_abi, 4);
+    assert_eq!(artifact.runtime_abi, ozma_device_ir::DEVICE_RUNTIME_ABI);
     assert_eq!(
         artifact.spec.limits.minimum_sampling_interval_ms,
         Some(5000)

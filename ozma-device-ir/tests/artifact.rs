@@ -76,7 +76,7 @@ fn artifact_rejects_tampered_spec_and_incompatible_abi() {
         decode_artifact(&prior_abi),
         Err(ArtifactError::RuntimeAbi {
             found: 3,
-            expected: 4
+            expected: DEVICE_RUNTIME_ABI
         })
     ));
 }
