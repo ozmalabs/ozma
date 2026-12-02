@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { apiFetch } from '../api/client'
 
 const API = '/api/v1'
@@ -28,6 +28,7 @@ interface VBANNodeInfo {
 interface NodeInfo {
   id: string
   host: string
+  api_port?: number | string | null
   audio_vban_port?: number | null
 }
 
@@ -125,6 +126,7 @@ async function windowsAudioJson<T>(path: string, init?: RequestInit): Promise<T>
 }
 
 function WindowsVolumeControls({
+  nodeId,
   id,
   title,
   kind,
@@ -132,6 +134,7 @@ function WindowsVolumeControls({
   canMute,
   lazy = false,
 }: {
+  nodeId: string
   id: string
   title: string
   kind: 'endpoint' | 'stream'
@@ -149,7 +152,7 @@ function WindowsVolumeControls({
 
   const read = useCallback(async () => {
     try {
-      const query = new URLSearchParams({ [field]: id })
+      const query = new URLSearchParams({ node_id: nodeId, [field]: id })
       const data = await windowsAudioJson<WindowsAudioControls>(`${path}?${query}`)
       setControls(data)
       setDraftVolume(data.volume)
@@ -157,7 +160,7 @@ function WindowsVolumeControls({
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read controls')
     }
-  }, [field, id, path])
+  }, [field, id, nodeId, path])
 
   useEffect(() => {
     if (expanded) void read()
@@ -169,7 +172,7 @@ function WindowsVolumeControls({
       const data = await windowsAudioJson<WindowsAudioControls>(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [field]: id, ...update }),
+        body: JSON.stringify({ node_id: nodeId, [field]: id, ...update }),
       })
       setControls(data)
       setDraftVolume(data.volume)
@@ -236,24 +239,52 @@ function WindowsVolumeControls({
 }
 
 function WindowsCoreAudioPanel({
+  nodes,
+  activeNodeId,
   onSupportedChange,
 }: {
+  nodes: NodeInfo[]
+  activeNodeId: string | null
   onSupportedChange: (supported: boolean) => void
 }) {
   const [checked, setChecked] = useState(false)
-  const [hidden, setHidden] = useState(false)
+  const [selectedNodeId, setSelectedNodeId] = useState('')
+  const [unsupportedNode, setUnsupportedNode] = useState(false)
+  const [nonWindowsNode, setNonWindowsNode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [graph, setGraph] = useState<WindowsAudioGraph | null>(null)
   const [appliesRoutes, setAppliesRoutes] = useState(false)
   const [truncated, setTruncated] = useState(false)
+  const audioNodes = useMemo(() => nodes.filter((node) => Boolean(node.api_port)), [nodes])
+
+  useEffect(() => {
+    if (audioNodes.some((node) => node.id === selectedNodeId)) return
+    const preferred = audioNodes.find((node) => node.id === activeNodeId) ?? audioNodes[0]
+    setSelectedNodeId(preferred?.id ?? '')
+    if (preferred) {
+      setChecked(false)
+      setLoading(true)
+    }
+  }, [activeNodeId, audioNodes, selectedNodeId])
 
   const refresh = useCallback(async () => {
+    if (!selectedNodeId) {
+      setGraph(null)
+      setUnsupportedNode(false)
+      setNonWindowsNode(false)
+      setChecked(true)
+      setLoading(false)
+      onSupportedChange(false)
+      return
+    }
     try {
-      const response = await apiFetch(`${API}/audio/graph`)
+      const query = new URLSearchParams({ node_id: selectedNodeId })
+      const response = await apiFetch(`${API}/audio/graph?${query}`)
       if (response.status === 501) {
-        setHidden(true)
+        setGraph(null)
+        setUnsupportedNode(true)
         setChecked(true)
         onSupportedChange(false)
         return
@@ -262,10 +293,22 @@ function WindowsCoreAudioPanel({
         throw new Error(`Windows audio graph unavailable (${response.status})`)
       }
       const data = (await response.json()) as WindowsAudioGraphResponse
+      const hasWindowsAudio = data.graph.backends.some(
+        (backend) => backend.id === 'windows.wasapi' || backend.id === 'windows.gstmtc'
+      )
+      if (!hasWindowsAudio) {
+        setGraph(null)
+        setUnsupportedNode(false)
+        setNonWindowsNode(true)
+        setChecked(true)
+        onSupportedChange(false)
+        return
+      }
       setGraph(data.graph)
       setAppliesRoutes(data.applies_routes)
       setTruncated(Boolean(data.graph.truncated))
-      setHidden(false)
+      setUnsupportedNode(false)
+      setNonWindowsNode(false)
       setChecked(true)
       onSupportedChange(true)
       setError(null)
@@ -273,10 +316,11 @@ function WindowsCoreAudioPanel({
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Windows audio inventory unavailable')
       setChecked(true)
+      onSupportedChange(false)
     } finally {
       setLoading(false)
     }
-  }, [onSupportedChange])
+  }, [onSupportedChange, selectedNodeId])
 
   useEffect(() => {
     void refresh()
@@ -292,7 +336,7 @@ function WindowsCoreAudioPanel({
       await windowsAudioJson('/audio/media/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, action }),
+        body: JSON.stringify({ node_id: selectedNodeId, session_id: sessionId, action }),
       })
       await refresh()
     } catch (e) {
@@ -300,7 +344,6 @@ function WindowsCoreAudioPanel({
     }
   }
 
-  if (hidden) return null
   if (!checked && loading) {
     return <p className="text-xs text-oz-muted">Checking for native Windows audio…</p>
   }
@@ -312,12 +355,47 @@ function WindowsCoreAudioPanel({
   const visibleStreams = streams.slice(0, 40)
   return (
     <section className="space-y-4">
-      <div>
+      {!nonWindowsNode && <div>
         <h2 className="text-lg font-medium text-oz-text">Windows Core Audio</h2>
         <p className="text-sm text-oz-muted mt-1">
           Endpoint and session volume/mute plus advertised media controls. App-to-app routing and PCM capture-to-output are not implemented; no Windows routing matrix is available.
         </p>
+      </div>}
+      <div className="flex items-center gap-3">
+        <label htmlFor="windows-audio-node" className="text-xs text-oz-muted">Audio node</label>
+        <select
+          id="windows-audio-node"
+          value={selectedNodeId}
+          onChange={(event) => {
+            setSelectedNodeId(event.target.value)
+            setChecked(false)
+            setLoading(true)
+          }}
+          className="max-w-sm rounded bg-white/10 px-3 py-2 text-sm text-oz-text"
+        >
+          {audioNodes.length === 0 && <option value="">No nodes with an API port</option>}
+          {audioNodes.map((node) => (
+            <option key={node.id} value={node.id}>{node.id}{node.id === activeNodeId ? ' (active)' : ''}</option>
+          ))}
+        </select>
       </div>
+      {unsupportedNode && (
+        <p className="text-sm text-oz-muted">
+          This node does not provide the Windows audio graph API (501). Select another node to check its audio capabilities.
+        </p>
+      )}
+      {nonWindowsNode && (
+        <p className="text-sm text-oz-muted">
+          This node reports a non-Windows audio graph. Windows Core Audio controls are hidden; the existing PipeWire controls remain available below.
+        </p>
+      )}
+      {!selectedNodeId && (
+        <p className="text-sm text-oz-muted">
+          Register a node with an API port, then select it to inspect its audio capabilities.
+        </p>
+      )}
+      {!unsupportedNode && !nonWindowsNode && selectedNodeId && (
+      <>
       {error && <p className="text-sm text-red-300">{error}</p>}
 
       {graph && (
@@ -365,6 +443,7 @@ function WindowsCoreAudioPanel({
                   </div>
                   {(endpoint.capabilities?.volume || endpoint.capabilities?.mute) && (
                     <WindowsVolumeControls
+                      nodeId={selectedNodeId}
                       id={endpoint.id}
                       title="Endpoint master controls"
                       kind="endpoint"
@@ -399,6 +478,7 @@ function WindowsCoreAudioPanel({
                 </div>
                 {(stream.capabilities?.volume || stream.capabilities?.mute) && (
                   <WindowsVolumeControls
+                    nodeId={selectedNodeId}
                     id={stream.id}
                     title="Session controls"
                     kind="stream"
@@ -457,6 +537,8 @@ function WindowsCoreAudioPanel({
           </div>
         )}
       </div>
+      </>
+      )}
     </section>
   )
 }
@@ -465,32 +547,51 @@ function useAudioData() {
   const [pwNodes, setPwNodes] = useState<Record<string, PipeWireNode>>({})
   const [links, setLinks] = useState<AudioLink[]>([])
   const [vbanNodes, setVbanNodes] = useState<VBANNodeInfo[]>([])
+  const [audioNodes, setAudioNodes] = useState<NodeInfo[]>([])
+  const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    try {
-      const [nodesRes, routesRes, allNodesRes] = await Promise.all([
-        fetch(`${API}/audio/nodes`),
-        fetch(`${API}/audio/routes`),
-        fetch(`${API}/nodes`),
-      ])
-      if (!nodesRes.ok || !routesRes.ok || !allNodesRes.ok) {
-        throw new Error('Failed to fetch audio data')
-      }
-      const nodesData = await nodesRes.json()
-      const routesData = await routesRes.json()
-      const allNodesData = await allNodesRes.json()
+    const [nodesResult, routesResult, allNodesResult] = await Promise.allSettled([
+      apiFetch(`${API}/audio/nodes`),
+      apiFetch(`${API}/audio/routes`),
+      apiFetch(`${API}/nodes`),
+    ])
 
+    const errors: string[] = []
+    const readJson = async (result: PromiseSettledResult<Response>) => {
+      if (result.status !== 'fulfilled' || !result.value.ok) return null
+      try {
+        return await result.value.json()
+      } catch {
+        return null
+      }
+    }
+    const [nodesData, routesData, allNodesData] = await Promise.all([
+      readJson(nodesResult),
+      readJson(routesResult),
+      readJson(allNodesResult),
+    ])
+
+    if (nodesData) {
       setPwNodes(nodesData.nodes ?? {})
-      // /audio/routes returns {routes: [{from, to, link_id}], links: [...]}
-      // Map to AudioLink shape expected by RoutingMatrix
+    } else {
+      setPwNodes({})
+      errors.push('PipeWire audio nodes unavailable')
+    }
+    if (routesData) {
       const rawRoutes: Array<{ from: string | null; to: string | null; link_id: number | null }> =
         routesData.routes ?? []
       setLinks(rawRoutes)
-
-      // Build VBAN list from controller nodes
+    } else {
+      setLinks([])
+      errors.push('PipeWire audio routes unavailable')
+    }
+    if (allNodesData) {
       const nodeList: NodeInfo[] = allNodesData.nodes ?? []
+      setAudioNodes(nodeList)
+      setActiveNodeId(allNodesData.active_node_id ?? null)
       setVbanNodes(
         nodeList.map((n) => ({
           node_id: n.id,
@@ -499,12 +600,14 @@ function useAudioData() {
           enabled: !!n.audio_vban_port,
         }))
       )
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unknown error')
-    } finally {
-      setLoading(false)
+    } else {
+      setAudioNodes([])
+      setActiveNodeId(null)
+      setVbanNodes([])
+      errors.push('Registered audio nodes unavailable')
     }
+    setError(errors.length ? errors.join('; ') : null)
+    setLoading(false)
   }, [])
 
   useEffect(() => {
@@ -513,7 +616,7 @@ function useAudioData() {
     return () => clearInterval(id)
   }, [refresh])
 
-  return { pwNodes, links, vbanNodes, loading, error, refresh }
+  return { pwNodes, links, vbanNodes, audioNodes, activeNodeId, loading, error, refresh }
 }
 
 // ── Volume card ────────────────────────────────────────────────────────────
@@ -707,7 +810,7 @@ function RoutingMatrix({ links }: { links: AudioLink[] }) {
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function Audio() {
-  const { pwNodes, links, vbanNodes, loading, error, refresh } = useAudioData()
+  const { pwNodes, links, vbanNodes, audioNodes, activeNodeId, loading, error, refresh } = useAudioData()
   const [saving, setSaving] = useState<string | null>(null)
   const [windowsAudioSupported, setWindowsAudioSupported] = useState(false)
 
@@ -803,7 +906,11 @@ export default function Audio() {
         </div>
       )}
 
-      <WindowsCoreAudioPanel onSupportedChange={setWindowsAudioSupported} />
+      <WindowsCoreAudioPanel
+        nodes={audioNodes}
+        activeNodeId={activeNodeId}
+        onSupportedChange={setWindowsAudioSupported}
+      />
 
       {loading ? (
         <div className="text-oz-muted text-sm animate-pulse">Loading audio data…</div>

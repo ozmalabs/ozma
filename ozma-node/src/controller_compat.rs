@@ -45,7 +45,7 @@ use futures_util::stream;
 use ozma_audio::{
     next_eq_sink_name, validate_profile, AudioBackendState, AudioDefaultDevices,
     AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioEndpoint, AudioError,
-    AudioCapabilities, AudioDirection, AudioGraph, AudioIntentDocument, AudioIntentStore,
+    AudioCapabilities, AudioDirection, AudioEndpointKind, AudioGraph, AudioIntentDocument, AudioIntentStore,
     AudioMediaCommandResult,
     AudioMediaSession, AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile,
     AudioRoute, AudioRouteStatus, AudioRouter, AudioRuntime, AudioRuntimeStatus,
@@ -10913,6 +10913,9 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     let Some(control) = state.audio.as_ref() else {
         return audio_endpoint_service_unsupported();
     };
+    if control.endpoint_service().is_none() {
+        return audio_router_graph_get(control).await;
+    }
     let Some(endpoint_service) = control.endpoint_service() else {
         return audio_endpoint_service_unsupported();
     };
@@ -11029,6 +11032,227 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
         "graph": graph,
     }))
     .into_response()
+}
+
+/// Build the common graph from the read-only PulseAudio-compatible snapshot.
+/// `pactl` does not expose graph links, so this reports no realized routes.
+async fn audio_router_graph_get(control: &AudioControl) -> Response {
+    let router = match control.router() {
+        Ok(router) => router,
+        Err(response) => return response,
+    };
+    let snapshot = match router.graph().await {
+        Ok(snapshot) => snapshot,
+        Err(error) => return audio_graph_error_response(error),
+    };
+    let intent_document = match control.intent_store() {
+        Some(store) => match store.load() {
+            Ok(document) => document,
+            Err(error) => return audio_intent_error_response(error),
+        },
+        None => AudioIntentDocument::default(),
+    };
+
+    let backend_id = match control.backend() {
+        "pipewire" => "pipewire.pulse",
+        "pulseaudio" => "pulseaudio",
+        other => other,
+    };
+    let route_intent_count = intent_document.routes.len();
+    let graph = pipewire_audio_graph(snapshot, backend_id, intent_document);
+    Json(serde_json::json!({
+        "ok": true,
+        "backend": backend_id,
+        "applies_routes": false,
+        "route_intent_count": route_intent_count,
+        "route_intents_applied": false,
+        "truncated": graph.truncated,
+        "graph": graph,
+    }))
+    .into_response()
+}
+
+fn pipewire_audio_graph(
+    snapshot: ozma_audio::graph::AudioGraphSnapshot,
+    backend_id: &str,
+    intent_document: AudioIntentDocument,
+) -> AudioGraph {
+    let endpoint_id = |name: &str| format!("{backend_id}.endpoint:{name}");
+    let endpoint_ids: std::collections::HashMap<String, String> = snapshot
+        .nodes
+        .iter()
+        .map(|node| (node.name.clone(), endpoint_id(&node.name)))
+        .collect();
+
+    let endpoints: Vec<AudioEndpoint> = snapshot
+        .nodes
+        .iter()
+        .map(|node| {
+            let direction = if node.media_class.eq_ignore_ascii_case("Audio/Sink") {
+                AudioDirection::Sink
+            } else {
+                AudioDirection::Source
+            };
+            let default = match direction {
+                AudioDirection::Sink => snapshot.default_sink.as_deref() == Some(node.name.as_str()),
+                AudioDirection::Source => snapshot.default_source.as_deref() == Some(node.name.as_str()),
+                AudioDirection::Bidirectional => false,
+            };
+            let state = node.state.to_ascii_uppercase();
+            let runtime_status = match state.as_str() {
+                "RUNNING" => AudioRuntimeStatus::Active,
+                "IDLE" | "SUSPENDED" => AudioRuntimeStatus::Idle,
+                _ => AudioRuntimeStatus::Discovered,
+            };
+            AudioEndpoint {
+                id: endpoint_id(&node.name),
+                name: node.description.clone(),
+                kind: AudioEndpointKind::Unknown,
+                direction,
+                active: true,
+                default_roles: Vec::new(),
+                native_channel_configuration: None,
+                capabilities: AudioCapabilities {
+                    capture: direction == AudioDirection::Source,
+                    playback: direction == AudioDirection::Sink,
+                    routing: false,
+                    volume: node.volume_percent.is_some(),
+                    mute: true,
+                    ..AudioCapabilities::default()
+                },
+                runtime: AudioRuntime {
+                    status: runtime_status,
+                    backend: Some(backend_id.to_owned()),
+                    backend_object_id: Some(node.id.to_string()),
+                    detail: Some(format!(
+                        "PulseAudio-compatible state: {}; current default: {}",
+                        node.state,
+                        if default { "yes" } else { "no" }
+                    )),
+                },
+            }
+        })
+        .collect();
+
+    let streams: Vec<AudioStream> = snapshot
+        .streams
+        .iter()
+        .map(|stream| {
+            let direction = if stream.kind == "sink-input" {
+                AudioDirection::Source
+            } else {
+                AudioDirection::Sink
+            };
+            let endpoint = stream
+                .target
+                .as_ref()
+                .and_then(|target| endpoint_ids.get(target))
+                .cloned();
+            AudioStream {
+                id: format!("{backend_id}.stream:{}:{}", stream.kind, stream.index),
+                application_id: format!("{backend_id}.application:{}", stream.application),
+                name: stream.application.clone(),
+                direction,
+                endpoint_id: endpoint,
+                capabilities: AudioCapabilities {
+                    routing: false,
+                    ..AudioCapabilities::default()
+                },
+                runtime: AudioRuntime {
+                    status: if stream.corked {
+                        AudioRuntimeStatus::Idle
+                    } else {
+                        AudioRuntimeStatus::Active
+                    },
+                    backend: Some(backend_id.to_owned()),
+                    backend_object_id: Some(stream.index.to_string()),
+                    detail: Some(format!(
+                        "{}; Pulse stream index is runtime-scoped, not a durable app identity",
+                        if stream.mute { "muted" } else { "unmuted" }
+                    )),
+                },
+            }
+        })
+        .collect();
+
+    let default_output_id = snapshot
+        .default_sink
+        .as_deref()
+        .map(&endpoint_id);
+    let default_input_id = snapshot
+        .default_source
+        .as_deref()
+        .map(&endpoint_id);
+    let truncated = snapshot.truncated;
+    // This snapshot is observational only: pactl does not list actual graph
+    // links, so do not synthesize route realizations from stream targets.
+    let default_policy = intent_document.default_policy;
+    let default_status = match default_policy {
+        AudioDefaultPolicy::FollowSystem | AudioDefaultPolicy::KeepSelectedRoutes => {
+            AudioDefaultStatus::NotApplied
+        }
+    };
+    let routes = intent_document
+        .routes
+        .into_iter()
+        .take(MAX_AUDIO_GRAPH_ROUTES)
+        .map(|route| AudioRoute {
+            id: route.id,
+            source_id: route.source_id,
+            destination_id: route.destination_id,
+            enabled: route.enabled,
+            status: AudioRouteStatus::Unsupported,
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Unsupported,
+                backend: Some(backend_id.to_owned()),
+                backend_object_id: None,
+                detail: Some(
+                    "route intent is stored but the common graph API does not apply desired routes"
+                        .to_owned(),
+                ),
+            },
+        })
+        .collect();
+
+    AudioGraph {
+        schema_version: 1,
+        backends: vec![AudioBackendState {
+            id: backend_id.to_owned(),
+            name: if backend_id == "pipewire.pulse" {
+                "PipeWire PulseAudio compatibility".to_owned()
+            } else {
+                "PulseAudio".to_owned()
+            },
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some(backend_id.to_owned()),
+                backend_object_id: None,
+                detail: Some(
+                    "read-only pactl inventory; graph links and persisted route enforcement are unavailable"
+                        .to_owned(),
+                ),
+            },
+            capabilities: AudioCapabilities {
+                routing: false,
+                volume: endpoints.iter().any(|endpoint| endpoint.capabilities.volume),
+                mute: true,
+                ..AudioCapabilities::default()
+            },
+        }],
+        endpoints,
+        streams,
+        media_sessions: Vec::new(),
+        routes,
+        defaults: AudioDefaultDevices {
+            policy: default_policy,
+            system_output_id: default_output_id,
+            system_input_id: default_input_id,
+            selected_output_id: None,
+            selected_input_id: None,
+            status: default_status,
+        },
+        truncated,
+    }
 }
 
 fn windows_audio_defaults(

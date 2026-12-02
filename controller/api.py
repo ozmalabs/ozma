@@ -3828,6 +3828,97 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Audio endpoints ---
 
+    def _audio_proxy_registered_node(node_id: str) -> Any:
+        if not node_id or not node_id.strip():
+            raise HTTPException(status_code=400, detail="node_id is required")
+        node = state.nodes.get(node_id.strip())
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        if not getattr(node, "api_port", 0):
+            raise HTTPException(status_code=503, detail="Node has no API port")
+        return node
+
+    async def _audio_proxy_json_body(request: Request) -> tuple[Any, dict[str, Any]]:
+        try:
+            payload = await request.json()
+        except Exception as error:
+            raise HTTPException(status_code=400, detail="Invalid JSON body") from error
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Expected a JSON object")
+        node_id = payload.pop("node_id", "")
+        if not isinstance(node_id, str) or not node_id.strip():
+            raise HTTPException(status_code=400, detail="node_id is required")
+        return _audio_proxy_registered_node(node_id), payload
+
+    @app.get("/api/v1/audio/graph")
+    async def proxy_audio_graph(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/graph"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("GET", node, path)
+
+    @app.get("/api/v1/audio/endpoints/controls")
+    async def proxy_audio_endpoint_controls_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/endpoints/controls"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("GET", node, path)
+
+    @app.post("/api/v1/audio/endpoints/controls")
+    async def proxy_audio_endpoint_controls_post(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/endpoints/controls", body)
+
+    @app.get("/api/v1/audio/streams/controls")
+    async def proxy_audio_stream_controls_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/streams/controls"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("GET", node, path)
+
+    @app.post("/api/v1/audio/streams/controls")
+    async def proxy_audio_stream_controls_post(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/streams/controls", body)
+
+    @app.post("/api/v1/audio/media/command")
+    async def proxy_audio_media_command(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/media/command", body)
+
     @app.get("/api/v1/audio/nodes")
     async def list_audio_nodes(request: Request, node_id: str = "") -> Any:
         """List PipeWire audio nodes (sinks + sources) with volume/mute state.
