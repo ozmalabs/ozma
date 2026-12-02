@@ -27,6 +27,13 @@ pub struct SourceArgs {
 
 const MAX_OFFER_BYTES: u64 = 1024 * 1024;
 
+fn rgba_buffer_len(width: usize, height: usize) -> Result<usize> {
+    height
+        .checked_mul(width)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .context("decoded video dimensions overflow RGBA buffer size")
+}
+
 fn read_offer_file(path: &Path) -> Result<Vec<u8>> {
     let mut file =
         File::open(path).with_context(|| format!("opening session offer {}", path.display()))?;
@@ -98,7 +105,7 @@ pub async fn consume_av(
                 };
                 let (width, height) = decoded.dimensions();
                 anyhow::ensure!(width <= 4096 && height <= 2160, "output exceeds 4096×2160");
-                rgba.resize(width * height * 4, 0);
+                rgba.resize(rgba_buffer_len(width, height)?, 0);
                 decoded.write_rgba8(&mut rgba);
                 dimensions = Some((width as u32, height as u32));
                 last_sequence = Some(frame.sequence);
@@ -152,5 +159,11 @@ mod tests {
         let result = read_offer_file(&path);
         let _ = std::fs::remove_file(&path);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn rgba_buffer_size_rejects_overflowing_dimensions() {
+        assert_eq!(rgba_buffer_len(4096, 2160).unwrap(), 4096 * 2160 * 4);
+        assert!(rgba_buffer_len(usize::MAX, usize::MAX).is_err());
     }
 }
