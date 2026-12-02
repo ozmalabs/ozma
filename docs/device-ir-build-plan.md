@@ -155,7 +155,7 @@ This generic external route currently supports I²C sensor scalar outputs;
 other peripheral APIs and bus bindings remain unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
-`6e21da2` added the persistent node runner and I²C/SPI adapters; the external-artifact-loading checkpoint
+`6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
 added external artifact loading through the generic sensor provider. All are
 pushed to `origin/main`.
 
