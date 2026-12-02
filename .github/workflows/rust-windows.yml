@@ -54,9 +54,17 @@ jobs:
           foreach ($direction in @('render', 'capture')) {
             if ($null -eq $report.endpoints.$direction) { throw "Missing $direction endpoint inventory." }
             if ($report.endpoints.$direction -isnot [array]) { throw "$direction endpoint inventory is not an array." }
-            $inventoryCapability = $report.capabilities["${direction}_endpoints"]
-            if (-not $inventoryCapability -or $inventoryCapability.status -notin @('collected', 'partial')) {
-              throw "$direction endpoint enumeration failed: $($inventoryCapability.error)"
+            $capabilityName = "${direction}_endpoints"
+            $capabilityProperty = $report.capabilities.PSObject.Properties[$capabilityName]
+            if ($null -eq $capabilityProperty) {
+              throw "Report is missing the '$capabilityName' capability record."
+            }
+            $inventoryCapability = $capabilityProperty.Value
+            $inventoryStatus = [string]$inventoryCapability.status
+            if ($inventoryStatus -notin @('collected', 'partial')) {
+              $detail = [string]$inventoryCapability.error
+              if (-not $detail) { $detail = 'no error detail was reported' }
+              throw "$direction endpoint enumeration status was '$inventoryStatus': $detail"
             }
             foreach ($endpoint in $report.endpoints.$direction) {
               if (-not $endpoint.id -or -not $endpoint.state) {
@@ -65,13 +73,19 @@ jobs:
             }
           }
           foreach ($name in @('host', 'core_audio', 'audio_driver_inventory', 'render_endpoints', 'capture_endpoints')) {
-            $capability = $report.capabilities.$name
+            $capabilityProperty = $report.capabilities.PSObject.Properties[$name]
+            if ($null -eq $capabilityProperty) { throw "Report is missing the '$name' capability record." }
+            $capability = $capabilityProperty.Value
             if (-not $capability -or $capability.status -notin @('collected', 'partial', 'failed', 'unavailable')) {
               throw "Capability '$name' is missing a recognized status."
             }
           }
-          if ($report.capabilities.core_audio.status -notin @('collected', 'partial')) {
-            throw "Core Audio inventory failed: $($report.capabilities.core_audio.reason)"
+          $coreAudioCapability = $report.capabilities.PSObject.Properties['core_audio'].Value
+          $coreAudioStatus = [string]$coreAudioCapability.status
+          if ($coreAudioStatus -notin @('collected', 'partial')) {
+            $detail = [string]$coreAudioCapability.reason
+            if (-not $detail) { $detail = 'no error detail was reported' }
+            throw "Core Audio inventory status was '$coreAudioStatus': $detail"
           }
           if (-not $report.scope -or $report.scope -notmatch 'does not test acoustic output') {
             throw 'Report scope does not state that this is inventory only.'
