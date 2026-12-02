@@ -64,7 +64,7 @@ pub struct WindowsProcessLoopbackCapture {
     /// Windows captures the selected process and its descendants as one tree.
     pub includes_process_tree: bool,
     pub format: ProcessLoopbackFormat,
-    pub chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
+    chunks: Option<mpsc::Receiver<Result<ProcessLoopbackChunk, String>>>,
     cancel: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -104,7 +104,7 @@ impl WindowsProcessLoopbackCapture {
             target_pid,
             includes_process_tree: true,
             format,
-            chunks: chunk_rx,
+            chunks: Some(chunk_rx),
             cancel,
             worker: Some(worker),
         })
@@ -117,6 +117,16 @@ impl WindowsProcessLoopbackCapture {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+
+    /// Transfer the bounded chunk receiver to the render consumer while
+    /// retaining this capture owner for cancellation and worker join.
+    pub fn take_chunks(
+        &mut self,
+    ) -> Result<mpsc::Receiver<Result<ProcessLoopbackChunk, String>>, String> {
+        self.chunks
+            .take()
+            .ok_or_else(|| "process-loopback chunks were already transferred".to_owned())
     }
 }
 

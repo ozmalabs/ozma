@@ -188,6 +188,21 @@ interface AudioIntentDocument {
   default_policy: 'follow_system' | 'keep_selected_routes'
 }
 
+interface WindowsProcessRelay {
+  route_id: string
+  target_process_id: number
+  endpoint_id: string
+  experimental: boolean
+  applies_routes: boolean
+  duplicate_prevention_guaranteed: boolean
+  status: 'experimental_starting' | 'experimental_rendering_unverified' | 'failed' | 'stopped' | string
+  rendered_frames: number
+  dropped_frames: number
+  source_session_poll_interval_ms: number
+  detail?: string | null
+  error?: string | null
+}
+
 function newAudioIntentId(kind: 'app' | 'device' | 'route'): string {
   const random = globalThis.crypto?.randomUUID?.() ??
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -318,6 +333,83 @@ function WindowsVolumeControls({
       {expanded && !controls && !error && <p className="text-xs text-oz-muted">Reading controls…</p>}
       {expanded && error && <p className="text-xs text-red-300">{error}</p>}
       {expanded && busy && <p className="text-xs text-oz-muted">Saving…</p>}
+    </div>
+  )
+}
+
+function WindowsProcessRelayControls({
+  processId,
+  outputEndpoints,
+  relays,
+  selectedEndpointId,
+  pending,
+  onEndpointChange,
+  onStart,
+  onStop,
+}: {
+  processId: number
+  outputEndpoints: WindowsEndpoint[]
+  relays: WindowsProcessRelay[]
+  selectedEndpointId: string
+  pending: boolean
+  onEndpointChange: (endpointId: string) => void
+  onStart: (endpointId: string) => void
+  onStop: (routeId: string) => void
+}) {
+  const relay = [...relays].reverse().find((candidate) =>
+    candidate.status !== 'stopped' && candidate.status !== 'failed'
+  ) ?? [...relays].reverse()[0]
+  const active = Boolean(relay && relay.status !== 'stopped' && relay.status !== 'failed')
+  const statusLabel = relay?.status === 'experimental_starting'
+    ? 'Starting'
+    : relay?.status === 'experimental_rendering_unverified'
+      ? 'Rendering · unverified'
+      : relay?.status === 'failed'
+        ? 'Failed'
+        : relay?.status === 'stopped'
+          ? 'Stopped'
+          : relay?.status
+
+  return (
+    <div className="mt-3 rounded border border-amber-400/15 bg-amber-400/5 p-3 space-y-2">
+      <p className="text-xs font-medium text-amber-100">Experimental relay · PID {processId}</p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
+          Render output
+          <select
+            value={selectedEndpointId}
+            onChange={(event) => onEndpointChange(event.target.value)}
+            disabled={active || pending || outputEndpoints.length === 0}
+            className="rounded bg-white/10 px-2 py-2 text-sm text-oz-text disabled:opacity-50"
+          >
+            {outputEndpoints.length === 0 && <option value="">No output endpoints</option>}
+            {outputEndpoints.map((endpoint) => (
+              <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
+            ))}
+          </select>
+        </label>
+        {active && relay ? (
+          <button
+            onClick={() => onStop(relay.route_id)}
+            disabled={pending}
+            className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text hover:bg-white/20 disabled:opacity-40"
+          >Stop relay</button>
+        ) : (
+          <button
+            onClick={() => onStart(selectedEndpointId)}
+            disabled={pending || !selectedEndpointId}
+            className="rounded bg-amber-400/15 px-3 py-2 text-sm text-amber-100 hover:bg-amber-400/25 disabled:opacity-40"
+          >Start experimental relay</button>
+        )}
+      </div>
+      {relay && (
+        <p className="text-xs text-oz-muted">
+          State: {statusLabel} · {relay.rendered_frames} frames submitted · {relay.dropped_frames} dropped
+        </p>
+      )}
+      {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
+      {relay?.detail && <p className="text-xs text-oz-muted">{relay.detail}</p>}
+      <p className="text-xs text-oz-muted">This controls a transient process relay only; it does not create a durable or applied route.</p>
     </div>
   )
 }
@@ -517,6 +609,10 @@ function WindowsCoreAudioPanel({
   const [intentError, setIntentError] = useState<string | null>(null)
   const [selectedIntentStreamId, setSelectedIntentStreamId] = useState('')
   const [selectedIntentEndpointId, setSelectedIntentEndpointId] = useState('')
+  const [processRelays, setProcessRelays] = useState<WindowsProcessRelay[]>([])
+  const [relayError, setRelayError] = useState<string | null>(null)
+  const [relayActionPending, setRelayActionPending] = useState(false)
+  const [relayEndpointByPid, setRelayEndpointByPid] = useState<Record<string, string>>({})
   const audioNodes = useMemo(() => nodes.filter((node) => Boolean(node.api_port)), [nodes])
   const selectedGraphIsWindows = graphNodeId === selectedNodeId && Boolean(
     graph?.backends.some((backend) => backend.id === 'windows.wasapi' || backend.id === 'windows.gstmtc')
@@ -617,6 +713,67 @@ function WindowsCoreAudioPanel({
       })
     return () => { cancelled = true }
   }, [selectedGraphIsWindows, selectedNodeId])
+
+  const refreshProcessRelays = useCallback(async () => {
+    if (!selectedGraphIsWindows || !selectedNodeId) {
+      setProcessRelays([])
+      setRelayError(null)
+      return
+    }
+    const query = new URLSearchParams({ node_id: selectedNodeId })
+    try {
+      const response = await windowsAudioJson<{ relays: WindowsProcessRelay[] }>(
+        `/audio/process-relays?${query}`
+      )
+      setProcessRelays(response.relays ?? [])
+      setRelayError(null)
+    } catch (error) {
+      setRelayError(error instanceof Error ? error.message : 'Could not read experimental relay status')
+    }
+  }, [selectedGraphIsWindows, selectedNodeId])
+
+  useEffect(() => {
+    void refreshProcessRelays()
+    const id = setInterval(refreshProcessRelays, 1000)
+    return () => clearInterval(id)
+  }, [refreshProcessRelays])
+
+  const startProcessRelay = async (targetProcessId: number, endpointId: string) => {
+    setRelayActionPending(true)
+    setRelayError(null)
+    try {
+      await windowsAudioJson('/audio/process-relays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          node_id: selectedNodeId,
+          target_process_id: targetProcessId,
+          endpoint_id: endpointId,
+        }),
+      })
+      await refreshProcessRelays()
+    } catch (error) {
+      setRelayError(error instanceof Error ? error.message : 'Could not start experimental process relay')
+    } finally {
+      setRelayActionPending(false)
+    }
+  }
+
+  const stopProcessRelay = async (routeId: string) => {
+    setRelayActionPending(true)
+    setRelayError(null)
+    try {
+      const query = new URLSearchParams({ node_id: selectedNodeId })
+      await windowsAudioJson(`/audio/process-relays/${encodeURIComponent(routeId)}?${query}`, {
+        method: 'DELETE',
+      })
+      await refreshProcessRelays()
+    } catch (error) {
+      setRelayError(error instanceof Error ? error.message : 'Could not stop experimental process relay')
+    } finally {
+      setRelayActionPending(false)
+    }
+  }
 
   const saveIntentDocument = async (document: AudioIntentDocument) => {
     setIntentSaving(true)
@@ -735,7 +892,7 @@ function WindowsCoreAudioPanel({
       {!nonWindowsNode && <div>
         <h2 className="text-lg font-medium text-oz-text">Windows Core Audio</h2>
         <p className="text-sm text-oz-muted mt-1">
-          Endpoint and session volume/mute plus advertised media controls. App-to-app routing and PCM capture-to-output are not implemented; no Windows routing matrix is available.
+          Endpoint and session volume/mute plus advertised media controls. Saved routes are not applied; general app-to-app routing and a Windows routing matrix are not available.
         </p>
       </div>}
       <div className="flex items-center gap-3">
@@ -804,6 +961,15 @@ function WindowsCoreAudioPanel({
         </div>
       )}
 
+      {selectedGraphIsWindows && (
+        <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 px-4 py-3 space-y-1">
+          <p className="text-sm font-medium text-amber-100">Experimental process relay</p>
+          <p className="text-xs text-oz-muted">
+            Relays use a transient PID and include its process tree. Session mute coverage polls every 500 ms, so new audio can play before mute and may be duplicated. Whether source mute affects process-loopback capture is unvalidated. This is not an applied or guaranteed route.
+          </p>
+        </div>
+      )}
+
       <div className="space-y-2">
         <h3 className="text-sm font-medium text-oz-text">Audio endpoints</h3>
         {endpoints.length === 0 ? (
@@ -857,6 +1023,7 @@ function WindowsCoreAudioPanel({
 
       <div className="space-y-2">
         <h3 className="text-sm font-medium text-oz-text">Application audio sessions</h3>
+        {relayError && <p className="text-xs text-red-300">Experimental relay: {relayError}</p>}
         {streams.length === 0 ? (
           <p className="text-sm text-oz-muted">No application sessions found.</p>
         ) : (
@@ -887,6 +1054,21 @@ function WindowsCoreAudioPanel({
                     canVolume={Boolean(stream.capabilities?.volume)}
                     canMute={Boolean(stream.capabilities?.mute)}
                     lazy
+                  />
+                )}
+                {stream.direction === 'source' && stream.process_id != null && (
+                  <WindowsProcessRelayControls
+                    processId={stream.process_id}
+                    outputEndpoints={outputEndpoints}
+                    relays={processRelays.filter((relay) => relay.target_process_id === stream.process_id)}
+                    selectedEndpointId={relayEndpointByPid[String(stream.process_id)] ?? outputEndpoints[0]?.id ?? ''}
+                    pending={relayActionPending}
+                    onEndpointChange={(endpointId) => setRelayEndpointByPid((current) => ({
+                      ...current,
+                      [String(stream.process_id)]: endpointId,
+                    }))}
+                    onStart={(endpointId) => void startProcessRelay(stream.process_id!, endpointId)}
+                    onStop={(routeId) => void stopProcessRelay(routeId)}
                   />
                 )}
               </article>

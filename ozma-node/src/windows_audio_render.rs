@@ -57,6 +57,7 @@ pub struct WindowsWasapiRenderConsumer {
     cancel: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     dropped_frames: Arc<AtomicU64>,
+    rendered_frames: Arc<AtomicU64>,
     /// Source-to-endpoint format information returned by WASAPI at startup.
     pub negotiation: WasapiRenderNegotiation,
     /// A terminal render error, if the worker stopped because of one.
@@ -76,8 +77,10 @@ impl WindowsWasapiRenderConsumer {
     ) -> Result<Self, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let dropped_frames = Arc::new(AtomicU64::new(0));
+        let rendered_frames = Arc::new(AtomicU64::new(0));
         let worker_cancel = Arc::clone(&cancel);
         let worker_dropped_frames = Arc::clone(&dropped_frames);
+        let worker_rendered_frames = Arc::clone(&rendered_frames);
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let (error_tx, error_rx) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -89,6 +92,7 @@ impl WindowsWasapiRenderConsumer {
                     chunks,
                     worker_cancel,
                     worker_dropped_frames,
+                    worker_rendered_frames,
                     startup_tx,
                     error_tx,
                 );
@@ -111,6 +115,7 @@ impl WindowsWasapiRenderConsumer {
             cancel,
             worker: Some(worker),
             dropped_frames,
+            rendered_frames,
             negotiation,
             errors: error_rx,
         })
@@ -119,6 +124,16 @@ impl WindowsWasapiRenderConsumer {
     /// Total source frames dropped because the WASAPI render buffer stayed full.
     pub fn dropped_frames(&self) -> u64 {
         self.dropped_frames.load(Ordering::Acquire)
+    }
+
+    /// Total frames submitted to the WASAPI render client.
+    pub fn rendered_frames(&self) -> u64 {
+        self.rendered_frames.load(Ordering::Acquire)
+    }
+
+    /// Whether the render worker has terminated without an explicit stop.
+    pub fn worker_finished(&self) -> bool {
+        self.worker.as_ref().is_some_and(JoinHandle::is_finished)
     }
 
     /// Stop rendering and wait for COM/Core Audio resources to be released.
@@ -163,6 +178,7 @@ fn render_worker(
     chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
     cancel: Arc<AtomicBool>,
     dropped_frames: Arc<AtomicU64>,
+    rendered_frames: Arc<AtomicU64>,
     startup: mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
     errors: mpsc::Sender<String>,
 ) {
@@ -172,6 +188,7 @@ fn render_worker(
         chunks,
         cancel,
         &dropped_frames,
+        &rendered_frames,
         &startup,
     );
     if let Err(error) = result {
@@ -186,6 +203,7 @@ fn render_loop(
     chunks: mpsc::Receiver<Result<ProcessLoopbackChunk, String>>,
     cancel: Arc<AtomicBool>,
     dropped_frames: &AtomicU64,
+    rendered_frames: &AtomicU64,
     startup: &mpsc::SyncSender<Result<WasapiRenderNegotiation, String>>,
 ) -> Result<(), String> {
     let _com = ComGuard::initialize()?;
@@ -275,7 +293,8 @@ fn render_loop(
         }
         match chunks.recv_timeout(INPUT_WAIT) {
             Ok(Ok(chunk)) => {
-                if let Err(error) = render_chunk(
+                let frame_count = chunk.frame_count;
+                match render_chunk(
                     &render,
                     &client,
                     buffer_frames,
@@ -284,7 +303,11 @@ fn render_loop(
                     &cancel,
                     dropped_frames,
                 ) {
-                    break Err(error);
+                    Ok(true) => {
+                        rendered_frames.fetch_add(frame_count as u64, Ordering::AcqRel);
+                    }
+                    Ok(false) => {}
+                    Err(error) => break Err(error),
                 }
             }
             Ok(Err(error)) => break Err(format!("capture source failed: {error}")),
@@ -304,9 +327,9 @@ fn render_chunk(
     chunk: ProcessLoopbackChunk,
     cancel: &AtomicBool,
     dropped_frames: &AtomicU64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if chunk.frame_count == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let byte_count = (chunk.frame_count as usize)
         .checked_mul(format.block_align as usize)
@@ -319,13 +342,13 @@ fn render_chunk(
     }
     if chunk.frame_count > buffer_frames {
         dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
-        return Ok(());
+        return Ok(false);
     }
 
     let deadline = Instant::now() + BUFFER_SPACE_TIMEOUT;
     loop {
         if cancel.load(Ordering::Acquire) {
-            return Ok(());
+            return Ok(false);
         }
         let padding = unsafe { client.GetCurrentPadding() }
             .map_err(|error| format!("could not read render buffer padding: {error}"))?;
@@ -334,7 +357,7 @@ fn render_chunk(
         }
         if Instant::now() >= deadline {
             dropped_frames.fetch_add(chunk.frame_count as u64, Ordering::AcqRel);
-            return Ok(());
+            return Ok(false);
         }
         thread::sleep(Duration::from_millis(2));
     }
@@ -355,5 +378,6 @@ fn render_chunk(
         0
     };
     unsafe { render.ReleaseBuffer(chunk.frame_count, flags) }
+        .map(|()| true)
         .map_err(|error| format!("could not submit render buffer: {error}"))
 }

@@ -3986,6 +3986,30 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node, body = await _audio_proxy_json_body(request)
         return await _proxy_audio_node("POST", node, "/audio/media/command", body)
 
+    @app.get("/api/v1/audio/process-relays")
+    async def proxy_audio_process_relays_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        return await _proxy_audio_node("GET", node, "/audio/process-relays")
+
+    @app.post("/api/v1/audio/process-relays")
+    async def proxy_audio_process_relay_start(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/process-relays", body)
+
+    @app.delete("/api/v1/audio/process-relays/{route_id}")
+    async def proxy_audio_process_relay_stop(request: Request, route_id: str) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import quote
+
+        return await _proxy_audio_node(
+            "DELETE", node, f"/audio/process-relays/{quote(route_id, safe='')}"
+        )
+
     @app.get("/api/v1/audio/nodes")
     async def list_audio_nodes(request: Request, node_id: str = "") -> Any:
         """List PipeWire audio nodes (sinks + sources) with volume/mute state.

@@ -106,6 +106,11 @@ impl WindowsProcessMuteLease {
             .unwrap_or_else(|| Ok(()));
         response.unwrap_or(worker_result)
     }
+
+    /// True when the poll/restore worker has terminated unexpectedly.
+    pub fn worker_finished(&self) -> bool {
+        self.worker.as_ref().is_some_and(JoinHandle::is_finished)
+    }
 }
 
 impl Drop for WindowsProcessMuteLease {

@@ -80,6 +80,8 @@ pub mod windows_process_mute_lease;
 #[cfg(windows)]
 pub mod windows_audio_render;
 
+#[cfg(windows)]
+pub mod windows_process_relay;
 pub use backend::SessionBackend;
 pub use client_capture::{ClientCaptureHub, ClientCaptureSource};
 pub use config::NodeConfig;

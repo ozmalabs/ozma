@@ -97,6 +97,18 @@ Windows runtime behavior has not yet been qualified.
   reassign source sessions; using it alone would duplicate source playback.
   It remains separate from the opt-in source mute lease below; end-to-end
   routing remains unimplemented.
+- An opt-in Windows process relay API now joins process-tree loopback capture,
+  the refreshing source-session mute lease, and WASAPI rendering to one
+  explicitly selected endpoint. It is limited to four active transient-PID
+  relays, supports start/list/stop, and monitors render and mute-lease worker
+  termination. Status distinguishes startup, unverified frame submission,
+  failure, and stop; it never reports `applies_routes: true` or a healthy/applied
+  graph route. The PID is not persisted.
+- The relay starts capture, then mutes matching sessions, then starts rendering.
+  Its UI labels the relay experimental and states that the nominal 500 ms
+  session polling interval can allow duplicate audio. Whether source mute also
+  silences process-loopback capture is unknown until Windows runtime testing.
+  Frame counts mean `ReleaseBuffer` succeeded, not that audio was audible.
 - A bounded Windows discovery primitive now snapshots the current target
   process tree and matches active render sessions by PID. It caps process,
   endpoint, and session counts and is not wired to routing. It does not mute
