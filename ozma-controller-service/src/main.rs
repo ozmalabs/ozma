@@ -122,7 +122,25 @@ fn read_protected_path(path: &Path) -> Result<Zeroizing<Vec<u8>>, ()> {
     }
     let file =
         File::open(path).map_err(|_| startup_error("adapter key material could not be read"))?;
-    let mut contents = Zeroizing::new(Vec::with_capacity(metadata.len() as usize));
+    let opened_metadata = file
+        .metadata()
+        .map_err(|_| startup_error("adapter key material could not be read"))?;
+    if !opened_metadata.is_file() || opened_metadata.len() > MAX_KEY_BYTES {
+        return Err(startup_error("adapter key material file is invalid"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if opened_metadata.dev() != metadata.dev()
+            || opened_metadata.ino() != metadata.ino()
+            || opened_metadata.permissions().mode() & 0o077 != 0
+        {
+            return Err(startup_error(
+                "adapter key material changed or permissions are too broad",
+            ));
+        }
+    }
+    let mut contents = Zeroizing::new(Vec::with_capacity(opened_metadata.len() as usize));
     file.take(MAX_KEY_BYTES + 1)
         .read_to_end(&mut contents)
         .map_err(|_| startup_error("adapter key material could not be read"))?;
