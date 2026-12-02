@@ -47,6 +47,26 @@ pub enum ServiceRpcOperation {
     NodeGetStatus,
 }
 
+/// Stable public failure categories. The wire contract deliberately carries
+/// no free-form message, controller response body, or internal error detail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceRpcErrorCode {
+    #[serde(rename = "invalid_request")]
+    InvalidRequest,
+    #[serde(rename = "unauthenticated")]
+    Unauthenticated,
+    #[serde(rename = "forbidden")]
+    Forbidden,
+    #[serde(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "unavailable")]
+    Unavailable,
+    #[serde(rename = "rate_limited")]
+    RateLimited,
+    #[serde(rename = "internal")]
+    Internal,
+}
+
 /// Strict client request envelope. Use the constructors or `from_frame` so
 /// validation cannot be skipped before serialization.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -283,6 +303,99 @@ impl ServiceRpcResponse {
     }
 }
 
+/// Sanitized failure response for a typed controller-service request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceRpcErrorResponse {
+    contract_version: u8,
+    request_id: String,
+    operation: ServiceRpcOperation,
+    error: ServiceRpcErrorBody,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceRpcErrorBody {
+    code: ServiceRpcErrorCode,
+}
+
+impl ServiceRpcErrorResponse {
+    pub fn new(request: &ServiceRpcRequest, code: ServiceRpcErrorCode) -> Self {
+        Self {
+            contract_version: SERVICE_RPC_CONTRACT_VERSION,
+            request_id: request.request_id.clone(),
+            operation: request.operation,
+            error: ServiceRpcErrorBody { code },
+        }
+    }
+
+    pub fn code(&self) -> ServiceRpcErrorCode {
+        self.error.code
+    }
+
+    pub fn to_frame(&self, request: &ServiceRpcRequest) -> Result<Vec<u8>, ServiceRpcFrameError> {
+        self.validate_for(request)?;
+        let frame = serde_json::to_vec(self).map_err(|_| ServiceRpcFrameError::InvalidResponse)?;
+        if frame.len() > MAX_SERVICE_RPC_RESPONSE_BYTES {
+            return Err(ServiceRpcFrameError::ResponseTooLarge);
+        }
+        Ok(frame)
+    }
+
+    pub fn from_frame(
+        frame: &[u8],
+        request: &ServiceRpcRequest,
+    ) -> Result<Self, ServiceRpcFrameError> {
+        if frame.len() > MAX_SERVICE_RPC_RESPONSE_BYTES {
+            return Err(ServiceRpcFrameError::ResponseTooLarge);
+        }
+        let response: Self =
+            serde_json::from_slice(frame).map_err(|_| ServiceRpcFrameError::InvalidResponse)?;
+        response.validate_for(request)?;
+        Ok(response)
+    }
+
+    fn validate_for(&self, request: &ServiceRpcRequest) -> Result<(), ServiceRpcFrameError> {
+        if self.contract_version != SERVICE_RPC_CONTRACT_VERSION
+            || !valid_request_id(&self.request_id)
+            || self.request_id != request.request_id
+            || self.operation != request.operation
+        {
+            return Err(ServiceRpcFrameError::RequestResponseMismatch);
+        }
+        Ok(())
+    }
+}
+
+/// A validated success or sanitized failure for one outstanding request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceRpcReply {
+    Success(ServiceRpcResponse),
+    Error(ServiceRpcErrorResponse),
+}
+
+impl ServiceRpcReply {
+    pub fn to_frame(&self, request: &ServiceRpcRequest) -> Result<Vec<u8>, ServiceRpcFrameError> {
+        match self {
+            Self::Success(response) => response.to_frame(request),
+            Self::Error(response) => response.to_frame(request),
+        }
+    }
+
+    pub fn from_frame(
+        frame: &[u8],
+        request: &ServiceRpcRequest,
+    ) -> Result<Self, ServiceRpcFrameError> {
+        match ServiceRpcResponse::from_frame(frame, request) {
+            Ok(response) => Ok(Self::Success(response)),
+            Err(ServiceRpcFrameError::InvalidResponse) => {
+                ServiceRpcErrorResponse::from_frame(frame, request).map(Self::Error)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
 fn valid_request_id(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
@@ -430,6 +543,74 @@ mod tests {
         assert_eq!(
             ServiceRpcResponse::from_frame(mismatched_operation, &request),
             Err(ServiceRpcFrameError::RequestResponseMismatch)
+        );
+    }
+
+    #[test]
+    fn sanitized_error_response_round_trips_and_matches_request() {
+        let request = ServiceRpcRequest::node_get_status("status-1", "node-1").unwrap();
+        let response = ServiceRpcErrorResponse::new(&request, ServiceRpcErrorCode::Forbidden);
+        let frame = response.to_frame(&request).unwrap();
+        assert!(frame.len() <= MAX_SERVICE_RPC_RESPONSE_BYTES);
+        assert_eq!(
+            ServiceRpcErrorResponse::from_frame(&frame, &request).unwrap(),
+            response
+        );
+        assert_eq!(
+            ServiceRpcReply::from_frame(&frame, &request).unwrap(),
+            ServiceRpcReply::Error(response.clone())
+        );
+        assert_eq!(response.code(), ServiceRpcErrorCode::Forbidden);
+
+        let other_request = ServiceRpcRequest::nodes_list("status-1").unwrap();
+        assert_eq!(
+            ServiceRpcErrorResponse::from_frame(&frame, &other_request),
+            Err(ServiceRpcFrameError::RequestResponseMismatch)
+        );
+    }
+
+    #[test]
+    fn error_response_rejects_unknown_codes_fields_and_free_form_details() {
+        let request = ServiceRpcRequest::nodes_list("list-1").unwrap();
+        for frame in [
+            br#"{"contract_version":1,"request_id":"list-1","operation":"nodes.list","error":{"code":"secret_backend_failure"}}"#.as_slice(),
+            br#"{"contract_version":1,"request_id":"list-1","operation":"nodes.list","error":{"code":"internal","message":"database password leaked"}}"#,
+            br#"{"contract_version":1,"request_id":"list-1","operation":"nodes.list","error":{"code":"internal"},"debug":"private"}"#,
+        ] {
+            assert_eq!(
+                ServiceRpcErrorResponse::from_frame(frame, &request),
+                Err(ServiceRpcFrameError::InvalidResponse)
+            );
+        }
+    }
+
+    #[test]
+    fn oversized_error_frames_are_rejected() {
+        let request = ServiceRpcRequest::nodes_list("list-1").unwrap();
+        let frame = vec![b' '; MAX_SERVICE_RPC_RESPONSE_BYTES + 1];
+        assert_eq!(
+            ServiceRpcErrorResponse::from_frame(&frame, &request),
+            Err(ServiceRpcFrameError::ResponseTooLarge)
+        );
+    }
+
+    #[test]
+    fn reply_parser_accepts_success_envelopes() {
+        let request = ServiceRpcRequest::controller_summary("summary-1").unwrap();
+        let response = ServiceRpcResponse::ControllerSummary {
+            contract_version: SERVICE_RPC_CONTRACT_VERSION,
+            request_id: "summary-1".to_owned(),
+            result: ServiceRpcControllerSummary {
+                node_count: 0,
+                online_node_count: 0,
+                active_node_id: None,
+                uptime_seconds: 0,
+            },
+        };
+        let frame = response.to_frame(&request).unwrap();
+        assert_eq!(
+            ServiceRpcReply::from_frame(&frame, &request).unwrap(),
+            ServiceRpcReply::Success(response)
         );
     }
 
