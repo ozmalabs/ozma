@@ -40,6 +40,17 @@ Windows runtime behavior has not yet been qualified.
   reports the format currently selected for shared-mode mixing; it is not a
   full inventory of formats the endpoint supports. Live hardware and format
   qualification remain open, along with the other Windows host gates below.
+- Full Windows run [46993910683](https://github.com/ozmalabs/ozma/actions/runs/46993910683)
+  at `f162b42` passed the collector smoke job and the separate Rust Windows job,
+  including Windows checks/tests and the Windows release ZIP artifact. The
+  collector artifact records successful endpoint enumeration with no endpoints
+  on headless Windows Server 2022; default roles were unavailable and
+  `core_audio` was partial. This is a successful empty-enumeration smoke result,
+  not evidence of endpoint behavior on an audio-equipped machine. The run
+  predates `977ee05`, so it does not validate the shared-mode mix-format code.
+  Its Windows CI run [46995507044](https://github.com/ozmalabs/ozma/actions/runs/46995507044)
+  for that code is still queued. Physical hardware, driver, and end-to-end
+  routing exit gates remain open.
 - Hosted Windows MSVC CI run `46929470372` passed the Windows agent/node
   checks, node test-target compilation, the focused session-notification and
   endpoint-loopback helper tests, `ozma-audio` and `ozma-agent` tests, and the
