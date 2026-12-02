@@ -4241,6 +4241,7 @@ async fn run() -> std::process::ExitCode {
         } else {
             None
         };
+    let rgb_shutdown = rgb.clone();
     let compat_state =
         controller_compat::ConnectionState::new(connection_info, compat_stats.clone())
             .with_power(power)
@@ -4849,6 +4850,14 @@ async fn run() -> std::process::ExitCode {
     // token, so cancellation closes its socket instead of waiting for the next
     // packet or poll timeout.
     shutdown.cancel();
+    if let Some(rgb) = rgb_shutdown.as_ref() {
+        if shutdown::with_timeout("rgb-stop", shutdown::TASK_STOP_TIMEOUT, rgb.shutdown())
+            .await
+            .is_none()
+        {
+            warn!("RGB effect did not stop within its bound");
+        }
+    }
     if let Some(client) = connect_relay_client.as_ref() {
         if shutdown::with_timeout(
             "connect-relay-stop",

@@ -4280,7 +4280,7 @@ pub const CONTROLLER_ONLY_SURFACES: &[ControllerSurface] = &[
         python_reference: "node/rgb_leds.py",
         path_prefix: "/rgb",
         code: "rgb.partial",
-        remediation: "Start the node with --rgb-led-count for solid/off output; animated effects remain typed unsupported.",
+        remediation: "Start the node with --rgb-led-count for solid/off or breathe/chase/wave output; live hardware validation remains outstanding.",
     },
     ControllerSurface {
         surface: "/current",
@@ -5423,22 +5423,30 @@ async fn rgb_set_handler(
         Err(error) => return json_rejection(error),
     };
     match request.effect.as_str() {
-        "solid" => match rgb.set_solid(request.color) {
+        "solid" => match rgb.set_solid(request.color).await {
             Ok(state) => Json(state).into_response(),
             Err(error) => {
                 rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
             }
         },
-        "off" => match rgb.off() {
+        "off" => match rgb.off().await {
             Ok(state) => Json(state).into_response(),
             Err(error) => {
                 rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
             }
         },
+        "breathe" | "chase" | "wave" => {
+            match rgb.set_effect(request.color, &request.effect).await {
+                Ok(state) => Json(state).into_response(),
+                Err(error) => {
+                    rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
+                }
+            }
+        }
         _ => rgb_error_response(
             StatusCode::NOT_IMPLEMENTED,
             "rgb.effect_unsupported",
-            "Only solid and off RGB effects are implemented; animated effects remain unavailable.",
+            "Supported RGB effects are solid, off, breathe, chase, and wave.",
         ),
     }
 }
@@ -5447,7 +5455,7 @@ async fn rgb_off_handler(State(state): State<ConnectionState>) -> Response {
     let Some(rgb) = state.rgb else {
         return rgb_unavailable_response();
     };
-    match rgb.off() {
+    match rgb.off().await {
         Ok(state) => Json(state).into_response(),
         Err(error) => {
             rgb_error_response(StatusCode::SERVICE_UNAVAILABLE, "rgb.write_failed", error)
@@ -17282,7 +17290,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rgb_routes_support_solid_off_and_typed_animation_gap() {
+    async fn rgb_routes_support_solid_off_and_animated_effects() {
         let (state, _) = input_state(SINK_FAKE_RECORDING);
         let (status, body) = get_json(&legacy_router(state), "/rgb/state").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -17304,7 +17312,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["color"], serde_json::json!([1, 2, 3]));
-        let (status, _) = post_json(
+        let (status, body) = post_json(
             &app,
             "/rgb/set",
             serde_json::json!({
@@ -17312,7 +17320,8 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["effect"], "breathe");
         let response = app
             .clone()
             .oneshot(
@@ -17325,7 +17334,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(writes.lock().unwrap().len(), 2);
+        assert!(writes.lock().unwrap().len() >= 3);
     }
 
     async fn post_json(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
