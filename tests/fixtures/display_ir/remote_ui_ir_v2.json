@@ -1,0 +1,25 @@
+{
+  "schema": "org.ozma.remote-ui-ir/2",
+  "id": "root",
+  "kind": "container",
+  "props": {
+    "orientation": "vertical"
+  },
+  "children": [
+    {
+      "id": "cpu",
+      "kind": "gauge",
+      "text": "${cpu.load}",
+      "binding": {
+        "stream_topic": "fabric.telemetry.cpu",
+        "field_path": "cpu.load",
+        "throttle_ms": 250
+      },
+      "a11y": {
+        "role": "status",
+        "label": "CPU load",
+        "shortcut": "Ctrl+Shift+M"
+      }
+    }
+  ]
+}

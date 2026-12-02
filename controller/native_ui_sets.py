@@ -450,6 +450,11 @@ def _window_visible_regions(
     return regions
 
 
+def _node_role(node: dict[str, Any]) -> str:
+    """Return the widget role, retaining reference-app roles in ``widget_role``."""
+    return str(node.get("widget_role") or node.get("role") or "")
+
+
 def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dict[str, Any]:
     """Compile a full Ozma App into a native UI set representation with hints."""
     hints = resolve_set_hints(app_dict, native_set)
@@ -473,7 +478,7 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
             "        ColumnLayout {",
         ]
         for node in flat:
-            role = str(node.get("role") or "")
+            role = _node_role(node)
             label = str(node.get("label") or node.get("id") or "")
             a11y_role = str(node.get("a11y_role") or "")
             a11y_label = str(node.get("a11y_label") or "")
@@ -503,7 +508,7 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
     if native_set == "gnome-libadwaita":
         controls = [
             {
-                "widget": "AdwActionRow" if n.get("role") in ("text", "metric", "card") else "GtkButton",
+                "widget": "AdwActionRow" if _node_role(n) in ("text", "metric", "card") else "GtkButton",
                 "id": str(n.get("id") or ""),
                 "title": str(n.get("label") or n.get("id") or ""),
                 "subtitle": str(n.get("value") or ""),
@@ -513,7 +518,7 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
                 "shortcut": str(n.get("shortcut") or ""),
             }
             for n in flat
-            if n.get("role") in ("text", "metric", "card", "button")
+            if _node_role(n) in ("text", "metric", "card", "button")
         ]
         return {
             "schema": "org.ozma.native-app.gnome-libadwaita/1",
@@ -532,17 +537,17 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
             "title": app_dict["name"],
             "elements": [
                 {
-                    "type": "Button" if n.get("role") == "button" else "TextBlock",
+                    "type": "Button" if _node_role(n) == "button" else "TextBlock",
                     "id": str(n.get("id") or ""),
                     "text": str(n.get("label") or ""),
                     "value": n.get("value"),
-                    "enabled": bool(app_dict.get("interactive", True)) if n.get("role") == "button" else True,
+                    "enabled": bool(app_dict.get("interactive", True)) if _node_role(n) == "button" else True,
                     "a11y_role": str(n.get("a11y_role") or ""),
                     "a11y_label": str(n.get("a11y_label") or ""),
                     "shortcut": str(n.get("shortcut") or ""),
                 }
                 for n in flat
-                if n.get("role") in ("text", "metric", "card", "button")
+                if _node_role(n) in ("text", "metric", "card", "button")
             ],
             "fabric_bindings": app_dict.get("fabric_bindings", []),
         }
@@ -555,7 +560,7 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
             "navigationTitle": app_dict["name"],
             "views": [
                 {
-                    "type": "Button" if n.get("role") == "button" else "LabeledContent",
+                    "type": "Button" if _node_role(n) == "button" else "LabeledContent",
                     "id": str(n.get("id") or ""),
                     "label": str(n.get("label") or ""),
                     "value": str(n.get("value") or ""),
@@ -564,8 +569,8 @@ def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dic
                     "shortcut": str(n.get("shortcut") or ""),
                 }
                 for n in flat
-                if n.get("role") in ("text", "metric", "card", "button")
-                and (n.get("role") != "button" or app_dict.get("interactive", True))
+                if _node_role(n) in ("text", "metric", "card", "button")
+                and (_node_role(n) != "button" or app_dict.get("interactive", True))
             ],
             "fabric_bindings": app_dict.get("fabric_bindings", []),
         }

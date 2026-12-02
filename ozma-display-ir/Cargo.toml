@@ -15,3 +15,4 @@ ozma-protocol = { path = "../ozma-protocol" }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+jsonschema = "0.64"

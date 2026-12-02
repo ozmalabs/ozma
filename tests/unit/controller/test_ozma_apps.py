@@ -636,7 +636,7 @@ def test_extended_widget_representations_and_reference_apps(tmp_path: Path) -> N
 
     disk_analyzer = registry.get_app("disk-analyzer")
     disk_roles = {
-        child.get("role")
+        child.get("widget_role") or child.get("role")
         for node in disk_analyzer.widgets_ir.get("nodes", [])
         for child in node.get("children", [])
     }
@@ -644,7 +644,7 @@ def test_extended_widget_representations_and_reference_apps(tmp_path: Path) -> N
 
     audio_mixer = registry.get_app("audio-mixer")
     audio_roles = {
-        child.get("role")
+        child.get("widget_role") or child.get("role")
         for node in audio_mixer.widgets_ir.get("nodes", [])
         for child in node.get("children", [])
     }

@@ -1088,7 +1088,7 @@ class StorageIndexManager:
                     y=44,
                     width=320,
                     height=36,
-                    role="badge",
+                    role="text",
                     label="Active Index",
                     value=resolved_active_index,
                 ),
@@ -1098,7 +1098,7 @@ class StorageIndexManager:
                     y=44,
                     width=712,
                     height=36,
-                    role="metric",
+                    role="text",
                     label="Logical vs Allocated",
                     value=f"{total_logical} / {total_allocated} bytes (saved {saved_bytes} bytes)",
                 ),
@@ -1153,7 +1153,7 @@ class StorageIndexManager:
                 y=300 + idx * 44,
                 width=1048,
                 height=38,
-                role="list-item",
+                role="row",
                 label=str(folder.get("name", "")),
                 value=f"{int(folder.get('logical_bytes', 0))} bytes ({folder.get('percent_of_root', 0.0)}%)",
             )
@@ -1177,7 +1177,7 @@ class StorageIndexManager:
                 y=716 + idx * 44,
                 width=1048,
                 height=38,
-                role="list-item",
+                role="row",
                 label=str(item.get("rel_path", item.get("name", ""))),
                 value=f"{int(item.get('logical_bytes', 0))} bytes (alloc {int(item.get('allocated_bytes', 0))})",
             )
@@ -1201,7 +1201,7 @@ class StorageIndexManager:
                 y=1132 + idx * 44,
                 width=1048,
                 height=38,
-                role="list-item",
+                role="row",
                 label=str(ext_item["extension"] or "(no ext)"),
                 value=f"{ext_item['logical_bytes']} bytes ({ext_item['file_count']} files)",
             )
@@ -1225,7 +1225,7 @@ class StorageIndexManager:
                 y=1548 + idx * 44,
                 width=1048,
                 height=38,
-                role="list-item",
+                role="row",
                 label=f"{dup['count']} copies ({dup['size']} bytes each)",
                 value=f"{dup['reclaimable_bytes']} reclaimable bytes",
             )
@@ -1245,7 +1245,7 @@ class StorageIndexManager:
 
         return {
             "schema": "org.ozma.physical-scene/1",
-            "viewport": {"width": 1080, "height": 1920},
+            "viewport": {"x": 0, "y": 0, "width": 1080, "height": 1920},
             "root_id": root_id,
             "active_index": resolved_active_index,
             "metrics": {

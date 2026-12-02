@@ -238,23 +238,134 @@ class OzmaAppDefinition:
         return data
 
 
+_WIDGET_NODE_ROLES = {
+    "button": "button",
+    "card": "card",
+    "text": "text",
+    "metric": "text",
+    "badge": "text",
+    "select": "input",
+    "input": "input",
+    "slider": "input",
+    "row": "row",
+    "column": "column",
+    "container": "container",
+    "table": "table",
+    "link": "link",
+    "image": "image",
+    "media": "media",
+    "window": "window",
+    "dialog": "dialog",
+    "toolbar": "toolbar",
+    "menu": "menu",
+    # Chart-like widgets are visual surfaces in a physical scene.
+    "treemap": "image",
+    "radial_treemap": "image",
+    "sunburst": "image",
+    "icicle": "image",
+    "sankey": "image",
+    "flamegraph": "image",
+    "chart": "image",
+    "gauge": "image",
+    "sparkline": "image",
+    "list-item": "row",
+}
+
+_NODE_SOURCES = {
+    "accessibility",
+    "dom_snapshot",
+    "browser_scene",
+    "ocr",
+    "vision",
+    "composite",
+}
+
+
+def _widget_bounds(widget: dict[str, Any], index: int) -> dict[str, int]:
+    raw = widget.get("bounds")
+    if isinstance(raw, dict):
+        try:
+            return {
+                "x": int(raw["x"]),
+                "y": int(raw["y"]),
+                "width": max(0, int(raw["width"])),
+                "height": max(0, int(raw["height"])),
+            }
+        except (KeyError, TypeError, ValueError):
+            pass
+    try:
+        return {
+            "x": int(widget["x"]),
+            "y": int(widget["y"]),
+            "width": max(0, int(widget["width"])),
+            "height": max(0, int(widget["height"])),
+        }
+    except (KeyError, TypeError, ValueError):
+        pass
+    return {"x": 16, "y": 64 + index * 56, "width": 1048, "height": 48}
+
+
+def _physical_node(widget: dict[str, Any], index: int) -> dict[str, Any]:
+    """Project a widget-like node into a schema-valid PhysicalNode.
+
+    Reference app widgets predate the Physical Scene contract, so their flat
+    geometry is normalised to ``bounds`` and their widget role is retained as
+    ``widget_role`` while ``role`` uses the Rust ``NodeRole`` vocabulary.
+    Unknown widget metadata is preserved for native-set compilers.
+    """
+    widget_role = str(widget.get("role") or "unknown")
+    role = _WIDGET_NODE_ROLES.get(widget_role, "unknown")
+    action = widget.get("action_id") or widget.get("control_action")
+    source = widget.get("source")
+    node: dict[str, Any] = {
+        "id": str(widget.get("id") or f"node-{index}"),
+        "bounds": _widget_bounds(widget, index),
+        "z_order": int(widget.get("z_order", 0)),
+        "role": role,
+        "interactive": bool(widget.get("interactive")) or bool(action) or role in {"button", "input"},
+        "focused": bool(widget.get("focused")),
+        "occluded": bool(widget.get("occluded")),
+        "source": source if source in _NODE_SOURCES else "composite",
+        "confidence": min(1.0, max(0.0, float(widget.get("confidence", 1.0)))),
+        "widget_role": widget_role,
+    }
+    label = widget.get("label")
+    if label is not None:
+        node["label"] = str(label)
+    value = widget.get("value")
+    if value is not None:
+        node["value"] = str(value)
+    children = widget.get("children")
+    if isinstance(children, list):
+        normalized = [
+            _physical_node(child, child_index)
+            for child_index, child in enumerate(children)
+            if isinstance(child, dict)
+        ]
+        if normalized:
+            node["children"] = normalized
+    for key, value in widget.items():
+        if key not in node and key not in {"x", "y", "width", "height", "bounds", "children"}:
+            node[key] = value
+    return node
+
+
 def _ir_scene(scene_id: str, title: str, widgets: list[dict[str, Any]]) -> dict[str, Any]:
+    root = _physical_node(
+        {
+            "id": f"{scene_id}-root",
+            "bounds": {"x": 0, "y": 0, "width": 1080, "height": 1920},
+            "role": "card",
+            "label": title,
+            "children": widgets,
+        },
+        0,
+    )
     return {
         "schema": "org.ozma.physical-scene/1",
         "scene_id": scene_id,
         "viewport": {"x": 0, "y": 0, "width": 1080, "height": 1920},
-        "nodes": [
-            {
-                "id": f"{scene_id}-root",
-                "role": "card",
-                "label": title,
-                "x": 0,
-                "y": 0,
-                "width": 1080,
-                "height": 1920,
-                "children": widgets,
-            }
-        ],
+        "nodes": [root],
     }
 
 

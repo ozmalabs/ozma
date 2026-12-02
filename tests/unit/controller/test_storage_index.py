@@ -499,7 +499,7 @@ def test_display_ir_widgets_platform_neutral_parity(tmp_path: Path) -> None:
 
     # Verify required viewport, cards, metrics, and action IDs
     for plat, scene in scenes_root.items():
-        assert scene["viewport"] == {"width": 1080, "height": 1920}
+        assert scene["viewport"] == {"x": 0, "y": 0, "width": 1080, "height": 1920}
         assert scene["active_index"] == expected_badges[plat]
         all_ids = _collect_node_ids(scene["nodes"])
         for required_id in (
