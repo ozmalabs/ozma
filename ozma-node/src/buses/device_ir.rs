@@ -66,9 +66,13 @@ impl BusStateIo {
     /// Bind logical UART IDs (or interface labels) to operator-configured
     /// serial services. The service owns its validated absolute device path.
     pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
+        self.set_serial_services(services);
+        self
+    }
+
+    fn set_serial_services(&mut self, services: BTreeMap<String, SerialService>) {
         self.serial_services = services;
         self.uart_cursors.clear();
-        self
     }
 
     fn uart_service(&self, binding: &BusBinding) -> Result<SerialService, String> {
@@ -620,6 +624,11 @@ impl DeviceRunner {
     pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
         self.io = self.io.with_serial_services(services);
         self
+    }
+
+    /// Replace the explicitly configured serial service mappings in place.
+    pub fn set_serial_services(&mut self, services: BTreeMap<String, SerialService>) {
+        self.io.set_serial_services(services);
     }
 
     /// Run the initialization phase once. Calibration values and variables

@@ -25,6 +25,7 @@ pub mod controller_compat;
 pub mod current_sensor;
 pub mod desktop_audio_provision;
 pub mod desktop_compat;
+pub mod device_ir_runtime;
 pub mod device_ir_sensor;
 pub mod device_registry;
 pub mod display_broker;
