@@ -490,3 +490,66 @@ def test_wallpaper_engine_hlsl_and_uniform_normalization() -> None:
     assert shader["preset"] == "custom"
     assert shader["fallback_preset"] == "water_ripple"
     assert shader["uniforms"] == {"time": 0.0, "resolution": [1920, 1080]}
+
+
+def test_signalrgb_json_layout_and_html_theme_import() -> None:
+    import json
+    from display_importers.registry import import_source
+
+    layout_payload = {
+        "format": "signalrgb",
+        "room_id": "studio",
+        "location_id": "desk-main",
+        "canvas": {"width": 320, "height": 200, "depth": 100},
+        "effect": {"preset": "aurora", "speed": 1.5},
+        "devices": [
+            {
+                "id": "kb-1",
+                "name": "Corsair K70",
+                "vid": "0x1b1c",
+                "pid": "0x1b4f",
+                "x": 20,
+                "y": 40,
+                "z": 10,
+                "width": 120,
+                "height": 40,
+                "depth": 12,
+                "rotation": 15,
+                "colorOrder": "grb",
+                "leds": [[0, 0, 0], [60, 20, 5]],
+                "customVendorFlag": True,
+            }
+        ],
+    }
+    res = import_source("desk.signalrgb", json.dumps(layout_payload).encode("utf-8"))
+    assert res.lossless
+    assert res.format == "signalrgb"
+    graph = res.extensions["signalrgb"]["rgb_graph"]
+    assert graph["layout"]["presentation_mode"] == "3d"
+    assert graph["layout"]["room_id"] == "studio"
+    assert graph["layout"]["devices"][0]["vid"] == 0x1B1C
+    assert graph["layout"]["devices"][0]["color_order"] == "grb"
+    assert res.unknown["signalrgb"]["devices"]["kb-1"] == {"customVendorFlag": True}
+
+    theme_html = b"""<!DOCTYPE html>
+<html>
+<head>
+  <title>Neon Pulse</title>
+  <meta property="speed" label="Speed" type="number" min="1" max="10" default="4">
+  <meta property="primaryColor" label="Primary Color" type="color" default="#00b4ff">
+</head>
+<body>
+  <script type="x-shader/x-fragment">void main() { gl_FragColor = vec4(1.0); }</script>
+  <script>function update() { throw new Error("never executed"); }</script>
+</body>
+</html>"""
+    theme_res = import_source("neon.html", theme_html, format="signalrgb")
+    assert theme_res.lossless
+    ext = theme_res.extensions["signalrgb"]
+    assert ext["kind"] == "theme"
+    assert ext["title"] == "Neon Pulse"
+    assert ext["script_executed"] is False
+    assert ext["params"]["speed"] == "4"
+    assert len(ext["shaders"]) == 1
+    assert len(theme_res.widgets) == 2
+

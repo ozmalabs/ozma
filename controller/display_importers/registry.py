@@ -13,6 +13,7 @@ from typing import Iterable
 from .base import BaseImporter, ImportContext, ImportError, ImportResult
 
 _CANDIDATE_CLASSES: tuple[tuple[str, str], ...] = (
+    ("signalrgb", "SignalRgbImporter"),
     ("aida64", "Aida64Importer"),
     ("rainmeter", "RainmeterImporter"),
     ("wallpaper_engine", "WallpaperEngineImporter"),
