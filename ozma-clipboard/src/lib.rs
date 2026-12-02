@@ -175,7 +175,7 @@ impl ClipboardManager {
                         return Ok(());
                     }
                     ClipboardContent::Image { png_b64, .. } => {
-                        let png_bytes = B64.decode(png_b64).map_err(|e| e.to_string())?;
+                        let png_bytes = decode_png_payload(png_b64)?;
                         let img = image::load_from_memory_with_format(&png_bytes, ImageFormat::Png)
                             .map_err(|e| e.to_string())?
                             .into_rgba8();
@@ -270,6 +270,30 @@ mod tests {
 
 #[cfg(target_os = "linux")]
 const MAX_WL_PASTE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Bound encoded image payloads before base64 decoding.  Clipboard IPC is
+/// controller-facing, so decoding an unbounded string here would allow a
+/// peer to force a large allocation before the image decoder can reject it.
+const MAX_IMAGE_PNG_BYTES: usize = 16 * 1024 * 1024;
+
+fn decode_png_payload(png_b64: &str) -> Result<Vec<u8>, String> {
+    // Four base64 bytes encode at most three payload bytes.  Check the text
+    // length first so malformed or oversized input cannot trigger a large
+    // allocation inside the decoder.
+    let max_encoded = MAX_IMAGE_PNG_BYTES
+        .saturating_add(2)
+        .checked_div(3)
+        .and_then(|groups| groups.checked_mul(4))
+        .ok_or_else(|| "image payload limit overflow".to_string())?;
+    if png_b64.len() > max_encoded {
+        return Err("image payload exceeds 16 MiB limit".to_string());
+    }
+    let bytes = B64.decode(png_b64).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_IMAGE_PNG_BYTES {
+        return Err("image payload exceeds 16 MiB limit".to_string());
+    }
+    Ok(bytes)
+}
 
 #[cfg(target_os = "linux")]
 async fn wl_paste() -> Option<String> {
@@ -366,5 +390,17 @@ mod wl_tests {
     #[test]
     fn wl_copy_does_not_place_payload_in_argv() {
         assert_eq!(super::wl_copy_args(), ["--"]);
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::{decode_png_payload, MAX_IMAGE_PNG_BYTES};
+
+    #[test]
+    fn image_payload_rejects_oversized_base64_before_decoding() {
+        let oversized = "A".repeat(MAX_IMAGE_PNG_BYTES * 2);
+        let error = decode_png_payload(&oversized).expect_err("oversized payload must fail");
+        assert!(error.contains("16 MiB"));
     }
 }

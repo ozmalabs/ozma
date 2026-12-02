@@ -870,10 +870,15 @@ async fn sse_handler(
             } else {
                 encode_sse(&snapshot)
             };
-            Some((Ok(Event::default().data(data)), counter + 1))
+            Some((Ok(Event::default().data(data)), next_sse_counter(counter)))
         }
     });
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+#[inline]
+fn next_sse_counter(counter: u64) -> u64 {
+    counter.saturating_add(1)
 }
 
 async fn panel_html(State(state): State<AidaState>) -> Html<String> {
@@ -1174,6 +1179,13 @@ mod tests {
         CpuCoreInfo, CpuPackageInfo, FanReading, GpuInfo, HardwareSnapshot, MotherboardInfo,
         NetworkInfo, StorageInfo, VoltageReading,
     };
+
+    #[test]
+    fn sse_counter_saturates_at_u64_max() {
+        assert_eq!(next_sse_counter(0), 1);
+        assert_eq!(next_sse_counter(u64::MAX - 1), u64::MAX);
+        assert_eq!(next_sse_counter(u64::MAX), u64::MAX);
+    }
 
     fn hardware() -> HardwareSnapshot {
         HardwareSnapshot {
