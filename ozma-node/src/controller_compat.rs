@@ -52,11 +52,12 @@ use ozma_audio::reconciliation_preview::{
 use ozma_audio::ExperimentalRelayEligibility;
 use ozma_audio::{
     next_eq_sink_name, preflight_audio_routes_with_experimental_relay,
-    reject_legacy_auto_reconcile_opt_in, validate_profile, AudioBackendState, AudioCapabilities,
-    AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection,
-    AudioEndpoint, AudioEndpointKind, AudioEndpointNotificationStatus, AudioError, AudioGraph,
-    AudioGraphChanges, AudioIntentDocument, AudioIntentPreflight, AudioIntentStore,
-    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    reconcile_audio_default_status, reject_legacy_auto_reconcile_opt_in, validate_profile,
+    AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
+    AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
+    AudioEndpointNotificationStatus, AudioError, AudioGraph, AudioGraphChanges,
+    AudioIntentDocument, AudioIntentPreflight, AudioIntentStore, AudioMediaArtwork,
+    AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
     AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile, AudioRoute, AudioRouteStatus,
     AudioRouter, AudioRuntime, AudioRuntimeStatus, AudioSourceProfile, AudioStream,
     MediaTransportAction, RoomEqSpec, RoomProfileStore, SweepOutcome, SweepProfile, SweepRequest,
@@ -14593,7 +14594,7 @@ fn windows_audio_defaults(
         },
         None => (None, None),
     };
-    AudioDefaultDevices {
+    let mut defaults = AudioDefaultDevices {
         policy,
         system_output_id,
         system_input_id,
@@ -14603,7 +14604,9 @@ fn windows_audio_defaults(
         selected_output_active,
         // The policy is persisted but no Windows backend currently applies it.
         status: AudioDefaultStatus::NotApplied,
-    }
+    };
+    defaults.status = reconcile_audio_default_status(&defaults, false, false);
+    defaults
 }
 
 async fn audio_endpoint_controls_get(
@@ -16548,7 +16551,7 @@ mod tests {
         );
         assert_eq!(defaults.selected_output_present, Some(false));
         assert_eq!(defaults.selected_output_active, None);
-        assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
+        assert_eq!(defaults.status, AudioDefaultStatus::PinnedUnavailable);
     }
 
     #[test]
@@ -16594,6 +16597,38 @@ mod tests {
 
         assert_eq!(defaults.selected_output_present, Some(true));
         assert_eq!(defaults.selected_output_active, Some(false));
+        assert_eq!(defaults.status, AudioDefaultStatus::PinnedUnavailable);
+    }
+
+    #[test]
+    fn windows_default_policy_keeps_present_pinned_endpoint_not_applied() {
+        let endpoint = AudioEndpoint {
+            id: "windows.endpoint:usb-dac".to_owned(),
+            name: "USB DAC".to_owned(),
+            kind: AudioEndpointKind::Physical,
+            direction: AudioDirection::Sink,
+            active: true,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".to_owned()),
+                backend_object_id: None,
+                detail: None,
+            },
+        };
+
+        let defaults = windows_audio_defaults(
+            &[endpoint],
+            AudioDefaultPolicy::KeepSelectedRoutes,
+            Some("windows.endpoint:usb-dac".to_owned()),
+            true,
+        );
+
+        assert_eq!(defaults.selected_output_present, Some(true));
+        assert_eq!(defaults.selected_output_active, Some(true));
         assert_eq!(defaults.status, AudioDefaultStatus::NotApplied);
     }
 
