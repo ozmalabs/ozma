@@ -90,7 +90,7 @@ capability declarations; and provenance. The validator rejects invalid bus
 references and operation/bus combinations, invalid protocol values, missing
 output evidence, excessive expanded steps/delay, and over-deep expressions.
 
-### 2. Bounded execution engine — core and I²C/SPI node adapter delivered
+### 2. Bounded execution engine — core, I²C/SPI, and sensor lifecycle delivered
 
 Implement a runtime that interprets or lowers the validated IR against Ozma bus
 traits. Start with the operations needed by the selected proof device, while
@@ -114,12 +114,30 @@ delegates every operation to `BusState`, preserving its allowlists.
 `DeviceRunner` owns a persistent `DeviceInstance` and exposes
 initialize/sample/control/value APIs. Fake-backend tests cover exact I²C
 combined transactions, SPI full-duplex clock bytes, allowlist rejection, and
-initialization requirements. The runner is not yet instantiated by a configured
-node device lifecycle, scheduled for sampling, or connected to capability
-publication. CAN, UART, GPIO, ADC, PWM, and 1-Wire remain model-only.
+initialization requirements. `DeviceIrSensor` adapts numeric and boolean IR
+outputs to Ozma's existing sensor API, including units, ranges, history, and
+metrics. The node can select the embedded Si7021 with
+`--expansion-sensor-type si7021 --expansion-sensor-i2c-bus N`; it requires an
+exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
+the normal sensor sampler. A fake-I²C provider test covers the full identity,
+CRC, conversion, and published-output path. The node bus adapter now supports
+bounded classic-CAN frame send and filtered receive through the existing
+operator allowlist; it enforces send permission, classic 8-byte frames, and
+bounded receive deadlines. The same adapter now maps GPIO input/output, IIO
+ADC reads, and PWM set operations through Ozma's existing allowlisted APIs.
+ADC sampling is rate-bounded and averages the requested raw samples; PWM is
+bounded by the definition's frequency and duty range. UART and 1-Wire remain
+model-only. Low-level PWM can represent simple LED dimming, but a generic
+artifact-selected actuator/control lifecycle is not yet wired into node
+services.
 
-### 3. Compiler and distribution integration — embedded and CLI artifact paths
-delivered; runtime loading remains in progress
+**Checkpoint commits:** `3c7a497` connects the persistent IR runner to node
+sampling and publication for the embedded Si7021; `ec5ea24` connects bounded
+classic-CAN send and receive; `c5500a9` adds GPIO, ADC, and PWM operations to
+Ozma's bus service.
+
+### 3. Compiler and distribution integration — embedded, CLI, and external I²C
+sensor artifact paths delivered
 
 Compile IR into a versioned artifact (or generated static registration data if
 that is the safer initial target), verify hashes/ABI/permissions, and load it
@@ -138,13 +156,21 @@ This remains a validated packaged IR interpreted by the shared engine, not
 native code or lowered bytecode. `ozma-device-compile` now provides a standalone
 spec-to-artifact path (`cargo run -p ozma-device-ir --bin
 ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
-output and CLI tests. The node still embeds the Si7021 artifact at build time;
-it does not dynamically load generated artifacts, and the runner is not yet
-connected to configured node instances or output publication.
+output and CLI tests. The node accepts a bounded external artifact through
+`--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT` when selected with
+`--expansion-sensor-type device-ir`. It revalidates ABI/digest, requires an
+explicit I²C bus and exact address allowlist, then runs the artifact through
+the same sensor lifecycle and output publication as the embedded Si7021.
+This generic external route currently supports I²C sensor scalar outputs;
+the external artifact selector is not yet a generic actuator/service loader,
+even though the shared runner now supports CAN, GPIO, ADC, and PWM transactions.
+UART and 1-Wire adapters and general output/control lifecycle integration remain
+unfinished.
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
-`6e21da2` added the persistent node runner and I²C/SPI adapters. Both are pushed
-to `origin/main`.
+`6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
+added external artifact loading through the generic sensor provider. All are
+pushed to `origin/main`.
 
 ### 4. Datasheet-to-IR acceptance proof — complete
 
@@ -168,6 +194,16 @@ temperatures, thermal resistance, and current profiles. It compiles, is
 embedded by the node build, and its decoded artifact passes identity, CRC,
 conversion, and fault transcript checks.
 
+The separate ignored test `ozma-device-ir/tests/renode_si7021.rs` runs the same
+IR against Renode's upstream `Sensors.SI70xx` / `Model.SI7021` definition. It
+sets the simulator's temperature and humidity, obtains raw readings from that
+model, and then executes the Ozma program against them. Renode's current model
+omits wire CRC bytes, which the test bridge adds from the datasheet; transcript
+tests continue to own CRC fault and exact-sequence coverage. The test passed
+with Renode 1.17.1 using
+`OZMA_RENODE_BIN=/path/to/renode cargo test -p ozma-device-ir --test renode_si7021 -- --ignored`.
+Commit `c1f2d69` adds the independent simulator check.
+
 ### 5. Existing-driver migration and format ingestion
 
 Express SHT31 and BME280, then representative LED, ADC, and CAN devices using
@@ -179,12 +215,30 @@ reports.
 **Exit:** migrated providers use shared execution primitives; imported partial
 definitions remain explicitly partial until completed and validated.
 
-**First migration fixture:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
+**Importer delivered:** `ozma-device-import-svd` produces a separate
+`ozma-device-partial-import` document for CMSIS-SVD with
+`completeness.executable=false`, imported device/peripheral/register/field
+metadata, required-for-execution checklists, and semantic-loss reports. It does
+not create an executable `DeviceSpec`; transaction behavior and calibration
+must still come from protocol documentation. Commit `079acff`.
+
+**CAN DBC ingestion:** `ozma-device-import-dbc` maps frames, signals, scaling,
+comments, and value tables into a bounded partial protocol report. It always
+marks `completeness.executable=false`; it does not choose a physical interface,
+transmit schedule, identity policy, or safety behavior. The importer has parser,
+round-trip, loss-report, size-bound, and CLI tests. See
+[`docs/device-ir-dbc-import.md`](device-ir-dbc-import.md). CAN node execution is
+classic CAN only (8-byte payload maximum); CAN-FD is not represented in this IR
+version. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
+
+**SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
 fixed-point conversion, and outputs without device-specific runtime code.
 `ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
-endpoints. This establishes an IR parity fixture only; the existing node SHT31
-provider has not yet been replaced by the shared runner. Commit `3729e47`.
+endpoints. The node build compiles it into the embedded catalog, and selecting
+`--expansion-sensor-type sht31` now executes it through `DeviceIrSensor`; the
+handwritten reader is no longer used by the node startup path. Commits
+`3729e47` and `d08215a`.
 
 ## First proof selection
 

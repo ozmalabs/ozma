@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use serde_json::{Value, json};
 use tokio::time::{self, Duration};
 use tokio_util::sync::CancellationToken;
 
@@ -19,6 +20,30 @@ pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const SHT31_DEFAULT_ADDRESS: u16 = 0x44;
 pub const SHT31_ALT_ADDRESS: u16 = 0x45;
 const MEASURE_COMMAND: [u8; 2] = [0x24, 0x00];
+
+/// Common object-safe interface used by the node's sensor routes and sampler.
+pub trait ExpansionSensor: Send + Sync {
+    fn address(&self) -> u8;
+    fn sensor_type(&self) -> &'static str;
+    fn sample(&self) -> Result<(), String>;
+    fn latest_json(&self) -> Option<Value>;
+    fn history_json(&self) -> Vec<Value>;
+    fn metrics_json(&self) -> Option<Value>;
+}
+
+pub async fn run_sampler(sensor: Arc<dyn ExpansionSensor>, shutdown: CancellationToken) {
+    let mut ticker = time::interval(SAMPLE_INTERVAL);
+    loop {
+        tokio::select! {
+            _ = shutdown.cancelled() => break,
+            _ = ticker.tick() => {
+                if let Err(error) = sensor.sample() {
+                    tracing::debug!(sensor = sensor.sensor_type(), error = %error, "expansion sensor sample unavailable");
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Sht31Values {
@@ -117,6 +142,47 @@ impl Sht31Sensor {
                 }
             }
         }
+    }
+}
+
+impl ExpansionSensor for Sht31Sensor {
+    fn address(&self) -> u8 {
+        self.address()
+    }
+
+    fn sensor_type(&self) -> &'static str {
+        "sht31"
+    }
+
+    fn sample(&self) -> Result<(), String> {
+        Sht31Sensor::sample(self).map(|_| ())
+    }
+
+    fn latest_json(&self) -> Option<Value> {
+        self.latest().map(|reading| {
+            json!({
+                "values": reading.values,
+                "units": {"temperature": "°C", "humidity": "%"},
+                "timestamp": reading.timestamp,
+            })
+        })
+    }
+
+    fn history_json(&self) -> Vec<Value> {
+        self.history()
+            .samples
+            .into_iter()
+            .map(|reading| json!(reading))
+            .collect()
+    }
+
+    fn metrics_json(&self) -> Option<Value> {
+        self.latest().map(|reading| {
+            json!({
+                "sensor.sht31.temperature": reading.values.temperature,
+                "sensor.sht31.humidity": reading.values.humidity,
+            })
+        })
     }
 }
 
