@@ -42,6 +42,12 @@ use tokio::sync::broadcast;
 
 /// Default number of session events buffered for slow subscribers.
 pub const DEFAULT_EVENT_CAPACITY: usize = 128;
+/// Maximum number of participant records retained by a session.
+///
+/// Participants are added by reconnect/join requests and remain in the
+/// session audit record after disconnect, so an unbounded list would let a
+/// client consume memory by repeatedly presenting fresh client ids.
+pub const MAX_PARTICIPANTS: usize = 256;
 
 /// A source of Unix seconds. Injected so tests never depend on wall time.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -466,12 +472,24 @@ impl SessionManager {
                 participant.connected = true;
                 participant.last_seen = now;
             }
-            None => record.session.participants.push(Participant {
-                client_id: client_id.clone(),
-                role: ParticipantRole::Viewer,
-                connected: true,
-                last_seen: now,
-            }),
+            None => {
+                if record.session.participants.len() >= MAX_PARTICIPANTS {
+                    return Err(ApiError::new(
+                        codes::INVALID_REQUEST,
+                        "The session participant limit has been reached",
+                    )
+                    .with_details(json!({
+                        "session_id": session_id,
+                        "limit": MAX_PARTICIPANTS,
+                    })));
+                }
+                record.session.participants.push(Participant {
+                    client_id: client_id.clone(),
+                    role: ParticipantRole::Viewer,
+                    connected: true,
+                    last_seen: now,
+                });
+            }
         }
 
         record.session.updated_at = now;
@@ -1146,6 +1164,29 @@ mod tests {
             participant.client_id == client("client-2")
                 && participant.role == ParticipantRole::Controller
         }));
+    }
+
+    #[test]
+    fn join_rejects_unbounded_participant_growth() {
+        let manager = server_manager();
+        let created = manager
+            .create(spec("client-1", false), PermissionSet::view_only(), 1_000)
+            .unwrap();
+
+        for index in 2..=MAX_PARTICIPANTS {
+            manager
+                .join(&created.id, &ClientId::new(format!("client-{index}")))
+                .unwrap();
+        }
+
+        let error = manager
+            .join(&created.id, &client("client-over-limit"))
+            .unwrap_err();
+        assert_eq!(error.code, codes::INVALID_REQUEST);
+        assert_eq!(
+            manager.get(&created.id).unwrap().participants.len(),
+            MAX_PARTICIPANTS
+        );
     }
 
     #[test]
