@@ -275,8 +275,7 @@ required/default/range rules. Bounded `WriteExpr`, `BytesConcat`, and
 code. The PCA9685 LED control uses an integer brightness input and writes all
 five bytes of the LED0 register sequence; endpoint tests verify direct 12-bit
 OFF counts. The original parameterless control representation remains valid.
-The implementation and endpoint acceptance tests are included in this
-checkpoint; the commit reference is recorded in the following plan update.
+The implementation and endpoint acceptance tests are in commit `79667fd`.
 
 **Distribution runner:** `ozma-device-run` loads a compiled artifact, requires
 explicit resource allowlists and logical I²C/SPI/UART mappings, initializes,
