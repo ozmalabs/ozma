@@ -15,7 +15,7 @@ not substitute for inspecting and testing the exact redistributable package.
 | VDC/VAD 25.7.23 | **Failed:** hosted Windows SDK SignTool `/kp` audit failed catalog chain to Microsoft Root Cert ([run 46933265018](https://github.com/ozmalabs/ozma/actions/runs/46933265018)). | Open; not established by the signature audit. | Not tested. | Reject this package for normal-security retail integration/distribution. |
 | Virtual Audio Driver 25.7.14 | **Failed:** hosted `/kp` audit rejected catalog chain; timestamp and zero files verified, membership checks not reached ([run 46933498200](https://github.com/ozmalabs/ozma/actions/runs/46933498200)). | Open; upstream source license does not by itself establish binary package rights. | Not tested. | Reject this package for normal-security retail integration/distribution. |
 | [Thesycon TVirtAudio 2.10](https://thesycon.de/eng/virtual_audiodriver.shtml) | Exact evaluation/production package not obtained; current package signatures and Microsoft policy result unknown. | The vendor says pricing and license agreement are available by inquiry; exact Ozma redistribution terms are not published. | Vendor lists an installer/uninstaller utility, but no Ozma install, update, rollback, or removal test exists. The page lists a free 90-day evaluation, renewable on request. | Priority 1 evaluation candidate; no qualification. |
-| [Virtual Audio Streaming SDK](https://www.virtualaudiostreaming.net/sdk-license.html) (version not stated on SDK license page) | Vendor claims elsewhere that its driver is signed; exact SDK package, signer chain, and `/kp` result are unverified. | Vendor claims redistribution under a one-time, no-royalty SDK license; complete terms not reviewed. | Vendor describes install/uninstall APIs/tools; exact package lifecycle behavior is untested. | Conditional comparison candidate; no qualification. |
+| [Virtual Audio Streaming SDK](https://www.virtualaudiostreaming.net/sdk-license.html) (SDK version not stated) | The publicly downloadable standalone `VASetup.exe` x64 catalog and INF/SYS membership pass SignTool `/kp` in [run 46976494602](https://github.com/ozmalabs/ozma/actions/runs/46976494602); this is not the separate SDK package. | Vendor says the SDK is required for redistribution; advertised one-time/no-royalty terms are not the complete agreement. | Vendor describes install/uninstall APIs/tools; clean Windows 11 install/update/rollback/removal is untested. | Public standalone driver clears the SignTool x64 check only. SDK remains conditional; no Ozma qualification. |
 | Scream 4.0 | Exact release package not inspected or tested under `/kp`; the README's Windows 11 instructions require disabling Secure Boot and enabling test signing for its documented path. | Repository identifies MS-PL; release packaging rights and exact package contents still need review. | Retail-mode install/update/removal not tested. | Reject as an Ozma local endpoint candidate on current evidence. |
 
 Repository packaging inspection on this date found no tracked `.inf`, `.cat`,
@@ -27,14 +27,16 @@ Ozma.
 
 **Next verification step:** obtain Thesycon's current evaluation package and
 license text through the normal owner/vendor process (no vendor contact was
-made for this review). On clean Windows 11 x64 and ARM64 hosts, record exact
+made for this review). For VAS, obtain the actual SDK package and license; the
+public standalone installer is not evidence of SDK package identity or
+redistribution rights. On clean Windows 11 x64 and ARM64 hosts, record exact
 package hashes and inspect every driver binary/catalog with Windows SDK
 SignTool `/kp`; verify retail Code Integrity with Secure Boot and normal
 security settings; review redistribution terms; then test elevated install,
 upgrade, rollback, and clean removal. SignTool `/kp` is necessary evidence,
-not a substitute for the live Code Integrity and lifecycle test. This
-prioritizes evaluation but does not change any implementation-plan exit gate
-or the driver go/no-go.
+not a substitute for live Code Integrity and lifecycle testing. This changes
+the next evaluation target, not any implementation-plan exit gate or the
+driver go/no-go.
 
 ## Decision summary
 
@@ -397,6 +399,43 @@ the exact SDK package, verify its current driver under kernel policy, identify
 the default-device API mechanism, and test independent app routing and
 multi-instance lifecycle on retail Windows. The vendor's general Microsoft
 signature claim is not a substitute for those checks.
+
+##### Public standalone installer signature audit — 2026-12-03
+
+The official [product page](https://www.virtualaudiostreaming.net/) links to a
+public [standalone installer](https://www.virtualaudiostreaming.net/software/VASetup.exe)
+and advertises application version 4.2 updated 2023-03-06. The retrieved
+installer was 3,391,400 bytes with SHA-256
+`bff4a6b99ac3dd60a2d0ed345c022726b17ec5f007f4d843a577fd216466daa3`. It was
+opened without running setup, using pinned innoextract 1.9. The extracted setup
+metadata reports version 4.0.0.0 and the INF has `DriverVer = 02/01/2011,
+1.0.0.0`, so the public product version does not identify the bundled driver's
+version.
+
+The manual [Windows package audit run 46976494602](https://github.com/ozmalabs/ozma/actions/runs/46976494602)
+used Windows SDK SignTool 10.0.26100 on a Windows Server 2022 runner. For the
+AMD64 package, `signtool verify /kp /v` passed for `vasdevicex64.cat`, and
+`/kp /v /c vasdevicex64.cat` passed for both the INF and SYS membership. The
+catalog chain names Hefei GreenXin Technology Co. Ltd. → VeriSign Class 3 Code
+Signing 2010 CA, with a Microsoft Code Verification Root cross-certificate;
+its timestamp is 2011-02-01. The JSON artifact
+`windows-audio-driver-package-audit-vas-public` records the exact INF, SYS,
+and catalog hashes and command results. The first workflow job was marked
+failed because it also tested the x86 catalog against the INF/SYS; those files
+are absent from that catalog. The workflow has been corrected to test the
+AMD64 catalog and membership only. Its rerun
+[46977033716](https://github.com/ozmalabs/ozma/actions/runs/46977033716) was
+queued at the time of this update.
+
+This is a positive `/kp` result for these exact publicly downloadable x64
+files, not proof of current Windows retail Code Integrity loading or
+installation. The standalone trial is not the separate SDK package. The
+vendor's [SDK license page](https://www.virtualaudiostreaming.net/sdk-license.html)
+says the SDK is required to redistribute the virtual sound card; Ozma has no
+reviewed license or redistribution permission. Its installer, current-OS
+compatibility, clean installation, upgrade, rollback, removal, routing
+behavior, and ARM64 support have not been qualified. Do not integrate this
+package based on the catalog result alone.
 
 #### Effect on the driver go/no-go
 

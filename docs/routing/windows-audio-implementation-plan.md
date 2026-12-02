@@ -61,6 +61,18 @@ Windows runtime behavior has not yet been qualified.
   packaging. This does not test installation, redistribution, WHQL, revocation,
   or OS compatibility. The Thesycon and other candidate reviews and the Sysvad
   decision gate remain open.
+- A public Virtual Audio Streaming standalone installer is now audited without
+  executing setup. Its pinned SHA-256 is
+  `bff4a6b99ac3dd60a2d0ed345c022726b17ec5f007f4d843a577fd216466daa3`; in
+  Windows SDK SignTool 10.0.26100 on Windows Server 2022, the x64 catalog and
+  INF/SYS membership passed `/kp` in [run 46976494602](https://github.com/ozmalabs/ozma/actions/runs/46976494602).
+  The bundled INF is dated 2011 and the vendor's SDK redistribution terms
+  remain unreviewed; this is the standalone package, not the SDK deliverable.
+  The corrected x64-only audit rerun
+  [46977033716](https://github.com/ozmalabs/ozma/actions/runs/46977033716)
+  was queued during this update. This positive static check does not qualify
+  current retail Code Integrity, installation/update/removal, licensing, or
+  routing, and does not change the driver release gates.
 - Hosted Windows Rust CI passed sample-format conversion in run
   `46935325492`, the encoded mix graph in `46935533307`, and route/mix-bus widget
   controls plus node APIs in `46938155301`, including Windows node checks,
