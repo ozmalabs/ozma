@@ -3052,6 +3052,14 @@ function WindowsCoreAudioPanel({
             {mediaSessions.map((session) => {
               const title = session.title || session.application_id || 'Media session'
               const capabilities = session.capabilities ?? {}
+              const associatedStreams = session.application_id
+                ? streams.filter((stream) => stream.application_id === session.application_id)
+                : []
+              const associatedPlumbs = session.application_id
+                ? (intentDocument?.plumbs ?? []).filter((plumb) =>
+                    plumb.kind === 'application' && plumb.matching.application_id === session.application_id,
+                  )
+                : []
               return (
                 <article key={session.id} className="bg-oz-surface rounded-xl p-4 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
@@ -3065,6 +3073,15 @@ function WindowsCoreAudioPanel({
                       <p className="text-sm font-medium text-oz-text truncate">{title}</p>
                       <p className="text-xs text-oz-muted mt-1">
                         {[session.artist, session.album, session.playback_state].filter(Boolean).join(' · ') || 'State unavailable'}
+                      </p>
+                      <p className="text-xs text-oz-muted mt-1" title={session.application_id ?? 'Windows did not provide an application identity'}>
+                        {associatedStreams.length > 0
+                          ? `Audio app: ${associatedStreams.map((stream) => `${stream.name} (${stream.direction})`).join(', ')}`
+                          : associatedPlumbs.length > 0
+                            ? `Saved app route: ${associatedPlumbs.map((plumb) => plumb.name || plumb.id).join(', ')} · no live audio stream`
+                            : session.application_id
+                              ? 'No audio app match by Windows application identity'
+                              : 'Windows did not provide an app identity for audio matching'}
                       </p>
                       <WindowsMediaSeekControl
                         session={session}
