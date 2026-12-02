@@ -311,3 +311,215 @@ def test_fastapi_endpoints_and_build_app_wiring(tmp_path: Path) -> None:
     )
     full_client = TestClient(full_app)
     assert full_client.get("/api/v1/storage/index/system-indexes").status_code == 200
+
+
+def _assert_unified_hit_schema(hit: dict[str, object]) -> None:
+    required_keys = {
+        "source",
+        "platform",
+        "path",
+        "name",
+        "extension",
+        "logical_bytes",
+        "allocated_bytes",
+        "is_dir",
+        "materialized",
+    }
+    assert required_keys.issubset(hit.keys())
+    assert hit["platform"] in {"linux", "windows", "macos"}
+    assert isinstance(hit["logical_bytes"], int)
+    assert isinstance(hit["allocated_bytes"], int)
+    assert isinstance(hit["is_dir"], bool)
+    assert isinstance(hit["materialized"], bool)
+
+
+def test_cross_platform_system_index_detection_and_unified_hits(tmp_path: Path) -> None:
+    tool_map = {
+        "plocate": "/usr/bin/plocate",
+        "baloosearch": "/usr/bin/baloosearch",
+        "localsearch": "/usr/bin/localsearch",
+        "es": "C:\\Program Files\\Everything\\es.exe",
+        "powershell.exe": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "mdfind": "/usr/bin/mdfind",
+    }
+    detected = detect_system_indexes(which_fn=tool_map.get)
+    by_name = {item["name"]: item for item in detected}
+
+    assert by_name["plocate"]["platform"] == "linux"
+    assert by_name["plocate"]["available"] is True
+    assert by_name["plocate"]["binary_path"] == "/usr/bin/plocate"
+    assert by_name["baloosearch"]["platform"] == "linux"
+    assert by_name["baloosearch"]["available"] is True
+    assert by_name["localsearch"]["platform"] == "linux"
+    assert by_name["localsearch"]["available"] is True
+    assert by_name["es"]["platform"] == "windows"
+    assert by_name["es"]["available"] is True
+    assert by_name["windows_search"]["platform"] == "windows"
+    assert by_name["windows_search"]["available"] is True
+    assert by_name["windows_search"]["binary_path"] == tool_map["powershell.exe"]
+    assert by_name["mdfind"]["platform"] == "macos"
+    assert by_name["mdfind"]["available"] is True
+    assert by_name["mdfind"]["binary_path"] == "/usr/bin/mdfind"
+
+    recorded_argvs: list[list[str]] = []
+
+    async def fake_executor(
+        argv: list[str],
+        timeout: float,
+        max_stdout_bytes: int,
+    ) -> tuple[int, bytes, bytes]:
+        recorded_argvs.append(argv)
+        exe = argv[0]
+        if "baloosearch" in exe:
+            return 0, b"file:///home/matt/Documents/budget_2026.xlsx\n", b""
+        if "localsearch" in exe:
+            return 0, b"file:///home/matt/Downloads/design_spec.pdf\n", b""
+        if "es.exe" in exe:
+            return 0, b"C:\\Users\\matt\\Videos\\demo.mp4\n", b""
+        if "powershell.exe" in exe:
+            return 0, b"C:\\Users\\matt\\Docs\\quarter_report.docx\n", b""
+        if "mdfind" in exe:
+            return 0, b"/Users/matt/Desktop/roadmap.key\n", b""
+        return 0, b"/home/matt/notes.txt\n", b""
+
+    detector = SystemIndexDetector(which_fn=tool_map.get, executor=fake_executor)
+
+    # Linux: plocate, baloosearch, localsearch
+    for tool, expected_name, expected_ext in (
+        ("plocate", "notes.txt", ".txt"),
+        ("baloosearch", "budget_2026.xlsx", ".xlsx"),
+        ("localsearch", "design_spec.pdf", ".pdf"),
+    ):
+        hits = asyncio.run(detector.query("report", tool=tool, limit=5))
+        assert len(hits) == 1
+        _assert_unified_hit_schema(hits[0])
+        assert hits[0]["source"] == f"system:{tool}"
+        assert hits[0]["platform"] == "linux"
+        assert hits[0]["name"] == expected_name
+        assert hits[0]["extension"] == expected_ext
+
+    # Windows: es and windows_search
+    es_hits = asyncio.run(detector.query("demo", tool="es", limit=5))
+    assert len(es_hits) == 1
+    _assert_unified_hit_schema(es_hits[0])
+    assert es_hits[0]["source"] == "system:es"
+    assert es_hits[0]["platform"] == "windows"
+    assert es_hits[0]["name"] == "demo.mp4"
+    assert es_hits[0]["extension"] == ".mp4"
+
+    ws_hits = asyncio.run(detector.query("quarter_report", tool="windows_search", limit=5))
+    assert len(ws_hits) == 1
+    _assert_unified_hit_schema(ws_hits[0])
+    assert ws_hits[0]["source"] == "system:windows_search"
+    assert ws_hits[0]["platform"] == "windows"
+    assert ws_hits[0]["name"] == "quarter_report.docx"
+    assert ws_hits[0]["extension"] == ".docx"
+    ws_argv = recorded_argvs[-1]
+    assert ws_argv[0].endswith("powershell.exe")
+    assert ws_argv[1:4] == ["-NoProfile", "-NonInteractive", "-Command"]
+    assert "SystemIndex" in ws_argv[4]
+
+    # macOS: mdfind
+    mac_hits = asyncio.run(detector.query("roadmap", tool="mdfind", limit=5))
+    assert len(mac_hits) == 1
+    _assert_unified_hit_schema(mac_hits[0])
+    assert mac_hits[0]["source"] == "system:mdfind"
+    assert mac_hits[0]["platform"] == "macos"
+    assert mac_hits[0]["name"] == "roadmap.key"
+    assert mac_hits[0]["extension"] == ".key"
+
+    # Unsafe characters in Windows Search query must be rejected before subprocess invocation
+    calls_before = len(recorded_argvs)
+    for unsafe_q in (
+        "foo'; Remove-Item C:\\",
+        "foo$(calc.exe)",
+        "foo|bar",
+        "foo`nbar",
+        'foo"bar',
+    ):
+        with pytest.raises(StorageIndexError) as exc_info:
+            asyncio.run(detector.query(unsafe_q, tool="windows_search"))
+        assert exc_info.value.code == "storage_index.unsafe_query"
+    assert len(recorded_argvs) == calls_before
+
+
+def _collect_node_ids(nodes: list[dict[str, object]]) -> list[str]:
+    ids: list[str] = []
+    for node in nodes:
+        ids.append(str(node["id"]))
+        children = node.get("children")
+        if isinstance(children, list):
+            ids.extend(_collect_node_ids(children))
+    return ids
+
+
+def test_display_ir_widgets_platform_neutral_parity(tmp_path: Path) -> None:
+    root_dir = tmp_path / "ir_root"
+    root_dir.mkdir()
+    _create_sample_tree(root_dir)
+
+    backends = {
+        "linux": SystemIndexDetector(
+            which_fn=lambda tool: "/usr/bin/plocate" if tool == "plocate" else None
+        ),
+        "windows": SystemIndexDetector(
+            which_fn=lambda tool: "C:\\Tools\\es.exe" if tool == "es" else None
+        ),
+        "macos": SystemIndexDetector(
+            which_fn=lambda tool: "/usr/bin/mdfind" if tool == "mdfind" else None
+        ),
+    }
+    expected_badges = {"linux": "plocate", "windows": "es", "macos": "mdfind"}
+    scenes_global: dict[str, dict[str, object]] = {}
+    scenes_root: dict[str, dict[str, object]] = {}
+
+    for plat, detector in backends.items():
+        mgr = StorageIndexManager(system_detector=detector)
+        mgr.register_root(str(root_dir), label="SharedDisk", root_id="disk-ir")
+        mgr.scan_root(
+            "disk-ir",
+            virtual_entries=[
+                {"rel_path": "cold/archive.tar", "logical_bytes": 2048, "materialized": False}
+            ],
+        )
+
+        app = FastAPI()
+        app.include_router(build_storage_index_router(mgr))
+        client = TestClient(app)
+
+        resp_global = client.get("/api/v1/storage/index/display-ir")
+        assert resp_global.status_code == 200
+        scenes_global[plat] = resp_global.json()
+
+        resp_root = client.get("/api/v1/storage/index/roots/disk-ir/display-ir")
+        assert resp_root.status_code == 200
+        scenes_root[plat] = resp_root.json()
+
+        assert client.get("/api/v1/storage/index/roots/missing-root/display-ir").status_code == 404
+
+    # Verify required viewport, cards, metrics, and action IDs
+    for plat, scene in scenes_root.items():
+        assert scene["viewport"] == {"width": 1080, "height": 1920}
+        assert scene["active_index"] == expected_badges[plat]
+        all_ids = _collect_node_ids(scene["nodes"])
+        for required_id in (
+            "storage-wiztree-card",
+            "storage-active-index-badge",
+            "storage-savings-metric",
+            "storage-treemap-card",
+            "storage-top-files-card",
+            "storage-extensions-card",
+            "storage-duplicates-card",
+            "storage-scan",
+            "storage-dedupe",
+            "storage-dehydrate-cold",
+        ):
+            assert required_id in all_ids
+
+    # Widget structure (node IDs, roles, bounds, metrics) must be identical across Linux, Windows, macOS
+    linux_ids = _collect_node_ids(scenes_global["linux"]["nodes"])
+    windows_ids = _collect_node_ids(scenes_global["windows"]["nodes"])
+    macos_ids = _collect_node_ids(scenes_global["macos"]["nodes"])
+    assert linux_ids == windows_ids == macos_ids
+    assert scenes_global["linux"]["metrics"] == scenes_global["windows"]["metrics"]
+    assert scenes_global["linux"]["metrics"] == scenes_global["macos"]["metrics"]

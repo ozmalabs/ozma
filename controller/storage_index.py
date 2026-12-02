@@ -3,14 +3,16 @@
 
 Provides:
 * ``SystemIndexDetector`` / ``detect_system_indexes()``: detects native OS indexers
-  (``plocate``, ``locate``, ``mdfind``, ``es``) and executes bounded, shell-free
-  queries via ``asyncio.create_subprocess_exec``.
+  (Linux: ``plocate``, ``locate``, ``baloosearch``, ``localsearch``, ``tracker3``;
+  Windows: ``es``, ``windows_search``; macOS: ``mdfind``) and executes bounded,
+  shell-free queries via ``asyncio.create_subprocess_exec``.
 * ``StorageIndexManager``: maintains a persistent JSON index of registered storage
   roots (rejecting protected OS roots and ``..`` traversal), scans filesystems for
   logical/allocated sizes, extensions, and SHA-256 hashes, supports non-materialized
-  virtual entries (``allocated_bytes == 0``), and computes WizTree-style treemaps,
-  top-N largest files, extension breakdowns, duplicate reclaimable bytes, and
-  unified Ozma + system-index search.
+  virtual entries (``allocated_bytes == 0``), computes WizTree-style treemaps,
+  top-N largest files, extension breakdowns, duplicate reclaimable bytes, unified
+  Ozma + system-index search (``UnifiedIndexHit``), and platform-neutral Display IR
+  Storage/WizTree widget scenes.
 * ``build_storage_index_router(manager)``: FastAPI ``APIRouter`` mounted at
   ``/api/v1/storage/index``.
 """
@@ -27,8 +29,8 @@ import shutil
 import sys
 import time
 from dataclasses import asdict, dataclass, field
-from pathlib import Path, PurePosixPath
-from typing import Any, Awaitable, Callable
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any, Awaitable, Callable, TypedDict
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -39,7 +41,83 @@ DEFAULT_MAX_HASH_BYTES = 32 * 1024 * 1024  # 32 MiB
 DEFAULT_SYSTEM_QUERY_TIMEOUT_SEC = 5.0
 DEFAULT_SYSTEM_MAX_STDOUT_BYTES = 512 * 1024  # 512 KiB
 
-SYSTEM_INDEX_TOOLS: tuple[str, ...] = ("plocate", "locate", "mdfind", "es")
+SYSTEM_INDEX_PLATFORMS: dict[str, str] = {
+    "plocate": "linux",
+    "locate": "linux",
+    "baloosearch": "linux",
+    "localsearch": "linux",
+    "tracker3": "linux",
+    "es": "windows",
+    "windows_search": "windows",
+    "mdfind": "macos",
+}
+
+SYSTEM_INDEX_TOOLS: tuple[str, ...] = tuple(SYSTEM_INDEX_PLATFORMS.keys())
+
+# Strict allowlist for Windows Search queries passed to powershell.exe (no quotes, $, ;, |, &, etc.)
+WINDOWS_SEARCH_QUERY_RE = re.compile(r"^[A-Za-z0-9 ._:/\\-]{1,128}$")
+
+
+def _normalized_host_platform(raw_platform: str | None = None) -> str:
+    """Normalize sys.platform into 'linux', 'windows', or 'macos'."""
+    plat = (raw_platform or sys.platform).lower()
+    if plat.startswith("win"):
+        return "windows"
+    if plat == "darwin" or plat.startswith("mac"):
+        return "macos"
+    return "linux"
+
+
+def _extract_name_and_extension(path_str: str, *, platform: str) -> tuple[str, str]:
+    """Extract filename and lowercase extension from a POSIX or Windows path."""
+    is_win_path = platform == "windows" or ("\\" in path_str and not path_str.startswith("/"))
+    pure_path: PurePosixPath | PureWindowsPath = (
+        PureWindowsPath(path_str) if is_win_path else PurePosixPath(path_str)
+    )
+    name = pure_path.name or path_str
+    extension = pure_path.suffix.lower() if pure_path.name else ""
+    return name, extension
+
+
+class UnifiedIndexHit(TypedDict):
+    """Platform-neutral normalized search hit across Ozma and OS indexers."""
+
+    source: str
+    platform: str
+    path: str
+    name: str
+    extension: str
+    logical_bytes: int
+    allocated_bytes: int
+    is_dir: bool
+    materialized: bool
+
+
+def normalize_index_hit(
+    *,
+    source: str,
+    platform: str,
+    path: str,
+    name: str | None = None,
+    extension: str | None = None,
+    logical_bytes: int = 0,
+    allocated_bytes: int = 0,
+    is_dir: bool = False,
+    materialized: bool = True,
+) -> UnifiedIndexHit:
+    """Build a normalized ``UnifiedIndexHit`` dictionary."""
+    inferred_name, inferred_ext = _extract_name_and_extension(path, platform=platform)
+    return {
+        "source": source,
+        "platform": platform,
+        "path": path,
+        "name": name if name is not None else inferred_name,
+        "extension": (extension if extension is not None else inferred_ext).lower(),
+        "logical_bytes": max(0, int(logical_bytes)),
+        "allocated_bytes": max(0, int(allocated_bytes)),
+        "is_dir": bool(is_dir),
+        "materialized": bool(materialized),
+    }
 
 # Protected OS system roots that must never be registered or scanned.
 # Note: /tmp is intentionally excluded so ephemeral test/scratch directories work.
@@ -89,8 +167,9 @@ class SystemIndexInfo:
 
     name: str
     available: bool
+    binary_path: str | None = None
     executable: str | None = None
-    platform: str = sys.platform
+    platform: str = field(default_factory=_normalized_host_platform)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -137,7 +216,7 @@ async def _default_subprocess_executor(
 
 
 class SystemIndexDetector:
-    """Detects and queries native OS file indexes (plocate, locate, mdfind, es)."""
+    """Detects and queries native OS file indexes across Linux, Windows, and macOS."""
 
     def __init__(
         self,
@@ -152,28 +231,66 @@ class SystemIndexDetector:
         self._timeout_sec = timeout_sec
         self._max_stdout_bytes = max_stdout_bytes
 
+    def _resolve_tool_binary(self, tool: str) -> str | None:
+        if tool == "windows_search":
+            return self._which("windows_search") or self._which("powershell.exe")
+        return self._which(tool)
+
     def detect(self) -> list[dict[str, Any]]:
         """Return availability records for all supported system index tools."""
         results: list[dict[str, Any]] = []
         for tool in SYSTEM_INDEX_TOOLS:
-            exe = self._which(tool)
+            exe = self._resolve_tool_binary(tool)
             results.append(
                 SystemIndexInfo(
                     name=tool,
                     available=exe is not None,
+                    binary_path=exe,
                     executable=exe,
-                    platform=sys.platform,
+                    platform=SYSTEM_INDEX_PLATFORMS[tool],
                 ).to_dict()
             )
         return results
 
+    def _build_windows_search_argv(self, executable: str, query: str, limit: int) -> list[str]:
+        if not WINDOWS_SEARCH_QUERY_RE.match(query):
+            raise StorageIndexError(
+                "Unsafe characters in Windows Search query",
+                status_code=400,
+                code="storage_index.unsafe_query",
+            )
+        sql_term = query.replace("_", "[_]")
+        ps_exe = (
+            executable
+            if "powershell" in executable.lower()
+            else (self._which("powershell.exe") or "powershell.exe")
+        )
+        ps_script = (
+            "$conn = New-Object System.Data.OleDb.OleDbConnection("
+            "\"Provider=Search.CollatorDSO;Extended Properties='Application=Windows'\"); "
+            "$conn.Open(); "
+            "$cmd = $conn.CreateCommand(); "
+            f"$cmd.CommandText = \"SELECT TOP {limit} System.ItemPathDisplay FROM SystemIndex "
+            f"WHERE System.ItemName LIKE '%{sql_term}%' OR System.ItemPathDisplay LIKE '%{sql_term}%'\"; "
+            "$r = $cmd.ExecuteReader(); "
+            "while ($r.Read()) { if ($r[0]) { Write-Output $r[0] } }; "
+            "$conn.Close()"
+        )
+        return [ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_script]
+
     def _build_argv(self, tool: str, executable: str, query: str, limit: int) -> list[str]:
         if tool in ("plocate", "locate"):
             return [executable, "-l", str(limit), "--", query]
+        if tool == "baloosearch":
+            return [executable, "-l", str(limit), query]
+        if tool in ("localsearch", "tracker3"):
+            return [executable, "search", query]
         if tool == "mdfind":
             return [executable, query]
         if tool == "es":
             return [executable, "-n", str(limit), query]
+        if tool == "windows_search":
+            return self._build_windows_search_argv(executable, query, limit)
         raise StorageIndexError(f"Unsupported system index tool: {tool}", status_code=400)
 
     def _select_tool(self, preferred_tool: str | None) -> tuple[str, str] | None:
@@ -185,14 +302,16 @@ class SystemIndexDetector:
                     f"Unsupported system index tool: {preferred_tool}",
                     status_code=400,
                 )
-            if not info["available"] or not info["executable"]:
+            binary = info.get("binary_path") or info.get("executable")
+            if not info["available"] or not binary:
                 return None
-            return preferred_tool, str(info["executable"])
+            return preferred_tool, str(binary)
 
         for tool in SYSTEM_INDEX_TOOLS:
             info = detected[tool]
-            if info["available"] and info["executable"]:
-                return tool, str(info["executable"])
+            binary = info.get("binary_path") or info.get("executable")
+            if info["available"] and binary:
+                return tool, str(binary)
         return None
 
     async def query(
@@ -226,20 +345,24 @@ class SystemIndexDetector:
         if returncode not in (0, 1):  # plocate/locate may return 1 when 0 matches
             return []
 
+        tool_platform = SYSTEM_INDEX_PLATFORMS[tool_name]
         text = stdout_bytes.decode("utf-8", errors="replace")
         hits: list[dict[str, Any]] = []
         for raw_line in text.splitlines():
             path_str = raw_line.strip()
             if not path_str:
                 continue
-            hits.append(
-                {
-                    "path": path_str,
-                    "name": Path(path_str).name or path_str,
-                    "source": f"system:{tool_name}",
-                    "tool": tool_name,
-                }
+            if path_str.startswith("file://"):
+                path_str = path_str[len("file://") :]
+            hit: dict[str, Any] = dict(
+                normalize_index_hit(
+                    source=f"system:{tool_name}",
+                    platform=tool_platform,
+                    path=path_str,
+                )
             )
+            hit["tool"] = tool_name
+            hits.append(hit)
             if len(hits) >= bounded_limit:
                 break
         return hits
@@ -796,6 +919,7 @@ class StorageIndexManager:
             [self._roots[root_id]] if root_id is not None else list(self._roots.values())
         )
 
+        host_platform = _normalized_host_platform()
         ozma_hits: list[dict[str, Any]] = []
         seen_paths: set[str] = set()
         for root in target_roots:
@@ -805,19 +929,22 @@ class StorageIndexManager:
                 if needle in rel.lower() or needle in name.lower():
                     full_path = str(Path(root.local_path) / rel)
                     seen_paths.add(full_path)
-                    ozma_hits.append(
-                        {
-                            "root_id": root.root_id,
-                            "rel_path": rel,
-                            "path": full_path,
-                            "name": name,
-                            "logical_bytes": int(f.get("logical_bytes", 0)),
-                            "allocated_bytes": int(f.get("allocated_bytes", 0)),
-                            "extension": f.get("extension", ""),
-                            "materialized": bool(f.get("materialized", True)),
-                            "source": "ozma",
-                        }
+                    hit: dict[str, Any] = dict(
+                        normalize_index_hit(
+                            source="ozma",
+                            platform=host_platform,
+                            path=full_path,
+                            name=name,
+                            extension=str(f.get("extension", "")),
+                            logical_bytes=int(f.get("logical_bytes", 0)),
+                            allocated_bytes=int(f.get("allocated_bytes", 0)),
+                            is_dir=False,
+                            materialized=bool(f.get("materialized", True)),
+                        )
                     )
+                    hit["root_id"] = root.root_id
+                    hit["rel_path"] = rel
+                    ozma_hits.append(hit)
                     if len(ozma_hits) >= bounded:
                         break
             if len(ozma_hits) >= bounded:
@@ -840,6 +967,302 @@ class StorageIndexManager:
             "system_count": len(system_hits),
             "total": len(combined),
             "results": combined,
+        }
+
+    @staticmethod
+    def _ir_node(
+        node_id: str,
+        *,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        role: str,
+        label: str | None = None,
+        value: str | None = None,
+        interactive: bool = False,
+        focused: bool = False,
+        children: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        node: dict[str, Any] = {
+            "id": node_id,
+            "bounds": {"x": x, "y": y, "width": width, "height": height},
+            "role": role,
+            "source": "composite",
+            "interactive": interactive,
+            "focused": focused,
+        }
+        if label is not None:
+            node["label"] = label
+        if value is not None:
+            node["value"] = value
+        if children is not None:
+            node["children"] = children
+        return node
+
+    def build_storage_display_ir(
+        self,
+        root_id: str | None = None,
+        *,
+        active_index: str | None = None,
+    ) -> dict[str, Any]:
+        """Build a platform-neutral Ozma Display IR scene for Storage/WizTree widgets."""
+        target_roots = (
+            [self._require_root(root_id)] if root_id is not None else list(self._roots.values())
+        )
+
+        if active_index is not None:
+            resolved_active_index = active_index
+        else:
+            available_tools = [
+                str(item["name"])
+                for item in self.detect_system_indexes()
+                if item.get("available")
+            ]
+            resolved_active_index = available_tools[0] if available_tools else "ozma"
+
+        total_logical = sum(r.logical_bytes for r in target_roots)
+        total_allocated = sum(r.allocated_bytes for r in target_roots)
+        saved_bytes = max(0, total_logical - total_allocated)
+        total_files = sum(r.file_count for r in target_roots)
+        total_virtual = sum(r.virtual_count for r in target_roots)
+
+        # Aggregate treemap top folders, top files, extensions, and duplicates.
+        top_folders: list[dict[str, Any]] = []
+        top_files: list[dict[str, Any]] = []
+        ext_buckets: dict[str, dict[str, int]] = {}
+        dup_groups: list[dict[str, Any]] = []
+
+        for r in target_roots:
+            treemap = self.get_treemap(r.root_id, depth=1)
+            for child in treemap.get("children", []):
+                top_folders.append(child)
+            top_files.extend(self.get_top_files(r.root_id, limit=8))
+            for ext_item in self.get_extensions(r.root_id):
+                ext = str(ext_item["extension"])
+                bucket = ext_buckets.setdefault(
+                    ext,
+                    {"file_count": 0, "logical_bytes": 0, "allocated_bytes": 0},
+                )
+                bucket["file_count"] += int(ext_item["file_count"])
+                bucket["logical_bytes"] += int(ext_item["logical_bytes"])
+                bucket["allocated_bytes"] += int(ext_item["allocated_bytes"])
+            dup_groups.extend(self.get_duplicates(r.root_id))
+
+        top_folders.sort(key=lambda c: (-int(c.get("logical_bytes", 0)), str(c.get("path", ""))))
+        top_folders = top_folders[:8]
+
+        top_files.sort(
+            key=lambda f: (-int(f.get("logical_bytes", 0)), str(f.get("rel_path", "")))
+        )
+        top_files = top_files[:8]
+
+        ext_list = [
+            {
+                "extension": ext,
+                "file_count": b["file_count"],
+                "logical_bytes": b["logical_bytes"],
+                "allocated_bytes": b["allocated_bytes"],
+            }
+            for ext, b in ext_buckets.items()
+        ]
+        ext_list.sort(key=lambda e: (-int(e["logical_bytes"]), str(e["extension"])))
+        ext_list = ext_list[:8]
+
+        dup_groups.sort(key=lambda d: (-int(d.get("reclaimable_bytes", 0)), str(d.get("sha256", ""))))
+        total_reclaimable = sum(int(d.get("reclaimable_bytes", 0)) for d in dup_groups)
+        dup_groups = dup_groups[:8]
+
+        wiztree_card = self._ir_node(
+            "storage-wiztree-card",
+            x=0,
+            y=0,
+            width=1080,
+            height=240,
+            role="card",
+            label="Ozma Storage & WizTree",
+            children=[
+                self._ir_node(
+                    "storage-active-index-badge",
+                    x=16,
+                    y=44,
+                    width=320,
+                    height=36,
+                    role="badge",
+                    label="Active Index",
+                    value=resolved_active_index,
+                ),
+                self._ir_node(
+                    "storage-savings-metric",
+                    x=352,
+                    y=44,
+                    width=712,
+                    height=36,
+                    role="metric",
+                    label="Logical vs Allocated",
+                    value=f"{total_logical} / {total_allocated} bytes (saved {saved_bytes} bytes)",
+                ),
+                self._ir_node(
+                    "storage-actions-row",
+                    x=16,
+                    y=104,
+                    width=1048,
+                    height=48,
+                    role="row",
+                    children=[
+                        self._ir_node(
+                            "storage-scan",
+                            x=16,
+                            y=104,
+                            width=220,
+                            height=44,
+                            role="button",
+                            label="Scan Storage",
+                            interactive=True,
+                            focused=True,
+                        ),
+                        self._ir_node(
+                            "storage-dedupe",
+                            x=252,
+                            y=104,
+                            width=220,
+                            height=44,
+                            role="button",
+                            label="Deduplicate",
+                            interactive=True,
+                        ),
+                        self._ir_node(
+                            "storage-dehydrate-cold",
+                            x=488,
+                            y=104,
+                            width=260,
+                            height=44,
+                            role="button",
+                            label="Dehydrate Cold Files",
+                            interactive=True,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+        treemap_children = [
+            self._ir_node(
+                f"storage-treemap-folder-{idx}",
+                x=16,
+                y=300 + idx * 44,
+                width=1048,
+                height=38,
+                role="list-item",
+                label=str(folder.get("name", "")),
+                value=f"{int(folder.get('logical_bytes', 0))} bytes ({folder.get('percent_of_root', 0.0)}%)",
+            )
+            for idx, folder in enumerate(top_folders)
+        ]
+        treemap_card = self._ir_node(
+            "storage-treemap-card",
+            x=0,
+            y=256,
+            width=1080,
+            height=400,
+            role="card",
+            label="Top Folders (Treemap)",
+            children=treemap_children,
+        )
+
+        top_file_children = [
+            self._ir_node(
+                f"storage-top-file-{idx}",
+                x=16,
+                y=716 + idx * 44,
+                width=1048,
+                height=38,
+                role="list-item",
+                label=str(item.get("rel_path", item.get("name", ""))),
+                value=f"{int(item.get('logical_bytes', 0))} bytes (alloc {int(item.get('allocated_bytes', 0))})",
+            )
+            for idx, item in enumerate(top_files)
+        ]
+        top_files_card = self._ir_node(
+            "storage-top-files-card",
+            x=0,
+            y=672,
+            width=1080,
+            height=400,
+            role="card",
+            label="Top Largest Files",
+            children=top_file_children,
+        )
+
+        ext_children = [
+            self._ir_node(
+                f"storage-extension-{idx}",
+                x=16,
+                y=1132 + idx * 44,
+                width=1048,
+                height=38,
+                role="list-item",
+                label=str(ext_item["extension"] or "(no ext)"),
+                value=f"{ext_item['logical_bytes']} bytes ({ext_item['file_count']} files)",
+            )
+            for idx, ext_item in enumerate(ext_list)
+        ]
+        extensions_card = self._ir_node(
+            "storage-extensions-card",
+            x=0,
+            y=1088,
+            width=1080,
+            height=400,
+            role="card",
+            label="Extension Breakdown",
+            children=ext_children,
+        )
+
+        dup_children = [
+            self._ir_node(
+                f"storage-duplicate-{idx}",
+                x=16,
+                y=1548 + idx * 44,
+                width=1048,
+                height=38,
+                role="list-item",
+                label=f"{dup['count']} copies ({dup['size']} bytes each)",
+                value=f"{dup['reclaimable_bytes']} reclaimable bytes",
+            )
+            for idx, dup in enumerate(dup_groups)
+        ]
+        duplicates_card = self._ir_node(
+            "storage-duplicates-card",
+            x=0,
+            y=1504,
+            width=1080,
+            height=400,
+            role="card",
+            label="Duplicate Reclaimable Bytes",
+            value=f"{total_reclaimable} bytes",
+            children=dup_children,
+        )
+
+        return {
+            "schema": "org.ozma.physical-scene/1",
+            "viewport": {"width": 1080, "height": 1920},
+            "root_id": root_id,
+            "active_index": resolved_active_index,
+            "metrics": {
+                "file_count": total_files,
+                "virtual_count": total_virtual,
+                "logical_bytes": total_logical,
+                "allocated_bytes": total_allocated,
+                "saved_bytes": saved_bytes,
+                "reclaimable_bytes": total_reclaimable,
+            },
+            "nodes": [
+                wiztree_card,
+                treemap_card,
+                top_files_card,
+                extensions_card,
+                duplicates_card,
+            ],
         }
 
 
@@ -954,6 +1377,22 @@ def build_storage_index_router(manager: StorageIndexManager) -> APIRouter:
                 include_system=include_system,
                 limit=limit,
             )
+        except StorageIndexError as exc:
+            _raise_http(exc)
+
+    @router.get("/display-ir")
+    async def get_display_ir(
+        active_index: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        return manager.build_storage_display_ir(active_index=active_index)
+
+    @router.get("/roots/{root_id}/display-ir")
+    async def get_root_display_ir(
+        root_id: str,
+        active_index: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        try:
+            return manager.build_storage_display_ir(root_id, active_index=active_index)
         except StorageIndexError as exc:
             _raise_http(exc)
 
