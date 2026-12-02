@@ -30,6 +30,7 @@ export interface UserInfo {
 interface AuthContextValue {
   user: UserInfo | null;
   isAuthenticated: boolean;
+  authReady: boolean;
   login: (password: string, username?: string) => Promise<void>;
   logout: () => void;
 }
@@ -46,6 +47,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null);
+  const [authReady, setAuthReady] = useState(false);
 
   // Derive isAuthenticated from whether we have a user object AND a token.
   const isAuthenticated = user !== null && getToken() !== null;
@@ -54,6 +56,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearToken();
     stopExpiryWatcher();
     setUser(null);
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('ozma-auth-session');
+      channel.postMessage({ type: 'logout' });
+      channel.close();
+    }
   }, []);
 
   const login = useCallback(
@@ -94,32 +101,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           auth_enabled: true,
         });
       }
+      setAuthReady(true);
     },
     [logout],
   );
 
-  // On mount: if auth is disabled the API returns a synthetic user from /me.
-  // Try a silent probe so the UI doesn't flash the login page unnecessarily.
+  // Pop-up app windows are separate browser contexts. Share the current
+  // in-memory login with same-origin windows without writing it to storage.
   useEffect(() => {
-    (async () => {
+    let live = true;
+    let receivedSession = false;
+    const channel = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel('ozma-auth-session')
+      : null;
+    const timer = window.setTimeout(async () => {
+      if (receivedSession) return;
       try {
         const res = await fetch('/api/v1/users/me');
-        if (res.ok) {
+        if (res.ok && live) {
           const me: UserInfo = await res.json();
-          if (!me.auth_enabled) {
-            // Auth disabled — treat as permanently logged in.
-            setUser(me);
-          }
+          if (!me.auth_enabled) setUser(me);
         }
       } catch {
-        // Network error — leave user as null; login page will handle it.
+        // Leave the user unauthenticated; the guarded route shows login.
+      } finally {
+        if (live) setAuthReady(true);
       }
-    })();
-  }, []);
+    }, window.opener ? 1000 : 0);
+    if (channel) {
+      channel.onmessage = (event: MessageEvent) => {
+        const data = event.data as { type?: string; token?: string; user?: UserInfo };
+        if (data.type === 'session-request') {
+          const token = getToken();
+          if (token && user) channel.postMessage({ type: 'session', token, user });
+        } else if (data.type === 'session' && data.token) {
+          receivedSession = true;
+          if (getToken() !== data.token) setToken(data.token);
+          if (data.user && !user) setUser(data.user);
+          setAuthReady(true);
+        } else if (data.type === 'logout') {
+          clearToken();
+          setUser(null);
+          setAuthReady(true);
+        }
+      };
+      channel.postMessage({ type: 'session-request' });
+    }
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      channel?.close();
+    };
+  }, [user]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, isAuthenticated, login, logout }),
-    [user, isAuthenticated, login, logout],
+    () => ({ user, isAuthenticated, authReady, login, logout }),
+    [user, isAuthenticated, authReady, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -140,9 +177,12 @@ export function useAuth(): AuthContextValue {
 // ---------------------------------------------------------------------------
 
 export function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, authReady } = useAuth();
   const location = useLocation();
 
+  if (!authReady) {
+    return <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-sm text-zinc-400">Opening Ozma session…</div>;
+  }
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

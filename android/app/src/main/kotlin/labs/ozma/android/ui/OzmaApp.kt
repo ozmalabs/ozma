@@ -5,12 +5,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.content.pm.PackageManager
+import android.app.ActivityOptions
+import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.media.MediaCodec
 import android.os.Build
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.Display
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -79,6 +83,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -109,6 +115,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -141,6 +148,7 @@ import labs.ozma.android.network.MobileDeviceInfo
 import labs.ozma.android.network.MobileEnrollmentClient
 import labs.ozma.android.network.PendingApproval
 import labs.ozma.android.network.PowerAction
+import labs.ozma.android.network.RemoteOzmaApp
 import labs.ozma.android.node.PhoneAudioCapture
 import labs.ozma.android.node.PhoneAudioUplinkQueue
 import labs.ozma.android.node.PhoneCameraAnalyzer
@@ -169,6 +177,7 @@ import kotlin.math.abs
 enum class OzmaDestination(val label: String, val icon: ImageVector) {
     FLEET("Fleet", Icons.Default.Computer),
     KVM("KVM Console", Icons.Default.Monitor),
+    APPS("Remote Apps", Icons.Default.Computer),
     APPROVALS("Approvals", Icons.Default.CheckCircle),
     ENROLL("Enroll QR", Icons.Default.QrCodeScanner),
     DEVICES("Devices", Icons.Default.Devices),
@@ -205,6 +214,7 @@ fun OzmaApp(
     requireDeviceAuth: Boolean = false,
     onToggleRequireDeviceAuth: (Boolean) -> Unit = {},
 ) {
+    val isWideWindow = LocalConfiguration.current.screenWidthDp >= 840
     var selectedTab by remember {
         mutableStateOf(
             initialTab ?: if (initialEnrollUri != null) OzmaDestination.ENROLL else OzmaDestination.FLEET,
@@ -229,24 +239,38 @@ fun OzmaApp(
                 TopAppBar(title = { Text("Ozma Mobile Console — ${selectedTab.label}") })
             },
             bottomBar = {
-                NavigationBar {
-                    OzmaDestination.entries.forEach { dest ->
-                        NavigationBarItem(
-                            selected = selectedTab == dest,
-                            onClick = { selectedTab = dest },
-                            icon = { Icon(dest.icon, contentDescription = dest.label) },
-                            label = { Text(dest.label) },
-                        )
+                if (!isWideWindow) {
+                    NavigationBar {
+                        OzmaDestination.entries.forEach { dest ->
+                            NavigationBarItem(
+                                selected = selectedTab == dest,
+                                onClick = { selectedTab = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label) },
+                            )
+                        }
                     }
                 }
             },
         ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+            Row(
+                modifier = Modifier.fillMaxSize().padding(padding),
             ) {
-                when (selectedTab) {
+                if (isWideWindow) {
+                    NavigationRail {
+                        OzmaDestination.entries.forEach { dest ->
+                            NavigationRailItem(
+                                selected = selectedTab == dest,
+                                onClick = { selectedTab = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label) },
+                                alwaysShowLabel = true,
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    when (selectedTab) {
                     OzmaDestination.FLEET -> FleetScreen(
                         fleetClient = fleetClient,
                         onOpenKvm = { node ->
@@ -259,6 +283,11 @@ fun OzmaApp(
                     OzmaDestination.KVM -> KvmConsoleScreen(
                         node = selectedNode,
                         fleetClient = fleetClient,
+                    )
+                    OzmaDestination.APPS -> RemoteAppsScreen(
+                        fleetClient = fleetClient,
+                        controllerUrl = controllerUrl,
+                        controllerPin = controllerPin,
                     )
                     OzmaDestination.APPROVALS -> ApprovalsScreen(fleetClient = fleetClient)
                     OzmaDestination.ENROLL -> EnrollQrScreen(
@@ -288,6 +317,140 @@ fun OzmaApp(
                         requireDeviceAuth = requireDeviceAuth,
                         onToggleRequireDeviceAuth = onToggleRequireDeviceAuth,
                     )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteAppsScreen(
+    fleetClient: ControllerFleetClient?,
+    controllerUrl: String,
+    controllerPin: String,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var apps by remember { mutableStateOf<List<RemoteOzmaApp>>(emptyList()) }
+    var selectedApp by remember { mutableStateOf<RemoteOzmaApp?>(null) }
+    var frame by remember { mutableStateOf<JSONObject?>(null) }
+    var status by remember { mutableStateOf("Loading remote apps…") }
+    val displays = remember {
+        (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).displays.toList()
+    }
+    var selectedDisplayId by remember { mutableIntStateOf(Display.DEFAULT_DISPLAY) }
+
+    fun refreshApps() {
+        val client = fleetClient
+        if (client == null) {
+            status = "Enroll this device with a controller to browse remote apps."
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            client.listRemoteApps().fold(
+                onSuccess = { result ->
+                    withContext(Dispatchers.Main) {
+                        apps = result
+                        status = if (result.isEmpty()) "No apps are available." else ""
+                    }
+                },
+                onFailure = { error -> withContext(Dispatchers.Main) { status = error.message ?: "Could not load apps" } },
+            )
+        }
+    }
+
+    LaunchedEffect(fleetClient) { refreshApps() }
+
+    fun requestApp(app: RemoteOzmaApp) {
+        selectedApp = app
+        frame = null
+        status = "Requesting ${app.name} and all of its windows…"
+        val client = fleetClient ?: return
+        scope.launch(Dispatchers.IO) {
+            client.remoteAppFrame(app.appId).fold(
+                onSuccess = { raw ->
+                    withContext(Dispatchers.Main) {
+                        frame = JSONObject(raw)
+                        status = ""
+                    }
+                },
+                onFailure = { error -> withContext(Dispatchers.Main) { status = error.message ?: "Could not open app" } },
+            )
+        }
+    }
+
+    fun openWindow(app: RemoteOzmaApp, window: JSONObject, displayId: Int = selectedDisplayId) {
+        val windowId = window.optString("window_id", "main")
+        val title = window.optString("title", window.optString("name", app.name))
+        val intent = Intent(context, RemoteAppWindowActivity::class.java).apply {
+            putExtra(RemoteAppWindowActivity.EXTRA_APP_ID, app.appId)
+            putExtra(RemoteAppWindowActivity.EXTRA_APP_NAME, app.name)
+            putExtra(RemoteAppWindowActivity.EXTRA_WINDOW_ID, windowId)
+            putExtra(RemoteAppWindowActivity.EXTRA_WINDOW_TITLE, title)
+            putExtra(RemoteAppWindowActivity.EXTRA_CONTROLLER_URL, controllerUrl)
+            putExtra(RemoteAppWindowActivity.EXTRA_CONTROLLER_PIN, controllerPin)
+            putExtra(RemoteAppWindowActivity.EXTRA_DISPLAY_ID, displayId)
+            data = Uri.parse("ozma://remote-app/${Uri.encode(app.appId)}/${Uri.encode(windowId)}")
+            flags = Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        }
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+        runCatching { context.startActivity(intent, options.toBundle()) }
+            .onFailure { context.startActivity(intent) }
+    }
+
+    val graphNodes = frame?.optJSONObject("graph")?.optJSONArray("nodes") ?: JSONArray()
+    val windows = (0 until graphNodes.length())
+        .mapNotNull { graphNodes.optJSONObject(it) }
+        .filter { it.optString("kind") == "window" }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Remote apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { refreshApps() }) { Text("Refresh") }
+            }
+        }
+        if (status.isNotBlank()) item { Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(apps, key = { it.appId }) { app ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(app.name, style = MaterialTheme.typography.titleMedium)
+                    Text("${app.category} · ${app.appId}", style = MaterialTheme.typography.labelSmall)
+                    if (app.description.isNotBlank()) Text(app.description)
+                    Button(onClick = { requestApp(app) }) { Text("Request app windows") }
+                }
+            }
+        }
+        if (selectedApp != null && windows.isNotEmpty()) {
+            item {
+                Text("${selectedApp!!.name}: ${windows.size} window(s)", style = MaterialTheme.typography.titleMedium)
+                Text("Show windows on", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    displays.forEach { display ->
+                        FilterChip(
+                            selected = selectedDisplayId == display.displayId,
+                            onClick = { selectedDisplayId = display.displayId },
+                            label = { Text(display.name.ifBlank { "Display ${display.displayId}" }) },
+                        )
+                    }
+                }
+                Button(onClick = { windows.forEach { openWindow(selectedApp!!, it, selectedDisplayId) } }) {
+                    Text("Open all as app windows")
+                }
+            }
+            items(windows, key = { it.optString("window_id") }) { window ->
+                OutlinedButton(
+                    onClick = { openWindow(selectedApp!!, window) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(window.optString("title", window.optString("window_id")))
                 }
             }
         }

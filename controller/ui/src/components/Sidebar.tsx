@@ -11,6 +11,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/setup',     label: 'Set up Ozma' },
   { to: '/help',      label: 'Help' },
   { to: '/nodes',     label: 'Nodes' },
+  { to: '/apps',      label: 'Remote Apps' },
   { to: '/scenarios', label: 'Scenarios' },
   { to: '/streaming', label: 'Streaming' },
   { to: '/streams',   label: 'Streams & Cameras' },

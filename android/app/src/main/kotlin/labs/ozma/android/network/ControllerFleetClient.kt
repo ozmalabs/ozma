@@ -1,5 +1,6 @@
 package labs.ozma.android.network
 
+import android.net.Uri
 import labs.ozma.android.onboarding.OnboardingPayload
 import labs.ozma.android.onboarding.QrAndNfcOnboarding
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,6 +19,13 @@ data class FleetNode(
     val hardwareTarget: String,
     val online: Boolean,
     val activeConsole: String? = null,
+)
+
+data class RemoteOzmaApp(
+    val appId: String,
+    val name: String,
+    val category: String,
+    val description: String,
 )
 
 enum class PowerAction(val wireValue: String, val label: String) {
@@ -131,6 +139,53 @@ class ControllerFleetClient(
             .post(payload.toRequestBody(jsonMediaType))
             .build()
         return executeRaw(req) { Unit }
+    }
+
+    /** Fetch the controller's Ozma app catalog. */
+    fun listRemoteApps(): Result<List<RemoteOzmaApp>> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/v1/apps")
+            .get()
+            .build()
+        return executeRaw(req) { raw ->
+            val apps = JSONObject(raw).optJSONArray("apps") ?: JSONArray()
+            List(apps.length()) { index ->
+                val app = apps.getJSONObject(index)
+                RemoteOzmaApp(
+                    appId = app.optString("app_id"),
+                    name = app.optString("name", app.optString("app_id")),
+                    category = app.optString("category", "custom"),
+                    description = app.optString("description", ""),
+                )
+            }
+        }
+    }
+
+    /** Request a complete remote app frame, including every window graph node. */
+    fun remoteAppFrame(appId: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/v1/apps/${Uri.encode(appId)}/remote-display-ir")
+            .get()
+            .build()
+        return executeRaw(req) { body -> body }
+    }
+
+    /** Send a remote app widget action. */
+    fun remoteAppAction(appId: String, payloadJson: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/v1/apps/${Uri.encode(appId)}/remote-display-ir/action")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { body -> body }
+    }
+
+    /** Move/resize one remote app window in desktop-global coordinates. */
+    fun placeRemoteAppWindow(appId: String, payloadJson: String): Result<String> {
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/v1/apps/${Uri.encode(appId)}/remote-display-ir/windows/placement")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+        return executeRaw(req) { body -> body }
     }
 
     /** `POST /api/v1/nodes/onboard` */

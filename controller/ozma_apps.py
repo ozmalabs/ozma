@@ -404,6 +404,8 @@ class OzmaAppRegistry:
             app.app_id: app for app in _reference_apps()
         }
         self._ir_frame_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        self._window_targets: dict[str, dict[str, str]] = {}
+        self._window_placements: dict[str, dict[str, dict[str, Any]]] = {}
         if self._state_path is not None and self._state_path.exists():
             self._load_state()
 
@@ -417,7 +419,17 @@ class OzmaAppRegistry:
             if app.origin != "reference"
         }
         tmp = self._state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"apps": custom}, indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "apps": custom,
+                    "window_targets": self._window_targets,
+                    "window_placements": self._window_placements,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         tmp.replace(self._state_path)
 
     def _load_state(self) -> None:
@@ -428,6 +440,23 @@ class OzmaAppRegistry:
             item_copy = dict(item)
             item_copy["fabric_bindings"] = bindings
             self._apps[app_id] = OzmaAppDefinition(**item_copy)
+        self._window_targets = {
+            str(app_id): {
+                str(window_id): str(display_id)
+                for window_id, display_id in targets.items()
+            }
+            for app_id, targets in raw.get("window_targets", {}).items()
+            if isinstance(targets, dict)
+        }
+        self._window_placements = {
+            str(app_id): {
+                str(window_id): dict(placement)
+                for window_id, placement in placements.items()
+                if isinstance(placement, dict)
+            }
+            for app_id, placements in raw.get("window_placements", {}).items()
+            if isinstance(placements, dict)
+        }
 
     def list_apps(
         self,
@@ -582,6 +611,29 @@ class OzmaAppRegistry:
             existing.fabric_bindings = [FabricBinding(**b) for b in fabric_bindings]
         if widgets_ir is not None:
             existing.widgets_ir = dict(widgets_ir)
+            declared_windows = (existing.widgets_ir.get("windows") or [])
+            if declared_windows:
+                valid_window_ids = {
+                    str(window.get("id") or "main")
+                    for window in declared_windows
+                    if isinstance(window, dict)
+                }
+            else:
+                valid_window_ids = {"main"}
+            targets = self._window_targets.get(app_id)
+            if targets is not None:
+                self._window_targets[app_id] = {
+                    window_id: display_id
+                    for window_id, display_id in targets.items()
+                    if window_id in valid_window_ids
+                }
+            placements = self._window_placements.get(app_id)
+            if placements is not None:
+                self._window_placements[app_id] = {
+                    window_id: placement
+                    for window_id, placement in placements.items()
+                    if window_id in valid_window_ids
+                }
         if set_hints is not None:
             existing.set_hints = {k: dict(v) for k, v in set_hints.items()}
         existing.updated_at = self._now()
@@ -597,6 +649,8 @@ class OzmaAppRegistry:
                 code="ozma_app.reference_immutable",
             )
         self._apps.pop(app_id, None)
+        self._window_targets.pop(app_id, None)
+        self._window_placements.pop(app_id, None)
         self._save_state()
         return {"ok": True, "deleted": app_id}
 
@@ -645,10 +699,100 @@ class OzmaAppRegistry:
             overlay_mode=overlay_mode,
             base_seq=base_seq if base_nodes is not None else None,
             base_nodes=base_nodes,
+            window_targets=self._window_targets.get(app_id),
+            window_placements=self._window_placements.get(app_id),
         )
         current_nodes = copy.deepcopy((app_dict.get("widgets_ir") or {}).get("nodes", []))
         self._ir_frame_cache[(app_id, frame_seq)] = current_nodes
         return frame
+
+    def move_remote_window(
+        self,
+        app_id: str,
+        *,
+        window_id: str,
+        display_id: str | None,
+        frame_seq: int,
+        x: int | None = None,
+        y: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        display_layout: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Move/resize a remote top-level window in global desktop coordinates."""
+        app = self.get_app(app_id)
+        if (
+            display_id is not None
+            and (
+                not display_id.strip()
+                or len(display_id) > 128
+                or any(ord(char) < 32 for char in display_id)
+            )
+        ):
+            raise OzmaAppError(
+                "display_id must be a non-empty logical display identifier",
+                code="ozma_app.invalid_display",
+            )
+        windows = (app.widgets_ir or {}).get("windows") or [{"id": "main"}]
+        valid_ids = {
+            str(window.get("id") or "main")
+            for window in windows
+            if isinstance(window, dict)
+        }
+        if not valid_ids:
+            valid_ids = {"main"}
+        if window_id not in valid_ids:
+            raise OzmaAppError(
+                f"unknown window '{window_id}' for app '{app_id}'",
+                status_code=404,
+                code="ozma_app.window_not_found",
+            )
+        if display_id is None and all(value is None for value in (x, y, width, height)):
+            raise OzmaAppError(
+                "provide a display_id or window bounds",
+                code="ozma_app.invalid_placement",
+            )
+        bounds: dict[str, int] | None = None
+        coordinates = (x, y, width, height)
+        if any(value is not None for value in coordinates):
+            if any(value is None for value in coordinates):
+                raise OzmaAppError(
+                    "x, y, width, and height must be supplied together",
+                    code="ozma_app.invalid_window_bounds",
+                )
+            if width <= 0 or height <= 0:
+                raise OzmaAppError(
+                    "window width and height must be positive",
+                    code="ozma_app.invalid_window_bounds",
+                )
+            bounds = {"x": x, "y": y, "width": width, "height": height}
+        if display_id:
+            self._window_targets.setdefault(app_id, {})[window_id] = display_id
+        elif bounds is not None:
+            self._window_targets.get(app_id, {}).pop(window_id, None)
+        placement = self._window_placements.setdefault(app_id, {}).setdefault(window_id, {})
+        if bounds is not None:
+            placement["bounds"] = bounds
+        if display_layout is not None:
+            placement["display_layout"] = copy.deepcopy(display_layout)
+        if display_id:
+            placement["display_id"] = display_id
+        elif bounds is not None:
+            placement.pop("display_id", None)
+        self._save_state()
+        latest_seq = max(
+            (seq for cached_app, seq in self._ir_frame_cache if cached_app == app_id),
+            default=frame_seq,
+        )
+        next_seq = max(frame_seq, latest_seq) + 1
+        return {
+            "ok": True,
+            "app_id": app_id,
+            "window_id": window_id,
+            "display_id": display_id,
+            "bounds": bounds,
+            "frame": self.remote_display_ir(app_id, frame_seq=next_seq),
+        }
 
     def handle_remote_display_action(
         self,
@@ -673,7 +817,11 @@ class OzmaAppRegistry:
             "applied_at": self._now(),
             "status": "applied",
         }
-        next_seq = frame_seq + 1
+        latest_seq = max(
+            (seq for cached_app, seq in self._ir_frame_cache if cached_app == app_id),
+            default=frame_seq,
+        )
+        next_seq = max(frame_seq, latest_seq) + 1
         base_seq = frame_seq if (app_id, frame_seq) in self._ir_frame_cache else None
         next_frame = self.remote_display_ir(
             app_id,
@@ -703,7 +851,11 @@ class OzmaAppRegistry:
             "viewport": negotiated["viewport"],
             "hints": negotiated["hints"],
             "native_ui": compile_app_for_native_set(adapted_app, native_set),
-            "remote_display_ir": compile_remote_display_ir_frame(adapted_app),
+            "remote_display_ir": compile_remote_display_ir_frame(
+                adapted_app,
+                window_targets=self._window_targets.get(app_id),
+                window_placements=self._window_placements.get(app_id),
+            ),
         }
 
     def export_system_widget(self, app_id: str, *, target: str, output_dir: str) -> dict[str, Any]:
@@ -804,6 +956,17 @@ class _RemoteDisplayActionRequest(BaseModel):
     node_id: str = Field(..., min_length=1, max_length=128)
     action_id: str = Field(..., min_length=1, max_length=128)
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class _RemoteWindowPlacementRequest(BaseModel):
+    window_id: str = Field("main", min_length=1, max_length=128)
+    display_id: str | None = Field(None, min_length=1, max_length=128)
+    x: int | None = None
+    y: int | None = None
+    width: int | None = Field(None, ge=1)
+    height: int | None = Field(None, ge=1)
+    display_layout: list[dict[str, Any]] | None = None
+    frame_seq: int = Field(1, ge=1)
 
 
 class DisplayCapabilities(BaseModel):
@@ -970,6 +1133,25 @@ def build_ozma_apps_router(registry: OzmaAppRegistry) -> APIRouter:
                 node_id=payload.node_id,
                 action_id=payload.action_id,
                 params=payload.params,
+            )
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.post("/{app_id}/remote-display-ir/windows/placement")
+    def move_remote_window(
+        app_id: str, payload: _RemoteWindowPlacementRequest = Body(...)
+    ) -> dict[str, Any]:
+        try:
+            return registry.move_remote_window(
+                app_id,
+                window_id=payload.window_id,
+                display_id=payload.display_id,
+                frame_seq=payload.frame_seq,
+                x=payload.x,
+                y=payload.y,
+                width=payload.width,
+                height=payload.height,
+                display_layout=payload.display_layout,
             )
         except OzmaAppError as err:
             raise _http_err(err) from err

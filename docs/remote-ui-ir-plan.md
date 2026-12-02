@@ -112,3 +112,32 @@ pub struct A11yHint {
 ```
 - Renderers map `role` and `label` to native accessibility trees (ARIA on Web, AccessKit on egui/native, TalkBack/VoiceOver on mobile).
 - `shortcut` registers global/scoped keybindings on pointer+keyboard clients and is hidden on non-interactive (`effective_interactive == false`) displays.
+
+## 7. Application and Window Presentation Graph
+
+Remote app frames also carry an `org.ozma.application-graph/1` graph. Each
+application is a graph node with stable child window nodes. A window may name
+its widget `node_ids`, current logical `display_id`, and desktop-global bounds;
+the ID refers to an Ozma display or destination node rather than an OS-specific
+monitor number. Bounds use one virtual desktop coordinate space and can extend
+across display edges. When a display layout is supplied on a placement update,
+the frame lists a clipped `visible_regions` rectangle for every display the
+window intersects. Apps that do
+not declare `widgets_ir.windows` expose one stable `main` window for
+compatibility.
+
+The controller endpoint
+`POST /api/v1/apps/{app_id}/remote-display-ir/windows/placement` accepts a
+window ID, current frame sequence, and either a logical `display_id` or global
+`x`, `y`, `width`, and `height`. A drag may provide the destination's
+`display_layout` as `{ "display_id": "left", "bounds": { "x": 0, "y": 0,
+"width": 1920, "height": 1080 } }` entries. It returns a fresh frame with
+clipped per-display regions and a newer sequence. A remote app request returns
+its complete window list in the graph, not only its primary window.
+
+The application node sets `task_switcher: true`; each window sets
+`window_behavior: "native_top_level"`. Platform shells should create ordinary
+top-level native windows for these nodes and register them with the OS task
+switcher (Alt-Tab on desktop). The one logical window remains in the graph
+while each display presents only its visible clipped region. The widget tree
+remains independent, so moving a window does not rebuild its controls.

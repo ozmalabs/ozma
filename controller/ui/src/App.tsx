@@ -17,6 +17,8 @@ const Settings   = lazy(() => import('./pages/Settings'))
 const Streams    = lazy(() => import('./pages/StreamsPage'))
 const Setup      = lazy(() => import('./pages/SetupPage'))
 const Help       = lazy(() => import('./pages/HelpPage'))
+const RemoteApps  = lazy(() => import('./pages/RemoteAppsPage'))
+const RemoteAppWindow = lazy(() => import('./pages/RemoteAppWindowPage'))
 
 function PageFallback() {
   return (
@@ -49,8 +51,13 @@ export default function App() {
               <Route path="setup" element={<Setup />} />
               <Route path="help" element={<Help />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="apps" element={<RemoteApps />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
+            <Route
+              path="/apps/:appId/windows/:windowId"
+              element={<RequireAuth><RemoteAppWindow /></RequireAuth>}
+            />
           </Routes>
         </Suspense>
       </AuthProvider>

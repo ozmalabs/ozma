@@ -16,6 +16,7 @@
 
 use thiserror::Error;
 
+pub mod application_graph;
 pub mod effects;
 pub mod extract;
 pub mod model;
@@ -25,6 +26,7 @@ pub mod translate;
 pub mod vibe;
 pub mod workspace;
 
+pub use application_graph::*;
 pub use effects::*;
 pub use workspace::*;
 pub use extract::*;

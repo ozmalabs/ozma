@@ -289,6 +289,8 @@ def compile_remote_display_ir_frame(
     overlay_mode: str | None = None,
     base_seq: int | None = None,
     base_nodes: list[dict[str, Any]] | None = None,
+    window_targets: dict[str, str] | None = None,
+    window_placements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Package an Ozma App's UI IR as a transmissible Remote Display IR keyframe or delta frame."""
     hints = resolve_set_hints(app_dict, "remote-display-ir")
@@ -307,6 +309,15 @@ def compile_remote_display_ir_frame(
         "hints": hints,
         "viewport": widgets_ir.get("viewport", {"x": 0, "y": 0, "width": 1080, "height": 1920}),
         "fabric_bindings": app_dict.get("fabric_bindings", []),
+        # The application and its top-level windows are first-class graph
+        # nodes.  This graph is separate from the widget tree: moving a window
+        # between display nodes must not require rebuilding the app UI.
+        "graph": compile_application_graph(
+            app_dict,
+            revision=frame_seq,
+            window_targets=window_targets,
+            window_placements=window_placements,
+        ),
     }
     if base_nodes is not None:
         frame["frame_type"] = "delta"
@@ -316,6 +327,127 @@ def compile_remote_display_ir_frame(
         frame["frame_type"] = "keyframe"
         frame["nodes"] = copy.deepcopy(nodes)
     return frame
+
+
+def compile_application_graph(
+    app_dict: dict[str, Any],
+    *,
+    revision: int = 0,
+    window_targets: dict[str, str] | None = None,
+    window_placements: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build the platform-neutral application/window presentation graph.
+
+    `widgets_ir.windows` is optional; legacy apps get one stable `main`
+    window.  A window's display_id is a logical Ozma display/node ID and is
+    intentionally independent of native monitor numbering.
+    """
+    app_id = str(app_dict["app_id"])
+    raw_windows = (app_dict.get("widgets_ir") or {}).get("windows") or []
+    raw_windows = [window for window in raw_windows if isinstance(window, dict)]
+    if not raw_windows:
+        raw_windows = [{
+            "id": "main",
+            "title": app_dict.get("name", app_id),
+            "node_ids": [
+                str(node.get("id"))
+                for node in (app_dict.get("widgets_ir") or {}).get("nodes", [])
+                if isinstance(node, dict) and node.get("id")
+            ],
+        }]
+    nodes: list[dict[str, Any]] = [
+        {
+            "id": f"app:{app_id}",
+            "kind": "application",
+            "name": app_dict.get("name", app_id),
+            "category": app_dict.get("category", "custom"),
+            "interactive": bool(app_dict.get("interactive", True)),
+            "task_switcher": True,
+        }
+    ]
+    seen_window_ids: set[str] = set()
+    widget_nodes = [
+        node
+        for node in (app_dict.get("widgets_ir") or {}).get("nodes", [])
+        if isinstance(node, dict) and node.get("id")
+    ]
+    for window in raw_windows:
+        window_id = str(window.get("id") or "main")
+        if not window_id or window_id in seen_window_ids:
+            continue
+        seen_window_ids.add(window_id)
+        raw_node_ids = window.get("node_ids")
+        if not isinstance(raw_node_ids, list):
+            raw_node_ids = [
+                node["id"]
+                for node in widget_nodes
+                if node.get("window_id") == window_id
+                or (len(raw_windows) == 1 and not node.get("window_id"))
+            ]
+        widget_node_ids = (
+            [str(node_id) for node_id in raw_node_ids]
+            if isinstance(raw_node_ids, list)
+            else []
+        )
+        placement = (window_placements or {}).get(window_id, {})
+        bounds = placement.get("bounds", window.get("bounds"))
+        layout = placement.get("display_layout", [])
+        node = {
+            "id": f"window:{app_id}:{window_id}",
+            "kind": "window",
+            "parent_id": f"app:{app_id}",
+            "application_id": app_id,
+            "window_id": window_id,
+            "name": str(window.get("title") or app_dict.get("name", app_id)),
+            "title": str(window.get("title") or app_dict.get("name", app_id)),
+            "display_id": (window_targets or {}).get(
+                window_id, placement.get("display_id", window.get("display_id"))
+            ),
+            "widget_node_ids": widget_node_ids,
+            "coordinate_space": "desktop_global",
+            "window_behavior": "native_top_level",
+            "visible_regions": _window_visible_regions(bounds, layout),
+        }
+        if isinstance(bounds, dict):
+            node["bounds"] = copy.deepcopy(bounds)
+        nodes.append(node)
+    return {
+        "schema": "org.ozma.application-graph/1",
+        "revision": revision,
+        "nodes": nodes,
+    }
+
+
+def _window_visible_regions(
+    window_bounds: Any, display_layout: Any
+) -> list[dict[str, Any]]:
+    """Clip one global desktop window rectangle to every intersecting display."""
+    if not isinstance(window_bounds, dict) or not isinstance(display_layout, list):
+        return []
+    try:
+        wx, wy = int(window_bounds["x"]), int(window_bounds["y"])
+        ww, wh = int(window_bounds["width"]), int(window_bounds["height"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    if ww <= 0 or wh <= 0:
+        return []
+    regions: list[dict[str, Any]] = []
+    for display in display_layout:
+        if not isinstance(display, dict) or not isinstance(display.get("bounds"), dict):
+            continue
+        try:
+            dx, dy = int(display["bounds"]["x"]), int(display["bounds"]["y"])
+            dw, dh = int(display["bounds"]["width"]), int(display["bounds"]["height"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        left, top = max(wx, dx), max(wy, dy)
+        right, bottom = min(wx + ww, dx + dw), min(wy + wh, dy + dh)
+        if right > left and bottom > top:
+            regions.append({
+                "display_id": str(display.get("display_id", display.get("id", ""))),
+                "bounds": {"x": left, "y": top, "width": right-left, "height": bottom-top},
+            })
+    return regions
 
 
 def compile_app_for_native_set(app_dict: dict[str, Any], native_set: str) -> dict[str, Any]:
