@@ -10,11 +10,12 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
@@ -523,6 +524,140 @@ pub fn encode_adalight(pixels: &[[u8; 3]]) -> Vec<u8> {
     buf
 }
 
+/// OpenRGB SDK TCP 16-byte header (`"ORGB"` + `device_idx` + `packet_id` + `payload_len`).
+pub fn encode_openrgb_header(device_idx: u32, packet_id: u32, payload_len: u32) -> [u8; 16] {
+    let mut hdr = [0u8; 16];
+    hdr[0..4].copy_from_slice(b"ORGB");
+    hdr[4..8].copy_from_slice(&device_idx.to_le_bytes());
+    hdr[8..12].copy_from_slice(&packet_id.to_le_bytes());
+    hdr[12..16].copy_from_slice(&payload_len.to_le_bytes());
+    hdr
+}
+
+/// Encode an OpenRGB `NET_PACKET_ID_SET_CLIENT_NAME` (`50`) packet.
+pub fn encode_openrgb_set_client_name(name: &str) -> Vec<u8> {
+    let mut payload = name.as_bytes().to_vec();
+    payload.push(0);
+    let hdr = encode_openrgb_header(0, 50, payload.len() as u32);
+    let mut out = Vec::with_capacity(16 + payload.len());
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(&payload);
+    out
+}
+
+/// Encode an OpenRGB `NET_PACKET_ID_RGBCONTROLLER_UPDATELEDS` (`1050`) packet.
+pub fn encode_openrgb_update_leds(device_idx: u32, pixels: &[[u8; 3]]) -> Vec<u8> {
+    let count = pixels.len().min(u16::MAX as usize) as u16;
+    let data_size = (4 + 2 + (count as usize) * 4) as u32;
+    let hdr = encode_openrgb_header(device_idx, 1050, data_size);
+    let mut out = Vec::with_capacity(16 + data_size as usize);
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(&data_size.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    for p in pixels.iter().take(count as usize) {
+        out.extend_from_slice(&[p[0], p[1], p[2], 0x00]);
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredHardwareDriver {
+    pub kind: RgbDriverKind,
+    pub id: String,
+    pub path: String,
+    pub label: String,
+}
+
+/// Discover Linux sysfs multicolor/RGB LED entries under `base_dir` (normally `/sys/class/leds`).
+pub fn discover_sysfs_multicolor_leds(base_dir: &Path) -> Vec<DiscoveredHardwareDriver> {
+    let Ok(entries) = std::fs::read_dir(base_dir) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.join("multi_intensity").exists() || name.contains("rgb") || name.contains("kbd_backlight") {
+            found.push(DiscoveredHardwareDriver {
+                kind: RgbDriverKind::SysfsLed,
+                id: format!("sysfs:{name}"),
+                path: path.to_string_lossy().to_string(),
+                label: name,
+            });
+        }
+    }
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+/// Discover Linux `hidraw` device nodes under `base_dir` (normally `/dev`).
+pub fn discover_hidraw_devices(base_dir: &Path) -> Vec<DiscoveredHardwareDriver> {
+    let Ok(entries) = std::fs::read_dir(base_dir) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("hidraw") {
+            found.push(DiscoveredHardwareDriver {
+                kind: RgbDriverKind::UsbHid,
+                id: format!("hidraw:{name}"),
+                path: entry.path().to_string_lossy().to_string(),
+                label: name,
+            });
+        }
+    }
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+/// Compute overall RMS level `[0.0, 1.0]` and `num_bands` normalized energy bands from PCM audio.
+pub fn compute_audio_spectrum_bands(samples: &[f32], num_bands: usize) -> (f64, Vec<f64>) {
+    let bands = num_bands.max(1);
+    if samples.is_empty() {
+        return (0.0, vec![0.0; bands]);
+    }
+    let rms = (samples
+        .iter()
+        .map(|&s| (s as f64) * (s as f64))
+        .sum::<f64>()
+        / samples.len() as f64)
+        .sqrt()
+        .clamp(0.0, 1.0);
+
+    let chunk_size = (samples.len() / bands).max(1);
+    let mut band_levels = Vec::with_capacity(bands);
+    for b in 0..bands {
+        let start = b * chunk_size;
+        if start >= samples.len() {
+            band_levels.push(0.0);
+            continue;
+        }
+        let end = ((b + 1) * chunk_size).min(samples.len());
+        let slice = &samples[start..end];
+        let band_rms = (slice
+            .iter()
+            .map(|&s| (s as f64) * (s as f64))
+            .sum::<f64>()
+            / slice.len() as f64)
+            .sqrt()
+            .clamp(0.0, 1.0);
+        band_levels.push(band_rms);
+    }
+    (rms, band_levels)
+}
+
+impl RgbCanvasEffect {
+    pub fn apply_audio_samples(&mut self, samples: &[f32], num_bands: usize) {
+        let (rms, bands) = compute_audio_spectrum_bands(samples, num_bands);
+        self.audio_level = rms;
+        self.params.insert(
+            "spectrum_bands".to_string(),
+            serde_json::json!(bands),
+        );
+    }
+}
+
 /// Frame pixels into fixed-size declarative USB HID reports:
 /// `[report_id, chunk_index, led_count, R, G, B, ..., 0x00 padding]`.
 pub fn encode_hid_rgb_chunks(
@@ -668,10 +803,44 @@ async fn get_frame(State(state): State<RgbGraphState>) -> Json<FramePreviewRespo
     })
 }
 
+#[derive(Deserialize)]
+struct AudioSamplesRequest {
+    samples: Vec<f32>,
+    #[serde(default = "default_audio_bands")]
+    bands: usize,
+}
+
+fn default_audio_bands() -> usize {
+    8
+}
+
+#[derive(Serialize)]
+struct DiscoverDriversResponse {
+    sysfs: Vec<DiscoveredHardwareDriver>,
+    hidraw: Vec<DiscoveredHardwareDriver>,
+}
+
+async fn discover_local_drivers() -> Json<DiscoverDriversResponse> {
+    Json(DiscoverDriversResponse {
+        sysfs: discover_sysfs_multicolor_leds(Path::new("/sys/class/leds")),
+        hidraw: discover_hidraw_devices(Path::new("/dev")),
+    })
+}
+
+async fn post_audio_samples(
+    State(state): State<RgbGraphState>,
+    Json(req): Json<AudioSamplesRequest>,
+) -> Json<RgbCanvasEffect> {
+    let mut guard = state.effect.lock().unwrap_or_else(|e| e.into_inner());
+    guard.apply_audio_samples(&req.samples, req.bands);
+    Json(guard.clone())
+}
+
 pub fn rgb_graph_router() -> Router {
     let state = RgbGraphState::default();
     Router::new()
         .route("/api/v1/node/rgb/graph/drivers", get(get_drivers))
+        .route("/api/v1/node/rgb/graph/discover", get(discover_local_drivers))
         .route(
             "/api/v1/node/rgb/graph/devices",
             get(get_devices).post(upsert_device),
@@ -684,6 +853,7 @@ pub fn rgb_graph_router() -> Router {
             "/api/v1/node/rgb/graph/effect",
             get(get_effect).post(set_effect),
         )
+        .route("/api/v1/node/rgb/graph/audio", post(post_audio_samples))
         .route("/api/v1/node/rgb/graph/frame", get(get_frame))
         .with_state(state)
 }
@@ -848,5 +1018,42 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
         assert_eq!(parsed["presentation_mode"], "2d");
         assert_eq!(parsed["frames"]["strip-1"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rgb_graph_openrgb_sysfs_hidraw_and_audio_spectrum() {
+        let name_pkt = encode_openrgb_set_client_name("Ozma");
+        assert_eq!(&name_pkt[0..4], b"ORGB");
+        assert_eq!(u32::from_le_bytes(name_pkt[8..12].try_into().unwrap()), 50);
+
+        let upd_pkt = encode_openrgb_update_leds(1, &[[255, 10, 20], [0, 128, 255]]);
+        assert_eq!(&upd_pkt[0..4], b"ORGB");
+        assert_eq!(u32::from_le_bytes(upd_pkt[4..8].try_into().unwrap()), 1);
+        assert_eq!(u32::from_le_bytes(upd_pkt[8..12].try_into().unwrap()), 1050);
+        assert_eq!(upd_pkt.len(), 16 + 14);
+
+        let base = std::env::temp_dir().join(format!("ozma_rgb_disc_{}", std::process::id()));
+        let sysfs_dir = base.join("leds");
+        let dev_dir = base.join("dev");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(sysfs_dir.join("rgb:kbd_backlight")).unwrap();
+        std::fs::write(sysfs_dir.join("rgb:kbd_backlight/multi_intensity"), b"255 0 0").unwrap();
+        std::fs::create_dir_all(&dev_dir).unwrap();
+        std::fs::write(dev_dir.join("hidraw2"), b"").unwrap();
+
+        let sysfs = discover_sysfs_multicolor_leds(&sysfs_dir);
+        assert_eq!(sysfs.len(), 1);
+        assert_eq!(sysfs[0].kind, RgbDriverKind::SysfsLed);
+
+        let hid = discover_hidraw_devices(&dev_dir);
+        assert_eq!(hid.len(), 1);
+        assert_eq!(hid[0].kind, RgbDriverKind::UsbHid);
+        let _ = std::fs::remove_dir_all(&base);
+
+        let mut effect = RgbCanvasEffect::default();
+        effect.apply_audio_samples(&[0.5, -0.5, 0.25, -0.25], 2);
+        assert!(effect.audio_level > 0.3);
+        let bands = effect.params.get("spectrum_bands").unwrap().as_array().unwrap();
+        assert_eq!(bands.len(), 2);
     }
 }
