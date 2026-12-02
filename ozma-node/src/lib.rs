@@ -58,6 +58,7 @@ pub mod serial;
 pub mod shutdown;
 pub mod software;
 pub mod thermal;
+pub mod typec_sysfs;
 pub mod transport;
 pub mod ui_a11y;
 pub mod ui_cdp;

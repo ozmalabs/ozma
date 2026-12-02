@@ -1117,6 +1117,7 @@ mod tests {
         // Control endpoints remain behind the bearer guard.
         for (method, uri) in [
             ("GET", "/power/state"),
+            ("GET", "/pd/state"),
             ("GET", "/codec"),
             ("GET", "/usb"),
             ("POST", "/usb/media/attach"),

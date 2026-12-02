@@ -774,6 +774,15 @@ pub struct Args {
     )]
     pub usbip_sysfs_root: Option<std::path::PathBuf>,
 
+    /// Explicit Linux Type-C sysfs port to expose through read-only `/pd/state`.
+    /// No port discovery or I²C probing is performed.
+    #[arg(long, env = "OZMA_TYPEC_PORT", value_name = "PORT")]
+    pub typec_port: Option<String>,
+
+    /// Type-C sysfs class root (default `/sys/class/typec`; useful for staging/tests).
+    #[arg(long, env = "OZMA_TYPEC_SYSFS_ROOT", value_name = "PATH")]
+    pub typec_sysfs_root: Option<std::path::PathBuf>,
+
     /// `usbip` executable used by the Linux host adapter.
     #[arg(
         long = "usbip-program",
@@ -2573,6 +2582,24 @@ async fn run() -> std::process::ExitCode {
         error!("Invalid node configuration: {error}");
         std::process::exit(2);
     }
+    let typec_sysfs = match (&args.typec_port, &args.typec_sysfs_root) {
+        (Some(port), root) => match ozma_node::typec_sysfs::TypecSysfs::new(
+            root.clone()
+                .unwrap_or_else(|| std::path::PathBuf::from("/sys/class/typec")),
+            port.clone(),
+        ) {
+            Ok(provider) => Some(provider),
+            Err(error) => {
+                error!(error = %error, "invalid Type-C sysfs configuration");
+                std::process::exit(2);
+            }
+        },
+        (None, None) => None,
+        (None, Some(_)) => {
+            error!("--typec-sysfs-root requires --typec-port");
+            std::process::exit(2);
+        }
+    };
     audio_runtime::configure_target(config.audio_capture_target.clone());
 
     let vm_providers = match config.vm_providers() {
@@ -4627,6 +4654,7 @@ async fn run() -> std::process::ExitCode {
             .with_codec_control(codec_control)
             .with_audio(audio_control.clone())
             .with_usb(usb_control)
+            .with_typec_sysfs(typec_sysfs)
             .with_webrtc(webrtc_control.clone())
             .with_video_encoding(video_encoding)
             .with_snapshot(Some({

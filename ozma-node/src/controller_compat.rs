@@ -4649,6 +4649,8 @@ pub struct ConnectionState {
     pub audio: Option<AudioControl>,
     /// Runtime USB gadget control. `None` leaves `/usb` at a typed 501.
     pub usb: Option<UsbControl>,
+    /// Explicitly selected read-only Linux Type-C sysfs port, when configured.
+    pub typec_sysfs: Option<crate::typec_sysfs::TypecSysfs>,
     /// External WebRTC helper. `None` means no `--webrtc-helper` was given;
     /// `Some(control)` may be a configured-but-failed helper.
     pub webrtc: Option<WebRtcControl>,
@@ -4813,6 +4815,7 @@ impl ConnectionState {
             codec_control: None,
             audio: None,
             usb: None,
+            typec_sysfs: None,
             webrtc: None,
             snapshot: None,
             kvm_bridge: None,
@@ -5043,6 +5046,15 @@ impl ConnectionState {
     /// with its typed reason and answers 503, never a fabricated gadget.
     pub fn with_usb(mut self, usb: Option<UsbControl>) -> Self {
         self.usb = usb;
+        self
+    }
+
+    /// Attach an operator-selected read-only Type-C sysfs port.
+    pub fn with_typec_sysfs(
+        mut self,
+        provider: Option<crate::typec_sysfs::TypecSysfs>,
+    ) -> Self {
+        self.typec_sysfs = provider;
         self
     }
 
@@ -5319,6 +5331,7 @@ pub struct ConnectionResponse {
 /// projection reads guest screen content and can invoke Tesseract.
 pub fn compat_router(state: ConnectionState) -> Router {
     connection_router(state.clone())
+        .merge(typec_router(state.clone()))
         .merge(power_router(state.clone()))
         .merge(input_router(state.clone()))
         .merge(rpa_router(state.clone()))
@@ -5344,6 +5357,24 @@ pub fn compat_router(state: ConnectionState) -> Router {
             state.device_ir_control.clone(),
         ))
         .merge(legacy_router(state))
+}
+
+/// Read-only legacy USB-PD status route. The OS sysfs provider reports only
+/// kernel facts; unavailable negotiated/measured values remain `null`.
+pub fn typec_router(state: ConnectionState) -> Router {
+    Router::new()
+        .route("/pd/state", get(typec_state))
+        .with_state(state)
+}
+
+async fn typec_state(State(state): State<ConnectionState>) -> Json<crate::typec_sysfs::TypecState> {
+    Json(
+        state
+            .typec_sysfs
+            .as_ref()
+            .map(crate::typec_sysfs::TypecSysfs::read_state)
+            .unwrap_or_else(crate::typec_sysfs::TypecState::unconfigured),
+    )
 }
 
 /// Build the controller's unauthenticated read-only compatibility router.
@@ -20743,6 +20774,41 @@ mod tests {
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn pd_state_reads_only_the_explicit_typec_port() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("typec");
+        let port = root.join("port3");
+        std::fs::create_dir_all(port.join("port3-partner")).unwrap();
+        std::fs::write(port.join("power_role"), "sink\n").unwrap();
+        std::fs::write(port.join("data_role"), "device\n").unwrap();
+        let provider = crate::typec_sysfs::TypecSysfs::new(&root, "port3").unwrap();
+        let app = typec_router(vm_state(None).with_typec_sysfs(Some(provider)));
+
+        let (status, body) = get_json(&app, "/pd/state").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["available"], true);
+        assert_eq!(body["connected"], true);
+        assert_eq!(body["port"], "port3");
+        assert_eq!(body["role"], "sink");
+        assert_eq!(body["data_role"], "device");
+        assert!(body["negotiated_voltage"].is_null());
+        assert!(body["actual_current"].is_null());
+        assert_eq!(body["telemetry_source"], "linux_typec_sysfs");
+    }
+
+    #[tokio::test]
+    async fn pd_state_is_explicitly_unconfigured_without_a_selected_port() {
+        let app = typec_router(vm_state(None));
+        let (status, body) = get_json(&app, "/pd/state").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["available"], false);
+        assert_eq!(body["connected"], false);
+        assert_eq!(body["role"], "none");
+        assert!(body["negotiated_current"].is_null());
     }
 
     struct FakeCurrentProvider;

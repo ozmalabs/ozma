@@ -151,7 +151,7 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 | `usb_audio.py` | `ozma-usb` UAC2 + `ozma-audio` | **Partial** | UAC2 descriptors/ConfigFS attributes are modeled; no ALSA/isochronous audio bridge. |
 | `usb_storage.py` | `ozma-usb` mass storage + NBD | **Partial** | Node mass-storage LUN and NBD export are wired; no directory→FAT32 synthesis/sync in the node, no live gadget validation. |
 | `usb_emulation.py` | none | **Gap** | Descriptor cloning/passthrough/emulation modes are not ported. |
-| `usb_pd.py` | none | **Gap** | USB Power Delivery/I²C controller support is not ported. |
+| `usb_pd.py` | `ozma-node` read-only Type-C sysfs adapter | **Partial** | Opt-in `/pd/state` reads only the explicitly selected Linux `portN` `power_role`/`data_role` attributes and partner presence. Negotiated/measured electrical values, PDO writes, controller I²C probing, role swaps, and USB-PD emulation remain unsupported. |
 | `power.py` | `ozma-power` + generic Device IR | **Partial** | QMP/libvirt remain the VM backends. Hardware GPIO power/reset now runs through an operator-bound control-only Device IR artifact and exact `--gpio-allow` lines; pause/resume remain unsupported and no live GPIO hardware validation is claimed. |
 | `rpa.py` | `ozma-node` RPA routes + controller proxies | **Partial** | Rust/controller proxies cover the implemented subset, including `click_element`; bitmap BIOS OCR, boot-order automation, and unrestricted script behavior remain unsupported. Focused proxy evidence is recorded in §18; this does not establish live firmware parity. |
 | `current_sensor.py`, `expansion_sensors.py` | `ozma-node` opt-in INA219 and generic Device IR sensor providers | **Partial** | Rust provides bounded opt-in INA219 current/history plus explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 artifacts through the shared Device IR runtime at `/sensors` and `/sensors/history`; SCD40, LIS3DH, and ADXL345 fill declared address-map entries that had no Python sampling path. No I²C scanning or live hardware validation is claimed. |
@@ -777,7 +777,7 @@ step; **Gap** = no Rust path.
 | `node.py` — hardware node | `ozma-node --profile hardware` | Partial | **Partial** | Core registration/HID/capture/HLS/USB/health/connection routes remain. Rust `/video` MJPEG/encoded streaming and node-scoped controller proxies are implemented; this does not match the legacy Python README's V4L2-info description. Typed `supported:false` 501s remain for unsupported RPA/serial/RGB/current sub-surfaces, while bounded RGB/current providers and their controller read/write subsets are advertised in `/api/v1/connection.controller_surfaces`. Sensor/PD/phone/self-management gaps remain. |
 | `power.py` | `ozma-power` + generic Device IR | Partial | **Partial** | QMP/libvirt remain VM backends; GPIO relay power/reset/status are driven by an operator-bound IR artifact through the exact GPIO allowlist and `/power/*` adapter. Pause/resume are typed unsupported. Live GPIO validation remains open. |
 | `usb_audio.py` | `ozma-usb` UAC2 + `ozma-audio` | Partial | **Partial (software bridge)** | Node bridge reports `configured/running/stopped` and requires observed PCM; ALSA/PipeWire adapters exist. Real UDC/host enumeration, isochronous stalls, hotplug, and non-S16 node selection unproven. |
-| `usb_storage.py`, `usb_emulation.py`, `usb_pd.py` | `ozma-usb` | Partial/Gap | **Partial/Gap** | SCSI/FunctionFS/overlay path implemented at library+route level; emulation/PD/dummy_hcd and a wired USB/IP kernel data path remain absent. |
+| `usb_storage.py`, `usb_emulation.py`, `usb_pd.py` | `ozma-usb` + `ozma-node` Type-C sysfs status | Partial/Gap | **Partial/Gap** | SCSI/FunctionFS/overlay path implemented at library+route level; read-only `/pd/state` covers one explicitly selected Linux Type-C port. USB emulation, controller I²C operations, PDO/profile writes, negotiated/measured PD telemetry, role swaps, dummy_hcd, and the remaining USB/IP gates are absent. |
 | `rpa.py`, `serial_capture.py`, `rgb_leds.py`, `current_sensor.py`, `expansion_sensors.py`, `phone_endpoint.py`, `self_management.py` | `ozma-node` bounded providers and typed routes | Gap | **Partial (Device IR sensor subset)** | RPA/serial/RGB/current retain their documented bounded/typed behavior; INA219 current/history and explicitly configured SHT31, BME280, INA226, SCD40, LIS3DH, and ADXL345 Device IR sensors are available without scanning, and the controller provides scoped read-through for sensor routes. Other sensor families, phone, and self-management remain unsupported. |
 | `hw_detect.py` | partial platform detection | Partial | **Partial** | Profile/capability detection only; no full board matrix. |
 | `prometheus_metrics.py`, `connect_client.py` | node metrics / mesh | Partial/Gap | **Partial** | Same flat metrics; mesh service now exists but no dataplane. |
@@ -1492,3 +1492,18 @@ live hardware test is claimed. This does **not** migrate `node/usb_pd.py`:
 its STUSB4500 I²C code only probes presence and its state provider reads Linux
 Type-C sysfs. The legacy `/pd/state` route and broader USB-PD/emulation parity
 remain open; no PDO write, reset, or VBUS control is exposed.
+
+### Linux Type-C sysfs status follow-up (2026-12-03)
+
+The opt-in `--typec-port portN` adapter exposes the legacy `GET /pd/state`
+route for one operator-selected Linux Type-C port. Its read-only ABI allowlist
+contains `power_role`, `data_role`, and the `portN-partner` relationship; it
+does not scan other ports or accept caller-supplied file paths. When the
+partner disappears, connection-scoped roles reset. Negotiated voltage/current,
+source maxima, measured values, cable rating, and device classification remain
+unknown (`null`/`unknown`) because the Type-C class facts do not establish
+those values. The route is behind the node bearer guard. Fixture tests cover
+port selection, disconnect reset, missing ports, invalid names, and symlinked
+attribute rejection. No live Type-C hardware was available. This is an OS
+status adapter rather than a chip driver; STUSB4500 I²C support and broader
+USB-PD profiles remain separate and no write operations are exposed.
