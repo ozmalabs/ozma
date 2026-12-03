@@ -11,33 +11,20 @@ package is generated from that commit; it is not a second source of truth.
 
 - `sdk/typescript/` — `@ozma/sdk`, protobuf-es bindings for all 14 `ozma.v1`
   files, re-exported from the package root.
-- `web/display/` — migrated. `protocol.ts` is the source for the browser
-  Display codec and consumes the generated `DisplayDefinition`, `DataUpdate`,
-  `FieldValue`, `ActionInvoke`, `PointerEvent`, `SemanticEvent`, and
-  `InteractionEvent` types. `protocol.js` is the checked-in esbuild ESM bundle
-  imported by the page; there are no hand-written protobuf message definitions
-  in `web/display`.
 - `scripts/check-ts-sdk.mjs` — cross-repo guard. It imports the built SDK
   package and asserts `ControlMessage` has exactly the runtime's documented
   oneof fields, numbers 1–22 (see `docs/protobuf-core-plan.md` §14).
 
-Local checks:
+Local check:
 
 ```bash
 npm --prefix sdk/typescript ci
 npm --prefix sdk/typescript run build
 node scripts/check-ts-sdk.mjs
-
-npm --prefix web/display ci
-npm --prefix web/display run build   # protocol.ts -> protocol.js
-npm --prefix web/display run typecheck
-npm --prefix web/display test
 ```
 
-The SDK's own CI regenerates and fails on drift; `scripts/check-ts-sdk.mjs`
-proves the pinned submodule still matches the runtime's control envelope. The
-`display-platform.yml` node job builds the SDK first, then builds, type-checks,
-and tests the browser adapter.
+The SDK's own CI regenerates and fails on drift; this script proves the pinned
+submodule still matches the runtime's control envelope.
 
 ## Controller REST OpenAPI (mobile)
 
@@ -62,8 +49,7 @@ in `mobile/src/api/README.md`.
 
 ## Migration path
 
-The browser Display protocol adapter is migrated. Remaining work is mobile and
-the other web envelopes:
+No web or mobile code is migrated in this slice. The intended order is:
 
 1. **Mobile REST DTOs (started).** The mobile client's REST payload types are
    not protobuf messages, so they now have their own controller OpenAPI path

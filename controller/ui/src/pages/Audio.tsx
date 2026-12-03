@@ -115,7 +115,6 @@ function speakerPresetForMask(mask: number): string {
 interface WindowsStream {
   id: string
   application_id: string
-  application_user_model_id?: string | null
   process_id?: number | null
   name: string
   direction: string
@@ -352,12 +351,6 @@ interface AudioIntentDocument {
   mix_buses: AudioIntentMixBus[]
   default_policy: 'follow_system' | 'keep_selected_routes'
   selected_output_id?: string | null
-  endpoint_layouts: AudioIntentEndpointLayout[]
-}
-
-interface AudioIntentEndpointLayout {
-  endpoint_id: string
-  channel_mask: number
 }
 
 interface WindowsRoutePreflight {
@@ -1513,14 +1506,10 @@ function WindowsNativeChannelConfigurationControls({
   nodeId,
   endpointId,
   initialConfiguration,
-  savedProfileMask,
-  onProfileSaved,
 }: {
   nodeId: string
   endpointId: string
   initialConfiguration: WindowsNativeChannelConfiguration | null
-  savedProfileMask: number | null
-  onProfileSaved: () => Promise<void>
 }) {
   const [expanded, setExpanded] = useState(false)
   const [configuration, setConfiguration] = useState<WindowsNativeChannelConfiguration | null>(
@@ -1536,9 +1525,6 @@ function WindowsNativeChannelConfigurationControls({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [readbackNotice, setReadbackNotice] = useState<string | null>(null)
-  const [savedMask, setSavedMask] = useState<number | null>(savedProfileMask)
-
-  useEffect(() => setSavedMask(savedProfileMask), [savedProfileMask])
 
   const read = useCallback(async () => {
     setDidRead(true)
@@ -1598,66 +1584,6 @@ function WindowsNativeChannelConfigurationControls({
     }
   }
 
-  const saveCurrentProfile = async () => {
-    if (!configuration) return
-    setBusy(true)
-    setError(null)
-    try {
-      const response = await windowsAudioJson<{
-        profile: AudioIntentEndpointLayout
-      }>('/audio/endpoints/layout-profiles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ node_id: nodeId, endpoint_id: endpointId }),
-      })
-      setSavedMask(response.profile.channel_mask)
-      setReadbackNotice(`Saved native Windows layout 0x${response.profile.channel_mask.toString(16)} in Ozma for this endpoint.`)
-      await onProfileSaved()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save endpoint layout profile')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const applySavedProfile = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const response = await windowsAudioJson<{
-        native_configuration: WindowsNativeChannelConfiguration
-      }>('/audio/endpoints/layout-profiles/apply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ node_id: nodeId, endpoint_id: endpointId }),
-      })
-      setConfiguration(response.native_configuration)
-      setDraftMask(`0x${response.native_configuration.channel_mask.toString(16)}`)
-      setDraftPreset(speakerPresetForMask(response.native_configuration.channel_mask))
-      setReadbackNotice(`Applied saved Ozma profile; Windows read back 0x${response.native_configuration.channel_mask.toString(16)}.`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not apply saved endpoint layout')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const deleteSavedProfile = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const query = new URLSearchParams({ node_id: nodeId, endpoint_id: endpointId })
-      await windowsAudioJson(`/audio/endpoints/layout-profiles?${query}`, { method: 'DELETE' })
-      setSavedMask(null)
-      setReadbackNotice('Removed the saved Ozma profile. Windows speaker configuration was not changed.')
-      await onProfileSaved()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not remove saved endpoint layout')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const previewMask = draftMask.trim().replace(/^0x/i, '')
   const previewMaskValue = /^[0-9a-fA-F]{1,8}$/.test(previewMask)
     ? Number.parseInt(previewMask, 16)
@@ -1684,9 +1610,6 @@ function WindowsNativeChannelConfigurationControls({
           </button>
           <p className="text-xs text-oz-muted">
             Writes the speaker mask through this endpoint driver’s IAudioChannelConfig interface and reads back the result. This changes the native Windows endpoint setting; Windows or the driver may reject unsupported layouts.
-          </p>
-          <p className="text-xs text-oz-muted">
-            Saved Ozma endpoint profile: {savedMask == null ? 'none' : `0x${savedMask.toString(16)}`}. This is a persisted native device mask, separate from per-route software channel mapping. Reapply it explicitly after reconnect or if Windows/driver state differs.
           </p>
           {configuration && (
             <p className="text-xs text-oz-muted">
@@ -1738,30 +1661,6 @@ function WindowsNativeChannelConfigurationControls({
             >
               Apply native layout
             </button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void saveCurrentProfile()}
-              disabled={busy || !configuration}
-              className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
-            >Save current Windows layout to Ozma</button>
-            {savedMask != null && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void applySavedProfile()}
-                  disabled={busy}
-                  className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
-                >Apply saved Ozma layout</button>
-                <button
-                  type="button"
-                  onClick={() => void deleteSavedProfile()}
-                  disabled={busy}
-                  className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40 text-xs text-oz-text"
-                >Remove saved profile</button>
-              </>
-            )}
           </div>
           {busy && <p className="text-xs text-oz-muted">Reading or applying…</p>}
           {readbackNotice && <p className="text-xs text-oz-muted">{readbackNotice}</p>}
@@ -2261,14 +2160,7 @@ function WindowsCoreAudioPanel({
     const stream = graph?.streams.find((item) => item.id === selectedIntentStreamId)
     const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
     if (!stream || !endpoint) return
-    await setIntentRoute(
-      stream.application_user_model_id || stream.application_id,
-      stream.name,
-      endpoint.id,
-      endpoint.name,
-      endpoint.kind,
-      true,
-    )
+    await setIntentRoute(stream.application_id, stream.name, endpoint.id, endpoint.name, endpoint.kind, true)
   }
 
   const addDormantIntentRoute = async () => {
@@ -2760,12 +2652,6 @@ function WindowsCoreAudioPanel({
                       nodeId={selectedNodeId}
                       endpointId={endpoint.id}
                       initialConfiguration={endpoint.native_channel_configuration ?? null}
-                      savedProfileMask={intentDocument?.endpoint_layouts?.find((profile) => profile.endpoint_id === endpoint.id)?.channel_mask ?? null}
-                      onProfileSaved={async () => {
-                        const query = new URLSearchParams({ node_id: selectedNodeId })
-                        const response = await windowsAudioJson<{ document: AudioIntentDocument }>(`/audio/routing-intent?${query}`)
-                        setIntentDocument(response.document)
-                      }}
                     />
                   )}
                 </article>
@@ -3106,15 +2992,10 @@ function WindowsCoreAudioPanel({
                 >
                   <option value="">Select an app</option>
                   {intentStreams.map((stream) => (
-                    <option key={stream.id} value={stream.id}>
-                      {stream.name} — {stream.application_user_model_id ?? stream.application_id}
-                    </option>
+                    <option key={stream.id} value={stream.id}>{stream.name} — {stream.application_id}</option>
                   ))}
                 </select>
               </label>
-              <p className="text-xs text-oz-muted">
-                Packaged apps save their exact Windows AUMID as the route identity; other apps use the stable executable identity.
-              </p>
               <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
                 Output endpoint
                 <select

@@ -1,0 +1,21 @@
+{
+  "payload": {
+    "contract_version": 1,
+    "release_id": "release-vector-1",
+    "operation": "device_ir_activate",
+    "artifact_type": "device_ir_bundle",
+    "target_id": "node-雪",
+    "compatible_hardware": ["family/model/rev-a", "family/model/rev-b"],
+    "artifact_size": 4096,
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "expires_at": 1900000000,
+    "required_permission": "device_ir.activate",
+    "runtime_abi": 7,
+    "capabilities": ["display.read", "sensor.temperature"],
+    "resource_bindings": ["bus.i2c0", "sensor.room"]
+  },
+  "canonical_utf8": "{\"artifact_size\":4096,\"artifact_type\":\"device_ir_bundle\",\"capabilities\":[\"display.read\",\"sensor.temperature\"],\"compatible_hardware\":[\"family/model/rev-a\",\"family/model/rev-b\"],\"contract_version\":1,\"expires_at\":1900000000,\"operation\":\"device_ir_activate\",\"release_id\":\"release-vector-1\",\"required_permission\":\"device_ir.activate\",\"resource_bindings\":[\"bus.i2c0\",\"sensor.room\"],\"runtime_abi\":7,\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"target_id\":\"node-雪\"}",
+  "key_id": "vector-key-1",
+  "public_key_hex": "fa4834147f6e690c3693eff61336046403cd8ae2a14f31b3c407358569239565",
+  "signature_hex": "e579ed6c05028c37d39dca45c02549b91511d9a2c621e1155e2a82cbe3ed1d292d72c6f0c28423dcbee9863f79d79418fafa04229811fdfe095b57c29c6da50f"
+}

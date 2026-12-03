@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Datasheet-vector transcript checks for the INA226 IR artifact.
 
-use ozma_device_ir::{decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value};
+use ozma_device_ir::{
+    decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value,
+};
 use std::collections::{BTreeMap, VecDeque};
 
 struct Transcript {
@@ -200,7 +202,10 @@ fn calibration_input_range_and_failed_write_are_checked() {
     let mut io = Transcript {
         expected: VecDeque::from([
             (BusAction::Write(vec![0, 0x41, 0x27]), Ok(None)),
-            (BusAction::Write(vec![5, 0x0a, 0x00]), Err("calibration bus failure".into())),
+            (
+                BusAction::Write(vec![5, 0x0a, 0x00]),
+                Err("calibration bus failure".into()),
+            ),
         ]),
     };
     instance.initialize(&mut io).unwrap();

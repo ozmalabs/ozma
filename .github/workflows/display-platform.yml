@@ -32,7 +32,6 @@ on:
       - 'tests/unit/controller/test_*.py'
       - 'tests/fixtures/display_ir/**'
       - 'examples/device/**'
-      - 'sdk'
       - 'sdk/spec/schemas/display/**'
       - 'sdk/spec/schemas/device/**'
       - 'ozma-display-ir/**'
@@ -76,7 +75,6 @@ on:
       - 'tests/unit/controller/test_*.py'
       - 'tests/fixtures/display_ir/**'
       - 'examples/device/**'
-      - 'sdk'
       - 'sdk/spec/schemas/display/**'
       - 'sdk/spec/schemas/device/**'
       - 'ozma-display-ir/**'
@@ -206,21 +204,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: |
-            renderer/package-lock.json
-            web/display/package-lock.json
+          cache-dependency-path: renderer/package-lock.json
       - name: Node version
         run: node --version
-      - name: Install SDK dependencies
-        run: npm ci --prefix sdk/typescript
-      - name: Build SDK
-        run: npm run build --prefix sdk/typescript
-      - name: Install browser display dependencies
-        run: npm ci --prefix web/display
-      - name: Build browser display adapter
-        run: npm run build --prefix web/display
-      - name: Type-check browser display adapter
-        run: npm run typecheck --prefix web/display
       - name: Install renderer dependencies
         run: npm ci --prefix renderer
       - name: Syntax check

@@ -66,7 +66,8 @@ fn candidate_kinds_roundtrip() {
         );
     }
     assert!(
-        transport_candidate_kind_from_proto(pb::TransportCandidateKind::Unspecified as i32).is_err()
+        transport_candidate_kind_from_proto(pb::TransportCandidateKind::Unspecified as i32)
+            .is_err()
     );
     assert!(transport_candidate_kind_from_proto(999).is_err());
 }

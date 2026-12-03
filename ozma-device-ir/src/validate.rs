@@ -279,13 +279,9 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             "program must contain at least one operation".into(),
         );
     }
-    let mut traversal = StepTraversalState::default();
-    let context = StepValidationContext {
-        spec,
-        buses: &buses,
-        outputs: &outputs,
-        limits,
-    };
+    let mut steps = 0_u64;
+    let mut delay = 0_u64;
+    let mut variables = BTreeSet::new();
     for (name, program) in [
         ("init", &spec.program.init),
         ("sample", &spec.program.sample),
@@ -294,12 +290,17 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             program,
             &format!("program.{name}"),
             1,
-            &mut traversal,
-            &context,
+            &mut steps,
+            &mut delay,
+            &mut variables,
+            spec,
+            &buses,
+            &outputs,
+            limits,
             &mut errors,
         );
     }
-    let state_variables = traversal.variables.clone();
+    let state_variables = variables.clone();
     for (name, control) in &spec.program.controls {
         check_id(name, &format!("program.controls.{name}"), &mut errors);
         for (parameter, declaration) in control.parameters() {
@@ -397,43 +398,46 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             control.steps(),
             &format!("program.controls.{name}"),
             1,
-            &mut traversal,
-            &context,
+            &mut steps,
+            &mut delay,
+            &mut variables,
+            spec,
+            &buses,
+            &outputs,
+            limits,
             &mut errors,
         );
     }
     let effective_max_steps = spec.limits.max_steps.min(MAX_PROGRAM_STEPS);
-    if traversal.steps > u64::from(effective_max_steps) {
+    if steps > u64::from(effective_max_steps) {
         fail(
             &mut errors,
             "limits.max_steps".into(),
             format!(
-                "worst-case expanded step count {} exceeds effective max_steps {effective_max_steps} (declared {}, absolute ceiling {MAX_PROGRAM_STEPS})",
-                traversal.steps,
+                "worst-case expanded step count {steps} exceeds effective max_steps {effective_max_steps} (declared {}, absolute ceiling {MAX_PROGRAM_STEPS})",
                 spec.limits.max_steps
             ),
         );
     }
     let effective_max_delay = spec.limits.max_total_delay_ms.min(MAX_TOTAL_DELAY_MS);
-    if traversal.delay > u64::from(effective_max_delay) {
+    if delay > u64::from(effective_max_delay) {
         fail(
             &mut errors,
             "limits.max_total_delay_ms".into(),
             format!(
-                "worst-case delay {}ms exceeds effective max_total_delay_ms {effective_max_delay}ms (declared {}ms, absolute ceiling {MAX_TOTAL_DELAY_MS}ms)",
-                traversal.delay,
+                "worst-case delay {delay}ms exceeds effective max_total_delay_ms {effective_max_delay}ms (declared {}ms, absolute ceiling {MAX_TOTAL_DELAY_MS}ms)",
                 spec.limits.max_total_delay_ms
             ),
         );
     }
     let effective_max_variables = spec.limits.max_variables.min(MAX_VARIABLES);
-    if traversal.variables.len() > usize::from(effective_max_variables) {
+    if variables.len() > usize::from(effective_max_variables) {
         fail(
             &mut errors,
             "limits.max_variables".into(),
             format!(
                 "program declares {} variables; effective max_variables is {effective_max_variables} (declared {}, absolute ceiling {MAX_VARIABLES})",
-                traversal.variables.len(),
+                variables.len(),
                 spec.limits.max_variables
             ),
         );
@@ -631,7 +635,7 @@ fn check_range(range: &NumericRange, path: &str, errors: &mut Vec<Diagnostic>) {
         && range.min <= range.max
         && range
             .typical
-            .is_none_or(|v| v.is_finite() && range.min <= v && v <= range.max);
+            .map_or(true, |v| v.is_finite() && range.min <= v && v <= range.max);
     if !valid {
         errors.push(Diagnostic {
             path: path.into(),
@@ -1016,31 +1020,22 @@ fn type_error(errors: &mut Vec<Diagnostic>, path: String, message: impl Into<Str
     });
 }
 
-#[derive(Default)]
-struct StepTraversalState {
-    steps: u64,
-    delay: u64,
-    variables: BTreeSet<String>,
-}
-
-struct StepValidationContext<'a> {
-    spec: &'a DeviceSpec,
-    buses: &'a BTreeMap<&'a str, &'a Bus>,
-    outputs: &'a BTreeSet<&'a str>,
-    limits: ValidationLimits,
-}
-
 fn walk_steps(
     steps: &[Step],
     path: &str,
     multiplier: u64,
-    state: &mut StepTraversalState,
-    context: &StepValidationContext<'_>,
+    count: &mut u64,
+    delay: &mut u64,
+    vars: &mut BTreeSet<String>,
+    spec: &DeviceSpec,
+    buses: &BTreeMap<&str, &Bus>,
+    outputs: &BTreeSet<&str>,
+    limits: ValidationLimits,
     errors: &mut Vec<Diagnostic>,
 ) {
     for (i, step) in steps.iter().enumerate() {
         let p = format!("{path}[{i}]");
-        state.steps = state.steps.saturating_add(multiplier);
+        *count = count.saturating_add(multiplier);
         let bus_ref = match step {
             Step::Write { bus, .. }
             | Step::Read { bus, .. }
@@ -1063,7 +1058,7 @@ fn walk_steps(
             _ => None,
         };
         if let Some(id) = bus_ref {
-            match context.buses.get(id) {
+            match buses.get(id) {
                 None => errors.push(Diagnostic {
                     path: format!("{p}.bus"),
                     message: format!("unknown bus binding `{id}`"),
@@ -1105,15 +1100,16 @@ fn walk_steps(
                 }
             }
         }
-        let bus_ceiling = bus_ref
-            .and_then(|id| context.buses.get(id).copied())
-            .map_or(MAX_TRANSFER_BYTES, |bus| match bus {
+        let bus_ceiling = bus_ref.and_then(|id| buses.get(id).copied()).map_or(
+            MAX_TRANSFER_BYTES,
+            |bus| match bus {
                 Bus::I2c { .. } => MAX_I2C_TRANSFER_BYTES,
                 Bus::Spi { .. } => MAX_SPI_TRANSFER_BYTES,
                 Bus::Uart { .. } => MAX_UART_TRANSFER_BYTES,
                 Bus::Can { .. } => MAX_CAN_TRANSFER_BYTES,
                 _ => MAX_TRANSFER_BYTES,
-            });
+            },
+        );
         let max_len = match step {
             Step::Write { data, .. }
             | Step::CanSend { data, .. }
@@ -1138,7 +1134,7 @@ fn walk_steps(
             _ => None,
         };
         if let Some(length) = max_len {
-            let declared = u64::from(context.spec.limits.max_transfer_bytes);
+            let declared = u64::from(spec.limits.max_transfer_bytes);
             let effective = declared.min(u64::from(bus_ceiling));
             if length == 0 || length > effective {
                 errors.push(Diagnostic {
@@ -1183,13 +1179,10 @@ fn walk_steps(
                     message: "CAN id or payload is out of range".into(),
                 });
             }
-            let data_bitrate = context
-                .buses
-                .get(bus.as_str())
-                .and_then(|binding| match binding {
-                    Bus::Can { data_bitrate, .. } => *data_bitrate,
-                    _ => None,
-                });
+            let data_bitrate = buses.get(bus.as_str()).and_then(|binding| match binding {
+                Bus::Can { data_bitrate, .. } => *data_bitrate,
+                _ => None,
+            });
             if *fd && data_bitrate.is_none() {
                 errors.push(Diagnostic {
                     path: format!("{p}.fd"),
@@ -1235,13 +1228,10 @@ fn walk_steps(
                     message: "invalid CAN filter, length, or timeout".into(),
                 });
             }
-            let data_bitrate = context
-                .buses
-                .get(bus.as_str())
-                .and_then(|binding| match binding {
-                    Bus::Can { data_bitrate, .. } => *data_bitrate,
-                    _ => None,
-                });
+            let data_bitrate = buses.get(bus.as_str()).and_then(|binding| match binding {
+                Bus::Can { data_bitrate, .. } => *data_bitrate,
+                _ => None,
+            });
             if *fd && data_bitrate.is_none() {
                 errors.push(Diagnostic {
                     path: format!("{p}.fd"),
@@ -1333,9 +1323,7 @@ fn walk_steps(
         }
         match step {
             Step::Delay { milliseconds } => {
-                state.delay = state
-                    .delay
-                    .saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
+                *delay = delay.saturating_add(u64::from(*milliseconds).saturating_mul(multiplier));
             }
             Step::GpioPulse { duration_ms, .. } => {
                 if !(MIN_GPIO_PULSE_MS..=MAX_GPIO_PULSE_MS).contains(duration_ms) {
@@ -1346,9 +1334,7 @@ fn walk_steps(
                         ),
                     });
                 }
-                state.delay = state
-                    .delay
-                    .saturating_add(u64::from(*duration_ms).saturating_mul(multiplier));
+                *delay = delay.saturating_add(u64::from(*duration_ms).saturating_mul(multiplier));
             }
             _ => {}
         }
@@ -1357,13 +1343,13 @@ fn walk_steps(
             steps: children,
         } = step
         {
-            let effective_max_repeat = context.spec.limits.max_repeat_count.min(MAX_REPEAT_COUNT);
+            let effective_max_repeat = spec.limits.max_repeat_count.min(MAX_REPEAT_COUNT);
             if *n == 0 || *n > effective_max_repeat {
                 errors.push(Diagnostic {
                     path: format!("{p}.count"),
                     message: format!(
                         "repeat count {n} must be in 1..={effective_max_repeat} (declared max_repeat_count {}, absolute ceiling {MAX_REPEAT_COUNT})",
-                        context.spec.limits.max_repeat_count
+                        spec.limits.max_repeat_count
                     ),
                 });
             }
@@ -1371,8 +1357,13 @@ fn walk_steps(
                 children,
                 &format!("{p}.steps"),
                 multiplier.saturating_mul(u64::from(*n)),
-                state,
-                context,
+                count,
+                delay,
+                vars,
+                spec,
+                buses,
+                outputs,
+                limits,
                 errors,
             );
         }
@@ -1382,7 +1373,7 @@ fn walk_steps(
                     data,
                     &format!("{p}.data"),
                     1,
-                    context.limits.max_expression_depth,
+                    limits.max_expression_depth,
                     errors,
                 );
             }
@@ -1395,15 +1386,15 @@ fn walk_steps(
             | Step::GpioRead { into, .. }
             | Step::AdcRead { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);
-                state.variables.insert(into.clone());
+                vars.insert(into.clone());
             }
             Step::OneWireReadTemperature { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);
-                state.variables.insert(into.clone());
+                vars.insert(into.clone());
             }
             Step::TypecRead { into, .. } => {
                 check_id(into, &format!("{p}.into"), errors);
-                state.variables.insert(into.clone());
+                vars.insert(into.clone());
             }
             Step::Let { name, value } => {
                 check_id(name, &format!("{p}.name"), errors);
@@ -1411,17 +1402,17 @@ fn walk_steps(
                     value,
                     &format!("{p}.value"),
                     1,
-                    context.limits.max_expression_depth,
+                    limits.max_expression_depth,
                     errors,
                 );
-                state.variables.insert(name.clone());
+                vars.insert(name.clone());
             }
             Step::Assert { condition, code } => {
                 validate_expr(
                     condition,
                     &format!("{p}.condition"),
                     1,
-                    context.limits.max_expression_depth,
+                    limits.max_expression_depth,
                     errors,
                 );
                 if code.trim().is_empty() {
@@ -1432,7 +1423,7 @@ fn walk_steps(
                 }
             }
             Step::Emit { output, value } => {
-                if !context.outputs.contains(output.as_str()) {
+                if !outputs.contains(output.as_str()) {
                     errors.push(Diagnostic {
                         path: format!("{p}.output"),
                         message: format!("unknown output `{output}`"),
@@ -1442,7 +1433,7 @@ fn walk_steps(
                     value,
                     &format!("{p}.value"),
                     1,
-                    context.limits.max_expression_depth,
+                    limits.max_expression_depth,
                     errors,
                 );
             }

@@ -12,8 +12,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::display_driver_ir::{
-    render_driver_packets, DeviceDisplayEdge, DisplayDriverIR, DisplayTargetRegion,
-    DriverTransport,
+    render_driver_packets, DeviceDisplayEdge, DisplayDriverIR, DisplayTargetRegion, DriverTransport,
 };
 use crate::rgb_graph::{
     apply_color_order_and_gamma, encode_openrgb_set_client_name, encode_openrgb_update_leds,
@@ -26,7 +25,9 @@ pub const NOMINAL_REFRESH_HZ: f64 = 60.0;
 /// `NOMINAL_REFRESH_HZ` (60.0) is only a nominal default; any positive rate
 /// (e.g., 1 Hz, 120 Hz, 240 Hz, 1000 Hz) is allowed with no hard upper limit.
 pub fn resolve_refresh_hz(driver: &DisplayDriverIR, override_hz: Option<f64>) -> f64 {
-    let candidate = override_hz.or(driver.target_refresh_hz).unwrap_or(NOMINAL_REFRESH_HZ);
+    let candidate = override_hz
+        .or(driver.target_refresh_hz)
+        .unwrap_or(NOMINAL_REFRESH_HZ);
     if candidate.is_finite() && candidate > 0.0 {
         candidate
     } else {
@@ -192,9 +193,7 @@ pub fn tick_display_frame(
         let Some(pixels) = frames.get(&dev.id) else {
             continue;
         };
-        let driver = drivers
-            .get(&dev.id)
-            .or_else(|| drivers.get("wled-drgb"));
+        let driver = drivers.get(&dev.id).or_else(|| drivers.get("wled-drgb"));
         if let Some(drv) = driver {
             let pkts = render_driver_packets(drv, pixels);
             let count = pkts.len();
@@ -207,11 +206,9 @@ pub fn tick_display_frame(
     Ok(packet_counts)
 }
 
-type CaptureGrid = Vec<Vec<[u8; 3]>>;
-
 #[derive(Clone, Default)]
 pub struct TransportEngineState {
-    pub capture_grid: Arc<Mutex<Option<CaptureGrid>>>,
+    pub capture_grid: Arc<Mutex<Option<Vec<Vec<[u8; 3]>>>>>,
 }
 
 #[derive(Deserialize)]
@@ -286,8 +283,18 @@ mod tests {
                 driver: RgbDriverKind::WledUdp,
                 endpoint: None,
                 leds: vec![
-                    LedPoint { x: 10.0, y: 10.0, z: 0.0, name: None },
-                    LedPoint { x: 90.0, y: 10.0, z: 0.0, name: None },
+                    LedPoint {
+                        x: 10.0,
+                        y: 10.0,
+                        z: 0.0,
+                        name: None,
+                    },
+                    LedPoint {
+                        x: 90.0,
+                        y: 10.0,
+                        z: 0.0,
+                        name: None,
+                    },
                 ],
             }],
             ..Default::default()

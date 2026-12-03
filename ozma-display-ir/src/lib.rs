@@ -22,20 +22,19 @@ pub mod extract;
 pub mod model;
 pub mod remote_ui;
 pub mod scene;
-pub mod spatial_sampling;
 pub mod translate;
 pub mod vibe;
 pub mod workspace;
 
 pub use application_graph::*;
 pub use effects::*;
-pub use workspace::*;
 pub use extract::*;
 pub use model::*;
 pub use remote_ui::*;
 pub use scene::*;
 pub use translate::*;
 pub use vibe::*;
+pub use workspace::*;
 
 /// Version of the compact IR projection stored in `DisplayDefinition.meta`.
 pub const IR_SCHEMA: &str = "org.ozma.widget-ir/1";

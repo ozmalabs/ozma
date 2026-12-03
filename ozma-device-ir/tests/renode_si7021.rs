@@ -168,7 +168,7 @@ fn datasheet_generated_ir_runs_against_renode_si70xx_model() {
 }
 
 fn parse_hex(line: &str) -> Result<Vec<u8>, String> {
-    if !line.len().is_multiple_of(2) {
+    if line.len() % 2 != 0 {
         return Err(format!("odd-length Renode hex frame: {line}"));
     }
     (0..line.len())

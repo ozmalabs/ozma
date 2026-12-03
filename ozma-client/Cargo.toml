@@ -46,7 +46,6 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 tracing-subscriber = { workspace = true }
 urlencoding = "2"
-x509-parser = "0.16"
 uuid = { workspace = true }
 zeroize = "1"
 

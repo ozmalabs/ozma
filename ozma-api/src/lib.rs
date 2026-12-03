@@ -13,7 +13,10 @@ pub mod router;
 pub mod state;
 
 pub use error::ApiFailure;
-pub use router::{router, router_with_sinks, router_with_sinks_and_extra, router_with_token};
+pub use router::{
+    router, router_with_principals_and_extra, router_with_sinks, router_with_sinks_and_extra,
+    router_with_token, AuthenticatedPrincipal, PrincipalCredential,
+};
 pub use state::{
     BrowserSceneSink, CaptureAudioStats, CaptureReport, CaptureVideoStats, ClientCaptureSink,
     MemoryBackend, NodeBackend,

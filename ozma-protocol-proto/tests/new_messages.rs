@@ -2,15 +2,15 @@
 //! Round-trip tests for the protocol-completion messages (Wave 1).
 
 use ozma_protocol_proto::v1::{
-    aperture_value, evaluation, input_event, session_event, ApiError, Aperture, ApertureValue,
+    aperture_value, evaluation, input_event, session_event, Aperture, ApertureValue, ApiError,
     AudioCapability, AudioFormat, CaptureCapability, CaptureKind, CaptureState, ChannelDescriptor,
-    ChannelKind, CheckStatus, Codec, ColorFormat, ControlMessage, DiagnosticCheck, DiagnosticReport,
-    DisplayMode, EncodeCapability, EncoderBackend, EndReason, ErrorCode, Evaluation, Frame,
-    HdrCapability, HdrMode, InputButton, InputEvent, InputKey, InputLatency, InputLatencyAck,
-    InputTouch, MediaFormat, NodeCapabilities, NodeId, Permission, PermissionSet, PointerButton,
-    PolicyDocument, PowerCapability, Receipt, Residual, RuntimeMetrics, Session, SessionEvent,
-    SessionOffer, SessionSpec, SessionStateChanged, TrackSpec, TrackKind, TransportCandidate,
-    TransportCandidateKind, TransportDescriptor, TransportMode, TurnRelay, TouchPhase,
+    ChannelKind, CheckStatus, Codec, ColorFormat, ControlMessage, DiagnosticCheck,
+    DiagnosticReport, DisplayMode, EncodeCapability, EncoderBackend, EndReason, ErrorCode,
+    Evaluation, Frame, HdrCapability, HdrMode, InputButton, InputEvent, InputKey, InputLatency,
+    InputLatencyAck, InputTouch, MediaFormat, NodeCapabilities, NodeId, Permission, PermissionSet,
+    PointerButton, PolicyDocument, PowerCapability, Receipt, Residual, RuntimeMetrics, Session,
+    SessionEvent, SessionOffer, SessionSpec, SessionStateChanged, TouchPhase, TrackKind, TrackSpec,
+    TransportCandidate, TransportCandidateKind, TransportDescriptor, TransportMode, TurnRelay,
     UsbCapability, VirtualDisplayCaps, VirtualDisplaySpec,
 };
 use prost::Message;
@@ -275,16 +275,16 @@ fn input_and_control_messages_roundtrip() {
         latest_frame_sequence: 42,
     });
     roundtrip(&ControlMessage {
-        message: Some(ozma_protocol_proto::v1::control_message::Message::CaptureState(
-            CaptureState {
+        message: Some(
+            ozma_protocol_proto::v1::control_message::Message::CaptureState(CaptureState {
                 video: true,
                 audio: false,
                 video_codec: Some("h264".to_string()),
                 width: Some(1920),
                 height: Some(1080),
                 error: None,
-            },
-        )),
+            }),
+        ),
     });
     roundtrip(&ControlMessage {
         message: Some(ozma_protocol_proto::v1::control_message::Message::Bye(

@@ -223,11 +223,7 @@ their selection mechanics differ:
   the same candidates for both clients. Mid-session migration remains HTTP/3
   connection migration; candidate selection happens at connect time.
 
-## Not covered by pull-request CI (live/hardware only)
-
-The live harness above can execute several of these rows on a capable host, but
-they are not part of pull-request CI and still need operator-supplied topology
-or hardware.
+## Not covered automatically (hardware/live only)
 
 | Area | Why | Required evidence |
 |---|---|---|
@@ -246,7 +242,7 @@ or hardware.
 
 - Direct and TURN-relayed native QUIC sessions: automated end to end with the
   fake TURN server (session offer, relay listener, client allocation, session
-  Hello/echo), and with real coturn in `scripts/transport-live-matrix.sh turn`.
+  Hello/echo); a real coturn container remains a live gate.
 - Offers carry host/srflx/relay candidates with expiry and the client reports a
   typed path failure: automated.
 - Browser WebTransport candidate selection: the pure selector test covers host
@@ -280,8 +276,7 @@ or hardware.
   current+previous trust window are automated; a live soak across the overlap
   deadline remains an operator gate.
 - QUIC through TURN and WG→QUIC failover without an indefinite route drop:
-  automated in-process with fake TURN, and through real coturn for the session
-  and mesh relay rows; `mesh-failover` covers the WG drain/switch.
+  automated in-process with fake TURN.
 - `auto|wg|quic` selection and single-active transport: automated.
 - MTU/PMTUD at 1280 and lower: automated at the datagram boundary; real path
   PMTUD remains live.

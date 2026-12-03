@@ -1116,7 +1116,10 @@ impl CaptureProvider for VirtualCaptureProvider {
 
     fn open(&self, capability: &CaptureCapability) -> Result<Box<dyn CaptureSource>, ApiError> {
         if self.managed_failed.load(Ordering::SeqCst) {
-            return Err(not_found(capability, "managed virtual capture startup failed"));
+            return Err(not_found(
+                capability,
+                "managed virtual capture startup failed",
+            ));
         }
         if capability.kind != CaptureKind::V4l2 {
             return Err(ApiError::new(
@@ -1984,13 +1987,11 @@ mod tests {
         let runner = Arc::new(FakeRunner::new());
         runner.push_ok("v4l2loopback 12345 0");
         let factory = Arc::new(FakeFactory::default());
-        let provider = VirtualCaptureProvider::with_runner(
-            provider_config(&sys_root),
-            runner.clone(),
-        )
-        .with_factory(factory.clone())
-        .with_device_probe(|_| true)
-        .without_privilege_prefix();
+        let provider =
+            VirtualCaptureProvider::with_runner(provider_config(&sys_root), runner.clone())
+                .with_factory(factory.clone())
+                .with_device_probe(|_| true)
+                .without_privilege_prefix();
 
         let path = provider.start_managed().unwrap();
         assert_eq!(path, PathBuf::from("/dev/video12"));
@@ -2003,7 +2004,11 @@ mod tests {
         assert_eq!(first.id(), "fake0");
         assert_eq!(second.id(), "fake0");
         assert_eq!(runner.spawn_commands().len(), 1, "one ffmpeg feed only");
-        assert_eq!(runner.run_commands().len(), 2, "one module and device setup");
+        assert_eq!(
+            runner.run_commands().len(),
+            2,
+            "one module and device setup"
+        );
         assert_eq!(factory.calls.lock().unwrap().len(), 2);
 
         provider.stop_managed().unwrap();
@@ -2021,12 +2026,10 @@ mod tests {
         let runner = Arc::new(FakeRunner::new());
         runner.push_ok("v4l2loopback 12345 0");
         runner.fail_spawn(std::io::ErrorKind::NotFound, "ffmpeg missing");
-        let provider = VirtualCaptureProvider::with_runner(
-            provider_config(&sys_root),
-            runner.clone(),
-        )
-        .with_device_probe(|_| true)
-        .without_privilege_prefix();
+        let provider =
+            VirtualCaptureProvider::with_runner(provider_config(&sys_root), runner.clone())
+                .with_device_probe(|_| true)
+                .without_privilege_prefix();
 
         let error = provider.start_managed().unwrap_err();
         assert!(error.message.contains("ffmpeg"));

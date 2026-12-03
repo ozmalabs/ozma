@@ -80,3 +80,25 @@ reads only `PORT_STATUS_1`, `CC_STATUS`, and `TYPEC_STATUS`. It performs no
 configuration writes or power-path actions. This telemetry provider does not
 replace the Python node's separate Type-C sysfs monitoring path or complete
 USB-PD API parity.
+
+## Authorization and retry ledger
+
+The node accepts per-principal bearer grants through
+`OZMA_API_PRINCIPALS_JSON`, an array of `{ "id", "token", "grants" }` records.
+Read grants use `device-ir.read:<device>`; actions use the exact
+`device-ir.action:<device>:<control>` form. Caller identity headers are ignored.
+The legacy `OZMA_API_TOKEN` remains a wildcard principal for compatibility;
+unset-token local access is limited by the actual loopback peer check.
+
+Every action requires `Idempotency-Key`. The bounded ledger is atomically
+written to `OZMA_DEVICE_IR_LEDGER_PATH`, or the per-user XDG state location
+`$XDG_STATE_HOME/ozma/device-ir-requests.json` (falling back to
+`$HOME/.local/state/ozma/device-ir-requests.json`). It uses mode 0600 on Unix,
+retains completed entries for 24 hours, and keeps pending entries until
+reconciliation. The node records a pending entry before touching hardware. If
+the process restarts after an uncertain physical action, a replay returns
+`device-ir.reconciliation-required` and does not actuate again; an operator or
+controller must read state and issue a new request only after reconciliation.
+If the ledger cannot be read or written, actions fail closed. Audit events
+record caller, target, action, request ID, and result without parameters,
+credentials, or secret fields.

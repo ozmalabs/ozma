@@ -5017,7 +5017,6 @@ dependencies = [
  "urlencoding",
  "uuid",
  "webrtc",
- "x509-parser 0.16.0",
  "zeroize",
 ]
 
@@ -5058,12 +5057,14 @@ name = "ozma-component"
 version = "0.1.0"
 dependencies = [
  "libloading 0.8.9",
+ "ozma-crypto",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 1.0.69",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -5210,6 +5211,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-firmware-core"
+version = "0.1.0"
+dependencies = [
+ "ozma-device-ir",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ozma-fonts"
 version = "0.1.0"
 dependencies = [
@@ -5352,6 +5364,7 @@ dependencies = [
  "libc",
  "libmdns 0.9.1",
  "local-ip-address",
+ "md-5",
  "ozma-aperture",
  "ozma-api",
  "ozma-audio",
@@ -5359,6 +5372,8 @@ dependencies = [
  "ozma-capture",
  "ozma-client",
  "ozma-client-core",
+ "ozma-component",
+ "ozma-crypto",
  "ozma-decode",
  "ozma-device-ir",
  "ozma-display",
@@ -5383,6 +5398,7 @@ dependencies = [
  "ozma-usb",
  "rand 0.8.5",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "serialport",

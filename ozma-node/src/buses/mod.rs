@@ -45,6 +45,7 @@ pub mod device_ir;
 pub mod gpio;
 pub mod i2c;
 pub mod iio;
+pub mod modbus_rtu;
 pub mod onewire;
 pub mod pmbus;
 pub mod pwm;
@@ -767,6 +768,7 @@ struct BusInner {
     gpio_locks: std::sync::Mutex<std::collections::BTreeSet<(String, u32)>>,
     /// Per-interface mutual exclusion for outbound CAN sockets.
     can_send_locks: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    modbus_rtu: std::sync::RwLock<Option<modbus_rtu::HttpService>>,
 }
 
 /// Shared, opt-in bus service.
@@ -845,6 +847,7 @@ impl BusState {
                 ddc,
                 gpio_locks: std::sync::Mutex::new(std::collections::BTreeSet::new()),
                 can_send_locks: std::sync::Mutex::new(std::collections::BTreeSet::new()),
+                modbus_rtu: std::sync::RwLock::new(None),
             }),
         })
     }
@@ -852,6 +855,17 @@ impl BusState {
     /// Effective validated configuration.
     pub fn config(&self) -> &BusConfig {
         &self.inner.config
+    }
+
+    /// Attach one explicitly configured Modbus RTU bus before building the
+    /// API router. RTU remains unavailable by default.
+    pub fn with_modbus_rtu(self, service: modbus_rtu::HttpService) -> Self {
+        *self
+            .inner
+            .modbus_rtu
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(service);
+        self
     }
 
     /// Advertised bounds.
@@ -1128,6 +1142,12 @@ impl Drop for CanSendGuard<'_> {
 /// logic of its own. With an unconfigured [`BusState`] every route returns a
 /// typed `bus.not-configured` 503.
 pub fn router(state: BusState) -> Router {
+    let modbus_rtu = state
+        .inner
+        .modbus_rtu
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     Router::new()
         .route("/buses/status", get(status_handler))
         .with_state(state.clone())
@@ -1140,6 +1160,7 @@ pub fn router(state: BusState) -> Router {
         .merge(pwm::router(state.clone()))
         .merge(ddc::router(state.clone()))
         .merge(pmbus::router(state))
+        .merge(modbus_rtu::router(modbus_rtu))
 }
 
 async fn status_handler(axum::extract::State(state): axum::extract::State<BusState>) -> Response {

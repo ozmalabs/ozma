@@ -225,8 +225,6 @@ impl DriftResampler {
         })
     }
 
-    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
-    #[allow(clippy::too_many_arguments)]
     fn process(
         &mut self,
         samples: &[f32],
@@ -673,8 +671,6 @@ impl MultiSourcePcmSynchronizer {
     }
 
     /// Construct a synchronizer with a common bus clock and per-source nominal rates.
-    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
-    #[allow(clippy::too_many_arguments)]
     pub fn new_with_source_rates(
         source_ids: &[String],
         sample_rate_hz: u32,
@@ -1204,7 +1200,7 @@ mod tests {
                     packet_index * i128::from(frames) * 44_100_000i128 * 1_000_000 / denominator;
                 let packet_qpc = u64::try_from(elapsed).unwrap();
                 let packet = vec![packet_index as f32; frames as usize];
-                sync.push_with_drift_ppm(0, packet_qpc, 44_100, 1, &packet, drift_ppm)
+                sync.push_with_drift_ppm(0, packet_qpc, 44_100, 1, &packet, drift_ppm as i32)
                     .unwrap();
             }
         }

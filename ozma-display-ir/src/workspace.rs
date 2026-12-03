@@ -363,7 +363,13 @@ impl ZoneLayoutSpec {
 
     /// Snap a pointer coordinate `(px, py)` to the nearest matching zone.
     #[must_use]
-    pub fn snap_point(&self, px: f64, py: f64, viewport_w: f64, viewport_h: f64) -> Option<ZoneRect> {
+    pub fn snap_point(
+        &self,
+        px: f64,
+        py: f64,
+        viewport_w: f64,
+        viewport_h: f64,
+    ) -> Option<ZoneRect> {
         let zones = self.resolve_zones(viewport_w, viewport_h);
         zones
             .into_iter()

@@ -9,21 +9,18 @@
 //! 4. serve the versioned node API;
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
-use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-type DeviceIrStartupControl = Option<(String, BTreeMap<String, ozma_device_ir::Value>)>;
-
 use clap::Parser;
 use ozma_audio::{
     AudioIntentStore, AudioRouter, PipeWireAudioRouter, PulseAudioAudioRouter, RoomProfileStore,
-    RouterConfig,
-    TokioCommandRunner,
+    RouterConfig, TokioCommandRunner,
 };
 use ozma_input::SinkKind;
 use ozma_power::{LibvirtPower, PowerBackend, PowerError, QmpPower, UnavailablePower};
@@ -88,6 +85,48 @@ use ozma_node::{
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 pub struct Args {
+    /// Use this userspace directory for staged component artifacts and state.
+    /// Defaults to the current user's XDG state/app-data directory.
+    #[arg(long, env = "OZMA_COMPONENT_STORE_DIR")]
+    pub component_store_dir: Option<PathBuf>,
+
+    /// Print the persisted component store status and exit without starting
+    /// listeners or loading native component code.
+    #[arg(long)]
+    pub component_store_status: bool,
+
+    /// Explicitly allow startup activation of signed InTree native components.
+    /// Third-party components remain disabled; staged updates require restart.
+    #[arg(long, env = "OZMA_COMPONENT_EXECUTE_FIRST_PARTY")]
+    pub component_execute_first_party: bool,
+
+    /// Capabilities permitted for first-party components during startup load.
+    /// Empty by default, which rejects components declaring any capability.
+    #[arg(
+        long = "component-capability",
+        env = "OZMA_COMPONENT_CAPABILITIES",
+        value_delimiter = ','
+    )]
+    pub component_capabilities: Vec<String>,
+
+    /// Controller URL for signed component catalog polling. Defaults to
+    /// `--register-url`; remote URLs must use HTTPS.
+    #[arg(long, env = "OZMA_COMPONENT_UPDATE_URL")]
+    pub component_update_url: Option<String>,
+
+    /// Dedicated read-only token provisioned by the controller for this node.
+    /// This is separate from --api-token, which authenticates requests to node.
+    #[arg(long, env = "OZMA_COMPONENT_UPDATE_TOKEN")]
+    pub component_update_token: Option<String>,
+
+    /// Rust target triple used to select compatible component releases.
+    #[arg(long, env = "OZMA_COMPONENT_TARGET")]
+    pub component_target: Option<String>,
+
+    /// Trusted release key entries in `key-id=64-hex-character-public-key` form.
+    #[arg(long, env = "OZMA_COMPONENT_RELEASE_KEYS", value_delimiter = ',')]
+    pub component_release_keys: Vec<String>,
+
     /// Node name (default: system hostname).
     #[arg(long, default_value_t = default_hostname())]
     pub name: String,
@@ -276,7 +315,11 @@ pub struct Args {
     pub virtual_capture_device_number: Option<u16>,
 
     /// Card-label prefix used to identify this VM's loopback device.
-    #[arg(long, env = "OZMA_VIRTUAL_CAPTURE_CARD_LABEL", default_value = "Ozma Virtual")]
+    #[arg(
+        long,
+        env = "OZMA_VIRTUAL_CAPTURE_CARD_LABEL",
+        default_value = "Ozma Virtual"
+    )]
     pub virtual_capture_card_label: String,
 
     /// Serve this node's first capture source as an RFB 3.8/VNC endpoint.
@@ -1009,6 +1052,64 @@ pub struct Args {
     #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
     pub device_ir_artifact: Option<PathBuf>,
 
+    /// Signed node-scoped Device IR assignment JSON. Enables the durable
+    /// assigned-update lifecycle; must be paired with `--device-ir-state-dir`.
+    #[arg(long, env = "OZMA_DEVICE_IR_ASSIGNMENT", value_name = "PATH")]
+    pub device_ir_assignment: Option<PathBuf>,
+
+    /// Durable state directory for signed Device IR assignments.
+    #[arg(long, env = "OZMA_DEVICE_IR_STATE_DIR", value_name = "PATH")]
+    pub device_ir_state_dir: Option<PathBuf>,
+
+    /// Durable publisher catalog directory for signed Device IR releases.
+    /// When set, mounts the authenticated `device_ir.publish` API routes.
+    #[arg(long, env = "OZMA_DEVICE_IR_CATALOG_DIR", value_name = "PATH")]
+    pub device_ir_catalog_dir: Option<PathBuf>,
+
+    /// Operator-provisioned hardware identity to which assignments may apply.
+    #[arg(long, env = "OZMA_DEVICE_IR_HARDWARE")]
+    pub device_ir_hardware: Option<String>,
+
+    /// Public assignment authority key(s), KEY_ID=64_HEX, repeatable.
+    #[arg(
+        long = "device-ir-assignment-key",
+        env = "OZMA_DEVICE_IR_ASSIGNMENT_KEYS",
+        value_delimiter = ','
+    )]
+    pub device_ir_assignment_keys: Vec<String>,
+
+    /// Operator permission grants for assigned Device IR activation.
+    #[arg(
+        long = "device-ir-operator-grant",
+        env = "OZMA_DEVICE_IR_OPERATOR_GRANTS",
+        value_delimiter = ','
+    )]
+    pub device_ir_operator_grants: Vec<String>,
+
+    /// Backend logical binding allowlist for assigned Device IR bundles.
+    #[arg(
+        long = "device-ir-allow-binding",
+        env = "OZMA_DEVICE_IR_ALLOWED_BINDINGS",
+        value_delimiter = ','
+    )]
+    pub device_ir_allowed_bindings: Vec<String>,
+
+    /// Capability allowlist for assigned Device IR bundles.
+    #[arg(
+        long = "device-ir-allow-capability",
+        env = "OZMA_DEVICE_IR_ALLOWED_CAPABILITIES",
+        value_delimiter = ','
+    )]
+    pub device_ir_allowed_capabilities: Vec<String>,
+
+    /// Revoked Device IR release IDs.
+    #[arg(
+        long = "device-ir-revoke-release",
+        env = "OZMA_DEVICE_IR_REVOKED_RELEASES",
+        value_delimiter = ','
+    )]
+    pub device_ir_revoked_releases: Vec<String>,
+
     /// Optional artifact-declared control to run after initialization and before
     /// the first sample of a selected I²C Device IR sensor.
     #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_CONTROL")]
@@ -1021,51 +1122,34 @@ pub struct Args {
 
     /// Bind logical I²C IDs to physical buses (ID:BUS[:ADDRESS]).
     /// ADDRESS is an optional exact target override, still checked against --i2c-allow.
-    #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
+    #[arg(
+        long = "device-ir-i2c-map",
+        env = "OZMA_DEVICE_IR_I2C_MAP",
+        value_delimiter = ','
+    )]
     pub device_ir_i2c_map: Vec<String>,
 
     /// Bind every logical SPI bus in an external control artifact to an exact
     /// allowlisted device node (ID:/dev/spidevX.Y).
-    #[arg(long = "device-ir-spi-map", env = "OZMA_DEVICE_IR_SPI_MAP", value_delimiter = ',')]
+    #[arg(
+        long = "device-ir-spi-map",
+        env = "OZMA_DEVICE_IR_SPI_MAP",
+        value_delimiter = ','
+    )]
     pub device_ir_spi_map: Vec<String>,
 
     /// Bind one logical ADC bus to an explicit allowlisted IIO device/channel
     /// (ID:DEVICE:CHANNEL), e.g. adc:iio:device0:voltage0.
-    #[arg(long = "device-ir-iio-map", env = "OZMA_DEVICE_IR_IIO_MAP", value_delimiter = ',')]
+    #[arg(
+        long = "device-ir-iio-map",
+        env = "OZMA_DEVICE_IR_IIO_MAP",
+        value_delimiter = ','
+    )]
     pub device_ir_iio_map: Vec<String>,
 
     /// Map one logical UART bus to the explicitly configured --serial-device.
     #[arg(long = "device-ir-uart-map", env = "OZMA_DEVICE_IR_UART_MAP")]
     pub device_ir_uart_map: Option<String>,
-
-    /// Trusted Device IR signing key (KEY_ID=64-hex-public-key), optionally
-    /// bounded by @not-before[@not-after] Unix seconds. Repeatable; entries in
-    /// OZMA_DEVICE_IR_TRUSTED_KEYS are also applied.
-    #[arg(
-        long = "device-ir-trusted-key",
-        value_name = "KEY_ID=HEX[@NOT_BEFORE[@NOT_AFTER]]"
-    )]
-    pub device_ir_trusted_keys: Vec<String>,
-
-    /// Revoke a Device IR signer key id even if it is still trusted. Repeatable;
-    /// OZMA_DEVICE_IR_REVOKED_KEYS is also applied.
-    #[arg(long = "device-ir-revoked-key", value_name = "KEY_ID")]
-    pub device_ir_revoked_keys: Vec<String>,
-
-    /// Revoke one 128-hex Device IR signature (emergency). Repeatable;
-    /// OZMA_DEVICE_IR_REVOKED_SIGNATURES is also applied.
-    #[arg(long = "device-ir-revoked-signature", value_name = "HEX")]
-    pub device_ir_revoked_signatures: Vec<String>,
-
-    /// Reject unsigned external Device IR artifacts (also
-    /// OZMA_DEVICE_IR_REQUIRE_SIGNATURE).
-    #[arg(long = "device-ir-require-signature")]
-    pub device_ir_require_signature: bool,
-
-    /// Require the embedded catalog manifest signature (also
-    /// OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE).
-    #[arg(long = "device-ir-require-catalog-signature")]
-    pub device_ir_require_catalog_signature: bool,
 
     /// Deprecated SHT31 alias: 7-bit address override (must be 0x44 or 0x45).
     #[arg(
@@ -1552,6 +1636,122 @@ pub struct Args {
         default_value_t = crate::serial::DEFAULT_RECONNECT_MAX_MS
     )]
     pub serial_reconnect_max_ms: u64,
+
+    /// Dedicated Modbus RTU serial device. It is opened separately from
+    /// `--serial-device`, which remains an interactive byte-stream console.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_DEVICE",
+        value_name = "/dev/tty...",
+        requires = "modbus_rtu_allow",
+        requires = "modbus_rtu_slave_allow"
+    )]
+    pub modbus_rtu_device: Option<std::path::PathBuf>,
+
+    /// Exact `/dev` paths permitted for the selected Modbus RTU port.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_ALLOW",
+        value_name = "/dev/tty...",
+        value_delimiter = ',',
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_allow: Vec<std::path::PathBuf>,
+
+    /// Slave IDs permitted on this RTU bus (1..=247).
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_SLAVE_ALLOW",
+        value_name = "ID",
+        value_delimiter = ',',
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_slave_allow: Vec<u8>,
+
+    /// Stable bus identifier used in API paths and permission grants.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_BUS_ID",
+        value_name = "ID",
+        default_value = "rtu0",
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_bus_id: String,
+
+    /// Modbus RTU line speed.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_BAUD",
+        value_name = "BAUD",
+        default_value_t = 19200,
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_baud: u32,
+
+    /// Serial parity: none, even, or odd.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_PARITY",
+        value_name = "PARITY",
+        default_value = "even",
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_parity: String,
+
+    /// Serial stop bits (1 or 2).
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_STOP_BITS",
+        value_name = "BITS",
+        default_value_t = 1,
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_stop_bits: u8,
+
+    /// Per-transaction response timeout in milliseconds.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_TIMEOUT_MS",
+        value_name = "MS",
+        default_value_t = 1000,
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_timeout_ms: u64,
+
+    /// RS-485 direction handling: automatic or active-high manual RTS.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_RTS_MODE",
+        value_name = "MODE",
+        default_value = "automatic",
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_rts_mode: String,
+
+    /// Delay before transmission in manual RTS mode.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_PRE_TX_MS",
+        value_name = "MS",
+        default_value_t = 0,
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_pre_tx_ms: u64,
+
+    /// Delay after transmission before releasing RTS in manual mode.
+    #[arg(
+        long,
+        env = "OZMA_MODBUS_RTU_POST_TX_MS",
+        value_name = "MS",
+        default_value_t = 0,
+        requires = "modbus_rtu_device"
+    )]
+    pub modbus_rtu_post_tx_ms: u64,
+
+    /// Permit register writes at the function-policy layer. Caller write
+    /// grants are still required for every write request.
+    #[arg(long, env = "OZMA_MODBUS_RTU_WRITE", requires = "modbus_rtu_device")]
+    pub modbus_rtu_write: bool,
 
     /// Enable the read-only 1-Wire sysfs surface. With no value, uses the
     /// kernel default root; an explicit path is allowed for staging/tests.
@@ -2129,6 +2329,166 @@ pub struct Args {
     pub debug: bool,
 }
 
+fn modbus_rtu_startup(
+    args: &Args,
+    console_device: Option<&std::path::Path>,
+) -> Result<
+    Option<(
+        String,
+        ozma_node::buses::modbus_rtu::RtuSerialConfig,
+        ozma_node::buses::modbus_rtu::FunctionPolicy,
+    )>,
+    String,
+> {
+    let Some(device) = args.modbus_rtu_device.clone() else {
+        return Ok(None);
+    };
+    let bus_id = args.modbus_rtu_bus_id.trim();
+    if bus_id.is_empty()
+        || bus_id.len() > 64
+        || !bus_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    {
+        return Err(
+            "--modbus-rtu-bus-id must be 1..=64 ASCII letters, digits, '.', '_' or '-'".into(),
+        );
+    }
+    let parity = match args.modbus_rtu_parity.trim().to_ascii_lowercase().as_str() {
+        "none" => serialport::Parity::None,
+        "even" => serialport::Parity::Even,
+        "odd" => serialport::Parity::Odd,
+        _ => return Err("--modbus-rtu-parity must be none, even, or odd".into()),
+    };
+    let stop_bits = match args.modbus_rtu_stop_bits {
+        1 => serialport::StopBits::One,
+        2 => serialport::StopBits::Two,
+        _ => return Err("--modbus-rtu-stop-bits must be 1 or 2".into()),
+    };
+    let rts = match args
+        .modbus_rtu_rts_mode
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "automatic" => ozma_node::buses::modbus_rtu::RtsTurnaround::Automatic,
+        "manual" => ozma_node::buses::modbus_rtu::RtsTurnaround::Manual,
+        _ => return Err("--modbus-rtu-rts-mode must be automatic or manual".into()),
+    };
+    let config = ozma_node::buses::modbus_rtu::RtuSerialConfig::new(
+        device,
+        &args.modbus_rtu_allow,
+        console_device,
+        args.modbus_rtu_baud,
+        parity,
+        stop_bits,
+        Duration::from_millis(args.modbus_rtu_timeout_ms),
+        rts,
+        Duration::from_millis(args.modbus_rtu_pre_tx_ms),
+        Duration::from_millis(args.modbus_rtu_post_tx_ms),
+        &args.modbus_rtu_slave_allow,
+    )
+    .map_err(|error| error.to_string())?;
+    let policy = ozma_node::buses::modbus_rtu::FunctionPolicy {
+        read_coils: false,
+        read_discrete_inputs: false,
+        read_holding_registers: true,
+        read_input_registers: true,
+        write_single_register: args.modbus_rtu_write,
+        write_multiple_registers: args.modbus_rtu_write,
+    };
+    Ok(Some((bus_id.to_owned(), config, policy)))
+}
+
+#[cfg(test)]
+mod modbus_rtu_startup_tests {
+    use super::*;
+
+    fn try_parse(args: &[&str]) -> Result<Args, clap::Error> {
+        let args = args
+            .iter()
+            .map(|arg| std::ffi::OsString::from(arg))
+            .collect::<Vec<_>>();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || Args::try_parse_from(args))
+            .expect("spawn CLI parser thread")
+            .join()
+            .expect("CLI parser thread panicked")
+    }
+
+    fn parse(args: &[&str]) -> Args {
+        try_parse(args).unwrap_or_else(|error| panic!("argument parse failed: {error}"))
+    }
+
+    fn valid_args() -> Args {
+        parse(&[
+            "ozma-node",
+            "--modbus-rtu-device",
+            "/dev/ttyUSB2",
+            "--modbus-rtu-allow",
+            "/dev/ttyUSB2",
+            "--modbus-rtu-slave-allow",
+            "7,8",
+        ])
+    }
+
+    #[test]
+    fn rtu_is_disabled_without_explicit_configuration() {
+        let args = parse(&["ozma-node"]);
+        assert!(modbus_rtu_startup(&args, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn register_writes_are_disabled_by_default() {
+        let args = valid_args();
+        let (_, _, policy) = modbus_rtu_startup(&args, None).unwrap().unwrap();
+        assert!(!policy.write_single_register);
+        assert!(!policy.write_multiple_registers);
+    }
+
+    #[test]
+    fn explicit_allowlists_and_line_policy_build_without_opening_hardware() {
+        let mut args = valid_args();
+        args.modbus_rtu_write = true;
+        args.modbus_rtu_rts_mode = "manual".into();
+        args.modbus_rtu_pre_tx_ms = 2;
+        args.modbus_rtu_post_tx_ms = 3;
+        let (id, config, policy) = modbus_rtu_startup(&args, None).unwrap().unwrap();
+        assert_eq!(id, "rtu0");
+        assert_eq!(config.device, std::path::PathBuf::from("/dev/ttyUSB2"));
+        assert_eq!(config.slave_ids, [7, 8].into_iter().collect());
+        assert_eq!(
+            config.rts,
+            ozma_node::buses::modbus_rtu::RtsTurnaround::Manual
+        );
+        assert_eq!(config.pre_transmit, Duration::from_millis(2));
+        assert_eq!(config.post_transmit, Duration::from_millis(3));
+        assert!(policy.read_holding_registers && policy.read_input_registers);
+        assert!(policy.write_single_register && policy.write_multiple_registers);
+    }
+
+    #[test]
+    fn rtu_configuration_rejects_unlisted_console_and_invalid_bus_id() {
+        let args = valid_args();
+        assert!(modbus_rtu_startup(&args, Some(std::path::Path::new("/dev/ttyUSB2"))).is_err());
+        let mut args = valid_args();
+        args.modbus_rtu_bus_id = "../other".into();
+        assert!(modbus_rtu_startup(&args, None).is_err());
+    }
+
+    #[test]
+    fn cli_requires_explicit_port_allowlist_and_slaves() {
+        for args in [
+            vec!["ozma-node", "--modbus-rtu-device", "/dev/ttyUSB2"],
+            vec!["ozma-node", "--modbus-rtu-allow", "/dev/ttyUSB2"],
+            vec!["ozma-node", "--modbus-rtu-slave-allow", "7"],
+        ] {
+            assert!(try_parse(&args).is_err());
+        }
+    }
+}
+
 fn default_hostname() -> String {
     hostname::get()
         .ok()
@@ -2323,53 +2683,169 @@ async fn run() -> std::process::ExitCode {
         )
         .init();
 
-    use ozma_node::device_registry::DeviceTrustPolicy;
-    let mut device_ir_trust = match DeviceTrustPolicy::from_env() {
-        Ok(policy) => policy,
+    if args.component_store_status {
+        let root = args
+            .component_store_dir
+            .clone()
+            .unwrap_or_else(ozma_node::component_store::ComponentStore::default_user_dir);
+        let result = ozma_node::component_store::ComponentStore::open(root)
+            .and_then(|store| store.state().map(|state| (store, state)));
+        return match result {
+            Ok((store, state)) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "store": store.root().display().to_string(),
+                        "schema_version": state.schema_version,
+                        "components": state.components,
+                        "native_execution_default": "disabled",
+                        "activation_requires": "--component-execute-first-party"
+                    }))
+                    .unwrap_or_else(|error| format!("{{\"error\":\"{error}\"}}"))
+                );
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("ozma-node: component store status failed: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+
+    let embedded_devices = match ozma_node::device_registry::embedded_catalog() {
+        Ok(devices) => devices,
         Err(error) => {
-            error!(error = %error, "invalid Device IR trust configuration");
+            error!(error = %error, "embedded device IR catalog is invalid");
             return std::process::ExitCode::FAILURE;
         }
     };
-    for entry in &args.device_ir_trusted_keys {
-        if let Err(error) = device_ir_trust.add_trusted_key(entry) {
-            error!(error = %error, "invalid --device-ir-trusted-key");
+    info!(
+        device_definitions = embedded_devices.len(),
+        "embedded device IR catalog verified"
+    );
+    if args.device_ir_assignment.is_some() && args.device_ir_artifact.is_some() {
+        error!("--device-ir-assignment cannot be combined with --device-ir-artifact");
+        return std::process::ExitCode::FAILURE;
+    }
+    if args.device_ir_state_dir.is_some() && args.device_ir_artifact.is_some() {
+        error!("--device-ir-state-dir cannot be combined with the local --device-ir-artifact path");
+        return std::process::ExitCode::FAILURE;
+    }
+    let lifecycle_policy = if let Some(root) = args.device_ir_state_dir.as_ref() {
+        let Some(hardware) = args
+            .device_ir_hardware
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+        else {
+            error!("--device-ir-state-dir requires operator-provisioned --device-ir-hardware");
             return std::process::ExitCode::FAILURE;
-        }
-    }
-    for entry in &args.device_ir_revoked_keys {
-        if let Err(error) = device_ir_trust.add_revoked_key(entry) {
-            error!(error = %error, "invalid --device-ir-revoked-key");
-            return std::process::ExitCode::FAILURE;
-        }
-    }
-    for entry in &args.device_ir_revoked_signatures {
-        if let Err(error) = device_ir_trust.add_revoked_signature(entry) {
-            error!(error = %error, "invalid --device-ir-revoked-signature");
-            return std::process::ExitCode::FAILURE;
-        }
-    }
-    if args.device_ir_require_signature {
-        device_ir_trust.require_signature = true;
-    }
-    if args.device_ir_require_catalog_signature {
-        device_ir_trust.require_catalog_signature = true;
-    }
-    let embedded_devices =
-        match ozma_node::device_registry::embedded_catalog_with_policy(&device_ir_trust) {
-            Ok(devices) => devices,
+        };
+        let assignment_keys = match ozma_node::device_registry::DeviceTrustPolicy::from_cli(
+            &args.device_ir_assignment_keys,
+            true,
+        ) {
+            Ok(policy) if !policy.trusted_keys.is_empty() => {
+                policy.trusted_keys.into_iter().collect::<HashMap<_, _>>()
+            }
+            Ok(_) => {
+                error!("--device-ir-state-dir requires at least one --device-ir-assignment-key");
+                return std::process::ExitCode::FAILURE;
+            }
             Err(error) => {
-                error!(error = %error, "embedded device IR catalog is invalid");
+                error!(error = %error, "invalid Device IR assignment authority keys");
                 return std::process::ExitCode::FAILURE;
             }
         };
-    info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
-    let external_device_ir = match args.device_ir_artifact.as_deref() {
-        Some(path) => {
-            match ozma_node::device_registry::load_artifact_file_with_policy(
-                path,
-                &device_ir_trust,
-            ) {
+        let publisher_keys = match ozma_node::device_registry::DeviceTrustPolicy::from_env() {
+            Ok(policy) => policy.trusted_keys.into_iter().collect::<HashMap<_, _>>(),
+            Err(error) => {
+                error!(error = %error, "invalid Device IR publisher trust configuration");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        Some((
+            root.clone(),
+            hardware.to_owned(),
+            assignment_keys,
+            publisher_keys,
+        ))
+    } else {
+        if args.device_ir_assignment.is_some()
+            || args.device_ir_hardware.is_some()
+            || !args.device_ir_assignment_keys.is_empty()
+            || !args.device_ir_operator_grants.is_empty()
+            || !args.device_ir_allowed_bindings.is_empty()
+            || !args.device_ir_allowed_capabilities.is_empty()
+            || !args.device_ir_revoked_releases.is_empty()
+        {
+            error!("Device IR lifecycle policy options require --device-ir-state-dir");
+            return std::process::ExitCode::FAILURE;
+        }
+        None
+    };
+    let mut lifecycle_rejection = None;
+    let lifecycle_input = if let (
+        Some(path),
+        Some((_, hardware, assignment_keys, publisher_keys)),
+    ) = (
+        args.device_ir_assignment.as_deref(),
+        lifecycle_policy.as_ref(),
+    ) {
+        let attempt = (|| -> Result<_, String> {
+            let assignment = ozma_node::device_ir_lifecycle::SignedAssignment::read(path)
+                .map_err(|e| e.to_string())?;
+            let node_id = NodeConfig::node_id_from_name(&args.name).to_string();
+            let bytes = assignment
+                .verify(assignment_keys, &node_id, hardware)
+                .map_err(|e| e.to_string())?;
+            let grants: BTreeSet<_> = args.device_ir_operator_grants.iter().cloned().collect();
+            let bindings: BTreeSet<_> = args.device_ir_allowed_bindings.iter().cloned().collect();
+            let capabilities: BTreeSet<_> = args
+                .device_ir_allowed_capabilities
+                .iter()
+                .cloned()
+                .collect();
+            if !assignment.payload.allowed_bindings.is_subset(&bindings) {
+                return Err("assignment exceeds backend binding allowlist".into());
+            }
+            ozma_node::device_ir_distribution::verify_device_ir_bundle(
+                &assignment.payload.release,
+                publisher_keys,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+                &node_id,
+                hardware,
+                &grants,
+                &args
+                    .device_ir_revoked_releases
+                    .iter()
+                    .cloned()
+                    .collect::<BTreeSet<_>>(),
+                &assignment.payload.allowed_bindings,
+                &capabilities,
+                &bytes,
+            )
+            .map(|verified| (assignment, bytes, verified.artifact))
+            .map_err(|e| e.to_string())
+        })();
+        match attempt {
+            Ok((assignment, bytes, artifact)) => Some((assignment, bytes, artifact)),
+            Err(reason) => {
+                warn!(error = %reason, "new Device IR assignment rejected; will attempt verified last-known-good recovery");
+                lifecycle_rejection = Some(reason);
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let mut external_device_ir = if let Some((_, _, artifact)) = lifecycle_input.as_ref() {
+        Some(artifact.clone())
+    } else {
+        match args.device_ir_artifact.as_deref() {
+            Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
                 Ok(artifact) => {
                     info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
                     Some(artifact)
@@ -2378,38 +2854,46 @@ async fn run() -> std::process::ExitCode {
                     error!(error = %error, "external device IR artifact rejected");
                     return std::process::ExitCode::FAILURE;
                 }
-            }
+            },
+            None => None,
         }
-        None => None,
     };
     let power_device_ir_artifact = match args.power_device_ir_artifact.as_deref() {
-        Some(path) => {
-            match ozma_node::device_registry::load_artifact_file_with_policy(
-                path,
-                &device_ir_trust,
-            ) {
-                Ok(artifact) => Some(artifact),
-                Err(error) => {
-                    error!(error = %error, "power Device IR artifact rejected");
-                    return std::process::ExitCode::FAILURE;
-                }
+        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Ok(artifact) => Some(artifact),
+            Err(error) => {
+                error!(error = %error, "power Device IR artifact rejected");
+                return std::process::ExitCode::FAILURE;
             }
-        }
+        },
         None => None,
     };
-    if let Err(error) = validate_power_device_ir_options(
-        &args.power_provider,
-        power_device_ir_artifact.is_some(),
-    ) {
+    if let Err(error) =
+        validate_power_device_ir_options(&args.power_provider, power_device_ir_artifact.is_some())
+    {
         error!(error = %error, "invalid Device IR power configuration");
+        return std::process::ExitCode::FAILURE;
+    }
+    let assigned_device_ir = lifecycle_policy.is_some();
+    if assigned_device_ir
+        && args
+            .expansion_sensor_type
+            .as_deref()
+            .is_some_and(|sensor| sensor.trim().eq_ignore_ascii_case("device-ir"))
+    {
+        error!("assigned Device IR bundles currently activate through the control runtime and cannot also be selected as an expansion sensor");
         return std::process::ExitCode::FAILURE;
     }
     let selected_device_ir = match resolve_sensor_device_ir(
         args.expansion_sensor_type.as_deref(),
         args.device_ir_device_id.as_deref(),
-        external_device_ir.as_ref(),
+        if assigned_device_ir {
+            None
+        } else {
+            external_device_ir.as_ref()
+        },
         &embedded_devices,
-        args.expansion_sensor_i2c_bus.is_some(),
+        args.expansion_sensor_i2c_bus.is_some() && !assigned_device_ir,
         args.expansion_sensor_i2c_bus.is_some()
             || !args.device_ir_i2c_map.is_empty()
             || args.device_ir_uart_map.is_some()
@@ -2428,61 +2912,7 @@ async fn run() -> std::process::ExitCode {
             .as_ref()
             .is_some_and(|external| external.device_id == selected.artifact.device_id)
     });
-    let selected_i2c_adc_sensor = selected_device_ir.as_ref().is_some_and(|selected| {
-        is_i2c_adc_sensor_artifact(&selected.artifact)
-    });
-    let selected_i2c_uart_sensor = selected_device_ir.as_ref().is_some_and(|selected| {
-        is_i2c_uart_sensor_artifact(&selected.artifact)
-    });
-    if selected_i2c_adc_sensor
-        && (args.device_ir_i2c_map.len() != 1
-            || args.device_ir_iio_map.len() != 1
-            || args.expansion_sensor_i2c_bus.is_some()
-            || args.device_ir_uart_map.is_some()
-            || args.device_ir_onewire_rom_id.is_some())
-    {
-        error!("an I²C+ADC Device IR sensor requires exactly one --device-ir-i2c-map and one --device-ir-iio-map, with no other sensor bus binding");
-        return std::process::ExitCode::FAILURE;
-    }
-    if selected_i2c_uart_sensor {
-        let mapping_validation = selected_device_ir
-            .as_ref()
-            .ok_or_else(|| "I²C+UART sensor selection is missing its artifact".to_owned())
-            .and_then(|selected| {
-                validate_i2c_uart_sensor_options(
-                    &selected.artifact,
-                    &args.device_ir_i2c_map,
-                    args.device_ir_uart_map.as_deref(),
-                    args.serial_device.is_some(),
-                    args.expansion_sensor_i2c_bus.is_some(),
-                    !args.device_ir_iio_map.is_empty(),
-                    args.device_ir_onewire_rom_id.is_some(),
-                )
-                .and_then(|uart_id| {
-                    validate_i2c_uart_sensor_bus_config(
-                        &selected.artifact,
-                        &args.device_ir_i2c_map,
-                        &args.i2c_allow,
-                        &uart_id,
-                        serial::SerialLineSettings {
-                            baud_rate: args.serial_baud,
-                            data_bits: args.serial_data_bits,
-                            parity: args
-                                .serial_parity
-                                .parse()
-                                .map_err(|error| format!("invalid --serial-parity: {error}"))?,
-                            stop_bits: args.serial_stop_bits,
-                        },
-                    )
-                    .map(|()| uart_id)
-                })
-            });
-        if let Err(error) = mapping_validation {
-            error!(error = %error, "invalid mixed I²C/UART Device IR mapping");
-            return std::process::ExitCode::FAILURE;
-        }
-    }
-    if !args.device_ir_spi_map.is_empty() {
+    if !args.device_ir_spi_map.is_empty() && !assigned_device_ir {
         let Some(artifact) = external_device_ir.as_ref() else {
             error!("--device-ir-spi-map requires --device-ir-artifact PATH");
             return std::process::ExitCode::FAILURE;
@@ -2499,8 +2929,13 @@ async fn run() -> std::process::ExitCode {
     if !args.device_ir_i2c_map.is_empty()
         && !wants_device_ir_sensor
         && external_device_ir.is_none()
+        && !assigned_device_ir
     {
         error!("--device-ir-i2c-map requires --device-ir-device-id or --device-ir-artifact");
+        return std::process::ExitCode::FAILURE;
+    }
+    if assigned_device_ir && !args.device_ir_iio_map.is_empty() {
+        error!("assigned Device IR does not support IIO bindings");
         return std::process::ExitCode::FAILURE;
     }
     if wants_device_ir_sensor
@@ -2540,13 +2975,12 @@ async fn run() -> std::process::ExitCode {
     });
     if !args.device_ir_iio_map.is_empty()
         && ((!wants_device_ir_sensor && !external_iio_control_requested)
-            || (!selected_i2c_adc_sensor
-                && (args.expansion_sensor_i2c_bus.is_some()
-                    || !args.device_ir_i2c_map.is_empty()
-                    || args.device_ir_onewire_rom_id.is_some()
-                    || args.device_ir_uart_map.is_some())))
+            || args.expansion_sensor_i2c_bus.is_some()
+            || !args.device_ir_i2c_map.is_empty()
+            || args.device_ir_onewire_rom_id.is_some()
+            || args.device_ir_uart_map.is_some())
     {
-        error!("--device-ir-iio-map requires a selected Device IR sensor or external control artifact; only an exact I²C+ADC sensor may combine it with an I²C map");
+        error!("--device-ir-iio-map requires a selected Device IR sensor or external control artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
         std::process::exit(2);
     }
     if wants_device_ir_sensor && args.device_ir_iio_map.len() > 1 {
@@ -2559,11 +2993,10 @@ async fn run() -> std::process::ExitCode {
             && !artifact.spec.program.controls.is_empty()
     });
     if let Err(error) = validate_device_ir_uart_options(
-        wants_device_ir_sensor || external_uart_control_requested,
+        wants_device_ir_sensor || external_uart_control_requested || assigned_device_ir,
         args.device_ir_uart_map.as_deref(),
         args.serial_device.is_some(),
-        !selected_i2c_uart_sensor
-            && (args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty()),
+        args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
         !args.device_ir_iio_map.is_empty(),
     ) {
@@ -2617,6 +3050,51 @@ async fn run() -> std::process::ExitCode {
     let mut audio_route_reconciler_task: Option<tokio::task::JoinHandle<()>> = None;
 
     let node_id = NodeConfig::node_id_from_name(&args.name);
+    let _component_runtime = if args.component_execute_first_party {
+        let target = args.component_target.as_deref();
+        let keys = parse_component_release_keys(&args.component_release_keys);
+        match (target, keys) {
+            (Some(target), Ok(keys)) => {
+                let root = args
+                    .component_store_dir
+                    .clone()
+                    .unwrap_or_else(ozma_node::component_store::ComponentStore::default_user_dir);
+                match ozma_node::component_store::ComponentStore::open(root) {
+                    Ok(store) => {
+                        let allowed: HashSet<String> = args
+                            .component_capabilities
+                            .iter()
+                            .map(|capability| capability.trim().to_owned())
+                            .filter(|capability| !capability.is_empty())
+                            .collect();
+                        match ozma_node::component_runtime::FirstPartyComponentRuntime::activate(
+                            &store, target, &keys, &allowed,
+                        ) {
+                            Ok(runtime) => Some(runtime),
+                            Err(error) => {
+                                warn!(error = %error, "First-party component activation failed");
+                                None
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        warn!(error = %error, "First-party component activation disabled");
+                        None
+                    }
+                }
+            }
+            (None, _) => {
+                warn!("--component-execute-first-party requires --component-target");
+                None
+            }
+            (_, Err(error)) => {
+                warn!(error = %error, "First-party component activation disabled");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let provider_overrides = ProviderOverrides::from_cli(
         &args.capture_provider,
         &args.input_provider,
@@ -2994,7 +3472,9 @@ async fn run() -> std::process::ExitCode {
         args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
         !args.device_ir_iio_map.is_empty(),
-        selected_device_ir.as_ref().map(|selected| &selected.artifact),
+        selected_device_ir
+            .as_ref()
+            .map(|selected| &selected.artifact),
         args.device_ir_startup_control.as_deref(),
         args.device_ir_startup_params.as_deref(),
     ) {
@@ -3006,7 +3486,8 @@ async fn run() -> std::process::ExitCode {
     };
     if sensor_device_ir_startup.is_none() {
         if let Some(selected) = selected_device_ir.as_ref() {
-            sensor_device_ir_startup = match legacy_sensor_startup(selected, args.ina226_shunt_ohms) {
+            sensor_device_ir_startup = match legacy_sensor_startup(selected, args.ina226_shunt_ohms)
+            {
                 Ok(startup) => startup,
                 Err(error) => {
                     error!(error = %error, "invalid legacy Device IR startup parameter");
@@ -3426,7 +3907,11 @@ async fn run() -> std::process::ExitCode {
         ozma_node::desktop_compat::DesktopControls::system(x11_display, wayland_display)
     });
     if args.clipboard_sync {
-        let Some(token) = args.api_token.clone().filter(|value| !value.trim().is_empty()) else {
+        let Some(token) = args
+            .api_token
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+        else {
             error!("--clipboard-sync requires --api-token matching this node's controller token");
             std::process::exit(2);
         };
@@ -4157,16 +4642,14 @@ async fn run() -> std::process::ExitCode {
                 Ok(receiver) => {
                     let address = receiver.local_addr();
                     info!(%address, stream = %args.vban_stream_name, "VBAN audio receiver ready");
-                    let registration_port =
-                        (!address.ip().is_loopback() && address.ip().is_ipv4())
-                            .then_some(address.port());
+                    let registration_port = (!address.ip().is_loopback() && address.ip().is_ipv4())
+                        .then_some(address.port());
                     let receiver_shutdown = shutdown.clone();
                     background.push((
                         "vban-receiver",
                         tokio::spawn(async move {
-                            let mut health_check = tokio::time::interval(
-                                std::time::Duration::from_secs(1),
-                            );
+                            let mut health_check =
+                                tokio::time::interval(std::time::Duration::from_secs(1));
                             loop {
                                 tokio::select! {
                                     _ = receiver_shutdown.cancelled() => break,
@@ -4765,6 +5248,224 @@ async fn run() -> std::process::ExitCode {
             std::process::exit(2);
         }
     };
+    let bus_state = match modbus_rtu_startup(&args, args.serial_device.as_deref()) {
+        Ok(None) => bus_state,
+        Ok(Some((bus_id, serial_config, policy))) => {
+            match ozma_node::buses::modbus_rtu::RtuSerialService::open(serial_config, policy) {
+                Ok(service) => {
+                    info!(bus = %bus_id, "Modbus RTU service opened on its dedicated serial port");
+                    bus_state.with_modbus_rtu(ozma_node::buses::modbus_rtu::HttpService {
+                        bus_id,
+                        operations: std::sync::Arc::new(service),
+                    })
+                }
+                Err(error) => {
+                    error!(error = %error, "could not open configured Modbus RTU service");
+                    return std::process::ExitCode::FAILURE;
+                }
+            }
+        }
+        Err(error) => {
+            error!(error = %error, "invalid Modbus RTU configuration");
+            std::process::exit(2);
+        }
+    };
+    let mut assigned_device_ir_runtime = None;
+    if let Some((state_dir, hardware, assignment_keys, publisher_keys)) = lifecycle_policy.as_ref()
+    {
+        let store = match ozma_node::device_ir_lifecycle::DeviceIrLifecycleStore::open(state_dir) {
+            Ok(store) => store,
+            Err(error) => {
+                error!(error = %error, "could not open Device IR lifecycle store");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        let previous = match store.state() {
+            Ok(state) => state,
+            Err(error) => {
+                error!(error = %error, "Device IR lifecycle state is invalid");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        let mut rejected_assignment = lifecycle_rejection.clone();
+        let candidate_artifact = lifecycle_input
+            .as_ref()
+            .map(|(_, _, artifact)| artifact.clone());
+        let artifact = match candidate_artifact {
+            Some(artifact) if !artifact.spec.program.controls.is_empty() => artifact,
+            Some(_) => {
+                rejected_assignment =
+                    Some("assigned Device IR release requires a declared control".into());
+                match store.recovery_metadata_artifact() {
+                    Ok(artifact) => artifact,
+                    Err(error) => {
+                        error!(error = %error, "no recoverable control bundle is available");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                }
+            }
+            None => match store.recovery_metadata_artifact() {
+                Ok(artifact) => artifact,
+                Err(error) => {
+                    error!(error = %error, "no usable assignment metadata or recoverable Device IR release");
+                    return std::process::ExitCode::FAILURE;
+                }
+            },
+        };
+        if artifact.spec.program.controls.is_empty() {
+            error!(
+                "assigned Device IR distribution currently requires at least one declared control"
+            );
+            return std::process::ExitCode::FAILURE;
+        }
+        let i2c_maps: BTreeMap<String, u16> =
+            match parse_device_ir_i2c_bindings(&args.device_ir_i2c_map) {
+                Ok(maps) if maps.values().any(|(_, address)| address.is_some()) => {
+                    error!("assigned Device IR does not support I²C address overrides");
+                    return std::process::ExitCode::FAILURE;
+                }
+                Ok(maps) if !maps.is_empty() => {
+                    maps.into_iter().map(|(id, (bus, _))| (id, bus)).collect()
+                }
+                Ok(_) => artifact
+                    .spec
+                    .buses
+                    .iter()
+                    .filter_map(|binding| {
+                        matches!(binding.bus, ozma_device_ir::Bus::I2c { .. })
+                            .then(|| {
+                                args.expansion_sensor_i2c_bus
+                                    .map(|bus| (binding.id.clone(), bus))
+                            })
+                            .flatten()
+                    })
+                    .collect(),
+                Err(error) => {
+                    error!(error = %error, "invalid assigned Device IR I²C map");
+                    return std::process::ExitCode::FAILURE;
+                }
+            };
+        let spi_maps =
+            match parse_device_ir_spi_maps(&args.device_ir_spi_map, &artifact, &bus_state) {
+                Ok(maps) => maps,
+                Err(error) => {
+                    error!(error = %error, "invalid assigned Device IR SPI map");
+                    return std::process::ExitCode::FAILURE;
+                }
+            };
+        let mut serial_maps = BTreeMap::new();
+        if let Some(binding) = args.device_ir_uart_map.as_deref() {
+            let binding = match parse_device_ir_uart_map(binding) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    error!(error = %error, "invalid assigned Device IR UART map");
+                    return std::process::ExitCode::FAILURE;
+                }
+            };
+            let Some(service) = serial_service.clone() else {
+                error!("assigned Device IR UART binding requires configured --serial-device");
+                return std::process::ExitCode::FAILURE;
+            };
+            serial_maps.insert(binding, service);
+        }
+        let grants: BTreeSet<_> = args.device_ir_operator_grants.iter().cloned().collect();
+        let context = ozma_node::device_ir_lifecycle::DeviceIrLifecycleContext {
+            assignment_keys: assignment_keys.clone(),
+            publisher_keys: publisher_keys.clone(),
+            now: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            node_id: NodeConfig::node_id_from_name(&args.name).to_string(),
+            hardware: hardware.clone(),
+            operator_grants: grants.clone(),
+            revoked: args.device_ir_revoked_releases.iter().cloned().collect(),
+            backend_allowed_bindings: args.device_ir_allowed_bindings.iter().cloned().collect(),
+            allowed_capabilities: args
+                .device_ir_allowed_capabilities
+                .iter()
+                .cloned()
+                .collect(),
+            buses: bus_state.clone(),
+            i2c: i2c_maps.clone(),
+            spi: spi_maps.clone(),
+            serial: serial_maps.clone(),
+        };
+        if let Some((assignment, _, _)) = lifecycle_input.as_ref() {
+            let wanted = assignment.payload.release.payload.release_id.as_str();
+            if assignment.payload.generation > previous.generation {
+                if let Err(error) = store.stage(
+                    assignment,
+                    assignment_keys,
+                    publisher_keys,
+                    context.now,
+                    &context.node_id,
+                    &context.hardware,
+                    &context.operator_grants,
+                    &context.revoked,
+                    &context.backend_allowed_bindings,
+                    &context.allowed_capabilities,
+                    context.buses.clone(),
+                    context.i2c.clone(),
+                    context.spi.clone(),
+                    context.serial.clone(),
+                ) {
+                    rejected_assignment = Some(error.to_string());
+                }
+            } else if assignment.payload.generation == previous.generation
+                && previous.desired_release.as_deref() != Some(wanted)
+            {
+                rejected_assignment =
+                    Some("assignment generation conflicts with persisted desired release".into());
+            } else if assignment.payload.generation < previous.generation {
+                rejected_assignment = Some("assignment generation is stale".into());
+            }
+        }
+        if let Some(reason) = rejected_assignment.as_deref() {
+            warn!(error = %reason, "new Device IR assignment rejected; preserving verified active release if available");
+            if let Err(error) = store.record_failure(reason) {
+                warn!(error = %error, "could not persist Device IR rejection status");
+            }
+        }
+        let activation = if rejected_assignment.is_none()
+            && store.state().ok().and_then(|s| s.staged_release).is_some()
+        {
+            store.activate_verified(&context, |runtime, _| {
+                runtime.sample().map(|_| ()).map_err(|e| e.to_string())
+            })
+        } else {
+            store.recover_verified(&context, |runtime, _| {
+                runtime.sample().map(|_| ()).map_err(|e| e.to_string())
+            })
+        };
+        let activated = match activation {
+            Ok(runtime) => runtime,
+            Err(activation_error) => {
+                warn!(error = %activation_error, "assigned Device IR activation failed; attempting last-known-good recovery");
+                match store.recover_verified(&context, |runtime, _| {
+                    runtime.sample().map(|_| ()).map_err(|e| e.to_string())
+                }) {
+                    Ok(runtime) => runtime,
+                    Err(recovery_error) => {
+                        error!(activation = %activation_error, recovery = %recovery_error, "Device IR recovery failed; assigned runtime remains disabled");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                }
+            }
+        };
+        if activated.recovered_from_failure {
+            warn!(release_id = %activated.release_id, "Device IR assignment rejected or unhealthy; last-known-good runtime recovered");
+        }
+        assigned_device_ir_runtime = Some(activated.runtime);
+        external_device_ir = match store.active_artifact(&context) {
+            Ok(artifact) => Some(artifact),
+            Err(error) => {
+                error!(error = %error, "active Device IR release failed current policy verification");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        info!("signed Device IR assignment active and health checked");
+    }
     let mut power = build_power(
         &vm_providers,
         shared_qmp.clone(),
@@ -4791,135 +5492,17 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
-    let expansion_sensor = if selected_i2c_uart_sensor {
-        #[cfg(target_os = "linux")]
-        {
-            let result = (|| {
-                let selected = selected_device_ir.as_ref().ok_or_else(|| {
-                    "select a Device IR artifact for mixed I²C/UART sensor mode".to_owned()
-                })?;
-                let uart_id = validate_device_ir_uart_artifact_mapping(
-                    &selected.artifact,
-                    args.device_ir_uart_map.as_deref().unwrap_or_default(),
-                )?;
-                let service = serial_service.clone().ok_or_else(|| {
-                    "--device-ir-uart-map requires an explicitly configured --serial-device"
+    let expansion_sensor = if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
+        let result = parse_device_ir_uart_map(binding_id).and_then(|binding_id| {
+            let artifact = selected_device_ir
+                .as_ref()
+                .map(|selected| &selected.artifact)
+                .ok_or_else(|| {
+                    "select an embedded catalog id or --device-ir-artifact for UART Device IR"
                         .to_owned()
                 })?;
-                let (bus, address) = resolve_sensor_i2c_binding(
-                    selected,
-                    args.expansion_sensor_i2c_bus,
-                    &args.device_ir_i2c_map,
-                    SensorModelOverrides::from(&args),
-                )?;
-                let i2c_id = selected
-                    .artifact
-                    .spec
-                    .buses
-                    .iter()
-                    .find(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-                    .map(|binding| binding.id.clone())
-                    .ok_or_else(|| "mixed sensor artifact is missing its I²C binding".to_owned())?;
-                let mut sensor = ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_uart_service(
-                    &selected.artifact,
-                    bus_state.clone(),
-                    BTreeMap::from([(i2c_id, (bus, address))]),
-                    &uart_id,
-                    service,
-                )?;
-                if let Some((control, params)) = sensor_device_ir_startup.as_ref() {
-                    sensor.set_startup_control(control.clone(), params.clone());
-                }
-                Ok::<_, String>(Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-            })();
-            match result {
-                Ok(sensor) => {
-                    info!(
-                        sensor = sensor.sensor_id(),
-                        sensor_type = sensor.sensor_type(),
-                        "mixed I2C/UART Device IR sensor configured"
-                    );
-                    set_capability(&mut args, &mut config, "sensors", true);
-                    Some(sensor)
-                }
-                Err(error) => {
-                    error!(error = %error, "mixed I2C/UART Device IR sensor configuration rejected");
-                    std::process::exit(2);
-                }
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            error!("I²C+UART Device IR sensors are supported only on Linux");
-            std::process::exit(2);
-        }
-    } else if selected_i2c_adc_sensor {
-        #[cfg(target_os = "linux")]
-        {
-            let result = (|| {
-                let selected = selected_device_ir.as_ref().ok_or_else(|| {
-                    "select a Device IR artifact for mixed I²C/ADC sensor mode".to_owned()
-                })?;
-                let adc_channels = validate_device_ir_iio_maps(
-                    &selected.artifact,
-                    &args.device_ir_iio_map,
-                    &bus_state.config().iio,
-                )?;
-                let (bus, address) = resolve_sensor_i2c_binding(
-                    selected,
-                    args.expansion_sensor_i2c_bus,
-                    &args.device_ir_i2c_map,
-                    SensorModelOverrides::from(&args),
-                )?;
-                let i2c_id = selected
-                    .artifact
-                    .spec
-                    .buses
-                    .iter()
-                    .find(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-                    .map(|binding| binding.id.clone())
-                    .ok_or_else(|| "mixed sensor artifact is missing its I²C binding".to_owned())?;
-                let sensor = ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_adc_channels(
-                    &selected.artifact,
-                    bus_state.clone(),
-                    BTreeMap::from([(i2c_id, (bus, address))]),
-                    adc_channels,
-                )?;
-                if let Some((control, params)) = sensor_device_ir_startup.as_ref() {
-                    let mut sensor = sensor;
-                    sensor.set_startup_control(control.clone(), params.clone());
-                    return Ok::<_, String>(Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>);
-                }
-                Ok(Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-            })();
-            match result {
-                Ok(sensor) => {
-                    info!(
-                        sensor = sensor.sensor_id(),
-                        sensor_type = sensor.sensor_type(),
-                        "mixed I2C/ADC Device IR sensor configured"
-                    );
-                    set_capability(&mut args, &mut config, "sensors", true);
-                    Some(sensor)
-                }
-                Err(error) => {
-                    error!(error = %error, "mixed I2C/ADC Device IR sensor configuration rejected");
-                    std::process::exit(2);
-                }
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            error!("I²C+ADC Device IR sensors are supported only on Linux");
-            std::process::exit(2);
-        }
-    } else if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
-        let result = parse_device_ir_uart_map(binding_id).and_then(|binding_id| {
-            let artifact = selected_device_ir.as_ref().map(|selected| &selected.artifact)
-                .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for UART Device IR".to_owned())?;
             let service = serial_service.clone().ok_or_else(|| {
-                "--device-ir-uart-map requires an explicitly configured --serial-device"
-                    .to_owned()
+                "--device-ir-uart-map requires an explicitly configured --serial-device".to_owned()
             })?;
             ozma_node::device_ir_sensor::DeviceIrSensor::on_uart_service(
                 artifact,
@@ -4948,8 +5531,13 @@ async fn run() -> std::process::ExitCode {
         #[cfg(target_os = "linux")]
         {
             let result = parse_device_ir_iio_map(mapping).and_then(|(id, device, channel)| {
-                let artifact = selected_device_ir.as_ref().map(|selected| &selected.artifact)
-                    .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for IIO Device IR".to_owned())?;
+                let artifact = selected_device_ir
+                    .as_ref()
+                    .map(|selected| &selected.artifact)
+                    .ok_or_else(|| {
+                        "select an embedded catalog id or --device-ir-artifact for IIO Device IR"
+                            .to_owned()
+                    })?;
                 ozma_node::device_ir_sensor::DeviceIrSensor::on_iio_channel(
                     artifact,
                     bus_state.clone(),
@@ -4987,7 +5575,10 @@ async fn run() -> std::process::ExitCode {
             let sensor = selected_device_ir
                 .as_ref()
                 .map(|selected| &selected.artifact)
-                .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for 1-Wire Device IR".to_owned())
+                .ok_or_else(|| {
+                    "select an embedded catalog id or --device-ir-artifact for 1-Wire Device IR"
+                        .to_owned()
+                })
                 .and_then(|artifact| {
                     ozma_node::device_ir_sensor::DeviceIrSensor::on_onewire(
                         artifact,
@@ -5075,6 +5666,9 @@ async fn run() -> std::process::ExitCode {
         None
     };
     let device_ir_control = (!wants_external_device_ir).then_some(()).and(external_device_ir.as_ref()).filter(|artifact| !artifact.spec.program.controls.is_empty()).and_then(|artifact| {
+        if let Some(runtime) = assigned_device_ir_runtime.take() {
+            return Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime));
+        }
         let fallback_bus = args.expansion_sensor_i2c_bus;
         let parsed_maps = match parse_device_ir_i2c_bindings(&args.device_ir_i2c_map) {
             Ok(maps) if !maps.is_empty() => maps,
@@ -5214,14 +5808,14 @@ async fn run() -> std::process::ExitCode {
         None
     };
     let browser_scene_hub = Arc::new(browser_scene::BrowserSceneHub::new());
-    let current_sensor: Option<Arc<current_sensor::CurrentSensor>> =
-        if let Some(bus) = args.current_i2c_bus {
+    let current_sensor: Option<Arc<current_sensor::CurrentSensor>> = if let Some(bus) =
+        args.current_i2c_bus
+    {
         #[cfg(target_os = "linux")]
         {
             let result = (|| {
                 current_sensor::validate_address(args.current_i2c_address)?;
-                let shunt_microohms =
-                    current_sensor::shunt_microohms(args.current_shunt_ohms)?;
+                let shunt_microohms = current_sensor::shunt_microohms(args.current_shunt_ohms)?;
                 let artifact = embedded_devices
                     .iter()
                     .find(|artifact| artifact.device_id == "ina219")
@@ -5262,9 +5856,9 @@ async fn run() -> std::process::ExitCode {
             error!("INA219 current sensor is supported only on Linux");
             std::process::exit(2);
         }
-        } else {
-            None
-        };
+    } else {
+        None
+    };
     if let Some(sensor) = current_sensor.clone() {
         let sampler_shutdown = shutdown.clone();
         background.push((
@@ -5415,6 +6009,43 @@ async fn run() -> std::process::ExitCode {
     let compat_router = controller_compat::compat_router(compat_state.clone())
         .merge(thermal_router)
         .merge(hardware_router);
+    let compat_router = if let Some(catalog_dir) = args.device_ir_catalog_dir.as_ref() {
+        if std::env::var("OZMA_API_PRINCIPALS_JSON").is_err()
+            && config
+                .api_token
+                .as_deref()
+                .is_none_or(|token| token.trim().is_empty())
+        {
+            error!("--device-ir-catalog-dir requires OZMA_API_PRINCIPALS_JSON or the configured API bearer token");
+            return std::process::ExitCode::FAILURE;
+        }
+        let trust = match ozma_node::device_registry::DeviceTrustPolicy::from_env() {
+            Ok(policy) if !policy.trusted_keys.is_empty() => policy,
+            Ok(_) => {
+                error!(
+                    "--device-ir-catalog-dir requires trusted keys in OZMA_DEVICE_IR_TRUSTED_KEYS"
+                );
+                return std::process::ExitCode::FAILURE;
+            }
+            Err(error) => {
+                error!(error = %error, "invalid Device IR publisher trust configuration");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        let catalog = match ozma_node::device_ir_catalog::DeviceIrReleaseCatalog::open(
+            catalog_dir,
+            trust.trusted_keys.into_iter().collect(),
+        ) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                error!(error = %error, "Device IR publisher catalog could not be opened safely");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        compat_router.merge(ozma_node::device_ir_catalog::router(catalog))
+    } else {
+        compat_router
+    };
 
     if args.aida64_port != 0 {
         let aida_bind = args.aida64_bind.clone();
@@ -5817,6 +6448,8 @@ async fn run() -> std::process::ExitCode {
         }
     };
 
+    // Controller-issued TURN credentials from direct registration; the
+    // pre-registration fetch above is the fallback when registration fails.
     let mut registration_turn = None;
     if let Some(ref url) = config.register_url {
         let registration_csr = prepared_ca
@@ -6092,6 +6725,77 @@ async fn run() -> std::process::ExitCode {
                     .await;
             }),
         ));
+    }
+
+    // Component updates are opt-in and require a dedicated, controller-issued
+    // token, target triple, and trusted release keys. The client only stages
+    // verified packages; no native library is loaded by this loop.
+    let update_url = args
+        .component_update_url
+        .as_deref()
+        .or(config.register_url.as_deref());
+    let updates_requested = args.component_update_token.is_some()
+        || args.component_target.is_some()
+        || !args.component_release_keys.is_empty()
+        || args.component_update_url.is_some();
+    if updates_requested {
+        let config_result = (|| {
+            let url = update_url
+                .ok_or("component updates require --register-url or --component-update-url")?;
+            let token = args
+                .component_update_token
+                .clone()
+                .ok_or("missing --component-update-token")?;
+            let target = args
+                .component_target
+                .clone()
+                .ok_or("missing --component-target")?;
+            let trusted_keys = parse_component_release_keys(&args.component_release_keys)?;
+            let root = args
+                .component_store_dir
+                .clone()
+                .unwrap_or_else(ozma_node::component_store::ComponentStore::default_user_dir);
+            let store = ozma_node::component_store::ComponentStore::open(root)
+                .map_err(|error| error.to_string())?;
+            ozma_node::component_update::ComponentUpdateClient::new(
+                url,
+                node_id.to_string(),
+                token,
+                target,
+                trusted_keys,
+                store,
+            )
+            .map_err(|error| error.to_string())
+        })();
+        match config_result {
+            Ok(client) => {
+                let cancel = shutdown.clone();
+                background.push((
+                    "component-updates",
+                    tokio::spawn(async move {
+                        loop {
+                            let delay = match client.check_and_stage().await {
+                                Ok(count) => {
+                                    info!(staged = count, "Checked signed component catalog");
+                                    Duration::from_secs(3600)
+                                }
+                                Err(error) => {
+                                    warn!(error = %error, "Component update poll failed");
+                                    Duration::from_secs(300)
+                                }
+                            };
+                            tokio::select! {
+                                _ = cancel.cancelled() => break,
+                                _ = tokio::time::sleep(delay) => {}
+                            }
+                        }
+                    }),
+                ));
+            }
+            Err(error) => {
+                warn!(error = %error, "Component updates disabled due to incomplete configuration")
+            }
+        }
     }
 
     let connect_relay_client = if let Some(ref connect_url) = args.connect_url {
@@ -6593,143 +7297,6 @@ impl From<&Args> for SensorModelOverrides {
     }
 }
 
-fn is_i2c_adc_sensor_artifact(artifact: &ozma_device_ir::CompiledArtifact) -> bool {
-    artifact.spec.buses.len() == 2
-        && artifact
-            .spec
-            .buses
-            .iter()
-            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-            .count()
-            == 1
-        && artifact
-            .spec
-            .buses
-            .iter()
-            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }))
-            .count()
-            == 1
-}
-
-fn is_i2c_uart_sensor_artifact(artifact: &ozma_device_ir::CompiledArtifact) -> bool {
-    artifact.spec.buses.len() == 2
-        && artifact
-            .spec
-            .buses
-            .iter()
-            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-            .count()
-            == 1
-        && artifact
-            .spec
-            .buses
-            .iter()
-            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Uart { .. }))
-            .count()
-            == 1
-}
-
-fn validate_i2c_uart_sensor_options(
-    artifact: &ozma_device_ir::CompiledArtifact,
-    i2c_map_entries: &[String],
-    uart_map: Option<&str>,
-    serial_device_configured: bool,
-    legacy_i2c_bus_selected: bool,
-    iio_binding_selected: bool,
-    onewire_binding_selected: bool,
-) -> Result<String, String> {
-    if !is_i2c_uart_sensor_artifact(artifact) {
-        return Err("mixed I²C/UART sensor requires exactly one I²C and one UART binding".into());
-    }
-    if i2c_map_entries.len() != 1 || uart_map.is_none() || !serial_device_configured {
-        return Err("I²C+UART Device IR sensor requires exactly one --device-ir-i2c-map, one --device-ir-uart-map ID, and an explicit --serial-device".into());
-    }
-    if legacy_i2c_bus_selected || iio_binding_selected || onewire_binding_selected {
-        return Err("I²C+UART Device IR sensor cannot be combined with fallback I²C, IIO, or 1-Wire bindings".into());
-    }
-    let i2c_binding_id = artifact
-        .spec
-        .buses
-        .iter()
-        .find(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-        .map(|binding| binding.id.as_str())
-        .ok_or_else(|| "mixed sensor artifact has no I²C binding".to_owned())?;
-    let i2c_maps = parse_device_ir_i2c_bindings(i2c_map_entries)?;
-    if i2c_maps.len() != 1 || !i2c_maps.contains_key(i2c_binding_id) {
-        return Err(format!(
-            "sensor I²C map must contain only the artifact's exact logical binding `{i2c_binding_id}`"
-        ));
-    }
-    validate_device_ir_uart_artifact_mapping(artifact, uart_map.unwrap_or_default())
-}
-
-fn validate_i2c_uart_sensor_bus_config(
-    artifact: &ozma_device_ir::CompiledArtifact,
-    i2c_map_entries: &[String],
-    i2c_allow_entries: &[String],
-    uart_binding_id: &str,
-    serial_settings: serial::SerialLineSettings,
-) -> Result<(), String> {
-    let i2c_binding = artifact
-        .spec
-        .buses
-        .iter()
-        .find(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
-        .ok_or_else(|| "mixed sensor artifact has no I²C binding".to_owned())?;
-    let (declared_address, ten_bit) = match &i2c_binding.bus {
-        ozma_device_ir::Bus::I2c { address, ten_bit } => (*address, *ten_bit),
-        _ => return Err("mixed sensor artifact I²C binding has an invalid bus kind".into()),
-    };
-    let i2c_maps = parse_device_ir_i2c_bindings(i2c_map_entries)?;
-    let (bus, address_override) = i2c_maps
-        .get(&i2c_binding.id)
-        .copied()
-        .ok_or_else(|| "mixed sensor I²C map is missing its exact artifact binding".to_owned())?;
-    let address = address_override.unwrap_or(declared_address);
-    if !ozma_node::buses::i2c::I2cConfig::from_entries(i2c_allow_entries)
-        .map_err(|error| error.to_string())?
-        .allows_target(bus, address, ten_bit)
-    {
-        return Err(format!(
-            "device IR I²C target 0x{address:x} is not allowlisted on bus {bus}; add --i2c-allow {bus}:0x{address:x}"
-        ));
-    }
-
-    let uart_binding = artifact
-        .spec
-        .buses
-        .iter()
-        .find(|binding| binding.id == uart_binding_id)
-        .ok_or_else(|| format!("UART map ID `{uart_binding_id}` does not match an artifact binding"))?;
-    let (expected_baud, expected_data_bits, expected_parity, expected_stop_bits) =
-        match &uart_binding.bus {
-            ozma_device_ir::Bus::Uart {
-                baud,
-                data_bits,
-                parity,
-                stop_bits,
-                ..
-            } => (*baud, *data_bits, *parity, *stop_bits),
-            _ => return Err(format!("UART map ID `{uart_binding_id}` is not a UART binding")),
-        };
-    let parity_matches = matches!(
-        (expected_parity, serial_settings.parity),
-        (ozma_device_ir::Parity::None, serial::SerialParity::None)
-            | (ozma_device_ir::Parity::Even, serial::SerialParity::Even)
-            | (ozma_device_ir::Parity::Odd, serial::SerialParity::Odd)
-    );
-    if serial_settings.baud_rate != expected_baud
-        || serial_settings.data_bits != expected_data_bits
-        || !parity_matches
-        || serial_settings.stop_bits != expected_stop_bits
-    {
-        return Err(format!(
-            "UART binding `{uart_binding_id}` line settings do not match the configured --serial-device settings"
-        ));
-    }
-    Ok(())
-}
-
 fn resolve_sensor_i2c_binding(
     selected: &ResolvedSensorDeviceIr,
     fallback_bus: Option<u16>,
@@ -6844,7 +7411,7 @@ fn resolve_sensor_i2c_binding(
 fn legacy_sensor_startup(
     selected: &ResolvedSensorDeviceIr,
     ina226_shunt_ohms: Option<f64>,
-) -> Result<DeviceIrStartupControl, String> {
+) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
     match selected.legacy_alias.as_deref() {
         Some("ina226") => {
             let shunt_microohms = expansion_sensors::scale_decimal_parameter(
@@ -7046,34 +7613,6 @@ mod device_ir_artifact_selection_tests {
     }
 
     #[test]
-    fn mixed_i2c_gpio_artifact_keeps_exact_i2c_logical_mapping() {
-        let selected = ResolvedSensorDeviceIr {
-            artifact: artifact(include_str!(
-                "../../examples/device/i2c-gpio-ready-sensor.device.json"
-            )),
-            legacy_alias: None,
-        };
-        assert_eq!(
-            resolve_sensor_i2c_binding(
-                &selected,
-                None,
-                &["sensor:1".into()],
-                SensorModelOverrides::default(),
-            )
-            .unwrap(),
-            (1, None)
-        );
-        assert!(resolve_sensor_i2c_binding(
-            &selected,
-            None,
-            &["wrong:1".into()],
-            SensorModelOverrides::default(),
-        )
-        .unwrap_err()
-        .contains("exactly one --device-ir-i2c-map"));
-    }
-
-    #[test]
     fn legacy_startup_defaults_are_declared_controls_and_generic_selection_is_explicit() {
         let catalog = embedded();
         let ina = resolve_sensor_device_ir(Some("ina226"), None, None, &catalog, false, false)
@@ -7123,26 +7662,29 @@ fn validate_device_ir_startup_options(
     device_ir_sensor_selected: bool,
     i2c_binding_selected: bool,
     onewire_binding_selected: bool,
-    _iio_binding_selected: bool,
+    iio_binding_selected: bool,
     artifact: Option<&ozma_device_ir::CompiledArtifact>,
     control: Option<&str>,
     params_json: Option<&str>,
-) -> Result<DeviceIrStartupControl, String> {
+) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
     if control.is_none() && params_json.is_none() {
         return Ok(None);
     }
     if !device_ir_sensor_selected {
         return Err("--device-ir-startup-control/--device-ir-startup-params require a selected Device IR sensor artifact".into());
     }
-    if !i2c_binding_selected || onewire_binding_selected {
+    if !i2c_binding_selected || onewire_binding_selected || iio_binding_selected {
         return Err("Device IR startup controls require an I²C sensor binding".into());
     }
     let control = control
         .map(str::trim)
         .filter(|control| !control.is_empty())
-        .ok_or_else(|| "--device-ir-startup-params requires --device-ir-startup-control".to_owned())?;
-    let artifact = artifact
-        .ok_or_else(|| "--device-ir-startup-control requires a selected Device IR artifact".to_owned())?;
+        .ok_or_else(|| {
+            "--device-ir-startup-params requires --device-ir-startup-control".to_owned()
+        })?;
+    let artifact = artifact.ok_or_else(|| {
+        "--device-ir-startup-control requires a selected Device IR artifact".to_owned()
+    })?;
     let params = ozma_node::device_ir_sensor::DeviceIrSensor::parse_startup_control_params(
         artifact,
         control,
@@ -7156,24 +7698,14 @@ mod device_ir_startup_option_tests {
     use super::*;
 
     fn artifact() -> ozma_device_ir::CompiledArtifact {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/ina226.device.json"
-        ))
-        .unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/ina226.device.json")).unwrap();
         ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
     }
 
     #[test]
     fn startup_control_requires_external_i2c_binding_and_control_name() {
         let artifact = artifact();
-        let mixed_spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/i2c-adc-combined-sensor.device.json"
-        ))
-        .unwrap();
-        let mixed = ozma_device_ir::decode_artifact(
-            &ozma_device_ir::compile(&mixed_spec).unwrap(),
-        )
-        .unwrap();
         assert_eq!(
             validate_device_ir_startup_options(false, false, false, false, None, None, None)
                 .unwrap(),
@@ -7212,17 +7744,6 @@ mod device_ir_startup_option_tests {
         )
         .unwrap()
         .is_some());
-        assert!(validate_device_ir_startup_options(
-            true,
-            true,
-            false,
-            true,
-            Some(&mixed),
-            Some("configure"),
-            Some("{}")
-        )
-        .unwrap()
-        .is_some());
     }
 }
 
@@ -7239,17 +7760,23 @@ fn parse_device_ir_spi_map(entries: &[String]) -> Result<BTreeMap<String, String
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
         {
-            return Err(format!("invalid SPI logical ID in --device-ir-spi-map {entry:?}"));
+            return Err(format!(
+                "invalid SPI logical ID in --device-ir-spi-map {entry:?}"
+            ));
         }
         let raw_path = raw_path.trim();
         let path = ozma_node::buses::spi::validate_device_path(std::path::Path::new(raw_path))
             .map_err(|error| format!("invalid path in --device-ir-spi-map {entry:?}: {error}"))?;
         let path = path.to_string_lossy().into_owned();
         if maps.insert(id.to_owned(), path.clone()).is_some() {
-            return Err(format!("duplicate SPI logical ID `{id}` in --device-ir-spi-map"));
+            return Err(format!(
+                "duplicate SPI logical ID `{id}` in --device-ir-spi-map"
+            ));
         }
         if !paths.insert(path.clone()) {
-            return Err(format!("duplicate SPI path `{path}` in --device-ir-spi-map"));
+            return Err(format!(
+                "duplicate SPI path `{path}` in --device-ir-spi-map"
+            ));
         }
     }
     Ok(maps)
@@ -7319,11 +7846,9 @@ mod device_ir_spi_map_tests {
     #[test]
     fn spi_map_must_match_artifact_and_exact_allowlist_before_runtime() {
         let artifact = spi_artifact();
-        let allowlist = ozma_node::buses::spi::SpiConfig::from_entries([
-            "/dev/spidev0.0",
-            "/dev/spidev1.0",
-        ])
-        .unwrap();
+        let allowlist =
+            ozma_node::buses::spi::SpiConfig::from_entries(["/dev/spidev0.0", "/dev/spidev1.0"])
+                .unwrap();
         assert_eq!(
             validate_device_ir_spi_maps(
                 &artifact,
@@ -7337,7 +7862,10 @@ mod device_ir_spi_map_tests {
         assert!(missing.contains("missing: [\"flash\"]"));
         let extra = validate_device_ir_spi_maps(
             &artifact,
-            &["flash:/dev/spidev0.0".to_owned(), "other:/dev/spidev1.0".to_owned()],
+            &[
+                "flash:/dev/spidev0.0".to_owned(),
+                "other:/dev/spidev1.0".to_owned(),
+            ],
             &allowlist,
         )
         .unwrap_err();
@@ -7362,14 +7890,17 @@ fn validate_device_ir_spi_maps(
         .spec
         .buses
         .iter()
-        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }))
-        .map(|binding| binding.id.clone())
+        .filter_map(|binding| {
+            matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }).then(|| binding.id.clone())
+        })
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
         let missing: Vec<_> = expected.difference(&provided).cloned().collect();
         let extra: Vec<_> = provided.difference(&expected).cloned().collect();
-        return Err(format!("SPI map must match artifact bindings exactly (missing: {missing:?}, extra: {extra:?})"));
+        return Err(format!(
+            "SPI map must match artifact bindings exactly (missing: {missing:?}, extra: {extra:?})"
+        ));
     }
     for (id, path) in &maps {
         if !allowlist.allows(std::path::Path::new(path)) {
@@ -7391,7 +7922,9 @@ fn parse_device_ir_i2c_bindings(
         })?;
         let address = fields.next();
         if fields.next().is_some() {
-            return Err(format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS[:ADDRESS]"));
+            return Err(format!(
+                "invalid --device-ir-i2c-map {entry:?}; expected ID:BUS[:ADDRESS]"
+            ));
         }
         let id = id.trim();
         if id.is_empty() {
@@ -7401,16 +7934,63 @@ fn parse_device_ir_i2c_bindings(
             .trim()
             .parse::<u16>()
             .map_err(|_| format!("invalid I²C bus in --device-ir-i2c-map {entry:?}"))?;
-        let address = address.map(str::trim).map(|raw| {
-            let parsed = if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
-                u16::from_str_radix(hex, 16)
-            } else {
-                raw.parse::<u16>()
-            };
-            parsed.map_err(|_| format!("invalid I²C address in --device-ir-i2c-map {entry:?}"))
-        }).transpose()?;
+        let address = address
+            .map(str::trim)
+            .map(|raw| {
+                let parsed =
+                    if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+                        u16::from_str_radix(hex, 16)
+                    } else {
+                        raw.parse::<u16>()
+                    };
+                parsed.map_err(|_| format!("invalid I²C address in --device-ir-i2c-map {entry:?}"))
+            })
+            .transpose()?;
         if maps.insert(id.to_owned(), (bus, address)).is_some() {
             return Err(format!("duplicate device IR I²C mapping for `{id}`"));
+        }
+    }
+    Ok(maps)
+}
+
+fn parse_device_ir_spi_maps(
+    entries: &[String],
+    artifact: &ozma_device_ir::CompiledArtifact,
+    bus_state: &ozma_node::buses::BusState,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut maps = BTreeMap::new();
+    for entry in entries {
+        let (id, path) = entry.split_once(':').ok_or_else(|| {
+            format!("invalid --device-ir-spi-map {entry:?}; expected ID:/dev/spidevX.Y")
+        })?;
+        let id = id.trim();
+        let path = path.trim();
+        if id.is_empty() {
+            return Err("device IR SPI logical ID must not be empty".into());
+        }
+        let path = ozma_node::buses::spi::validate_device_path(std::path::Path::new(path))
+            .map_err(|error| format!("invalid SPI path in --device-ir-spi-map: {error}"))?;
+        if !bus_state.config().spi.allows(&path) {
+            return Err(format!(
+                "SPI path {} is not present in --spi-allow",
+                path.display()
+            ));
+        }
+        if maps
+            .insert(id.to_owned(), path.display().to_string())
+            .is_some()
+        {
+            return Err(format!("duplicate device IR SPI mapping for `{id}`"));
+        }
+    }
+    for id in maps.keys() {
+        let declared = artifact.spec.buses.iter().any(|binding| {
+            binding.id == *id && matches!(binding.bus, ozma_device_ir::Bus::Spi { .. })
+        });
+        if !declared {
+            return Err(format!(
+                "SPI mapping `{id}` does not name a declared SPI binding"
+            ));
         }
     }
     Ok(maps)
@@ -7455,8 +8035,9 @@ fn validate_device_ir_iio_maps(
         .spec
         .buses
         .iter()
-        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }))
-        .map(|binding| binding.id.clone())
+        .filter_map(|binding| {
+            matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }).then(|| binding.id.clone())
+        })
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
@@ -7550,14 +8131,6 @@ fn validate_device_ir_uart_options(
 mod device_ir_uart_map_tests {
     use super::*;
 
-    fn mixed_i2c_uart_artifact() -> ozma_device_ir::CompiledArtifact {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/i2c-uart-combined-sensor.device.json"
-        ))
-        .unwrap();
-        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
-    }
-
     fn uart_artifact() -> ozma_device_ir::CompiledArtifact {
         let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
             "../../examples/device/uart-control-test.device.json"
@@ -7575,7 +8148,9 @@ mod device_ir_uart_map_tests {
         std::thread::Builder::new()
             .stack_size(8 * 1024 * 1024)
             .spawn(move || Args::try_parse_from(args).map(Box::new))
-            .expect("spawn CLI parser thread").join().expect("CLI parser thread panicked")
+            .expect("spawn CLI parser thread")
+            .join()
+            .expect("CLI parser thread panicked")
     }
 
     #[test]
@@ -7587,15 +8162,21 @@ mod device_ir_uart_map_tests {
         assert!(parse_device_ir_uart_map("").is_err());
         assert!(parse_device_ir_uart_map("uart0:/dev/ttyUSB0").is_err());
         assert!(parse_device_ir_uart_map(&"x".repeat(65)).is_err());
-        assert!(validate_device_ir_uart_options(false, Some("uart"), true, false, false, false)
-            .is_err());
-        assert!(validate_device_ir_uart_options(true, Some("uart"), false, false, false, false)
-            .unwrap_err()
-            .contains("--serial-device"));
-        assert!(validate_device_ir_uart_options(true, Some("uart"), true, true, false, false)
-            .is_err());
-        assert!(validate_device_ir_uart_options(true, Some("uart"), true, false, false, false)
-            .is_ok());
+        assert!(
+            validate_device_ir_uart_options(false, Some("uart"), true, false, false, false)
+                .is_err()
+        );
+        assert!(
+            validate_device_ir_uart_options(true, Some("uart"), false, false, false, false)
+                .unwrap_err()
+                .contains("--serial-device")
+        );
+        assert!(
+            validate_device_ir_uart_options(true, Some("uart"), true, true, false, false).is_err()
+        );
+        assert!(
+            validate_device_ir_uart_options(true, Some("uart"), true, false, false, false).is_ok()
+        );
     }
 
     #[test]
@@ -7619,125 +8200,6 @@ mod device_ir_uart_map_tests {
     }
 
     #[test]
-    fn mixed_i2c_uart_cli_and_exact_bindings_are_accepted_only_with_both_services() {
-        let parsed = parse_cli([
-            "ozma-node",
-            "--device-ir-artifact",
-            "mixed.json",
-            "--device-ir-i2c-map",
-            "sensor:1:0x49",
-            "--device-ir-uart-map",
-            "serial0",
-            "--serial-device",
-            "/dev/ttyUSB0",
-        ])
-        .unwrap();
-        assert_eq!(parsed.device_ir_i2c_map, ["sensor:1:0x49"]);
-        assert_eq!(parsed.device_ir_uart_map.as_deref(), Some("serial0"));
-        let artifact = mixed_i2c_uart_artifact();
-        let serial_settings = |baud_rate| serial::SerialLineSettings {
-            baud_rate,
-            data_bits: 8,
-            parity: serial::SerialParity::None,
-            stop_bits: 1,
-        };
-        assert_eq!(
-            validate_i2c_uart_sensor_options(
-                &artifact,
-                &parsed.device_ir_i2c_map,
-                parsed.device_ir_uart_map.as_deref(),
-                parsed.serial_device.is_some(),
-                false,
-                false,
-                false,
-            )
-            .unwrap(),
-            "serial0"
-        );
-        assert!(validate_i2c_uart_sensor_bus_config(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            &["1:0x49".into()],
-            "serial0",
-            serial_settings(115_200),
-        )
-        .is_ok());
-        assert!(validate_i2c_uart_sensor_bus_config(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            &["1:0x48".into()],
-            "serial0",
-            serial_settings(115_200),
-        )
-        .unwrap_err()
-        .contains("--i2c-allow 1:0x49"));
-        assert!(validate_i2c_uart_sensor_bus_config(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            &["1:0x49".into()],
-            "serial0",
-            serial_settings(9_600),
-        )
-        .unwrap_err()
-        .contains("line settings do not match"));
-        assert!(validate_i2c_uart_sensor_options(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            parsed.device_ir_uart_map.as_deref(),
-            false,
-            false,
-            false,
-            false,
-        )
-        .unwrap_err()
-        .contains("--serial-device"));
-        assert!(validate_i2c_uart_sensor_options(
-            &artifact,
-            &["wrong:1:0x49".into()],
-            Some("serial0"),
-            true,
-            false,
-            false,
-            false,
-        )
-        .unwrap_err()
-        .contains("exact logical binding `sensor`"));
-        assert!(validate_i2c_uart_sensor_options(
-            &artifact,
-            &["sensor:1:0x49".into(), "extra:1".into()],
-            Some("serial0"),
-            true,
-            false,
-            false,
-            false,
-        )
-        .unwrap_err()
-        .contains("exactly one --device-ir-i2c-map"));
-        assert!(validate_i2c_uart_sensor_options(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            Some("wrong"),
-            true,
-            false,
-            false,
-            false,
-        )
-        .unwrap_err()
-        .contains("does not match artifact binding `serial0`"));
-        assert!(validate_i2c_uart_sensor_options(
-            &artifact,
-            &parsed.device_ir_i2c_map,
-            None,
-            true,
-            false,
-            false,
-            false,
-        )
-        .unwrap_err()
-        .contains("one --device-ir-uart-map ID"));
-    }
-
-    #[test]
     fn external_uart_control_requires_exact_artifact_binding() {
         let artifact = uart_artifact();
         assert_eq!(
@@ -7747,20 +8209,26 @@ mod device_ir_uart_map_tests {
         assert!(validate_device_ir_uart_artifact_mapping(&artifact, "wrong")
             .unwrap_err()
             .contains("does not match artifact binding `serial0`"));
-        assert!(validate_device_ir_uart_options(false, Some("serial0"), true, false, false, false)
-            .is_err());
-        assert!(validate_device_ir_uart_options(true, Some("serial0"), true, false, false, false)
-            .is_ok());
+        assert!(
+            validate_device_ir_uart_options(false, Some("serial0"), true, false, false, false)
+                .is_err()
+        );
+        assert!(
+            validate_device_ir_uart_options(true, Some("serial0"), true, false, false, false)
+                .is_ok()
+        );
 
         let mut multiple = artifact.spec.clone();
         let mut extra = multiple.buses[0].clone();
         extra.id = "serial1".into();
         multiple.buses.push(extra);
-        let multiple = ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&multiple).unwrap())
-            .unwrap();
-        assert!(validate_device_ir_uart_artifact_mapping(&multiple, "serial0")
-            .unwrap_err()
-            .contains("exactly one artifact UART bus"));
+        let multiple =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&multiple).unwrap()).unwrap();
+        assert!(
+            validate_device_ir_uart_artifact_mapping(&multiple, "serial0")
+                .unwrap_err()
+                .contains("exactly one artifact UART bus")
+        );
     }
 }
 
@@ -7790,14 +8258,6 @@ mod device_ir_iio_map_tests {
         ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
     }
 
-    fn mixed_i2c_adc_artifact() -> ozma_device_ir::CompiledArtifact {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/i2c-adc-combined-sensor.device.json"
-        ))
-        .unwrap();
-        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
-    }
-
     #[test]
     fn parses_canonical_iio_binding() {
         assert_eq!(
@@ -7809,8 +8269,8 @@ mod device_ir_iio_map_tests {
     #[test]
     fn external_control_iio_maps_must_exactly_match_and_be_allowlisted() {
         let artifact = adc_artifact();
-        let allowlist = ozma_node::buses::iio::IioConfig::from_entries(["iio:device0:voltage0"])
-            .unwrap();
+        let allowlist =
+            ozma_node::buses::iio::IioConfig::from_entries(["iio:device0:voltage0"]).unwrap();
         assert_eq!(
             validate_device_ir_iio_maps(
                 &artifact,
@@ -7846,12 +8306,9 @@ mod device_ir_iio_map_tests {
             .with_root(&missing_root)
             .unwrap();
         assert!(!missing_root.exists());
-        let error = validate_device_ir_iio_maps(
-            &artifact,
-            &["adc:iio:device0:voltage0".into()],
-            &denied,
-        )
-        .unwrap_err();
+        let error =
+            validate_device_ir_iio_maps(&artifact, &["adc:iio:device0:voltage0".into()], &denied)
+                .unwrap_err();
         assert!(error.contains("not allowlisted"));
         assert!(!missing_root.exists());
     }
@@ -7870,54 +8327,61 @@ mod device_ir_iio_map_tests {
         .unwrap();
         assert_eq!(
             parsed.device_ir_iio_map,
-            [
-                "adc0:iio:device0:voltage0",
-                "adc1:iio:device1:voltage1"
-            ]
+            ["adc0:iio:device0:voltage0", "adc1:iio:device1:voltage1"]
         );
+    }
+}
+
+#[cfg(test)]
+mod assigned_device_ir_spi_map_tests {
+    use super::parse_device_ir_spi_maps;
+
+    fn artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/bme280-spi.device.json"))
+                .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    fn bus_state(spi_allow: &[String]) -> ozma_node::buses::BusState {
+        let config = ozma_node::buses::BusConfig::from_cli(None, &[], spi_allow).unwrap();
+        ozma_node::buses::BusState::new(config).unwrap()
     }
 
     #[test]
-    fn mixed_i2c_adc_cli_accepts_both_exact_binding_flags() {
-        let parsed = parse_cli([
-            "ozma-node",
-            "--device-ir-artifact",
-            "mixed.json",
-            "--device-ir-i2c-map",
-            "sensor:1:0x49",
-            "--device-ir-iio-map",
-            "adc:iio:device7:voltage0",
-        ])
-        .unwrap();
-        assert_eq!(parsed.device_ir_i2c_map, ["sensor:1:0x49"]);
-        assert_eq!(parsed.device_ir_iio_map, ["adc:iio:device7:voltage0"]);
-        assert!(is_i2c_adc_sensor_artifact(&mixed_i2c_adc_artifact()));
-    }
-
-    #[test]
-    fn mixed_i2c_adc_iio_binding_is_exact_and_allowlisted() {
-        let artifact = mixed_i2c_adc_artifact();
-        let allowlist = ozma_node::buses::iio::IioConfig::from_entries(["iio:device7:voltage0"])
-            .unwrap();
-        assert_eq!(
-            validate_device_ir_iio_maps(
-                &artifact,
-                &["adc:iio:device7:voltage0".into()],
-                &allowlist,
-            )
-            .unwrap()["adc"],
-            ("iio:device7".into(), "voltage0".into())
-        );
-        assert!(validate_device_ir_iio_maps(&artifact, &[], &allowlist)
-            .unwrap_err()
-            .contains("missing: [\"adc\"]"));
-        assert!(validate_device_ir_iio_maps(
-            &artifact,
-            &["other:iio:device7:voltage0".into()],
-            &allowlist,
+    fn accepts_declared_spi_mapping_when_exact_path_is_allowlisted() {
+        let maps = parse_device_ir_spi_maps(
+            &["spi:/dev/spidev0.0".to_owned()],
+            &artifact(),
+            &bus_state(&["/dev/spidev0.0".to_owned()]),
         )
-        .unwrap_err()
-        .contains("extra: [\"other\"]"));
+        .unwrap();
+
+        assert_eq!(maps.get("spi").map(String::as_str), Some("/dev/spidev0.0"));
+    }
+
+    #[test]
+    fn rejects_undeclared_logical_spi_id() {
+        let error = parse_device_ir_spi_maps(
+            &["other:/dev/spidev0.0".to_owned()],
+            &artifact(),
+            &bus_state(&["/dev/spidev0.0".to_owned()]),
+        )
+        .unwrap_err();
+
+        assert!(error.contains("does not name a declared SPI binding"));
+    }
+
+    #[test]
+    fn rejects_spi_path_missing_from_exact_allowlist() {
+        let error = parse_device_ir_spi_maps(
+            &["spi:/dev/spidev0.1".to_owned()],
+            &artifact(),
+            &bus_state(&["/dev/spidev0.0".to_owned()]),
+        )
+        .unwrap_err();
+
+        assert!(error.contains("is not present in --spi-allow"));
     }
 }
 
@@ -7991,10 +8455,14 @@ fn started_virtual_capture_registration(
     };
     let valid = path.is_absolute()
         && path.parent() == Some(std::path::Path::new("/dev"))
-        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-            name.strip_prefix("video")
-                .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-        });
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.strip_prefix("video").is_some_and(|number| {
+                    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+                })
+            });
     if !valid {
         return Err(format!(
             "virtual capture returned `{}` instead of a concrete /dev/videoN path",
@@ -8414,7 +8882,9 @@ async fn build_power(
             }
         }
         Some(PowerProvider::DeviceIr) => {
-            let artifact = device_ir_artifact?;
+            let Some(artifact) = device_ir_artifact else {
+                return None;
+            };
             match ozma_node::device_ir_power::DeviceIrPower::new(artifact, bus_state) {
                 Ok(power) => Some(shared_power(power)),
                 Err(reason) => {
@@ -8477,27 +8947,23 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         }
     }
     if !command_on_path("pactl") {
-        return Some(
-            attach_platform_audio_services(
-                AudioControl::failed(format!(
-                    "`pactl` was not found on PATH; {kind} audio routing requires \
+        return Some(attach_platform_audio_services(
+            AudioControl::failed(format!(
+                "`pactl` was not found on PATH; {kind} audio routing requires \
                      pulseaudio-utils or pipewire-pulse"
-                ))
+            ))
+            .with_backend_name(kind.as_str())
+            .with_profile_store(profile_store)
+            .with_intent_store(intent_store),
+        ));
+    }
+    if let Err(error) = probe_audio_server().await {
+        return Some(attach_platform_audio_services(
+            AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
                 .with_backend_name(kind.as_str())
                 .with_profile_store(profile_store)
                 .with_intent_store(intent_store),
-            ),
-        );
-    }
-    if let Err(error) = probe_audio_server().await {
-        return Some(
-            attach_platform_audio_services(
-                AudioControl::failed(format!("{kind} audio server is unavailable: {error}"))
-                    .with_backend_name(kind.as_str())
-                    .with_profile_store(profile_store)
-                    .with_intent_store(intent_store),
-            ),
-        );
+        ));
     }
 
     let router_config = RouterConfig {
@@ -8513,13 +8979,11 @@ async fn build_audio_control(config: &NodeConfig) -> Option<AudioControl> {
         }
         AudioRouterKind::None => return None,
     };
-    Some(
-        attach_platform_audio_services(
-            AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
-                .with_profile_store(profile_store)
-                .with_intent_store(intent_store),
-        ),
-    )
+    Some(attach_platform_audio_services(
+        AudioControl::configured(router, config.audio_sink.clone(), kind.as_str())
+            .with_profile_store(profile_store)
+            .with_intent_store(intent_store),
+    ))
 }
 
 fn attach_platform_audio_services(control: AudioControl) -> AudioControl {
@@ -8729,6 +9193,42 @@ fn build_dataplane_config(
 /// Accepts JSON (`{"id":"...","wg_pubkey":"...","mesh_ip":"..."}`) or the
 /// compact `ID=BASE64_KEY` form. Key material is validated before it can
 /// authorize anything.
+fn parse_component_release_keys(specs: &[String]) -> Result<HashMap<String, [u8; 32]>, String> {
+    let mut keys = HashMap::new();
+    for spec in specs {
+        let (key_id, encoded) = spec
+            .split_once('=')
+            .ok_or_else(|| "release key must use key-id=hex-public-key".to_owned())?;
+        if key_id.is_empty()
+            || !key_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        {
+            return Err(format!("invalid release key id '{key_id}'"));
+        }
+        if encoded.len() != 64 {
+            return Err(format!("release key '{key_id}' must be 32 bytes of hex"));
+        }
+        let mut key = [0u8; 32];
+        for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+            let high = (pair[0] as char)
+                .to_digit(16)
+                .ok_or_else(|| format!("invalid hex in release key '{key_id}'"))?;
+            let low = (pair[1] as char)
+                .to_digit(16)
+                .ok_or_else(|| format!("invalid hex in release key '{key_id}'"))?;
+            key[index] = ((high << 4) | low) as u8;
+        }
+        if keys.insert(key_id.to_owned(), key).is_some() {
+            return Err(format!("duplicate release key id '{key_id}'"));
+        }
+    }
+    if keys.is_empty() {
+        return Err("at least one --component-release-keys entry is required".to_owned());
+    }
+    Ok(keys)
+}
+
 fn parse_mesh_trust(spec: &str) -> Result<ozma_mesh::TrustedPeer, String> {
     let spec = spec.trim();
     if spec.is_empty() {
@@ -8982,7 +9482,10 @@ fn build_mesh_service(
         .map(str::to_owned)
         .collect();
 
-    let transport = match args.mesh_transport.parse::<ozma_mesh::MeshTransportPreference>() {
+    let transport = match args
+        .mesh_transport
+        .parse::<ozma_mesh::MeshTransportPreference>()
+    {
         Ok(transport) => transport,
         Err(error) => {
             return Some(mesh_service::MeshService::unsupported(
@@ -9257,12 +9760,16 @@ mod tests {
             Some("/dev/video23")
         );
         assert_eq!(started_virtual_capture_registration(None).unwrap(), None);
-        assert!(started_virtual_capture_registration(Some(std::path::Path::new("/dev/video")))
-            .is_err());
-        assert!(started_virtual_capture_registration(Some(std::path::Path::new("/dev/video23x")))
-            .is_err());
-        assert!(started_virtual_capture_registration(Some(std::path::Path::new("video23")))
-            .is_err());
+        assert!(
+            started_virtual_capture_registration(Some(std::path::Path::new("/dev/video"))).is_err()
+        );
+        assert!(
+            started_virtual_capture_registration(Some(std::path::Path::new("/dev/video23x")))
+                .is_err()
+        );
+        assert!(
+            started_virtual_capture_registration(Some(std::path::Path::new("video23"))).is_err()
+        );
     }
 
     #[test]
@@ -9747,7 +10254,10 @@ mod tests {
         assert_eq!(args.capture_provider, "virtual");
         assert_eq!(args.vnc_host.as_deref(), Some("127.0.0.1"));
         assert_eq!(args.vnc_port, Some(5903));
-        assert_eq!((args.vnc_width, args.vnc_height, args.vnc_fps), (1280, 720, 25));
+        assert_eq!(
+            (args.vnc_width, args.vnc_height, args.vnc_fps),
+            (1280, 720, 25)
+        );
         assert_eq!(args.virtual_capture_device_number, Some(23));
         assert_eq!(args.virtual_capture_card_label, "Ozma Screen");
     }
@@ -10047,10 +10557,9 @@ mod tests {
     #[test]
     fn virtual_capture_registration_emits_the_provider_returned_path_exactly() {
         let mut args = parse_args(["ozma-node", "--profile", "vm"]);
-        args.capture_device = started_virtual_capture_registration(Some(
-            std::path::Path::new("/dev/video23"),
-        ))
-        .unwrap();
+        args.capture_device =
+            started_virtual_capture_registration(Some(std::path::Path::new("/dev/video23")))
+                .unwrap();
         let extras = registration::RegistrationExtras::resolve(None, None, None, None);
         let txt = build_txt(&args, "192.0.2.10", &extras);
         assert_eq!(txt["capture_device"], "/dev/video23");
@@ -10517,7 +11026,10 @@ mod tests {
         let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.vban_receive);
         assert!(!defaults.vban_mic_receive);
-        assert_eq!(defaults.vban_bind, std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        assert_eq!(
+            defaults.vban_bind,
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        );
         assert!(defaults.vban_allow_source.is_empty());
 
         let parsed = parse_args([

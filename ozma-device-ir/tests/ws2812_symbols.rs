@@ -77,7 +77,7 @@ impl DeviceIo for NoIo {
 fn expected_waveform(rgb: &[u8]) -> Vec<u8> {
     assert_eq!(rgb.len() % 3, 0);
     let mut result = Vec::with_capacity(rgb.len() * 8 + 225);
-    for pixel in rgb.as_chunks::<3>().0 {
+    for pixel in rgb.chunks_exact(3) {
         for component in [pixel[1], pixel[0], pixel[2]] {
             for shift in (0..8).rev() {
                 result.push(if component & (1 << shift) != 0 {

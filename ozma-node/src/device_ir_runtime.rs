@@ -7,9 +7,11 @@
 //! keeps one interpreter instance for the lifetime of the handle, so variables
 //! and initialization results persist across samples and controls.
 
-use crate::buses::{BusState, device_ir::DeviceRunner};
+use crate::buses::{device_ir::DeviceRunner, BusState};
 use crate::serial::{SerialParity, SerialService};
-use ozma_device_ir::{Bus, CompiledArtifact, ExecutionError, ExecutionResult, Output, OutputKind, Parity, Value};
+use ozma_device_ir::{
+    Bus, CompiledArtifact, ExecutionError, ExecutionResult, Output, OutputKind, Parity, Value,
+};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use thiserror::Error;
@@ -47,7 +49,14 @@ pub fn validate_uart_service_bindings(
         ));
     }
     let service = &services[&binding.id];
-    let Bus::Uart { baud, data_bits, parity, stop_bits, .. } = &binding.bus else {
+    let Bus::Uart {
+        baud,
+        data_bits,
+        parity,
+        stop_bits,
+        ..
+    } = &binding.bus
+    else {
         unreachable!("binding was filtered as UART")
     };
     let expected_parity = match parity {
@@ -309,8 +318,8 @@ mod tests {
     use super::*;
     use crate::buses::{i2c, spi, BusConfig, BusError};
     use ozma_device_ir::{
-        Bus, BusBinding, Confidence, Control, DeviceSpec, Expr, IR_VERSION, OutputKind, Program,
-        Provenance, SourceRef, Step, compile,
+        compile, Bus, BusBinding, Confidence, Control, DeviceSpec, Expr, OutputKind, Program,
+        Provenance, SourceRef, Step, IR_VERSION,
     };
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -440,21 +449,17 @@ mod tests {
     fn control_requires_initialization_and_unknown_control_is_rejected() {
         let fake = FakeI2c::default();
         let runtime = runtime(&fake);
-        assert!(
-            runtime
-                .control("enable")
-                .unwrap_err()
-                .to_string()
-                .contains("initialize")
-        );
+        assert!(runtime
+            .control("enable")
+            .unwrap_err()
+            .to_string()
+            .contains("initialize"));
         runtime.initialize().unwrap();
-        assert!(
-            runtime
-                .control("missing")
-                .unwrap_err()
-                .to_string()
-                .contains("unknown control")
-        );
+        assert!(runtime
+            .control("missing")
+            .unwrap_err()
+            .to_string()
+            .contains("unknown control"));
     }
 
     #[test]

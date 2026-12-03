@@ -1163,8 +1163,8 @@ pub fn build_child_argv(
     }
 
     let virtual_capture_device = options.vnc.virtual_capture_devices.get(&vm.name).copied();
-    let virtual_capture_supported = virtual_capture_device.is_some()
-        && support.supports("--virtual-capture-device-number");
+    let virtual_capture_supported =
+        virtual_capture_device.is_some() && support.supports("--virtual-capture-device-number");
     if virtual_capture_device.is_some() && !virtual_capture_supported {
         // Reuse the usual unsupported-option policy/warning, but do not emit a
         // provider name the older node may interpret as a local capture mode.
@@ -1174,9 +1174,8 @@ pub fn build_child_argv(
             virtual_capture_device.map(|number| number.to_string()),
         );
     }
-    let virtual_capture_eligible = virtual_capture_supported
-        && !vm.has_gpu_passthrough
-        && vm.vnc_port != 0;
+    let virtual_capture_eligible =
+        virtual_capture_supported && !vm.has_gpu_passthrough && vm.vnc_port != 0;
     if virtual_capture_device.is_some() && !virtual_capture_eligible {
         builder.warn(
             "virtual-capture-device",
@@ -2752,7 +2751,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::field_reassign_with_default)]
     fn mic_vban_args_are_scoped_to_assigned_vm_and_named_input_sink() {
         let mut options = ChildOptions::default();
         options.vban_mic = VbanMicChildOptions {
@@ -2777,10 +2775,9 @@ mod tests {
         )
         .unwrap()
         .args;
-        assert!(
-            args.windows(2)
-                .any(|pair| pair == ["--vban-mic-receive", "--vban-mic-receive-port"])
-        );
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["--vban-mic-receive", "--vban-mic-receive-port"]));
         assert_eq!(value_after(&args, "--vban-mic-receive-port"), Some("6982"));
         assert_eq!(
             value_after(&args, "--vban-mic-target"),
@@ -3132,7 +3129,10 @@ mod tests {
         assert_eq!(value_after(&argv, "--capture-provider"), Some("virtual"));
         assert_eq!(value_after(&argv, "--vnc-host"), Some("192.0.2.10"));
         assert_eq!(value_after(&argv, "--vnc-port"), Some("5901"));
-        assert_eq!(value_after(&argv, "--virtual-capture-device-number"), Some("42"));
+        assert_eq!(
+            value_after(&argv, "--virtual-capture-device-number"),
+            Some("42")
+        );
 
         let other = vm("vm-b", "/run/ozma/b.qmp");
         let argv = build_child_argv(
@@ -3174,10 +3174,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value_after(&built.args, "--capture-provider"), Some("qmp"));
-        assert!(!built.args.contains(&"--virtual-capture-device-number".to_owned()));
-        assert!(built.warnings.iter().any(|warning| {
-            warning.flag == "--virtual-capture-device-number"
-        }));
+        assert!(
+            built
+                .args
+                .contains(&"--virtual-capture-device-number".to_owned())
+                == false
+        );
+        assert!(built
+            .warnings
+            .iter()
+            .any(|warning| { warning.flag == "--virtual-capture-device-number" }));
     }
 
     #[test]

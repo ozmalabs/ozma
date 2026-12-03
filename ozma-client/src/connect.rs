@@ -1197,13 +1197,12 @@ mod service_signal_tests {
         routing::post,
         Json, Router,
     };
-    use base64::Engine;
     use serde_json::{json, Value};
     use tokio::sync::Mutex;
     use uuid::Uuid;
 
     use super::{
-        ConnectClient, ConnectLoginRequest, ConnectQuicIdentityProof, ConnectServiceSessionRequest,
+        ConnectClient, ConnectLoginRequest, ConnectServiceSessionRequest,
         ConnectServiceSignalPayload, ConnectServiceSignalSender,
     };
 

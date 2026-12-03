@@ -165,47 +165,17 @@ credentials are configured; `never` suppresses relay candidates and the session
 relay listener. Configured STUN servers are queried for server-reflexive
 candidates. The node offer always includes host candidates and, when
 configured, STUN candidates; the bound session relay listener supplies the
-relay candidate.
-
-### Controller-issued TURN credentials (Q2)
-
-The controller is the credential authority for native relay paths. It uses the
-coturn `use-auth-secret` convention (RFC 8489 long-term credentials):
-
-| Field | Value |
-|---|---|
-| `username` | `<expiry_epoch>:<node_or_session_id>` |
-| `credential` | `base64(HMAC-SHA1(OZMA_TURN_SECRET, username))` |
-| `expires_at` | Unix epoch seconds (`OZMA_TURN_TTL_SECONDS`, default 3600) |
-| `servers` | The configured `turn:`/`turns:` URLs, in order |
-
-`GET /api/v1/turn/credentials` (read scope) issues the set for `?node_id=` or
-`?session_id=`; without either it uses the authenticated caller id.
-`POST /api/v1/nodes/register` includes the same object as `turn_credentials`
-in its response. It is never added to `NodeInfo.to_dict()`, mDNS TXT, logs or
-session events. A controller without `OZMA_TURN_SERVERS` omits the registration
-field and returns a typed `turn_not_configured`; servers without
-`OZMA_TURN_SECRET` are a typed `turn_secret_missing`.
-
-The node prefetches the same endpoint before binding the mesh QUIC listener
-(the registration response arrives later) and injects the set into
-`MeshQuicConfig.relay` and the session `CandidateConfig`. Controller-issued
-credentials take precedence over `OZMA_MESH_RELAY` and `OZMA_TURN_*`; expired
-or malformed sets are rejected and leave the development override in place.
-Environment overrides remain available for development. Credentials are
-issued once per node process start; a node restart is required to pick up a
-refreshed set (live re-allocation on credential expiry is a follow-up). The
-pre-registration fetch falls back to the environment when an auth-enabled
-controller rejects it; the registration response still supplies credentials
-for sessions.
+relay candidate. Credentials issued by the controller/Connect are Q2; the
+explicit injection points are `CandidateConfig::turn_credentials` and
+`TurnRelayConfig`/`SessionBackend::relay_config`.
 
 TURN credentials are scoped to one session and one allocation. They are
-delivered only in the endpoint/registration response and the offer, redacted
-from debug output, and never written to logs or session events. See
+delivered only in the offer, redacted from debug output, and never written to
+logs or session events. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
-### QUIC backends and kernel QUIC (Q3)
+### QUIC backends and kernel probe (Q3)
 
 Native sessions run over a pluggable `QuicBackend` in `ozma-transport`. The
 trait covers listener bind/accept, client connect, bidirectional and
@@ -215,71 +185,27 @@ addresses, ALPN and certificate handling:
 - `UserspaceQuicBackend` adapts the existing `quinn` + `rustls` + `rcgen` code.
   ALPN, certificate pinning, channel ids and the
   `[channel: u8][length: u32 BE][payload]` framing are unchanged.
-- `KernelQuicBackend` is compiled behind the `kernel-quic` feature and uses the
-  Linux kernel QUIC datapath (`IPPROTO_QUIC`, `CONFIG_IP_QUIC=m`, module
-  `quic`). It implements the same traits, so the session framing is byte
-  compatible with userspace QUIC.
+- `KernelQuicBackend` is compiled behind the `kernel-quic` feature. It is an
+  honest stub: construction requires a successful probe, and every
+  bind/connect returns a typed `NotImplemented` until the mainline-next kernel
+  API is pinned. It never falls back to userspace internally.
 
 Selection is process-wide:
 
 | `OZMA_QUIC_BACKEND` | Behaviour |
 |---|---|
-| `auto` (default) | Kernel only when `kernel-quic` is compiled, the socket probe succeeds, **and** libquic loads; userspace otherwise |
+| `auto` (default) | Kernel only when `kernel-quic` is compiled **and** the probe succeeds; userspace otherwise |
 | `userspace` | Always `quinn` |
-| `kernel` | Kernel only; typed `BackendUnavailable` when the feature, probe, or libquic is missing |
-
-#### Kernel datapath and handshake
-
-- `include/uapi/linux/quic.h` defines `IPPROTO_QUIC=261` and `SOL_QUIC=288`.
-  The adapter creates `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC)`, then uses the
-  normal `bind`/`connect`/`listen`/`accept` calls.
-- TLS is userspace. `libquic` (loaded at runtime with `libloading`) runs
-  `quic_client_handshake(sockfd, pkey, hostname, alpns)` or
-  `quic_server_handshake(sockfd, pkey, cert, alpns)` with GnuTLS and installs
-  the keys through `QUIC_SOCKOPT_CRYPTO_SECRET`. ALPN is `ozma/1`. The server
-  identity is written as PEM files with mode `0600` in a `0700` temporary
-  directory and removed when the listener drops; the client runs x509 mode with
-  no PSK file.
-- libquic is not a build dependency. The loader tries `libquic.so.1` and
-  `libquic.so`; `OZMA_KERNEL_QUIC_LIB` overrides the path. A missing library or
-  symbol is a typed `BackendUnavailable`, never a silent userspace fallback.
-- Data uses `quic_sendmsg` / `quic_recvmsg`, which carry stream metadata in the
-  `QUIC_STREAM_INFO` CMSG (`struct quic_stream_info`, 16 bytes). The UAPI
-  constants are `QUIC_SOCKOPT_EVENT=0`, `STREAM_OPEN=1`, `STREAM_RESET=2`,
-  `STREAM_STOP_SENDING=3`, `CONNECTION_ID=4`, `CONNECTION_CLOSE=5`,
-  `CONNECTION_MIGRATION=6`, `KEY_UPDATE=7`, `TRANSPORT_PARAM=8`, `CONFIG=9`,
-  `TOKEN=10`, `ALPN=11`, `SESSION_TICKET=12`, `CRYPTO_SECRET=13`,
-  `TRANSPORT_PARAM_EXT=14`.
-- Streams are allocated with `getsockopt(QUIC_SOCKOPT_STREAM_OPEN)`; the kernel
-  returns the id in `quic_stream_info.stream_id`. Peer-opened streams are
-  discovered from the CMSG on `quic_recvmsg`. The adapter supports the one
-  bidirectional control stream, bidirectional streams generally, and the
-  unidirectional resource streams used by `send_resource`/`recv_resource`.
-- Datagrams map to `MSG_QUIC_DATAGRAM` (`MSG_RST`). Both sides advertise
-  `max_datagram_frame_size` in `QUIC_SOCKOPT_TRANSPORT_PARAM`; sends are capped
-  at the peer's value minus the 3-byte DATAGRAM frame overhead. If the peer did
-  not advertise datagrams, `max_datagram_size()` is `None` and sends fail with
-  the typed `UNSUPPORTED` error rather than falling back.
-- A single blocking reader task per connection demultiplexes stream frames and
-  datagrams. `QuicTransport`'s existing framing, metrics, and channel map run
-  unchanged on top.
-
-Certificate pinning caveat: libquic's x509 client helper uses GnuTLS defaults
-and exposes no trust-anchor or pin parameter, so the kernel backend cannot
-enforce the DER pin passed by `QuicClient`. Use the userspace backend when the
-peer certificate pin is the authorization boundary. Server-side identity and
-ALPN are fully configured.
-
-#### Probe and diagnostics
+| `kernel` | Kernel only; typed `BackendUnavailable` when the feature or probe is missing, `NotImplemented` while the adapter is a stub |
 
 The probe (`KernelQuicProbe`) is Linux-only and cached for the life of the
 process. It attempts
 `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC=261)` through `socket2` (constant 261
 is used because `libc` 0.2 does not define it yet) and reports
 `Supported` or `Unavailable { message }` with the OS error. No socket is kept
-open. Non-Linux hosts report unavailable. `kernel_backend_ready()` is true only
-when the adapter is compiled, the probe succeeds, and libquic loads; auto
-selection uses exactly that predicate.
+open. Non-Linux hosts report unavailable. Because the socket can exist before
+the datapath adapter is wired, the feature is off by default and userspace
+remains the shipping default.
 
 `ozma_transport::quic::backend_status()` returns the requested selection, the
 resolved backend (`None` on a typed selection failure), the cached probe result
@@ -288,18 +214,10 @@ snapshot as the `quic-backend` check. Session listeners can also be bound with
 an explicit backend (`QuicServer::bind_with_backend` /
 `QuicClient::connect_with_backend`) for tests and CI matrices.
 
-Live coverage is env-gated:
-
-```bash
-OZMA_KERNEL_QUIC_TEST=1 cargo test -p ozma-transport --features kernel-quic \
-  --test quic_kernel -- --ignored --nocapture
-```
-
-The test skips (returns early) when the `quic` module or libquic is absent; it
-runs a client/server handshake and echoes one reliable control message and one
-video datagram through `QuicTransport`. Unit tests cover the UAPI constants,
-`quic_stream_info`/`quic_transport_param`/CMSG layout, PEM hygiene, the typed
-missing-library error, and auto fallback.
+Kernel datapath work is deferred until the exact mainline-next
+`IPPROTO_QUIC` API (socket options, stream/datagram syscalls, ALPN and
+certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
+the same trait; no wire or channel change is needed.
 
 ## Mesh transports (QUIC alternative to WireGuard)
 
@@ -345,8 +263,7 @@ The transport list is advertised end-to-end:
   node (QUIC is present with the default `quic` feature).
 - Direct registration (`POST /api/v1/nodes/register`) carries the same data as
   the JSON array `"mesh_transports": ["wg", "quic"]`; the node derives it
-  from the TXT map. The response includes `turn_credentials` (see the TURN
-  section) when the controller issues native relay credentials.
+  from the TXT map.
 - `_ozma-ctrl._tcp` advertises `mesh_transports=wg,quic` so clients can see
   that the controller accepts either transport.
 - The controller stores the parsed list on `NodeInfo.mesh_transports` and

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use ozma_device_ir::{
-    Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, DeviceSpec, Value, compile,
-    decode_artifact,
+    compile, decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, DeviceSpec,
+    Value,
 };
 use std::collections::VecDeque;
 

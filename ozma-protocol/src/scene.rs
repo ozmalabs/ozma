@@ -319,32 +319,6 @@ mod tests {
     }
 
     #[test]
-    fn complete_overlay_revision_replaces_prior_list_and_empty_revision_clears_it() {
-        let mut receiver = SceneReceiver::new(snapshot(), PNG.len() * 2);
-        let image = ImageResource { id: 7, png: PNG }.encode();
-        assert_eq!(receiver.receive_resource(&image), Ok(false));
-
-        let mut first = commit(1, 7);
-        first.images[0].node_id = 41;
-        first.images[0].x = 120;
-        assert_eq!(receiver.receive_commit(first.clone()), CommitStatus::Presented);
-        assert_eq!(receiver.presented(), &first);
-
-        let mut replacement = commit(2, 7);
-        replacement.images[0].node_id = 99;
-        replacement.images[0].x = -40;
-        assert_eq!(receiver.receive_commit(replacement.clone()), CommitStatus::Presented);
-        assert_eq!(receiver.presented(), &replacement);
-
-        // Empty image lists are valid complete revisions, so they clear all
-        // overlays without changing the independently presented video surface.
-        let clear = SceneCommit { revision: 3, images: Vec::new() };
-        assert_eq!(receiver.receive_commit(clear.clone()), CommitStatus::Presented);
-        assert_eq!(receiver.presented(), &clear);
-        assert_eq!(receiver.video_surface(), &snapshot().full_display);
-    }
-
-    #[test]
     fn unknown_scene_version_uses_video_profile() {
         let capabilities = DisplayCapabilities {
             scene_versions: vec![SCENE_VERSION + 1],

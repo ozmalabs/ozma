@@ -47,6 +47,7 @@ members = [
     "ozma-hardware",
     "ozma-display-ir",
     "ozma-device-ir",
+    "ozma-firmware-core",
     "ozma-fonts",
     "ozma-target",
     "ozma-android-ffi",

@@ -362,11 +362,11 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
             .merge(crate::keyboard_firmware::keyboard_firmware_router()),
     };
     let combined_extra = combined_extra.merge(webtransport_info_router(webtransport_info_backend));
-    let app = ozma_api::router::router_with_sinks_and_extra(
+    let app = ozma_api::router::router_with_principals_and_extra(
         dynamic,
         Some(scene_sink),
         Some(capture_sink),
-        api_token.clone(),
+        device_ir_principals(api_token.clone()),
         Some(combined_extra),
     );
     // Controller read-only probes are merged after the bearer layer on purpose:
@@ -398,6 +398,50 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     }
     served?;
     Ok(())
+}
+
+/// Configure distinct bearer principals for Device IR control. Each grant is
+/// `device-ir.read[:device]` or `device-ir.action:device:control`. The legacy
+/// API token retains wildcard access for backwards compatibility.
+fn device_ir_principals(
+    legacy_token: Option<String>,
+) -> Option<Vec<ozma_api::PrincipalCredential>> {
+    if let Ok(raw) = std::env::var("OZMA_API_PRINCIPALS_JSON") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct PrincipalConfig {
+            id: String,
+            token: String,
+            grants: Vec<String>,
+        }
+        let entries: Vec<PrincipalConfig> = serde_json::from_str(&raw)
+            .expect("OZMA_API_PRINCIPALS_JSON must be a valid principal array");
+        let mut principals: Vec<_> = entries
+            .into_iter()
+            .map(|p| ozma_api::PrincipalCredential {
+                id: p.id,
+                token: p.token,
+                grants: p.grants.into_iter().collect(),
+            })
+            .collect();
+        if let Some(token) = legacy_token.filter(|token| !token.trim().is_empty()) {
+            principals.push(ozma_api::PrincipalCredential {
+                id: "legacy".into(),
+                token,
+                grants: std::collections::BTreeSet::from(["*".into()]),
+            });
+        }
+        return Some(principals);
+    }
+    legacy_token
+        .filter(|token| !token.trim().is_empty())
+        .map(|token| {
+            vec![ozma_api::PrincipalCredential {
+                id: "legacy".into(),
+                token,
+                grants: std::collections::BTreeSet::from(["*".into()]),
+            }]
+        })
 }
 
 /// A deliberately permissive CORS layer for the local browser demo.

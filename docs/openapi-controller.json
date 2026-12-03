@@ -283,6 +283,27 @@
         "title": "AppInstanceRef",
         "type": "object"
       },
+      "AssignmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "release_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Release Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release_id"
+        ],
+        "title": "AssignmentRequest",
+        "type": "object"
+      },
       "AuthUserResponse": {
         "description": "``User.to_dict()`` for the user included in a named login response.",
         "properties": {
@@ -1462,6 +1483,44 @@
           }
         },
         "title": "DisplayCapabilities",
+        "type": "object"
+      },
+      "EnrollmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "credential": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Credential",
+            "type": "string"
+          },
+          "device_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "port": {
+            "default": 6053,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "address",
+          "credential"
+        ],
+        "title": "EnrollmentRequest",
         "type": "object"
       },
       "EscalateTicketRequest": {
@@ -9659,74 +9718,6 @@
           }
         },
         "summary": "Proxy Audio Endpoint Controls Post"
-      }
-    },
-    "/api/v1/audio/endpoints/layout-profiles": {
-      "delete": {
-        "operationId": "proxy_audio_endpoint_layout_profile_delete_api_v1_audio_endpoints_layout_profiles_delete",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Proxy Audio Endpoint Layout Profile Delete Api V1 Audio Endpoints Layout Profiles Delete"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Proxy Audio Endpoint Layout Profile Delete"
-      },
-      "get": {
-        "operationId": "proxy_audio_endpoint_layout_profiles_get_api_v1_audio_endpoints_layout_profiles_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Proxy Audio Endpoint Layout Profiles Get Api V1 Audio Endpoints Layout Profiles Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Proxy Audio Endpoint Layout Profiles Get"
-      },
-      "post": {
-        "operationId": "proxy_audio_endpoint_layout_profile_save_post_api_v1_audio_endpoints_layout_profiles_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Proxy Audio Endpoint Layout Profile Save Post Api V1 Audio Endpoints Layout Profiles Post"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Proxy Audio Endpoint Layout Profile Save Post"
-      }
-    },
-    "/api/v1/audio/endpoints/layout-profiles/apply": {
-      "post": {
-        "operationId": "proxy_audio_endpoint_layout_profile_apply_post_api_v1_audio_endpoints_layout_profiles_apply_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Proxy Audio Endpoint Layout Profile Apply Post Api V1 Audio Endpoints Layout Profiles Apply Post"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Proxy Audio Endpoint Layout Profile Apply Post"
       }
     },
     "/api/v1/audio/endpoints/native-channel-configuration": {
@@ -20497,6 +20488,190 @@
         "summary": "Email Security Check Now"
       }
     },
+    "/api/v1/esphome/devices": {
+      "post": {
+        "operationId": "enroll_api_v1_esphome_devices_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Enroll Api V1 Esphome Devices Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enroll",
+        "tags": [
+          "ESPHome bridge"
+        ]
+      }
+    },
+    "/api/v1/esphome/devices/{device_id}": {
+      "get": {
+        "operationId": "status_api_v1_esphome_devices__device_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Status Api V1 Esphome Devices  Device Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "ESPHome bridge"
+        ]
+      }
+    },
+    "/api/v1/esphome/devices/{device_id}/connect": {
+      "post": {
+        "operationId": "connect_api_v1_esphome_devices__device_id__connect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Connect Api V1 Esphome Devices  Device Id  Connect Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "ESPHome bridge"
+        ]
+      }
+    },
+    "/api/v1/esphome/devices/{device_id}/entities/{entity_key}/action": {
+      "post": {
+        "operationId": "action_api_v1_esphome_devices__device_id__entities__entity_key__action_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entity_key",
+            "required": true,
+            "schema": {
+              "title": "Entity Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Action Api V1 Esphome Devices  Device Id  Entities  Entity Key  Action Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Action",
+        "tags": [
+          "ESPHome bridge"
+        ]
+      }
+    },
     "/api/v1/executions/{id}": {
       "get": {
         "operationId": "workflow_get_execution_api_v1_executions__id__get",
@@ -29072,6 +29247,480 @@
           }
         },
         "summary": "Network Health Node"
+      }
+    },
+    "/api/v1/node-components/assignments/{node_id}": {
+      "get": {
+        "operationId": "list_assignments_api_v1_node_components_assignments__node_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Assignments Api V1 Node Components Assignments  Node Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Assignments",
+        "tags": [
+          "node-components"
+        ]
+      },
+      "post": {
+        "operationId": "assign_release_api_v1_node_components_assignments__node_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Assign Release Api V1 Node Components Assignments  Node Id  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assign Release",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/credentials/{node_id}": {
+      "delete": {
+        "operationId": "revoke_node_credential_api_v1_node_components_credentials__node_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Node Credential Api V1 Node Components Credentials  Node Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Node Credential",
+        "tags": [
+          "node-components"
+        ]
+      },
+      "post": {
+        "operationId": "provision_node_credential_api_v1_node_components_credentials__node_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Provision Node Credential Api V1 Node Components Credentials  Node Id  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Provision Node Credential",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/nodes/{node_id}/artifacts/{release_id}": {
+      "get": {
+        "operationId": "download_artifact_api_v1_node_components_nodes__node_id__artifacts__release_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Artifact",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/nodes/{node_id}/catalog": {
+      "get": {
+        "operationId": "node_catalog_api_v1_node_components_nodes__node_id__catalog_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Node Catalog Api V1 Node Components Nodes  Node Id  Catalog Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Catalog",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/nodes/{node_id}/status": {
+      "post": {
+        "operationId": "node_update_status_api_v1_node_components_nodes__node_id__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Node Update Status Api V1 Node Components Nodes  Node Id  Status Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Update Status",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/releases": {
+      "get": {
+        "operationId": "list_releases_api_v1_node_components_releases_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Releases Api V1 Node Components Releases Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Releases",
+        "tags": [
+          "node-components"
+        ]
+      },
+      "post": {
+        "operationId": "publish_release_api_v1_node_components_releases_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Publish Release Api V1 Node Components Releases Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Publish Release",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/releases/{release_id}": {
+      "delete": {
+        "operationId": "revoke_release_api_v1_node_components_releases__release_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Release Api V1 Node Components Releases  Release Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Release",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/statuses": {
+      "get": {
+        "operationId": "list_node_statuses_api_v1_node_components_statuses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Node Statuses Api V1 Node Components Statuses Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Node Statuses",
+        "tags": [
+          "node-components"
+        ]
+      }
+    },
+    "/api/v1/node-components/statuses/{node_id}": {
+      "get": {
+        "operationId": "get_node_status_api_v1_node_components_statuses__node_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Node Status Api V1 Node Components Statuses  Node Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Node Status",
+        "tags": [
+          "node-components"
+        ]
       }
     },
     "/api/v1/nodes": {

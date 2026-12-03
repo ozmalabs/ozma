@@ -347,7 +347,7 @@ pub fn build_keychron_q3_max_3d_model() -> Keyboard3dModel {
     let mut keys = Vec::new();
     let mut led_idx = 0usize;
 
-    for (row, row_name) in row_names.iter().enumerate() {
+    for row in 0..6usize {
         let cols_in_row = if row == 5 { 9 } else { 15 };
         for col in 0..cols_in_row {
             let width_u = if row == 5 && col == 3 { 6.25 } else { 1.0 };
@@ -362,7 +362,7 @@ pub fn build_keychron_q3_max_3d_model() -> Keyboard3dModel {
             } else if row == 5 && col == 3 {
                 "Space".to_string()
             } else {
-                format!("{}_C{}", row_name, col)
+                format!("{}_C{}", row_names[row], col)
             };
             keys.push(Key3dSpec {
                 key_code,
@@ -447,7 +447,10 @@ pub fn keyboard_firmware_router() -> Router {
             "/api/v1/node/keyboards/ozma-firmware/stub",
             get(get_ozma_firmware_stub),
         )
-        .route("/api/v1/node/keyboards/{id}/model3d", get(get_keyboard_model3d))
+        .route(
+            "/api/v1/node/keyboards/{id}/model3d",
+            get(get_keyboard_model3d),
+        )
 }
 
 #[cfg(test)]
@@ -483,7 +486,10 @@ mod tests {
 
         let edges = generate_keyboard_pixel_edges("kb-1", "kb-rgb", &[("KeyA".into(), 17)]);
         assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].target_region, DisplayTargetRegion::Pixel { index: 17 });
+        assert_eq!(
+            edges[0].target_region,
+            DisplayTargetRegion::Pixel { index: 17 }
+        );
 
         let q3 = catalog.iter().find(|p| p.id == "keychron-q3-max").unwrap();
         let node = keyboard_as_mesh_node(q3);
@@ -498,7 +504,8 @@ mod tests {
         assert!(model3d.keys[0].led_position_mm[1] > model3d.keys[0].center_mm[1]);
         let mut colors = vec![[0, 0, 0]; 87];
         colors[0] = [255, 100, 0];
-        let at_led = simulate_led_diffusion_field(&model3d, &colors, model3d.keys[0].led_position_mm);
+        let at_led =
+            simulate_led_diffusion_field(&model3d, &colors, model3d.keys[0].led_position_mm);
         assert!(at_led[0] > 250.0);
         let far = simulate_led_diffusion_field(&model3d, &colors, [300.0, 120.0, 20.0]);
         assert!(far[0] < 1.0);

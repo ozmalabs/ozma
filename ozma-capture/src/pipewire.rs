@@ -38,10 +38,10 @@ use std::{os::fd::OwnedFd, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError, PixelFormat};
 use ozma_pipewire::{
-    PipeWireError, PipeWireVideoSource, StreamTarget, VideoCaptureConfig, VideoFrame, VideoNode,
-    VideoPixelFormat, VideoProbeConfig, probe_video_sources_blocking,
+    probe_video_sources_blocking, PipeWireError, PipeWireVideoSource, StreamTarget,
+    VideoCaptureConfig, VideoFrame, VideoNode, VideoPixelFormat, VideoProbeConfig,
 };
-use ozma_protocol::{ApiError, CaptureCapability, CaptureKind, codes};
+use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
 use tracing::debug;
 
 use crate::provider::CaptureProvider;
@@ -428,7 +428,11 @@ pub fn map_pipewire_error(error: PipeWireError) -> ApiError {
     let api = ApiError::new(code, error.to_string())
         .with_details(error.code().to_owned())
         .with_remediation(error.remediation());
-    if retryable { api.retryable() } else { api }
+    if retryable {
+        api.retryable()
+    } else {
+        api
+    }
 }
 
 /// A [`CaptureSource`] backed by a native PipeWire video stream.
