@@ -534,6 +534,7 @@ pub fn builtin_display_driver_catalog() -> Vec<DisplayDriverIR> {
 pub struct DisplayDriverRegistryState {
     pub drivers: Arc<Mutex<BTreeMap<String, DisplayDriverIR>>>,
     pub edges: Arc<Mutex<Vec<DeviceDisplayEdge>>>,
+    pub frame_edges: Arc<Mutex<Vec<WorldFrameEdge>>>,
 }
 
 impl Default for DisplayDriverRegistryState {
@@ -545,6 +546,7 @@ impl Default for DisplayDriverRegistryState {
         Self {
             drivers: Arc::new(Mutex::new(map)),
             edges: Arc::new(Mutex::new(Vec::new())),
+            frame_edges: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -807,6 +809,90 @@ pub fn build_generic_mouse_world_object() -> WorldObject3d {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldFrameKind {
+    World,
+    Room,
+    Pod,
+    Workstation,
+    Desk,
+    Rack,
+    Object,
+    Custom,
+}
+
+/// Directed transform edge between frames of reference in the World Model
+/// (e.g. `world -> room:studio -> pod:edit-bay -> workstation:desk-1`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldFrameEdge {
+    pub id: String,
+    pub parent_frame_id: String,
+    pub child_frame_id: String,
+    pub child_kind: WorldFrameKind,
+    #[serde(default)]
+    pub translation_mm: [f64; 3],
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+}
+
+/// Resolve the world-space origin `[x, y, z]` of `target_frame_id` by walking
+/// `WorldFrameEdge`s up the reference-frame hierarchy (with cycle guard).
+pub fn resolve_frame_origin_mm(
+    frame_edges: &[WorldFrameEdge],
+    target_frame_id: &str,
+) -> [f64; 3] {
+    let mut chain = Vec::new();
+    let mut cur = target_frame_id;
+    for _ in 0..32 {
+        let Some(edge) = frame_edges.iter().find(|e| e.child_frame_id == cur) else {
+            break;
+        };
+        chain.push(edge);
+        cur = &edge.parent_frame_id;
+    }
+    let mut pos = [0.0_f64; 3];
+    for edge in chain.into_iter().rev() {
+        let yaw = edge.rotation_deg[2] * PI / 180.0;
+        let (sin_z, cos_z) = yaw.sin_cos();
+        let rx = pos[0] * cos_z - pos[1] * sin_z;
+        let ry = pos[0] * sin_z + pos[1] * cos_z;
+        pos = [
+            edge.translation_mm[0] + rx,
+            edge.translation_mm[1] + ry,
+            edge.translation_mm[2] + pos[2],
+        ];
+    }
+    pos
+}
+
+#[derive(Serialize)]
+struct WorldFrameEdgesResponse {
+    frame_edges: Vec<WorldFrameEdge>,
+}
+
+async fn list_world_frame_edges(
+    State(state): State<DisplayDriverRegistryState>,
+) -> Json<WorldFrameEdgesResponse> {
+    let guard = state.frame_edges.lock().unwrap_or_else(|e| e.into_inner());
+    Json(WorldFrameEdgesResponse {
+        frame_edges: guard.clone(),
+    })
+}
+
+async fn upsert_world_frame_edge(
+    State(state): State<DisplayDriverRegistryState>,
+    Json(edge): Json<WorldFrameEdge>,
+) -> (StatusCode, Json<WorldFrameEdge>) {
+    let mut guard = state.frame_edges.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = guard.iter_mut().find(|e| e.id == edge.id) {
+        *existing = edge.clone();
+    } else {
+        guard.push(edge.clone());
+    }
+    (StatusCode::OK, Json(edge))
+}
+
 async fn get_world_object3d(
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<WorldObject3d>, StatusCode> {
@@ -826,6 +912,10 @@ pub fn display_driver_ir_router() -> Router {
         .route(
             "/api/v1/node/world/objects/{id}",
             get(get_world_object3d),
+        )
+        .route(
+            "/api/v1/node/world/frames/edges",
+            get(list_world_frame_edges).post(upsert_world_frame_edge),
         )
         .route(
             "/api/v1/node/display-drivers/edges",
@@ -886,6 +976,35 @@ mod tests {
             mouse.emitters[0].position_mm,
         );
         assert!(at_wheel[2] > 250.0);
+
+        let frame_edges = vec![
+            WorldFrameEdge {
+                id: "f1".into(),
+                parent_frame_id: "world".into(),
+                child_frame_id: "room:studio".into(),
+                child_kind: WorldFrameKind::Room,
+                translation_mm: [1000.0, 2000.0, 0.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+            },
+            WorldFrameEdge {
+                id: "f2".into(),
+                parent_frame_id: "room:studio".into(),
+                child_frame_id: "pod:alpha".into(),
+                child_kind: WorldFrameKind::Pod,
+                translation_mm: [500.0, 100.0, 0.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+            },
+            WorldFrameEdge {
+                id: "f3".into(),
+                parent_frame_id: "pod:alpha".into(),
+                child_frame_id: "workstation:main".into(),
+                child_kind: WorldFrameKind::Workstation,
+                translation_mm: [100.0, 50.0, 750.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+            },
+        ];
+        let origin = resolve_frame_origin_mm(&frame_edges, "workstation:main");
+        assert_eq!(origin, [1600.0, 2150.0, 750.0]);
     }
 
     #[tokio::test]
