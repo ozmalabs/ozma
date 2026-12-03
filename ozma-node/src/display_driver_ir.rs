@@ -120,7 +120,10 @@ impl Default for SpatialEmbedding {
 
 /// Generate physical 3D room coordinates `(x, y, z)` for every logical pixel
 /// in `topology` according to `embedding`.
-pub fn generate_3d_points(topology: &DisplayTopology, embedding: &SpatialEmbedding) -> Vec<[f64; 3]> {
+pub fn generate_3d_points(
+    topology: &DisplayTopology,
+    embedding: &SpatialEmbedding,
+) -> Vec<[f64; 3]> {
     let n = topology.pixel_count();
     if n == 0 {
         return Vec::new();
@@ -135,7 +138,11 @@ pub fn generate_3d_points(topology: &DisplayTopology, embedding: &SpatialEmbeddi
         }
         SpatialEmbedding::Line { start, end } => (0..n)
             .map(|i| {
-                let t = if n <= 1 { 0.0 } else { i as f64 / (n - 1) as f64 };
+                let t = if n <= 1 {
+                    0.0
+                } else {
+                    i as f64 / (n - 1) as f64
+                };
                 [
                     start[0] + (end[0] - start[0]) * t,
                     start[1] + (end[1] - start[1]) * t,
@@ -160,7 +167,11 @@ pub fn generate_3d_points(topology: &DisplayTopology, embedding: &SpatialEmbeddi
             center,
         } => (0..n)
             .map(|i| {
-                let t = if n <= 1 { 0.0 } else { i as f64 / (n - 1) as f64 };
+                let t = if n <= 1 {
+                    0.0
+                } else {
+                    i as f64 / (n - 1) as f64
+                };
                 let angle = 2.0 * PI * turns * t;
                 [
                     center[0] + radius * angle.cos(),
@@ -304,9 +315,7 @@ fn eval_template_tokens(
             PacketTemplateToken::ByteOffsetU32Be => {
                 out.extend_from_slice(&byte_offset.to_be_bytes())
             }
-            PacketTemplateToken::ByteLengthU16Be => {
-                out.extend_from_slice(&byte_len.to_be_bytes())
-            }
+            PacketTemplateToken::ByteLengthU16Be => out.extend_from_slice(&byte_len.to_be_bytes()),
             PacketTemplateToken::PixelsRgb => {
                 for p in chunk {
                     out.extend_from_slice(&swizzle_rgb(*p, order));
@@ -362,10 +371,24 @@ pub fn render_driver_packets(driver: &DisplayDriverIR, pixels: &[[u8; 3]]) -> Ve
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DisplayTargetRegion {
-    Pixel { index: usize },
-    Point { x: f64, y: f64, z: f64 },
-    Range { start: usize, count: usize },
-    Rect { x: f64, y: f64, width: f64, height: f64 },
+    Pixel {
+        index: usize,
+    },
+    Point {
+        x: f64,
+        y: f64,
+        z: f64,
+    },
+    Range {
+        start: usize,
+        count: usize,
+    },
+    Rect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
     Surface,
 }
 
@@ -573,7 +596,9 @@ struct RenderPacketsResponse {
     packets_hex: Vec<String>,
 }
 
-async fn list_drivers(State(state): State<DisplayDriverRegistryState>) -> Json<DriversListResponse> {
+async fn list_drivers(
+    State(state): State<DisplayDriverRegistryState>,
+) -> Json<DriversListResponse> {
     let guard = state.drivers.lock().unwrap_or_else(|e| e.into_inner());
     Json(DriversListResponse {
         drivers: guard.values().cloned().collect(),
@@ -768,7 +793,8 @@ pub fn simulate_world_diffusion_field(
         let sigma_sq = r_max * r_max * 0.5;
         let distance = dist_sq.sqrt();
         let normal = rotate_xyz(em.normal_vec, obj.rotation_deg);
-        let normal_len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        let normal_len =
+            (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
         let beam = if distance <= 1.0e-9 {
             1.0
         } else if !normal_len.is_finite() || normal_len <= 1.0e-9 {
@@ -777,7 +803,15 @@ pub fn simulate_world_diffusion_field(
             let dot = (normal[0] * dx + normal[1] * dy + normal[2] * dz) / (normal_len * distance);
             let angle = em.beam_half_angle_deg.clamp(0.0, 180.0).to_radians();
             let edge_cos = angle.cos();
-            if dot < edge_cos { 0.0 } else if edge_cos >= 1.0 - 1.0e-12 { 1.0 } else { (dot.clamp(-1.0, 1.0).acos() / angle.max(1.0e-12)).cos().max(0.0) }
+            if dot < edge_cos {
+                0.0
+            } else if edge_cos >= 1.0 - 1.0e-12 {
+                1.0
+            } else {
+                (dot.clamp(-1.0, 1.0).acos() / angle.max(1.0e-12))
+                    .cos()
+                    .max(0.0)
+            }
         };
         let weight = (-dist_sq / sigma_sq).exp() * beam;
         accum[0] += rgb[0] as f64 * weight;
@@ -802,11 +836,33 @@ fn rotate_xyz(v: [f64; 3], rotation_deg: [f64; 3]) -> [f64; 3] {
 
 type Rotation3 = [[f64; 3]; 3];
 fn rotation_matrix(r: [f64; 3]) -> Rotation3 {
-    let (sx,cx)=r[0].to_radians().sin_cos(); let (sy,cy)=r[1].to_radians().sin_cos(); let (sz,cz)=r[2].to_radians().sin_cos();
-    [[cz*cy, cz*sy*sx-sz*cx, cz*sy*cx+sz*sx], [sz*cy, sz*sy*sx+cz*cx, sz*sy*cx-cz*sx], [-sy, cy*sx, cy*cx]]
+    let (sx, cx) = r[0].to_radians().sin_cos();
+    let (sy, cy) = r[1].to_radians().sin_cos();
+    let (sz, cz) = r[2].to_radians().sin_cos();
+    [
+        [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+        [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+        [-sy, cy * sx, cy * cx],
+    ]
 }
-fn multiply_rotation(a: Rotation3,b: Rotation3)->Rotation3 { let mut o=[[0.0;3];3]; for i in 0..3 { for j in 0..3 { for k in 0..3 { o[i][j]+=a[i][k]*b[k][j]; } } } o }
-fn apply_rotation(r: Rotation3,v:[f64;3])->[f64;3] { [r[0][0]*v[0]+r[0][1]*v[1]+r[0][2]*v[2],r[1][0]*v[0]+r[1][1]*v[1]+r[1][2]*v[2],r[2][0]*v[0]+r[2][1]*v[1]+r[2][2]*v[2]] }
+fn multiply_rotation(a: Rotation3, b: Rotation3) -> Rotation3 {
+    let mut o = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                o[i][j] += a[i][k] * b[k][j];
+            }
+        }
+    }
+    o
+}
+fn apply_rotation(r: Rotation3, v: [f64; 3]) -> [f64; 3] {
+    [
+        r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2],
+        r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2],
+        r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2],
+    ]
+}
 
 /// Example composable 3D World Model object for a multi-zone mouse (connectable
 /// to any mouse device via `WorldDeviceEdge`s).
@@ -940,10 +996,7 @@ fn default_parent_type() -> String {
 
 /// Resolve the world-space origin `[x, y, z]` of `target_frame_id` by walking
 /// `WorldFrameEdge`s up the reference-frame hierarchy (with cycle guard).
-pub fn resolve_frame_origin_mm(
-    frame_edges: &[WorldFrameEdge],
-    target_frame_id: &str,
-) -> [f64; 3] {
+pub fn resolve_frame_origin_mm(frame_edges: &[WorldFrameEdge], target_frame_id: &str) -> [f64; 3] {
     let mut chain = Vec::new();
     let mut cur = target_frame_id;
     for _ in 0..32 {
@@ -957,7 +1010,11 @@ pub fn resolve_frame_origin_mm(
     let mut orientation = rotation_matrix([0.0; 3]);
     for edge in chain.into_iter().rev() {
         let translated = apply_rotation(orientation, edge.translation_mm);
-        pos = [pos[0] + translated[0], pos[1] + translated[1], pos[2] + translated[2]];
+        pos = [
+            pos[0] + translated[0],
+            pos[1] + translated[1],
+            pos[2] + translated[2],
+        ];
         orientation = multiply_rotation(orientation, rotation_matrix(edge.rotation_deg));
     }
     pos
@@ -1004,12 +1061,12 @@ pub fn display_driver_ir_router() -> Router {
     let state = DisplayDriverRegistryState::default();
     Router::new()
         .route("/api/v1/node/display-drivers", get(list_drivers))
-        .route("/api/v1/node/display-drivers/register", post(register_driver))
-        .route("/api/v1/node/display-drivers/{id}", delete(delete_driver))
         .route(
-            "/api/v1/node/world/objects/{id}",
-            get(get_world_object3d),
+            "/api/v1/node/display-drivers/register",
+            post(register_driver),
         )
+        .route("/api/v1/node/display-drivers/{id}", delete(delete_driver))
+        .route("/api/v1/node/world/objects/{id}", get(get_world_object3d))
         .route(
             "/api/v1/node/world/frames/edges",
             get(list_world_frame_edges).post(upsert_world_frame_edge),
@@ -1018,7 +1075,10 @@ pub fn display_driver_ir_router() -> Router {
             "/api/v1/node/display-drivers/edges",
             get(list_edges).post(upsert_edge),
         )
-        .route("/api/v1/node/display-drivers/render", post(render_driver_preview))
+        .route(
+            "/api/v1/node/display-drivers/render",
+            post(render_driver_preview),
+        )
         .with_state(state)
 }
 
@@ -1034,11 +1094,34 @@ mod tests {
         let rotated = rotate_xyz([1.0, 0.0, 0.0], [0.0, 0.0, 90.0]);
         assert!(rotated[0].abs() < 1e-9 && (rotated[1] - 1.0).abs() < 1e-9);
         let edges = vec![
-            WorldFrameEdge { id: "a".into(), parent_frame_id: "world".into(), parent_type: "world".into(), child_frame_id: "parent".into(), child_kind: WorldFrameKind::Object, relationship: WorldRelationship::On, slot: None, translation_mm: [10.0,0.0,0.0], rotation_deg: [0.0,0.0,90.0] },
-            WorldFrameEdge { id: "b".into(), parent_frame_id: "parent".into(), parent_type: "object".into(), child_frame_id: "child".into(), child_kind: WorldFrameKind::Object, relationship: WorldRelationship::On, slot: None, translation_mm: [5.0,0.0,0.0], rotation_deg: [0.0,0.0,0.0] },
+            WorldFrameEdge {
+                id: "a".into(),
+                parent_frame_id: "world".into(),
+                parent_type: "world".into(),
+                child_frame_id: "parent".into(),
+                child_kind: WorldFrameKind::Object,
+                relationship: WorldRelationship::On,
+                slot: None,
+                translation_mm: [10.0, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 90.0],
+            },
+            WorldFrameEdge {
+                id: "b".into(),
+                parent_frame_id: "parent".into(),
+                parent_type: "object".into(),
+                child_frame_id: "child".into(),
+                child_kind: WorldFrameKind::Object,
+                relationship: WorldRelationship::On,
+                slot: None,
+                translation_mm: [5.0, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+            },
         ];
         let p = resolve_frame_origin_mm(&edges, "child");
-        assert!(p[0].abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9);
+        assert!(
+            (p[0] - 10.0).abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9,
+            "resolved origin was {p:?}"
+        );
     }
 
     #[test]
@@ -1046,10 +1129,26 @@ mod tests {
         let mut object = build_generic_mouse_world_object();
         object.emitters.truncate(1);
         object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
-        let edges = [WorldDeviceEdge { id: "e".into(), world_object_id: object.world_object_id.clone(), emitter_id: "wheel-led".into(), device_id: "d".into(), led_index: 0 }];
-        let frames = BTreeMap::from([("d".into(), vec![[255,0,0]])]);
-        assert_eq!(simulate_world_diffusion_field(&object,&edges,&frames,[32.0,26.0,-100.0]), [0.0;3]);
-        assert!(simulate_world_diffusion_field(&object,&edges,&frames,object.emitters[0].position_mm)[0] > 0.0);
+        let edges = [WorldDeviceEdge {
+            id: "e".into(),
+            world_object_id: object.world_object_id.clone(),
+            emitter_id: "wheel-led".into(),
+            device_id: "d".into(),
+            led_index: 0,
+        }];
+        let frames = BTreeMap::from([("d".into(), vec![[255, 0, 0]])]);
+        assert_eq!(
+            simulate_world_diffusion_field(&object, &edges, &frames, [32.0, 26.0, -100.0]),
+            [0.0; 3]
+        );
+        assert!(
+            simulate_world_diffusion_field(
+                &object,
+                &edges,
+                &frames,
+                object.emitters[0].position_mm
+            )[0] > 0.0
+        );
     }
 
     #[test]
@@ -1058,11 +1157,22 @@ mod tests {
         object.emitters.truncate(1);
         object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
         object.rotation_deg = [0.0, 0.0, 90.0];
-        let edges = [WorldDeviceEdge { id: "e".into(), world_object_id: object.world_object_id.clone(), emitter_id: "wheel-led".into(), device_id: "d".into(), led_index: 0 }];
-        let frames = BTreeMap::from([("d".into(), vec![[255,0,0]])]);
+        let edges = [WorldDeviceEdge {
+            id: "e".into(),
+            world_object_id: object.world_object_id.clone(),
+            emitter_id: "wheel-led".into(),
+            device_id: "d".into(),
+            led_index: 0,
+        }];
+        let frames = BTreeMap::from([("d".into(), vec![[255, 0, 0]])]);
         let at_rotated_emitter = [-26.0, 32.0, 30.0];
-        assert!(simulate_world_diffusion_field(&object,&edges,&frames,at_rotated_emitter)[0] > 250.0);
-        assert_eq!(simulate_world_diffusion_field(&object,&edges,&frames,[32.0,26.0,30.0]), [0.0;3]);
+        assert!(
+            simulate_world_diffusion_field(&object, &edges, &frames, at_rotated_emitter)[0] > 250.0
+        );
+        assert_eq!(
+            simulate_world_diffusion_field(&object, &edges, &frames, [32.0, 26.0, 30.0]),
+            [0.0; 3]
+        );
     }
 
     #[test]
@@ -1102,12 +1212,8 @@ mod tests {
         }];
         let mut frames = BTreeMap::new();
         frames.insert("my-mouse".into(), vec![[0, 200, 255]]);
-        let at_wheel = simulate_world_diffusion_field(
-            &mouse,
-            &edges,
-            &frames,
-            mouse.emitters[0].position_mm,
-        );
+        let at_wheel =
+            simulate_world_diffusion_field(&mouse, &edges, &frames, mouse.emitters[0].position_mm);
         assert!(at_wheel[2] > 250.0);
 
         let frame_edges = vec![
@@ -1181,7 +1287,8 @@ mod tests {
                     .uri("/api/v1/node/display-drivers/render")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        serde_json::json!({"driver_id": "wled-drgbw", "pixels": [[10, 20, 30]]}).to_string(),
+                        serde_json::json!({"driver_id": "wled-drgbw", "pixels": [[10, 20, 30]]})
+                            .to_string(),
                     ))
                     .unwrap(),
             )
