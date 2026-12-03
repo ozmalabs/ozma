@@ -207,7 +207,11 @@ pub fn evaluate_wled_segments(state: &WledState, total_leds: usize) -> Vec<[u8; 
         let grp = seg.grp.max(1);
         let stride = grp + seg.spc;
         for local_idx in 0..len {
-            let eff_idx = if seg.rev { len - 1 - local_idx } else { local_idx };
+            let eff_idx = if seg.rev {
+                len - 1 - local_idx
+            } else {
+                local_idx
+            };
             let eff_idx = if seg.mi && eff_idx >= len / 2 {
                 len - 1 - eff_idx
             } else {

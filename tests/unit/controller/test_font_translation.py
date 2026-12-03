@@ -6,9 +6,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import font_translation as ft
+import pytest
 
 pytestmark = pytest.mark.unit
 

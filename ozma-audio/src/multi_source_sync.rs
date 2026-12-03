@@ -1127,11 +1127,9 @@ mod tests {
                 "frame {bus_frame}: {sample} != {expected}"
             );
         }
-        assert!(
-            rendered
-                .windows(2)
-                .all(|pair| (pair[1] - pair[0] - 0.91875).abs() < 0.003)
-        );
+        assert!(rendered
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0] - 0.91875).abs() < 0.003));
     }
 
     #[test]

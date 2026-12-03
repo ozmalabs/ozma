@@ -31,6 +31,8 @@ pub mod keys;
 pub mod packet;
 pub mod replay;
 pub mod session;
+#[cfg(feature = "hybrid-tls")]
+pub mod tls;
 
 pub use kdf::derive_session_keys;
 pub use keys::{CryptoError, EphemeralKeyPair, IdentityKeyPair};

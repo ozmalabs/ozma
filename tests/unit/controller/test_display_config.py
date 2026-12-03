@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import pytest
-
 from display_config import (
     DEFAULT_MAX_IMPORT_BYTES,
     DEFAULT_MAX_PACK_BYTES,

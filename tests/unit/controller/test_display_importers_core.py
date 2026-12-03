@@ -9,9 +9,8 @@ import json
 import zipfile
 from pathlib import Path
 
-import pytest
-
 import display_ir as ir
+import pytest
 from display_importers import aida64
 from display_importers.aida64 import AIDA64Importer, Aida64Importer
 from display_importers.base import ImportError

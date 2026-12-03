@@ -36,7 +36,9 @@ use ozma_client::{
     NativeConnectSessionStore, ServiceChannelClient, ServiceChannelClientOptions,
 };
 #[cfg(target_os = "linux")]
-use ozma_client::{ConnectTunnelTransportPreference, LinuxConnectTunnel};
+use ozma_client::{
+    register_connect_quic_identity, ConnectTunnelTransportPreference, LinuxConnectTunnel,
+};
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use ozma_client::{ServiceRpcReply, ServiceRpcRequest, ServiceRpcResponse};
 use ozma_decode::VideoDecoder as _;
@@ -301,6 +303,29 @@ enum ConnectAccountCommand {
         /// Optional direct ICE STUN URL. TURN is intentionally unavailable.
         #[arg(long = "stun-url", value_name = "URL")]
         stun_urls: Vec<String>,
+    },
+    /// Register the device's persistent QUIC client identity without creating
+    /// a TUN or changing host routes. This proves key ownership only; Connect
+    /// tunnel authorization and a serving QUIC gateway are separate features.
+    #[cfg(target_os = "linux")]
+    QuicIdentity {
+        /// UUID of the already enrolled device.
+        #[arg(long, value_name = "UUID")]
+        device_id: String,
+    },
+    /// Show the device's current Connect QUIC identity registration state.
+    #[cfg(target_os = "linux")]
+    QuicIdentityStatus {
+        /// UUID of the enrolled device.
+        #[arg(long, value_name = "UUID")]
+        device_id: String,
+    },
+    /// Revoke the device's Connect QUIC identity without revoking the device.
+    #[cfg(target_os = "linux")]
+    RevokeQuicIdentity {
+        /// UUID of the enrolled device.
+        #[arg(long, value_name = "UUID")]
+        device_id: String,
     },
     /// Revoke the current account session and remove it from the OS credential store.
     Logout,
@@ -796,6 +821,85 @@ async fn connect_account(
                 println!("transport: WebRTC DataChannel (direct ICE)");
                 println!("service: {channel_service_id:?}");
                 println!("response: {reply:?}");
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        ConnectAccountCommand::QuicIdentity { device_id } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let device_id = uuid::Uuid::parse_str(&device_id)
+                .map_err(|_| ApiError::new(codes::CLIENT_CONFIG, "Device ID must be a UUID."))?;
+            let registration =
+                register_connect_quic_identity(&client, &session, &device_id.to_string()).await?;
+            if json_output {
+                print_json(&json!({
+                    "status": "identity_registered",
+                    "contract_version": registration.contract_version,
+                    "device_id": registration.device_id,
+                    "generation": registration.generation,
+                    "client_certificate_fingerprint": registration.fingerprint,
+                    "tunnel_authorized": false,
+                }))?;
+            } else {
+                println!(
+                    "QUIC client identity registered for device {}.",
+                    registration.device_id
+                );
+                println!("generation: {}", registration.generation);
+                println!(
+                    "client certificate fingerprint: {}",
+                    registration.fingerprint
+                );
+                println!("tunnel authorization: not granted by identity registration");
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        ConnectAccountCommand::QuicIdentityStatus { device_id } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let device_id = uuid::Uuid::parse_str(&device_id)
+                .map_err(|_| ApiError::new(codes::CLIENT_CONFIG, "Device ID must be a UUID."))?;
+            let identity = client
+                .quic_identity_status(&session, &device_id.to_string())
+                .await?;
+            if json_output {
+                print_json(&identity)?;
+            } else if let Some(fingerprint) = identity.fingerprint {
+                println!(
+                    "QUIC client identity registered for device {}.",
+                    identity.device_id
+                );
+                println!("generation: {}", identity.generation);
+                println!("client certificate fingerprint: {fingerprint}");
+                if let Some(registered_at) = identity.registered_at {
+                    println!("registered at: {registered_at}");
+                }
+            } else {
+                println!(
+                    "No QUIC client identity is registered for device {}.",
+                    identity.device_id
+                );
+                println!("generation: {}", identity.generation);
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        ConnectAccountCommand::RevokeQuicIdentity { device_id } => {
+            let session = load_connect_session(&client, &sessions).await?;
+            let device_id = uuid::Uuid::parse_str(&device_id)
+                .map_err(|_| ApiError::new(codes::CLIENT_CONFIG, "Device ID must be a UUID."))?;
+            client
+                .revoke_quic_identity(&session, &device_id.to_string())
+                .await?;
+            if json_output {
+                print_json(&json!({
+                    "status": "identity_revoked",
+                    "device_id": device_id.to_string(),
+                    "tunnel_authorized": false,
+                }))?;
+            } else {
+                println!("QUIC client identity revoked for device {device_id}.");
+                println!("tunnel authorization: not issued by identity revocation");
             }
             Ok(())
         }
@@ -2008,5 +2112,63 @@ mod tests {
         let error = read_bounded_text(Cursor::new(body), "offer.json").unwrap_err();
         assert_eq!(error.code, codes::CLIENT_CONFIG);
         assert!(error.message.contains("exceeds"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn quic_identity_command_is_separate_from_the_privileged_tunnel_command() {
+        let cli = Cli::try_parse_from([
+            "ozma-client",
+            "connect-account",
+            "--connect-url",
+            "https://connect.example.test",
+            "quic-identity",
+            "--device-id",
+            "00000000-0000-4000-8000-000000000001",
+        ])
+        .expect("parse non-tunnel QUIC identity command");
+        assert!(matches!(
+            cli.command,
+            Command::ConnectAccount {
+                command: ConnectAccountCommand::QuicIdentity { .. },
+                ..
+            }
+        ));
+
+        let status = Cli::try_parse_from([
+            "ozma-client",
+            "connect-account",
+            "--connect-url",
+            "https://connect.example.test",
+            "quic-identity-status",
+            "--device-id",
+            "00000000-0000-4000-8000-000000000001",
+        ])
+        .expect("parse identity status command");
+        assert!(matches!(
+            status.command,
+            Command::ConnectAccount {
+                command: ConnectAccountCommand::QuicIdentityStatus { .. },
+                ..
+            }
+        ));
+
+        let revoke = Cli::try_parse_from([
+            "ozma-client",
+            "connect-account",
+            "--connect-url",
+            "https://connect.example.test",
+            "revoke-quic-identity",
+            "--device-id",
+            "00000000-0000-4000-8000-000000000001",
+        ])
+        .expect("parse identity revocation command");
+        assert!(matches!(
+            revoke.command,
+            Command::ConnectAccount {
+                command: ConnectAccountCommand::RevokeQuicIdentity { .. },
+                ..
+            }
+        ));
     }
 }

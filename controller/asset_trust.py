@@ -26,10 +26,10 @@ import binascii
 import hashlib
 import hmac as hmac_module
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 try:  # pragma: no cover - availability depends on the deployment
     from cryptography.exceptions import InvalidSignature
@@ -48,8 +48,8 @@ __all__ = [
     "HAVE_ED25519",
     "HMAC_SHA256",
     "INDEX_SCHEMA",
-    "KeyVerifier",
     "MANIFEST_SCHEMA",
+    "KeyVerifier",
     "TrustError",
     "TrustStore",
     "TrustedKey",
@@ -192,8 +192,8 @@ def _parse_timestamp(value: Any, *, label: str) -> datetime | None:
         except ValueError:
             raise TrustError(f"{label} is not an ISO timestamp") from None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone(timezone.utc)
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
 
 
 def _normalise_algorithm(value: Any) -> str:
@@ -269,17 +269,17 @@ class TrustedKey:
     def is_active(self, now: datetime | None = None) -> bool:
         if self.revoked:
             return False
-        moment = now or datetime.now(timezone.utc)
+        moment = now or datetime.now(UTC)
         if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=timezone.utc)
-        moment = moment.astimezone(timezone.utc)
-        if self.not_before is not None:
-            if moment < _parse_timestamp(self.not_before, label="not_before"):
-                return False
-        if self.not_after is not None:
-            if moment > _parse_timestamp(self.not_after, label="not_after"):
-                return False
-        return True
+            moment = moment.replace(tzinfo=UTC)
+        moment = moment.astimezone(UTC)
+        if self.not_before is not None and moment < _parse_timestamp(
+            self.not_before, label="not_before"
+        ):
+            return False
+        return self.not_after is None or moment <= _parse_timestamp(
+            self.not_after, label="not_after"
+        )
 
     def require_active(self, now: datetime | None = None) -> None:
         if self.revoked:
@@ -334,7 +334,7 @@ def _verify_signature(
         return False
     except (InvalidSignature, ValueError, TypeError, TrustError, OSError):
         return False
-    except Exception:  # pragma: no cover - defensive fail-closed
+    except Exception:  # noqa: BLE001  # Defensive fail-closed verification.
         return False
 
 
@@ -673,7 +673,7 @@ class TrustStore:
             )
         except (TrustError, ValueError, TypeError, KeyError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
     def verify_manifest(
@@ -694,12 +694,10 @@ class TrustStore:
                 key, canonical_manifest_payload(manifest), value, now=now
             ):
                 return False
-            if files is not None and not _manifest_hashes_ok(manifest, files):
-                return False
-            return True
+            return not (files is not None and not _manifest_hashes_ok(manifest, files))
         except (TrustError, ValueError, TypeError, KeyError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
 
@@ -784,12 +782,10 @@ class _RepositoryVerifier:
             canonical = canonical_manifest_payload(document)
             if not _verify_signature(self._key, canonical, signature):
                 return False
-            if files is not None and not _manifest_hashes_ok(document, files):
-                return False
-            return True
+            return not (files is not None and not _manifest_hashes_ok(document, files))
         except (ValueError, TypeError, UnicodeError, TrustError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
     def __repr__(self) -> str:

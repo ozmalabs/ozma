@@ -13,6 +13,7 @@ import json
 import logging
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -153,6 +154,138 @@ def _client(app):
     from fastapi.testclient import TestClient
 
     return TestClient(app)
+
+
+def test_c5a_graph_projects_usb_instances_and_only_authorized_provider_evidence(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import evdev
+    from evdev import ecodes as codes
+    from routing import device_projection
+
+    usb_root, input_root = tmp_path / "usb", tmp_path / "inputs"
+    usb_root.mkdir()
+    input_root.mkdir()
+    catalog_path = Path(__file__).resolve().parents[2] / "fixtures/core-plan/c5a-device-catalog.json"
+    monkeypatch.setenv("OZMA_DEVICE_CATALOG", str(catalog_path))
+    for path, vid, pid, device_class in (
+        ("1-3", "1234", "0003", "09"),
+        ("1-3.1", "3434", "0930", "00"),
+        ("1-3.2", "3434", "0930", "00"),
+        ("1-3.3", "1234", "0002", "00"),
+        ("1-3.4", "3434", "0930", "00"),
+    ):
+        device = usb_root / path
+        device.mkdir()
+        for attr, value in (("idVendor", vid), ("idProduct", pid), ("bDeviceClass", device_class)):
+            (device / attr).write_text(value)
+    for index in range(1, 5):
+        event = input_root / f"event{index}"
+        event.mkdir()
+        interface = usb_root / f"1-3.{index}/1-3.{index}:1.0/input0"
+        interface.mkdir(parents=True)
+        (event / "device").symlink_to(interface)
+
+    class FixtureEvdev:
+        def __init__(self, path):
+            self.path = path
+            if path.endswith("event4"):
+                raise PermissionError(path)
+
+        def capabilities(self):
+            if self.path.endswith("event3"):
+                return {codes.EV_KEY: [codes.BTN_LEFT], codes.EV_REL: [codes.REL_X]}
+            return {codes.EV_KEY: [codes.KEY_A]}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(evdev, "InputDevice", FixtureEvdev)
+    real_project = device_projection.project_local_usb
+    monkeypatch.setattr(device_projection, "project_local_usb", lambda graph, catalog: real_project(
+        graph, catalog, usb_root=usb_root, input_root=input_root,
+    ))
+    payload = {"sensors": [{
+        "id": "sht31-44", "type": "sht31", "timestamp": time.time(), "sample_current": True,
+        "values": {"temperature": 25.0, "relative_humidity": 50.0},
+        "provider": {
+            "id": "device_ir", "artifact_id": "sht31", "artifact_version": 1,
+            "spec_digest": "a" * 64, "provenance": {"source": "fixture"},
+            "bindings": [{"id": "i2c", "kind": "i2c", "bus": 1, "address": 68, "ten_bit": False}],
+        },
+    }]}
+    fake_node.responder = lambda method, record: (200, payload, "application/json")
+    app, state = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    client = _client(app)
+    route = f"/api/v1/graph?include_peripherals=true&sensor_node={NODE_ID}"
+    response = client.get(route)
+    assert response.status_code == 200
+    graph = response.json()
+    devices = {device["id"]: device for device in graph["devices"]}
+    dock = devices["usb:1-3"]
+    assert dock["type"] == "usb_hub"
+    assert dock["properties"]["catalog_models"][0]["id"] == "fixture-dock"
+    assert dock["properties"]["internal_topology"] == "unknown"
+    assert not dock["properties"]["capabilities"]
+    for port_number in range(1, 5):
+        port_id = f"usb-port:{port_number}"
+        port = next(port for port in dock["ports"] if port["id"] == port_id)
+        assert port["properties"]["directional_port"]["connector"] == {
+            "resource": {"scope": "controller", "resource_id": dock["id"]}, "connector_id": port_id,
+        }
+        assert port["state"]["connected_to"] == [{"device_id": f"usb:1-3.{port_number}", "port_id": "usb-upstream"}]
+    for index in (1, 2):
+        keyboard = devices[f"usb:1-3.{index}"]["properties"]
+        assert keyboard["model_observation"]["candidates"] == ["fixture-keyboard"]
+        capability, = keyboard["capabilities"]
+        assert capability["observation"]["capability"] == "input.keyboard.read"
+        assert capability["observation"]["target"] == {"scope": "controller", "resource_id": f"usb:1-3.{index}"}
+        assert capability["binding"]["path"].endswith(f"event{index}")
+        assert any(item["requirement"] == "catalog_functionality" for item in keyboard["residuals"])
+    mouse = devices["usb:1-3.3"]["properties"]
+    assert mouse["model_observation"]["candidates"] == ["fixture-mouse-revision-a", "fixture-mouse-revision-b"]
+    assert [item["observation"]["capability"] for item in mouse["capabilities"]] == ["input.mouse.read"]
+    assert any(item["requirement"] == "model_identity" for item in mouse["residuals"])
+    denied = devices["usb:1-3.4"]["properties"]
+    assert not denied["capabilities"]
+    assert any("Permission denied" in item["reason"] for item in denied["residuals"])
+    sensor = next(device for device in devices.values() if device["type"] == "sensor")
+    assert sensor["properties"]["provider"]["provenance"] == {"source": "fixture"}
+    assert {c["observation"]["capability"] for c in sensor["properties"]["capabilities"]} == {
+        "sensor.read.temperature", "sensor.read.relative_humidity",
+    }
+    assert sensor["properties"]["capabilities"][0]["binding"]["buses"] == payload["sensors"][0]["provider"]["bindings"]
+    assert fake_node.requests[-1]["path"] == "/sensors"
+    assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert "device_residuals" not in client.get("/api/v1/graph").json()
+    assert not list(state.routing_graph.devices())
+
+    for status, reason in ((503, "unavailable"), (501, "unsupported"), (401, "denied")):
+        fake_node.responder = lambda method, record: (status, {}, "application/json")
+        graph = client.get(f"/api/v1/graph?sensor_node={NODE_ID}").json()
+        assert not graph["devices"]
+        assert reason in graph["device_residuals"][0]["reason"]
+
+    fake_node.responder = lambda method, record: (200, payload, "application/json")
+    for timestamp, current in ((None, True), (time.time() - 60, True), (time.time() + 60, True), (time.time(), False)):
+        payload["sensors"][0].update(timestamp=timestamp, sample_current=current)
+        graph = client.get(f"/api/v1/graph?sensor_node={NODE_ID}").json()
+        properties = graph["devices"][0]["properties"]
+        assert properties["capabilities"] == []
+        assert "No fresh successful sample" in properties["residuals"][0]["reason"]
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda token, key: {"sub": "reader", "scopes": ["read"]})
+    app, state = _build_app(fake_node.server_port, tmp_path, auth_enabled=True, mesh_ca=mesh_ca)
+    state.nodes[NODE_ID].owner_id = "other-user"
+    request_count = len(fake_node.requests)
+    denied_response = _client(app).get(
+        f"/api/v1/graph?sensor_node={NODE_ID}", headers={"Authorization": "Bearer read-token"},
+    )
+    assert denied_response.status_code == 200
+    assert not denied_response.json()["devices"]
+    assert "denied" in denied_response.json()["device_residuals"][0]["reason"]
+    assert len(fake_node.requests) == request_count
 
 
 def test_agent_control_and_schema_scopes(tmp_path, monkeypatch):
@@ -1946,6 +2079,130 @@ def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, sta
     assert response.status_code == status, response.text
     assert response.json() == expected
     assert TOKEN not in response.text
+
+
+def test_setup_plan_is_server_owned_and_bound_to_registered_target(fake_node, tmp_path):
+    from datetime import datetime, timezone
+
+    target = {"scope": "controller-native", "resource_id": NODE_ID}
+    observation = {
+        "source": "node-native-session", "scope": target["scope"], "status": "complete",
+        "observed_at": datetime.now(timezone.utc).isoformat(), "max_age_seconds": 120, "revision": "r1",
+    }
+    binding = {"target": target, "observation": observation, "route_id": "native-quic:x11-0",
+               "capture_id": "x11-0", "capture_name": "X11", "interaction": None, "browser": False}
+
+    def respond(method, _record):
+        if method == "GET":
+            return 200, binding, "application/json"
+        return 201, {"session": {"id": "first", "state": "pending_consent"}}, "application/json"
+
+    fake_node.responder = respond
+    app, state = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}/setup-plans"
+    choices = {"source": "controller", "control": False, "audio": False, "microphone": False,
+               "clipboard": False, "quality": {"max_fps": 30, "max_bitrate_kbps": 2000}, "ttl_seconds": 600}
+    assert client.post(base, json={**choices, "grants": ["control"]}).status_code == 400
+    assert client.post(base, json={**choices, "source": "other"}).status_code == 422
+    assert client.post(base, json={**choices, "control": True}).status_code == 409
+    preview = client.post(base, json=choices)
+    assert preview.status_code == 200, preview.text
+    plan = preview.json()["plan"]
+    assert plan["required_grants"] == ["view"]
+    assert plan["alternatives"][0]["interaction"] is None
+    assert [item["method"] for item in fake_node.requests] == ["GET", "GET"]
+    accept = f"{base}/{plan['plan_id']}/accept"
+    select = {"alternative_id": "direct-native"}
+    assert client.post(accept, json={**select, "plan": plan}).status_code == 400
+    assert client.post(accept, json={"alternative_id": "substitute"}).status_code == 409
+    state.nodes[NODE_ID].api_port += 1
+    assert client.post(accept, json=select).status_code == 409
+    state.nodes[NODE_ID].api_port -= 1
+    for _ in range(2):
+        assert client.post(accept, json=select).status_code == 201
+    request, retry = fake_node.requests[-2:]
+    assert request == retry
+    assert request["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert request["body"]["admission"]["plan"] == plan
+    spec = request["body"]["spec"]
+    assert spec["tracks"][0]["source_id"] == "x11-0"
+    assert spec["input"]["keyboard"] is False
+    assert "permissions" not in spec and "grants" not in spec
+
+
+def test_setup_replacement_binds_owned_source_and_never_proxies_local_action(fake_node, tmp_path):
+    from datetime import datetime, timezone
+
+    principal = "operator"
+    owner = {"session": {"id": "original", "spec": {"principal": principal}}, "setup": {"owns_input": True}}
+    target = {"scope": "controller-native", "resource_id": NODE_ID}
+    binding = {"target": target, "route_id": "webtransport:x11", "capture_id": "x11",
+               "capture_name": "X11", "browser": True, "interaction": {"resource": target, "endpoint_id": "input"},
+               "observation": {"scope": target["scope"], "source": "node-native-session", "status": "complete",
+                               "observed_at": datetime.now(timezone.utc).isoformat(), "max_age_seconds": 120, "revision": "r1"}}
+
+    def respond(method, request):
+        if method == "POST":
+            return 201, {"session": {"id": "replacement"}}, "application/json"
+        return 200, owner if request["path"].endswith("/original") else binding, "application/json"
+
+    fake_node.responder = respond
+    app, _ = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+
+    # Use the controller's unauthenticated fixture identity, which still must own the source.
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}"
+    choices = {"source": "controller", "control": True, "audio": False, "microphone": False,
+               "clipboard": False, "quality": {"max_fps": 30, "max_bitrate_kbps": 2000},
+               "ttl_seconds": 600, "expected_input_owner": "original"}
+    assert client.post(f"{base}/setup-plans", json=choices).status_code == 403
+    owner["session"]["spec"]["principal"] = "none:testclient"
+    owner["setup"]["owns_input"] = False
+    assert client.post(f"{base}/setup-plans", json=choices).status_code == 409
+    owner["setup"]["owns_input"] = True
+    preview = client.post(f"{base}/setup-plans", json=choices)
+    assert preview.status_code == 200, preview.text
+    accept = f"{base}/setup-plans/{preview.json()['plan']['plan_id']}/accept"
+    assert client.post(accept, json={"alternative_id": "direct-native", "expected_input_owner": "different"}).status_code == 400
+    for _ in range(2):
+        assert client.post(accept, json={"alternative_id": "direct-native"}).status_code == 201
+    assert fake_node.requests[-1] == fake_node.requests[-2]
+    assert fake_node.requests[-1]["body"]["admission"]["expected_input_owner"] == "original"
+    assert client.post(f"{base}/sessions/replacement/handoff", json={}).status_code in {404, 405}
+    assert all("/local/" not in request["path"] for request in fake_node.requests)
+
+
+def test_setup_plan_rejects_stale_observation(fake_node, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    fake_node.responder = lambda *_: (200, {
+        "target": {"scope": "controller-native", "resource_id": NODE_ID},
+        "observation": {"status": "complete", "scope": "controller-native", "source": "node-native-session",
+                        "revision": "old", "max_age_seconds": 120,
+                        "observed_at": (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()},
+        "route_id": "native-quic:x11-0", "capture_id": "x11-0", "capture_name": "X11", "browser": False,
+    }, "application/json")
+    app, _ = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    response = _client(app).post(f"/api/v1/nodes/{NODE_ID}/setup-plans", json={
+        "source": "controller", "control": False, "audio": False, "microphone": False, "clipboard": False,
+        "quality": {"max_fps": 30, "max_bitrate_kbps": 2000}, "ttl_seconds": 600,
+    })
+    assert response.status_code == 409
+    assert "stale" in response.json()["details"]["residuals"][0]["reason"]
+
+
+def test_setup_shell_opens_for_login_but_setup_api_stays_authenticated(fake_node, tmp_path, monkeypatch):
+    module_root = tmp_path / "controller"
+    static = module_root / "static" / "ui"
+    static.mkdir(parents=True)
+    (static / "index.html").write_text("<html>Setup entry</html>")
+    monkeypatch.setattr(controller_api, "__file__", str(module_root / "api.py"))
+    app, _ = _build_app(fake_node.server_port, tmp_path, auth_enabled=True)
+    client = _client(app)
+    assert client.get("/ui/setup").text == "<html>Setup entry</html>"
+    assert client.post(f"/api/v1/nodes/{NODE_ID}/setup-plans", json={}).status_code == 401
+    assert fake_node.requests == []
 
 
 def test_native_session_availability_requires_transport_and_uses_node_token(fake_node, tmp_path):

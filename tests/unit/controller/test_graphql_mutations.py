@@ -133,20 +133,13 @@ class TestActivateNodeMutation:
         assert result.active is True
         assert result.ip == "192.168.1.10"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Product drift: controller.graphql_api raises strawberry.ExceptionField, "
-            "which was removed from the installed Strawberry version; error paths "
-            "currently raise AttributeError instead of a NOT_FOUND GraphQL error."
-        ),
-    )
     @pytest.mark.asyncio
     async def test_activate_node_missing_node_returns_not_found(self):
+        from graphql import GraphQLError
         from controller.graphql_api import Mutation
 
         state = _FakeState()
-        with pytest.raises(Exception) as exc_info:
+        with pytest.raises(GraphQLError) as exc_info:
             await Mutation().activate_node(_info(state), node_id="does-not-exist")
         assert exc_info.value.extensions["code"] == "NOT_FOUND"
         assert state.active_node_id is None

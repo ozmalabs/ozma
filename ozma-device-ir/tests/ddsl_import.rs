@@ -10,7 +10,11 @@ fn imports_registers_and_fields_as_non_executable() {
     assert!(!report.completeness.executable);
     assert_eq!(report.device.registers[0].address, Some(0x10));
     assert_eq!(report.device.registers[0].fields[0].bit_width, Some(1));
-    assert!(report.completeness.required_for_execution.iter().any(|v| v.contains("bus")));
+    assert!(report
+        .completeness
+        .required_for_execution
+        .iter()
+        .any(|v| v.contains("bus")));
 }
 
 #[test]
@@ -19,7 +23,10 @@ fn imports_nested_register_blocks_and_round_trips() {
     let report = PartialDdslImport::parse(input, "nested.json").unwrap();
     assert_eq!(report.device.registers[0].name, "DATA");
     let encoded = serde_json::to_string(&report).unwrap();
-    assert_eq!(serde_json::from_str::<PartialDdslImport>(&encoded).unwrap(), report);
+    assert_eq!(
+        serde_json::from_str::<PartialDdslImport>(&encoded).unwrap(),
+        report
+    );
 }
 
 #[test]

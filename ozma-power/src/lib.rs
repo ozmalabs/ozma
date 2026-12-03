@@ -65,7 +65,7 @@ use async_trait::async_trait;
 
 pub use action::PowerAction;
 pub use error::PowerError;
-pub use libvirt::{DEFAULT_LIBVIRT_URI, LibvirtPower};
+pub use libvirt::{LibvirtPower, DEFAULT_LIBVIRT_URI};
 pub use qmp::QmpPower;
 pub use runner::{CommandOutput, CommandRunner, TokioCommandRunner};
 pub use state::{PowerOutcome, PowerState, PowerStatus};

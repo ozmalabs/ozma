@@ -58,10 +58,12 @@ pub use connect::{
     new_connect_registration_id, ConnectClient, ConnectClientBuilder, ConnectController,
     ConnectControllerProvisioningState, ConnectDevice, ConnectDeviceEnrollmentRequest,
     ConnectDeviceEnrollmentResponse, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
-    ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectServiceId,
-    ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
-    ConnectServiceSessionTicket, ConnectServiceSignalBatch, ConnectServiceSignalEvent,
-    ConnectServiceSignalPayload, ConnectServiceSignalSender, ConnectSession, ConnectUser,
+    ConnectLoginRequest, ConnectQuicIdentityChallenge, ConnectQuicIdentityProof,
+    ConnectQuicIdentityRegistration, ConnectQuicIdentityStatus, ConnectRemoteAccessConfig,
+    ConnectRemoteConfigStatus, ConnectServiceId, ConnectServiceSessionAudience,
+    ConnectServiceSessionOffer, ConnectServiceSessionRequest, ConnectServiceSessionTicket,
+    ConnectServiceSignalBatch, ConnectServiceSignalEvent, ConnectServiceSignalPayload,
+    ConnectServiceSignalSender, ConnectSession, ConnectUser,
 };
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use connect_key_store::SecretServiceConnectDeviceKeyStore;
@@ -74,8 +76,9 @@ pub use connect_session_store::SecretServiceConnectSessionStore;
 pub use connect_session_store::SecretServiceConnectSessionStore as NativeConnectSessionStore;
 #[cfg(target_os = "linux")]
 pub use connect_tunnel::{
-    ConnectTunnelTransport, ConnectTunnelTransportError, ConnectTunnelTransportPreference,
-    LinuxConnectDeviceInfo, LinuxConnectTunnel, LinuxConnectTunnelStatus,
+    create_connect_quic_identity_proof, register_connect_quic_identity, ConnectTunnelTransport,
+    ConnectTunnelTransportError, ConnectTunnelTransportPreference, LinuxConnectDeviceInfo,
+    LinuxConnectTunnel, LinuxConnectTunnelStatus,
 };
 pub use controller::{
     ActivateResponse, ControllerClient, ControllerClientBuilder, ControllerNode, NodeList,

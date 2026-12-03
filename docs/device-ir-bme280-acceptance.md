@@ -7,6 +7,17 @@ Device IR v1 model and Bosch's official data sheet:
 - Generated definition: [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
 - Acceptance test: [`ozma-device-ir/tests/bme280.rs`](../ozma-device-ir/tests/bme280.rs)
 
+An SPI-mode definition is also present at
+[`examples/device/bme280-spi.device.json`](../examples/device/bme280-spi.device.json).
+The node startup path now accepts an explicit `--device-ir-spi-map` entry only
+when the logical binding is declared and the exact device path is in
+`--spi-allow`. The production compiler/transcript test
+[`ozma-device-ir/tests/bme280_spi.rs`](../ozma-device-ir/tests/bme280_spi.rs)
+checks the SPI bus binding, read/write direction bits, initialization and
+sample transactions, representative outputs, and wrong-chip-ID rejection. It
+does not measure a physical SPI bus; electrical and hardware qualification
+remain open.
+
 The definition uses I²C address `0x76` (SDO low), validates chip ID `0x60`,
 loads the two calibration blocks at `0x88..0xA1` and `0xE1..0xE7`, and reads the
 forced-mode output burst at `0xF7..0xFE`. It implements the data sheet's fixed-

@@ -6176,6 +6176,13 @@ async fn sensors_handler(State(state): State<ConnectionState>) -> Response {
     if let Some(address) = sensor.i2c_address() {
         item["i2c_addr"] = serde_json::json!(format!("0x{address:02x}"));
     }
+    if let Some(evidence) = sensor.provider_evidence() {
+        item["provider"] = evidence.clone();
+        item["sample_current"] = serde_json::json!(latest
+            .as_ref()
+            .and_then(|reading| reading["sample_current"].as_bool())
+            .unwrap_or(false));
+    }
     Json(serde_json::json!({ "sensors": [item] })).into_response()
 }
 
@@ -13559,7 +13566,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                 .streams
                 .iter()
                 .filter(|stream| {
-                    stream.matches_application_identity(&application_id)
+                    stream.application_id == application_id
                         && stream.direction == ozma_audio::AudioDirection::Source
                         && stream.runtime.status == ozma_audio::AudioRuntimeStatus::Active
                 })
@@ -13765,10 +13772,9 @@ fn validate_saved_mix_bus_relay_intent(
             identity
                 .strip_prefix("exe:")
                 .is_some_and(is_full_windows_executable_path)
-                || ozma_audio::is_valid_package_application_user_model_id(identity)
         })
         .ok_or_else(|| {
-            "the single bus source must use a stable exe:<full path> or exact package AUMID identity".to_owned()
+            "the single bus source must use a stable exe:<full path> identity".to_owned()
         })?;
     let destination = document
         .plumbs
@@ -13877,11 +13883,10 @@ fn resolve_saved_multi_source_mix_bus_relay_target(
                 identity
                     .strip_prefix("exe:")
                     .is_some_and(is_full_windows_executable_path)
-                    || ozma_audio::is_valid_package_application_user_model_id(identity)
             })
             .ok_or_else(|| {
                 format!(
-                    "source Plumb `{}` must use a stable exe:<full path> or exact package AUMID identity",
+                    "source Plumb `{}` must use a stable exe:<full path> identity",
                     input.source_id
                 )
             })?;
@@ -13889,14 +13894,14 @@ fn resolve_saved_multi_source_mix_bus_relay_target(
             .streams
             .iter()
             .filter(|stream| {
-                stream.matches_application_identity(&application_id)
+                stream.application_id == application_id
                     && stream.direction == AudioDirection::Source
                     && stream.runtime.status == AudioRuntimeStatus::Active
             })
             .collect::<Vec<_>>();
         if streams.len() != 1 {
             return Err(format!(
-                "stable application identity `{application_id}` must resolve to exactly one active process stream"
+                "stable executable `{application_id}` must resolve to exactly one active process stream"
             ));
         }
         let process_id = streams[0]
@@ -14027,15 +14032,14 @@ fn resolve_saved_mix_bus_relay_target(
         .streams
         .iter()
         .filter(|stream| {
-            stream.matches_application_identity(&application_id)
+            stream.application_id == application_id
                 && stream.direction == AudioDirection::Source
                 && stream.runtime.status == AudioRuntimeStatus::Active
         })
         .collect::<Vec<_>>();
     if streams.len() != 1 {
         return Err(
-            "stable application identity must resolve to exactly one active process stream"
-                .to_owned(),
+            "stable executable must resolve to exactly one active process stream".to_owned(),
         );
     }
     let process_id = streams[0]
@@ -17048,91 +17052,6 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn multi_source_mix_bus_resolver_matches_only_exact_package_aumid() {
-        let aumid = "Vendor.Player_123!Player";
-        let mut document = mix_bus_relay_document();
-        document.plumbs[0].matching.application_id = Some(aumid.into());
-        document.plumbs.push(ozma_audio::AudioIntentPlumb {
-            id: "app-two".into(),
-            name: "App two".into(),
-            kind: ozma_audio::AudioIntentPlumbKind::Application,
-            direction: AudioDirection::Source,
-            matching: ozma_audio::AudioMatchPreference {
-                application_id: Some("exe:C:\\Apps\\second.exe".into()),
-                ..Default::default()
-            },
-        });
-        document.mix_buses[0]
-            .inputs
-            .push(ozma_audio::AudioIntentMixBusInput {
-                id: "input-two".into(),
-                source_id: "app-two".into(),
-                gain_millidb: 0,
-                pan_milli: 0,
-                muted: false,
-                solo: false,
-                phase_invert: false,
-                channel_routing: None,
-            });
-        let mut graph = complete_mix_bus_relay_graph();
-        graph.streams[0].application_user_model_id = Some(aumid.into());
-        graph.streams.push(AudioStream {
-            id: "stream-two".into(),
-            application_id: "exe:C:\\Apps\\second.exe".into(),
-            application_user_model_id: None,
-            process_id: Some(43),
-            name: "App two".into(),
-            direction: AudioDirection::Source,
-            endpoint_id: None,
-            capabilities: AudioCapabilities::default(),
-            runtime: AudioRuntime {
-                status: AudioRuntimeStatus::Active,
-                backend: Some("windows.wasapi".into()),
-                backend_object_id: Some("stream-two".into()),
-                detail: None,
-            },
-        });
-
-        let resolved =
-            resolve_saved_multi_source_mix_bus_relay_target(&document, &document.routes[0], &graph)
-                .unwrap();
-        assert_eq!(resolved.sources[0].application_id, aumid);
-        assert_eq!(resolved.sources[0].process_id, 42);
-        assert_eq!(
-            resolved.sources[1].application_id,
-            "exe:C:\\Apps\\second.exe"
-        );
-
-        for selector in ["Vendor.Player_123!Play", "vendor.player_123!Player"] {
-            let mut mismatched = document.clone();
-            mismatched.plumbs[0].matching.application_id = Some(selector.into());
-            let error = resolve_saved_multi_source_mix_bus_relay_target(
-                &mismatched,
-                &mismatched.routes[0],
-                &graph,
-            )
-            .unwrap_err();
-            assert!(
-                error.contains("exactly one active process stream"),
-                "{error}"
-            );
-        }
-
-        let mut missing_aumid = graph.clone();
-        missing_aumid.streams[0].application_user_model_id = None;
-        let error = resolve_saved_multi_source_mix_bus_relay_target(
-            &document,
-            &document.routes[0],
-            &missing_aumid,
-        )
-        .unwrap_err();
-        assert!(
-            error.contains("exactly one active process stream"),
-            "{error}"
-        );
-    }
-
     #[test]
     fn multi_source_mix_bus_resolution_preserves_saved_input_order_and_unique_pids() {
         let mut document = mix_bus_relay_document();

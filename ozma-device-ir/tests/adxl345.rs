@@ -1,7 +1,7 @@
 //! Analog Devices ADXL345 Rev. G transcript checks for its generic Device IR artifact.
 
 use ozma_device_ir::{
-    Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value, decode_artifact,
+    decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value,
 };
 use std::collections::VecDeque;
 

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::buses::{BusState, device_ir::DeviceRunner};
+use crate::buses::{device_ir::DeviceRunner, BusState};
 use ozma_device_ir::{CompiledArtifact, Expr, Step, Value as IrValue};
 use serde::Serialize;
 use tokio::task::JoinHandle;
@@ -361,7 +361,7 @@ impl RgbWriter for DeviceIrRgbWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{BusConfig, spi};
+    use crate::buses::{spi, BusConfig};
     use std::path::Path;
 
     #[derive(Default)]

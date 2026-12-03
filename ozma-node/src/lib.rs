@@ -18,18 +18,26 @@ pub mod backup;
 pub mod bluetooth;
 pub mod browser_scene;
 pub mod buses;
+pub mod calibration_observation;
+pub mod calibration_sim;
 pub mod calibration_wizard;
 pub mod client_capture;
 pub mod clipboard_sync;
+pub mod component_runtime;
+pub mod component_store;
+pub mod component_update;
 pub mod config;
 pub mod connect_relay;
 pub mod controller_compat;
 pub mod current_sensor;
 pub mod desktop_audio_provision;
 pub mod desktop_compat;
+pub mod device_ir_catalog;
+pub mod device_ir_control;
+pub mod device_ir_distribution;
+pub mod device_ir_lifecycle;
 pub mod device_ir_power;
 pub mod device_ir_runtime;
-pub mod device_ir_control;
 pub mod device_ir_sensor;
 pub mod device_registry;
 pub mod display_broker;
@@ -38,7 +46,9 @@ pub mod display_control;
 pub mod display_driver_ir;
 pub mod display_outputs;
 pub mod display_transport_engine;
+pub mod esp32_rom;
 pub mod expansion_sensors;
+pub mod firmware_ota;
 pub mod hardware;
 pub mod hls;
 pub mod host_surfaces;
@@ -47,6 +57,7 @@ pub mod keyboard_firmware;
 pub mod keyboard_layout;
 pub mod kvm_bridge;
 pub mod mdns;
+pub mod mesh_enrollment;
 pub mod mesh_service;
 pub mod multi_hls;
 pub mod multi_webrtc;
@@ -56,16 +67,16 @@ pub mod registration;
 pub mod rgb;
 pub mod rgb_graph;
 pub mod rpa;
-pub mod wled_compat;
 pub mod rtsp_runtime;
 pub mod scene_replay;
 pub mod seats;
 pub mod serial;
+pub mod serial_programmer;
 pub mod shutdown;
 pub mod software;
 pub mod thermal;
-pub mod typec_sysfs;
 pub mod transport;
+pub mod typec_sysfs;
 pub mod ui_a11y;
 pub mod ui_cdp;
 pub mod ui_scene;
@@ -83,19 +94,20 @@ pub mod webrtc;
 #[cfg(windows)]
 pub mod windows_audio;
 #[cfg(windows)]
+pub mod windows_audio_render;
+#[cfg(windows)]
+pub mod windows_channel_test;
+#[cfg(windows)]
+pub mod windows_endpoint_loopback;
+#[cfg(windows)]
 pub mod windows_media;
 #[cfg(windows)]
 pub mod windows_process_loopback;
 #[cfg(windows)]
-pub mod windows_endpoint_loopback;
-#[cfg(windows)]
-pub mod windows_process_session_targets;
-#[cfg(windows)]
 pub mod windows_process_mute_lease;
 #[cfg(windows)]
-pub mod windows_audio_render;
-#[cfg(windows)]
-pub mod windows_channel_test;
+pub mod windows_process_session_targets;
+pub mod wled_compat;
 
 #[cfg(windows)]
 pub mod windows_process_relay;

@@ -26,7 +26,9 @@ non-admin flow remain alpha blockers. See the
 invite-only Connect account session and client-device lifecycle, a Linux-only
 Secret Service implementation of `ConnectDeviceKeyStore`, and
 `LinuxConnectTunnel` to enroll, configure, monitor, disconnect, and revoke a
-client device. It covers:
+client device. The Linux CLI also has a separate non-privileged QUIC identity
+registration command; it does not start a tunnel, create a TUN, or change host
+routes. It covers:
 
 - `POST /api/v1/auth/login`, `GET /api/v1/auth/session`,
   `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, and
@@ -35,6 +37,9 @@ client device. It covers:
 - `POST /api/v1/devices` for enrollment, `DELETE
   /api/v1/devices/{device_id}` for revocation, and `GET
   /api/v1/devices/{device_id}/config` for configuration reads.
+- `POST /api/v1/devices/{device_id}/quic-identity/challenge` and
+  `POST /api/v1/devices/{device_id}/quic-identity` to register a persistent
+  client certificate using a fresh proof-of-possession challenge.
 - `POST /api/v1/service-sessions` for an authorization offer, plus bounded
   `POST`/`GET /api/v1/service-sessions/{id}/signals` client-role methods. These
   only broker SDP/ICE through private Connect; they do not establish or admit a
@@ -53,7 +58,8 @@ the credential store, so tokens are never loaded for a different service URL.
 
 The native CLI supports hidden-prompt invitation redemption/login, owner-scoped
 controller and device listing, a single-request userspace service-channel
-operation, and logout:
+operation, and logout. Linux also supports explicit QUIC identity registration,
+inspection, and revocation without opening the optional privileged tunnel:
 
 ```sh
 ozma-client connect-account --connect-url https://connect.example redeem --email tester@example.com
@@ -61,6 +67,9 @@ ozma-client connect-account --connect-url https://connect.example login --email 
 ozma-client connect-account --connect-url https://connect.example controllers
 ozma-client connect-account --connect-url https://connect.example devices
 ozma-client connect-account --connect-url https://connect.example enroll --controller-id <uuid> --name laptop
+ozma-client connect-account --connect-url https://connect.example quic-identity --device-id <uuid>
+ozma-client connect-account --connect-url https://connect.example quic-identity-status --device-id <uuid>
+ozma-client connect-account --connect-url https://connect.example revoke-quic-identity --device-id <uuid>
 ozma-client connect-account --connect-url https://connect.example service --device-id <uuid> --controller-id <uuid>
 ozma-client connect-account --connect-url https://connect.example logout
 ```
@@ -84,6 +93,20 @@ cannot request a service-session offer. The Linux, Windows, and macOS CLI use
 Secret Service, Windows Credential Manager, and macOS Keychain respectively;
 Windows/macOS native-target compile CI is defined, but native credential-store
 acceptance remains pending before claiming those platforms alpha-supported.
+
+`connect-account quic-identity` is also unprivileged. It creates or reuses the
+same per-user QUIC client identity used by the optional Linux tunnel, obtains a
+fresh owner-scoped challenge, signs it locally, and sends only the certificate
+and proof to Connect. The private key stays in the per-user state directory
+with restrictive file permissions. `quic-identity-status` reads the registered
+fingerprint and generation; `revoke-quic-identity` revokes that certificate
+identity without revoking the device. These commands do not issue a tunnel
+grant, authorize a route, create a TUN, or change host routes. The private Connect endpoint is
+implemented in migration `0014_quic_identity_lifecycle`; production must run
+that migration before these commands will work against `api.ozma.sh`. Status
+reports the owner-scoped registration generation and public fingerprint;
+revocation invalidates the registered QUIC identity without revoking the
+device. Both remain separate from tunnel grants and route authorization.
 
 The API client accepts a caller-provided WireGuard public key. The non-tunnel
 `connect-account enroll` command stores a distinct Ed25519 service-proof key
@@ -123,7 +146,12 @@ external client. A terminating-proxy test, fresh-key reconnect, revoke, and
 outage acceptance remain open. Windows/macOS compile CI is defined, while
 native credential-store acceptance remains pending before claiming those
 platforms alpha-supported.
-It accepts only the configured controller
+Explicit QUIC selection first registers the local QUIC identity, then requests
+`POST /api/v1/devices/{device_id}/quic-tunnel/grant`; ordinary config reads and
+WireGuard/automatic selection do not create grants. The client checks the
+grant's account, device, controller, registered identity generation, exact
+`10.200.0.254/32` route, audience, ALPN, relay pin, and maximum 15-minute
+lifetime. The local tunnel is stopped when that grant expires. It accepts only the configured controller
 `10.200.0.254/32` route and a client address in `10.200.0.2`–`10.200.0.253`.
 WireGuard requires a canonical relay key; QUIC requires a resolved endpoint and
 pinned certificate fingerprint. It reports connected only after a recent

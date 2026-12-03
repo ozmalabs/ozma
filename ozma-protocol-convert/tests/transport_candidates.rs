@@ -20,7 +20,17 @@ fn relay() -> TurnRelay {
         credential: "short-lived-secret".to_string(),
         transport: TransportMode::Relay,
         ttl_seconds: 300,
+        permission_ips: Vec::new(),
     }
+}
+
+#[test]
+fn relay_permission_ips_are_runtime_only() {
+    let mut relay = relay();
+    relay.permission_ips = vec!["127.0.0.3".to_string()];
+    let proto = turn_relay_to_proto(&relay);
+    let back = turn_relay_from_proto(&proto).unwrap();
+    assert!(back.permission_ips.is_empty());
 }
 
 #[test]
@@ -56,7 +66,8 @@ fn candidate_kinds_roundtrip() {
         );
     }
     assert!(
-        transport_candidate_kind_from_proto(pb::TransportCandidateKind::Unspecified as i32).is_err()
+        transport_candidate_kind_from_proto(pb::TransportCandidateKind::Unspecified as i32)
+            .is_err()
     );
     assert!(transport_candidate_kind_from_proto(999).is_err());
 }

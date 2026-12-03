@@ -48,7 +48,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ozma_media::{CaptureSource, Frame, FrameFormat, MediaError};
-use ozma_protocol::{ApiError, CaptureCapability, CaptureKind, codes};
+use ozma_protocol::{codes, ApiError, CaptureCapability, CaptureKind};
 use zbus::export::futures_util::StreamExt;
 use zbus::zvariant::{Array, Dict, ObjectPath, OwnedObjectPath, OwnedValue, Structure, Value};
 
@@ -792,7 +792,11 @@ impl PortalError {
             Self::RequestFailed { .. } => (codes::CAPTURE_UNAVAILABLE, true),
         };
         let api = ApiError::new(code, self.to_string());
-        if retryable { api.retryable() } else { api }
+        if retryable {
+            api.retryable()
+        } else {
+            api
+        }
     }
 }
 
@@ -2361,13 +2365,11 @@ mod tests {
         let stream = client(transport).request_stream().await.unwrap();
         assert_eq!(stream.node_id().unwrap(), 42);
         assert!(stream.pipewire_fd.is_none());
-        assert!(
-            stream
-                .pipewire_fd_error
-                .as_deref()
-                .unwrap()
-                .contains("UnknownMethod")
-        );
+        assert!(stream
+            .pipewire_fd_error
+            .as_deref()
+            .unwrap()
+            .contains("UnknownMethod"));
 
         let provider = PortalCaptureProvider::new(PortalCaptureConfig::default(), stream);
         let error = provider.enumerate().unwrap_err();

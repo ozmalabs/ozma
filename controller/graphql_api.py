@@ -15,6 +15,7 @@ import strawberry
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRouter
+from graphql import GraphQLError
 from strawberry.fastapi import BaseContext, GraphQLRouter
 
 from auth import AuthConfig, AuthContext, SCOPE_READ, SCOPE_WRITE, ALL_SCOPES
@@ -185,7 +186,7 @@ class Mutation:
             NodeInfo of the activated node.
 
         Raises:
-            strawberry.ExceptionField: If node not found or activation fails.
+            GraphQLError: If node not found or activation fails.
         """
         app_state = info.context.app_state
         node = app_state.nodes.get(node_id)
@@ -195,14 +196,14 @@ class Mutation:
                 "GraphQL activate_node: node not found: %s",
                 node_id,
             )
-            raise strawberry.ExceptionField(
+            raise GraphQLError(
                 "Node not found", extensions={"code": "NOT_FOUND"}
             )
 
         await app_state.set_active_node(node_id)
         node = app_state.nodes.get(node_id)
         if not node:
-            raise strawberry.ExceptionField(
+            raise GraphQLError(
                 "Node not found after activation", extensions={"code": "INTERNAL_ERROR"}
             )
         log.info(

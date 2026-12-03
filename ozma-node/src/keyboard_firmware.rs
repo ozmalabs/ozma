@@ -447,7 +447,10 @@ pub fn keyboard_firmware_router() -> Router {
             "/api/v1/node/keyboards/ozma-firmware/stub",
             get(get_ozma_firmware_stub),
         )
-        .route("/api/v1/node/keyboards/{id}/model3d", get(get_keyboard_model3d))
+        .route(
+            "/api/v1/node/keyboards/{id}/model3d",
+            get(get_keyboard_model3d),
+        )
 }
 
 #[cfg(test)]
@@ -483,7 +486,10 @@ mod tests {
 
         let edges = generate_keyboard_pixel_edges("kb-1", "kb-rgb", &[("KeyA".into(), 17)]);
         assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].target_region, DisplayTargetRegion::Pixel { index: 17 });
+        assert_eq!(
+            edges[0].target_region,
+            DisplayTargetRegion::Pixel { index: 17 }
+        );
 
         let q3 = catalog.iter().find(|p| p.id == "keychron-q3-max").unwrap();
         let node = keyboard_as_mesh_node(q3);
@@ -498,7 +504,8 @@ mod tests {
         assert!(model3d.keys[0].led_position_mm[1] > model3d.keys[0].center_mm[1]);
         let mut colors = vec![[0, 0, 0]; 87];
         colors[0] = [255, 100, 0];
-        let at_led = simulate_led_diffusion_field(&model3d, &colors, model3d.keys[0].led_position_mm);
+        let at_led =
+            simulate_led_diffusion_field(&model3d, &colors, model3d.keys[0].led_position_mm);
         assert!(at_led[0] > 250.0);
         let far = simulate_led_diffusion_field(&model3d, &colors, [300.0, 120.0, 20.0]);
         assert!(far[0] < 1.0);

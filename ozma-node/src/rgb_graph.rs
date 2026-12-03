@@ -399,10 +399,8 @@ fn evaluate_effect_at_3d(nx: f64, ny: f64, nz: f64, effect: &RgbCanvasEffect) ->
     match effect.preset.as_str() {
         "solid" => effect.color,
         "aurora" => {
-            let wave = ((nx * 2.5 + nz * 1.5 + phase).sin()
-                + (ny * 3.0 - phase * 0.7).cos())
-                * 0.25
-                + 0.5;
+            let wave =
+                ((nx * 2.5 + nz * 1.5 + phase).sin() + (ny * 3.0 - phase * 0.7).cos()) * 0.25 + 0.5;
             hsv_to_rgb(0.35 + wave * 0.35, 0.85, 0.95)
         }
         "audio_spectrum_ring" => {
@@ -577,7 +575,10 @@ pub fn discover_sysfs_multicolor_leds(base_dir: &Path) -> Vec<DiscoveredHardware
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if path.join("multi_intensity").exists() || name.contains("rgb") || name.contains("kbd_backlight") {
+        if path.join("multi_intensity").exists()
+            || name.contains("rgb")
+            || name.contains("kbd_backlight")
+        {
             found.push(DiscoveredHardwareDriver {
                 kind: RgbDriverKind::SysfsLed,
                 id: format!("sysfs:{name}"),
@@ -635,10 +636,7 @@ pub fn compute_audio_spectrum_bands(samples: &[f32], num_bands: usize) -> (f64, 
         }
         let end = ((b + 1) * chunk_size).min(samples.len());
         let slice = &samples[start..end];
-        let band_rms = (slice
-            .iter()
-            .map(|&s| (s as f64) * (s as f64))
-            .sum::<f64>()
+        let band_rms = (slice.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>()
             / slice.len() as f64)
             .sqrt()
             .clamp(0.0, 1.0);
@@ -651,10 +649,8 @@ impl RgbCanvasEffect {
     pub fn apply_audio_samples(&mut self, samples: &[f32], num_bands: usize) {
         let (rms, bands) = compute_audio_spectrum_bands(samples, num_bands);
         self.audio_level = rms;
-        self.params.insert(
-            "spectrum_bands".to_string(),
-            serde_json::json!(bands),
-        );
+        self.params
+            .insert("spectrum_bands".to_string(), serde_json::json!(bands));
     }
 }
 
@@ -703,7 +699,10 @@ impl RgbDriver for MemoryRgbDriver {
     }
 
     fn push_frame(&self, device_id: &str, pixels: &[[u8; 3]]) -> Result<(), String> {
-        let mut guard = self.frames.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut guard = self
+            .frames
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         guard.insert(device_id.to_string(), pixels.to_vec());
         Ok(())
     }
@@ -790,8 +789,16 @@ async fn set_effect(
 }
 
 async fn get_frame(State(state): State<RgbGraphState>) -> Json<FramePreviewResponse> {
-    let layout = state.layout.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let effect = state.effect.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let layout = state
+        .layout
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let effect = state
+        .effect
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let frames = sample_canvas_frame(&layout, &effect);
     Json(FramePreviewResponse {
         preset: effect.preset,
@@ -840,7 +847,10 @@ pub fn rgb_graph_router() -> Router {
     let state = RgbGraphState::default();
     Router::new()
         .route("/api/v1/node/rgb/graph/drivers", get(get_drivers))
-        .route("/api/v1/node/rgb/graph/discover", get(discover_local_drivers))
+        .route(
+            "/api/v1/node/rgb/graph/discover",
+            get(discover_local_drivers),
+        )
         .route(
             "/api/v1/node/rgb/graph/devices",
             get(get_devices).post(upsert_device),
@@ -1037,7 +1047,11 @@ mod tests {
         let dev_dir = base.join("dev");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(sysfs_dir.join("rgb:kbd_backlight")).unwrap();
-        std::fs::write(sysfs_dir.join("rgb:kbd_backlight/multi_intensity"), b"255 0 0").unwrap();
+        std::fs::write(
+            sysfs_dir.join("rgb:kbd_backlight/multi_intensity"),
+            b"255 0 0",
+        )
+        .unwrap();
         std::fs::create_dir_all(&dev_dir).unwrap();
         std::fs::write(dev_dir.join("hidraw2"), b"").unwrap();
 
@@ -1053,7 +1067,12 @@ mod tests {
         let mut effect = RgbCanvasEffect::default();
         effect.apply_audio_samples(&[0.5, -0.5, 0.25, -0.25], 2);
         assert!(effect.audio_level > 0.3);
-        let bands = effect.params.get("spectrum_bands").unwrap().as_array().unwrap();
+        let bands = effect
+            .params
+            .get("spectrum_bands")
+            .unwrap()
+            .as_array()
+            .unwrap();
         assert_eq!(bands.len(), 2);
     }
 }

@@ -9,5 +9,5 @@ module.exports = {
     'react-native/no-inline-styles': 'warn',
     'react-hooks/exhaustive-deps': 'warn',
   },
-  ignorePatterns: ['node_modules/', 'android/', 'ios/'],
+  ignorePatterns: ['node_modules/', 'android/', 'ios/', 'src/api/generated.ts'],
 };

@@ -165,6 +165,24 @@ function commitPlacement() {
 
 stage.addEventListener("scroll", commitPlacement, { passive: true });
 
+if (new URLSearchParams(location.search).has("focus-probe")) {
+  const observed = window.ozmaAppObservation ??= {};
+  Object.assign(observed, { focusProbe: true, keyDown: 0, keyUp: 0 });
+  const marker = document.createElement("div");
+  marker.style = "position:fixed;left:0;bottom:0;width:80px;height:40px;background:#9b111e";
+  document.body.append(marker);
+  window.addEventListener("keydown", event => {
+    if (event.code !== "KeyA" || event.repeat) return;
+    observed.keyDown += 1;
+    marker.style.background = "#00e000";
+  });
+  window.addEventListener("keyup", event => {
+    if (event.code !== "KeyA") return;
+    observed.keyUp += 1;
+    marker.style.background = "#9b111e";
+  });
+}
+
 exportButton.addEventListener("click", () => {
   const href = URL.createObjectURL(new Blob(replay, { type: "application/x-ndjson" }));
   const link = document.createElement("a");

@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 import shape_extract as sx
 
 pytestmark = pytest.mark.unit

@@ -33,6 +33,10 @@ struct SingleConnectionServer {
 
 impl SingleConnectionServer {
     async fn spawn() -> Self {
+        Self::spawn_with_reconnect(false).await
+    }
+
+    async fn spawn_with_reconnect(reconnect: bool) -> Self {
         let dir = tempfile::tempdir().expect("tempdir for shared QMP server");
         let path = dir.path().join("qmp.sock");
         let listener = UnixListener::bind(&path).expect("bind shared QMP socket");
@@ -46,7 +50,7 @@ impl SingleConnectionServer {
                     break;
                 };
                 let index = accepted.fetch_add(1, Ordering::SeqCst);
-                if index > 0 {
+                if index > 0 && !reconnect {
                     // A second control client is exactly the bug this test
                     // guards against. Drop it without a greeting so the client
                     // sees a closed handshake rather than silent success.
@@ -55,7 +59,7 @@ impl SingleConnectionServer {
                 }
                 let sender = sender.clone();
                 tokio::spawn(async move {
-                    if let Err(error) = serve(stream, sender).await {
+                    if let Err(error) = serve(stream, sender, reconnect).await {
                         eprintln!("shared QMP server connection failed: {error}");
                     }
                 });
@@ -101,6 +105,7 @@ impl Drop for SingleConnectionServer {
 async fn serve(
     stream: UnixStream,
     commands: tokio::sync::mpsc::UnboundedSender<Value>,
+    hold_screendump: bool,
 ) -> io::Result<()> {
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
@@ -122,6 +127,12 @@ async fn serve(
             .to_string();
         let _ = commands.send(command);
 
+        if hold_screendump && name == "screendump" {
+            // Keep the command in flight until the cancelled reader closes.
+            let mut eof = String::new();
+            reader.read_line(&mut eof).await?;
+            return Ok(());
+        }
         let response = match name.as_str() {
             "qmp_capabilities" | "system_powerdown" | "system_reset" | "stop" | "cont"
             | "screendump" | "input-send-event" | "add_client" | "getfd" | "quit" => {
@@ -140,6 +151,24 @@ async fn serve(
             .await?;
         write_half.write_all(b"\n").await?;
     }
+}
+
+#[tokio::test]
+async fn next_session_reconnects_after_cancelling_an_in_flight_screendump() {
+    let mut server = SingleConnectionServer::spawn_with_reconnect(true).await;
+    let shared = SharedQmpClient::connect(QmpConfig::new(server.path()))
+        .await
+        .unwrap();
+    let capture = {
+        let shared = shared.clone();
+        let path = server.path().with_file_name("frame.ppm");
+        tokio::spawn(async move { shared.screendump(&path).await })
+    };
+    server.recv_command_named("screendump").await;
+    capture.abort();
+    assert!(capture.await.unwrap_err().is_cancelled());
+    shared.query_status().await.unwrap();
+    assert_eq!(server.connections(), 2);
 }
 
 #[tokio::test]

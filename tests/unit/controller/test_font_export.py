@@ -11,11 +11,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import brotli_fallback
 import font_export as fe
 import font_translation as ft
+import pytest
 
 pytestmark = pytest.mark.unit
 
@@ -296,7 +295,7 @@ def test_export_bdf_header_properties_and_glyph_shape(tmp_path):
     index = 0
     while index < len(lines):
         if lines[index].startswith("BBX "):
-            _, width, height, x_offset, y_offset = lines[index].split()
+            _, width, height, _x_offset, _y_offset = lines[index].split()
             width = int(width)
             height = int(height)
             assert lines[index + 1] == "BITMAP"

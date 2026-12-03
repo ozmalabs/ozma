@@ -2,10 +2,11 @@
 //! Axum routes for the native node API. Adapters (Hestia, Moonlight,
 //! controller compatibility) can reuse the same backend.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path as AxumPath, Request, State};
+use axum::extract::{ConnectInfo, FromRequest, Path as AxumPath, Request, State};
 use axum::http::{header, HeaderMap};
 use axum::middleware::{self, Next};
 use axum::response::Html;
@@ -27,6 +28,18 @@ use crate::state::{
 
 type Backend = Arc<dyn NodeBackend>;
 type ApiResult<T> = Result<Json<T>, ApiFailure>;
+
+#[derive(Clone, Debug)]
+pub struct AuthenticatedPrincipal {
+    pub id: String,
+    pub grants: BTreeSet<String>,
+}
+#[derive(Clone, Debug)]
+pub struct PrincipalCredential {
+    pub id: String,
+    pub token: String,
+    pub grants: BTreeSet<String>,
+}
 
 /// Largest browser scene message accepted before the socket is closed. Resource
 /// payloads also have a protocol-level resource limit enforced by the sink.
@@ -92,6 +105,23 @@ pub fn router_with_sinks_and_extra(
     token: Option<String>,
     extra: Option<Router>,
 ) -> Router {
+    let principals = token.filter(|t| !t.is_empty()).map(|token| {
+        vec![PrincipalCredential {
+            id: "legacy".into(),
+            token,
+            grants: BTreeSet::from(["*".into()]),
+        }]
+    });
+    router_with_principals_and_extra(backend, scene_sink, capture_sink, principals, extra)
+}
+
+pub fn router_with_principals_and_extra(
+    backend: Backend,
+    scene_sink: Option<Arc<dyn BrowserSceneSink>>,
+    capture_sink: Option<Arc<dyn ClientCaptureSink>>,
+    principals: Option<Vec<PrincipalCredential>>,
+    extra: Option<Router>,
+) -> Router {
     let scene = Router::new()
         .route("/api/v1/browser/scene/ws", get(browser_scene_ws))
         .with_state(BrowserSceneState { sink: scene_sink });
@@ -121,6 +151,10 @@ pub fn router_with_sinks_and_extra(
         .route("/metrics", get(metrics_text))
         .route("/api/v1/sessions", get(list_sessions).post(create_session))
         .route(
+            "/api/v1/sessions/setup",
+            get(setup_binding).post(create_setup_session),
+        )
+        .route(
             "/api/v1/sessions/:id",
             get(get_session).delete(delete_session),
         )
@@ -135,6 +169,10 @@ pub fn router_with_sinks_and_extra(
             post(local_approve_session),
         )
         .route("/api/v1/local/consent/:id/deny", post(local_deny_session))
+        .route(
+            "/api/v1/local/consent/:id/handoff",
+            post(local_handoff_setup_input),
+        )
         .route("/api/v1/sessions/:id/resume", post(resume_session))
         .route("/api/v1/sessions/:id/events", get(session_events))
         .route("/api/v1/displays", get(list_displays).post(create_display))
@@ -152,9 +190,9 @@ pub fn router_with_sinks_and_extra(
         Some(extra) => router.merge(extra),
         None => router,
     };
-    let router = match token {
-        Some(token) if !token.is_empty() => router.layer(middleware::from_fn_with_state(
-            std::sync::Arc::new(token),
+    let router = match principals.filter(|p| !p.is_empty()) {
+        Some(principals) => router.layer(middleware::from_fn_with_state(
+            std::sync::Arc::new(principals),
             require_bearer,
         )),
         _ => router.layer(middleware::from_fn(require_local_session_client)),
@@ -202,8 +240,8 @@ pub fn router_with_token_and_scene(
 }
 
 async fn require_bearer(
-    State(token): State<std::sync::Arc<String>>,
-    request: Request,
+    State(principals): State<std::sync::Arc<Vec<PrincipalCredential>>>,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, ApiFailure> {
     let path = request.uri().path();
@@ -215,7 +253,9 @@ async fn require_bearer(
                 let mut parts = tail.split('/');
                 let id = parts.next().unwrap_or_default();
                 let action = parts.next().unwrap_or_default();
-                !id.is_empty() && parts.next().is_none() && matches!(action, "approve" | "deny")
+                !id.is_empty()
+                    && parts.next().is_none()
+                    && matches!(action, "approve" | "deny" | "handoff")
             });
     if local_consent_route {
         return Ok(next.run(request).await);
@@ -228,7 +268,14 @@ async fn require_bearer(
     {
         return Ok(next.run(request).await);
     }
-    if bearer_matches(request.headers(), &token) {
+    if let Some(principal) = principals
+        .iter()
+        .find(|p| bearer_matches(request.headers(), &p.token))
+    {
+        request.extensions_mut().insert(AuthenticatedPrincipal {
+            id: principal.id.clone(),
+            grants: principal.grants.clone(),
+        });
         return Ok(next.run(request).await);
     }
     Err(ApiFailure(
@@ -246,10 +293,17 @@ async fn require_bearer(
 /// is configured, keep native session operations local instead of exposing
 /// spoofable SessionSpec principals and unauthenticated session controls.
 async fn require_local_session_client(
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, ApiFailure> {
-    let path = request.uri().path();
+    let path = request.uri().path().to_owned();
+    if path.starts_with("/device-ir/") || path.starts_with("/api/v1/device-ir/") {
+        ensure_local_request(&request)?;
+        request.extensions_mut().insert(AuthenticatedPrincipal {
+            id: "local-loopback".into(),
+            grants: BTreeSet::from(["*".into()]),
+        });
+    }
     if path == "/api/v1/sessions" || path.starts_with("/api/v1/sessions/") {
         ensure_local_request(&request)?;
     }
@@ -463,6 +517,8 @@ struct SessionResponse {
     quality: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     offer: Option<SessionOffer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<serde_json::Value>,
 }
 
 fn session_response(backend: &Backend, session: Session) -> Result<SessionResponse, ApiFailure> {
@@ -470,11 +526,39 @@ fn session_response(backend: &Backend, session: Session) -> Result<SessionRespon
     let aperture = backend.permission_aperture(&session)?;
     let quality = backend.quality_receipt(&session)?;
     Ok(SessionResponse {
+        setup: backend.setup_feedback(&session),
         session,
         aperture,
         quality,
         offer,
     })
+}
+
+async fn setup_binding(State(backend): State<Backend>) -> ApiResult<serde_json::Value> {
+    let binding = tokio::task::spawn_blocking(move || backend.setup_binding())
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(binding))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupSessionRequest {
+    spec: SessionSpec,
+    admission: ozma_session::SetupAdmission,
+}
+
+async fn create_setup_session(
+    State(backend): State<Backend>,
+    Json(request): Json<SetupSessionRequest>,
+) -> Result<(axum::http::StatusCode, Json<SessionResponse>), ApiFailure> {
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.create_setup_session(request.spec, request.admission)?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
 async fn create_session(
@@ -504,8 +588,13 @@ async fn start_session(
     State(backend): State<Backend>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<SessionResponse> {
-    let session = backend.start_session(&session_id(id))?;
-    Ok(Json(session_response(&backend, session)?))
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.start_session(&session_id(id))?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(response))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -738,7 +827,33 @@ const LOCAL_CONSENT_HTML: &str = r##"<!doctype html>
           card.append(title, requester, intro, permissions, expiry, actions);
           root.append(card);
         }
-        if (!data.sessions.length) root.textContent = 'No access requests are waiting.';
+         for (const handoff of data.handoffs) {
+           const card = document.createElement('section');
+           const title = document.createElement('h2');
+           title.textContent = 'Transfer keyboard and mouse';
+           const detail = document.createElement('p');
+           detail.textContent = `Ozma account: ${handoff.principal}. Current: ${handoff.expected_input_owner}. Replacement: ${handoff.id}. Confirm with the operator that the replacement shows the intended picture before transferring input.`;
+           const transfer = document.createElement('button');
+           transfer.textContent = 'Transfer input to replacement';
+           transfer.onclick = async () => {
+             transfer.disabled = true;
+             try {
+               const result = await fetch(`/api/v1/local/consent/${encodeURIComponent(handoff.id)}/handoff`, {
+                 method: 'POST', headers: {'Content-Type': 'application/json'},
+                 body: JSON.stringify({expected_input_owner: handoff.expected_input_owner}),
+               });
+               if (!result.ok) throw new Error('The target did not transfer input. Check the current owner and replacement.');
+               notice.textContent = 'Input transferred. Refresh Setup to see the target’s focus state.';
+               await refresh();
+             } catch (error) {
+               notice.textContent = error.message;
+               transfer.disabled = false;
+             }
+           };
+           card.append(title, detail, transfer);
+           root.append(card);
+         }
+         if (!data.sessions.length && !data.handoffs.length) root.textContent = 'No access requests or prepared handoffs are waiting.';
       } catch (error) {
         root.textContent = error instanceof Error ? error.message : 'Could not load requests.';
       }
@@ -768,6 +883,14 @@ async fn local_consent_page(request: Request) -> Result<Response, ApiFailure> {
 #[derive(Serialize)]
 struct PendingConsentList {
     sessions: Vec<PendingConsentMetadata>,
+    handoffs: Vec<LocalHandoffMetadata>,
+}
+
+#[derive(Serialize)]
+struct LocalHandoffMetadata {
+    id: SessionId,
+    principal: String,
+    expected_input_owner: SessionId,
 }
 
 #[derive(Serialize)]
@@ -783,8 +906,23 @@ async fn local_pending_consent(
     request: Request,
 ) -> Result<Json<PendingConsentList>, ApiFailure> {
     ensure_local_request(&request)?;
-    let sessions = backend
-        .list_sessions()
+    let records = backend.list_sessions();
+    let handoffs = records
+        .iter()
+        .filter(|session| session.state.is_active())
+        .filter_map(|session| {
+            let setup = backend.setup_feedback(session)?;
+            if setup["handoff_available"] != true {
+                return None;
+            }
+            Some(LocalHandoffMetadata {
+                id: session.id.clone(),
+                principal: session.spec.principal.clone(),
+                expected_input_owner: SessionId::new(setup["expected_input_owner"].as_str()?),
+            })
+        })
+        .collect();
+    let sessions = records
         .into_iter()
         .filter(|session| session.state == ozma_protocol::SessionState::PendingConsent)
         .filter_map(|session| {
@@ -800,7 +938,7 @@ async fn local_pending_consent(
             })
         })
         .collect();
-    Ok(Json(PendingConsentList { sessions }))
+    Ok(Json(PendingConsentList { sessions, handoffs }))
 }
 
 async fn local_approve_session(
@@ -821,6 +959,29 @@ async fn local_deny_session(
     ensure_local_request(&request)?;
     let session = backend.deny_consent(&session_id(id), &local_actor())?;
     Ok(Json(session_response(&backend, session)?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupHandoffRequest {
+    expected_input_owner: SessionId,
+}
+
+async fn local_handoff_setup_input(
+    State(backend): State<Backend>,
+    AxumPath(id): AxumPath<String>,
+    request: Request,
+) -> Result<axum::http::StatusCode, ApiFailure> {
+    ensure_local_request(&request)?;
+    let Json(body) = Json::<SetupHandoffRequest>::from_request(request, &())
+        .await
+        .map_err(|error| ApiError::invalid(error.body_text()))?;
+    tokio::task::spawn_blocking(move || {
+        backend.handoff_setup_input(&body.expected_input_owner, &session_id(id))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1177,6 +1338,180 @@ mod tests {
         Arc::new(crate::state::MemoryBackend::fake())
     }
 
+    #[tokio::test]
+    async fn device_ir_aliases_require_bearer_or_actual_loopback_peer() {
+        use axum::routing::{get, post};
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut extra = Router::new();
+        for root in ["/device-ir/test", "/api/v1/device-ir/test"] {
+            let status_calls = calls.clone();
+            let control_calls = calls.clone();
+            extra = extra
+                .route(
+                    root,
+                    get(move || {
+                        let calls = status_calls.clone();
+                        async move {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            "ok"
+                        }
+                    }),
+                )
+                .route(
+                    &format!("{root}/control/reset"),
+                    post(move || {
+                        let calls = control_calls.clone();
+                        async move {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            "ok"
+                        }
+                    }),
+                );
+        }
+        let tokenless =
+            router_with_sinks_and_extra(backend(), None, None, None, Some(extra.clone()));
+        for (path, method) in [
+            ("/device-ir/test", "GET"),
+            ("/device-ir/test/control/reset", "POST"),
+            ("/api/v1/device-ir/test", "GET"),
+            ("/api/v1/device-ir/test/control/reset", "POST"),
+        ] {
+            let denied = tokenless
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("host", "localhost")
+                        .header("x-forwarded-for", "127.0.0.1")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN, "{path}");
+            let local = tokenless
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("host", "localhost")
+                        .header("origin", "http://localhost")
+                        .extension(ConnectInfo("127.0.0.1:1234".parse::<SocketAddr>().unwrap()))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(local.status(), StatusCode::OK, "{path}");
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
+
+        let guarded =
+            router_with_sinks_and_extra(backend(), None, None, Some("secret".into()), Some(extra));
+        for (path, method) in [
+            ("/device-ir/test", "GET"),
+            ("/device-ir/test/control/reset", "POST"),
+            ("/api/v1/device-ir/test", "GET"),
+            ("/api/v1/device-ir/test/control/reset", "POST"),
+        ] {
+            for auth in [None, Some("Bearer wrong")] {
+                let mut request = Request::builder().method(method).uri(path);
+                if let Some(auth) = auth {
+                    request = request.header(header::AUTHORIZATION, auth);
+                }
+                let denied = guarded
+                    .clone()
+                    .oneshot(request.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(denied.status(), StatusCode::UNAUTHORIZED, "{path}");
+            }
+            let allowed = guarded
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::AUTHORIZATION, "Bearer secret")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(allowed.status(), StatusCode::OK, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn configured_principals_are_trusted_and_caller_headers_are_ignored() {
+        let extra =
+            Router::new().route(
+                "/principal",
+                get(
+                    |axum::extract::Extension(p): axum::extract::Extension<
+                        AuthenticatedPrincipal,
+                    >| async move {
+                        Json(serde_json::json!({"id": p.id, "grants": p.grants}))
+                    },
+                ),
+            );
+        let principals = vec![
+            PrincipalCredential {
+                id: "reader".into(),
+                token: "read-token".into(),
+                grants: BTreeSet::from(["device-ir.read:lamp".into()]),
+            },
+            PrincipalCredential {
+                id: "operator".into(),
+                token: "action-token".into(),
+                grants: BTreeSet::from(["device-ir.action:lamp:power".into()]),
+            },
+        ];
+        let app =
+            router_with_principals_and_extra(backend(), None, None, Some(principals), Some(extra));
+        for (token, id, grant) in [
+            ("read-token", "reader", "device-ir.read:lamp"),
+            ("action-token", "operator", "device-ir.action:lamp:power"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/principal")
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .header("x-caller-id", "admin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = body_json(response).await;
+            assert_eq!(body["id"], id);
+            assert_eq!(body["grants"][0], grant);
+        }
+        for headers in [
+            vec![("x-caller-id", "admin")],
+            vec![
+                ("authorization", "Bearer invalid"),
+                ("x-caller-id", "operator"),
+            ],
+        ] {
+            let mut request = Request::builder().uri("/principal");
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+    }
+
     fn request_with_peer(
         method: &str,
         uri: impl Into<String>,
@@ -1529,6 +1864,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(pending.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn setup_handoff_bearer_does_not_replace_local_consent_boundary() {
+        let app = router_with_token(backend(), Some("secret-token".into()));
+        for (peer, origin) in [
+            (Ipv4Addr::new(192, 0, 2, 1), Some("http://127.0.0.1:3000")),
+            (Ipv4Addr::LOCALHOST, None),
+            (Ipv4Addr::LOCALHOST, Some("http://controller.test")),
+        ] {
+            let mut request = request_with_peer(
+                "POST",
+                "/api/v1/local/consent/setup-target/handoff",
+                IpAddr::V4(peer),
+                origin,
+                Body::from(r#"{"expected_input_owner":"setup-source"}"#),
+            );
+            request.headers_mut().insert(
+                header::AUTHORIZATION,
+                header::HeaderValue::from_static("Bearer secret-token"),
+            );
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]

@@ -9,11 +9,10 @@ license = "AGPL-3.0-only"
 default = ["quic", "turn"]
 # Native QUIC adapter (quinn + rustls + rcgen). Disable this when a dependent
 # crate must build without a QUIC stack.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "tokio/net", "tokio/io-util"]
-# Linux kernel QUIC adapter. The probe runs whenever `quic` is enabled so
-# diagnostics can report kernel support; this feature compiles the adapter that
-# will use the mainline-next `IPPROTO_QUIC` datapath once that API is pinned.
-kernel-quic = ["quic"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "dep:ozma-crypto", "tokio/net", "tokio/io-util"]
+# Linux kernel QUIC adapter (`IPPROTO_QUIC`, CONFIG_IP_QUIC). libquic is loaded
+# at runtime; enabling this feature adds no build-time GnuTLS or library link.
+kernel-quic = ["quic", "dep:libc", "dep:libloading"]
 # WebTransport (HTTP/3) listener and native proof client. Mirrors `quic` byte
 # for byte on the channel framing and is what a browser connects to.
 webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
@@ -24,9 +23,13 @@ webtransport-insecure = ["webtransport", "wtransport/dangerous-configuration"]
 # server-reflexive candidates and TURN relay candidates/socket through
 # `ozma-turn`.
 turn = ["dep:ozma-turn", "ozma-turn/relay-socket", "dep:if-addrs"]
+# TURN over TLS with private-CA validation. Kept separate so the default
+# native build does not pull in a TLS client stack.
+turn-tls = ["turn", "ozma-turn/tls"]
 
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
+ozma-crypto = { path = "../ozma-crypto", optional = true, features = ["hybrid-tls"] }
 ozma-turn = { path = "../ozma-turn", optional = true }
 async-trait = "0.1"
 bytes = "1"
@@ -34,11 +37,16 @@ thiserror = "1"
 tokio = { version = "1", default-features = false, features = ["sync", "time", "rt", "macros"] }
 tracing = "0.1"
 if-addrs = { version = "0.12", optional = true }
+# Kernel QUIC syscall/FFI surface (SOL_QUIC socket options). Used only by the
+# `kernel-quic` feature.
+libc = { workspace = true, optional = true }
+# libquic is resolved at runtime by the kernel QUIC backend; there is no
+# build-time GnuTLS or libquic dependency.
+libloading = { workspace = true, optional = true }
 
-# QUIC is opt-in at crate-feature level and on by default. We deliberately use
-# ring (not aws-lc) so the workspace needs no extra native build tooling.
+# Native session QUIC uses AWS-LC for the required hybrid TLS group.
 quinn = { version = "0.11", optional = true, default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
-rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls = { workspace = true, optional = true, features = ["ring", "std", "tls12", "logging"] }
 rcgen = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "pem"] }
 # Safe wrapper used by the Linux kernel QUIC probe. The crate forbids unsafe
 # code, so the raw `socket(2)` call goes through socket2 rather than libc.
@@ -66,3 +74,18 @@ required-features = ["quic"]
 name = "quic_relay"
 required-features = ["quic", "turn"]
 
+[[test]]
+name = "live_turn"
+required-features = ["quic", "turn"]
+
+[[test]]
+name = "live_nat"
+required-features = ["quic", "turn"]
+
+[[test]]
+name = "quic_kernel"
+required-features = ["kernel-quic"]
+
+[[test]]
+name = "quic_benchmark"
+required-features = ["quic"]

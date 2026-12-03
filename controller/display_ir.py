@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any, Mapping, NotRequired, Required, TypedDict
+from collections.abc import Mapping
+from typing import Any, NotRequired, Required, TypedDict
 
 try:
     from shaders_modifiers import (
@@ -456,9 +457,12 @@ def _validate_domain(domain: Mapping[str, Any]) -> None:
     for key in ("min", "max", "nominal"):
         if domain.get(key) is not None:
             _require_finite(domain[key], f"domain.{key}")
-    if domain.get("min") is not None and domain.get("max") is not None:
-        if float(domain["min"]) > float(domain["max"]):
-            raise DisplayIrError("`domain.min` must be less than or equal to `domain.max`")
+    if (
+        domain.get("min") is not None
+        and domain.get("max") is not None
+        and float(domain["min"]) > float(domain["max"])
+    ):
+        raise DisplayIrError("`domain.min` must be less than or equal to `domain.max`")
     thresholds = domain.get("thresholds") or []
     if not isinstance(thresholds, list):
         raise DisplayIrError("`domain.thresholds` must be an array")
@@ -474,11 +478,14 @@ def _validate_domain(domain: Mapping[str, Any]) -> None:
         for key in ("min", "max"):
             if band.get(key) is not None:
                 _require_finite(band[key], f"domain.severity_bands[].{key}")
-        if band.get("min") is not None and band.get("max") is not None:
-            if float(band["min"]) > float(band["max"]):
-                raise DisplayIrError(
-                    "`domain.severity_bands[].min` must be less than or equal to max"
-                )
+        if (
+            band.get("min") is not None
+            and band.get("max") is not None
+            and float(band["min"]) > float(band["max"])
+        ):
+            raise DisplayIrError(
+                "`domain.severity_bands[].min` must be less than or equal to max"
+            )
         _require_non_empty(
             band.get("severity"), "domain.severity_bands[].severity"
         )
@@ -535,11 +542,10 @@ def validate_asset(asset: Mapping[str, Any]) -> None:
     sandbox = asset.get("sandbox")
     if sandbox is not None and sandbox not in SANDBOX_MODES:
         raise DisplayIrError(f"unknown sandbox mode `{sandbox}`")
-    if asset.get("executable"):
-        if sandbox not in {"iframe", "wasm"}:
-            raise DisplayIrError(
-                "executable assets require an `iframe` or `wasm` sandbox"
-            )
+    if asset.get("executable") and sandbox not in {"iframe", "wasm"}:
+        raise DisplayIrError(
+            "executable assets require an `iframe` or `wasm` sandbox"
+        )
 
 
 def validate_source(source: Mapping[str, Any]) -> None:
@@ -796,7 +802,7 @@ def _canonical_string(text: str) -> str:
     return json.dumps(text, ensure_ascii=False, separators=(",", ":"))
 
 
-def _canonical_number(value: int | float) -> str:
+def _canonical_number(value: float) -> str:
     if isinstance(value, int):
         return str(value)
     if not math.isfinite(value):
@@ -813,8 +819,7 @@ def _canonical_number(value: int | float) -> str:
             sign, exponent = exponent[0], exponent[1:]
         exponent = exponent.lstrip("0") or "0"
         text = f"{mantissa}e{sign if sign == '-' else ''}{exponent}"
-    if text.endswith(".0"):
-        text = text[:-2]
+    text = text.removesuffix(".0")
     return text
 
 
@@ -1127,7 +1132,7 @@ def _round_number(value: Any) -> int:
     number = float(value)
     if not math.isfinite(number):
         raise DisplayIrError("layout coordinates must be finite")
-    return int(round(number))
+    return round(number)
 
 
 def to_screen_layout(ir: Mapping[str, Any]) -> dict[str, Any]:
@@ -1143,8 +1148,8 @@ def to_screen_layout(ir: Mapping[str, Any]) -> dict[str, Any]:
     layout: dict[str, Any] = {
         "id": ir.get("id", "widget"),
         "name": ir.get("id", "widget"),
-        "width": int(round(max(480.0, right))),
-        "height": int(round(max(480.0, bottom))),
+        "width": round(max(480.0, right)),
+        "height": round(max(480.0, bottom)),
         "widgets": [widget],
     }
     if fields:
@@ -1200,8 +1205,8 @@ def widget_irs_to_definitions(
     layout: dict[str, Any] = {
         "id": definition_id,
         "name": definition_id,
-        "width": int(round(width)),
-        "height": int(round(height)),
+        "width": round(width),
+        "height": round(height),
         "widgets": widget_docs,
     }
     if fields:
@@ -1436,27 +1441,27 @@ def _field_metadata(
 
 __all__ = [
     "ASSET_KINDS",
+    "FIDELITIES",
+    "IR_SCHEMA",
+    "PACK_TYPES",
+    "SOURCE_FORMAT_OZMA",
+    "SYNC_MODES",
+    "VIBE_TAXONOMY",
+    "WIDGET_KINDS",
     "AssetPackEntry",
     "AssetRef",
     "AssetSyncPolicy",
     "CoherenceReport",
     "DataBinding",
     "DisplayIrError",
-    "FIDELITIES",
     "FontAssetRef",
     "HistoryPolicy",
-    "IR_SCHEMA",
-    "PACK_TYPES",
-    "SOURCE_FORMAT_OZMA",
-    "SYNC_MODES",
     "ShapeSignature",
     "SourceCaptureReport",
     "SourceDocument",
     "TranslationReport",
     "TypographyRef",
-    "VIBE_TAXONOMY",
     "VibeProfile",
-    "WIDGET_KINDS",
     "WidgetIR",
     "canonical_hash",
     "canonical_json",

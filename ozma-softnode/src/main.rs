@@ -864,9 +864,7 @@ async fn main() -> anyhow::Result<()> {
         },
         vnc: VncChildOptions {
             capture: args.vnc_capture,
-            virtual_capture_devices: parse_virtual_capture_devices(
-                &args.virtual_capture_device,
-            )?,
+            virtual_capture_devices: parse_virtual_capture_devices(&args.virtual_capture_device)?,
             server: args.vnc_server,
             bind: args.vnc_bind,
             server_port: args.vnc_server_port,
@@ -1045,9 +1043,9 @@ fn parse_virtual_capture_devices(values: &[String]) -> anyhow::Result<HashMap<St
     let mut parsed = HashMap::new();
     let mut seen = HashMap::<u16, String>::new();
     for (vm, value) in raw {
-        let number = value
-            .parse::<u16>()
-            .with_context(|| format!("--virtual-capture-device has invalid video number {value:?} for VM {vm:?}"))?;
+        let number = value.parse::<u16>().with_context(|| {
+            format!("--virtual-capture-device has invalid video number {value:?} for VM {vm:?}")
+        })?;
         if let Some(previous) = seen.insert(number, vm.clone()) {
             bail!("--virtual-capture-device assigns video{number} to both {previous:?} and {vm:?}");
         }
@@ -1459,11 +1457,9 @@ mod tests {
         );
 
         assert!(parse_virtual_capture_devices(&["vm-a=nope".to_owned()]).is_err());
-        assert!(parse_virtual_capture_devices(&[
-            "vm-a=42".to_owned(),
-            "vm-b=42".to_owned(),
-        ])
-        .is_err());
+        assert!(
+            parse_virtual_capture_devices(&["vm-a=42".to_owned(), "vm-b=42".to_owned(),]).is_err()
+        );
         assert!(Args::try_parse_from([
             "ozma-virtual-node",
             "--vnc-capture",

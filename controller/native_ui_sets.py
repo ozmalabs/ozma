@@ -20,6 +20,11 @@ import re
 import time
 from typing import Any
 
+if __package__:
+    from .app_identity import AppInstanceRef, PresentationBinding
+else:
+    from app_identity import AppInstanceRef, PresentationBinding
+
 NATIVE_UI_SETS = frozenset(
     {
         "web-html",
@@ -291,6 +296,8 @@ def compile_remote_display_ir_frame(
     base_nodes: list[dict[str, Any]] | None = None,
     window_targets: dict[str, str] | None = None,
     window_placements: dict[str, dict[str, Any]] | None = None,
+    instance: AppInstanceRef | None = None,
+    binding: PresentationBinding | None = None,
 ) -> dict[str, Any]:
     """Package an Ozma App's UI IR as a transmissible Remote Display IR keyframe or delta frame."""
     hints = resolve_set_hints(app_dict, "remote-display-ir")
@@ -317,6 +324,8 @@ def compile_remote_display_ir_frame(
             revision=frame_seq,
             window_targets=window_targets,
             window_placements=window_placements,
+            instance=instance,
+            binding=binding,
         ),
     }
     if base_nodes is not None:
@@ -335,6 +344,8 @@ def compile_application_graph(
     revision: int = 0,
     window_targets: dict[str, str] | None = None,
     window_placements: dict[str, dict[str, Any]] | None = None,
+    instance: AppInstanceRef | None = None,
+    binding: PresentationBinding | None = None,
 ) -> dict[str, Any]:
     """Build the platform-neutral application/window presentation graph.
 
@@ -343,6 +354,7 @@ def compile_application_graph(
     intentionally independent of native monitor numbering.
     """
     app_id = str(app_dict["app_id"])
+    app_node_id = instance.graph_id() if instance is not None else f"app:{app_id}"
     raw_windows = (app_dict.get("widgets_ir") or {}).get("windows") or []
     raw_windows = [window for window in raw_windows if isinstance(window, dict)]
     if not raw_windows:
@@ -357,7 +369,7 @@ def compile_application_graph(
         }]
     nodes: list[dict[str, Any]] = [
         {
-            "id": f"app:{app_id}",
+            "id": app_node_id,
             "kind": "application",
             "name": app_dict.get("name", app_id),
             "category": app_dict.get("category", "custom"),
@@ -365,6 +377,8 @@ def compile_application_graph(
             "task_switcher": True,
         }
     ]
+    if instance is not None:
+        nodes[0]["instance"] = instance.model_dump()
     seen_window_ids: set[str] = set()
     widget_nodes = [
         node
@@ -392,16 +406,20 @@ def compile_application_graph(
         placement = (window_placements or {}).get(window_id, {})
         bounds = placement.get("bounds", window.get("bounds"))
         layout = placement.get("display_layout", [])
+        default_display_id = window.get("display_id") if instance is None else None
+        window_node_id = (
+            instance.graph_id(window_id) if instance is not None else f"window:{app_id}:{window_id}"
+        )
         node = {
-            "id": f"window:{app_id}:{window_id}",
+            "id": window_node_id,
             "kind": "window",
-            "parent_id": f"app:{app_id}",
+            "parent_id": app_node_id,
             "application_id": app_id,
             "window_id": window_id,
             "name": str(window.get("title") or app_dict.get("name", app_id)),
             "title": str(window.get("title") or app_dict.get("name", app_id)),
             "display_id": (window_targets or {}).get(
-                window_id, placement.get("display_id", window.get("display_id"))
+                window_id, placement.get("display_id", default_display_id)
             ),
             "widget_node_ids": widget_node_ids,
             "coordinate_space": "desktop_global",
@@ -410,6 +428,11 @@ def compile_application_graph(
         }
         if isinstance(bounds, dict):
             node["bounds"] = copy.deepcopy(bounds)
+        if instance is not None:
+            node["window"] = {"instance": instance.model_dump(), "window_id": window_id}
+        if binding is not None and binding.window.window_id == window_id:
+            node["presentation_binding"] = binding.model_dump()
+            node["display_id"] = binding.display_id
         nodes.append(node)
     return {
         "schema": "org.ozma.application-graph/1",

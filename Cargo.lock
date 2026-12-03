@@ -628,12 +628,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "base64"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
-
-[[package]]
 name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2741,25 +2735,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "h2"
-version = "0.4.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b634322c4924093fe6a6e05ecbe5717cd3c6014934455f4ae8e5cf14ba3264a8"
-dependencies = [
- "atomic-waker",
- "bytes 1.11.1",
- "fnv",
- "futures-core",
- "futures-sink",
- "http",
- "indexmap",
- "slab",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2953,7 +2928,6 @@ dependencies = [
  "bytes 1.11.1",
  "futures-channel",
  "futures-core",
- "h2",
  "http",
  "http-body",
  "httparse",
@@ -3545,7 +3519,6 @@ dependencies = [
  "email_address",
  "fancy-regex",
  "getrandom 0.3.4",
- "idna",
  "itoa",
  "jsonschema-regex",
  "jsonschema-value",
@@ -3556,8 +3529,6 @@ dependencies = [
  "percent-encoding",
  "referencing",
  "regex",
- "reqwest 0.13.5",
- "rustls",
  "serde",
  "serde_json",
  "strum 0.28.0",
@@ -4905,7 +4876,7 @@ dependencies = [
  "ozma-mesh",
  "ozma-proto",
  "prometheus",
- "reqwest 0.12.28",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -4927,7 +4898,7 @@ dependencies = [
  "eframe",
  "egui",
  "futures-util",
- "reqwest 0.12.28",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -5049,6 +5020,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes 1.11.1",
+ "chrono",
  "clap",
  "keyring",
  "openh264",
@@ -5067,7 +5039,7 @@ dependencies = [
  "ozma-transport",
  "ozma-turn",
  "png",
- "reqwest 0.12.28",
+ "reqwest",
  "ring",
  "rpassword",
  "serde",
@@ -5121,12 +5093,14 @@ name = "ozma-component"
 version = "0.1.0"
 dependencies = [
  "libloading 0.8.9",
+ "ozma-crypto",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 1.0.69",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -5140,6 +5114,7 @@ dependencies = [
  "hmac",
  "rand 0.8.5",
  "rand_core 0.6.4",
+ "rustls",
  "sha2 0.10.9",
  "x25519-dalek",
  "zeroize",
@@ -5173,8 +5148,8 @@ dependencies = [
 name = "ozma-device-ir"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "blake3",
- "ed25519-dalek",
  "quick-xml",
  "serde",
  "serde_json",
@@ -5273,6 +5248,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-firmware-core"
+version = "0.1.0"
+dependencies = [
+ "ozma-device-ir",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ozma-fonts"
 version = "0.1.0"
 dependencies = [
@@ -5348,10 +5334,12 @@ dependencies = [
  "ed25519-dalek",
  "libc",
  "libmdns 0.7.5",
+ "ozma-crypto",
  "ozma-turn",
  "quinn",
  "rand 0.8.5",
  "rcgen 0.13.2",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -5363,6 +5351,7 @@ dependencies = [
  "tracing-subscriber",
  "tun-rs",
  "x25519-dalek",
+ "x509-parser 0.16.0",
  "zeroize",
 ]
 
@@ -5397,6 +5386,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes 1.11.1",
+ "chrono",
  "clap",
  "core-foundation 0.9.4",
  "core-graphics",
@@ -5412,6 +5402,7 @@ dependencies = [
  "libc",
  "libmdns 0.9.1",
  "local-ip-address",
+ "md-5",
  "ozma-aperture",
  "ozma-api",
  "ozma-audio",
@@ -5419,6 +5410,8 @@ dependencies = [
  "ozma-capture",
  "ozma-client",
  "ozma-client-core",
+ "ozma-component",
+ "ozma-crypto",
  "ozma-decode",
  "ozma-device-ir",
  "ozma-display",
@@ -5442,7 +5435,8 @@ dependencies = [
  "ozma-turn",
  "ozma-usb",
  "rand 0.8.5",
- "reqwest 0.12.28",
+ "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "serialport",
@@ -5453,6 +5447,7 @@ dependencies = [
  "sysinfo 0.30.13",
  "tempfile",
  "thiserror 1.0.69",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
@@ -5598,8 +5593,11 @@ dependencies = [
 name = "ozma-session"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "ozma-aperture",
  "ozma-auth",
  "ozma-protocol",
+ "serde",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
@@ -5623,7 +5621,7 @@ dependencies = [
  "ozma-crypto",
  "ozma-mesh",
  "ozma-proto",
- "reqwest 0.12.28",
+ "reqwest",
  "serde",
  "serde_json",
  "sysinfo 0.30.13",
@@ -5676,6 +5674,9 @@ dependencies = [
  "async-trait",
  "bytes 1.11.1",
  "if-addrs 0.12.0",
+ "libc",
+ "libloading 0.8.9",
+ "ozma-crypto",
  "ozma-protocol",
  "ozma-turn",
  "quinn",
@@ -6661,45 +6662,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "reqwest"
-version = "0.13.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
-dependencies = [
- "base64 0.23.1",
- "bytes 1.11.1",
- "futures-channel",
- "futures-core",
- "futures-util",
- "h2",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "js-sys",
- "log",
- "percent-encoding",
- "pin-project-lite",
- "rustls",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "sync_wrapper",
- "tokio",
- "tokio-rustls",
- "tower",
- "tower-http",
- "tower-service",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "rfc6979"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6878,37 +6840,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-platform-verifier"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98"
-dependencies = [
- "core-foundation 0.10.1",
- "core-foundation-sys",
- "jni 0.22.4",
- "log",
- "once_cell",
- "rustls",
- "rustls-native-certs",
- "rustls-platform-verifier-android",
- "rustls-webpki",
- "security-framework 3.7.0",
- "security-framework-sys",
- "webpki-root-certs",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rustls-platform-verifier-android"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
-
-[[package]]
 name = "rustls-webpki"
-version = "0.103.11"
+version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a6af516fea4b20eccceaf166e8aa666ac996208e8a644ce3ef5aa783bc7cd4"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "aws-lc-rs",
  "ring",
@@ -7889,7 +7824,6 @@ dependencies = [
  "bytes 1.11.1",
  "futures-core",
  "futures-sink",
- "libc",
  "pin-project-lite",
  "tokio",
 ]
@@ -8788,15 +8722,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "url",
  "web-sys",
-]
-
-[[package]]
-name = "webpki-root-certs"
-version = "1.0.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
-dependencies = [
- "rustls-pki-types",
 ]
 
 [[package]]

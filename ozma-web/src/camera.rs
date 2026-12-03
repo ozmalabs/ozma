@@ -45,7 +45,7 @@ const MAX_FRAGMENT: usize = 1100;
 // Fragment indices are encoded as u16, so frames larger than this can never
 // be delivered. Reject them before copying the browser-owned chunk into a
 // potentially large allocation.
-const MAX_ENCODED_FRAME_BYTES: usize = MAX_FRAGMENT * usize::from(u16::MAX);
+const MAX_ENCODED_FRAME_BYTES: usize = MAX_FRAGMENT * (u16::MAX as usize);
 
 /// Capture cadence. The camera track is requested at 30 fps.
 const FRAME_INTERVAL_MS: i32 = 33;

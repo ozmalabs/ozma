@@ -14,6 +14,27 @@ validates YAML and generates configuration code for pre-existing components;
 an Ozma device definition must be able to describe a previously unsupported
 device's behavior.
 
+## Ozma execution layers
+
+- **Device IR describes hardware and bounded peripheral behavior:** identities,
+  explicit bindings, operations, resource limits, and exported capabilities.
+- **Ozma HAL makes declared capabilities executable:** target-specific bus and
+  peripheral backends enforce physical mappings, permissions, and safety limits.
+- **Ozma Core composes the HAL and feature modules into a functioning node:**
+  it owns module lifecycle, capability composition, policy, and system services.
+
+Portable Device IR is the canonical feature description. The MIT SDK owns the
+versioned Core/HAL/module contracts and language-neutral conformance fixtures;
+the executable reference Core belongs in a separate Ozma runtime crate because
+the SDK is intentionally interface-only. The `ozma-firmware-core` crate is the
+initial host composition prototype; it is not yet an MCU runtime and does not
+yet interpret Device IR modules. A target compiler may lower Device IR
+to native module code only when the result records its source IR digest, compiler
+and target identity, runtime ABI, and requested capabilities and passes the
+same SDK conformance fixtures as the reference execution path. The
+controller/node `ozma-component` plugin ABI is a separate mechanism and is not
+the MCU firmware module ABI.
+
 ## Design constraints
 
 - Datasheet-derived definitions must be declarative, typed, deterministic, and
@@ -196,10 +217,11 @@ does not itself implement or validate a PMSA003 artifact.
 
 ### 3. Compiler and distribution integration — embedded artifacts, standalone runner, and node control routes delivered
 
-Compile IR into a versioned artifact (or generated static registration data if
-that is the safer initial target), verify hashes/ABI/permissions, and load it
-through the standard Ozma distribution path. Keep arbitrary code outside the
-trusted device-definition format.
+Compile Device IR into a versioned feature-module artifact (or generated
+static registration data if that is the safer initial target), then compose
+it with a target HAL and Ozma Core. Verify hashes, ABI, target identity, and
+capabilities through the standard Ozma distribution path. Keep arbitrary code
+outside the trusted device-definition format.
 
 **Exit:** a packaged artifact runs through the same runtime path as built-in
 providers and rejects malformed, incompatible, or overprivileged artifacts.
@@ -243,7 +265,7 @@ UART, and IIO mappings. UART uses `--device-ir-uart-map ID` to bind the artifact
 sole UART logical ID to the already configured serial service; baud, data
 bits, parity, and stop bits must match before initialization. The runtime
 shares the service with the serial API and retains IR transfer and timeout
- bounds. ADC bindings use repeatable `--device-ir-iio-map ID:DEVICE:CHANNEL`
+bounds. ADC bindings use repeatable `--device-ir-iio-map ID:DEVICE:CHANNEL`
 entries and exact `--iio-allow` pairs; they are validated before sysfs access,
 and raw values retain raw units. SPI mappings are exact artifact logical IDs to allowlisted
 `/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md),
@@ -559,15 +581,12 @@ remain available for other bus kinds.
 paths now share one resolver and one generic I²C/UART/IIO/1-Wire sensor branch.
 The old model-name aliases remain deprecated compatibility inputs; INA226
 shunt calibration and SCD40 measurement startup become declared control name
-and typed parameter values before sensor construction. Generic sensor sampling
-also supports a mixed I²C plus GPIO-ready-input artifact when the I²C mapping
-and exact GPIO input allowlist cover the declared buses. See
-[`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md)
-and [`device-ir-mixed-i2c-gpio-sensor-acceptance.md`](device-ir-mixed-i2c-gpio-sensor-acceptance.md).
+and typed parameter values before sensor construction. See
+[`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md).
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
-operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, UART, and IIO
+operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, and UART
 mappings; other configured adapters remain available through `ozma-device-run`. The generic
 ADC fixture emits raw counts until a concrete converter's scale is supplied.
 Renode's BME280 model does not provide nonzero calibration coefficients, so

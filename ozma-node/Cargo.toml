@@ -39,6 +39,7 @@ ozma-session  = { path = "../ozma-session" }
 ozma-auth     = { path = "../ozma-auth" }
 ozma-aperture = { path = "../ozma-aperture" }
 ozma-transport = { path = "../ozma-transport" }
+ozma-turn     = { path = "../ozma-turn" }
 ozma-rtsp     = { path = "../ozma-rtsp" }
 ozma-display  = { path = "../ozma-display" }
 ozma-input    = { path = "../ozma-input" }
@@ -64,6 +65,11 @@ ozma-mesh     = { path = "../ozma-mesh" }
 ozma-multiseat = { path = "../ozma-multiseat" }
 # Deduplicated snapshot backup, placeholder VFS, and storage index.
 ozma-sync      = { path = "../ozma-sync" }
+# Signed Rust component release metadata and validation; execution remains
+# explicitly gated and is not enabled by the storage module.
+ozma-component = { path = "../ozma-component" }
+ozma-crypto = { path = "../ozma-crypto" }
+semver = { version = "1.0", features = ["serde"] }
 
 # HTTP API
 axum = { version = "0.7", features = ["json", "ws"] }
@@ -76,6 +82,10 @@ bytes = { workspace = true }
 base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
+md-5 = "0.10"
+chrono = { workspace = true }
+# RFC 3339 feed/CA overlap deadlines (already built for ozma-mesh).
+time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 
 # CLI
 clap = { version = "4", features = ["derive", "env"] }
@@ -198,3 +208,7 @@ tempfile = "3"
 ozma-client = { path = "../ozma-client" }
 ozma-device-ir = { path = "../ozma-device-ir" }
 ozma-turn = { path = "../ozma-turn", features = ["test-server"] }
+
+[[bin]]
+name = "ozma-device-ir-audit-export"
+path = "src/bin/ozma-device-ir-audit-export.rs"

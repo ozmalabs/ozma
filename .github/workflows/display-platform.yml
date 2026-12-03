@@ -140,7 +140,7 @@ jobs:
             tests/unit/controller/test_schema_conformance.py -q
       - name: Lint display Python
         run: |
-          ruff check connect/assets controller/display_config.py \
+          ruff check controller/display_config.py \
             controller/display_import_api.py controller/display_import_store.py \
             controller/display_ir.py controller/display_runtime.py \
             controller/asset_trust.py controller/asset_repository.py \

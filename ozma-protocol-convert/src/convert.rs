@@ -116,19 +116,23 @@ pub fn transport_mode_to_proto(mode: TransportMode) -> pb::TransportMode {
 /// Map a proto transport mode to the domain enum. `UNSPECIFIED` and unknown
 /// values are rejected because the domain model has no unspecified mode.
 pub fn transport_mode_from_proto(value: i32) -> Result<TransportMode, ApiError> {
-    Ok(match enum_value::<pb::TransportMode>(value, "TransportMode")? {
-        pb::TransportMode::Unspecified => {
-            return Err(invalid("TransportMode.UNSPECIFIED is not a usable transport mode"))
-        }
-        pb::TransportMode::Quic => TransportMode::Quic,
-        pb::TransportMode::Udp => TransportMode::Udp,
-        pb::TransportMode::TcpInterleaved => TransportMode::TcpInterleaved,
-        pb::TransportMode::UnixSocket => TransportMode::UnixSocket,
-        pb::TransportMode::Ssh => TransportMode::Ssh,
-        pb::TransportMode::Hls => TransportMode::Hls,
-        pb::TransportMode::Relay => TransportMode::Relay,
-        pb::TransportMode::Loopback => TransportMode::Loopback,
-    })
+    Ok(
+        match enum_value::<pb::TransportMode>(value, "TransportMode")? {
+            pb::TransportMode::Unspecified => {
+                return Err(invalid(
+                    "TransportMode.UNSPECIFIED is not a usable transport mode",
+                ))
+            }
+            pb::TransportMode::Quic => TransportMode::Quic,
+            pb::TransportMode::Udp => TransportMode::Udp,
+            pb::TransportMode::TcpInterleaved => TransportMode::TcpInterleaved,
+            pb::TransportMode::UnixSocket => TransportMode::UnixSocket,
+            pb::TransportMode::Ssh => TransportMode::Ssh,
+            pb::TransportMode::Hls => TransportMode::Hls,
+            pb::TransportMode::Relay => TransportMode::Relay,
+            pb::TransportMode::Loopback => TransportMode::Loopback,
+        },
+    )
 }
 
 /// Map a candidate kind to its proto enum value.
@@ -144,9 +148,7 @@ pub fn transport_candidate_kind_to_proto(
 
 /// Map a proto candidate kind to the domain enum. `UNSPECIFIED` and unknown
 /// values are rejected.
-pub fn transport_candidate_kind_from_proto(
-    value: i32,
-) -> Result<TransportCandidateKind, ApiError> {
+pub fn transport_candidate_kind_from_proto(value: i32) -> Result<TransportCandidateKind, ApiError> {
     Ok(
         match enum_value::<pb::TransportCandidateKind>(value, "TransportCandidateKind")? {
             pb::TransportCandidateKind::Unspecified => {
@@ -188,6 +190,8 @@ pub fn turn_relay_from_proto(relay: &pb::TurnRelay) -> Result<TurnRelay, ApiErro
         credential: relay.credential.clone(),
         transport: transport_mode_from_proto(relay.transport)?,
         ttl_seconds: relay.ttl_seconds,
+        // Runtime-only signalling; the SDK/protobuf contract has no field yet.
+        permission_ips: Vec::new(),
     })
 }
 

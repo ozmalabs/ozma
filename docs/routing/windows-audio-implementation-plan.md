@@ -356,18 +356,13 @@ Windows runtime behavior has not yet been qualified.
   [`SourceAppUserModelId`](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession.sourceappusermodelid)
   and attaches exact current stream IDs to each media session. The Audio page
   uses those transient matches to correlate a packaged media session with its
-  live audio stream. Saved application routes can use the exact AUMID selector
-  when available; route creation chooses it for packaged apps and keeps the
-  executable-path selector for other apps. Route preflight and both experimental
-  relay resolvers match the selector exactly against stream application IDs or
-  the optional AUMID. The relay verifies AUMID selectors against the opened
-  process handle with `GetApplicationUserModelId` before capture or mute; it
-  continues to verify executable selectors against the full image path.
-  Inaccessible or unpackaged processes have no AUMID and do not match a package
-  selector. No partial, case-folded, display-name, or PID match is used. This
-  improves intent resolution only; it does not apply normal saved routes or
-  establish live Windows behavior. Packaged-app and GSMTC host validation
-  remains open.
+  live audio stream and, when the executable path resolves, the saved app Plumb. The durable
+  application route selector remains the executable path;
+  inaccessible or unpackaged processes have no AUMID and remain unmatched
+  unless the user sets a separate media identity association. Matching is by
+  exact ID only, never display name or PID. This UI correlation does not route
+  audio or prove the player is controlled. Live packaged-app and GSMTC
+  validation on Windows remains open.
 - Full Windows CI run [47006071764](https://github.com/ozmalabs/ozma/actions/runs/47006071764)
   passed on `e1f6c0e` (multi-rate synchronization and QPC phase continuity).
   The collector smoke check and Windows agent job passed, including Windows
@@ -436,19 +431,6 @@ Windows runtime behavior has not yet been qualified.
   worktree with dependencies installed. This confirms the UI TypeScript compile
   and type validity for that revision; it does not exercise live Windows media
   controls, audio routing, endpoint changes, or driver behavior.
-- Windows run
-  [47024163697](https://github.com/ozmalabs/ozma/actions/runs/47024163697)
-  completed successfully at `43a76ca` (`feat(audio): match packaged media
-  sessions to streams`). The collector smoke job and Windows agent job passed:
-  agent/node checks, Windows test-target compilation, saved-route resolver,
-  process-mute notification coalescing, endpoint-loopback format/bounds tests,
-  `ozma-audio` and `ozma-agent` tests, and Windows release ZIP build/upload.
-  The read-only Windows Server 2022 collector found zero render/capture
-  endpoints, no default roles (`core_audio=partial`), and zero audio drivers.
-  This validates software compilation and tests for the AUMID matching change;
-  it does not verify live GSMTC session discovery or association, physical
-  routing, hot-plug behavior, or driver lifecycle. The run predates later
-  documentation-only commits and the unrelated device-IR commit now on `main`.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching

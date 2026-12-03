@@ -147,15 +147,15 @@ pub use mix_bus::{
     MultiSourcePcmFormat, MAX_MIX_BLOCK_FRAMES, MAX_MIX_GRAPH_OUTPUT_BYTES,
 };
 pub use model::{
-    is_valid_package_application_user_model_id, reconcile_audio_default_status, AudioBackendState,
-    AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus,
-    AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind, AudioEndpointMeter,
-    AudioEndpointMeterStatus, AudioEndpointMixFormat, AudioEndpointNotificationAvailability,
-    AudioEndpointNotificationEvent, AudioEndpointNotificationKind, AudioEndpointNotificationStatus,
-    AudioGraph, AudioGraphChanges, AudioMediaArtwork, AudioMediaCommandResult,
-    AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration,
-    AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
-    AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
+    reconcile_audio_default_status, AudioBackendState, AudioCapabilities, AudioDefaultDevices,
+    AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint,
+    AudioEndpointKind, AudioEndpointMeter, AudioEndpointMeterStatus, AudioEndpointMixFormat,
+    AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
+    AudioEndpointNotificationKind, AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges,
+    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
+    AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute, AudioRouteStatus,
+    AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream, MediaPlaybackState,
+    MediaTransportAction, MediaTransportCapabilities,
 };
 pub use multi_source_sync::{
     DriftEstimateError, MultiSourcePcmSynchronizer, QpcDriftEstimator, SourceSyncStats, SyncError,

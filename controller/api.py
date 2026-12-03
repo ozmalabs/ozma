@@ -24,14 +24,33 @@ import os
 import secrets
 import time
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from api_models import (
+    CameraListResponse,
+    CameraResponse,
+    ControllerTokenResponse,
+    GuestInvite,
+    GuestInviteResponse,
+    GuestListResponse,
+    MobileSessionResponse,
+    NodeListResponse,
+    NodeResponse,
+    NotificationListResponse,
+    PushRegisterResponse,
+    PushRegistrationListResponse,
+    ScenarioListResponse,
+    ScenarioResponse,
+    WhipSessionListResponse,
+)
 
 import asyncio
 import json
@@ -42,6 +61,20 @@ from auth import (
     AuthConfig, AuthContext, create_jwt, verify_jwt, verify_password,
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
+from turn_credentials import TurnCredentialError, TurnCredentialIssuer
+from mesh_ca import MeshCaError, MeshCaIssuer
+from mesh_revocations import (
+    DEFAULT_FEED_TTL_SECONDS,
+    MeshRevocationError,
+    MeshRevocationStore,
+    normalise_fingerprint,
+    normalise_serial,
+)
+
+if __package__:
+    from .app_host import APP_HOST_PATH, build_app_host_router
+else:
+    from app_host import APP_HOST_PATH, build_app_host_router
 
 
 def _graphql_requested() -> bool:
@@ -320,6 +353,64 @@ class DirectRegisterRequest(BaseModel):
     # QUIC mesh listener port and certificate pin (legacy bodies omit both).
     mesh_quic_port: str = ""
     mesh_quic_fingerprint: str = ""
+    # Optional PKCS#10 CSR for a controller-issued mesh CA certificate. The
+    # controller signs it only when the CA is enabled and the CSR CN/SAN match
+    # `mesh_node_id` (the mesh overlay id), falling back to `id` for older
+    # nodes. A malformed or foreign CSR never fails registration.
+    mesh_ca_csr: str = ""
+    mesh_node_id: str = ""
+
+
+class MeshCaEnrollRequest(BaseModel):
+    """Node PKCS#10 CSR enrollment before (or during) registration."""
+
+    node_id: str
+    csr: str
+
+
+class MeshRevokeRequest(BaseModel):
+    """Revoke one issued leaf by node id, fingerprint, or serial."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str = ""
+    fingerprint: str = ""
+    serial: str = ""
+    reason: str = ""
+
+
+class MeshUnrevokeRequest(BaseModel):
+    """Lift one revocation by fingerprint (or by node id's latest leaf)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str = ""
+    fingerprint: str = ""
+
+
+class MeshCaRotateRequest(BaseModel):
+    """Rotate the mesh CA and keep the previous certificate for an overlap."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    overlap_seconds: int = 7 * 24 * 60 * 60
+
+
+class MeshCaOverlapRequest(BaseModel):
+    """Set or clear the previous-CA overlap window (``0`` clears)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    overlap_seconds: int = 0
+
+
+class MeshEnrollmentTokenRequest(BaseModel):
+    """Provision a node bearer token used for mesh enrollment and prefetch."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str
+    token: str = ""
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -398,7 +489,7 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
 
     if workflow_host is None:
@@ -421,6 +512,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Authentication ---
 
     _auth = auth_config or AuthConfig(enabled=False)
+    app_host_router = None
     _signing_key = mesh_ca.controller_keypair if mesh_ca else None
     _verify_key = _signing_key.public_key if _signing_key else None
 
@@ -441,7 +533,81 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Bearer token for node HTTP APIs. Per-node registration tokens win; then
     # the controller-wide OZMA_NODE_API_TOKEN. Never log or serialize it.
     _node_api_token = (node_api_token or getattr(state, "node_api_token", "") or "").strip()
+    # Issuer for native TURN credentials; None keeps registration/endpoint typed
+    # "not configured" and never fabricates credentials.
+    _turn_issuer = turn_issuer
+    # Controller X.509 mesh CA. None keeps the node's self-signed pinning mode
+    # and makes both enrollment endpoints report a typed not-configured state.
+    _mesh_ca_issuer = mesh_ca_issuer
+    # Revocation list/feed persists beside the CA pair. It is only meaningful
+    # when the controller has a CA; the endpoints stay typed "not configured".
+    _mesh_revocations = (
+        MeshRevocationStore(_mesh_ca_issuer.directory)
+        if _mesh_ca_issuer is not None
+        else None
+    )
     clipboard_sync = ClipboardSyncQueue()
+
+    def _node_bearer_identity(request: Request) -> str:
+        """Resolve a mesh-node bearer token to a node id, or ``""``.
+
+        Only the per-node store and the controller-wide OZMA_NODE_API_TOKEN are
+        accepted. Tokens are compared constant-time and never logged.
+        """
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("bearer "):
+            return ""
+        token = header[7:].strip()
+        if not token:
+            return ""
+        node_id = state.node_tokens.find_by_token(token)
+        if node_id:
+            return node_id
+        if _node_api_token and secrets.compare_digest(token, _node_api_token):
+            return "controller"
+        return ""
+
+    def _require_mesh_node(request: Request) -> str:
+        """Enforce a node bearer token on mesh enrollment/feed endpoints.
+
+        With controller auth disabled the historical open behavior is kept so
+        a single-node development install still works. With auth enabled a
+        valid per-node token (or the controller-wide node token) is mandatory;
+        a missing/expired token is the typed ``mesh_node_token_required``.
+        """
+        if not _auth.enabled:
+            return ""
+        node_id = _node_bearer_identity(request)
+        if not node_id:
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "mesh_node_token_required",
+                    "message": (
+                        "a node bearer token is required; provision it via the "
+                        "controller registration response or the mesh enrollment "
+                        "token endpoint"
+                    ),
+                },
+            )
+        request.state.mesh_node_id = node_id
+        return node_id
+
+    def _record_issued(issued: Any) -> None:
+        if _mesh_revocations is None:
+            return
+        try:
+            _mesh_revocations.record_issued(
+                issued.node_id,
+                issued.certificate_fingerprint,
+                issued.serial_number,
+                issued.expires_at,
+            )
+        except MeshRevocationError as error:
+            # Issuance must not fail because the audit ledger is unavailable;
+            # the certificate itself is valid. Log only the typed code.
+            log.warning("Mesh CA issuance ledger write failed: %s", error.code)
+
 
     def _node_headers(node: Any | None = None) -> dict[str, str]:
         """Authorization header for a node request, or {} when unconfigured."""
@@ -459,6 +625,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/mobile/renew",
         "/api/v1/nodes/register",
         "/api/v1/nodes/heartbeat",
+        "/api/v1/mesh/ca",
+        "/api/v1/mesh/ca/enroll",
         "/api/v1/connect/status",
         "/health",
         "/docs",
@@ -470,9 +638,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/auth/logout",
         "/auth/token",
         "/auth/userinfo",
+        "/ui/setup",
+        "/ui/setup/",
     }
 
-    _AUTH_EXEMPT_PREFIXES = ("/auth/login/", "/auth/callback/", "/console/", "/terminal/", "/.well-known/")
+    _AUTH_EXEMPT_PREFIXES = (
+        "/auth/login/", "/auth/callback/", "/console/", "/terminal/", "/.well-known/",
+        "/ui/assets/", "/ui/setup-client/", "/ui/models/",
+    )
+
+    # Node-facing endpoints that accept the per-node bearer token instead of a
+    # user JWT. Enrollment itself is exempt for the bootstrap request, but the
+    # handler still *requires* the token when auth is enabled.
+    _NODE_TOKEN_PATHS = {
+        "/api/v1/turn/credentials",
+        "/api/v1/mesh/ca/revocations",
+    }
 
     # Admin-only surfaces. Handler-level checks stay in place; this is the
     # central backstop so routes on other routers cannot bypass them.
@@ -516,6 +697,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     def _required_scope(method: str, path: str) -> str:
         """Return the scope a route requires, based on method and path."""
+        esphome_prefix = "/api/v1/esphome/devices/"
+        if method == "POST" and path.startswith(esphome_prefix):
+            parts = path[len(esphome_prefix):].split("/")
+            if len(parts) >= 4 and parts[1] == "entities" and parts[-1] == "action":
+                return f"esphome.action:{parts[0]}:{'/'.join(parts[2:-1])}"
         if _path_under(path, "/api/v1/security"):
             return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
         if path in _ADMIN_SELF_PATHS:
@@ -543,6 +729,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
+        path = request.url.path
+        # Publication accepts only the dedicated app-host credential, even when
+        # dashboard auth is disabled or WireGuard normally bypasses it.
+        app_host_ingest = (
+            (request.method == "POST" and path == APP_HOST_PATH)
+            or (request.method in {"PUT", "DELETE"} and path.rpartition("/")[0] == APP_HOST_PATH)
+        )
+        if app_host_ingest:
+            if app_host_router is None:
+                return JSONResponse(status_code=404, content={"detail": "App host publication is disabled"})
+            return await call_next(request)
+
         # Auth disabled — pass everything through (default until dashboard has login flow)
         if not _auth.enabled:
             request.state.auth = AuthContext(
@@ -551,8 +749,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 auth_method="none",
             )
             return await call_next(request)
-
-        path = request.url.path
 
         # Node software inventory is telemetry, like registration/heartbeat.
         # Only the ingest POST is exempt; the GET fleet views stay authenticated.
@@ -563,8 +759,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
         node_clipboard_sync = path.startswith("/api/v1/clipboard/sync/nodes/")
 
+        # These GETs use a dedicated component_update_token checked by the
+        # distribution router. It is intentionally independent of user JWTs
+        # and the controller→node API token. No other node-component routes
+        # bypass the normal user auth middleware.
+        status_segments = path.split("/")
+        component_node_status = (
+            request.method == "POST"
+            and len(status_segments) == 7
+            and status_segments[:5] == ["", "api", "v1", "node-components", "nodes"]
+            and bool(status_segments[5])
+            and status_segments[6] == "status"
+        )
+        component_node_pull = (
+            request.method == "GET"
+            and path.startswith("/api/v1/node-components/nodes/")
+        ) or component_node_status
+
         # Skip auth for exempt paths, prefixes, and static files
-        if (path in _AUTH_EXEMPT or software_ingest or node_clipboard_sync or path.startswith("/static") or path == "/"
+        ui_shell = request.method in {"GET", "HEAD"} and path in {"/ui", "/ui/"}
+        if (path in _AUTH_EXEMPT or ui_shell or software_ingest or node_clipboard_sync or component_node_pull or path.startswith("/static") or path == "/"
                 or any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)):
             request.state.auth = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
@@ -607,6 +821,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 request.state.auth = ctx
                 return await call_next(request)
 
+        # Per-node bearer tokens are accepted only on the node-facing mesh and
+        # relay endpoints. They never expand into the dashboard API surface.
+        if path in _NODE_TOKEN_PATHS:
+            node_identity = _node_bearer_identity(request)
+            if node_identity:
+                request.state.auth = AuthContext(
+                    authenticated=True, scopes=ALL_SCOPES,
+                    source_ip=client_ip, auth_method="node",
+                )
+                request.state.mesh_node_id = node_identity
+                return await call_next(request)
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "detail": {
+                        "code": "mesh_node_token_required",
+                        "message": (
+                            "a node bearer token is required; provision it via "
+                            "the controller registration response or the mesh "
+                            "enrollment token endpoint"
+                        ),
+                    }
+                },
+            )
+
         return JSONResponse(status_code=401, content={"error": "Authentication required", "auth_enabled": True})
 
     # --- Service proxy middleware (runs after auth middleware in the stack) ---
@@ -639,7 +878,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Auth endpoints ---
 
-    @app.post("/api/v1/auth/token")
+    @app.post(
+        "/api/v1/auth/token",
+        response_model=ControllerTokenResponse,
+        response_model_exclude_unset=True,
+    )
     async def create_token(body: dict) -> dict[str, Any]:
         """Authenticate with username+password (or legacy password-only) and receive a JWT."""
         password = body.get("password", "")
@@ -1402,7 +1645,288 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if streams:
             streams.register_node(node)
         log.info("Direct registration: %s @ %s", node.id, node.host)
-        return {"ok": True, "node": node.to_dict()}
+        response: dict[str, Any] = {"ok": True, "node": node.to_dict()}
+        # Registration is deliberately auth-exempt so a fresh node can join.
+        # When controller auth is enabled, mint a per-node enrollment token once
+        # and return it here; the node persists it for mesh enrollment, the
+        # revocation feed and TURN prefetch. An already stored token is never
+        # returned again.
+        if _auth.enabled:
+            if not state.node_tokens.get(node.id):
+                enrollment_token = secrets.token_urlsafe(32)
+                state.set_node_token(node.id, enrollment_token, source="enrollment")
+                response["node_enrollment_token"] = enrollment_token
+                response["node_enrollment_token_returned_once"] = True
+            response["node_enrollment_token_required"] = True
+        if _turn_issuer is not None:
+            try:
+                response["turn_credentials"] = _turn_issuer.issue(req.id)
+            except TurnCredentialError as error:
+                # Never fail registration because relay credentials could not
+                # be issued. The typed code is logged without the secret.
+                log.warning(
+                    "TURN credentials not issued for %s: %s", node.id, error.code
+                )
+        if _mesh_ca_issuer is not None and req.mesh_ca_csr.strip():
+            mesh_node_id = req.mesh_node_id.strip() or req.id
+            try:
+                issued = _mesh_ca_issuer.sign_csr(req.mesh_ca_csr, mesh_node_id)
+                _record_issued(issued)
+                response.update(issued.to_dict())
+            except MeshCaError as error:
+                # A bad CSR must not fail registration; the node keeps its
+                # existing (self-signed or CA-issued) identity and reports the
+                # explicit trust mode. Never log CSR contents or key material.
+                log.warning(
+                    "Mesh CA certificate not issued for %s: %s", node.id, error.code
+                )
+        return response
+
+    @app.get("/api/v1/mesh/ca")
+    async def mesh_ca_status() -> dict[str, Any]:
+        """Public mesh CA certificate and fingerprint for node enrollment."""
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        return {"ok": True, **_mesh_ca_issuer.status().to_dict()}
+
+    @app.post("/api/v1/mesh/ca/enroll")
+    async def mesh_ca_enroll(request: Request, req: MeshCaEnrollRequest) -> dict[str, Any]:
+        """Sign a node CSR before the mesh QUIC listener binds.
+
+        Nodes use this when they have no CA-issued identity yet; the same
+        certificate fields are also returned by direct registration. A CSR
+        whose CN/SAN is not exactly `node_id` is rejected with a typed code.
+        With controller auth enabled the caller must present its node bearer
+        token; registration remains the auth-exempt bootstrap path.
+        """
+        _require_mesh_node(request)
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            issued = _mesh_ca_issuer.sign_csr(req.csr, req.node_id)
+        except MeshCaError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        _record_issued(issued)
+        return {"ok": True, **issued.to_dict()}
+
+    @app.get("/api/v1/mesh/ca/revocations")
+    async def mesh_ca_revocations(request: Request) -> dict[str, Any]:
+        """Return the CA-signed revocation feed for mesh nodes.
+
+        The feed body is signed with the mesh CA key, so a node verifies it
+        against the CA certificate it already trusts. ``expires_at`` is short
+        (five minutes by default); a stale feed must never be used to clear
+        revocations.
+        """
+        _require_mesh_node(request)
+        if _mesh_ca_issuer is None or _mesh_revocations is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            feed = _mesh_ca_issuer.sign_revocation_feed(
+                _mesh_revocations.entries(), ttl_seconds=DEFAULT_FEED_TTL_SECONDS
+            )
+        except MeshRevocationError as error:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        return {"ok": True, **feed}
+
+    def _resolve_revocation_target(
+        node_id: str, fingerprint: str, serial: str
+    ) -> tuple[str, str]:
+        node_id = (node_id or "").strip()
+        fingerprint = (fingerprint or "").strip()
+        serial = (serial or "").strip()
+        if node_id:
+            if _mesh_revocations is None:
+                raise HTTPException(status_code=404, detail="mesh CA is not configured")
+            leaf = _mesh_revocations.latest_issued(node_id)
+            if leaf is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail={"code": "mesh_leaf_not_found", "message": "no issued leaf for node"},
+                )
+            return leaf.fingerprint, leaf.serial
+        if fingerprint:
+            try:
+                return normalise_fingerprint(fingerprint), (
+                    normalise_serial(serial) if serial else ""
+                )
+            except MeshRevocationError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": error.code, "message": str(error)},
+                ) from error
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "mesh_revocation_target_missing",
+                "message": "supply node_id or fingerprint",
+            },
+        )
+
+    @app.post("/api/v1/mesh/ca/revoke")
+    async def mesh_ca_revoke(request: Request, req: MeshRevokeRequest) -> dict[str, Any]:
+        """Revoke one issued leaf by node id, fingerprint, or serial (admin)."""
+        _require_scope(request, SCOPE_ADMIN)
+        if _mesh_revocations is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        fingerprint, serial = _resolve_revocation_target(
+            req.node_id, req.fingerprint, req.serial
+        )
+        try:
+            entry = _mesh_revocations.revoke(
+                fingerprint, serial or None, req.reason
+            )
+        except MeshRevocationError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        log.info("Revoked mesh leaf %s", entry.fingerprint)
+        return {"ok": True, "revoked": entry.to_dict()}
+
+    @app.post("/api/v1/mesh/ca/unrevoke")
+    async def mesh_ca_unrevoke(
+        request: Request, req: MeshUnrevokeRequest
+    ) -> dict[str, Any]:
+        """Lift one revocation by fingerprint (or the node's latest leaf)."""
+        _require_scope(request, SCOPE_ADMIN)
+        if _mesh_revocations is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        fingerprint, _serial = _resolve_revocation_target(
+            req.node_id, req.fingerprint, ""
+        )
+        try:
+            removed = _mesh_revocations.unrevoke(fingerprint)
+        except MeshRevocationError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        log.info("Unrevoked mesh leaf %s", fingerprint)
+        return {"ok": True, "fingerprint": fingerprint, "unrevoked": removed}
+
+    @app.post("/api/v1/mesh/ca/rotate")
+    async def mesh_ca_rotate(
+        request: Request, req: MeshCaRotateRequest
+    ) -> dict[str, Any]:
+        """Rotate the mesh CA, keeping the previous cert for an overlap."""
+        _require_scope(request, SCOPE_ADMIN)
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            status = _mesh_ca_issuer.rotate(req.overlap_seconds)
+        except MeshCaError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        log.info(
+            "Rotated mesh CA to %s (previous overlap %ss)",
+            status.ca_fingerprint,
+            req.overlap_seconds,
+        )
+        return {"ok": True, **status.to_dict()}
+
+    @app.post("/api/v1/mesh/ca/overlap")
+    async def mesh_ca_overlap(
+        request: Request, req: MeshCaOverlapRequest
+    ) -> dict[str, Any]:
+        """Set or clear the previous-CA overlap window (admin)."""
+        _require_scope(request, SCOPE_ADMIN)
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            status = _mesh_ca_issuer.set_overlap(req.overlap_seconds)
+        except MeshCaError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        return {"ok": True, **status.to_dict()}
+
+    @app.post("/api/v1/mesh/ca/enrollment-token")
+    async def mesh_enrollment_token(
+        request: Request, req: MeshEnrollmentTokenRequest
+    ) -> dict[str, Any]:
+        """Provision/rotate the bearer token a node uses for mesh enrollment.
+
+        This endpoint is admin-only and works before the node has registered,
+        unlike ``/api/v1/nodes/{id}/token``. The generated token is returned
+        once; the node persists it and sends it on enrollment, revocation-feed
+        and TURN-credential requests. Never log the response.
+        """
+        _require_scope(request, SCOPE_ADMIN)
+        node_id = req.node_id.strip()
+        if not node_id:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "mesh_node_id_invalid", "message": "node_id is required"},
+            )
+        supplied = req.token.strip()
+        token = supplied or secrets.token_urlsafe(32)
+        changed = state.set_node_token(node_id, token, source="enrollment")
+        result: dict[str, Any] = {
+            "ok": True,
+            "node_id": node_id,
+            "changed": changed,
+            "source": "enrollment",
+            **state.token_metadata(node_id),
+        }
+        if not supplied:
+            result["token"] = token
+            result["token_returned_once"] = True
+            result["notice"] = (
+                "Store this token on the node now; it is not returned again."
+            )
+        return result
 
     @app.post("/api/v1/nodes/heartbeat")
     async def node_heartbeat(body: dict) -> dict[str, Any]:
@@ -1417,7 +1941,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node.last_seen = time.monotonic()
         return {"ok": True}
 
-    @app.get("/api/v1/nodes")
+    @app.get(
+        "/api/v1/nodes",
+        response_model=NodeListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_nodes(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         active = state.active_node_id
@@ -1438,7 +1966,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "active_node_id": active,
         }
 
-    @app.get("/api/v1/nodes/{node_id}")
+    @app.get(
+        "/api/v1/nodes/{node_id}",
+        response_model=NodeResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_node(request: Request, node_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
@@ -2166,6 +2698,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         method: str = "GET",
         body: dict | None = None,
         timeout: float = 5.0,
+        *,
+        bound_node: NodeInfo | None = None,
     ) -> tuple[int, Any]:
         """Proxy a request and return the node's HTTP status plus decoded body.
 
@@ -2174,7 +2708,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         """
         import urllib.error
         import urllib.request
-        node = state.nodes.get(node_id)
+        node = bound_node if bound_node is not None else state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         url = _registered_node_api_url(node, path)
@@ -2562,6 +3096,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Native session proxy -------------------------------------------------
 
+    if __package__:
+        from .setup_sessions import ALTERNATIVE, SetupPlan
+    else:
+        from setup_sessions import ALTERNATIVE, SetupPlan
+
+    setup_plans: dict[str, SetupPlan] = {}
+
     _SESSION_SPEC_FIELDS = {
         "tracks", "audio", "input", "privacy", "transport", "ttl_seconds", "quality",
     }
@@ -2694,16 +3235,19 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail="Node returned an invalid session response")
         return JSONResponse(status_code=status, content=payload)
 
-    def _assert_session_owner(payload: Any, ctx: AuthContext) -> None:
+    def _assert_session_owner(payload: Any, ctx: AuthContext, *, allow_admin: bool = True) -> None:
         session = payload.get("session") if isinstance(payload, dict) else None
-        principal = session.get("principal") if isinstance(session, dict) else None
+        spec = session.get("spec") if isinstance(session, dict) else None
+        principal = spec.get("principal") if isinstance(spec, dict) else (
+            session.get("principal") if isinstance(session, dict) else None
+        )
         expected, _ = _session_identity(ctx)
-        if principal != expected and not has_scope(ctx, SCOPE_ADMIN):
+        if principal != expected and not (allow_admin and has_scope(ctx, SCOPE_ADMIN)):
             raise HTTPException(status_code=403, detail="This session belongs to another controller identity")
 
     def _safe_native_session_id(session_id: str) -> str:
         if (
-            not session_id or len(session_id) > 128
+            not session_id or session_id in {".", ".."} or len(session_id) > 128
             or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for char in session_id)
         ):
             raise HTTPException(status_code=400, detail="Invalid session id")
@@ -2730,6 +3274,97 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         status, payload = await _proxy_node_response(node_id, "/api/v1/sessions", "POST", spec)
         return _session_response(status, payload)
 
+    def _setup_residual(status: int, requirement: str, reason: str) -> JSONResponse:
+        return JSONResponse(status_code=status, content={"error": reason, "details": {"residuals": [{
+            "requirement": requirement, "reason": reason,
+            "recourse": "Check the selected target and review a fresh Setup plan.",
+        }]}})
+
+    @app.post("/api/v1/nodes/{node_id}/setup-plans")
+    async def preview_setup_session(request: Request, node_id: str, body: dict[str, Any]) -> Any:
+        node, ctx = _session_node(request, node_id, SCOPE_WRITE)
+        if set(body) - {"expected_input_owner"} != {"source", "control", "audio", "microphone", "clipboard", "quality", "ttl_seconds"} or any(
+            type(body[field]) is not bool for field in ("control", "audio", "microphone", "clipboard")
+        ):
+            raise HTTPException(400, "Supply only Setup choices; identity and grants are server-owned.")
+        if body["source"] != "controller":
+            return _setup_residual(422, "source", "The direct native route is only available from this controller's client.")
+        if body["audio"] or body["microphone"] or body["clipboard"]:
+            return _setup_residual(422, "capabilities", "This native Setup plan supports picture and optional keyboard/mouse only.")
+        choices = _validate_session_spec({name: body[name] for name in ("quality", "ttl_seconds")})
+        if not isinstance(choices["quality"], dict) or set(choices["quality"]) != _SESSION_QUALITY_FIELDS:
+            raise HTTPException(400, "Specify both video quality ceilings.")
+        choices["control"] = body["control"]
+        if "expected_input_owner" in body:
+            owner = body["expected_input_owner"]
+            if not isinstance(owner, str) or not body["control"]:
+                raise HTTPException(400, "A replacement requires a control session ID.")
+            choices["expected_input_owner"] = _safe_native_session_id(owner)
+        if "expected_input_owner" in choices:
+            owner_status, current = await _proxy_node_response(
+                node_id, f"/api/v1/sessions/{owner}", bound_node=node,
+            )
+            if owner_status >= 400:
+                return _setup_residual(409, "input", "The target could not confirm the current Setup session.")
+            _assert_session_owner(current, ctx, allow_admin=False)
+            if (current.get("setup") or {}).get("owns_input") is not True:
+                return _setup_residual(409, "input", "The current Setup session no longer owns target input.")
+        try:
+            status, binding = await _proxy_node_response(node_id, "/api/v1/sessions/setup", bound_node=node)
+        except HTTPException as error:
+            return _setup_residual(error.status_code, "target", str(error.detail))
+        if status in (404, 405):
+            return _setup_residual(501, "target", "This target does not implement native Setup plans.")
+        if status >= 400:
+            return _session_response(status, binding)
+        principal, client_id = _session_identity(ctx)
+        try:
+            candidate = SetupPlan.from_binding(principal, client_id, node_id,
+                _registered_node_api_url(node, "/api/v1/sessions/setup"), binding, choices)
+            clock = datetime.now(timezone.utc)
+            observed_at = datetime.fromisoformat(candidate.plan["valid_from"])
+            if not observed_at <= clock < candidate.expires_at:
+                raise ValueError("The target observation is stale or its clock is ahead of the controller.")
+        except (KeyError, TypeError, ValueError) as error:
+            return _setup_residual(409, "target", str(error))
+        for plan_id, plan in list(setup_plans.items()):
+            if plan.expires_at <= clock:
+                del setup_plans[plan_id]
+        if len(setup_plans) >= 256:
+            return _setup_residual(503, "plan", "Too many Setup previews are awaiting expiry. Try again shortly.")
+        setup_plans[candidate.plan["plan_id"]] = candidate
+        return {"plan": candidate.plan, "capture_name": binding["capture_name"], "browser": candidate.browser,
+                "expected_input_owner": candidate.expected_input_owner}
+
+    @app.post("/api/v1/nodes/{node_id}/setup-plans/{plan_id}/accept")
+    async def accept_setup_session(request: Request, node_id: str, plan_id: str, body: dict[str, Any]) -> Any:
+        node, ctx = _session_node(request, node_id, SCOPE_WRITE)
+        if set(body) != {"alternative_id"}:
+            raise HTTPException(400, "Only the reviewed alternative ID may be submitted.")
+        candidate = setup_plans.get(plan_id)
+        principal, _ = _session_identity(ctx)
+        api_url = _registered_node_api_url(node, "/api/v1/sessions/setup")
+        if (candidate is None or candidate.expires_at <= datetime.now(timezone.utc)
+                or candidate.principal != principal or candidate.node_id != node_id
+                or candidate.api_url != api_url or body["alternative_id"] != ALTERNATIVE):
+            return _setup_residual(409, "plan", "This plan is stale or does not match the approved target, requester or route.")
+        try:
+            admission = {"plan": candidate.plan, "alternative_id": ALTERNATIVE}
+            if candidate.expected_input_owner is not None:
+                admission["expected_input_owner"] = candidate.expected_input_owner
+            status, payload = await _proxy_node_response(node_id, "/api/v1/sessions/setup", "POST", {
+                "spec": candidate.spec,
+                "admission": admission,
+            }, bound_node=node)
+        except HTTPException as error:
+            return _setup_residual(error.status_code, "target", "The target did not confirm admission. Retry this same plan to recover its result.")
+        if status in (401, 403):
+            return _setup_residual(502, "authority", _node_auth_error(status))
+        details = payload.get("details") if isinstance(payload, dict) else None
+        if status >= 400 and isinstance(payload, dict) and not (isinstance(details, dict) and details.get("residuals")):
+            return _setup_residual(status, "admission", payload.get("message") or payload.get("error") or "The target refused admission.")
+        return _session_response(status, payload)
+
     @app.get("/api/v1/nodes/{node_id}/sessions/{session_id}")
     async def get_node_session(request: Request, node_id: str, session_id: str) -> Any:
         """Inspect a native session and its aperture receipt."""
@@ -2749,14 +3384,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _node, ctx = _session_node(request, node_id, SCOPE_WRITE)
         session_id = _safe_native_session_id(session_id)
         status, current = await _proxy_node_response(
-            node_id, f"/api/v1/sessions/{session_id}", "GET"
+            node_id, f"/api/v1/sessions/{session_id}", "GET", bound_node=_node
         )
         if status >= 400:
             return _session_response(status, current)
         _assert_session_owner(current, ctx)
         status, payload = await _proxy_node_response(
-            node_id, f"/api/v1/sessions/{session_id}/{action}", "POST", body
+            node_id, f"/api/v1/sessions/{session_id}/{action}", "POST", body, bound_node=_node
         )
+        if action == "start" and status < 400 and isinstance(payload, dict) and payload.get("setup"):
+            transports = (payload.get("offer") or {}).get("transports", [])
+            browser = next((entry for entry in transports if entry.get("alpn") == "h3"), None)
+            if browser:
+                cert_status, cert = await _proxy_node_response(node_id, "/api/v1/webtransport", bound_node=_node)
+                if (cert_status == 200 and isinstance(cert, dict)
+                        and cert.get("fingerprint") == browser.get("certificate_fingerprint")
+                        and isinstance(cert.get("certificate_der_base64"), str)):
+                    payload["browser_certificate"] = cert["certificate_der_base64"]
         return _session_response(status, payload)
 
     @app.post("/api/v1/nodes/{node_id}/sessions/{session_id}/start")
@@ -3419,6 +4063,66 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_READ)
         return {"iceServers": list(webrtc_ice_servers or [])}
 
+    @app.get("/api/v1/turn/credentials")
+    async def get_turn_credentials(
+        request: Request,
+        node_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Issue short-lived RFC 8489 TURN credentials.
+
+        The credential is scoped to one node or session. It is returned only
+        here (and in the direct-registration response); the HMAC secret is
+        never returned or logged. With controller auth enabled only a node
+        bearer token is accepted: the endpoint is part of the node bootstrap
+        surface, not the dashboard.
+        """
+        node_identity = _node_bearer_identity(request)
+        if _auth.enabled and not node_identity:
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "mesh_node_token_required",
+                    "message": (
+                        "a node bearer token is required; provision it via the "
+                        "controller registration response or the mesh enrollment "
+                        "token endpoint"
+                    ),
+                },
+            )
+        ctx = _require_scope(request, SCOPE_READ)
+        if node_id and session_id:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "turn_subject_invalid",
+                    "message": "supply node_id or session_id, not both",
+                },
+            )
+        if _turn_issuer is None:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "turn_not_configured",
+                    "message": "TURN credential issuance is not configured",
+                },
+            )
+        subject = (
+            node_id
+            or session_id
+            or (node_identity if node_identity != "controller" else "")
+            or getattr(ctx, "user_id", "")
+            or ""
+        ).strip()
+        try:
+            return _turn_issuer.issue(subject)
+        except TurnCredentialError as error:
+            status = 400 if error.code.startswith("turn_subject") else 503
+            raise HTTPException(
+                status_code=status,
+                detail={"code": error.code, "message": str(error)},
+            ) from None
+
     # --- Routing graph endpoints (Phase 1: observational) ---
 
     # Experimental Network IR inventory. These routes expose only normalized,
@@ -3473,10 +4177,50 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                               for r in result.residuals]}
 
     @app.get("/api/v1/graph")
-    async def get_graph(request: Request) -> dict[str, Any]:
+    async def get_graph(
+        request: Request, include_peripherals: bool = False, sensor_node: str | None = None,
+    ) -> dict[str, Any]:
         """Return the current routing graph (devices, ports, links)."""
         _require_scope(request, SCOPE_READ)
-        return state.routing_graph.to_dict()
+        snapshot = state.routing_graph.to_dict()
+        if not include_peripherals and sensor_node is None:
+            return snapshot
+
+        from routing.device_projection import load_device_catalog, project_local_usb, project_node_sensor
+        from routing.graph import RoutingGraph
+
+        projection = RoutingGraph()
+        residuals = []
+        if sensor_node is not None:
+            # Enforce ownership before forwarding the node's bearer token.
+            try:
+                node, _ = _session_node(request, sensor_node, SCOPE_READ)
+                status, payload = await _proxy_node_response(sensor_node, "/sensors")
+                if state.nodes.get(sensor_node) is not node:
+                    status, payload = 503, None
+            except HTTPException as error:
+                status, payload = error.status_code, None
+            residuals.extend(project_node_sensor(projection, f"node:{sensor_node}", status, payload))
+        if include_peripherals:
+            catalog = []
+            try:
+                catalog = load_device_catalog(os.environ.get("OZMA_DEVICE_CATALOG"))
+            except (OSError, ValueError) as error:
+                log.warning("Device catalog unavailable: %s", error)
+                residuals.append({
+                    "requirement": "model_identity",
+                    "reason": "Device catalog could not be loaded.",
+                    "recourse": "Check OZMA_DEVICE_CATALOG on the controller.",
+                })
+            residuals.extend(await asyncio.to_thread(project_local_usb, projection, catalog))
+
+        projected = projection.to_dict()
+        for key in ("devices", "links"):
+            snapshot[key].extend(projected[key])
+        for key, count in projected["stats"].items():
+            snapshot["stats"][key] += count
+        snapshot["device_residuals"] = residuals
+        return snapshot
 
     @app.get("/api/v1/graph/devices")
     async def list_graph_devices(request: Request) -> dict[str, Any]:
@@ -3999,7 +4743,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Scenario endpoints ---
 
-    @app.get("/api/v1/scenarios")
+    @app.get(
+        "/api/v1/scenarios",
+        response_model=ScenarioListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_scenarios(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         return {
@@ -4007,7 +4755,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "active_id": scenarios.active_id,
         }
 
-    @app.get("/api/v1/scenarios/{scenario_id}")
+    @app.get(
+        "/api/v1/scenarios/{scenario_id}",
+        response_model=ScenarioResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_scenario(request: Request, scenario_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         s = scenarios.get(scenario_id)
@@ -7929,7 +8681,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Camera endpoints ---
 
-    @app.get("/api/v1/cameras")
+    @app.get(
+        "/api/v1/cameras",
+        response_model=CameraListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_cameras(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         if not camera_mgr:
@@ -7939,7 +8695,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "privacy_notice": "Camera streams may record individuals. Ensure all parties are aware of recording. Access is logged.",
         }
 
-    @app.get("/api/v1/cameras/{camera_id}")
+    @app.get(
+        "/api/v1/cameras/{camera_id}",
+        # ``camera_id == "whip"`` aliases the WHIP session list for older
+        # clients; every other id returns a camera.
+        response_model=CameraResponse | WhipSessionListResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_camera(request: Request, camera_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         # Route /cameras/whip is a WHIP session list — forward to that handler
@@ -8192,7 +8954,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- WHIP (mobile camera ingest) endpoints ---
 
-    @app.get("/api/v1/cameras/whip")
+    @app.get("/api/v1/cameras/whip", response_model=WhipSessionListResponse)
     async def whip_sessions_list(request: Request) -> dict[str, Any]:
         """List active WHIP (WebRTC HTTP Ingest Protocol) sessions."""
         _require_scope(request, SCOPE_READ)
@@ -8292,7 +9054,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await mobile_cam.end_session(session_id)
         return {"ok": True}
 
-    @app.get("/api/v1/cameras/whip/{session_id}")
+    @app.get(
+        "/api/v1/cameras/whip/{session_id}",
+        response_model=MobileSessionResponse,
+    )
     async def whip_get(request: Request, session_id: str) -> dict[str, Any]:
         """Get stats/status for a WHIP session."""
         _require_scope(request, SCOPE_READ)
@@ -9868,7 +10633,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Notification endpoints ---
 
-    @app.get("/api/v1/notifications")
+    @app.get(
+        "/api/v1/notifications",
+        response_model=NotificationListResponse,
+    )
     async def notification_list(request: Request) -> dict[str, Any]:
         """Return notification list.
 
@@ -9920,7 +10688,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # registrations (e.g. connected agents) are handled.
     _push_registrations: dict[str, dict[str, Any]] = {}
 
-    @app.post("/api/v1/push/register")
+    @app.post("/api/v1/push/register", response_model=PushRegisterResponse)
     async def push_register(request: Request, body: dict = {}) -> dict[str, Any]:
         """Register a mobile device token for push notifications.
 
@@ -9985,7 +10753,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await _broadcast({"type": "push.unregistered", "device_token": device_token})
         return {"ok": True}
 
-    @app.get("/api/v1/push/registrations")
+    @app.get(
+        "/api/v1/push/registrations",
+        response_model=PushRegistrationListResponse,
+    )
     async def push_list_registrations(request: Request) -> dict[str, Any]:
         """List all registered device tokens (admin view)."""
         _require_scope(request, SCOPE_READ)
@@ -10045,7 +10816,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         base = str(request.base_url).rstrip("/")
         return f"{base}/invite/{invite_id}?token={token}"
 
-    @app.get("/api/v1/guests")
+    @app.get("/api/v1/guests", response_model=GuestListResponse)
     async def guest_list(request: Request) -> dict[str, Any]:
         """List all guest invites (active + expired, not revoked unless ?include_revoked=1)."""
         _require_scope(request, SCOPE_READ)
@@ -10056,7 +10827,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ]
         return {"invites": invites}
 
-    @app.post("/api/v1/guests/invite")
+    @app.post("/api/v1/guests/invite", response_model=GuestInviteResponse)
     async def guest_create_invite(request: Request, body: dict = {}) -> dict[str, Any]:
         """Create a new guest camera-only invite link.
 
@@ -10100,7 +10871,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await _broadcast({"type": "guest.invite.created", "invite_id": invite_id, "label": label})
         return {"ok": True, "invite": public_invite}
 
-    @app.get("/api/v1/guests/invite/{invite_id}")
+    @app.get("/api/v1/guests/invite/{invite_id}", response_model=GuestInvite)
     async def guest_get_invite(request: Request, invite_id: str) -> dict[str, Any]:
         """Get a single invite by ID."""
         _require_scope(request, SCOPE_READ)
@@ -15227,6 +15998,43 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     software_inventory = SoftwareInventoryManager()
     app.include_router(_software_router(software_inventory))
 
+    # ESPHome Native API bridge. Per-device credentials are persisted in the
+    # private controller state directory; mutating entity routes require an
+    # explicit named, entity-specific scope.
+    from esphome_bridge import (
+        AioEsphomeNativeApiClient as _AioEsphomeNativeApiClient,
+        ReadOnlyBridge as _ReadOnlyEsphomeBridge,
+    )
+    from esphome_bridge_api import build_router as _esphome_bridge_router
+    def _require_esphome_scope(request: Request, scope: str) -> AuthContext:
+        if scope.startswith("esphome.action:"):
+            ctx = getattr(request.state, "auth", None)
+            if not ctx or not ctx.authenticated:
+                raise HTTPException(401, "Authentication required")
+            # Admin and WireGuard base roles do not silently grant remote
+            # device actions; each action must appear as an explicit scope.
+            if scope not in ctx.scopes:
+                raise HTTPException(403, f"Scope '{scope}' required")
+            return ctx
+        return _require_scope(request, scope)
+
+    esphome_bridge = _ReadOnlyEsphomeBridge(
+        lambda address, credential, port: _AioEsphomeNativeApiClient(
+            address, credential, port=port
+        ),
+        action_ledger_path=(
+            Path(os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state"))
+            / "ozma/esphome-action-requests.json"
+        ),
+        enrollment_store_path=(
+            Path(os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state"))
+            / "ozma/esphome-enrollments.json"
+        ),
+    )
+    app.include_router(
+        _esphome_bridge_router(esphome_bridge, require_scope=_require_esphome_scope)
+    )
+
     # Display platform: one runtime, three routers.  The runtime owns the
     # asset repository and import store; routers stay mounted when a feature
     # is off so callers get a typed 503 instead of a misleading 404.
@@ -15366,6 +16174,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     )
     app.state.app_registry = _app_registry
     app.include_router(_build_ozma_apps_router(_app_registry, controls=controls))
+    app_host_router = build_app_host_router(_app_registry)
+    if app_host_router is not None:
+        app.include_router(app_host_router)
 
     # Display Shaders and Modifiers (/api/v1/display/effects/*)
     try:
@@ -15446,9 +16257,76 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _gql_add_graphiql_route(graphql_router, state, _auth)
         app.include_router(graphql_router, prefix="")
 
+    # Rust node component delivery is distinct from the controller's Python
+    # component manager above. Nodes pull only assigned releases with a
+    # dedicated per-node component_update_token.
+    try:
+        from node_component_distribution import (
+            NodeComponentReleaseStore as _NodeComponentReleaseStore,
+            build_router as _build_node_component_router,
+        )
+    except ImportError:
+        from .node_component_distribution import (
+            NodeComponentReleaseStore as _NodeComponentReleaseStore,
+            build_router as _build_node_component_router,
+        )
+    _node_component_store = _NodeComponentReleaseStore()
+    _component_catalog_signing_key = None
+    _component_catalog_key_path = os.environ.get("OZMA_COMPONENT_CATALOG_SIGNING_KEY", "").strip()
+    if _component_catalog_key_path:
+        try:
+            from transport import IdentityKeyPair as _IdentityKeyPair
+        except ImportError:
+            from .transport import IdentityKeyPair as _IdentityKeyPair
+        _key_bytes = Path(_component_catalog_key_path).expanduser().read_bytes()
+        if len(_key_bytes) != 64:
+            try:
+                _key_bytes = bytes.fromhex(_key_bytes.decode("ascii").strip())
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise RuntimeError("OZMA_COMPONENT_CATALOG_SIGNING_KEY must contain a 64-byte key or 128 hex characters") from exc
+        _component_catalog_signing_key = _IdentityKeyPair.from_private_bytes(_key_bytes)
+    _component_catalog_key_id = os.environ.get("OZMA_COMPONENT_CATALOG_KEY_ID", "controller").strip()
+    app.state.node_component_distribution = _node_component_store
+
+    def _require_node_component_admin(request: Request, scope: str) -> AuthContext:
+        # Publishing native libraries and provisioning node update credentials
+        # must never inherit the controller's development-mode auth bypass.
+        if not _auth.enabled:
+            raise HTTPException(503, "node component administration requires controller authentication")
+        return _require_scope(request, scope)
+
+    app.include_router(
+        _build_node_component_router(
+            _node_component_store,
+            _require_node_component_admin,
+            SCOPE_ADMIN,
+            _component_catalog_signing_key,
+            _component_catalog_key_id,
+        )
+    )
+
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
+        @app.get("/ui/setup", include_in_schema=False)
+        @app.get("/ui/setup/", include_in_schema=False)
+        async def setup_page() -> FileResponse:
+            index = static_dir / "ui" / "index.html"
+            if not index.is_file():
+                raise HTTPException(404, "The controller UI bundle is not installed")
+            return FileResponse(index)
+
+        @app.get("/ui/setup-client/{asset}", include_in_schema=False)
+        async def setup_client_asset(asset: str) -> FileResponse:
+            if asset not in {"ozma_web.js", "ozma_web_bg.wasm"}:
+                raise HTTPException(404)
+            bundled = static_dir / "ui" / "setup-client" / asset
+            source_build = Path(__file__).resolve().parent.parent / "web" / "pkg" / asset
+            path = bundled if bundled.is_file() else source_build
+            if not path.is_file():
+                raise HTTPException(404, "The Ozma WebTransport client bundle is not installed")
+            return FileResponse(path, media_type="application/wasm" if asset.endswith(".wasm") else "text/javascript")
+
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
     return app

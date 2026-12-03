@@ -2,7 +2,7 @@
 //! Datasheet transcript for the read-only STUSB4500 status artifact.
 
 use ozma_device_ir::{
-    Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value, compile, decode_artifact,
+    compile, decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Value,
 };
 use std::collections::VecDeque;
 
@@ -44,18 +44,16 @@ fn reads_only_non_read_clear_status_registers_and_decodes_datasheet_fields() {
     );
     assert!(artifact.spec.program.init.is_empty());
     assert!(artifact.spec.program.controls.is_empty());
-    assert!(
-        artifact
-            .spec
-            .program
-            .sample
-            .iter()
-            .take(3)
-            .all(|step| matches!(step,
-                ozma_device_ir::Step::WriteRead { write, read_length: 1, .. }
-                    if write.len() == 1 && matches!(write[0], 0x0e | 0x11 | 0x15)
-            ))
-    );
+    assert!(artifact
+        .spec
+        .program
+        .sample
+        .iter()
+        .take(3)
+        .all(|step| matches!(step,
+            ozma_device_ir::Step::WriteRead { write, read_length: 1, .. }
+                if write.len() == 1 && matches!(write[0], 0x0e | 0x11 | 0x15)
+        )));
 
     let mut instance = DeviceInstance::new(&artifact.spec).unwrap();
     let mut io = Transcript(VecDeque::from([

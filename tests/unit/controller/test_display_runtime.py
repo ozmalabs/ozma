@@ -8,10 +8,8 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from asset_repository import AssetRepository, build_router as build_asset_router
+from asset_repository import AssetRepository
+from asset_repository import build_router as build_asset_router
 from display_config import DisplayConfig, DisplayConfigError
 from display_import_api import build_router as build_import_router
 from display_import_store import ImportStore
@@ -20,6 +18,8 @@ from display_runtime import (
     build_config_router,
     build_runtime,
 )
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.unit
 

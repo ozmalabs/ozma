@@ -473,7 +473,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires a live PipeWire session; proves sink-monitor delivery, not guest capture"]
     async fn live_vban_frames_reach_the_exact_managed_sink_monitor() {
-        use ozma_proto::vban::{SAMPLE_RATES, VbanHeader};
+        use ozma_proto::vban::{VbanHeader, SAMPLE_RATES};
         use tokio::process::Command;
 
         let sink = format!("ozma-vban-test-{}", std::process::id());

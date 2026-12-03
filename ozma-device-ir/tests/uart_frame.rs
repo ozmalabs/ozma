@@ -1,17 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-use ozma_device_ir::{Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, DeviceSpec, Value, compile, decode_artifact};
+use ozma_device_ir::{
+    compile, decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, DeviceSpec,
+    Value,
+};
 
 struct Transcript(Option<Vec<u8>>);
 impl DeviceIo for Transcript {
-    fn perform(&mut self, binding: &BusBinding, action: BusAction) -> Result<Option<Value>, String> {
+    fn perform(
+        &mut self,
+        binding: &BusBinding,
+        action: BusAction,
+    ) -> Result<Option<Value>, String> {
         assert_eq!(binding.id, "uart0");
         assert!(matches!(binding.bus, Bus::Uart { .. }));
-        assert_eq!(action, BusAction::UartReadFrame {
-            sync_prefix: vec![0x42, 0x4d], frame_length: 4, max_scan_bytes: 8, timeout_ms: 50,
-        });
+        assert_eq!(
+            action,
+            BusAction::UartReadFrame {
+                sync_prefix: vec![0x42, 0x4d],
+                frame_length: 4,
+                max_scan_bytes: 8,
+                timeout_ms: 50,
+            }
+        );
         Ok(Some(Value::Bytes(self.0.take().unwrap())))
     }
-    fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String> { assert_eq!(milliseconds, 0); Ok(()) }
+    fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String> {
+        assert_eq!(milliseconds, 0);
+        Ok(())
+    }
 }
 
 fn spec() -> DeviceSpec {
@@ -31,13 +47,20 @@ fn uart_frame_operation_compiles_and_captures_exact_frame() {
     assert_eq!(artifact.runtime_abi, ozma_device_ir::DEVICE_RUNTIME_ABI);
     let mut instance = DeviceInstance::new(&artifact.spec).unwrap();
     instance.initialize(&mut Transcript(None)).unwrap();
-    let result = instance.sample(&mut Transcript(Some(vec![0x42, 0x4d, 0, 0x1c]))).unwrap();
+    let result = instance
+        .sample(&mut Transcript(Some(vec![0x42, 0x4d, 0, 0x1c])))
+        .unwrap();
     assert_eq!(result.values.get("frame"), Some(&Value::Integer(28)));
 }
 
 #[test]
 fn uart_frame_rejects_empty_or_oversized_prefix_and_excess_scan() {
-    for (key, value) in [("sync_prefix", "[]"), ("sync_prefix", "[1,2,3,4,5]"), ("max_scan_bytes", "0"), ("max_scan_bytes", "65537")] {
+    for (key, value) in [
+        ("sync_prefix", "[]"),
+        ("sync_prefix", "[1,2,3,4,5]"),
+        ("max_scan_bytes", "0"),
+        ("max_scan_bytes", "65537"),
+    ] {
         let mut value_spec = serde_json::to_value(spec()).unwrap();
         value_spec["program"]["sample"][0][key] = serde_json::from_str(value).unwrap();
         let bad: DeviceSpec = serde_json::from_value(value_spec).unwrap();
@@ -46,5 +69,8 @@ fn uart_frame_rejects_empty_or_oversized_prefix_and_excess_scan() {
     let mut too_small = serde_json::to_value(spec()).unwrap();
     too_small["limits"]["max_transfer_bytes"] = 11.into();
     let too_small: DeviceSpec = serde_json::from_value(too_small).unwrap();
-    assert!(compile(&too_small).is_err(), "scan plus frame must count against transfer budget");
+    assert!(
+        compile(&too_small).is_err(),
+        "scan plus frame must count against transfer budget"
+    );
 }

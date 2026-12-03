@@ -28,6 +28,7 @@ struct State {
     startup_control: Option<(String, BTreeMap<String, IrValue>)>,
     startup_control_done: bool,
     latest: Option<Reading>,
+    latest_sample_succeeded: bool,
     history: VecDeque<Reading>,
 }
 
@@ -39,6 +40,7 @@ pub struct DeviceIrSensor {
     device_id: String,
     sampling_interval: Duration,
     outputs: BTreeMap<String, Output>,
+    provider_evidence: Option<Value>,
     state: Mutex<State>,
 }
 
@@ -116,31 +118,24 @@ impl DeviceIrSensor {
         let object = json
             .as_object()
             .ok_or_else(|| "--device-ir-startup-params must be a JSON object".to_owned())?;
-        let declaration = artifact
-            .spec
-            .program
-            .controls
-            .get(control)
-            .ok_or_else(|| {
-                format!(
-                    "device IR artifact `{}` has no control `{control}`",
-                    artifact.device_id
-                )
-            })?;
+        let declaration = artifact.spec.program.controls.get(control).ok_or_else(|| {
+            format!(
+                "device IR artifact `{}` has no control `{control}`",
+                artifact.device_id
+            )
+        })?;
 
         let mut params = BTreeMap::new();
         for (name, value) in object {
-            let parameter = declaration
-                .parameters()
-                .get(name)
-                .ok_or_else(|| format!("unknown parameter `{name}` for startup control `{control}`"))?;
+            let parameter = declaration.parameters().get(name).ok_or_else(|| {
+                format!("unknown parameter `{name}` for startup control `{control}`")
+            })?;
             let value = match parameter.ty {
-                ozma_device_ir::ParameterType::Integer => value
-                    .as_i64()
-                    .map(IrValue::Integer)
-                    .ok_or_else(|| {
+                ozma_device_ir::ParameterType::Integer => {
+                    value.as_i64().map(IrValue::Integer).ok_or_else(|| {
                         format!("startup parameter `{name}` must be a signed JSON integer")
-                    })?,
+                    })?
+                }
                 ozma_device_ir::ParameterType::Boolean => value
                     .as_bool()
                     .map(IrValue::Boolean)
@@ -185,8 +180,8 @@ impl DeviceIrSensor {
             return Err("IIO sensor provider requires an ADC binding".into());
         }
         let device = crate::buses::iio::parse_device(device).map_err(|error| error.to_string())?;
-        let channel = crate::buses::iio::validate_channel(channel)
-            .map_err(|error| error.to_string())?;
+        let channel =
+            crate::buses::iio::validate_channel(channel).map_err(|error| error.to_string())?;
         if !bus_state.config().iio.allows(&device, &channel) {
             return Err(format!(
                 "IIO channel {device}:{channel} is not allowlisted; add --iio-allow {device}:{channel}"
@@ -250,10 +245,9 @@ impl DeviceIrSensor {
         )
     }
 
-    /// Bind a sensor definition's I²C buses to an explicitly configured
-    /// physical bus number and validate any declared GPIO inputs against the
-    /// exact operator allowlist before sampling. Other bus kinds are rejected
-    /// by this compatibility constructor.
+    /// Bind every I²C bus in a sensor definition to one explicitly configured
+    /// physical bus number. The device's own address and exact allowlist entry
+    /// must agree before construction succeeds.
     pub fn on_i2c_bus(
         artifact: &CompiledArtifact,
         bus_state: BusState,
@@ -286,46 +280,25 @@ impl DeviceIrSensor {
         let mut i2c_bus_numbers = BTreeMap::new();
         let mut i2c_addresses = BTreeMap::new();
         for binding in &artifact.spec.buses {
-            match &binding.bus {
-                ozma_device_ir::Bus::I2c { address, ten_bit } => {
-                    let target = address_override.unwrap_or(*address);
-                    if !bus_state
-                        .config()
-                        .i2c
-                        .allows_target(bus_number, target, *ten_bit)
-                    {
-                        return Err(format!(
-                            "device IR I²C target 0x{target:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{target:x}"
-                        ));
-                    }
-                    i2c_bus_numbers.insert(binding.id.clone(), bus_number);
-                    if let Some(target) = address_override {
-                        i2c_addresses.insert(binding.id.clone(), target);
-                    }
-                }
-                ozma_device_ir::Bus::Gpio { chip, line } => {
-                    let config = &bus_state.config().gpio;
-                    let chip = crate::buses::gpio::parse_chip(chip)
-                        .map_err(|error| error.to_string())?;
-                    if !config.allows(&chip, *line) {
-                        return Err(format!(
-                            "GPIO input {chip}:{line} is not allowlisted; add --gpio-allow {chip}:{line}:input"
-                        ));
-                    }
-                    if config.direction(&chip, *line)
-                        != Some(crate::buses::gpio::GpioDirection::Input)
-                    {
-                        return Err(format!(
-                            "GPIO line {chip}:{line} must be allowlisted as input for Device IR sensor sampling"
-                        ));
-                    }
-                }
-                other => {
-                    return Err(format!(
-                        "node sensor provider does not support {other:?} binding `{}` yet",
-                        binding.id
-                    ));
-                }
+            let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus else {
+                return Err(format!(
+                    "node sensor provider does not support {:?} binding `{}` yet",
+                    binding.bus, binding.id
+                ));
+            };
+            let target = address_override.unwrap_or(*address);
+            if !bus_state
+                .config()
+                .i2c
+                .allows_target(bus_number, target, *ten_bit)
+            {
+                return Err(format!(
+                    "device IR I²C target 0x{target:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{target:x}"
+                ));
+            }
+            i2c_bus_numbers.insert(binding.id.clone(), bus_number);
+            if let Some(target) = address_override {
+                i2c_addresses.insert(binding.id.clone(), target);
             }
         }
         Self::new_with_i2c_addresses(
@@ -409,16 +382,43 @@ impl DeviceIrSensor {
         let address = u8::try_from(address)
             .map_err(|_| "ExpansionSensor adapter requires an 8-bit I²C address".to_owned())?;
 
+        let bindings = artifact
+            .spec
+            .buses
+            .iter()
+            .map(|binding| {
+                let Bus::I2c { address, ten_bit } = &binding.bus else {
+                    return None;
+                };
+                let bus = i2c_bus_numbers.get(&binding.id)?;
+                let address = i2c_addresses.get(&binding.id).unwrap_or(address);
+                Some(serde_json::json!({
+                    "id": binding.id, "kind": "i2c", "bus": bus,
+                    "address": address, "ten_bit": ten_bit,
+                }))
+            })
+            .collect::<Option<Vec<_>>>();
         let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
             .map_err(|error| error.to_string())?
             .with_i2c_addresses(i2c_addresses)
             .with_spi_device_paths(spi_device_paths);
-        Self::with_runner(
+        let mut sensor = Self::with_runner(
             artifact,
             runner,
             Some(address),
             format!("{}-{address:02x}", artifact.device_id),
-        )
+        )?;
+        if let Some(bindings) = bindings {
+            sensor.provider_evidence = Some(serde_json::json!({
+                "id": "device_ir",
+                "artifact_id": artifact.device_id,
+                "artifact_version": artifact.artifact_version,
+                "spec_digest": artifact.spec_digest,
+                "provenance": artifact.spec.provenance,
+                "bindings": bindings,
+            }));
+        }
+        Ok(sensor)
     }
 
     fn with_runner(
@@ -460,12 +460,14 @@ impl DeviceIrSensor {
                     .unwrap_or(crate::expansion_sensors::SAMPLE_INTERVAL.as_millis() as u32),
             )),
             outputs,
+            provider_evidence: None,
             state: Mutex::new(State {
                 runner,
                 initialized: false,
                 startup_control: None,
                 startup_control_done: false,
                 latest: None,
+                latest_sample_succeeded: false,
                 history: VecDeque::new(),
             }),
         })
@@ -485,6 +487,7 @@ impl DeviceIrSensor {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.latest_sample_succeeded = false;
         if !state.initialized {
             state
                 .runner
@@ -508,6 +511,7 @@ impl DeviceIrSensor {
             state.history.pop_front();
         }
         state.latest = Some(reading);
+        state.latest_sample_succeeded = true;
         Ok(())
     }
 
@@ -578,10 +582,15 @@ impl ExpansionSensor for DeviceIrSensor {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state
-            .latest
-            .as_ref()
-            .map(|reading| self.reading_json(reading))
+        state.latest.as_ref().map(|reading| {
+            let mut latest = self.reading_json(reading);
+            latest["sample_current"] = Value::Bool(state.latest_sample_succeeded);
+            latest
+        })
+    }
+
+    fn provider_evidence(&self) -> Option<&Value> {
+        self.provider_evidence.as_ref()
     }
 
     fn history_json(&self) -> Vec<Value> {
@@ -616,13 +625,9 @@ impl ExpansionSensor for DeviceIrSensor {
 fn valid_rom_id(raw: &str) -> bool {
     raw.len() == 15
         && raw.as_bytes()[2] == b'-'
-        && raw
-            .as_bytes()
-            .iter()
-            .enumerate()
-            .all(|(index, byte)| {
-                index == 2 || byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)
-            })
+        && raw.as_bytes().iter().enumerate().all(|(index, byte)| {
+            index == 2 || byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)
+        })
 }
 
 fn validate_onewire_steps(
@@ -655,17 +660,12 @@ fn validate_startup_control_params(
     control: &str,
     params: &BTreeMap<String, IrValue>,
 ) -> Result<(), String> {
-    let declaration = artifact
-        .spec
-        .program
-        .controls
-        .get(control)
-        .ok_or_else(|| {
-            format!(
-                "device IR artifact `{}` has no control `{control}`",
-                artifact.device_id
-            )
-        })?;
+    let declaration = artifact.spec.program.controls.get(control).ok_or_else(|| {
+        format!(
+            "device IR artifact `{}` has no control `{control}`",
+            artifact.device_id
+        )
+    })?;
     for (name, value) in params {
         let parameter = declaration
             .parameters()
@@ -684,12 +684,19 @@ fn validate_startup_control_params(
             if parameter.min.is_some_and(|min| *value < min)
                 || parameter.max.is_some_and(|max| *value > max)
             {
-                return Err(format!("startup parameter `{name}` is outside its declared range"));
+                return Err(format!(
+                    "startup parameter `{name}` is outside its declared range"
+                ));
             }
         }
         if let IrValue::Bytes(value) = value {
-            if parameter.max_bytes.is_some_and(|max| value.len() > max as usize) {
-                return Err(format!("startup parameter `{name}` exceeds its declared byte length"));
+            if parameter
+                .max_bytes
+                .is_some_and(|max| value.len() > max as usize)
+            {
+                return Err(format!(
+                    "startup parameter `{name}` exceeds its declared byte length"
+                ));
             }
         }
     }
@@ -765,181 +772,17 @@ fn convert_output(output: &Output, value: &IrValue) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError, BusState};
+    use crate::buses::{i2c, spi, BusConfig, BusError, BusState};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
 
     const ONE_WIRE_ROM: &str = "28-000000000001";
 
-    #[derive(Clone, Default)]
-    struct MixedBusCalls {
-        i2c: Arc<Mutex<Vec<(u16, u16)>>>,
-        gpio: Arc<Mutex<Vec<String>>>,
-    }
-
-    struct MixedBusI2c(MixedBusCalls);
-
-    impl i2c::I2cBackend for MixedBusI2c {
-        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
-            Ok(vec![])
-        }
-
-        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
-            Ok(vec![0x01, 0x23])
-        }
-
-        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
-            Ok(())
-        }
-
-        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
-            if let Some(message) = messages.first() {
-                self.0.i2c.lock().unwrap().push((bus, message.address));
-            }
-            Ok(messages
-                .iter()
-                .map(|message| match &message.kind {
-                    i2c::I2cRdwrOpKind::Read(length) => vec![0x01, 0x23][..*length].to_vec(),
-                    i2c::I2cRdwrOpKind::Write(_) => vec![],
-                })
-                .collect())
-        }
-    }
-
-    struct MixedBusGpio(MixedBusCalls);
-
-    impl gpio::GpioBackend for MixedBusGpio {
-        fn info(&self, chip: &str, line: u32) -> Result<gpio::GpioLineInfo, BusError> {
-            self.0.gpio.lock().unwrap().push(format!("info:{chip}:{line}"));
-            Ok(gpio::GpioLineInfo {
-                chip: chip.to_owned(),
-                line,
-                device: format!("/dev/{chip}"),
-                available: true,
-                kernel_direction: None,
-                kernel_name: Some("ready".into()),
-                consumer: None,
-                kernel: false,
-                active_low: false,
-                open_drain: false,
-                open_source: false,
-                bias: None,
-            })
-        }
-
-        fn get(&self, chip: &str, line: u32) -> Result<u8, BusError> {
-            self.0.gpio.lock().unwrap().push(format!("get:{chip}:{line}"));
-            Ok(1)
-        }
-
-        fn set(&self, _: &str, _: u32, _: u8) -> Result<gpio::GpioSetOutcome, BusError> {
-            Err(BusError::Unsupported { detail: "test input only".into() })
-        }
-
-        fn pulse(
-            &self,
-            _: &str,
-            _: u32,
-            _: u8,
-            _: Duration,
-        ) -> Result<gpio::GpioPulseOutcome, BusError> {
-            Err(BusError::Unsupported { detail: "test input only".into() })
-        }
-    }
-
-    fn mixed_i2c_gpio_artifact() -> CompiledArtifact {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/i2c-gpio-ready-sensor.device.json"
-        ))
-        .unwrap();
-        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
-    }
-
-    fn mixed_bus_state(config: BusConfig, calls: MixedBusCalls) -> BusState {
-        BusState::with_all_backends(
-            config,
-            Arc::new(MixedBusI2c(calls.clone())),
-            Arc::new(spi::RealSpiBackend),
-            Arc::new(MixedBusGpio(calls)),
-            Arc::new(can::RealCanBackend::default()),
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn mixed_i2c_gpio_sensor_samples_only_explicitly_allowlisted_buses() {
-        let calls = MixedBusCalls::default();
-        let config = BusConfig::new()
-            .with_i2c_allow(&["1:0x48".into()])
-            .unwrap()
-            .with_gpio_allow(&["gpiochip0:7:input".into()])
-            .unwrap();
-        let sensor = DeviceIrSensor::on_i2c_bus(
-            &mixed_i2c_gpio_artifact(),
-            mixed_bus_state(config, calls.clone()),
-            1,
-        )
-        .unwrap();
-        sensor.sample().unwrap();
-        let latest = sensor.latest_json().unwrap();
-        assert_eq!(latest["values"]["raw"], 291.0);
-        assert_eq!(latest["units"]["raw"], "raw");
-        assert_eq!(latest["values"]["ready"], true);
-        assert_eq!(*calls.i2c.lock().unwrap(), [(1, 0x48)]);
-        assert_eq!(
-            *calls.gpio.lock().unwrap(),
-            ["info:gpiochip0:7", "get:gpiochip0:7"]
-        );
-    }
-
-    #[test]
-    fn mixed_i2c_gpio_sensor_rejects_unallowlisted_ready_line_before_bus_io() {
-        let calls = MixedBusCalls::default();
-        let config = BusConfig::new()
-            .with_i2c_allow(&["1:0x48".into()])
-            .unwrap()
-            .with_gpio_allow(&["gpiochip0:8:input".into()])
-            .unwrap();
-        let error = match DeviceIrSensor::on_i2c_bus(
-            &mixed_i2c_gpio_artifact(),
-            mixed_bus_state(config, calls.clone()),
-            1,
-        ) {
-            Ok(_) => panic!("unallowlisted GPIO input must be rejected"),
-            Err(error) => error,
-        };
-        assert!(error.contains("GPIO input gpiochip0:7 is not allowlisted"));
-        assert!(calls.i2c.lock().unwrap().is_empty());
-        assert!(calls.gpio.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn mixed_i2c_gpio_sensor_rejects_output_ready_line_before_bus_io() {
-        let calls = MixedBusCalls::default();
-        let config = BusConfig::new()
-            .with_i2c_allow(&["1:0x48".into()])
-            .unwrap()
-            .with_gpio_allow(&["gpiochip0:7:output".into()])
-            .unwrap();
-        let error = match DeviceIrSensor::on_i2c_bus(
-            &mixed_i2c_gpio_artifact(),
-            mixed_bus_state(config, calls.clone()),
-            1,
-        ) {
-            Ok(_) => panic!("output GPIO line must not be accepted as a ready input"),
-            Err(error) => error,
-        };
-        assert!(error.contains("must be allowlisted as input"));
-        assert!(calls.i2c.lock().unwrap().is_empty());
-        assert!(calls.gpio.lock().unwrap().is_empty());
-    }
-
     fn adc_artifact() -> CompiledArtifact {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/adc-input.device.json"
-        ))
-        .unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/adc-input.device.json"))
+                .unwrap();
         ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
     }
 
@@ -995,8 +838,11 @@ mod tests {
 
     #[test]
     fn pmsa003_artifact_uses_generic_uart_sensor_provider() {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!("../../examples/device/pmsa003.device.json")).unwrap();
-        let artifact = ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/pmsa003.device.json"))
+                .unwrap();
+        let artifact =
+            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let service = uart_test_service(9_600);
         let injector = service.clone();
         let sensor = DeviceIrSensor::on_uart_service(
@@ -1004,14 +850,14 @@ mod tests {
             BusState::new(BusConfig::new()).unwrap(),
             "uart0",
             service,
-        ).unwrap();
+        )
+        .unwrap();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(15));
             injector.push_rx_for_test(&[
-                0x42, 0x4d, 0x00, 0x1c, 0x00, 0x11, 0x00, 0x22,
-                0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66,
-                0x00, 0x0a, 0x00, 0x09, 0x00, 0x08, 0x00, 0x07,
-                0x00, 0x06, 0x00, 0x05, 0x00, 0x00, 0x02, 0x3d,
+                0x42, 0x4d, 0x00, 0x1c, 0x00, 0x11, 0x00, 0x22, 0x00, 0x33, 0x00, 0x44, 0x00, 0x55,
+                0x00, 0x66, 0x00, 0x0a, 0x00, 0x09, 0x00, 0x08, 0x00, 0x07, 0x00, 0x06, 0x00, 0x05,
+                0x00, 0x00, 0x02, 0x3d,
             ]);
         });
         ExpansionSensor::sample(&sensor).unwrap();
@@ -1081,7 +927,11 @@ mod tests {
             .with_iio_allow(&["iio:device7:voltage0".into()])
             .unwrap();
         let sensor = DeviceIrSensor::on_iio_channel(
-            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device7", "voltage0",
+            &adc_artifact(),
+            BusState::new(config).unwrap(),
+            "adc",
+            "iio:device7",
+            "voltage0",
         )
         .unwrap();
         assert_eq!(sensor.i2c_address(), None);
@@ -1090,7 +940,10 @@ mod tests {
         assert_eq!(latest["values"]["raw"], 137.0);
         assert_eq!(latest["units"]["raw"], "raw");
         assert_eq!(sensor.history_json().len(), 1);
-        assert_eq!(sensor.metrics_json().unwrap()["sensor.iio-analog-input.raw"], 137.0);
+        assert_eq!(
+            sensor.metrics_json().unwrap()["sensor.iio-analog-input.raw"],
+            137.0
+        );
     }
 
     #[test]
@@ -1102,9 +955,16 @@ mod tests {
             .with_iio_allow(&["iio:device0:voltage1".into()])
             .unwrap();
         let result = DeviceIrSensor::on_iio_channel(
-            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device0", "voltage0",
+            &adc_artifact(),
+            BusState::new(config).unwrap(),
+            "adc",
+            "iio:device0",
+            "voltage0",
         );
-        assert!(result.err().unwrap().contains("--iio-allow iio:device0:voltage0"));
+        assert!(result
+            .err()
+            .unwrap()
+            .contains("--iio-allow iio:device0:voltage0"));
     }
 
     #[test]
@@ -1119,9 +979,16 @@ mod tests {
             .with_iio_allow(&["iio:device0:voltage0".into()])
             .unwrap();
         let sensor = DeviceIrSensor::on_iio_channel(
-            &adc_artifact(), BusState::new(config).unwrap(), "adc", "iio:device0", "voltage0",
-        ).unwrap();
-        assert!(ExpansionSensor::sample(&sensor).unwrap_err().contains("raw IIO reading"));
+            &adc_artifact(),
+            BusState::new(config).unwrap(),
+            "adc",
+            "iio:device0",
+            "voltage0",
+        )
+        .unwrap();
+        assert!(ExpansionSensor::sample(&sensor)
+            .unwrap_err()
+            .contains("raw IIO reading"));
         assert!(sensor.latest_json().is_none());
     }
 
@@ -1310,7 +1177,10 @@ mod tests {
         }
     }
 
-    struct Sht31Bus;
+    #[derive(Default)]
+    struct Sht31Bus {
+        bad_crc: std::sync::atomic::AtomicBool,
+    }
 
     impl i2c::I2cBackend for Sht31Bus {
         fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
@@ -1333,7 +1203,15 @@ mod tests {
                     ..
                 }] if command == &[0x24, 0x00] => Ok(vec![vec![]]),
                 [i2c::I2cRdwrOp { kind: Read(6), .. }] => {
-                    Ok(vec![vec![0x66, 0x66, 0x93, 0x80, 0x00, 0xa2]])
+                    let bad_crc = self.bad_crc.load(std::sync::atomic::Ordering::Relaxed);
+                    Ok(vec![vec![
+                        0x66,
+                        0x66,
+                        0x93 ^ u8::from(bad_crc),
+                        0x80,
+                        0x00,
+                        0xa2,
+                    ]])
                 }
                 _ => panic!("unexpected SHT31 transaction: {messages:?}"),
             }
@@ -1596,10 +1474,8 @@ mod tests {
 
     #[test]
     fn startup_control_json_is_typed_bounded_and_artifact_scoped() {
-        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
-            "../../examples/device/ina226.device.json"
-        ))
-        .unwrap();
+        let spec: ozma_device_ir::DeviceSpec =
+            serde_json::from_str(include_str!("../../examples/device/ina226.device.json")).unwrap();
         let artifact =
             ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
         let params = DeviceIrSensor::parse_startup_control_params(
@@ -1608,7 +1484,10 @@ mod tests {
             r#"{"shunt_microohms":2000}"#,
         )
         .unwrap();
-        assert_eq!(params.get("shunt_microohms"), Some(&IrValue::Integer(2_000)));
+        assert_eq!(
+            params.get("shunt_microohms"),
+            Some(&IrValue::Integer(2_000))
+        );
 
         for (json, expected) in [
             (r#"{"unknown":1}"#, "unknown parameter"),
@@ -1620,12 +1499,16 @@ mod tests {
                 .unwrap_err();
             assert!(error.contains(expected), "{json}: {error}");
         }
-        assert!(DeviceIrSensor::parse_startup_control_params(&artifact, "missing", "{}")
-            .unwrap_err()
-            .contains("has no control"));
-        assert!(DeviceIrSensor::parse_startup_control_params(&artifact, "configure", "{}")
-            .unwrap_err()
-            .contains("required startup parameter"));
+        assert!(
+            DeviceIrSensor::parse_startup_control_params(&artifact, "missing", "{}")
+                .unwrap_err()
+                .contains("has no control")
+        );
+        assert!(
+            DeviceIrSensor::parse_startup_control_params(&artifact, "configure", "{}")
+                .unwrap_err()
+                .contains("required startup parameter")
+        );
     }
 
     fn si_crc8(bytes: &[u8]) -> u8 {
@@ -1673,29 +1556,86 @@ mod tests {
         assert_eq!(metrics["sensor.si7021.temperature"], 24.66);
     }
 
-    #[test]
-    fn migrated_sht31_definition_runs_through_the_node_provider() {
-        let spec: ozma_device_ir::DeviceSpec =
-            serde_json::from_str(include_str!("../../examples/device/sht31.device.json")).unwrap();
-        let artifact =
-            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+    #[tokio::test]
+    async fn migrated_sht31_definition_runs_through_the_node_provider() {
+        use crate::controller_compat::{
+            legacy_router, CompatStats, ConnectionInfo, ConnectionState,
+        };
+        use axum::body::{to_bytes, Body};
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let artifact = crate::device_registry::embedded_catalog()
+            .unwrap()
+            .into_iter()
+            .find(|artifact| artifact.device_id == "sht31")
+            .expect("SHT31 is an embedded Device IR artifact");
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x44".to_owned()])
             .unwrap();
+        let bus = Arc::new(Sht31Bus::default());
         let bus_state =
-            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
-        let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
+            BusState::with_backends(bus_config, bus.clone(), Arc::new(UnusedSpi)).unwrap();
+        let sensor = Arc::new(DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap());
         assert_eq!(sensor.sensor_type(), "sht31");
         assert_eq!(sensor.address(), 0x44);
         assert_eq!(
             sensor.sampling_interval(),
             crate::expansion_sensors::SAMPLE_INTERVAL
         );
+        assert!(sensor.latest_json().is_none());
+        let provider = sensor.provider_evidence().unwrap();
+        assert_eq!(provider["artifact_id"], "sht31");
+        assert_eq!(provider["spec_digest"], artifact.spec_digest);
+        assert_eq!(
+            provider["provenance"]["source"],
+            artifact.spec.provenance.source
+        );
+        assert_eq!(
+            provider["bindings"][0],
+            serde_json::json!({
+                "id": "i2c", "kind": "i2c", "bus": 1, "address": 68, "ten_bit": false,
+            })
+        );
 
-        ExpansionSensor::sample(&sensor).unwrap();
+        sensor.sample().unwrap();
         let latest = sensor.latest_json().unwrap();
         assert_eq!(latest["values"]["temperature"], 25.0);
         assert_eq!(latest["values"]["relative_humidity"], 50.0);
+
+        let app = legacy_router(
+            ConnectionState::new(
+                ConnectionInfo::new("fixture-node", "hardware", 7382, 7384, 7331, "none"),
+                CompatStats::default(),
+            )
+            .with_expansion_sensor(Some(sensor.clone())),
+        );
+        let response = app
+            .clone()
+            .oneshot(Request::get("/sensors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            &body["sensors"][0]["provider"],
+            sensor.provider_evidence().unwrap()
+        );
+        assert_eq!(body["sensors"][0]["values"], latest["values"]);
+        assert_eq!(body["sensors"][0]["sample_current"], true);
+
+        bus.bad_crc
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(sensor.sample().is_err());
+        let response = app
+            .oneshot(Request::get("/sensors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["sensors"][0]["sample_current"], false);
+        assert_eq!(body["sensors"][0]["values"], latest["values"]);
     }
 
     struct Scd40ProviderBus;
@@ -2063,8 +2003,12 @@ mod tests {
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x45".to_owned()])
             .unwrap();
-        let bus_state =
-            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Sht31Bus::default()),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
         let sensor =
             DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x45).unwrap();
         assert_eq!(sensor.address(), 0x45);

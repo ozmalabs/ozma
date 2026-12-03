@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use chrono::DateTime;
 use ozma_mesh::dataplane::{DataplaneConfig, MeshDataplane, Sysfs, SystemSysfs};
 use ozma_mesh::tun_bridge::start_tun_bridge;
 use ozma_mesh::FileOpener;
@@ -37,16 +38,23 @@ use ozma_protocol::ApiError;
 use reqwest::{redirect::Policy, Client as HttpClient, Url};
 use serde::{Deserialize, Serialize};
 use tokio::net::lookup_host;
+use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::connect::{
-    new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
+    canonical_device_id, is_canonical_quic_challenge, new_connect_registration_id, ConnectClient,
+    ConnectControllerProvisioningState, ConnectDeviceEnrollmentRequest, ConnectDeviceStatus,
+    ConnectQuicIdentityChallenge, ConnectQuicIdentityProof, ConnectQuicTunnelGrant,
     ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
 };
 use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 
 const CONTROLLER_MESH_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 254);
+const QUIC_TUNNEL_GRANT_AUDIENCE: &str = "ozma.quic.mesh-tunnel";
+const QUIC_TUNNEL_GRANT_MAX_LIFETIME: Duration = Duration::from_secs(15 * 60);
+const QUIC_TUNNEL_GRANT_CLOCK_SKEW: Duration = Duration::from_secs(30);
+const QUIC_TUNNEL_ROUTE: &str = "10.200.0.254/32";
 const CLIENT_MESH_NETWORK: Ipv4Addr = Ipv4Addr::new(10, 200, 0, 0);
 const TUNNEL_MTU: u16 = DEFAULT_KERNEL_MTU;
 const QUIC_TUNNEL_MTU: u16 = MAX_QUIC_TUNNEL_MTU;
@@ -295,9 +303,10 @@ enum ActiveTunnel {
 struct QuicConnectTunnel {
     link: Arc<QuicMeshLink>,
     pump: PacketPump,
-    dataplane: MeshDataplane,
+    dataplane: Arc<MeshDataplane>,
     client_fingerprint: String,
     interface: String,
+    expiry_task: Option<JoinHandle<()>>,
 }
 
 impl QuicConnectTunnel {
@@ -312,6 +321,9 @@ impl QuicConnectTunnel {
 
 impl Drop for QuicConnectTunnel {
     fn drop(&mut self) {
+        if let Some(task) = self.expiry_task.take() {
+            task.abort();
+        }
         self.pump.stop();
         let _ = self.dataplane.stop();
     }
@@ -453,7 +465,27 @@ impl LinuxConnectTunnel {
             .await;
         }
 
-        let config = response.config;
+        let config = if preference == ConnectTunnelTransportPreference::Quic {
+            match request_quic_tunnel_grant(&client, session, &device_id, &request.controller_id)
+                .await
+            {
+                Ok(config) => config,
+                Err(error) => {
+                    return Self::compensate_enrollment(
+                        &client,
+                        session,
+                        &key_store,
+                        &account_id,
+                        &registration_id,
+                        &device_id,
+                        error,
+                    )
+                    .await
+                }
+            }
+        } else {
+            response.config
+        };
         let validated = match validate_remote_config(&config, &device_id) {
             Ok(config) => config,
             Err(error) => {
@@ -602,7 +634,17 @@ impl LinuxConnectTunnel {
         preference: ConnectTunnelTransportPreference,
     ) -> Result<Self, ApiError> {
         let account_id = session.user.id.clone();
-        let config = client.device_config(session, device_id).await?;
+        let config = if preference == ConnectTunnelTransportPreference::Quic {
+            let owned = client
+                .devices(session)
+                .await?
+                .into_iter()
+                .find(|d| d.id == device_id)
+                .ok_or_else(|| tunnel_error("Device is not owned by this Connect account."))?;
+            request_quic_tunnel_grant(&client, session, device_id, &owned.controller_id).await?
+        } else {
+            client.device_config(session, device_id).await?
+        };
         let validated = validate_remote_config(&config, device_id)?;
         let transport = select_transport_for_config(preference, &validated)
             .map_err(ConnectTunnelTransportError::into_api_error)?;
@@ -658,6 +700,16 @@ impl LinuxConnectTunnel {
             Some(ActiveTunnel::Quic(quic)) => Some(&quic.client_fingerprint),
             _ => None,
         }
+    }
+
+    /// Create a proof for a fresh Connect challenge using the device's
+    /// persistent local QUIC identity. This does not activate QUIC or change
+    /// the current tunnel transport.
+    pub fn quic_identity_proof(
+        &self,
+        challenge: &ConnectQuicIdentityChallenge,
+    ) -> Result<ConnectQuicIdentityProof, ApiError> {
+        create_connect_quic_identity_proof(&self.device_id, challenge)
     }
 
     /// Check both the live transport link and the configured controller
@@ -780,6 +832,61 @@ impl LinuxConnectTunnel {
     }
 }
 
+/// Sign a fresh Connect challenge using the persistent identity used by the
+/// optional Linux QUIC tunnel. This helper does not create a TUN, configure
+/// routes, or require administrator privileges; it is also used by the
+/// `connect-account quic-identity` command before any tunnel grant exists.
+pub fn create_connect_quic_identity_proof(
+    device_id: &str,
+    challenge: &ConnectQuicIdentityChallenge,
+) -> Result<ConnectQuicIdentityProof, ApiError> {
+    let device_id = canonical_device_id(device_id)?;
+    let identity = load_quic_identity(&device_id)?;
+    build_quic_identity_proof(&identity, &device_id, challenge)
+}
+
+/// Register the persistent client QUIC identity for an already enrolled
+/// device. This only proves key ownership to Connect; it does not authorize or
+/// establish a routed tunnel.
+pub async fn register_connect_quic_identity(
+    client: &ConnectClient,
+    session: &ConnectSession,
+    device_id: &str,
+) -> Result<crate::connect::ConnectQuicIdentityRegistration, ApiError> {
+    let device_id = canonical_device_id(device_id)?;
+    let challenge = client.quic_identity_challenge(session, &device_id).await?;
+    let proof = create_connect_quic_identity_proof(&device_id, &challenge)?;
+    client
+        .register_quic_identity(session, &device_id, &proof)
+        .await
+}
+
+fn build_quic_identity_proof(
+    identity: &MeshTlsIdentity,
+    device_id: &str,
+    challenge: &ConnectQuicIdentityChallenge,
+) -> Result<ConnectQuicIdentityProof, ApiError> {
+    if challenge.contract_version != 1 || !is_canonical_quic_challenge(&challenge.challenge) {
+        return Err(tunnel_error(
+            "Connect QUIC identity challenge is malformed.",
+        ));
+    }
+    let device_id = canonical_device_id(device_id)?;
+    let message = format!(
+        "ozmaconnect-quic-identity-v1\n{device_id}\n{}",
+        challenge.challenge
+    );
+    let (_, signature) = identity
+        .sign_message(message.as_bytes())
+        .map_err(|error| quic_error(error, "sign the Connect QUIC identity challenge"))?;
+    Ok(ConnectQuicIdentityProof {
+        contract_version: 1,
+        certificate_der_base64: BASE64.encode(identity.certificate_der()),
+        challenge: challenge.challenge.clone(),
+        signature_base64: BASE64.encode(signature),
+    })
+}
+
 impl Drop for LinuxConnectTunnel {
     fn drop(&mut self) {
         if let Some(active) = self.active.take() {
@@ -805,6 +912,8 @@ struct ValidatedRemoteConfig {
     relay_public_key: Option<String>,
     quic_endpoint: Option<String>,
     quic_fingerprint: Option<String>,
+    quic_alpn: Option<String>,
+    quic_grant: Option<ConnectQuicTunnelGrant>,
 }
 
 struct ValidatedWireGuardConfig {
@@ -817,6 +926,7 @@ struct ValidatedQuicConfig {
     endpoint: SocketAddr,
     fingerprint: String,
     descriptor: TunnelDescriptor,
+    expires_at_unix: i64,
 }
 
 struct ActivatedTunnel {
@@ -831,6 +941,77 @@ fn validate_registration_id(registration_id: &str) -> Result<(), ApiError> {
         .filter(|id| id.get_version_num() == 4)
         .map(|_| ())
         .ok_or_else(|| tunnel_error("registration_id must be a UUID v4 string."))
+}
+
+async fn request_quic_tunnel_grant(
+    client: &ConnectClient,
+    session: &ConnectSession,
+    device_id: &str,
+    expected_controller_id: &str,
+) -> Result<ConnectRemoteAccessConfig, ApiError> {
+    let device = client
+        .devices(session)
+        .await?
+        .into_iter()
+        .find(|d| d.id == device_id)
+        .ok_or_else(|| tunnel_error("Device is not owned by this Connect account."))?;
+    if device.controller_id != expected_controller_id
+        || device.status != ConnectDeviceStatus::Active
+        || device.provisioning_state != ConnectDeviceStatus::Active
+    {
+        return Err(tunnel_error(
+            "Device is not active under the requested controller.",
+        ));
+    }
+    let controller = client
+        .controllers(session)
+        .await?
+        .into_iter()
+        .find(|c| c.id == expected_controller_id)
+        .ok_or_else(|| tunnel_error("Controller is not owned by this Connect account."))?;
+    if controller.provisioning_state != ConnectControllerProvisioningState::Active {
+        return Err(tunnel_error("Controller is not active."));
+    }
+    let identity = load_quic_identity(device_id)?;
+    let local_fingerprint = identity.fingerprint().to_ascii_lowercase();
+    let status = client.quic_identity_status(session, device_id).await?;
+    if let Some(fingerprint) = status.fingerprint.as_deref() {
+        if fingerprint != local_fingerprint {
+            return Err(tunnel_error(
+                "Registered QUIC identity does not match the local identity.",
+            ));
+        }
+    } else {
+        let registration = register_connect_quic_identity(client, session, device_id).await?;
+        if registration.fingerprint != local_fingerprint || registration.generation == 0 {
+            return Err(tunnel_error(
+                "Connect registered a different QUIC identity.",
+            ));
+        }
+    }
+    let status = client.quic_identity_status(session, device_id).await?;
+    if status.fingerprint.as_deref() != Some(local_fingerprint.as_str()) || status.generation == 0 {
+        return Err(tunnel_error(
+            "Connect QUIC identity status is stale or mismatched.",
+        ));
+    }
+    let config = client.quic_tunnel_grant(session, device_id).await?;
+    let grant = config
+        .quic_grant
+        .as_ref()
+        .ok_or_else(|| tunnel_error("Connect omitted the QUIC tunnel grant."))?;
+    if grant.account_id != session.user.id
+        || grant.controller_id != expected_controller_id
+        || grant.device_id != device_id
+        || grant.client_fingerprint != local_fingerprint
+        || grant.identity_generation != status.generation
+        || grant.audience != QUIC_TUNNEL_GRANT_AUDIENCE
+        || grant.allowed_routes.as_slice() != [QUIC_TUNNEL_ROUTE]
+        || config.quic_alpn.as_deref() != Some(DEFAULT_MESH_ALPN)
+    {
+        return Err(tunnel_error("Connect returned a QUIC grant with invalid account, device, identity, route, or ALPN binding."));
+    }
+    Ok(config)
 }
 
 fn validate_remote_config(
@@ -888,6 +1069,8 @@ fn validate_remote_config(
         relay_public_key: config.relay_pubkey.clone(),
         quic_endpoint: config.quic_endpoint.clone(),
         quic_fingerprint: config.quic_fingerprint.clone(),
+        quic_alpn: config.quic_alpn.clone(),
+        quic_grant: config.quic_grant.clone(),
     })
 }
 
@@ -904,7 +1087,7 @@ fn select_transport_for_config(
     config: &ValidatedRemoteConfig,
 ) -> Result<ConnectTunnelTransport, ConnectTunnelTransportError> {
     let wireguard_configured = config.relay_public_key.is_some() && config.endpoint.is_some();
-    let quic_configured = config.quic_endpoint.is_some();
+    let quic_configured = config.quic_endpoint.is_some() && config.quic_grant.is_some();
     let quic_available = compiled_transports().contains(&MeshTransport::Quic);
     select_connect_transport(
         preference,
@@ -1029,6 +1212,7 @@ async fn activate_transport(
         }
         ConnectTunnelTransport::Quic => {
             let quic = build_quic_config(config).await?;
+            let expires_at_unix = quic.expires_at_unix;
             let identity = load_quic_identity(device_id)?;
             let (link, client_fingerprint) =
                 establish_quic_link(device_id, identity, &quic, config.controller_address).await?;
@@ -1038,6 +1222,7 @@ async fn activate_transport(
                 config.controller_address,
                 link,
                 client_fingerprint,
+                expires_at_unix,
             )
             .await?;
             Ok(ActivatedTunnel {
@@ -1132,6 +1317,47 @@ async fn build_quic_config(
     }
     let fingerprint = parse_quic_pin(config.quic_fingerprint.as_deref())
         .map_err(ConnectTunnelTransportError::into_api_error)?;
+    if config.quic_alpn.as_deref() != Some(DEFAULT_MESH_ALPN) {
+        return Err(tunnel_error("Connect returned an unsupported QUIC ALPN."));
+    }
+    let grant = config.quic_grant.as_ref().ok_or_else(|| {
+        tunnel_error("Connect omitted the required short-lived QUIC tunnel grant.")
+    })?;
+    if grant.contract_version != 1
+        || grant.grant_id.is_empty()
+        || grant.grant_id.len() > 128
+        || grant.audience != QUIC_TUNNEL_GRANT_AUDIENCE
+        || grant.allowed_routes.as_slice() != [QUIC_TUNNEL_ROUTE]
+        || grant.controller_id.is_empty()
+        || grant.device_id.is_empty()
+        || grant.account_id.is_empty()
+        || grant.identity_generation == 0
+    {
+        return Err(tunnel_error(
+            "Connect returned an invalid QUIC tunnel grant.",
+        ));
+    }
+    let issued = DateTime::parse_from_rfc3339(&grant.issued_at)
+        .map_err(|_| tunnel_error("QUIC grant issued_at is invalid."))?;
+    let expires = DateTime::parse_from_rfc3339(&grant.expires_at)
+        .map_err(|_| tunnel_error("QUIC grant expires_at is invalid."))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    if issued.timestamp() > now + QUIC_TUNNEL_GRANT_CLOCK_SKEW.as_secs() as i64
+        || expires.timestamp() <= now
+        || expires.timestamp() <= issued.timestamp()
+        || expires.timestamp() - issued.timestamp()
+            > QUIC_TUNNEL_GRANT_MAX_LIFETIME.as_secs() as i64
+        || expires.timestamp() - now
+            > QUIC_TUNNEL_GRANT_MAX_LIFETIME.as_secs() as i64
+                + QUIC_TUNNEL_GRANT_CLOCK_SKEW.as_secs() as i64
+    {
+        return Err(tunnel_error(
+            "QUIC tunnel grant is expired or outside its allowed lifetime.",
+        ));
+    }
 
     // QUIC descriptors carry `IP:PORT`, so hostname underlay endpoints are
     // resolved before the mesh route is installed. This keeps the tunnel from
@@ -1156,6 +1382,7 @@ async fn build_quic_config(
         endpoint,
         fingerprint,
         descriptor,
+        expires_at_unix: expires.timestamp(),
     })
 }
 
@@ -1250,15 +1477,16 @@ async fn start_quic_tunnel(
     controller_address: Ipv4Addr,
     link: Arc<QuicMeshLink>,
     client_fingerprint: String,
+    expires_at_unix: i64,
 ) -> Result<QuicConnectTunnel, ApiError> {
     let negotiated_mtu = u16::try_from(link.mtu())
         .unwrap_or(QUIC_TUNNEL_MTU)
         .clamp(MIN_QUIC_TUNNEL_MTU, QUIC_TUNNEL_MTU);
-    let dataplane = MeshDataplane::system(
+    let dataplane = Arc::new(MeshDataplane::system(
         DataplaneConfig::new(interface.clone(), assigned_address, 32, negotiated_mtu)
             .with_peer_routes(vec![controller_address])
             .with_forwarding(false),
-    );
+    ));
     if let Err(error) = dataplane.start() {
         return Err(dataplane_error(error));
     }
@@ -1269,12 +1497,29 @@ async fn start_quic_tunnel(
             return Err(pump_error(error));
         }
     };
+    let expiry_pump = pump.clone();
+    let expiry_dataplane = dataplane.clone();
+    let expiry_link = link.clone();
+    let expiry_task = tokio::spawn(async move {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        sleep(Duration::from_secs(
+            expires_at_unix.saturating_sub(now).max(0) as u64,
+        ))
+        .await;
+        expiry_pump.stop();
+        let _ = expiry_dataplane.stop();
+        let _ = expiry_link.close().await;
+    });
     Ok(QuicConnectTunnel {
         link,
         pump,
         dataplane,
         client_fingerprint,
         interface,
+        expiry_task: Some(expiry_task),
     })
 }
 
@@ -1401,6 +1646,7 @@ mod tests {
                 Some(DEFAULT_MESH_ALPN.to_owned()),
                 QUIC_TUNNEL_MTU,
             ),
+            expires_at_unix: 60,
         }
     }
 

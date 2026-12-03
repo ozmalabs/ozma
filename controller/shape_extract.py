@@ -159,7 +159,7 @@ def _round4(value: float) -> float:
 
 
 def _round_u32(value: float) -> int:
-    return int(math.floor(max(0.0, value) + 0.5))
+    return math.floor(max(0.0, value) + 0.5)
 
 
 def _check_input(text: str, field: str) -> None:
@@ -213,14 +213,14 @@ def _parse_color_component(value: str) -> int | None:
             return None
         if not math.isfinite(number):
             return None
-        return int(round(min(max(number, 0.0), 100.0) * 2.55))
+        return round(min(max(number, 0.0), 100.0) * 2.55)
     try:
         number = float(value)
     except ValueError:
         return None
     if not math.isfinite(number):
         return None
-    return int(round(min(max(number, 0.0), 255.0)))
+    return round(min(max(number, 0.0), 255.0))
 
 
 def _normalize_color(value: Any) -> str | None:
@@ -271,7 +271,7 @@ def _colors_in_text(text: str) -> list[str]:
             index = end
             continue
         lowered = text[index : index + 5].lower()
-        if lowered.startswith("rgb(") or lowered.startswith("rgba("):
+        if lowered.startswith(("rgb(", "rgba(")):
             close = text.find(")", index)
             if close == -1:
                 index += 1
@@ -449,9 +449,14 @@ def extract_shape(widget: Mapping[str, Any]) -> dict[str, Any]:
         width = layout.get("width")
         height = layout.get("height")
         aspect = layout.get("aspect_ratio")
-        if aspect is None and isinstance(width, (int, float)) and isinstance(height, (int, float)):
-            if width > 0 and height > 0:
-                aspect = _round4(float(width) / float(height))
+        if (
+            aspect is None
+            and isinstance(width, (int, float))
+            and isinstance(height, (int, float))
+            and width > 0
+            and height > 0
+        ):
+            aspect = _round4(float(width) / float(height))
         extracted["aspect_ratio"] = aspect
         if (
             isinstance(width, (int, float))
@@ -1128,9 +1133,13 @@ def extract_from_css(text: str) -> dict[str, Any]:
         elif property_name == "font-family":
             for font in _split_font_families(value):
                 _push_unique(fonts, font)
-        elif property_name in {"animation", "animation-name", "transition", "transition-property"}:
-            if lowered.strip() and lowered.strip() not in {"none", "0s"}:
-                animated = True
+        elif (
+            property_name
+            in {"animation", "animation-name", "transition", "transition-property"}
+            and lowered.strip()
+            and lowered.strip() not in {"none", "0s"}
+        ):
+            animated = True
         for color in _colors_in_text(value):
             _push_unique(colors, color)
         if "linear-gradient(" in lowered:

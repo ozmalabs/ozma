@@ -14,7 +14,11 @@ use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let proto_root = manifest_dir.join("..").join("sdk").join("spec").join("proto");
+    let proto_root = manifest_dir
+        .join("..")
+        .join("sdk")
+        .join("spec")
+        .join("proto");
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     let descriptor_path = out_dir.join("ozma_v1_descriptor.bin");
 

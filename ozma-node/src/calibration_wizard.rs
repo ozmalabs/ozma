@@ -103,9 +103,13 @@ pub fn analyze_camera_calibration_frames(
         points_3d.extend(obs.detected_centroids.iter().copied());
         // If we sent pure red [255,0,0] and camera saw green [0,255,0], order is GRB.
         if obs.expected_rgb[0] > 200 && obs.expected_rgb[1] < 30 && obs.expected_rgb[2] < 30 {
-            if obs.observed_rgb[1] > obs.observed_rgb[0] && obs.observed_rgb[1] > obs.observed_rgb[2] {
+            if obs.observed_rgb[1] > obs.observed_rgb[0]
+                && obs.observed_rgb[1] > obs.observed_rgb[2]
+            {
                 color_order = ColorOrder::Grb;
-            } else if obs.observed_rgb[2] > obs.observed_rgb[0] && obs.observed_rgb[2] > obs.observed_rgb[1] {
+            } else if obs.observed_rgb[2] > obs.observed_rgb[0]
+                && obs.observed_rgb[2] > obs.observed_rgb[1]
+            {
                 color_order = ColorOrder::Bgr;
             }
         }
@@ -237,9 +241,18 @@ async fn camera_calibrate(Json(req): Json<CameraRequest>) -> Json<AutoCalibratio
 pub fn calibration_wizard_router() -> Router {
     let state = CalibrationWizardState::default();
     Router::new()
-        .route("/api/v1/node/display-drivers/calibrate/start", post(start_wizard))
-        .route("/api/v1/node/display-drivers/calibrate/answer", post(answer_wizard))
-        .route("/api/v1/node/display-drivers/calibrate/camera", post(camera_calibrate))
+        .route(
+            "/api/v1/node/display-drivers/calibrate/start",
+            post(start_wizard),
+        )
+        .route(
+            "/api/v1/node/display-drivers/calibrate/answer",
+            post(answer_wizard),
+        )
+        .route(
+            "/api/v1/node/display-drivers/calibrate/camera",
+            post(camera_calibrate),
+        )
         .with_state(state)
 }
 

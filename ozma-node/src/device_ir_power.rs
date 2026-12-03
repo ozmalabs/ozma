@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Power compatibility adapter over declared Device IR controls.
 
-use crate::buses::{BusState, gpio};
+use crate::buses::{gpio, BusState};
 use crate::device_ir_runtime::DeviceIrRuntime;
 use async_trait::async_trait;
 use ozma_device_ir::{Bus, CompiledArtifact, OutputKind, Value};
@@ -188,7 +188,7 @@ impl PowerBackend for DeviceIrPower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{BusConfig, can, gpio, i2c, spi};
+    use crate::buses::{can, gpio, i2c, spi, BusConfig};
     use ozma_device_ir::{
         Confidence, DeviceSpec, PlanningReference, Program, ProgramLimits, Provenance, SourceRef,
     };

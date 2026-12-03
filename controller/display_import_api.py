@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse
@@ -92,7 +92,7 @@ def build_router(store: ImportStore, *, enabled: bool = True) -> APIRouter:
         status_code=201,
         dependencies=[Depends(_require_importers)],
     )
-    def import_source(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    def import_source(body: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
         if body.get("private") is False:
             raise HTTPException(
                 400,
