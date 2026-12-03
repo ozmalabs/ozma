@@ -506,6 +506,49 @@ function windowsRelayStatusLabel(status?: string): string | undefined {
   }
 }
 
+function windowsRelayOperatorHints(relay: WindowsProcessRelay): string[] {
+  const hints: string[] = []
+  switch (relay.status) {
+    case 'experimental_starting':
+      hints.push('Capture, source mute, or render workers are still initializing. Stop the relay if startup does not finish.')
+      break
+    case 'experimental_waiting_for_source_audio':
+      hints.push('No process-loopback packet has arrived yet. Check that the selected app is playing audio and that its audio session belongs to this process tree.')
+      break
+    case 'experimental_waiting_for_render':
+      hints.push('Capture packets arrived, but no WASAPI frames were submitted. Check endpoint availability and the reported relay error or detail.')
+      break
+    case 'experimental_rendering_unverified':
+      hints.push('WASAPI accepted render buffers. This does not confirm that the endpoint produced audible sound.')
+      break
+    case 'failed':
+      hints.push(relay.error ? `Relay failed: ${relay.error}` : 'The relay failed. Inspect its detail and restart after correcting the reported issue.')
+      break
+    case 'stopped':
+      hints.push('The relay is stopped; no audio is currently being forwarded by this relay.')
+      break
+  }
+
+  const dropped = (relay.dropped_frames ?? 0) + (relay.fanout_dropped_frames ?? 0)
+  if (dropped > 0) {
+    hints.push(`${dropped} frames were dropped in the render or source fan-out path. Check whether the endpoint or system is under load.`)
+  }
+  if (relay.status !== 'stopped') {
+    hints.push('Source muting is best effort and duplicate playback can occur; stop the source app or disable its original output if you hear doubled audio.')
+  }
+  return hints
+}
+
+function WindowsRelayOperatorHints({ relay }: { relay: WindowsProcessRelay }) {
+  const hints = windowsRelayOperatorHints(relay)
+  if (hints.length === 0) return null
+  return (
+    <ul className="list-disc space-y-1 pl-4 text-xs text-oz-muted" aria-label="Experimental relay diagnostics">
+      {hints.map((hint, index) => <li key={`${relay.route_id}-${index}`}>{hint}</li>)}
+    </ul>
+  )
+}
+
 function WindowsRelayPcmPeakMeter({ peakDbfs }: { peakDbfs?: number | null }) {
   const available = typeof peakDbfs === 'number' && Number.isFinite(peakDbfs)
   const level = available ? Math.max(0, Math.min(100, ((peakDbfs + 60) / 60) * 100)) : 0
@@ -1175,6 +1218,7 @@ function WindowsProcessRelayControls({
       {relay && <WindowsRelayPcmPeakMeter peakDbfs={relay.relay_pcm_peak_dbfs} />}
       {relay?.error && <p className="text-xs text-red-300">{relay.error}</p>}
       {relay?.detail && <p className="text-xs text-oz-muted">{relay.detail}</p>}
+      {relay && <WindowsRelayOperatorHints relay={relay} />}
       <p className="text-xs text-oz-muted">Input counters reflect received packets and Core Audio silent flags. Lease counts describe tracked sessions only, not all source sessions or continuous mute. Frames submitted to WASAPI do not confirm acoustic output. This is transient and not an applied route.</p>
     </div>
   )
@@ -1254,6 +1298,7 @@ function WindowsSavedRouteRelay({
             </p>
           )}
           {latestRelay && <WindowsRelayPcmPeakMeter peakDbfs={latestRelay.relay_pcm_peak_dbfs} />}
+          {latestRelay && <WindowsRelayOperatorHints relay={latestRelay} />}
           {latestRelay?.error && <p className="text-xs text-red-300">{latestRelay.error}</p>}
           {latestRelay?.detail && <p className="text-xs text-oz-muted">{latestRelay.detail}</p>}
           {activeElsewhere && <p className="text-xs text-amber-100">Another relay is active for this PID on a different endpoint; stop it before starting this target.</p>}

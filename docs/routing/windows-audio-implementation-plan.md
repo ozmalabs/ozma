@@ -598,6 +598,14 @@ Windows runtime behavior has not yet been qualified.
 - Relay telemetry includes capture QPC timestamps, capture-to-submit age, and
   estimated queued output frames alongside packet/frame/drop counters. These
   are transport estimates, not acoustic latency or proof of audible output.
+- The Audio page now turns relay status into concise operator guidance for
+  startup, missing source packets, capture without render submissions, failed
+  and stopped states, and nonzero renderer/fan-out drops. It repeats the key
+  warnings that accepted WASAPI buffers do not prove audible output and
+  best-effort source muting can still allow duplicate playback. The guidance
+  uses existing status/counters and does not assert route realization or
+  diagnose endpoint acoustics. UI type-check/build validation is required;
+  live Windows and physical-device qualification remain separate gates.
 - The experimental relay reports a lock-free two-second hold of the maximum
   normalized PCM peak in the shared output renderer and mirrors it to each
   owner sharing that output. The Audio page displays dBFS and labels the meter
