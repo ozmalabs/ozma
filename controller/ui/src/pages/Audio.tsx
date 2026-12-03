@@ -2322,6 +2322,9 @@ function WindowsCoreAudioPanel({
         <p className="text-sm text-oz-muted mt-1">
           Endpoint and session volume/mute plus advertised media controls. Normal saved route policy is not applied (applies_routes: false); supported experimental relays may run separately and do not guarantee duplicate-free playback. Windows Sound Settings and Volume Mixer links provide user-driven recovery and per-app device selection where Windows exposes them.
         </p>
+        <p className="text-xs text-amber-200 mt-2">
+          Ozma virtual audio endpoints: unavailable. The Ozma-managed virtual driver is not integrated, so app-to-app routing through a virtual endpoint is unavailable. This status does not inspect third-party driver installation or Windows Code Integrity state.
+        </p>
       </div>}
       <div className="flex items-center gap-3">
         <label htmlFor="windows-audio-node" className="text-xs text-oz-muted">Audio node</label>
