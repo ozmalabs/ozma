@@ -443,6 +443,25 @@ mod multi_source_output_registry_tests {
             (0, true)
         );
         assert_eq!(estimate, None);
+
+        let mut partial_window =
+            ozma_audio::multi_source_sync::QpcDriftEstimator::new(1_000, 1_000_000, 100_000)
+                .unwrap();
+        let mut estimate = None;
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut partial_window, &mut estimate, 0, 100),
+            (0, false)
+        );
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut partial_window, &mut estimate, 50_000, 100),
+            (0, false)
+        );
+        // A gap beyond four measurement windows resets even before the first
+        // valid estimate; reset telemetry must still record that event.
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut partial_window, &mut estimate, 500_001, 100),
+            (0, true)
+        );
     }
 
     #[test]
@@ -3231,7 +3250,7 @@ fn update_multi_source_drift_estimate(
     packet_start_qpc: u64,
     packet_frames: usize,
 ) -> (i32, bool) {
-    let had_estimate = estimate_ppm.is_some();
+    let reset_count = estimator.reset_count();
     let reset = match estimator.observe(packet_start_qpc, packet_frames) {
         Ok(Some(ppm)) => {
             *estimate_ppm = Some(ppm);
@@ -3239,11 +3258,11 @@ fn update_multi_source_drift_estimate(
         }
         Ok(None) => {
             *estimate_ppm = None;
-            had_estimate
+            estimator.reset_count() != reset_count
         }
         Err(_) => {
             *estimate_ppm = None;
-            true
+            estimator.reset_count() != reset_count
         }
     };
     (estimate_ppm.unwrap_or(0), reset)

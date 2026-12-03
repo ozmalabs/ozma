@@ -48,6 +48,7 @@ pub struct QpcDriftEstimator {
     last_qpc: Option<u64>,
     frames_since_baseline: u64,
     smoothed_ppm: Option<f64>,
+    reset_count: u64,
 }
 
 impl QpcDriftEstimator {
@@ -71,7 +72,15 @@ impl QpcDriftEstimator {
             last_qpc: None,
             frames_since_baseline: 0,
             smoothed_ppm: None,
+            reset_count: 0,
         })
+    }
+
+    /// Number of times an observation or explicit caller action reset the
+    /// estimator after construction. A partial first observation window is
+    /// not counted as a reset.
+    pub fn reset_count(&self) -> u64 {
+        self.reset_count
     }
 
     /// Observe a packet whose timestamp is its first frame's QPC position.
@@ -147,6 +156,7 @@ impl QpcDriftEstimator {
 
     /// Drop the current window and any smoothed estimate.
     pub fn reset(&mut self) {
+        self.reset_count = self.reset_count.saturating_add(1);
         self.baseline_qpc = None;
         self.last_qpc = None;
         self.frames_since_baseline = 0;
@@ -885,10 +895,12 @@ mod tests {
             estimator.observe(1_500_000, 100).unwrap_err(),
             DriftEstimateError::TimestampDiscontinuity
         );
+        assert_eq!(estimator.reset_count(), 1);
         assert_eq!(estimator.observe(1_600_000, 100).unwrap(), None);
 
         // A long pause drops the stale correction and starts a fresh window.
         assert_eq!(estimator.observe(7_000_001, 100).unwrap(), None);
+        assert_eq!(estimator.reset_count(), 2);
     }
 
     #[test]
@@ -910,11 +922,13 @@ mod tests {
             estimator.observe(0, 0),
             Err(DriftEstimateError::InvalidPacket)
         );
+        assert_eq!(estimator.reset_count(), 1);
         estimator.observe(0, 1_003).unwrap();
         assert_eq!(
             estimator.observe(1_000_000, 1_000),
             Err(DriftEstimateError::OutOfRange)
         );
+        assert_eq!(estimator.reset_count(), 2);
         assert_eq!(estimator.observe(2_000_000, 1_000).unwrap(), Some(0));
     }
 }
