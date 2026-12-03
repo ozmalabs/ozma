@@ -25,6 +25,22 @@ use crate::message::{
 };
 use crate::server::{TurnServer, TurnTransport};
 
+/// Shape of MESSAGE-INTEGRITY on an authenticated success response.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SuccessIntegrity {
+    /// MESSAGE-INTEGRITY covers the final attribute.
+    #[default]
+    Valid,
+    /// No MESSAGE-INTEGRITY attribute.
+    Missing,
+    /// A valid MESSAGE-INTEGRITY followed by an unauthenticated attribute.
+    AppendedAttribute,
+    /// Header length ends before the MESSAGE-INTEGRITY attribute.
+    TruncatedHeader,
+    /// Valid MESSAGE-INTEGRITY and a corrupt FINGERPRINT.
+    BadFingerprint,
+}
+
 /// Behaviour of the fake server.
 #[derive(Clone, Debug)]
 pub struct TestServerConfig {
@@ -41,6 +57,8 @@ pub struct TestServerConfig {
     pub rotate_nonce_after: Option<u64>,
     /// Respond to Allocate with an undecodable STUN message.
     pub malformed_response: bool,
+    /// Damage the integrity attributes on the Allocate success response.
+    pub success_integrity: SuccessIntegrity,
     /// Initial nonce suffix.
     pub nonce_seed: u64,
 }
@@ -54,6 +72,7 @@ impl Default for TestServerConfig {
             lifetime: 600,
             rotate_nonce_after: None,
             malformed_response: false,
+            success_integrity: SuccessIntegrity::Valid,
             nonce_seed: 1,
         }
     }
@@ -525,7 +544,7 @@ async fn handle_packet(
                                 .attributes
                                 .push(Attribute::lifetime(created.lifetime));
                             *allocation = Some(created.allocation);
-                            let _ = out.send(response.encode_with_integrity(&inner.key()));
+                            let _ = out.send(encode_success_response(inner, &response));
                             inner.stats.allocations.fetch_add(1, Ordering::Relaxed);
                         }
                         Err(error) => {
@@ -821,6 +840,39 @@ async fn handle_send_indication(
 fn send_error(request: &Message, code: u16, reason: &str, out: &mpsc::UnboundedSender<Vec<u8>>) {
     let response = Message::error(request, code, reason);
     let _ = out.send(response.encode());
+}
+
+/// Encode an authenticated success response, optionally damaging its integrity
+/// attributes to exercise client-side validation.
+fn encode_success_response(inner: &ServerInner, response: &Message) -> Vec<u8> {
+    let key = inner.key();
+    match inner.config.success_integrity {
+        SuccessIntegrity::Valid => response.encode_with_integrity(&key),
+        SuccessIntegrity::Missing => response.encode(),
+        SuccessIntegrity::AppendedAttribute => {
+            let mut raw = response.encode_with_integrity(&key);
+            raw.extend_from_slice(&attr::SOFTWARE.to_be_bytes());
+            raw.extend_from_slice(&4u16.to_be_bytes());
+            raw.extend_from_slice(b"evil");
+            let length = u16::try_from(raw.len() - crate::message::HEADER_LEN)
+                .expect("test response fits a STUN header");
+            raw[2..4].copy_from_slice(&length.to_be_bytes());
+            raw
+        }
+        SuccessIntegrity::TruncatedHeader => {
+            let mut raw = response.encode_with_integrity(&key);
+            let length = u16::try_from(raw.len() - crate::message::HEADER_LEN - 4)
+                .expect("test response fits a STUN header");
+            raw[2..4].copy_from_slice(&length.to_be_bytes());
+            raw
+        }
+        SuccessIntegrity::BadFingerprint => {
+            let mut raw = crate::message::append_fingerprint(response.encode_with_integrity(&key));
+            let last = raw.len() - 1;
+            raw[last] ^= 1;
+            raw
+        }
+    }
 }
 
 async fn send_challenge(

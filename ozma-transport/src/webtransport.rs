@@ -19,6 +19,14 @@
 //! a 14-day validity, which is what the W3C `serverCertificateHashes` pinning
 //! path requires. It is therefore a *different* certificate from the raw QUIC
 //! listener; clients must pin the SHA-256 exposed here.
+//!
+//! **Profile:** WebTransport is an explicit classical browser profile. It uses
+//! `wtransport`'s ring defaults (ECDSA P-256 server identity, classical key
+//! exchange) plus the browser's SHA-256 certificate-hash pin. It does **not**
+//! offer the `X25519MLKEM768` hybrid key exchange used by native session QUIC
+//! and must not be described as hybrid. The client API always supplies a
+//! certificate hash to `wtransport`; there is no certificate-validation bypass
+//! feature in release builds.
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -333,41 +341,6 @@ impl WebTransportClient {
         let mut builder = ClientConfig::builder()
             .with_bind_default()
             .with_server_certificate_hashes([Sha256Digest::new(certificate_sha256)]);
-        builder = builder
-            .max_idle_timeout(Some(config.idle_timeout))
-            .map_err(|_| ApiError::invalid("WebTransport idle timeout is too large"))?
-            .keep_alive_interval(config.keep_alive_interval);
-        let endpoint = Endpoint::client(builder.build()).map_err(|error| {
-            ApiError::internal(format!(
-                "failed to create WebTransport client endpoint: {error}"
-            ))
-        })?;
-        Self::connect_with_endpoint(url, &config, channels, endpoint).await
-    }
-
-    /// Connect without validating the server certificate.
-    ///
-    /// Only available with the `webtransport-insecure` feature. It exists for
-    /// local bring-up and unit tests; production clients pin a hash instead.
-    #[cfg(feature = "webtransport-insecure")]
-    pub async fn connect_without_validation(
-        url: &str,
-        channels: ChannelMap,
-    ) -> Result<WebTransportSession> {
-        Self::connect_without_validation_with_config(url, WebTransportConfig::default(), channels)
-            .await
-    }
-
-    /// [`Self::connect_without_validation`] with an explicit configuration.
-    #[cfg(feature = "webtransport-insecure")]
-    pub async fn connect_without_validation_with_config(
-        url: &str,
-        config: WebTransportConfig,
-        channels: ChannelMap,
-    ) -> Result<WebTransportSession> {
-        let mut builder = ClientConfig::builder()
-            .with_bind_default()
-            .with_no_cert_validation();
         builder = builder
             .max_idle_timeout(Some(config.idle_timeout))
             .map_err(|_| ApiError::invalid("WebTransport idle timeout is too large"))?

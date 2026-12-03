@@ -99,7 +99,12 @@ subset used by sessions:
   REQUESTED-TRANSPORT and ERROR-CODE.
 - Long-term credentials (`MD5(username:realm:password)`) with HMAC-SHA1
   MESSAGE-INTEGRITY, 401/438 challenge retry with nonce refresh, and a
-  background allocation refresh task.
+  background allocation refresh task. Once a request is authenticated, a
+  success response must carry a valid MESSAGE-INTEGRITY: missing integrity, an
+  attribute after MESSAGE-INTEGRITY (other than a final FINGERPRINT), a header
+  length that does not end at the integrity attribute, or a bad FINGERPRINT is
+  a protocol error, never an accepted response. Responses before the challenge
+  (`401`/`438`) and requests are validated by the same strict codec.
 - UDP is complete; TCP and TLS use the RFC 5766 two-byte length framing and
   are available behind the `tcp`/`tls` crate features.
 - Typed errors distinguish timeouts, authentication failures, stale nonces,
@@ -115,12 +120,14 @@ subset used by sessions:
 | Relay | Successful TURN allocation only | 100 |
 
 Candidates carry an absolute expiry (Unix milliseconds; `0` means no expiry)
-and the node's certificate fingerprint. `CandidateGatherer` attaches them to a
-`TransportDescriptor`/`SessionOffer` through the existing builders; a relay
-candidate is never synthesised from configuration. `CandidateDirector` tries
-candidates in priority order, keeps a winner for a stability window, and
-demotes failed paths; the existing `TransportDirector` still enforces the
-transport tier order (QUIC before relay).
+and the node's certificate fingerprint. A QUIC descriptor or candidate without
+a certificate fingerprint is a typed `client.certificate-pin` failure; the
+client never falls back to trusting the DER certificate supplied by the peer.
+`CandidateGatherer` attaches them to a `TransportDescriptor`/`SessionOffer`
+through the existing builders; a relay candidate is never synthesised from
+configuration. `CandidateDirector` tries candidates in priority order, keeps a
+winner for a stability window, and demotes failed paths; the existing
+`TransportDirector` still enforces the transport tier order (QUIC before relay).
 
 ### Native session relay (QUIC over TURN)
 
@@ -219,6 +226,18 @@ Kernel datapath work is deferred until the exact mainline-next
 `IPPROTO_QUIC` API (socket options, stream/datagram syscalls, ALPN and
 certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
 the same trait; no wire or channel change is needed.
+
+### WebTransport (classical browser profile)
+
+`ozma-transport`'s `webtransport` feature is the browser path. It carries the
+same channel framing as native QUIC but uses `wtransport`'s classical browser
+TLS profile: a generated ECDSA P-256 certificate (14-day validity) pinned by
+the W3C `serverCertificateHashes` SHA-256 digest, with the library's ring
+defaults for key exchange. It does **not** negotiate the native
+`X25519MLKEM768` hybrid group and is not claimed as hybrid. The native proof
+client always passes a certificate hash; there is no no-validation feature or
+API in the crate, so a release build cannot bypass certificate validation.
+Qualifying a browser hybrid profile is separate work.
 
 ## Mesh transports (QUIC alternative to WireGuard)
 

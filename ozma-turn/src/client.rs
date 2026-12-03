@@ -524,14 +524,10 @@ impl ClientCore {
             match received.message.class {
                 Class::Success => {
                     if let Some(key) = &key {
-                        if received
-                            .message
-                            .attribute(attr::MESSAGE_INTEGRITY)
-                            .is_some()
-                            && !Message::verify_integrity(&received.raw, key)
-                        {
+                        if !Message::verify_integrity(&received.raw, key) {
                             return Err(TurnError::Protocol(
-                                "TURN response MESSAGE-INTEGRITY did not verify".to_string(),
+                                "TURN success response is missing a valid MESSAGE-INTEGRITY"
+                                    .to_string(),
                             ));
                         }
                     }
@@ -1086,7 +1082,7 @@ mod tests {
     use super::*;
     use crate::server::StunServer;
     use crate::stun::StunClient;
-    use crate::test_server::{TestServerConfig, TestTurnServer};
+    use crate::test_server::{SuccessIntegrity, TestServerConfig, TestTurnServer};
     use tokio::net::UdpSocket;
 
     fn credentials() -> TurnCredentials {
@@ -1397,6 +1393,55 @@ mod tests {
         .await
         .expect_err("malformed response must not decode");
         assert!(matches!(error, TurnError::Timeout), "{error:?}");
+    }
+
+    async fn allocate_expecting_failure(
+        integrity: SuccessIntegrity,
+    ) -> (TurnError, TestTurnServer) {
+        let config = TestServerConfig {
+            success_integrity: integrity,
+            ..TestServerConfig::default()
+        };
+        let (server, endpoint) = udp_server(config).await;
+        let error = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default()
+                .with_request_timeout(Duration::from_millis(100))
+                .with_request_retries(0),
+        )
+        .await
+        .expect_err("damaged integrity must be rejected");
+        (error, server)
+    }
+
+    #[tokio::test]
+    async fn success_without_message_integrity_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::Missing).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
+        assert!(error.to_string().contains("MESSAGE-INTEGRITY"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn success_with_appended_attributes_is_rejected() {
+        let (error, _server) =
+            allocate_expecting_failure(SuccessIntegrity::AppendedAttribute).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn success_with_truncated_integrity_header_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::TruncatedHeader).await;
+        // The truncated header no longer decodes, so the response is dropped
+        // and the request times out rather than being accepted.
+        assert!(matches!(error, TurnError::Timeout), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn success_with_bad_fingerprint_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::BadFingerprint).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
     }
 
     #[tokio::test]
