@@ -10,7 +10,8 @@ export type SemanticPreview = {
   matchedTarget: Device | null
 }
 
-const MODEL_BASE = '/models/intent/all-MiniLM-L6-v2/'
+const APP_BASE = import.meta.env.BASE_URL
+const MODEL_BASE = `${APP_BASE}models/intent/all-MiniLM-L6-v2/`
 const MAX_TOKENS = 64
 const ACCEPT_SIMILARITY = 0.48
 const ACCEPT_MARGIN = 0.055
@@ -23,6 +24,7 @@ const BUILTIN_EXAMPLES: Record<string, string[]> = {
 
 let sessionPromise: Promise<ort.InferenceSession> | null = null
 let vocabPromise: Promise<Map<string, number>> | null = null
+let inferenceQueue: Promise<void> = Promise.resolve()
 let candidateCache = new Map<string, Promise<Array<{ name: string; vector: Float32Array }>>>()
 
 function localAsset(name: string): string {
@@ -32,7 +34,7 @@ function localAsset(name: string): string {
 function getSession(): Promise<ort.InferenceSession> {
   if (!sessionPromise) {
     // Model and WASM binaries are shipped with this UI. Never use an external model/CDN.
-    ort.env.wasm.wasmPaths = '/vendor/onnxruntime-web/'
+    ort.env.wasm.wasmPaths = `${APP_BASE}vendor/onnxruntime-web/`
     ort.env.wasm.numThreads = 1
     sessionPromise = ort.InferenceSession.create(localAsset('onnx/model_int8.onnx'), {
       executionProviders: ['wasm'],
@@ -135,7 +137,12 @@ async function embed(text: string): Promise<Float32Array> {
   if (session.inputNames.includes('token_type_ids')) {
     feeds.token_type_ids = new ort.Tensor('int64', BigInt64Array.from(ids, () => 0n), [1, ids.length])
   }
-  const output = await session.run(feeds)
+  // The single-threaded WASM backend does not safely run many concurrent
+  // InferenceSession.run calls. Candidate initialization and typing can both
+  // request embeddings at once, so serialize runs through the shared session.
+  const run = inferenceQueue.then(() => session.run(feeds))
+  inferenceQueue = run.then(() => undefined, () => undefined)
+  const output = await run
   const hidden = output[session.outputNames[0]]
   if (!(hidden.data instanceof Float32Array) || hidden.dims.length !== 3) throw new Error('Unexpected local model output')
   const width = hidden.dims[2]
