@@ -180,7 +180,11 @@ struct DriftResampler {
     phase: f64,
     output: Vec<f32>,
     previous_frame: Vec<f32>,
+    previous_previous_frame: Vec<f32>,
+    previous_third_frame: Vec<f32>,
     has_previous: bool,
+    has_previous_previous: bool,
+    has_previous_third: bool,
 }
 
 impl DriftResampler {
@@ -213,7 +217,11 @@ impl DriftResampler {
             phase: 0.0,
             output: Vec::with_capacity(output_frames * usize::from(channels)),
             previous_frame: vec![0.0; usize::from(channels)],
+            previous_previous_frame: vec![0.0; usize::from(channels)],
+            previous_third_frame: vec![0.0; usize::from(channels)],
             has_previous: false,
+            has_previous_previous: false,
+            has_previous_third: false,
         })
     }
 
@@ -225,6 +233,7 @@ impl DriftResampler {
         target_rate_hz: u32,
         drift_ppm: i32,
         qpc_packet_output_frames: usize,
+        start_fraction: f64,
     ) -> Result<&[f32], SyncError> {
         if drift_ppm.unsigned_abs() > MAX_SYNC_DRIFT_PPM as u32 {
             return Err(SyncError::InvalidConfiguration);
@@ -244,15 +253,46 @@ impl DriftResampler {
             if output_frames > self.output.capacity() / channels {
                 return Err(SyncError::OutputTooLarge);
             }
+            let first_position = -start_fraction * step;
             for frame in 0..output_frames {
-                let position = (frame as f64 * step).min((input_frames - 1) as f64);
-                let left = position.floor() as usize;
-                let fraction = (position - left as f64) as f32;
-                let right = (left + 1).min(input_frames - 1);
+                let position = first_position + frame as f64 * step;
                 for channel in 0..channels {
-                    let a = samples[left * channels + channel];
-                    let b = samples[right * channels + channel];
-                    self.output.push(a + (b - a) * fraction);
+                    let value = if position < 0.0 {
+                        if position >= -1.0 {
+                            let fraction = (position + 1.0) as f32;
+                            let previous = if self.has_previous {
+                                self.previous_frame[channel]
+                            } else {
+                                samples[channel]
+                            };
+                            previous + (samples[channel] - previous) * fraction
+                        } else if position >= -2.0 && self.has_previous_previous {
+                            let fraction = (position + 2.0) as f32;
+                            self.previous_previous_frame[channel]
+                                + (self.previous_frame[channel]
+                                    - self.previous_previous_frame[channel])
+                                    * fraction
+                        } else if position >= -3.0 && self.has_previous_third {
+                            let fraction = (position + 3.0) as f32;
+                            self.previous_third_frame[channel]
+                                + (self.previous_previous_frame[channel]
+                                    - self.previous_third_frame[channel])
+                                    * fraction
+                        } else if self.has_previous {
+                            self.previous_frame[channel]
+                        } else {
+                            samples[channel]
+                        }
+                    } else {
+                        let position = position.min((input_frames - 1) as f64);
+                        let left = position.floor() as usize;
+                        let fraction = (position - left as f64) as f32;
+                        let right = (left + 1).min(input_frames - 1);
+                        let a = samples[left * channels + channel];
+                        let b = samples[right * channels + channel];
+                        a + (b - a) * fraction
+                    };
+                    self.output.push(value);
                 }
             }
             self.phase = 0.0;
@@ -291,6 +331,12 @@ impl DriftResampler {
             }
             self.phase = position - input_frames as f64;
         }
+        self.previous_third_frame
+            .copy_from_slice(&self.previous_previous_frame);
+        self.has_previous_third = self.has_previous_previous;
+        self.previous_previous_frame
+            .copy_from_slice(&self.previous_frame);
+        self.has_previous_previous = self.has_previous;
         self.previous_frame
             .copy_from_slice(&samples[(input_frames - 1) * channels..]);
         self.has_previous = true;
@@ -686,7 +732,7 @@ impl MultiSourcePcmSynchronizer {
                 )?;
                 let samples = frames
                     .checked_mul(usize::from(channels))
-                    .and_then(|samples| samples.checked_add(usize::from(channels)))
+                    .and_then(|samples| samples.checked_add(3 * usize::from(channels)))
                     .ok_or(SyncError::InvalidConfiguration)?;
                 bytes
                     .checked_add(
@@ -813,8 +859,16 @@ impl MultiSourcePcmSynchronizer {
             .ok_or(SyncError::InvalidSource)?;
         let old_phase = resampler.phase;
         let old_has_previous = resampler.has_previous;
+        let old_has_previous_previous = resampler.has_previous_previous;
+        let old_has_previous_third = resampler.has_previous_third;
         let mut old_previous = [0.0; 8];
+        let mut old_previous_previous = [0.0; 8];
+        let mut old_previous_third = [0.0; 8];
         old_previous[..usize::from(channels)].copy_from_slice(&resampler.previous_frame);
+        old_previous_previous[..usize::from(channels)]
+            .copy_from_slice(&resampler.previous_previous_frame);
+        old_previous_third[..usize::from(channels)]
+            .copy_from_slice(&resampler.previous_third_frame);
         let qpc_packet_output_frames = if sample_rate_hz == self.sample_rate_hz {
             0
         } else {
@@ -827,6 +881,9 @@ impl MultiSourcePcmSynchronizer {
                 drift_ppm,
             )?
         };
+        let start_fraction = ((u128::from(start_qpc) * u128::from(self.sample_rate_hz))
+            % u128::from(self.qpc_frequency)) as f64
+            / self.qpc_frequency as f64;
         let converted = resampler.process(
             samples,
             channels,
@@ -834,6 +891,7 @@ impl MultiSourcePcmSynchronizer {
             self.sample_rate_hz,
             drift_ppm,
             qpc_packet_output_frames,
+            start_fraction,
         )?;
         if converted.is_empty() {
             return Ok(());
@@ -850,9 +908,17 @@ impl MultiSourcePcmSynchronizer {
         ) {
             self.drift_resamplers[source_index].phase = old_phase;
             self.drift_resamplers[source_index].has_previous = old_has_previous;
+            self.drift_resamplers[source_index].has_previous_previous = old_has_previous_previous;
+            self.drift_resamplers[source_index].has_previous_third = old_has_previous_third;
             self.drift_resamplers[source_index]
                 .previous_frame
                 .copy_from_slice(&old_previous[..usize::from(channels)]);
+            self.drift_resamplers[source_index]
+                .previous_previous_frame
+                .copy_from_slice(&old_previous_previous[..usize::from(channels)]);
+            self.drift_resamplers[source_index]
+                .previous_third_frame
+                .copy_from_slice(&old_previous_third[..usize::from(channels)]);
             return Err(error);
         }
         Ok(())
@@ -1022,6 +1088,53 @@ mod tests {
     }
 
     #[test]
+    fn unequal_rate_ramp_stays_phase_continuous_across_qpc_packet_edges() {
+        let ids = vec!["44k".to_owned()];
+        let mut sync = MultiSourcePcmSynchronizer::new_with_source_rates(
+            &ids,
+            48_000,
+            &[44_100],
+            1,
+            44_100_000,
+            1_024,
+            4_096,
+            8,
+        )
+        .unwrap();
+        for packet_index in 0..3u64 {
+            let first_source_frame = packet_index * 1_024;
+            let start_qpc = first_source_frame * 1_000;
+            let ramp = (first_source_frame..first_source_frame + 1_024)
+                .map(|frame| frame as f32)
+                .collect::<Vec<_>>();
+            sync.push(0, start_qpc, 44_100, 1, &ramp).unwrap();
+        }
+
+        let total_output_frames = (3u64 * 1_024 * 48_000 / 44_100) as usize;
+        let mut rendered = Vec::with_capacity(total_output_frames);
+        let mut frame = 0usize;
+        while frame < total_output_frames {
+            let count = (total_output_frames - frame).min(1_024);
+            let qpc = (frame as u128 * 44_100_000).div_ceil(48_000) as u64;
+            sync.render(qpc, count).unwrap();
+            rendered.extend_from_slice(sync.source_samples(0, count).unwrap());
+            frame += count;
+        }
+        for (bus_frame, sample) in rendered.iter().enumerate() {
+            let expected = bus_frame as f32 * 44_100.0 / 48_000.0;
+            assert!(
+                (sample - expected).abs() < 0.002,
+                "frame {bus_frame}: {sample} != {expected}"
+            );
+        }
+        assert!(
+            rendered
+                .windows(2)
+                .all(|pair| (pair[1] - pair[0] - 0.91875).abs() < 0.003)
+        );
+    }
+
+    #[test]
     fn fractional_qpc_boundaries_keep_irregular_packets_ordered() {
         let ids = vec!["44k".to_owned()];
         let mut sync = MultiSourcePcmSynchronizer::new_with_source_rates(
@@ -1119,13 +1232,13 @@ mod tests {
         let mut resampler = DriftResampler::new(512, 1, 8_000, 8_000).unwrap();
         let input = (0..501).map(|v| v as f32).collect::<Vec<_>>();
         let corrected = resampler
-            .process(&input, 1, 8_000, 8_000, 2_000, 0)
+            .process(&input, 1, 8_000, 8_000, 2_000, 0, 0.0)
             .unwrap();
         assert_eq!(corrected.len(), 500);
         assert!((corrected[1] - 1.002).abs() < 0.0001);
         assert_eq!(
             resampler
-                .process(&input, 1, 8_000, 8_000, MAX_SYNC_DRIFT_PPM + 1, 0)
+                .process(&input, 1, 8_000, 8_000, MAX_SYNC_DRIFT_PPM + 1, 0, 0.0)
                 .err(),
             Some(SyncError::InvalidConfiguration)
         );
@@ -1138,7 +1251,7 @@ mod tests {
         let mut outputs = 0;
         for _ in 0..100 {
             outputs += resampler
-                .process(&input, 1, 8_000, 8_000, 2_000, 0)
+                .process(&input, 1, 8_000, 8_000, 2_000, 0, 0.0)
                 .unwrap()
                 .len();
         }
