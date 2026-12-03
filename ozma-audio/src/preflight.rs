@@ -93,12 +93,14 @@ pub enum AudioRoutePreflightStatus {
 
 /// Resolve every saved route against the supplied graph without applying it.
 ///
-/// Application matchers are compared only by exact `application_id` against
-/// render-side streams (`AudioDirection::Source`). Device matchers are
-/// compared only by exact stable ID against sink endpoints. No friendly-name,
-/// executable-path, PID, or runtime-session guessing is performed. When the
-/// graph is truncated, absence and uniqueness cannot be established, so no
-/// transient stream or endpoint references are returned.
+/// Application matchers are compared by exact `application_id` against
+/// render-side streams (`AudioDirection::Source`). On the Windows WASAPI
+/// graph only, a full executable path can supply the same `exe:<lowercase
+/// path>` selector emitted by the Windows inventory when `application_id` is
+/// absent. Device matchers are compared only by exact stable ID against sink
+/// endpoints. No friendly-name, PID, or runtime-session guessing is
+/// performed. When the graph is truncated, absence and uniqueness cannot be
+/// established, so no transient stream or endpoint references are returned.
 pub fn preflight_audio_routes(
     document: &AudioIntentDocument,
     graph: &AudioGraph,
@@ -272,14 +274,7 @@ fn preflight_route(
     destination: Option<&AudioIntentPlumb>,
     graph: &AudioGraph,
 ) -> AudioRoutePreflight {
-    let application_id = source.and_then(|plumb| {
-        plumb
-            .matching
-            .application_id
-            .as_ref()
-            .filter(|value| !value.is_empty())
-            .cloned()
-    });
+    let application_id = source.and_then(|plumb| resolve_application_id(plumb, graph));
     let endpoint_stable_id = destination.and_then(|plumb| {
         plumb
             .matching
@@ -330,10 +325,10 @@ fn preflight_route(
         result.detail = "source Plumb must be an application render/source Plumb".to_owned();
         return result;
     }
-    if !application_id.is_some() {
+    if application_id.is_none() {
         result.status = AudioRoutePreflightStatus::ApplicationMatcherUnsupported;
         result.detail = if source.matching.executable_path.is_some() {
-            "graph streams expose no executable-path selector; an exact application_id matcher is required".to_owned()
+            "executable_path can only be resolved on a Windows WASAPI graph when it is a full Windows image path; otherwise an exact application_id matcher is required".to_owned()
         } else {
             "source Plumb has no application_id matcher".to_owned()
         };
@@ -451,6 +446,28 @@ fn preflight_route(
     result
 }
 
+fn resolve_application_id(source: &AudioIntentPlumb, graph: &AudioGraph) -> Option<String> {
+    if let Some(application_id) = source
+        .matching
+        .application_id
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        return Some(application_id.to_owned());
+    }
+
+    let has_windows_wasapi_graph = graph
+        .backends
+        .iter()
+        .any(|backend| backend.id == "windows.wasapi");
+    if !has_windows_wasapi_graph {
+        return None;
+    }
+    let executable_path = source.matching.executable_path.as_deref()?.trim();
+    is_full_windows_image_path(executable_path)
+        .then(|| format!("exe:{}", executable_path.to_lowercase()))
+}
+
 fn attach_stream_reference(result: &mut AudioRoutePreflight, stream: &AudioStream) {
     result.stream_id = Some(stream.id.clone());
     result.stream_backend_object_id = stream.runtime.backend_object_id.clone();
@@ -492,4 +509,81 @@ fn routing_unsupported_reason(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AudioBackendState, AudioCapabilities, AudioRuntime};
+    use crate::routing_store::AudioMatchPreference;
+
+    fn source(application_id: Option<&str>, executable_path: Option<&str>) -> AudioIntentPlumb {
+        AudioIntentPlumb {
+            id: "app".to_owned(),
+            name: "App".to_owned(),
+            kind: AudioIntentPlumbKind::Application,
+            direction: AudioDirection::Source,
+            matching: AudioMatchPreference {
+                application_id: application_id.map(str::to_owned),
+                executable_path: executable_path.map(str::to_owned),
+                ..AudioMatchPreference::default()
+            },
+        }
+    }
+
+    fn graph(backend_ids: &[&str]) -> AudioGraph {
+        AudioGraph {
+            backends: backend_ids
+                .iter()
+                .map(|id| AudioBackendState {
+                    id: (*id).to_owned(),
+                    name: (*id).to_owned(),
+                    runtime: AudioRuntime::default(),
+                    capabilities: AudioCapabilities::default(),
+                })
+                .collect(),
+            ..AudioGraph::default()
+        }
+    }
+
+    #[test]
+    fn windows_preflight_derives_app_selector_from_full_executable_path() {
+        let app = source(None, Some(r"C:\Program Files\Player\PLAYER.EXE"));
+        let graph = graph(&["windows.wasapi"]);
+
+        assert_eq!(
+            resolve_application_id(&app, &graph).as_deref(),
+            Some(r"exe:c:\program files\player\player.exe")
+        );
+    }
+
+    #[test]
+    fn explicit_application_id_takes_precedence_over_executable_path() {
+        let app = source(
+            Some("vendor.player"),
+            Some(r"C:\Program Files\Player\player.exe"),
+        );
+        let graph = graph(&["windows.wasapi"]);
+
+        assert_eq!(
+            resolve_application_id(&app, &graph).as_deref(),
+            Some("vendor.player")
+        );
+    }
+
+    #[test]
+    fn executable_path_is_not_projected_into_non_windows_identity() {
+        let app = source(None, Some(r"C:\Program Files\Player\player.exe"));
+        let graph = graph(&["pipewire"]);
+
+        assert_eq!(resolve_application_id(&app, &graph), None);
+    }
+
+    #[test]
+    fn invalid_windows_path_does_not_become_an_application_selector() {
+        let app = source(None, Some("player.exe"));
+        let graph = graph(&["windows.wasapi"]);
+
+        assert_eq!(resolve_application_id(&app, &graph), None);
+    }
 }
