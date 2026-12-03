@@ -50,9 +50,43 @@ exercises the native focus operation against the same live workload.
 | Requirement | Limiting evidence and recourse |
 |---|---|
 | Production mapping of application identity to media | The live fixture explicitly joins one dedicated X11 display, its browser scene feed, and the two media sessions to the same C3 window via registry bindings. `WindowRef` is not a wire identifier in the node scene hub, capture source, or offers. A production association would need an authoritative and scoped mapping; the node's shared hub cannot separate two publishers that reuse scene resource IDs or revisions. |
-| Normal Setup control handoff | Setup still admits only one control reservation, refuses to attach a second Setup control connection while native focus is held, and is excluded from `transfer_native_focus`. The production local consent routes approve or deny an individual session; there is no local operation associating an approved replacement with an expected source owner and prepared C3 presentation. The legacy-session test calls the existing native operation in-process and supplies the actual browser listener descriptor with the unmodified node-issued token. It does not change those guards or demonstrate a production Setup control handoff. |
+| Normal Setup control handoff | The target-local node operation below is covered by a normal Setup admission, consent, start and WebTransport test. The checked-in controller Setup UI does not yet orchestrate it, and this test uses synthetic pictures and a recording input sink. The separate Chromium evidence below still uses the legacy-session fixture. |
 | Production and hardware input effect | The X11 capture provider supplies pixels. The production desktop path selects uinput or another configured sink; no production binding routes input to the fixture's dedicated Xvfb. The opt-in test injects **only KeyA** via an explicit XTEST sink; Chromium itself observes the events. Physical USB and target-observed pointer release remain unverified. Other input services such as legacy HID and VNC are outside this native-session fixture. |
 | C0 latency budgets | The fixture stops at decoded pixels and scene commit state and reports probe acknowledgement, not a rendered app response. Gather the C0 30-trial distributions for first usable composited frame, handoff gap and input-to-present on the actual endpoints. |
+
+## Target-local Setup input handoff
+
+1. On a node started with `--max-setup-sessions 2` or higher, submit a fresh
+   control Setup plan to `POST /api/v1/sessions/setup` as usual. In its
+   `admission` object, add `"expected_input_owner": "<current-session-id>"`.
+   This reserves a replacement for that owner; it does not grant focus. The
+   standard admission budget applies, including the default one-session
+   budget. Only one unretired control replacement can overlap the owner.
+2. Approve the replacement on the target with the existing local consent
+   route, then start and connect it with the normal Setup offer. The approved
+   replacement streams as a viewer, even if the source disconnects. Check
+   that it actually shows the intended workload. The node can check a matching
+   named capture track, the Setup binding and video sent; it cannot verify
+   the endpoint's rendered picture or its C3 `WindowRef`.
+3. On the target, `POST /api/v1/local/consent/<replacement-id>/handoff` with
+   `Content-Type: application/json`, a same-origin HTTP `Origin` matching the
+   loopback node URL, and body `{"expected_input_owner":"<current-session-id>"}`.
+   A `204` records successful cutover. The named source must still own input;
+   the approved, connected replacement must have sent video. The target
+   releases held input before assigning focus. The previous connection can
+   keep viewing, but its later input is rejected and its disconnect cannot
+   release the replacement's held input. If the sink fails to release, focus
+   fails closed. Setup currently negotiates flattened video only.
+
+`setup_handoff::locally_handoffs_input_between_normal_setup_connections` in
+`ozma-node/tests/scene_reconnect.rs` drives the real node router and HTTP/3
+listener using two node-issued Setup offers and a native WebTransport test
+client. It decodes H.264 before cutover and observes input at the fixture sink.
+It covers consent, unchanged admission limits, missing preparation, a stale
+owner, a cross-origin request, key and button release, stale input rejection,
+and loss of the source before and after cutover. It does not establish
+Chromium canvas rendering, production capture and input effects, or any C0
+latency budget.
 
 ## Executed evidence
 

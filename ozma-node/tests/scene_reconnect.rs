@@ -39,6 +39,10 @@ mod offline_peer;
 #[path = "support/live_window.rs"]
 mod live_window;
 
+#[cfg(feature = "webtransport")]
+#[path = "support/setup_handoff.rs"]
+mod setup_handoff;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nreconnect-fixture";
 
 fn replay_producer() -> JsonlSceneProducer {
@@ -79,7 +83,7 @@ fn spec() -> SessionSpec {
     }
 }
 
-async fn control(client: &mut QuicTransport) -> ControlMessage {
+async fn control(client: &mut dyn SessionTransport) -> ControlMessage {
     loop {
         match client.recv().await {
             TransportEvent::Payload {
@@ -231,7 +235,7 @@ async fn wait_for_video(client: &mut QuicTransport) {
     }
 }
 
-async fn decode_picture(client: &mut QuicTransport) {
+async fn decode_picture(client: &mut dyn SessionTransport) {
     let mut assembler = VideoAssembler::default();
     let mut decoder = H264Decoder::new().unwrap();
     send(client, ControlMessage::KeyframeRequest { track: None }).await;
@@ -261,7 +265,7 @@ async fn decode_picture(client: &mut QuicTransport) {
     }
 }
 
-async fn send(client: &QuicTransport, message: ControlMessage) {
+async fn send(client: &dyn SessionTransport, message: ControlMessage) {
     client
         .send(
             ChannelId::CONTROL,
@@ -333,7 +337,7 @@ fn start_session(backend: &SessionBackend, session: &Session) -> Session {
     backend.start_session(&session.id).unwrap()
 }
 
-async fn probe_input(client: &mut QuicTransport, event: InputEvent, allowed: bool) {
+async fn probe_input(client: &mut dyn SessionTransport, event: InputEvent, allowed: bool) {
     send(
         client,
         ControlMessage::InputLatency {
@@ -352,7 +356,7 @@ async fn probe_input(client: &mut QuicTransport, event: InputEvent, allowed: boo
     }
 }
 
-async fn input_response(client: &mut QuicTransport) -> ControlMessage {
+async fn input_response(client: &mut dyn SessionTransport) -> ControlMessage {
     loop {
         let message = control(client).await;
         if !matches!(message, ControlMessage::SceneCommit { .. }) {

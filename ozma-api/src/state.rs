@@ -153,6 +153,14 @@ pub trait NodeBackend: Send + Sync + 'static {
         None
     }
 
+    /// Called by the target-local consent surface after presentation review.
+    fn handoff_setup_input(&self, _from: &SessionId, _to: &SessionId) -> Result<(), ApiError> {
+        Err(ApiError::new(
+            ozma_protocol::codes::UNSUPPORTED,
+            "Setup input handoff is not available",
+        ))
+    }
+
     /// Explain the requested and effective capability aperture for a session.
     /// Backends that do not evaluate aperture policy may leave this absent;
     /// clients must not infer policy enforcement when no receipt is returned.
