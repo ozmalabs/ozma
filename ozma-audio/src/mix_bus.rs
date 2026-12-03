@@ -164,10 +164,10 @@ impl MultiSourceMixBusPcmBlockProcessor {
                 return Err(format!("source {} format is invalid", format.source_id));
             }
             if source_formats.first().is_some_and(|first| {
-                first.sample_rate_hz != format.sample_rate_hz || first.channels != format.channels
+                first.channels != format.channels
             }) {
                 return Err(
-                    "multi-source live bus requires one shared sample rate and capture channel count; sample-rate conversion and implicit channel conversion are unavailable"
+                    "multi-source live bus requires one capture channel count; implicit channel conversion is unavailable"
                         .to_owned(),
                 );
             }
@@ -175,9 +175,11 @@ impl MultiSourceMixBusPcmBlockProcessor {
         let first = source_formats.first().ok_or_else(|| {
             "multi-source live bus requires at least one captured source".to_owned()
         })?;
-        let synchronizer = crate::multi_source_sync::MultiSourcePcmSynchronizer::new(
+        let source_rates = source_formats.iter().map(|format| format.sample_rate_hz).collect::<Vec<_>>();
+        let synchronizer = crate::multi_source_sync::MultiSourcePcmSynchronizer::new_with_source_rates(
             &workspace.source_ids,
-            first.sample_rate_hz,
+            target_format.sample_rate_hz,
+            &source_rates,
             first.channels,
             qpc_frequency,
             max_frames,
@@ -285,7 +287,6 @@ impl MultiSourceMixBusPcmBlockProcessor {
         if sample_rate_hz != expected.sample_rate_hz
             || channels != expected.channels
             || sample_format != expected.sample_format
-            || sample_rate_hz != self.synchronizer.sample_rate_hz()
             || channels != self.synchronizer.channels()
         {
             return Err(crate::multi_source_sync::SyncError::FormatMismatch);
@@ -1465,7 +1466,7 @@ mod tests {
             },
             MultiSourcePcmFormat {
                 source_id: "app:b".to_owned(),
-                sample_rate_hz: 48_000,
+                sample_rate_hz: 44_100,
                 channels: 2,
                 sample_format: AudioIntentBusSampleFormat::Float32,
             },
@@ -1491,7 +1492,7 @@ mod tests {
             .queue_source_pcm(
                 "app:b",
                 2,
-                48_000,
+                44_100,
                 2,
                 AudioIntentBusSampleFormat::Float32,
                 &second,

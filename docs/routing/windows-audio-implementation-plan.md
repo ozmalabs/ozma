@@ -50,7 +50,13 @@ Windows runtime behavior has not yet been qualified.
   scheduling jitter can bias short windows. Linear interpolation is not a
   high-quality audio resampler, and software checks do not qualify live drift
   behavior. Windows hardware validation remains required before treating drift
-  correction as production-qualified.
+  correction as production-qualified. Source packets at different
+  nominal rates now convert onto the target bus clock when their ratio is
+  between 1:2 and 2:1. Conversion output capacity is preallocated per source,
+  capped at 16,448 frames per input packet, and included in the existing 8 MiB
+  synchronizer budget. The relay still requires matching channel count and
+  speaker mask; this software path has portable tests but no Windows device
+  qualification.
 
 - Windows CI run [46997632197](https://github.com/ozmalabs/ozma/actions/runs/46997632197)
   for `d1ed29e` completed successfully. The Windows job passed the agent and
@@ -167,8 +173,10 @@ Windows runtime behavior has not yet been qualified.
   queue and reusable buffers, an independent renderer, gain/mute/channel-map
   controls, and a route-scoped status record. Sibling routes must resolve from
   one fresh complete graph to unique active WASAPI endpoints. Capture sources
-  and the saved bus still require the same sample rate and channel count, and
-  the bus encoding must match the captured PCM used by the renderer. At the
+  may use different nominal sample rates when each source-to-bus ratio is
+  between 1:2 and 2:1; the multi-source synchronizer converts them onto the bus
+  clock. Sources still require a shared channel count and speaker layout, and
+  the bus encoding must match the PCM used by its renderer. At the
   final render boundary, shared-mode `AUTOCONVERTPCM` and
   `SRC_DEFAULT_QUALITY` allow endpoint sample-rate and known PCM-encoding
   differences. Ozma accepts this only when the endpoint and bus have matching
