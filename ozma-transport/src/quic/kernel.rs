@@ -438,10 +438,13 @@ impl QuicBackend for KernelQuicBackend {
         // libquic's x509 client helper has no trust-anchor or pin parameter.
         // Keep the contract explicit rather than pretending pinning happened.
         if !certificate_der.is_empty() {
-            tracing::debug!(
-                "kernel QUIC uses libquic/GnuTLS validation; the pinned DER certificate is not \
-                 enforced by this backend"
-            );
+            return Err(QuicBackendError::BackendUnavailable {
+                backend: QuicBackendKind::Kernel,
+                message: "kernel QUIC cannot enforce the supplied peer DER certificate pin; \
+                         use the userspace backend"
+                    .to_owned(),
+            }
+            .into());
         }
         let socket = new_quic_socket(addr)?;
         let bind_addr: SocketAddr = if addr.is_ipv4() {
@@ -971,9 +974,23 @@ impl QuicSendStream for KernelSendStream {
         let lib = Arc::clone(&self.lib);
         let stream_id = self.stream_id;
         let payload = data.to_vec();
+        let state = Arc::clone(&self.state);
         tokio::task::spawn_blocking(move || -> io::Result<()> {
             let mut written = 0;
+            let deadline = Instant::now() + SEND_TIMEOUT;
             while written < payload.len() {
+                if state.is_closed() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "QUIC connection closed",
+                    ));
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "QUIC stream write timed out",
+                    ));
+                }
                 match lib.sendmsg(&socket, &payload[written..], stream_id, 0) {
                     Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
                     Ok(sent) => written += sent,
@@ -1221,13 +1238,9 @@ fn read_loop(
             break;
         }
         if flags & MSG_QUIC_DATAGRAM != 0 {
-            if datagrams.blocking_send(data).is_err() {
-                state.mark_peer(
-                    CloseReason::TransportError,
-                    "kernel QUIC datagram consumer stopped".to_owned(),
-                );
-                break;
-            }
+            // DATAGRAM frames are unreliable by definition. Drop on overflow
+            // rather than stall the sole socket reader (which also demuxes streams).
+            let _ = datagrams.try_send(data);
             continue;
         }
         if flags & MSG_QUIC_NOTIFICATION != 0 {

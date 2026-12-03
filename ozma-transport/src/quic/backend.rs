@@ -992,6 +992,31 @@ pub fn select_backend_with(
     }
 }
 
+/// Resolve a backend for a connection whose peer certificate may be pinned.
+/// The kernel adapter cannot enforce DER pins, so automatic selection must
+/// remain on userspace for pinned connections. Explicit kernel requests fail
+/// closed instead of weakening the requested peer authentication.
+pub fn select_connect_backend_with(
+    selection: BackendSelection,
+    probe: &KernelQuicProbe,
+    kernel_compiled: bool,
+    peer_certificate_der: &[u8],
+) -> std::result::Result<Arc<dyn QuicBackend>, QuicBackendError> {
+    if peer_certificate_der.is_empty() {
+        return select_backend_with(selection, probe, kernel_compiled);
+    }
+
+    match selection {
+        BackendSelection::Auto | BackendSelection::Userspace => Ok(Arc::new(UserspaceQuicBackend)),
+        BackendSelection::Kernel => Err(QuicBackendError::BackendUnavailable {
+            backend: QuicBackendKind::Kernel,
+            message: "kernel QUIC does not support pinned peer DER certificates; set \
+                     OZMA_QUIC_BACKEND=userspace or use auto"
+                .to_owned(),
+        }),
+    }
+}
+
 fn select_kernel(
     probe: &KernelQuicProbe,
     kernel_compiled: bool,
@@ -1173,6 +1198,29 @@ mod tests {
             let error =
                 select_backend_with(BackendSelection::Kernel, &probe, compiled).unwrap_err();
             assert_eq!(error.backend(), Some(QuicBackendKind::Kernel));
+        }
+    }
+
+    #[test]
+    fn pinned_connect_auto_and_userspace_select_userspace() {
+        for selection in [BackendSelection::Auto, BackendSelection::Userspace] {
+            let backend =
+                select_connect_backend_with(selection, &probe(true), true, b"pin").unwrap();
+            assert_eq!(backend.kind(), QuicBackendKind::Userspace);
+        }
+    }
+
+    #[test]
+    fn pinned_connect_explicit_kernel_is_typed_unavailable() {
+        let error =
+            select_connect_backend_with(BackendSelection::Kernel, &probe(true), true, b"pin")
+                .unwrap_err();
+        match error {
+            QuicBackendError::BackendUnavailable { backend, message } => {
+                assert_eq!(backend, QuicBackendKind::Kernel);
+                assert!(message.contains("pinned peer DER"));
+            }
+            other => panic!("expected BackendUnavailable, got {other:?}"),
         }
     }
 
