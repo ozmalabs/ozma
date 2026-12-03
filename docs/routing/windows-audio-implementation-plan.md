@@ -438,7 +438,11 @@ Windows runtime behavior has not yet been qualified.
   reports that observation as `ObservedSystemChange`, while preserving
   `PinnedUnavailable` when a selected endpoint is known to be absent or
   inactive. The backend always supplies `policy_applied=false`: this is
-  observation and status reporting only, not enforcement of either policy.
+  observation and status reporting only, not enforcement of either policy. The
+  Audio page now gives a recovery message when a pinned policy observes a
+  Windows default change, states that existing app streams may follow Windows,
+  and links to Sound Settings for manual recovery. This remains user-mediated
+  and does not claim that Ozma moved streams or changed the system default.
   The Windows status integration passed in
   [run 46991351983](https://github.com/ozmalabs/ozma/actions/runs/46991351983),
   and the graph-snapshot change observer tests passed in
