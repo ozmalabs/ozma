@@ -1,0 +1,55 @@
+{
+  "format": "ozma-network-ir-linux-observation-errors-1",
+  "provenance": {
+    "source": "commands run inside a disposable Debian VM; empty cases inside a fresh network namespace",
+    "observed_at": "2026-12-03",
+    "target": {"os": "Debian GNU/Linux 12 (bookworm)", "network": "libvirt default NAT"},
+    "sanitization": "Transcribed by hand from raw captures, which were deleted. Link fields other than ifindex, ifname, flags, mtu, operstate and link_type were dropped. Only all-zero loopback addresses appear.",
+    "limitations": "Single guest, single run. Error text is Debian 12 iproute2/shell wording. Not a live collector result."
+  },
+  "scope": "vm:debian12:netns-empty",
+  "commands": {
+    "link": {"argv": ["ip", "-j", "-details", "link", "show"], "exit_code": 0,
+      "stdout": "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\"],\"mtu\":65536,\"operstate\":\"DOWN\",\"link_type\":\"loopback\"}]", "stderr": ""},
+    "address": {"argv": ["ip", "-j", "address", "show"], "exit_code": 0,
+      "stdout": "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\"],\"mtu\":65536,\"operstate\":\"DOWN\",\"link_type\":\"loopback\",\"addr_info\":[]}]", "stderr": ""},
+    "route": {"argv": ["ip", "-j", "-details", "route", "show", "table", "all"], "exit_code": 0,
+      "stdout": "[]", "stderr": ""},
+    "nft": {"argv": ["nft", "-j", "list", "ruleset"], "exit_code": 0,
+      "stdout": "{\"nftables\": [{\"metainfo\": {\"version\": \"1.0.6\", \"json_schema_version\": 1}}]}", "stderr": ""}
+  },
+  "failures": {
+    "nft-not-found": {"argv": ["nft", "-j", "list", "ruleset"], "exit_code": 127,
+      "stdout": "", "stderr": "bash: line 2: nft: command not found"},
+    "route-bad-table": {"argv": ["ip", "-j", "route", "show", "table", "12345"], "exit_code": 2,
+      "stdout": "[", "stderr": "Error: ipv4: FIB table does not exist.\nDump terminated"},
+    "address-bad-device": {"argv": ["ip", "-j", "address", "show", "dev", "nosuchdev0"], "exit_code": 1,
+      "stdout": "", "stderr": "Device \"nosuchdev0\" does not exist."}
+  },
+  "cases": [
+    {"id": "netns-empty", "scope": "vm:debian12:netns-empty",
+      "rtnetlink": {
+        "links": [{"ifindex": 1, "ifname": "lo", "flags": ["LOOPBACK"], "mtu": 65536, "operstate": "DOWN", "link_type": "loopback"}],
+        "addresses": [{"ifindex": 1, "ifname": "lo", "addr_info": []}],
+        "routes": []},
+      "nftables": {"scope": "vm:debian12:netns-empty", "nftables": [{"metainfo": {"version": "1.0.6", "json_schema_version": 1}}]},
+      "expected": {"rtnetlink_status": "complete", "interface_count": 1, "route_count": 0,
+        "rtnetlink_errors": [], "nftables_status": "complete", "nftables_errors": []}},
+    {"id": "route-failed", "scope": "vm:debian12:route-failed",
+      "rtnetlink": {
+        "links": [{"ifindex": 1, "ifname": "lo", "flags": ["LOOPBACK"], "mtu": 65536, "operstate": "DOWN", "link_type": "loopback"}],
+        "addresses": [{"ifindex": 1, "ifname": "lo", "addr_info": []}]},
+      "nftables": null,
+      "expected": {"rtnetlink_status": "partial", "interface_count": 1, "route_count": 0,
+        "rtnetlink_errors": ["routes observation unavailable"], "nftables_status": "unavailable",
+        "nftables_errors": ["nftables ruleset unavailable or malformed"]}},
+    {"id": "address-failed", "scope": "vm:debian12:address-failed",
+      "rtnetlink": {
+        "links": [{"ifindex": 1, "ifname": "lo", "flags": ["LOOPBACK"], "mtu": 65536, "operstate": "DOWN", "link_type": "loopback"}],
+        "routes": []},
+      "nftables": {"scope": "vm:debian12:address-failed", "nftables": [], "error": "nft: command not found (exit 127)"},
+      "expected": {"rtnetlink_status": "partial", "interface_count": 1, "route_count": 0,
+        "rtnetlink_errors": ["addresses observation unavailable"], "nftables_status": "partial",
+        "nftables_errors": ["nft: command not found (exit 127)"]}}
+  ]
+}
