@@ -78,6 +78,9 @@ struct SessionRecord {
 pub struct SetupAdmission {
     pub plan: experimental_plan::Plan,
     pub alternative_id: String,
+    /// Reserve a replacement that can only acquire control by local handoff.
+    #[serde(default)]
+    pub expected_input_owner: Option<SessionId>,
 }
 
 impl SetupAdmission {
@@ -254,8 +257,31 @@ impl SessionManager {
                     "The target has no free session capacity",
                 ));
             }
+            if let Some(owner) = &admission.expected_input_owner {
+                if !granted_permissions.contains(Permission::Control) {
+                    return Err(ApiError::invalid(
+                        "A Setup replacement needs a control grant",
+                    ));
+                }
+                if !inner.sessions.get(owner).is_some_and(|record| {
+                    !record.session.state.is_terminal() && controller(&record.session).is_some()
+                }) {
+                    return Err(ApiError::new(
+                        codes::CONFLICT,
+                        "The expected session no longer controls input",
+                    ));
+                }
+            }
             if granted_permissions.contains(Permission::Control)
-                && open.any(|record| record.session.permissions.contains(Permission::Control))
+                && open.any(|record| {
+                    record.session.permissions.contains(Permission::Control)
+                        && match &admission.expected_input_owner {
+                            Some(owner) => {
+                                !record.control_transferred && owner != &record.session.id
+                            }
+                            None => true,
+                        }
+                })
             {
                 return Err(ApiError::new(
                     codes::CONFLICT,
@@ -704,6 +730,16 @@ impl SessionManager {
                 "This session transferred its control authority",
             ));
         }
+        if record
+            .setup
+            .as_ref()
+            .is_some_and(|setup| setup.expected_input_owner.is_some())
+        {
+            return Err(ApiError::new(
+                codes::FORBIDDEN,
+                "A Setup replacement requires local input handoff",
+            ));
+        }
 
         if !matches!(
             record.session.state,
@@ -926,6 +962,14 @@ impl SessionManager {
         let mut inner = self.state();
         let previous = inner.sessions.get(from).ok_or_else(|| not_found(from))?;
         let next = inner.sessions.get(to).ok_or_else(|| not_found(to))?;
+        if let Some(setup) = &next.setup {
+            if setup.expected_input_owner.as_ref() != Some(from) {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "The Setup replacement was not reserved for this owner",
+                ));
+            }
+        }
         self.check_input_authority(previous, from_client)?;
         self.check_input_authority(next, to_client)?;
         if self.now() >= reservation_deadline(previous) || self.now() >= reservation_deadline(next)

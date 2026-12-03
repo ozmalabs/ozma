@@ -245,7 +245,11 @@ impl SessionBackend {
         }
     }
 
-    pub(crate) fn attach_setup(&self, session: &Session) -> Result<impl Drop + '_, ApiError> {
+    pub(crate) fn attach_setup(
+        &self,
+        session: &Session,
+        replacement: bool,
+    ) -> Result<impl Drop + '_, ApiError> {
         struct Connection<'a>(&'a Mutex<HashMap<SessionId, bool>>, SessionId);
         impl Drop for Connection<'_> {
             fn drop(&mut self) {
@@ -261,7 +265,7 @@ impl SessionBackend {
             .expect("Setup connections lock");
         let control = session.permissions.contains(Permission::Control);
         if connections.contains_key(&session.id)
-            || (control && connections.values().any(|other| *other))
+            || (control && !replacement && connections.values().any(|other| *other))
         {
             return Err(setup_error(
                 ozma_protocol::codes::CONFLICT,
@@ -571,11 +575,15 @@ impl SessionBackend {
         &'a self,
         session: &'a SessionId,
         client: &ClientId,
-        setup: bool,
+        setup: Option<&SetupAdmission>,
         scene: bool,
     ) -> Result<NativeInputConnection<'a>, ApiError> {
+        let replacement = setup.is_some_and(|setup| setup.expected_input_owner.is_some());
+        let setup = setup.is_some();
         let mut focus = self.native_focus.lock().expect("native focus lock");
-        if focus.connections.contains_key(session) || (setup && focus.owner.is_some()) {
+        if focus.connections.contains_key(session)
+            || (setup && !replacement && focus.owner.is_some())
+        {
             return Err(ApiError::new(
                 ozma_protocol::codes::CONFLICT,
                 "The input connection is busy",
@@ -588,7 +596,8 @@ impl SessionBackend {
             ));
         }
         self.manager.join(session, client)?;
-        if focus.owner.is_none()
+        if !replacement
+            && focus.owner.is_none()
             && !focus.release_failed
             && !self.manager.control_transferred(session)
         {
@@ -622,15 +631,25 @@ impl SessionBackend {
         to: &SessionId,
         required: NativePresentationRequirement,
     ) -> Result<(), ApiError> {
+        if self.manager.is_setup_session(from) || self.manager.is_setup_session(to) {
+            return Err(ApiError::new(
+                ozma_protocol::codes::CONFLICT,
+                "Setup control requires the local handoff operation",
+            ));
+        }
+        self.transfer_prepared_focus(from, to, required)
+    }
+
+    fn transfer_prepared_focus(
+        &self,
+        from: &SessionId,
+        to: &SessionId,
+        required: NativePresentationRequirement,
+    ) -> Result<(), ApiError> {
         let mut focus = self.native_focus.lock().expect("native focus lock");
         let conflict = |message| ApiError::new(ozma_protocol::codes::CONFLICT, message);
         if focus.owner.as_ref() != Some(from) || focus.release_failed {
             return Err(conflict("The expected endpoint does not own target input"));
-        }
-        if self.manager.is_setup_session(from) || self.manager.is_setup_session(to) {
-            return Err(conflict(
-                "Setup control reservations do not support overlapping handoff",
-            ));
         }
         let next = focus
             .connections
@@ -1190,6 +1209,19 @@ impl NodeBackend for SessionBackend {
         )
     }
 
+    fn handoff_setup_input(&self, from: &SessionId, to: &SessionId) -> Result<(), ApiError> {
+        let admission = self.manager.setup_admission(to).ok_or_else(|| {
+            ApiError::new(
+                ozma_protocol::codes::CONFLICT,
+                "The replacement is not a Setup session",
+            )
+        })?;
+        self.recheck_setup_binding(&admission)?;
+        // Normal Setup negotiates flattened video. The local operator checks
+        // the rendered replacement before invoking this separate operation.
+        self.transfer_prepared_focus(from, to, NativePresentationRequirement::Video)
+    }
+
     fn setup_feedback(&self, session: &Session) -> Option<serde_json::Value> {
         let admission = self.manager.setup_admission(&session.id)?;
         let policy_receipt = self
@@ -1641,6 +1673,7 @@ mod tests {
         });
         let first_id = "1".repeat(32);
         let admission = SetupAdmission {
+            expected_input_owner: None,
             plan: Plan {
                 version: PLAN_VERSION.into(),
                 request_id: first_id.clone(),

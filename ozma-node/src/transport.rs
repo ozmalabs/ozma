@@ -581,8 +581,11 @@ async fn handle_connection_on(
 
     let session_id = claims.session_id.clone();
     let client_id = claims.client_id.clone();
+    let replacement = setup
+        .as_ref()
+        .is_some_and(|setup| setup.expected_input_owner.is_some());
     let _setup_connection = if setup.is_some() {
-        match backend.attach_setup(&session) {
+        match backend.attach_setup(&session, replacement) {
             Ok(connection) => Some(connection),
             Err(error) => {
                 let _ = send_control(
@@ -606,7 +609,7 @@ async fn handle_connection_on(
     let can_control = session.permissions.contains(Permission::Control)
         && claims.permissions.contains(Permission::Control);
     let input_connection = if can_control {
-        match backend.attach_native_input(&session_id, &client_id, setup.is_some(), scene) {
+        match backend.attach_native_input(&session_id, &client_id, setup.as_ref(), scene) {
             Ok(connection) => Some(connection),
             Err(error) => {
                 let _ = send_control(
@@ -1519,7 +1522,7 @@ mod latency_tests {
         let permissions = PermissionSet::from_iter([Permission::View, Permission::Control]);
         let (backend, session_id, client_id) = fixture(permissions);
         let _connection = backend
-            .attach_native_input(&session_id, &client_id, false, false)
+            .attach_native_input(&session_id, &client_id, None, false)
             .unwrap();
         let latest = AtomicU64::new(37);
         let event = InputEvent::Key {

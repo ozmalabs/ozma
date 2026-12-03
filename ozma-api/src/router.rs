@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path as AxumPath, Request, State};
+use axum::extract::{ConnectInfo, FromRequest, Path as AxumPath, Request, State};
 use axum::http::{header, HeaderMap};
 use axum::middleware::{self, Next};
 use axum::response::Html;
@@ -139,6 +139,10 @@ pub fn router_with_sinks_and_extra(
             post(local_approve_session),
         )
         .route("/api/v1/local/consent/:id/deny", post(local_deny_session))
+        .route(
+            "/api/v1/local/consent/:id/handoff",
+            post(local_handoff_setup_input),
+        )
         .route("/api/v1/sessions/:id/resume", post(resume_session))
         .route("/api/v1/sessions/:id/events", get(session_events))
         .route("/api/v1/displays", get(list_displays).post(create_display))
@@ -219,7 +223,9 @@ async fn require_bearer(
                 let mut parts = tail.split('/');
                 let id = parts.next().unwrap_or_default();
                 let action = parts.next().unwrap_or_default();
-                !id.is_empty() && parts.next().is_none() && matches!(action, "approve" | "deny")
+                !id.is_empty()
+                    && parts.next().is_none()
+                    && matches!(action, "approve" | "deny" | "handoff")
             });
     if local_consent_route {
         return Ok(next.run(request).await);
@@ -860,6 +866,29 @@ async fn local_deny_session(
     ensure_local_request(&request)?;
     let session = backend.deny_consent(&session_id(id), &local_actor())?;
     Ok(Json(session_response(&backend, session)?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupHandoffRequest {
+    expected_input_owner: SessionId,
+}
+
+async fn local_handoff_setup_input(
+    State(backend): State<Backend>,
+    AxumPath(id): AxumPath<String>,
+    request: Request,
+) -> Result<axum::http::StatusCode, ApiFailure> {
+    ensure_local_request(&request)?;
+    let Json(body) = Json::<SetupHandoffRequest>::from_request(request, &())
+        .await
+        .map_err(|error| ApiError::invalid(error.body_text()))?;
+    tokio::task::spawn_blocking(move || {
+        backend.handoff_setup_input(&body.expected_input_owner, &session_id(id))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1568,6 +1597,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(pending.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn setup_handoff_bearer_does_not_replace_local_consent_boundary() {
+        let app = router_with_token(backend(), Some("secret-token".into()));
+        for (peer, origin) in [
+            (Ipv4Addr::new(192, 0, 2, 1), Some("http://127.0.0.1:3000")),
+            (Ipv4Addr::LOCALHOST, None),
+            (Ipv4Addr::LOCALHOST, Some("http://controller.test")),
+        ] {
+            let mut request = request_with_peer(
+                "POST",
+                "/api/v1/local/consent/setup-target/handoff",
+                IpAddr::V4(peer),
+                origin,
+                Body::from(r#"{"expected_input_owner":"setup-source"}"#),
+            );
+            request.headers_mut().insert(
+                header::AUTHORIZATION,
+                header::HeaderValue::from_static("Bearer secret-token"),
+            );
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]
