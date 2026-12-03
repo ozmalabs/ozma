@@ -41,8 +41,8 @@ use manager::{ManagerOptions, VirtualNodeManager};
 use provisioning::{ProvisionConfig, DEFAULT_QMP_DIR};
 use supervisor::{
     ChildOptions, GpuPassthroughChildOptions, HlsChildOptions, MeshChildOptions,
-    MultiseatChildOptions, NodeFlagSupport, UnsupportedPolicy, UsbChildOptions, VncChildOptions,
-    WebRtcChildOptions,
+    MultiseatChildOptions, NodeFlagSupport, UnsupportedPolicy, UsbChildOptions,
+    VbanMicChildOptions, VncChildOptions, WebRtcChildOptions,
 };
 use tracing::{info, warn};
 
@@ -629,6 +629,21 @@ struct Args {
     #[arg(long, value_name = "PATH")]
     audio_state_file: Option<PathBuf>,
 
+    /// Enable controller mic VBAN ingress for one VM as `VM=PORT` (repeatable)
+    ///
+    /// Requires --provision-audio-input, --provision, PipeWire audio backend,
+    /// --pulse-server, --xdg-runtime-dir, and exact --vban-mic-allow-source IPs.
+    #[arg(long = "vban-mic-vm", value_name = "VM=PORT")]
+    vban_mic_vm: Vec<String>,
+
+    /// IPv4 bind address for assigned mic VBAN listeners
+    #[arg(long, default_value = "0.0.0.0", value_name = "IP")]
+    vban_mic_bind: std::net::IpAddr,
+
+    /// Exact controller sender IPv4 address allowed for mic VBAN (repeatable)
+    #[arg(long = "vban-mic-allow-source", value_name = "IP")]
+    vban_mic_allow_source: Vec<std::net::IpAddr>,
+
     /// Discovery-only mode: report VMs and provision agents without starting nodes
     #[arg(long)]
     no_auto_manage: bool,
@@ -676,6 +691,39 @@ fn parse_vm_lists(values: &[String], option: &str) -> anyhow::Result<HashMap<Str
         parsed.entry(vm).or_default().push(value);
     }
     Ok(parsed)
+}
+
+fn parse_vm_ports(values: &[String], option: &str) -> anyhow::Result<HashMap<String, u16>> {
+    let mut ports = HashMap::new();
+    let mut seen_ports = std::collections::HashSet::new();
+    for raw in values {
+        let (vm, port) = raw
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("{option} must use VM=PORT"))?;
+        let vm = vm.trim();
+        if vm.is_empty()
+            || vm.len() > 200
+            || vm.starts_with('-')
+            || !vm
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            bail!("{option} has an invalid VM name {vm:?}");
+        }
+        let port = port
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| anyhow::anyhow!("{option} port must be in 1..=65535"))?;
+        if ports.insert(vm.to_owned(), port).is_some() {
+            bail!("{option} was passed more than once for VM {vm:?}");
+        }
+        if !seen_ports.insert(port) {
+            bail!("{option} ports must be unique; {port} was assigned more than once");
+        }
+    }
+    Ok(ports)
 }
 
 #[tokio::main]
@@ -726,7 +774,7 @@ async fn main() -> anyhow::Result<()> {
         input_enabled: args.provision_audio_input,
         backend: args.audio_backend,
         sink_prefix: args.audio_sink_prefix,
-        input_prefix: args.audio_input_prefix,
+        input_prefix: args.audio_input_prefix.clone(),
         track_root: args.audio_track_root.clone(),
         state_path: args
             .audio_state_file
@@ -853,6 +901,12 @@ async fn main() -> anyhow::Result<()> {
             kernel: args.mesh_kernel,
             peers: args.mesh_peer,
             vm: args.mesh_vm,
+        },
+        vban_mic: VbanMicChildOptions {
+            vm_ports: parse_vm_ports(&args.vban_mic_vm, "--vban-mic-vm")?,
+            bind_addr: args.vban_mic_bind,
+            allowed_sources: args.vban_mic_allow_source,
+            sink_prefix: args.audio_input_prefix.clone(),
         },
         audio_router: args.audio_router,
         audio_capture_from_sink: args.audio_capture_from_sink,

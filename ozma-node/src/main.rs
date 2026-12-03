@@ -529,17 +529,61 @@ pub struct Args {
 
     /// UDP bind address. Defaults to loopback; remote binds require one or
     /// more exact `--vban-allow-source` IP addresses.
-    #[arg(long, env = "OZMA_VBAN_BIND", default_value = "127.0.0.1", requires = "vban_receive")]
+    #[arg(
+        long,
+        env = "OZMA_VBAN_BIND",
+        default_value = "127.0.0.1",
+        requires = "vban_receive"
+    )]
     pub vban_bind: std::net::IpAddr,
 
     /// Exact source IP allowed to inject VBAN audio. Repeatable. Required for
     /// non-loopback binds; CIDRs are intentionally not accepted.
-    #[arg(long = "vban-allow-source", env = "OZMA_VBAN_ALLOW_SOURCE", requires = "vban_receive")]
+    #[arg(
+        long = "vban-allow-source",
+        env = "OZMA_VBAN_ALLOW_SOURCE",
+        requires = "vban_receive"
+    )]
     pub vban_allow_source: Vec<std::net::IpAddr>,
 
     /// Name of the PipeWire source created by the VBAN receiver.
-    #[arg(long, env = "OZMA_VBAN_STREAM_NAME", default_value = "ozma-vban-rx", requires = "vban_receive")]
+    #[arg(
+        long,
+        env = "OZMA_VBAN_STREAM_NAME",
+        default_value = "ozma-vban-rx",
+        requires = "vban_receive"
+    )]
     pub vban_stream_name: String,
+
+    /// Opt in to a VBAN microphone receiver routed to an exact PipeWire sink.
+    /// Separate from the general VBAN audio receiver/port contract.
+    #[arg(long, env = "OZMA_VBAN_MIC_RECEIVE")]
+    pub vban_mic_receive: bool,
+
+    /// UDP port for controller microphone frames (VM profile supervisor assigned).
+    #[arg(long, env = "OZMA_VBAN_MIC_RECEIVE_PORT", requires = "vban_mic_receive", value_parser = clap::value_parser!(u16).range(1..=65535))]
+    pub vban_mic_receive_port: Option<u16>,
+
+    /// UDP bind IP for the opt-in microphone receiver.
+    #[arg(
+        long,
+        env = "OZMA_VBAN_MIC_BIND",
+        default_value = "127.0.0.1",
+        requires = "vban_mic_receive"
+    )]
+    pub vban_mic_bind: std::net::IpAddr,
+
+    /// Exact source IP allowed to inject microphone VBAN frames. Required for remote binds.
+    #[arg(
+        long = "vban-mic-allow-source",
+        env = "OZMA_VBAN_MIC_ALLOW_SOURCE",
+        requires = "vban_mic_receive"
+    )]
+    pub vban_mic_allow_source: Vec<std::net::IpAddr>,
+
+    /// Exact managed PipeWire sink receiving decoded microphone samples.
+    #[arg(long, env = "OZMA_VBAN_MIC_TARGET", requires = "vban_mic_receive")]
+    pub vban_mic_target: Option<String>,
 
     /// Directory containing reference tracks for `POST /audio/play`.
     #[arg(long, env = "OZMA_AUDIO_TRACK_ROOT", value_name = "PATH")]
@@ -3836,6 +3880,7 @@ async fn run() -> std::process::ExitCode {
                 bind_addr: std::net::SocketAddr::new(args.vban_bind, port),
                 allowed_sources: args.vban_allow_source.iter().copied().collect(),
                 stream_name: args.vban_stream_name.clone(),
+                target_sink: None,
             };
             match ozma_audio::VbanReceiver::start(receiver_config).await {
                 Ok(receiver) => {
@@ -3884,6 +3929,68 @@ async fn run() -> std::process::ExitCode {
         None
     };
 
+    // The mic-input listener is distinct from the legacy `audio_vban_port`
+    // receiver. It only advertises `mic_vban_port` after the exact managed
+    // PipeWire target exists and the UDP listener/player have started.
+    let mic_vban_registration_port = if args.vban_mic_receive {
+        #[cfg(target_os = "linux")]
+        {
+            let port = args.vban_mic_receive_port.unwrap_or(6982);
+            let target_sink = args
+                .vban_mic_target
+                .clone()
+                .expect("clap requires --vban-mic-target");
+            let receiver_config = ozma_audio::VbanReceiverConfig {
+                bind_addr: std::net::SocketAddr::new(args.vban_mic_bind, port),
+                allowed_sources: args.vban_mic_allow_source.iter().copied().collect(),
+                stream_name: "ozma-mic-in".to_owned(),
+                target_sink: Some(target_sink.clone()),
+            };
+            match ozma_audio::VbanReceiver::start(receiver_config).await {
+                Ok(receiver) => {
+                    let address = receiver.local_addr();
+                    info!(%address, target = %target_sink, "VBAN microphone receiver ready");
+                    let registration_port = (!address.ip().is_loopback() && address.ip().is_ipv4())
+                        .then_some(address.port());
+                    let receiver_shutdown = shutdown.clone();
+                    background.push((
+                        "vban-mic-receiver",
+                        tokio::spawn(async move {
+                            let mut health_check =
+                                tokio::time::interval(std::time::Duration::from_secs(1));
+                            loop {
+                                tokio::select! {
+                                    _ = receiver_shutdown.cancelled() => break,
+                                    _ = health_check.tick() => {
+                                        if receiver.is_finished() {
+                                            receiver_shutdown.cancel();
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if let Err(error) = receiver.shutdown().await {
+                                warn!(error = %error, "VBAN microphone receiver shutdown failed");
+                            }
+                        }),
+                    ));
+                    registration_port
+                }
+                Err(error) => {
+                    error!(error = %error, "VBAN microphone receiver startup failed");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            error!("VBAN PipeWire microphone receive is supported only on Linux");
+            std::process::exit(2);
+        }
+    } else {
+        None
+    };
+
     // Controller-compatibility registration fields that depend on real
     // configuration. Everything absent here is omitted from mDNS and direct
     // registration instead of being sent as an empty endpoint. The same value
@@ -3913,7 +4020,8 @@ async fn run() -> std::process::ExitCode {
         serial_device_registration.as_deref(),
         args.serial_device.as_ref().map(|_| args.serial_baud),
     )
-    .with_audio_vban_port(vban_registration_port);
+    .with_audio_vban_port(vban_registration_port)
+    .with_mic_vban_port(mic_vban_registration_port);
 
     let compat_stats = controller_compat::CompatStats::default();
     let connection_info = controller_compat::ConnectionInfo::new(
@@ -8373,6 +8481,7 @@ mod tests {
     fn vban_receive_cli_is_disabled_by_default_and_explicit_when_enabled() {
         let defaults = parse_args(["ozma-node"]);
         assert!(!defaults.vban_receive);
+        assert!(!defaults.vban_mic_receive);
         assert_eq!(defaults.vban_bind, std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
         assert!(defaults.vban_allow_source.is_empty());
 
@@ -8396,6 +8505,27 @@ mod tests {
             vec!["192.0.2.20".parse::<std::net::IpAddr>().unwrap()]
         );
         assert!(try_parse_args(["ozma-node", "--vban-receive-port", "6981"]).is_err());
+
+        let mic = parse_args([
+            "ozma-node",
+            "--vban-mic-receive",
+            "--vban-mic-receive-port",
+            "6982",
+            "--vban-mic-bind",
+            "192.0.2.10",
+            "--vban-mic-allow-source",
+            "192.0.2.20",
+            "--vban-mic-target",
+            "ozma-mic-vm-a",
+        ]);
+        assert!(mic.vban_mic_receive);
+        assert_eq!(mic.vban_mic_receive_port, Some(6982));
+        assert_eq!(mic.vban_mic_target.as_deref(), Some("ozma-mic-vm-a"));
+        assert_eq!(
+            mic.vban_mic_allow_source,
+            vec!["192.0.2.20".parse::<std::net::IpAddr>().unwrap()]
+        );
+        assert!(try_parse_args(["ozma-node", "--vban-mic-receive-port", "6982"]).is_err());
     }
 
     #[test]

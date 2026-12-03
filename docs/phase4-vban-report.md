@@ -1,8 +1,8 @@
 # Phase 4 VBAN receive report
 
-This section adds an opt-in inbound VBAN audio path for Rust nodes. It closes
-the controller-to-node audio receive path only; microphone capture and
-outbound VBAN remain open.
+This section adds opt-in VBAN audio receive and microphone ingress paths for
+Rust nodes. The microphone path is a separate registration and receiver
+contract from the legacy playback receiver.
 
 ## Implemented
 
@@ -22,6 +22,11 @@ outbound VBAN remain open.
 - Normal shutdown closes the receive path and reaps `pw-cat`; a blocked writer
   is bounded by a 250 ms frame-write timeout.
 
+The separate mic ingress path is documented in
+[`phase4-vban-mic-ingress-report.md`](phase4-vban-mic-ingress-report.md). It
+routes controller microphone VBAN frames into a provisioned per-VM input sink
+and only advertises `mic_vban_port` after the targeted receiver starts.
+
 ## Validation
 
 Focused offline checks:
@@ -34,6 +39,6 @@ cargo check -p ozma-node --bin ozma-node --offline
 ```
 
 These checks cover frame validation, configuration, CLI behavior, registration,
-and compilation. They do not claim live PipeWire playback or controller
-routing validation. VBAN microphone sending, source provisioning, UAC2/ALSA
-bridge parity, and additional VBAN formats remain open.
+and compilation. The ignored live monitor proof in the mic ingress report
+validates host sink-monitor delivery only; it does not establish guest capture.
+UAC2/ALSA bridge parity and additional VBAN formats remain open.

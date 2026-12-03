@@ -295,17 +295,21 @@ class GraphBuilder:
                 properties={"vban_port": getattr(node_info, "audio_vban_port", None)},
                 format_set=_default_format_set(MediaType.audio),
             ))
-            mic_port = getattr(node_info, "mic_vban_port", None)
-            if mic_port:
-                node_ports.append(Port(
-                    id="mic_vban_out",
-                    device_id=node_dev_id,
-                    direction=PortDirection.source,
-                    media_type=MediaType.audio,
-                    label="Mic out (VBAN UDP)",
-                    properties={"vban_port": mic_port},
-                    format_set=_default_format_set(MediaType.audio),
-                ))
+
+        # Mic ingress is independent of the node's audio playback type: a
+        # PipeWire-backed VM can receive controller microphone VBAN while its
+        # guest audio output remains on the PipeWire path.
+        mic_port = getattr(node_info, "mic_vban_port", None)
+        if mic_port:
+            node_ports.append(Port(
+                id="mic_vban_out",
+                device_id=node_dev_id,
+                direction=PortDirection.source,
+                media_type=MediaType.audio,
+                label="Mic out (VBAN UDP)",
+                properties={"vban_port": mic_port},
+                format_set=_default_format_set(MediaType.audio),
+            ))
 
         node_device = Device(
             id=node_dev_id,

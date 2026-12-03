@@ -13,7 +13,7 @@
 //! path.
 
 use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -410,6 +410,30 @@ pub struct GpuPassthroughChildOptions {
     pub looking_glass_name: Option<String>,
 }
 
+/// Controller microphone VBAN receiver assigned to selected VM children.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VbanMicChildOptions {
+    /// Exact VM name -> unique UDP listener port.
+    pub vm_ports: HashMap<String, u16>,
+    /// Local address on which the selected node child listens.
+    pub bind_addr: IpAddr,
+    /// Exact sender IPs; CIDR and implicit any-source access are unsupported.
+    pub allowed_sources: Vec<IpAddr>,
+    /// Prefix of the managed per-VM input null sink used as pw-cat target.
+    pub sink_prefix: String,
+}
+
+impl Default for VbanMicChildOptions {
+    fn default() -> Self {
+        Self {
+            vm_ports: HashMap::new(),
+            bind_addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            allowed_sources: Vec::new(),
+            sink_prefix: "ozma-mic-".to_owned(),
+        }
+    }
+}
+
 /// Everything the supervisor may forward to a child beyond the core QMP/port
 /// arguments.
 ///
@@ -431,6 +455,8 @@ pub struct ChildOptions {
     pub multiseat: MultiseatChildOptions,
     /// Node-local mesh identity owned by one logical child.
     pub mesh: MeshChildOptions,
+    /// Opt-in controller microphone ingress over VBAN.
+    pub vban_mic: VbanMicChildOptions,
     /// `--audio-router` (`none`, `pipewire`, `pulseaudio`).
     pub audio_router: Option<String>,
     /// Derive `--audio-capture-target monitor:<audio-sink>` when a sink exists.
@@ -450,6 +476,7 @@ impl ChildOptions {
     /// Reject option combinations that cannot be represented honestly in a
     /// child argv. This never probes the target binary.
     pub fn validate(&self) -> Result<(), ChildArgvError> {
+        self.vban_mic.validate()?;
         if !self.hls.requested() && self.hls.has_sub_options() {
             return Err(ChildArgvError::InvalidOption {
                 option: "hls",
@@ -738,6 +765,71 @@ impl ChildOptions {
             }
         }
 
+        Ok(())
+    }
+}
+
+impl VbanMicChildOptions {
+    fn validate(&self) -> Result<(), ChildArgvError> {
+        if self.vm_ports.is_empty() {
+            return Ok(());
+        }
+        let invalid_vm = self.vm_ports.keys().find(|vm| {
+            vm.is_empty()
+                || vm.len() > 200
+                || vm.starts_with('-')
+                || !vm
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        });
+        if let Some(vm) = invalid_vm {
+            return Err(ChildArgvError::InvalidOption {
+                option: "vban-mic-vm",
+                detail: format!("invalid VM name in assignment: {vm:?}"),
+            });
+        }
+        if self.vm_ports.values().any(|port| *port == 0) {
+            return Err(ChildArgvError::InvalidOption {
+                option: "vban-mic-vm",
+                detail: "listener ports must be in 1..=65535".to_owned(),
+            });
+        }
+        let mut ports = HashSet::new();
+        if self.vm_ports.values().any(|port| !ports.insert(*port)) {
+            return Err(ChildArgvError::InvalidOption {
+                option: "vban-mic-vm",
+                detail: "each VM must use a unique VBAN mic listener port".to_owned(),
+            });
+        }
+        if self.bind_addr.is_loopback() || self.bind_addr.is_ipv6() {
+            return Err(ChildArgvError::InvalidOption {
+                option: "vban-mic-bind",
+                detail: "mic_vban_port requires a non-loopback IPv4 bind address".to_owned(),
+            });
+        }
+        if self.allowed_sources.is_empty()
+            || self
+                .allowed_sources
+                .iter()
+                .any(|source| source.is_unspecified() || source.is_multicast() || !source.is_ipv4())
+        {
+            return Err(ChildArgvError::InvalidOption {
+                option: "vban-mic-allow-source",
+                detail: "remote mic VBAN requires exact unicast IPv4 source addresses".to_owned(),
+            });
+        }
+        if self.sink_prefix.is_empty()
+            || self.sink_prefix.starts_with('-')
+            || !self
+                .sink_prefix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err(ChildArgvError::InvalidOption {
+                option: "audio-input-prefix",
+                detail: "must contain only letters, digits, `.`, `_`, or `-`".to_owned(),
+            });
+        }
         Ok(())
     }
 }
@@ -1122,6 +1214,35 @@ pub fn build_child_argv(
         // `ozma-node` has `--audio-sink` but no `--audio-type` flag: the node
         // derives `audio_type=pipewire` from a non-empty sink.
         builder.push("audio-sink", "--audio-sink", Some(sink.to_owned()));
+    }
+    if let Some(port) = options.vban_mic.vm_ports.get(&vm.name) {
+        builder.push_flag("vban-mic-receive", "--vban-mic-receive", true);
+        builder.push(
+            "vban-mic-receive-port",
+            "--vban-mic-receive-port",
+            Some(port.to_string()),
+        );
+        builder.push(
+            "vban-mic-bind",
+            "--vban-mic-bind",
+            Some(options.vban_mic.bind_addr.to_string()),
+        );
+        for source in &options.vban_mic.allowed_sources {
+            builder.push(
+                "vban-mic-allow-source",
+                "--vban-mic-allow-source",
+                Some(source.to_string()),
+            );
+        }
+        builder.push(
+            "vban-mic-target",
+            "--vban-mic-target",
+            Some(format!(
+                "{}{vm}",
+                options.vban_mic.sink_prefix,
+                vm = vm.name
+            )),
+        );
     }
     builder.push(
         "audio-router",
@@ -2561,6 +2682,7 @@ mod tests {
                 ],
                 vm: Some("vm-a".to_owned()),
             },
+            vban_mic: VbanMicChildOptions::default(),
             audio_router: Some("pipewire".to_owned()),
             audio_capture_from_sink: true,
             audio_track_root: Some(PathBuf::from("/srv/tracks")),
@@ -2572,6 +2694,79 @@ mod tests {
             heartbeat_interval: None,
             capabilities: None,
         }
+    }
+
+    #[test]
+    fn mic_vban_args_are_scoped_to_assigned_vm_and_named_input_sink() {
+        let mut options = ChildOptions::default();
+        options.vban_mic = VbanMicChildOptions {
+            vm_ports: HashMap::from([("vm-a".to_owned(), 6982)]),
+            bind_addr: "0.0.0.0".parse().unwrap(),
+            allowed_sources: vec!["192.0.2.50".parse().unwrap()],
+            sink_prefix: "ozma-mic-".to_owned(),
+        };
+        let args = build_child_argv(
+            &vm("vm-a", "/run/ozma/qmp/vm-a.sock"),
+            NodePorts {
+                hid_udp: 7332,
+                http: 7382,
+                rtsp: None,
+                webtransport: None,
+            },
+            "",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .unwrap()
+        .args;
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--vban-mic-receive", "--vban-mic-receive-port"])
+        );
+        assert_eq!(value_after(&args, "--vban-mic-receive-port"), Some("6982"));
+        assert_eq!(
+            value_after(&args, "--vban-mic-target"),
+            Some("ozma-mic-vm-a")
+        );
+        assert_eq!(value_after(&args, "--vban-mic-bind"), Some("0.0.0.0"));
+        assert_eq!(
+            value_after(&args, "--vban-mic-allow-source"),
+            Some("192.0.2.50")
+        );
+
+        let other = build_child_argv(
+            &vm("vm-b", "/run/ozma/qmp/vm-b.sock"),
+            NodePorts {
+                hid_udp: 7333,
+                http: 7383,
+                rtsp: None,
+                webtransport: None,
+            },
+            "",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Warn,
+        )
+        .unwrap()
+        .args;
+        assert!(!other.iter().any(|arg| arg == "--vban-mic-receive"));
+    }
+
+    #[test]
+    fn mic_vban_requires_unique_ports_and_exact_remote_acl() {
+        let mut options = ChildOptions::default();
+        options.vban_mic.vm_ports =
+            HashMap::from([("vm-a".to_owned(), 6982), ("vm-b".to_owned(), 6982)]);
+        options.vban_mic.bind_addr = "0.0.0.0".parse().unwrap();
+        options.vban_mic.allowed_sources = vec!["192.0.2.50".parse().unwrap()];
+        assert!(options.validate().is_err());
+
+        options.vban_mic.vm_ports = HashMap::from([("vm-a".to_owned(), 6982)]);
+        options.vban_mic.allowed_sources.clear();
+        assert!(options.validate().is_err());
     }
 
     #[test]

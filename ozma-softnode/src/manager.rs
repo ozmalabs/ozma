@@ -488,6 +488,45 @@ impl VirtualNodeManager {
         if self.options.audio.input_enabled && !self.options.provision {
             anyhow::bail!("--provision-audio-input requires --provision");
         }
+        if !self.options.child.vban_mic.vm_ports.is_empty() {
+            if !self.options.provision
+                || !self.options.audio.enabled
+                || !self.options.audio.input_enabled
+                || self.options.audio.backend != crate::audio_provisioning::AudioBackend::PipeWire
+            {
+                anyhow::bail!(
+                    "--vban-mic-vm requires --provision --provision-audio --provision-audio-input --audio-backend pipewire"
+                );
+            }
+            let configured_server = self
+                .options
+                .provision_config
+                .pulse_server
+                .as_deref()
+                .map(str::trim)
+                .filter(|server| !server.is_empty());
+            if configured_server.is_none()
+                || configured_server != std::env::var("PULSE_SERVER").ok().as_deref()
+            {
+                anyhow::bail!(
+                    "mic VBAN requires --pulse-server to exactly match the inherited PULSE_SERVER used by pactl/PipeWire"
+                );
+            }
+            let configured_runtime = self
+                .options
+                .provision_config
+                .xdg_runtime_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|path| !path.is_empty());
+            if configured_runtime.is_none()
+                || configured_runtime != std::env::var("XDG_RUNTIME_DIR").ok().as_deref()
+            {
+                anyhow::bail!(
+                    "mic VBAN requires --xdg-runtime-dir to exactly match the inherited XDG_RUNTIME_DIR used by pw-cat"
+                );
+            }
+        }
         self.options
             .child
             .validate()
@@ -1044,6 +1083,26 @@ impl ManagerInner {
         }
     }
 
+    async fn ensure_audio_input_sink(
+        &self,
+        vm_name: &str,
+    ) -> Option<crate::audio_provisioning::ProvisionedSink> {
+        if !self.options.audio.input_enabled {
+            return None;
+        }
+        let provisioner = self.audio_provisioner.as_ref()?;
+        match provisioner.ensure_input(vm_name).await {
+            Ok(sink) => Some(sink),
+            Err(error) => {
+                warn!(
+                    "VM {}: microphone input sink provisioning failed: {}; mic VBAN listener omitted",
+                    vm_name, error
+                );
+                None
+            }
+        }
+    }
+
     /// Release evdev devices and the sink (if this process created it) for a
     /// stopped or removed VM.
     async fn release_vm_resources(&self, vm_name: &str) {
@@ -1268,6 +1327,18 @@ impl ManagerInner {
                     } else {
                         None
                     };
+                    let audio_input_sink = if need_node
+                        && self
+                            .options
+                            .child
+                            .vban_mic
+                            .vm_ports
+                            .contains_key(&ready.name)
+                    {
+                        self.ensure_audio_input_sink(&ready.name).await
+                    } else {
+                        None
+                    };
                     let audio_sink_name = audio_sink.as_ref().map(|sink| sink.name.clone());
                     let mut state = self.state.lock().await;
 
@@ -1275,6 +1346,22 @@ impl ManagerInner {
                         match state.ports.allocate(&ready.name) {
                             Ok(ports) => {
                                 let mut child_options = self.options.child.clone();
+                                if child_options.vban_mic.vm_ports.contains_key(&ready.name) {
+                                    let expected_sink = format!(
+                                        "{}{}",
+                                        child_options.vban_mic.sink_prefix, ready.name
+                                    );
+                                    if !audio_input_sink
+                                        .as_ref()
+                                        .is_some_and(|sink| sink.name == expected_sink)
+                                    {
+                                        warn!(
+                                            "VM {}: microphone input sink was not provisioned exactly; mic VBAN listener omitted",
+                                            ready.name
+                                        );
+                                        child_options.vban_mic.vm_ports.remove(&ready.name);
+                                    }
+                                }
                                 if child_options.usb.enabled
                                     && !state.udcs.is_empty()
                                     && (child_options.usb.vm.is_none()
@@ -2004,7 +2091,7 @@ mod tests {
     use crate::evdev_provisioning::{EvdevProvisionConfig, FakeEvdevProvisioner};
     use crate::provisioning::{ProvisionError, ProvisionedVm, VmProvisioner};
     use crate::supervisor::testing::FakeNodeLauncher;
-    use crate::supervisor::NodePorts;
+    use crate::supervisor::{NodePorts, VbanMicChildOptions};
 
     fn options(auto_manage: bool) -> ManagerOptions {
         ManagerOptions {
@@ -2558,6 +2645,15 @@ mod tests {
                     backend: AudioBackend::PipeWire,
                     ..AudioProvisionConfig::default()
                 },
+                child: crate::supervisor::ChildOptions {
+                    vban_mic: VbanMicChildOptions {
+                        vm_ports: std::collections::HashMap::from([("vm-a".to_owned(), 6982)]),
+                        bind_addr: "0.0.0.0".parse().unwrap(),
+                        allowed_sources: vec!["192.0.2.50".parse().unwrap()],
+                        sink_prefix: "ozma-mic-".to_owned(),
+                    },
+                    ..crate::supervisor::ChildOptions::default()
+                },
                 ..options(true)
             },
             Arc::clone(&launcher),
@@ -2591,6 +2687,12 @@ mod tests {
             .position(|arg| arg == "--audio-sink")
             .expect("audio sink flag");
         assert_eq!(argv[sink + 1], "ozma-vm-a");
+        assert_eq!(
+            argv.iter()
+                .position(|arg| arg == "--vban-mic-target")
+                .map(|i| argv[i + 1].as_str()),
+            Some("ozma-mic-vm-a")
+        );
         assert_eq!(
             provisioner.hints()[0].pulse_sink.as_deref(),
             Some("ozma-vm-a")
@@ -2983,9 +3085,55 @@ mod tests {
                 },
                 ..options(true)
             },
-            launcher,
+            Arc::clone(&launcher),
         );
         assert!(backend_without_enable.validate().is_err());
+
+        let mic_without_prerequisites = manager(
+            ManagerOptions {
+                child: crate::supervisor::ChildOptions {
+                    vban_mic: VbanMicChildOptions {
+                        vm_ports: std::collections::HashMap::from([("vm-a".to_owned(), 6982)]),
+                        bind_addr: "0.0.0.0".parse().unwrap(),
+                        allowed_sources: vec!["192.0.2.50".parse().unwrap()],
+                        sink_prefix: "ozma-mic-".to_owned(),
+                    },
+                    ..crate::supervisor::ChildOptions::default()
+                },
+                ..options(true)
+            },
+            Arc::clone(&launcher),
+        );
+        assert!(mic_without_prerequisites.validate().is_err());
+
+        let pulse_server_mismatch = manager(
+            ManagerOptions {
+                provision: true,
+                provision_config: ProvisionConfig {
+                    pulse_server: Some(format!("ozma-test-{}", std::process::id())),
+                    xdg_runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
+                    ..ProvisionConfig::default()
+                },
+                audio: AudioProvisionConfig {
+                    enabled: true,
+                    input_enabled: true,
+                    backend: AudioBackend::PipeWire,
+                    ..AudioProvisionConfig::default()
+                },
+                child: crate::supervisor::ChildOptions {
+                    vban_mic: VbanMicChildOptions {
+                        vm_ports: std::collections::HashMap::from([("vm-a".to_owned(), 6982)]),
+                        bind_addr: "0.0.0.0".parse().unwrap(),
+                        allowed_sources: vec!["192.0.2.50".parse().unwrap()],
+                        sink_prefix: "ozma-mic-".to_owned(),
+                    },
+                    ..crate::supervisor::ChildOptions::default()
+                },
+                ..options(true)
+            },
+            launcher,
+        );
+        assert!(pulse_server_mismatch.validate().is_err());
     }
 
     #[test]

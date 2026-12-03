@@ -294,12 +294,13 @@ class AudioRouter:
         await self.outputs.disconnect_all()
 
     async def _connect_mic(self, node: "NodeInfo") -> None:
-        if node.audio_type == "vban" and node.mic_vban_port and node.host:
+        mic_endpoint = _mic_vban_endpoint(node)
+        if mic_endpoint:
             # Start VBAN sender: controller mic → node
             if node.id not in self._vban_tx:
                 tx = VBANSender(
-                    target_host=node.host,
-                    target_port=node.mic_vban_port,
+                    target_host=mic_endpoint[0],
+                    target_port=mic_endpoint[1],
                     source_name=self._mic_source,
                     stream_name="ozma-mic",
                 )
@@ -316,6 +317,15 @@ class AudioRouter:
             tx = self._vban_tx.pop(node.id, None)
             if tx:
                 await tx.stop()
+
+
+def _mic_vban_endpoint(node: "NodeInfo") -> tuple[str, int] | None:
+    """Return an advertised controller-mic destination independent of audio_type."""
+    port = getattr(node, "mic_vban_port", None)
+    host = getattr(node, "host", None)
+    if not host or not isinstance(port, int) or not (1 <= port <= 65535):
+        return None
+    return host, port
         # pipewire: WirePlumber manages mic routing automatically; no explicit disconnect.
 
     async def _get_output_sink(self) -> str | None:

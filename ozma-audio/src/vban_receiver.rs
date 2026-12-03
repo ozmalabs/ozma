@@ -34,6 +34,9 @@ pub struct VbanReceiverConfig {
     pub allowed_sources: BTreeSet<IpAddr>,
     /// PipeWire playback stream name, 1–16 ASCII letters, digits, `_`, or `-`.
     pub stream_name: String,
+    /// Optional exact PipeWire sink node to receive decoded samples. `None`
+    /// preserves the standalone default-sink behavior.
+    pub target_sink: Option<String>,
 }
 
 impl VbanReceiverConfig {
@@ -58,6 +61,15 @@ impl VbanReceiverConfig {
         {
             return Err(VbanReceiverError::InvalidStreamName);
         }
+        if self.target_sink.as_deref().is_some_and(|sink| {
+            sink.is_empty()
+                || sink.len() > 128
+                || !sink
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        }) {
+            return Err(VbanReceiverError::InvalidTargetSink);
+        }
         Ok(())
     }
 }
@@ -71,6 +83,10 @@ pub enum VbanReceiverError {
     InvalidSourceAllowlist,
     #[error("PipeWire stream name must be 1..=16 ASCII letters, digits, `_`, or `-`")]
     InvalidStreamName,
+    #[error("VBAN target sink must be 1..=128 ASCII letters, digits, `.`, `_`, or `-`")]
+    InvalidTargetSink,
+    #[error("dedicated VBAN target sink {0:?} is not present in the PipeWire graph")]
+    TargetSinkUnavailable(String),
     #[error("VBAN receiver is available only on Linux")]
     UnsupportedPlatform,
     #[error("VBAN UDP socket failed: {0}")]
@@ -99,18 +115,24 @@ impl VbanReceiver {
     #[cfg(target_os = "linux")]
     pub async fn start(config: VbanReceiverConfig) -> Result<Self, VbanReceiverError> {
         config.validate()?;
+        if let Some(target) = config.target_sink.as_deref() {
+            ensure_pipewire_sink(target).await?;
+        }
         let socket = UdpSocket::bind(config.bind_addr)
             .await
             .map_err(VbanReceiverError::Socket)?;
         let local_addr = socket.local_addr().map_err(VbanReceiverError::Socket)?;
 
+        let target = config.target_sink.as_deref().unwrap_or("0");
+        let properties = format!("application.name={}", config.stream_name);
         let mut child = Command::new("pw-cat")
             .args([
                 "--playback",
-                "--name",
-                config.stream_name.as_str(),
+                "--raw",
+                "--properties",
+                properties.as_str(),
                 "--target",
-                "0",
+                target,
                 "--format",
                 "s16",
                 "--rate",
@@ -179,6 +201,29 @@ impl Drop for VbanReceiver {
             task.abort();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+async fn ensure_pipewire_sink(target: &str) -> Result<(), VbanReceiverError> {
+    let output = Command::new("pw-cli")
+        .args(["ls", "Node"])
+        .output()
+        .await
+        .map_err(VbanReceiverError::Spawn)?;
+    if !output.status.success() {
+        return Err(VbanReceiverError::TargetSinkUnavailable(target.to_owned()));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    if pipewire_output_has_named_sink(&text, target) {
+        Ok(())
+    } else {
+        Err(VbanReceiverError::TargetSinkUnavailable(target.to_owned()))
+    }
+}
+
+fn pipewire_output_has_named_sink(output: &str, target: &str) -> bool {
+    let marker = format!("node.name = \"{target}\"");
+    output.lines().any(|line| line.trim() == marker)
 }
 
 /// Validate a datagram and return only its PCM payload.
@@ -320,6 +365,7 @@ mod tests {
             bind_addr: "0.0.0.0:6980".parse().unwrap(),
             allowed_sources: BTreeSet::new(),
             stream_name: "doorbell-rx".into(),
+            target_sink: None,
         };
         assert!(matches!(
             config.validate(),
@@ -340,6 +386,7 @@ mod tests {
                 bind_addr: "127.0.0.1:0".parse().unwrap(),
                 allowed_sources: BTreeSet::new(),
                 stream_name: stream_name.into(),
+                target_sink: None,
             };
             assert!(config.validate().is_ok(), "{stream_name}");
         }
@@ -348,12 +395,37 @@ mod tests {
                 bind_addr: "127.0.0.1:0".parse().unwrap(),
                 allowed_sources: BTreeSet::new(),
                 stream_name: stream_name.into(),
+                target_sink: None,
             };
             assert!(matches!(
                 config.validate(),
                 Err(VbanReceiverError::InvalidStreamName)
             ));
         }
+    }
+
+    #[test]
+    fn target_sink_names_are_validated_and_pipewire_listing_matches_exact_name() {
+        let mut config = VbanReceiverConfig {
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            allowed_sources: BTreeSet::new(),
+            stream_name: "vban-mic".into(),
+            target_sink: Some("ozma-mic-vm-a".into()),
+        };
+        assert!(config.validate().is_ok());
+        assert!(pipewire_output_has_named_sink(
+            "id 5\n  node.name = \"ozma-mic-vm-a\"\n",
+            "ozma-mic-vm-a"
+        ));
+        assert!(!pipewire_output_has_named_sink(
+            "id 5\n  node.name = \"ozma-mic-vm-ab\"\n",
+            "ozma-mic-vm-a"
+        ));
+        config.target_sink = Some("bad sink".into());
+        assert!(matches!(
+            config.validate(),
+            Err(VbanReceiverError::InvalidTargetSink)
+        ));
     }
 
     #[tokio::test]
@@ -395,5 +467,103 @@ mod tests {
 
         let _ = stop_tx.send(());
         task.await.unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires a live PipeWire session; proves sink-monitor delivery, not guest capture"]
+    async fn live_vban_frames_reach_the_exact_managed_sink_monitor() {
+        use ozma_proto::vban::{SAMPLE_RATES, VbanHeader};
+        use tokio::process::Command;
+
+        let sink = format!("ozma-vban-test-{}", std::process::id());
+        let module = Command::new("pactl")
+            .args([
+                "load-module",
+                "module-null-sink",
+                &format!("sink_name={sink}"),
+                "rate=48000",
+                "channels=2",
+            ])
+            .output()
+            .await
+            .expect("pactl available");
+        assert!(module.status.success(), "could not create test sink");
+        let module_id = String::from_utf8_lossy(&module.stdout).trim().to_owned();
+        struct ModuleGuard(String);
+        impl Drop for ModuleGuard {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new("pactl")
+                    .args(["unload-module", &self.0])
+                    .status();
+            }
+        }
+        let _module_guard = ModuleGuard(module_id);
+
+        let outcome = async {
+            let monitor = format!("{sink}.monitor");
+            let mut recorder = Command::new("pw-cat")
+                .args([
+                    "--record",
+                    "--target",
+                    &monitor,
+                    "--format",
+                    "s16",
+                    "--rate",
+                    "48000",
+                    "--channels",
+                    "2",
+                    "-",
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+                .expect("pw-cat available");
+            let mut capture = recorder.stdout.take().expect("recording stdout");
+            let receiver = VbanReceiver::start(VbanReceiverConfig {
+                bind_addr: "127.0.0.1:0".parse().unwrap(),
+                allowed_sources: BTreeSet::new(),
+                stream_name: "ozma-mic-test".to_owned(),
+                target_sink: Some(sink.clone()),
+            })
+            .await
+            .expect("receiver starts on the exact sink");
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let sample_rate = SAMPLE_RATES
+                .iter()
+                .position(|rate| *rate == 48_000)
+                .unwrap() as u8;
+            for counter in 0..3u32 {
+                let mut header = VbanHeader::new_audio(
+                    sample_rate,
+                    1,
+                    2,
+                    data_format::INT16,
+                    "live-test",
+                    counter,
+                );
+                header.samples_per_frame_minus1 = 255;
+                let mut frame = header.to_bytes().to_vec();
+                frame.extend(std::iter::repeat_n(0x55, VBAN_PCM16_STEREO_PAYLOAD_BYTES));
+                socket.send_to(&frame, receiver.local_addr()).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let mut samples = vec![0u8; VBAN_PCM16_STEREO_PAYLOAD_BYTES];
+            tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                capture.read_exact(&mut samples),
+            )
+            .await
+            .expect("monitor produced samples")
+            .expect("monitor read succeeds");
+            assert!(samples.iter().any(|sample| *sample != 0));
+            receiver.shutdown().await.expect("receiver shuts down");
+            let _ = recorder.kill().await;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }
+        .await;
+
+        outcome.expect("live PipeWire sink monitor proof");
     }
 }

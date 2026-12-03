@@ -187,7 +187,7 @@ demo scenario end to end.
   controller display picker.
 - GPU passthrough: no virtual display; agent-based capture; Looking Glass
   provider; retry-forever agent provisioning (already in Rust).
-- Audio: per-VM sink monitor routing and explicit guest-input source binding are implemented as opt-in provisioning; physical mic routing/non-silent guest capture, VBAN/WebRTC audio remain open.
+- Audio: per-VM sink monitor routing, explicit guest-input source binding, and opt-in controller-to-node VBAN mic ingress are implemented. Live VBAN frames reach the dedicated host sink monitor; QEMU guest capture remains unvalidated. WebRTC audio and UAC2 transport remain open.
 - Optional breadth, only if required by product: Connect relay/mesh, virtual
   USB gadget, USB mass storage, virtual media (FAT32/NBD), Hyper-V, wallpaper.
   The `ozma-usb` foundation (gadget/function model, safe ConfigFS controller,

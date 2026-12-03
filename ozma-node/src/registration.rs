@@ -100,6 +100,8 @@ pub struct RegistrationExtras {
     /// controller (only when bound to a non-loopback address).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_vban_port: Option<u16>,
+    /// UDP port receiving controller microphone VBAN frames.
+    pub mic_vban_port: Option<u16>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,
     /// Controller registration fields this node does not implement. The values
@@ -184,6 +186,7 @@ impl RegistrationExtras {
             serial_port: None,
             serial_baud: None,
             audio_vban_port: None,
+            mic_vban_port: None,
             vnc,
             unsupported_controller_fields,
         }
@@ -274,6 +277,16 @@ impl RegistrationExtras {
         self
     }
 
+    /// Advertise the microphone input listener only after it is running.
+    pub fn with_mic_vban_port(mut self, port: Option<u16>) -> Self {
+        self.mic_vban_port = port.filter(|port| *port != 0);
+        if self.mic_vban_port.is_some() {
+            self.unsupported_controller_fields
+                .retain(|field| field != "mic_vban_port");
+        }
+        self
+    }
+
     /// Insert the resolved fields into the shared mDNS/direct-registration map.
     ///
     /// `vm_ip` and `vm_guest_ip` are both emitted: `controller/discovery.py`
@@ -302,6 +315,9 @@ impl RegistrationExtras {
         }
         if let Some(port) = self.audio_vban_port {
             txt.insert("audio_vban_port".to_owned(), port.to_string());
+        }
+        if let Some(port) = self.mic_vban_port {
+            txt.insert("mic_vban_port".to_owned(), port.to_string());
         }
         if let Some(sunshine_port) = self.sunshine_port {
             txt.insert("sunshine_port".to_owned(), sunshine_port.to_string());
@@ -871,23 +887,39 @@ mod tests {
 
     #[test]
     fn vban_port_is_advertised_only_for_a_running_listener() {
-        let missing = RegistrationExtras::resolve(None, None, None, None)
-            .with_audio_vban_port(None);
-        assert!(missing
+        let missing =
+            RegistrationExtras::resolve(None, None, None, None).with_audio_vban_port(None);
+        assert!(
+            missing
             .unsupported_controller_fields
-            .contains(&"audio_vban_port".to_owned()));
+                .contains(&"audio_vban_port".to_owned())
+        );
 
-        let configured = RegistrationExtras::resolve(None, None, None, None)
-            .with_audio_vban_port(Some(6980));
+        let configured =
+            RegistrationExtras::resolve(None, None, None, None).with_audio_vban_port(Some(6980));
         assert_eq!(configured.audio_vban_port, Some(6980));
-        assert!(!configured
+        assert!(
+            !configured
             .unsupported_controller_fields
-            .contains(&"audio_vban_port".to_owned()));
+                .contains(&"audio_vban_port".to_owned())
+        );
         let mut txt = desktop_txt();
         configured.apply_to_txt(&mut txt);
         assert_eq!(txt["audio_vban_port"], "6980");
         let payload = registration_payload("node._ozma._udp.local.", "192.0.2.1", 7331, &txt);
         assert_eq!(payload["audio_vban_port"], "6980");
+
+        let mic =
+            RegistrationExtras::resolve(None, None, None, None).with_mic_vban_port(Some(6982));
+        assert_eq!(mic.mic_vban_port, Some(6982));
+        assert!(
+            !mic.unsupported_controller_fields
+                .contains(&"mic_vban_port".to_owned())
+        );
+        let mut txt = desktop_txt();
+        mic.apply_to_txt(&mut txt);
+        assert_eq!(txt["mic_vban_port"], "6982");
+        assert!(!txt.contains_key("audio_vban_port"));
     }
 
     #[test]

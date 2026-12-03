@@ -187,6 +187,18 @@ class TestGraphBuilderAudio:
         assert "audio_vban_in" in port_ids
         assert "mic_vban_out" in port_ids
 
+    def test_pipewire_vm_with_mic_vban_adds_independent_mic_port(self):
+        g = RoutingGraph()
+        b = GraphBuilder(g)
+        node = StubNodeInfo(
+            id="vm1", audio_type="pipewire", audio_sink="ozma-vm1", mic_vban_port=6982
+        )
+        b.rebuild(StubAppState(nodes={"vm1": node}))
+        node_dev = g.get_device("node:vm1")
+        port_ids = {port.id for port in node_dev.ports_by_media(MediaType.audio)}
+        assert "audio_pw_in" in port_ids
+        assert "mic_vban_out" in port_ids
+
     def test_no_audio_no_audio_links(self):
         g = RoutingGraph()
         b = GraphBuilder(g)
