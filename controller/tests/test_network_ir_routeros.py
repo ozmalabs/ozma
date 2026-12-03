@@ -29,17 +29,26 @@ def test_import_fixture_evidence_and_raw_preservation(case_id):
         assert snapshot["interfaces"][0]["routeros"]["future-field"] == "opaque"
 
 
-def test_vlan_policy_lowering_is_offline_and_unknown_ops_are_unsupported():
+def test_vlan_rows_remain_topology_and_unobserved_policy_is_not_allowed():
     snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
-    assert snapshot["policy"]["rules"] == [{
-        "order": 0, "action": "allow", "selector": {"vlan": "20"},
-        "routeros": cases()["success"]["raw"]["bridge_vlans"][0],
-    }]
-    exact = RouterOSProvider().evaluate(snapshot, operation="inventory", now=NOW)
-    unsupported = RouterOSProvider().evaluate(snapshot, operation="configure-vlan", now=NOW)
-    assert exact.status is OperationStatus.EXACT
-    assert unsupported.status is OperationStatus.UNSUPPORTED
-    assert unsupported.residuals
+    assert snapshot["provider_observations"]["vlan_entries"] == cases()["success"]["raw"]["bridge_vlans"]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    provider = RouterOSProvider()
+    inventory = provider.evaluate(snapshot, operation="inventory", now=NOW)
+    policy = provider.evaluate(snapshot, operation="allow-traffic", now=NOW)
+    assert inventory.status is OperationStatus.EXACT
+    assert policy.status is OperationStatus.UNSUPPORTED
+    assert "policy evidence" in policy.residuals[0].reason
+
+
+def test_explicit_policy_input_lowers_offline_without_vlan_inference():
+    snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
+    snapshot["policy"] = {"default": "deny", "rules":[
+        {"order": 0, "action": "allow", "selector": {"vlan": 20}}
+    ]}
+    snapshot["operation_support"] = {"allow-traffic": "exact"}
+    result = RouterOSProvider().evaluate(snapshot, operation="allow-traffic", now=NOW)
+    assert result.status is OperationStatus.EXACT
 
 
 @pytest.mark.asyncio

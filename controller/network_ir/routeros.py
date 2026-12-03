@@ -78,15 +78,6 @@ class RouterOSProvider:
         if errors:
             extensions.append({"namespace": "mikrotik.com", "name": "read-errors",
                                "critical": False, "value": dict(errors)})
-        # Only imported order and VLAN selectors are represented; do not claim
-        # firewall or other policy semantics from unrelated RouterOS resources.
-        rules = []
-        for entry in vlan_rows:
-            if not isinstance(entry, dict) or "vlan_ids" not in entry:
-                continue
-            rules.append({"order": len(rules), "action": "allow",
-                          "selector": {"vlan": entry["vlan_ids"]},
-                          "routeros": dict(entry)})
         support = {"inventory": "exact"}
         return {"version": "network-ir-experimental-1", "scope": scope,
                 "interfaces": interfaces,
@@ -94,7 +85,9 @@ class RouterOSProvider:
                              "status": status,
                              "observed_at": datetime.now(timezone.utc).isoformat(),
                              "max_age_seconds": 60},
-                "policy": {"default": "unknown", "rules": rules},
+                # VLAN membership is topology, not traffic authorization.
+                # No firewall policy is inferred from bridge VLAN rows.
+                "policy": {"default": "unknown", "rules": []},
                 "extensions": extensions, "operation_support": support,
                 "provider_observations": {"bridges": bridges,
                                           "vlan_entries": vlan_rows,
@@ -103,10 +96,20 @@ class RouterOSProvider:
     def evaluate(self, snapshot: dict[str, Any], *, operation: str,
                  now: str) -> OperationResult:
         """Lower the imported fixture/read offline with the shared N1 oracle."""
+        policy = snapshot.get("policy", {})
+        has_policy = policy.get("default") in {"allow", "deny"} or bool(policy.get("rules"))
+        if operation != "inventory" and not has_policy:
+            from .model import OperationStatus, Residual
+            residual = Residual(operation,
+                                "Required RouterOS policy evidence was not imported.",
+                                "Import and qualify the relevant policy source before evaluating this operation.")
+            return OperationResult(operation, OperationStatus.UNSUPPORTED,
+                                   (residual,))
         if operation != "inventory":
             from .model import OperationStatus, Residual
-            return OperationResult(operation, OperationStatus.UNSUPPORTED,
-                                   (Residual(operation,
-                                             "RouterOS bridge/VLAN adapter does not implement this operation.",
-                                             "Use a qualified provider operation."),))
+            if snapshot.get("operation_support", {}).get(operation) != "exact":
+                return OperationResult(
+                    operation, OperationStatus.UNSUPPORTED,
+                    (Residual(operation, "RouterOS provider does not declare exact policy support.",
+                              "Qualify this operation against the explicit policy source."),))
         return analyze(snapshot, now=now, operation=operation)
