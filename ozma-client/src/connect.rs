@@ -331,6 +331,16 @@ pub struct ConnectQuicIdentityRegistration {
     pub registered_at: String,
 }
 
+/// Owner-scoped QUIC identity state returned by Connect.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectQuicIdentityStatus {
+    pub contract_version: u8,
+    pub device_id: String,
+    pub fingerprint: Option<String>,
+    pub generation: u64,
+    pub registered_at: Option<String>,
+}
+
 /// Response returned by `POST /api/v1/devices`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ConnectDeviceEnrollmentResponse {
@@ -825,6 +835,56 @@ impl ConnectClient {
         Ok(registered)
     }
 
+    /// Read the current owner-scoped QUIC identity state for a device.
+    pub async fn quic_identity_status(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<ConnectQuicIdentityStatus, ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity"),
+        )?;
+        let state: ConnectQuicIdentityStatus = self
+            .send_json(
+                self.authorized(Method::GET, url, session),
+                "Connect QUIC identity status",
+            )
+            .await?;
+        if state.contract_version != 1
+            || state.device_id != device_id
+            || state
+                .fingerprint
+                .as_deref()
+                .is_some_and(|fingerprint| !is_valid_quic_fingerprint(fingerprint))
+            || state.fingerprint.is_some() != state.registered_at.is_some()
+        {
+            return Err(error::connect(
+                "Connect returned invalid QUIC identity state",
+            ));
+        }
+        Ok(state)
+    }
+
+    /// Revoke the device's QUIC identity without revoking the device itself.
+    pub async fn revoke_quic_identity(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<(), ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity"),
+        )?;
+        self.send_empty(
+            self.authorized(Method::DELETE, url, session),
+            "Connect QUIC identity revocation",
+        )
+        .await
+    }
+
     /// Request a short-lived authorization offer for the fixed v1 controller
     /// UI API service. This endpoint does not establish a channel or prove that
     /// a gateway consumed the returned ticket.
@@ -996,6 +1056,13 @@ impl ConnectClient {
         }
         Ok(())
     }
+}
+
+fn is_valid_quic_fingerprint(fingerprint: &str) -> bool {
+    fingerprint.len() == 64
+        && fingerprint
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn validate_client_signal(payload: &ConnectServiceSignalPayload) -> Result<(), ApiError> {
@@ -1220,6 +1287,27 @@ mod service_signal_tests {
         }))
     }
 
+    async fn read_quic_identity(Path(device_id): Path<String>, headers: HeaderMap) -> Json<Value> {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        Json(json!({
+            "contract_version": 1,
+            "device_id": device_id,
+            "fingerprint": "ab".repeat(32),
+            "generation": 1,
+            "registered_at": "2026-12-03T00:00:01Z"
+        }))
+    }
+
+    async fn revoke_quic_identity(
+        Path(device_id): Path<String>,
+        headers: HeaderMap,
+    ) -> axum::http::StatusCode {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        axum::http::StatusCode::NO_CONTENT
+    }
+
     #[test]
     fn connect_offer_request_exposes_the_same_nonce_for_channel_binding() {
         let nonce = [0xab; 32];
@@ -1324,7 +1412,9 @@ mod service_signal_tests {
             )
             .route(
                 "/api/v1/devices/:device_id/quic-identity",
-                post(register_quic_identity),
+                post(register_quic_identity)
+                    .get(read_quic_identity)
+                    .delete(revoke_quic_identity),
             )
             .with_state(writes.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1359,6 +1449,17 @@ mod service_signal_tests {
             .expect("register signed identity");
         assert_eq!(result.device_id, device_id);
         assert_eq!(result.generation, 1);
+        let state = client
+            .quic_identity_status(&session, &device_id)
+            .await
+            .expect("read registered identity");
+        let fingerprint = "ab".repeat(32);
+        assert_eq!(state.fingerprint.as_deref(), Some(fingerprint.as_str()));
+        assert_eq!(state.generation, 1);
+        client
+            .revoke_quic_identity(&session, &device_id)
+            .await
+            .expect("revoke registered identity");
         assert_eq!(writes.lock().await.len(), 2);
         server.abort();
     }
