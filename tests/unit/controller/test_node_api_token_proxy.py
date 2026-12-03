@@ -1948,6 +1948,88 @@ def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, sta
     assert TOKEN not in response.text
 
 
+def test_setup_plan_is_server_owned_and_bound_to_registered_target(fake_node, tmp_path):
+    from datetime import datetime, timezone
+
+    target = {"scope": "controller-native", "resource_id": NODE_ID}
+    observation = {
+        "source": "node-native-session", "scope": target["scope"], "status": "complete",
+        "observed_at": datetime.now(timezone.utc).isoformat(), "max_age_seconds": 120, "revision": "r1",
+    }
+    binding = {"target": target, "observation": observation, "route_id": "native-quic:x11-0",
+               "capture_id": "x11-0", "capture_name": "X11", "interaction": None, "browser": False}
+
+    def respond(method, _record):
+        if method == "GET":
+            return 200, binding, "application/json"
+        return 201, {"session": {"id": "first", "state": "pending_consent"}}, "application/json"
+
+    fake_node.responder = respond
+    app, state = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}/setup-plans"
+    choices = {"source": "controller", "control": False, "audio": False, "microphone": False,
+               "clipboard": False, "quality": {"max_fps": 30, "max_bitrate_kbps": 2000}, "ttl_seconds": 600}
+    assert client.post(base, json={**choices, "grants": ["control"]}).status_code == 400
+    assert client.post(base, json={**choices, "source": "other"}).status_code == 422
+    assert client.post(base, json={**choices, "control": True}).status_code == 409
+    preview = client.post(base, json=choices)
+    assert preview.status_code == 200, preview.text
+    plan = preview.json()["plan"]
+    assert plan["required_grants"] == ["view"]
+    assert plan["alternatives"][0]["interaction"] is None
+    assert [item["method"] for item in fake_node.requests] == ["GET", "GET"]
+    accept = f"{base}/{plan['plan_id']}/accept"
+    select = {"alternative_id": "direct-native"}
+    assert client.post(accept, json={**select, "plan": plan}).status_code == 400
+    assert client.post(accept, json={"alternative_id": "substitute"}).status_code == 409
+    state.nodes[NODE_ID].api_port += 1
+    assert client.post(accept, json=select).status_code == 409
+    state.nodes[NODE_ID].api_port -= 1
+    for _ in range(2):
+        assert client.post(accept, json=select).status_code == 201
+    request, retry = fake_node.requests[-2:]
+    assert request == retry
+    assert request["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert request["body"]["admission"]["plan"] == plan
+    spec = request["body"]["spec"]
+    assert spec["tracks"][0]["source_id"] == "x11-0"
+    assert spec["input"]["keyboard"] is False
+    assert "permissions" not in spec and "grants" not in spec
+
+
+def test_setup_plan_rejects_stale_observation(fake_node, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    fake_node.responder = lambda *_: (200, {
+        "target": {"scope": "controller-native", "resource_id": NODE_ID},
+        "observation": {"status": "complete", "scope": "controller-native", "source": "node-native-session",
+                        "revision": "old", "max_age_seconds": 120,
+                        "observed_at": (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()},
+        "route_id": "native-quic:x11-0", "capture_id": "x11-0", "capture_name": "X11", "browser": False,
+    }, "application/json")
+    app, _ = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    response = _client(app).post(f"/api/v1/nodes/{NODE_ID}/setup-plans", json={
+        "source": "controller", "control": False, "audio": False, "microphone": False, "clipboard": False,
+        "quality": {"max_fps": 30, "max_bitrate_kbps": 2000}, "ttl_seconds": 600,
+    })
+    assert response.status_code == 409
+    assert "stale" in response.json()["details"]["residuals"][0]["reason"]
+
+
+def test_setup_shell_opens_for_login_but_setup_api_stays_authenticated(fake_node, tmp_path, monkeypatch):
+    module_root = tmp_path / "controller"
+    static = module_root / "static" / "ui"
+    static.mkdir(parents=True)
+    (static / "index.html").write_text("<html>Setup entry</html>")
+    monkeypatch.setattr(controller_api, "__file__", str(module_root / "api.py"))
+    app, _ = _build_app(fake_node.server_port, tmp_path, auth_enabled=True)
+    client = _client(app)
+    assert client.get("/ui/setup").text == "<html>Setup entry</html>"
+    assert client.post(f"/api/v1/nodes/{NODE_ID}/setup-plans", json={}).status_code == 401
+    assert fake_node.requests == []
+
+
 def test_native_session_availability_requires_transport_and_uses_node_token(fake_node, tmp_path):
     fake_node.responder = lambda _method, record: (
         200,

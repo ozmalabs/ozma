@@ -121,6 +121,10 @@ pub fn router_with_sinks_and_extra(
         .route("/metrics", get(metrics_text))
         .route("/api/v1/sessions", get(list_sessions).post(create_session))
         .route(
+            "/api/v1/sessions/setup",
+            get(setup_binding).post(create_setup_session),
+        )
+        .route(
             "/api/v1/sessions/:id",
             get(get_session).delete(delete_session),
         )
@@ -463,6 +467,8 @@ struct SessionResponse {
     quality: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     offer: Option<SessionOffer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<serde_json::Value>,
 }
 
 fn session_response(backend: &Backend, session: Session) -> Result<SessionResponse, ApiFailure> {
@@ -470,11 +476,39 @@ fn session_response(backend: &Backend, session: Session) -> Result<SessionRespon
     let aperture = backend.permission_aperture(&session)?;
     let quality = backend.quality_receipt(&session)?;
     Ok(SessionResponse {
+        setup: backend.setup_feedback(&session),
         session,
         aperture,
         quality,
         offer,
     })
+}
+
+async fn setup_binding(State(backend): State<Backend>) -> ApiResult<serde_json::Value> {
+    let binding = tokio::task::spawn_blocking(move || backend.setup_binding())
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(binding))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupSessionRequest {
+    spec: SessionSpec,
+    admission: ozma_session::SetupAdmission,
+}
+
+async fn create_setup_session(
+    State(backend): State<Backend>,
+    Json(request): Json<SetupSessionRequest>,
+) -> Result<(axum::http::StatusCode, Json<SessionResponse>), ApiFailure> {
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.create_setup_session(request.spec, request.admission)?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
 async fn create_session(
@@ -504,8 +538,13 @@ async fn start_session(
     State(backend): State<Backend>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<SessionResponse> {
-    let session = backend.start_session(&session_id(id))?;
-    Ok(Json(session_response(&backend, session)?))
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.start_session(&session_id(id))?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(response))
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -17,14 +17,16 @@ use ozma_protocol::scene::SceneCommit;
 use ozma_protocol::{
     transport::TransportInfo, ApiError, CheckStatus, ConsentRequirement, DiagnosticCheck,
     DiagnosticReport, DisplayId, DisplayMode, DisplayTopology, DpmsState, EncoderBackend,
-    EndReason, NodeCapabilities, Permission, PermissionSet, RuntimeMetrics, Session, SessionEvent,
-    SessionId, SessionOffer, SessionSpec, SessionState, TransportMode, VirtualDisplaySpec,
+    EndReason, NodeCapabilities, Permission, PermissionSet, PointerMode, RuntimeMetrics, Session,
+    SessionEvent, SessionId, SessionOffer, SessionSpec, SessionState, TrackKind, TransportMode,
+    TransportPreference, VirtualDisplaySpec,
 };
-use ozma_session::SessionManager;
+use ozma_session::{experimental_plan::*, SessionManager, SetupAdmission};
 use ozma_transport::candidate::{CandidateConfig, CandidateGatherer, CandidateSet, RelayPolicy};
 use ozma_transport::offer::{SessionOfferBuilder, TransportDescriptorBuilder};
 use ozma_transport::ChannelMap;
 use rand::RngCore;
+use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
 const DEFAULT_VIDEO_MAX_FPS: u32 = 30;
@@ -127,12 +129,38 @@ pub struct SessionBackend {
     input: SharedSink,
     scene_producer: Option<Arc<dyn SceneProducer>>,
     client_captures: Mutex<HashMap<SessionId, ClientCaptureHub>>,
+    setup_instance: [u8; 16],
+    setup_connections: Mutex<HashMap<SessionId, bool>>,
+}
+
+const SETUP_SCOPE: &str = "controller-native";
+const SETUP_OBSERVER: &str = "node-native-session";
+const SETUP_PLAN_SECONDS: u32 = 120;
+
+struct SetupBinding {
+    target: ResourceRef,
+    observation: Evidence,
+    route_id: String,
+    capture_id: String,
+    capture_name: String,
+    interaction: Option<InteractionEndpoint>,
+    browser: bool,
+}
+
+fn setup_error(code: &str, requirement: &str, reason: &str) -> ApiError {
+    ApiError::new(code, reason).with_details(serde_json::json!({"residuals": [{
+        "requirement": requirement,
+        "reason": reason,
+        "recourse": "Check the current target in Setup and review a fresh plan.",
+    }]}))
 }
 
 impl SessionBackend {
     pub fn new(capabilities: NodeCapabilities, consent_policy: ConsentPolicy) -> Self {
         let mut secret = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut secret);
+        let mut setup_instance = [0u8; 16];
+        rand::rngs::OsRng.fill_bytes(&mut setup_instance);
         let displays = FakeVirtualDisplayProvider::new(capabilities.display.clone());
         let candidate_config = match CandidateConfig::from_env() {
             Ok(config) => config,
@@ -156,6 +184,257 @@ impl SessionBackend {
             input: Arc::new(FakeInputSink::default()),
             scene_producer: None,
             client_captures: Mutex::new(HashMap::new()),
+            setup_instance,
+            setup_connections: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub(crate) fn attach_setup(&self, session: &Session) -> Result<impl Drop + '_, ApiError> {
+        struct Connection<'a>(&'a Mutex<HashMap<SessionId, bool>>, SessionId);
+        impl Drop for Connection<'_> {
+            fn drop(&mut self) {
+                self.0
+                    .lock()
+                    .expect("Setup connections lock")
+                    .remove(&self.1);
+            }
+        }
+        let mut connections = self
+            .setup_connections
+            .lock()
+            .expect("Setup connections lock");
+        let control = session.permissions.contains(Permission::Control);
+        if connections.contains_key(&session.id)
+            || (control && connections.values().any(|other| *other))
+        {
+            return Err(setup_error(
+                ozma_protocol::codes::CONFLICT,
+                "session",
+                "The planned session already has a connection or the previous control connection is closing.",
+            ));
+        }
+        connections.insert(session.id.clone(), control);
+        Ok(Connection(&self.setup_connections, session.id.clone()))
+    }
+
+    pub(crate) fn recheck_setup_binding(&self, admission: &SetupAdmission) -> Result<(), ApiError> {
+        if self.observe_setup(now())?.observation.revision != admission.plan.observation.revision {
+            return Err(setup_error(
+                ozma_protocol::codes::CONFLICT,
+                "plan",
+                "The planned native route changed.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn observe_setup(&self, at: u64) -> Result<SetupBinding, ApiError> {
+        use ozma_protocol::{codes, CaptureKind};
+        let unavailable =
+            |requirement, reason| setup_error(codes::UNSUPPORTED, requirement, reason);
+        let transport = self
+            .transport_info()
+            .ok_or_else(|| unavailable("picture", "The target has no native QUIC listener."))?;
+        let webtransport = self
+            .webtransport_info()
+            .filter(|info| !info.certificate_der_base64.is_empty());
+        let captures = self
+            .captures
+            .enumerate()
+            .map_err(|error| setup_error(codes::CONFLICT, "picture", &error.message))?;
+        let capture = captures
+            .iter()
+            .find(|capture| capture.kind != CaptureKind::Fake)
+            .ok_or_else(|| unavailable("picture", "The target has no real capture source."))?;
+        if captures
+            .iter()
+            .filter(|other| other.id == capture.id)
+            .count()
+            != 1
+        {
+            return Err(unavailable(
+                "picture",
+                "The capture source ID is ambiguous.",
+            ));
+        }
+        if !self.capabilities.encode.iter().any(|encoder| {
+            encoder.codec == ozma_protocol::Codec::H264 && encoder.backend != EncoderBackend::Fake
+        }) || self.capabilities.budget.max_tracks == 0
+        {
+            return Err(unavailable(
+                "picture",
+                "The target has no native H.264 track provider.",
+            ));
+        }
+        let target = ResourceRef {
+            scope: SETUP_SCOPE.into(),
+            resource_id: self.capabilities.node_id.to_string(),
+        };
+        let input = &self.capabilities.input;
+        let interaction =
+            (input.keyboard && input.mouse_absolute && input.release_all).then(|| {
+                InteractionEndpoint {
+                    resource: target.clone(),
+                    endpoint_id: "native-input".into(),
+                }
+            });
+        let route = if webtransport.is_some() {
+            "webtransport"
+        } else {
+            "native-quic"
+        };
+        let route_id = format!("{route}:{}", capture.id);
+        let facts = serde_json::json!([
+            self.setup_instance,
+            target,
+            capture,
+            transport.endpoint,
+            transport.fingerprint,
+            interaction,
+            webtransport,
+        ]);
+        let revision = format!("{:x}", Sha256::digest(facts.to_string()));
+        Ok(SetupBinding {
+            target,
+            observation: Evidence {
+                source: SETUP_OBSERVER.into(),
+                scope: SETUP_SCOPE.into(),
+                status: EvidenceStatus::Complete,
+                observed_at: chrono::DateTime::from_timestamp(at as i64, 0)
+                    .expect("system timestamp"),
+                max_age_seconds: SETUP_PLAN_SECONDS,
+                revision: Some(revision),
+            },
+            route_id,
+            capture_id: capture.id.clone(),
+            capture_name: capture.name.clone(),
+            interaction,
+            browser: webtransport.is_some(),
+        })
+    }
+
+    fn check_setup(
+        &self,
+        spec: &SessionSpec,
+        admission: &SetupAdmission,
+        grants: &PermissionSet,
+    ) -> Result<(), ApiError> {
+        let conflict = |reason| setup_error(ozma_protocol::codes::CONFLICT, "plan", reason);
+        let observed = &admission.plan.observation;
+        if admission.plan.plan_id.len() != 32
+            || !admission
+                .plan
+                .plan_id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+            || admission.plan.valid_from != observed.observed_at
+            || admission.plan.expires_at.timestamp_subsec_nanos() != 0
+            || admission.plan.expires_at - admission.plan.valid_from
+                > chrono::TimeDelta::seconds(SETUP_PLAN_SECONDS.into())
+            || observed.max_age_seconds != SETUP_PLAN_SECONDS
+            || admission.plan.alternatives.len() != 1
+        {
+            return Err(conflict("Invalid Setup plan identity or validity window."));
+        }
+        let at = now();
+        let binding = self.observe_setup(at)?;
+        let [track] = spec.tracks.as_slice() else {
+            return Err(conflict(
+                "Setup must request exactly one named capture track.",
+            ));
+        };
+        let control = spec.input.keyboard;
+        let pointer = if control {
+            PointerMode::Absolute
+        } else {
+            PointerMode::None
+        };
+        if track.kind != TrackKind::Capture
+            || track.track_id.as_str() != "video0"
+            || track.source_id.as_deref() != Some(&binding.capture_id)
+            || track.display.is_some()
+            || track.format.is_some()
+            || track.mode.is_some()
+            || track.hdr
+            || spec.audio.enabled
+            || spec.audio.mic
+            || spec.input.clipboard
+            || spec.input.gamepad
+            || spec.input.touch
+            || spec.input.pen
+            || !spec.input.owner_only
+            || spec.input.pointer != pointer
+            || spec.privacy.consent != ConsentRequirement::Always
+            || !spec.privacy.indicate
+            || spec.privacy.local_display != ozma_protocol::LocalDisplayAction::Unchanged
+            || spec.transport != TransportPreference::Quic
+            || !(1..=86_400).contains(&spec.ttl_seconds)
+        {
+            return Err(conflict(
+                "The session spec does not match the native Setup binding.",
+            ));
+        }
+        let mut providers = vec![("picture", binding.capture_id.as_str())];
+        let interaction = binding.interaction.as_ref().filter(|_| control);
+        if control {
+            let endpoint = interaction.ok_or_else(|| {
+                setup_error(
+                    ozma_protocol::codes::UNSUPPORTED,
+                    "input",
+                    "The target has no keyboard and absolute pointer provider.",
+                )
+            })?;
+            providers.push(("input", &endpoint.endpoint_id));
+        }
+        if !admission
+            .plan
+            .requirements
+            .iter()
+            .map(|requirement| (requirement.id.as_str(), requirement.capability.as_str()))
+            .eq(providers
+                .iter()
+                .map(|(capability, _)| (*capability, *capability)))
+        {
+            return Err(conflict(
+                "The plan does not describe the exact session requirements.",
+            ));
+        }
+        let capabilities: Vec<_> = providers
+            .into_iter()
+            .map(|(capability, provider_id)| CapabilityObservation {
+                target: binding.target.clone(),
+                capability: capability.into(),
+                finding: ProviderFinding::Executable {
+                    provider_id: provider_id.into(),
+                },
+                evidence: binding.observation.clone(),
+            })
+            .collect();
+        let residuals = admission
+            .plan
+            .check_candidate(
+                &admission.alternative_id,
+                &CandidateCheck {
+                    request_id: &admission.plan.plan_id,
+                    target: &binding.target,
+                    route_id: &binding.route_id,
+                    interaction,
+                    observation: &binding.observation,
+                    capabilities: &capabilities,
+                    session_spec: spec,
+                    grants,
+                },
+                binding.observation.observed_at,
+            )
+            .map_err(conflict)?;
+        if residuals.is_empty() {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                ozma_protocol::codes::CONFLICT,
+                "Setup plan must be reviewed again",
+            )
+            .with_details(serde_json::json!({"residuals": residuals})))
         }
     }
 
@@ -673,6 +952,77 @@ impl NodeBackend for SessionBackend {
         self.manager.create(spec, granted, now())
     }
 
+    fn setup_binding(&self) -> Result<serde_json::Value, ApiError> {
+        let binding = self.observe_setup(now())?;
+        Ok(serde_json::json!({
+            "target": binding.target, "observation": binding.observation,
+            "route_id": binding.route_id, "capture_id": binding.capture_id,
+            "capture_name": binding.capture_name, "interaction": binding.interaction,
+            "browser": binding.browser,
+        }))
+    }
+
+    fn create_setup_session(
+        &self,
+        spec: SessionSpec,
+        admission: SetupAdmission,
+    ) -> Result<Session, ApiError> {
+        Self::validate_quality(&spec)?;
+        let grants = spec.required_permissions();
+        self.check_setup(&spec, &admission, &grants)?;
+        self.expire();
+        let at = now();
+        if at >= admission.plan.expires_at.timestamp() as u64 {
+            return Err(setup_error(
+                ozma_protocol::codes::CONFLICT,
+                "plan",
+                "Setup plan expired before admission.",
+            ));
+        }
+        self.manager.create_setup(
+            spec,
+            grants,
+            at,
+            admission,
+            usize::from(self.capabilities.budget.max_sessions),
+        )
+    }
+
+    fn setup_feedback(&self, session: &Session) -> Option<serde_json::Value> {
+        let admission = self.manager.setup_admission(&session.id)?;
+        let policy_receipt = self
+            .permission_aperture(session)
+            .ok()
+            .flatten()
+            .and_then(|receipt| serde_json::from_value(receipt).ok());
+        let feedback = Feedback {
+            request_id: admission.plan.request_id.clone(),
+            plan_id: admission.plan.plan_id.clone(),
+            alternative_id: admission.alternative_id.clone(),
+            session_id: session.id.clone(),
+            session_state: session.state,
+            policy_receipt,
+            outcomes: Vec::new(),
+        };
+        let admitted_at = chrono::DateTime::from_timestamp(session.created_at as i64, 0)?;
+        let correlation = AdmittedCandidate {
+            alternative_id: &admission.alternative_id,
+            session_id: &session.id,
+            admitted_at,
+        };
+        let mut residuals = feedback
+            .verification_residuals(&admission.plan, &correlation, admitted_at)
+            .ok()?;
+        if let Some(reason) = session.end_reason {
+            residuals.push(Residual {
+                requirement: "session".into(),
+                reason: format!("Target ended this session: {reason:?}."),
+                recourse: "Review target status before approving another plan.".into(),
+            });
+        }
+        Some(serde_json::json!({"feedback": feedback, "residuals": residuals}))
+    }
+
     fn permission_aperture(
         &self,
         session: &Session,
@@ -736,15 +1086,21 @@ impl NodeBackend for SessionBackend {
                 Dimension::BitrateKbps,
                 Value::number(u64::from(requested_bitrate)),
             );
-        let evaluation =
-            evaluate_with_policy_version(&physiology, &[], &request, "session-video-quality-v1")
-                .map_err(|error| {
-                    ApiError::new(
-                        "aperture.invalid",
-                        "Unable to evaluate the session video quality policy",
-                    )
-                    .with_details(serde_json::json!({ "reason": error.to_string() }))
-                })?;
+        let requested_ceiling =
+            Frame::new("session-video-ceiling", Provenance::Forced, request.clone());
+        let evaluation = evaluate_with_policy_version(
+            &physiology,
+            &[requested_ceiling],
+            &request,
+            "session-video-quality-v1",
+        )
+        .map_err(|error| {
+            ApiError::new(
+                "aperture.invalid",
+                "Unable to evaluate the session video quality policy",
+            )
+            .with_details(serde_json::json!({ "reason": error.to_string() }))
+        })?;
         let effective = self.effective_max_fps(&session.spec);
         let mut limiting = Vec::new();
         if effective < requested {
@@ -780,6 +1136,19 @@ impl NodeBackend for SessionBackend {
     }
 
     fn start_session(&self, id: &SessionId) -> Result<Session, ApiError> {
+        if let Some(admission) = self.manager.setup_admission(id) {
+            self.expire();
+            let session = self.manager.get(id)?;
+            if session.started_at.is_none() && !session.state.is_terminal() {
+                if let Err(error) =
+                    self.check_setup(&session.spec, &admission, &session.permissions)
+                {
+                    let _ = self.manager.stop(id, EndReason::Failed);
+                    return Err(error);
+                }
+            }
+            return self.manager.start(id);
+        }
         let session = self.manager.start(id)?;
         // The fake/local pipeline starts immediately. A transport-backed
         // session calls `mark_streaming` when the first media path is ready.
@@ -822,6 +1191,44 @@ impl NodeBackend for SessionBackend {
     }
 
     fn session_offer(&self, session: &Session) -> Result<SessionOffer, ApiError> {
+        let setup = self.manager.setup_admission(&session.id);
+        let planned = setup.is_some();
+        if planned && (session.started_at.is_none() || session.state.is_terminal()) {
+            return Err(ApiError::new(
+                ozma_protocol::codes::SESSION_NOT_READY,
+                "Setup session is not active",
+            ));
+        }
+        if setup.as_ref().is_some_and(SetupAdmission::uses_browser) {
+            let webtransport = self.webtransport_info().ok_or_else(|| {
+                setup_error(
+                    ozma_protocol::codes::CONFLICT,
+                    "picture",
+                    "The approved browser listener is unavailable.",
+                )
+            })?;
+            let ttl = session.spec.ttl_seconds;
+            let (token, _) = self.token_issuer.issue_new(
+                session.id.clone(),
+                session.spec.client_id.clone(),
+                session.permissions.clone(),
+                ttl,
+                now(),
+            )?;
+            return SessionOfferBuilder::new(session.id.clone())
+                .token(token)
+                .expires_in(now_ms(), ttl)
+                .transport(
+                    TransportDescriptorBuilder::new(TransportMode::Quic)
+                        .endpoint(webtransport.endpoint)
+                        .secure(true)
+                        .alpn("h3")
+                        .certificate_fingerprint(webtransport.fingerprint)
+                        .channels(ChannelMap::default_session())
+                        .build(),
+                )
+                .build();
+        }
         let transport = self
             .transport
             .lock()
@@ -844,15 +1251,18 @@ impl NodeBackend for SessionBackend {
         )?;
 
         let now_ms = now_ms();
-        let relay_candidate = transport
-            .relay
-            .clone()
-            .filter(|candidate| candidate.expires_at == 0 || candidate.expires_at > now_ms);
-        let mut candidates = self.session_candidates(
-            &transport.endpoint,
-            ttl,
-            Some(transport.certificate_fingerprint.as_str()),
-        );
+        let relay_candidate = transport.relay.clone().filter(|candidate| {
+            !planned && (candidate.expires_at == 0 || candidate.expires_at > now_ms)
+        });
+        let mut candidates = if planned {
+            Vec::new()
+        } else {
+            self.session_candidates(
+                &transport.endpoint,
+                ttl,
+                Some(transport.certificate_fingerprint.as_str()),
+            )
+        };
         if let Some(candidate) = relay_candidate {
             if !candidates
                 .iter()
@@ -877,7 +1287,13 @@ impl NodeBackend for SessionBackend {
         // A browser cannot speak the raw QUIC listener, so advertise the
         // WebTransport endpoint as a second QUIC-family path. The raw
         // `quic://` descriptor stays first so native clients are unaffected.
-        if let Some(webtransport) = self.webtransport.lock().expect("webtransport lock").clone() {
+        if let Some(webtransport) = self
+            .webtransport
+            .lock()
+            .expect("webtransport lock")
+            .clone()
+            .filter(|_| !planned)
+        {
             let mut descriptor = TransportDescriptorBuilder::new(TransportMode::Quic)
                 .endpoint(webtransport.endpoint)
                 .secure(true)
@@ -971,6 +1387,138 @@ mod tests {
             quality: None,
             ttl_seconds: 60,
         }
+    }
+
+    struct SetupCapture;
+
+    impl ozma_capture::CaptureProvider for SetupCapture {
+        fn kind(&self) -> ozma_protocol::CaptureKind {
+            ozma_protocol::CaptureKind::X11
+        }
+
+        fn enumerate(&self) -> Result<Vec<ozma_protocol::CaptureCapability>, ApiError> {
+            let mut source = NodeCapabilities::fake("fixture").capture.remove(0);
+            source.kind = self.kind();
+            source.id = "test-display".into();
+            Ok(vec![source])
+        }
+
+        fn open(
+            &self,
+            _: &ozma_protocol::CaptureCapability,
+        ) -> Result<Box<dyn ozma_media::CaptureSource>, ApiError> {
+            Err(ApiError::internal("fixture only exercises admission"))
+        }
+    }
+
+    #[test]
+    fn setup_checks_exact_binding_capacity_consent_and_retries() {
+        let mut capabilities = NodeCapabilities::fake("node");
+        capabilities.encode[0].backend = EncoderBackend::Software;
+        capabilities.budget.max_sessions = 1;
+        let backend = SessionBackend::new(
+            capabilities,
+            ConsentPolicy::for_machine(MachineClass::Server),
+        )
+        .with_capture_registry(CaptureRegistry::new().with(SetupCapture));
+        backend.configure_transport("quic://127.0.0.1:7443", "original");
+        let binding = backend.observe_setup(now()).unwrap();
+        let mut request = spec();
+        request.privacy.consent = ConsentRequirement::Always;
+        request.privacy.indicate = true;
+        request.input.owner_only = true;
+        request.transport = TransportPreference::Quic;
+        request.tracks.push(ozma_protocol::TrackSpec {
+            track_id: ozma_protocol::TrackId::new("video0"),
+            kind: TrackKind::Capture,
+            source_id: Some(binding.capture_id),
+            display: None,
+            format: None,
+            mode: None,
+            hdr: false,
+        });
+        let first_id = "1".repeat(32);
+        let admission = SetupAdmission {
+            plan: Plan {
+                version: PLAN_VERSION.into(),
+                request_id: first_id.clone(),
+                plan_id: first_id,
+                scope: SETUP_SCOPE.into(),
+                valid_from: binding.observation.observed_at,
+                expires_at: binding.observation.observed_at + chrono::TimeDelta::seconds(120),
+                observation: binding.observation,
+                requirements: ["picture", "input"]
+                    .map(|id| Requirement {
+                        id: id.into(),
+                        capability: id.into(),
+                    })
+                    .to_vec(),
+                required_grants: request.required_permissions(),
+                alternatives: vec![Alternative {
+                    id: "direct-native".into(),
+                    target: binding.target,
+                    route_id: binding.route_id,
+                    interaction: binding.interaction,
+                }],
+            },
+            alternative_id: "direct-native".into(),
+        };
+        let mut stale = admission.clone();
+        stale.plan.valid_from -= chrono::TimeDelta::seconds(121);
+        stale.plan.expires_at -= chrono::TimeDelta::seconds(121);
+        stale.plan.observation.observed_at = stale.plan.valid_from;
+        assert!(backend
+            .create_setup_session(request.clone(), stale)
+            .is_err());
+        let mut wrong = request.clone();
+        wrong.tracks[0].source_id = Some("other-display".into());
+        assert!(backend
+            .create_setup_session(wrong, admission.clone())
+            .is_err());
+        assert!(backend.list_sessions().is_empty());
+
+        let pending = backend
+            .create_setup_session(request.clone(), admission.clone())
+            .unwrap();
+        assert_eq!(pending.state, SessionState::PendingConsent);
+        assert!(backend.session_offer(&pending).is_err());
+        assert!(backend.start_session(&pending.id).is_err());
+        assert_eq!(
+            backend
+                .create_setup_session(request.clone(), admission.clone())
+                .unwrap()
+                .id,
+            pending.id
+        );
+        let mut next = admission.clone();
+        next.plan.plan_id = "2".repeat(32);
+        next.plan.request_id = next.plan.plan_id.clone();
+        assert!(backend
+            .create_setup_session(request.clone(), next.clone())
+            .is_err());
+        let denied = backend.deny_consent(&pending.id, "local").unwrap();
+        assert_eq!(denied.state, SessionState::Rejected);
+        assert!(backend.setup_feedback(&denied).unwrap()["residuals"]
+            .to_string()
+            .contains("ConsentDenied"));
+        assert_eq!(
+            backend
+                .create_setup_session(request.clone(), admission)
+                .unwrap()
+                .id,
+            denied.id
+        );
+        assert!(backend.start_session(&denied.id).is_err());
+
+        let pending = backend.create_setup_session(request, next).unwrap();
+        backend.approve_consent(&pending.id, "local").unwrap();
+        backend.configure_transport("quic://127.0.0.1:7444", "changed");
+        assert!(backend.start_session(&pending.id).is_err());
+        assert!(backend
+            .get_session(&pending.id)
+            .unwrap()
+            .state
+            .is_terminal());
     }
 
     #[test]
