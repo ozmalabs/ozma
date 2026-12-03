@@ -456,6 +456,7 @@ fn snapshot_session(
     Ok(AudioMediaSession {
         id,
         application_id,
+        matched_stream_ids: Vec::new(),
         title,
         artist,
         album,

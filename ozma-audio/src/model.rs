@@ -436,6 +436,10 @@ pub struct AudioMediaSession {
     pub id: String,
     /// Application identity supplied by the operating system, when available.
     pub application_id: Option<String>,
+    /// Current graph stream IDs matched by exact application identity.
+    /// Empty means no exact match; these IDs are transient graph references.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matched_stream_ids: Vec<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -540,6 +544,11 @@ pub struct AudioStream {
     pub id: String,
     /// Stable application identity, such as a package ID or executable rule.
     pub application_id: String,
+    /// Exact Windows package application identity when the stream belongs to
+    /// a packaged process. This is transient inventory metadata; `application_id`
+    /// remains the durable route selector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_user_model_id: Option<String>,
     /// Transient operating-system process ID, when exposed by the backend.
     /// This may be reused after the process exits and must not be persisted as
     /// an application identity or used as a durable Plumb matcher.
@@ -555,6 +564,19 @@ pub struct AudioStream {
     pub capabilities: AudioCapabilities,
     /// Current backend stream and realization state, if present.
     pub runtime: AudioRuntime,
+}
+
+impl AudioStream {
+    /// Match a media session only by exact operating-system application
+    /// identity. A packaged-process AUMID is an additional transient identity;
+    /// display names and process IDs are intentionally not considered.
+    pub fn matches_media_session_identity(&self, session: &AudioMediaSession) -> bool {
+        let Some(session_id) = session.application_id.as_deref() else {
+            return false;
+        };
+        session_id == self.application_id
+            || self.application_user_model_id.as_deref() == Some(session_id)
+    }
 }
 
 /// A durable connection intent between two Ozma endpoints or streams.
@@ -782,6 +804,69 @@ mod media_artwork_tests {
 
         let decoded: AudioMediaSession = serde_json::from_value(value).unwrap();
         assert!(!decoded.artwork_available);
+    }
+}
+
+#[cfg(test)]
+mod media_stream_identity_tests {
+    use super::{AudioDirection, AudioMediaSession, AudioStream};
+
+    fn packaged_stream() -> AudioStream {
+        AudioStream {
+            id: "stream:1".into(),
+            application_id: "exe:c:\\apps\\player.exe".into(),
+            application_user_model_id: Some("Vendor.Player_123!Player".into()),
+            process_id: Some(123),
+            name: "Player".into(),
+            direction: AudioDirection::Source,
+            endpoint_id: None,
+            capabilities: Default::default(),
+            runtime: Default::default(),
+        }
+    }
+
+    #[test]
+    fn packaged_media_identity_matches_exact_aumid_only() {
+        let stream = packaged_stream();
+        let media = AudioMediaSession {
+            application_id: Some("Vendor.Player_123!Player".into()),
+            ..Default::default()
+        };
+        assert!(stream.matches_media_session_identity(&media));
+
+        let different_package = AudioMediaSession {
+            application_id: Some("Vendor.Player_456!Player".into()),
+            ..Default::default()
+        };
+        assert!(!stream.matches_media_session_identity(&different_package));
+    }
+
+    #[test]
+    fn media_identity_does_not_fall_back_to_name_or_process_id() {
+        let stream = packaged_stream();
+        let missing_identity = AudioMediaSession {
+            title: Some("Player".into()),
+            ..Default::default()
+        };
+        assert!(!stream.matches_media_session_identity(&missing_identity));
+
+        let executable_is_not_a_packaged_aumid = AudioMediaSession {
+            application_id: Some("exe:c:\\apps\\player.exe".into()),
+            ..Default::default()
+        };
+        assert!(stream.matches_media_session_identity(&executable_is_not_a_packaged_aumid));
+    }
+
+    #[test]
+    fn older_stream_snapshots_default_to_no_packaged_identity() {
+        let mut value = serde_json::to_value(packaged_stream()).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("application_user_model_id");
+
+        let decoded: AudioStream = serde_json::from_value(value).unwrap();
+        assert!(decoded.application_user_model_id.is_none());
     }
 }
 

@@ -12560,6 +12560,20 @@ async fn audio_graph_get(State(state): State<ConnectionState>) -> Response {
     }
 }
 
+/// Attach exact, transient stream matches to the current media-session snapshot.
+fn correlate_media_sessions_with_streams(
+    media_sessions: &mut [AudioMediaSession],
+    streams: &[AudioStream],
+) {
+    for session in media_sessions {
+        session.matched_stream_ids = streams
+            .iter()
+            .filter(|stream| stream.matches_media_session_identity(session))
+            .map(|stream| stream.id.clone())
+            .collect();
+    }
+}
+
 /// Read one common graph snapshot without applying persisted route intent.
 async fn audio_graph_snapshot(
     control: &AudioControl,
@@ -12632,6 +12646,7 @@ async fn audio_graph_snapshot(
     endpoints.truncate(MAX_AUDIO_GRAPH_ENDPOINTS);
     streams.truncate(MAX_AUDIO_GRAPH_STREAMS);
     media_sessions.truncate(MAX_AUDIO_GRAPH_MEDIA_SESSIONS);
+    correlate_media_sessions_with_streams(&mut media_sessions, &streams);
     let routes = intent_document
         .routes
         .into_iter()
@@ -14468,6 +14483,7 @@ fn pipewire_audio_graph(
             AudioStream {
                 id: format!("{backend_id}.stream:{}:{}", stream.kind, stream.index),
                 application_id: format!("{backend_id}.application:{}", stream.application),
+                application_user_model_id: None,
                 process_id: None,
                 name: stream.application.clone(),
                 direction,
@@ -16561,6 +16577,44 @@ mod tests {
     use std::time::Duration;
     use tower::ServiceExt;
 
+    #[test]
+    fn windows_media_graph_matches_packaged_audio_stream_by_exact_aumid() {
+        let streams = vec![AudioStream {
+            id: "stream-packaged".into(),
+            application_id: "exe:c:\\apps\\player.exe".into(),
+            application_user_model_id: Some("Vendor.Player_123!Player".into()),
+            process_id: Some(123),
+            name: "Player".into(),
+            direction: AudioDirection::Source,
+            endpoint_id: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime::default(),
+        }];
+        let mut sessions = vec![
+            AudioMediaSession {
+                application_id: Some("Vendor.Player_123!Player".into()),
+                ..Default::default()
+            },
+            AudioMediaSession {
+                application_id: Some("Vendor.Player_456!Player".into()),
+                ..Default::default()
+            },
+            AudioMediaSession {
+                title: Some("Player".into()),
+                ..Default::default()
+            },
+        ];
+
+        correlate_media_sessions_with_streams(&mut sessions, &streams);
+
+        assert_eq!(
+            sessions[0].matched_stream_ids,
+            vec!["stream-packaged".to_owned()]
+        );
+        assert!(sessions[1].matched_stream_ids.is_empty());
+        assert!(sessions[2].matched_stream_ids.is_empty());
+    }
+
     fn graph_observation_endpoint(
         id: &str,
         direction: AudioDirection,
@@ -16973,6 +17027,7 @@ mod tests {
             streams: vec![AudioStream {
                 id: "stream-runtime".into(),
                 application_id: "exe:C:\\Apps\\app.exe".into(),
+                application_user_model_id: None,
                 process_id: Some(42),
                 name: "App".into(),
                 direction: AudioDirection::Source,
@@ -17019,6 +17074,7 @@ mod tests {
         graph.streams.push(AudioStream {
             id: "stream-two".into(),
             application_id: "exe:C:\\Apps\\second.exe".into(),
+            application_user_model_id: None,
             process_id: Some(84),
             name: "App two".into(),
             direction: AudioDirection::Source,
