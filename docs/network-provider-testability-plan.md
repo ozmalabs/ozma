@@ -53,9 +53,9 @@ are permitted only on operator-authorized disposable VMs/lab resources.
    order, chain, action) before expanding RouterOS API fields; keep the
    RB5009 read-only.
 5. An OpenWrt 25.12.6 x86/64 fixture and an offline adapter with parser and
-   importer tests are done. A stock FreeBSD 15.1 pf fixture is done (not pfSense/OPNsense). Create
-   provider fixtures for pfSense/OPNsense, Windows, UniFi and D-Link one at a
-   time. Record exact versions or mark unknown applicability.
+   importer tests are done. A stock FreeBSD 15.1 pf fixture is done (not
+   pfSense/OPNsense). Create provider fixtures for pfSense/OPNsense, Windows,
+   UniFi and D-Link one at a time. Record exact versions or mark unknown applicability.
 6. Only after two provider mappings agree on vocabulary and tests, review SDK
    extraction and stable schema versioning.
 
