@@ -25,6 +25,7 @@ from functools import wraps
 from pathlib import Path
 from threading import RLock
 from typing import Annotated, Any, Callable, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import (
@@ -695,6 +696,7 @@ class _RuntimeSnapshot:
     nodes: list[dict[str, Any]]
     bindings: dict[str, _BoundWindow] = field(default_factory=dict)
     retired_binding_ids: set[str] = field(default_factory=set)
+    publisher_revision: int | None = None
 
 
 def _window_ids(app: OzmaAppDefinition) -> set[str]:
@@ -1034,6 +1036,34 @@ class OzmaAppRegistry:
         """The host has stopped this runtime; receiver disconnects do not retire it."""
         self._runtimes.pop(instance, None)
 
+    @_with_registry_lock
+    def publish_host_snapshot(
+        self,
+        app_id: str,
+        host: ResourceRef,
+        nodes: list[dict[str, Any]],
+        revision: int,
+        *,
+        instance_id: str | None = None,
+    ) -> AppInstanceRef:
+        instance = AppInstanceRef(app_id=app_id, host=host, instance_id=instance_id or uuid4().hex)
+        if instance_id is not None:
+            runtime = self._runtime(app_id, instance)
+            if runtime.publisher_revision is None or revision <= runtime.publisher_revision:
+                raise OzmaAppError(
+                    "snapshot revision must advance for a published runtime",
+                    status_code=409, code="ozma_app.stale_snapshot",
+                )
+        self.publish_runtime_snapshot(instance, nodes)
+        self._runtimes[instance].publisher_revision = revision
+        return instance
+
+    @_with_registry_lock
+    def retire_host_runtime(self, instance: AppInstanceRef) -> None:
+        runtime = self._runtimes.get(instance)
+        if runtime is not None and runtime.publisher_revision is not None:
+            self.retire_runtime(instance)
+
     def _runtime(self, app_id: str, instance: AppInstanceRef) -> _RuntimeSnapshot:
         runtime = self._runtimes.get(instance) if instance.app_id == app_id else None
         if runtime is None:
@@ -1084,6 +1114,9 @@ class OzmaAppRegistry:
         app_dict = app.to_dict()
         if instance is not None:
             runtime = self._runtime(app_id, instance)
+            if runtime.publisher_revision is not None:
+                app_dict["interactive"] = False
+                app_dict["fabric_bindings"] = []
             bound = self._bound_window(runtime, binding_id) if binding_id is not None else None
             app_dict["widgets_ir"]["nodes"] = runtime.nodes
             self._runtime_frame_seq += 1

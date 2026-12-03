@@ -39,6 +39,20 @@ registry caches its presentation snapshot and uses `retire_runtime(instance)`
 when the host reports that it has stopped. The host must assign a new instance
 ID to a new runtime under that definition and host.
 
+External hosts can opt in to publication with `OZMA_APP_HOST_PUBLISHERS`, a
+controller-side JSON list of `{host: {scope, resource_id}, app_id, token}` entries.
+Each dedicated bearer maps to exactly one host and definition; a dashboard
+credential cannot substitute for it. `POST /api/v1/app-host/instances`
+registers a runtime and returns its allocated `AppInstanceRef`. `PUT` and
+`DELETE /api/v1/app-host/instances/{instance_id}` update and retire it under
+that same owner. POST and PUT accept `{revision, nodes: [{id, label, value}]}`;
+updates must advance the revision. Published nodes are read-only text widgets
+and carry no fabric actions. After a controller restart, a host must register
+again. After an unclean publisher exit, the configured owner can retire the
+stale reference, which otherwise lasts until controller restart.
+See the [browser-scene publisher](../ozma-protocol/examples/browser-scene/README.md#app-host-publication)
+for a runnable adapter.
+
 - `GET /api/v1/apps/{app_id}/remote-display-ir` accepts `host_scope`,
   `host_resource_id`, and `instance_id` together. The graph includes an
   `instance` on the application node and a `window` reference on each window

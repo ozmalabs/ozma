@@ -83,3 +83,35 @@ socket. The hub also enforces:
 Video records are accepted as bounded metadata only. This adapter does not
 ingest WebCodecs frames or forward browser video into the native video channel.
 The node's normal capture pipeline remains the video source.
+
+## App host publication
+
+`publish_app.py` runs the existing browser producer and publishes its observed
+scroll position, scene placement/revision, and advancing video frame counter as
+read-only app widgets. It listens for the page's `ozma-scene` events; the host
+process holds the controller credential. Each launch opens a separate browser
+context and registers its own instance. Normal shutdown retires that instance.
+
+Create a `browser-scene` definition in the controller's existing apps API,
+then configure a publisher before starting the controller. Generate a unique
+token with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` and
+use it in place of `<token>`:
+
+```sh
+export OZMA_APP_HOST_PUBLISHERS='[{"host":{"scope":"lab","resource_id":"browser-host"},"app_id":"browser-scene","token":"<token>"}]'
+```
+
+On the host, install `playwright` and its Chromium browser (`python3 -m
+playwright install chromium`), serve this directory as above, and run:
+
+```sh
+export OZMA_APP_HOST_TOKEN='<token>'
+python3 publish_app.py --controller http://127.0.0.1:7380 --page http://127.0.0.1:8080/
+```
+
+Use HTTPS for a remote controller. Scroll the browser window manually, or use
+`--headless` for automation. The publisher prints the controller's `AppInstanceRef`
+on stdout, including the registry-issued `instance_id`. Use that reference with
+the [existing frame and binding APIs](../../../docs/apps-architecture.md#experimental-app-instance-and-presentation-identity-c3).
+The publication path carries observations only; it does not ingest video pixels
+or associate a node capture or session with the instance.
