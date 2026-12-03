@@ -35,6 +35,8 @@ const MULTI_SOURCE_QUEUE_FRAMES: usize = 8192;
 const MULTI_SOURCE_QUEUE_SEGMENTS: usize = 128;
 const MULTI_SOURCE_PREROLL: Duration = Duration::from_millis(40);
 const MULTI_SOURCE_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
+const MULTI_SOURCE_QPC_FREQUENCY: u64 = 10_000_000;
+const MULTI_SOURCE_DRIFT_WINDOW_QPC: u64 = MULTI_SOURCE_QPC_FREQUENCY;
 const MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY: usize = 4;
 
 fn create_mix_bus_processor(
@@ -241,6 +243,11 @@ pub struct WindowsProcessRelaySourceStatus {
     pub capture_packets: u64,
     pub capture_frames: u64,
     pub capture_dropped_frames: u64,
+    /// Latest measured capture-clock error relative to nominal sample rate.
+    /// Positive values mean the source produces frames faster than nominal.
+    pub estimated_clock_drift_ppm: Option<i32>,
+    /// Estimator discontinuities/out-of-range readings reset to zero correction.
+    pub drift_estimator_resets: u64,
     pub underrun_frames: u64,
     pub late_frames: u64,
     pub mute_sessions_initial: u64,
@@ -411,8 +418,32 @@ fn active_multi_source_group_for_bus<'a>(
 #[cfg(test)]
 mod multi_source_output_registry_tests {
     use super::{
-        active_multi_source_group_for_bus, cleanup_shared_group_if_last, MultiSourceOutputRegistry,
+        active_multi_source_group_for_bus, cleanup_shared_group_if_last,
+        update_multi_source_drift_estimate, MultiSourceOutputRegistry,
     };
+
+    #[test]
+    fn drift_estimator_falls_back_to_zero_and_reports_discontinuities() {
+        let mut estimator =
+            ozma_audio::multi_source_sync::QpcDriftEstimator::new(1_000, 1_000_000, 900_000)
+                .unwrap();
+        let mut estimate = None;
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut estimator, &mut estimate, 0, 1_000),
+            (0, false)
+        );
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut estimator, &mut estimate, 999_000, 1_000),
+            (1_001, false)
+        );
+        assert_eq!(estimate, Some(1_001));
+
+        assert_eq!(
+            update_multi_source_drift_estimate(&mut estimator, &mut estimate, 500_000, 1_000),
+            (0, true)
+        );
+        assert_eq!(estimate, None);
+    }
 
     #[test]
     fn detaching_one_route_keeps_shared_group_until_final_route() {
@@ -1853,6 +1884,8 @@ impl WindowsProcessRelayManager {
                     capture_packets: 0,
                     capture_frames: 0,
                     capture_dropped_frames: 0,
+                    estimated_clock_drift_ppm: None,
+                    drift_estimator_resets: 0,
                     underrun_frames: 0,
                     late_frames: 0,
                     mute_sessions_initial: 0,
@@ -3192,6 +3225,30 @@ fn frame_to_qpc_100ns(frame: u64, sample_rate_hz: u32) -> Result<u64, String> {
     u64::try_from(qpc).map_err(|_| "render QPC position exceeds the supported range".to_owned())
 }
 
+fn update_multi_source_drift_estimate(
+    estimator: &mut ozma_audio::multi_source_sync::QpcDriftEstimator,
+    estimate_ppm: &mut Option<i32>,
+    packet_start_qpc: u64,
+    packet_frames: usize,
+) -> (i32, bool) {
+    let had_estimate = estimate_ppm.is_some();
+    let reset = match estimator.observe(packet_start_qpc, packet_frames) {
+        Ok(Some(ppm)) => {
+            *estimate_ppm = Some(ppm);
+            false
+        }
+        Ok(None) => {
+            *estimate_ppm = None;
+            had_estimate
+        }
+        Err(_) => {
+            *estimate_ppm = None;
+            true
+        }
+    };
+    (estimate_ppm.unwrap_or(0), reset)
+}
+
 fn coordinate_multi_source_bus(
     source_ids: Vec<String>,
     formats: Vec<ProcessLoopbackFormat>,
@@ -3210,6 +3267,19 @@ fn coordinate_multi_source_bus(
         .max(window_frames as u64);
     let mut first_frames = vec![None; source_count];
     let mut latest_end_frames = vec![None; source_count];
+    let mut drift_estimators = formats
+        .iter()
+        .map(|format| {
+            ozma_audio::multi_source_sync::QpcDriftEstimator::new(
+                format.sample_rate_hz,
+                MULTI_SOURCE_QPC_FREQUENCY,
+                MULTI_SOURCE_DRIFT_WINDOW_QPC,
+            )
+            .ok()
+        })
+        .collect::<Vec<_>>();
+    let mut drift_estimates_ppm = vec![None; source_count];
+    let mut drift_estimator_resets = vec![0_u64; source_count];
     let startup_at = Instant::now();
     let mut origin_frame = None;
 
@@ -3270,13 +3340,36 @@ fn coordinate_multi_source_bus(
                             }
                             continue;
                         };
-                        let queued = processor.queue_source_pcm(
+                        let (drift_ppm, estimator_reset) = match drift_estimators
+                            .get_mut(source_index)
+                            .and_then(Option::as_mut)
+                        {
+                            Some(estimator) => update_multi_source_drift_estimate(
+                                estimator,
+                                &mut drift_estimates_ppm[source_index],
+                                qpc,
+                                chunk.frame_count as usize,
+                            ),
+                            None => (0, false),
+                        };
+                        if estimator_reset {
+                            drift_estimator_resets[source_index] =
+                                drift_estimator_resets[source_index].saturating_add(1);
+                            if let Ok(mut status) = status.lock() {
+                                let source = &mut status.sources[source_index];
+                                source.estimated_clock_drift_ppm = None;
+                                source.drift_estimator_resets =
+                                    drift_estimator_resets[source_index];
+                            }
+                        }
+                        let queued = processor.queue_source_pcm_with_drift_ppm(
                             source_id,
                             qpc,
                             formats[source_index].sample_rate_hz,
                             formats[source_index].channels as u8,
                             sample_format,
                             &chunk.data,
+                            drift_ppm,
                         );
                         match queued {
                             Ok(()) => {
@@ -3294,6 +3387,10 @@ fn coordinate_multi_source_bus(
                                     source.capture_frames = source
                                         .capture_frames
                                         .saturating_add(u64::from(chunk.frame_count));
+                                    source.estimated_clock_drift_ppm =
+                                        drift_estimates_ppm[source_index];
+                                    source.drift_estimator_resets =
+                                        drift_estimator_resets[source_index];
                                     status.latest_capture_qpc_position_100ns = Some(
                                         status
                                             .latest_capture_qpc_position_100ns
@@ -3436,13 +3533,36 @@ fn coordinate_multi_source_bus(
                         let Some(sample_format) = sample_format else {
                             continue;
                         };
-                        match processor.queue_source_pcm(
+                        let (drift_ppm, estimator_reset) = match drift_estimators
+                            .get_mut(source_index)
+                            .and_then(Option::as_mut)
+                        {
+                            Some(estimator) => update_multi_source_drift_estimate(
+                                estimator,
+                                &mut drift_estimates_ppm[source_index],
+                                qpc,
+                                chunk.frame_count as usize,
+                            ),
+                            None => (0, false),
+                        };
+                        if estimator_reset {
+                            drift_estimator_resets[source_index] =
+                                drift_estimator_resets[source_index].saturating_add(1);
+                            if let Ok(mut status) = status.lock() {
+                                let source = &mut status.sources[source_index];
+                                source.estimated_clock_drift_ppm = None;
+                                source.drift_estimator_resets =
+                                    drift_estimator_resets[source_index];
+                            }
+                        }
+                        match processor.queue_source_pcm_with_drift_ppm(
                             &source_ids[source_index],
                             qpc,
                             formats[source_index].sample_rate_hz,
                             formats[source_index].channels as u8,
                             sample_format,
                             &chunk.data,
+                            drift_ppm,
                         ) {
                             Ok(()) => {
                                 let start_frame = match qpc_100ns_to_frame(qpc, sample_rate_hz) {
@@ -3463,6 +3583,10 @@ fn coordinate_multi_source_bus(
                                     source.capture_frames = source
                                         .capture_frames
                                         .saturating_add(u64::from(chunk.frame_count));
+                                    source.estimated_clock_drift_ppm =
+                                        drift_estimates_ppm[source_index];
+                                    source.drift_estimator_resets =
+                                        drift_estimator_resets[source_index];
                                     status.latest_capture_qpc_position_100ns = Some(
                                         status
                                             .latest_capture_qpc_position_100ns

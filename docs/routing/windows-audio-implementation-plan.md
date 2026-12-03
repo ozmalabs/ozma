@@ -41,12 +41,16 @@ Windows runtime behavior has not yet been qualified.
   `QpcDriftEstimator` now estimates source frames-per-QPC error over a caller-
   selected window and smooths successive in-range measurements with a 1/4 EWMA
   update. It resets after timestamp discontinuity, a gap longer than four
-  windows, or an out-of-range measurement. Callers must supply packet-start
-  timestamps and frame counts from the same source; scheduling jitter can bias
-  short windows. The estimator is not wired into the Windows relay, does not
-  provide a high-quality audio resampler, and does not qualify live drift
-  behavior. Windows hardware validation remains required before claiming drift
-  correction in use.
+  windows, or an out-of-range measurement. The experimental Windows
+  multi-source mix-bus relay now estimates each capture source over a one-second
+  QPC window and feeds the estimate to the bounded linear resampler. Until an
+  estimate is available, and after a reset/error, the relay uses zero ppm;
+  per-source status reports the current estimate and reset count. Callers must
+  supply packet-start timestamps and frame counts from the same source;
+  scheduling jitter can bias short windows. Linear interpolation is not a
+  high-quality audio resampler, and software checks do not qualify live drift
+  behavior. Windows hardware validation remains required before treating drift
+  correction as production-qualified.
 
 - Commit `977ee05` adds the endpoint's current shared-mode mix format to the
   Windows endpoint graph and Audio panel: channel count, sample rate, bit depth,

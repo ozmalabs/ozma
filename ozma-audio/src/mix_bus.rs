@@ -229,6 +229,53 @@ impl MultiSourceMixBusPcmBlockProcessor {
         sample_format: AudioIntentBusSampleFormat,
         input: &[u8],
     ) -> Result<(), crate::multi_source_sync::SyncError> {
+        self.queue_source_pcm_inner(
+            source_id,
+            start_qpc,
+            sample_rate_hz,
+            channels,
+            sample_format,
+            input,
+            None,
+        )
+    }
+
+    /// Decode and queue one timestamped packet after caller-measured clock
+    /// drift correction. Use this consistently for every packet from a source
+    /// once that source enters the corrected path. `drift_ppm` is supplied by
+    /// a source-specific estimator; zero is appropriate until its first
+    /// complete observation window.
+    pub fn queue_source_pcm_with_drift_ppm(
+        &mut self,
+        source_id: &str,
+        start_qpc: u64,
+        sample_rate_hz: u32,
+        channels: u8,
+        sample_format: AudioIntentBusSampleFormat,
+        input: &[u8],
+        drift_ppm: i32,
+    ) -> Result<(), crate::multi_source_sync::SyncError> {
+        self.queue_source_pcm_inner(
+            source_id,
+            start_qpc,
+            sample_rate_hz,
+            channels,
+            sample_format,
+            input,
+            Some(drift_ppm),
+        )
+    }
+
+    fn queue_source_pcm_inner(
+        &mut self,
+        source_id: &str,
+        start_qpc: u64,
+        sample_rate_hz: u32,
+        channels: u8,
+        sample_format: AudioIntentBusSampleFormat,
+        input: &[u8],
+        drift_ppm: Option<i32>,
+    ) -> Result<(), crate::multi_source_sync::SyncError> {
         let source_index = self
             .source_formats
             .iter()
@@ -255,13 +302,23 @@ impl MultiSourceMixBusPcmBlockProcessor {
         }
         crate::pcm_convert::decode_pcm_into(input, sample_format, &mut self.decoded)
             .map_err(|_| crate::multi_source_sync::SyncError::InvalidBlock)?;
-        self.synchronizer.push(
-            source_index,
-            start_qpc,
-            sample_rate_hz,
-            channels,
-            &self.decoded,
-        )
+        match drift_ppm {
+            Some(drift_ppm) => self.synchronizer.push_with_drift_ppm(
+                source_index,
+                start_qpc,
+                sample_rate_hz,
+                channels,
+                &self.decoded,
+                drift_ppm,
+            ),
+            None => self.synchronizer.push(
+                source_index,
+                start_qpc,
+                sample_rate_hz,
+                channels,
+                &self.decoded,
+            ),
+        }
     }
 
     /// Render one fixed QPC window and encode the selected bus output.
@@ -1450,6 +1507,60 @@ mod tests {
             .iter()
             .all(|sample| (*sample - 0.75).abs() < 0.000_001));
         assert_eq!(processor.source_stats("app:b").unwrap().underrun_frames, 2);
+    }
+
+    #[test]
+    fn multi_source_processor_queues_qpc_corrected_encoded_packets() {
+        let mut bus = bus(vec![config("a")]);
+        bus.inputs[0].source_id = "app:a".to_owned();
+        let formats = vec![MultiSourcePcmFormat {
+            source_id: "app:a".to_owned(),
+            sample_rate_hz: 48_000,
+            channels: 2,
+            sample_format: AudioIntentBusSampleFormat::Pcm16,
+        }];
+        let mut processor = MultiSourceMixBusPcmBlockProcessor::new(
+            &[bus],
+            "bus",
+            &formats,
+            10_000_000,
+            512,
+            1024,
+            8,
+        )
+        .unwrap();
+        let packet =
+            crate::pcm_convert::encode_pcm(&[0.25; 500 * 2], AudioIntentBusSampleFormat::Pcm16)
+                .unwrap();
+        processor
+            .queue_source_pcm_with_drift_ppm(
+                "app:a",
+                0,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &packet,
+                2_000,
+            )
+            .unwrap();
+        // The next packet begins 499 nominal frames later for this +2,000 ppm
+        // source. QPC remains the packet-placement clock; correction changes
+        // only the packet's sample count.
+        processor
+            .queue_source_pcm_with_drift_ppm(
+                "app:a",
+                103_959,
+                48_000,
+                2,
+                AudioIntentBusSampleFormat::Pcm16,
+                &packet,
+                2_000,
+            )
+            .unwrap();
+        processor.render_window(0, 499).unwrap();
+        assert_eq!(processor.source_stats("app:a").unwrap().queued_frames, 499);
+        processor.render_window(103_959, 499).unwrap();
+        assert_eq!(processor.source_stats("app:a").unwrap().underrun_frames, 0);
     }
 
     #[test]
