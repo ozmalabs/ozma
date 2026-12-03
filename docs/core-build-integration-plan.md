@@ -203,8 +203,12 @@ not met their own gates.
    files. Confirm the current Cloudflare hostname-to-project routing before
    editing or deploying; the checked-in worker explicitly maps the `ozma.dev`
    root to the SDK portal, and the `ozma.sh` mapping must be checked against
-   the active deployment configuration. Update **ozma.sh** product, release,
-   and getting-started links for the qualified runtime. Update **ozma.dev**
+   the active deployment configuration. **`ozma.sh/` is the main Ozma Fabric
+   website**: serve the Fabric landing page there and update its release and
+   getting-started links for the qualified runtime. **`connect.ozma.sh` is
+   the separate Ozma Connect site**: link to it from Fabric and verify its
+   routing independently so the apex release does not change the Connect
+   destination. Update **ozma.dev**
    SDK version, API/schema references, examples, migration notes, and public
    documentation links. Publish the architecture and diagram views with clear
    status for implemented versus proposed features. Keep canonical contracts
@@ -214,8 +218,9 @@ not met their own gates.
    validate links, and review generated changes. The checked-in website
    documents Cloudflare deployment on default-branch push; verify the active
    projects use that workflow before release. After authorised deployment,
-   verify both live roots, public documentation and diagram links, SDK version
-   and release links, and any install/download links exposed by the release.
+   verify both live roots, the Connect link and distinct hostname, public
+   documentation and diagram links, SDK version and release links, and any
+   install/download links exposed by the release.
 
 **Exit:** record website deploy revisions, live URLs and check results for
 both domains, the runtime commit and SDK tag, and the previous known-good
@@ -228,8 +233,9 @@ verified, report that domain as blocked rather than marking publication done.
 guide. The portal referenced `v0.1.0-dev.6`; `/docs/`, `/install`, and
 `/download` returned `404`. `ozma.sh` had no apex A, AAAA, or CNAME response
 and `www.ozma.sh` returned `NXDOMAIN`. A local Worker preview served the lab
-home at `ozma.sh/` and the product page at `/product/`; confirm the intended
-root mapping and the active Cloudflare bindings before publication. Use a
+home at `ozma.sh/` and the product page at `/product/`; add the Fabric apex
+mapping and verify the active Cloudflare bindings, including the distinct
+Connect hostname, before publication. Use a
 tracked-only preview and stage explicit release paths: the website's
 `deploy.sh --dry-run` still runs `git add -A` and may rebuild `papers/`.
 
