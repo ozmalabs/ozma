@@ -57,6 +57,13 @@ pub struct TurnRelay {
     pub credential: String,
     pub transport: TransportMode,
     pub ttl_seconds: u64,
+    /// Peer relay IPs to authorize on the listener's allocation.
+    ///
+    /// Runtime-only signalling: populated by the controller when a peer
+    /// allocates on a different TURN server. JSON peers that omit it default to
+    /// an empty list; the protobuf/SDK contract does not carry it yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permission_ips: Vec<String>,
 }
 
 impl fmt::Debug for TurnRelay {
@@ -69,6 +76,7 @@ impl fmt::Debug for TurnRelay {
             .field("credential", &"<redacted>")
             .field("transport", &self.transport)
             .field("ttl_seconds", &self.ttl_seconds)
+            .field("permission_ips", &self.permission_ips)
             .finish()
     }
 }
@@ -385,6 +393,7 @@ mod tests {
                 credential: "short-lived-secret".to_string(),
                 transport: TransportMode::Relay,
                 ttl_seconds: 300,
+                permission_ips: vec!["127.0.0.3".to_string()],
             }),
         };
         let json = serde_json::to_string(&candidate).unwrap();

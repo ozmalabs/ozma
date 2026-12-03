@@ -151,6 +151,7 @@ impl QuicRuntime {
                                     credential: relay.credentials.password.clone(),
                                     transport: TransportMode::Relay,
                                     ttl_seconds: lifetime,
+                                    permission_ips: Vec::new(),
                                 }),
                             },
                         })

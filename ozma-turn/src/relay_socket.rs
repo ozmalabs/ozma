@@ -97,6 +97,13 @@ pub struct TurnRelayConfig {
     pub credentials: TurnCredentials,
     /// Allocation and retry tuning.
     pub turn: TurnConfig,
+    /// Extra peer IPs to authorize on the allocation.
+    ///
+    /// A relayed listener normally authorizes the TURN server's own address.
+    /// When a peer allocates on a different TURN server, the controller must
+    /// signal that server's relay IP here so the listener creates a TURN
+    /// permission for it. Runtime-only: never serialized into offers.
+    pub permission_ips: Vec<IpAddr>,
 }
 
 impl fmt::Debug for TurnRelayConfig {
@@ -106,6 +113,7 @@ impl fmt::Debug for TurnRelayConfig {
             .field("server", &self.server.authority())
             .field("transport", &self.server.transport)
             .field("credentials", &"<redacted>")
+            .field("permission_ips", &self.permission_ips)
             .finish()
     }
 }
@@ -124,6 +132,7 @@ impl TurnRelayConfig {
             server,
             credentials,
             turn: TurnConfig::default(),
+            permission_ips: Vec::new(),
         })
     }
 
@@ -134,7 +143,14 @@ impl TurnRelayConfig {
             server,
             credentials,
             turn: TurnConfig::default(),
+            permission_ips: Vec::new(),
         })
+    }
+
+    /// Authorize these peer IPs when the allocation is created.
+    pub fn with_permission_ips(mut self, ips: impl IntoIterator<Item = IpAddr>) -> Self {
+        self.permission_ips = ips.into_iter().collect();
+        self
     }
 
     /// Read `OZMA_TURN_SERVERS`, `OZMA_TURN_USERNAME` and
@@ -328,9 +344,7 @@ impl TurnRelaySocket {
 
     /// Allow every port on `ip` through the relay.
     pub async fn authorize_ip(&self, ip: IpAddr) -> Result<(), RelaySocketError> {
-        self.allocation
-            .create_permission(SocketAddr::new(ip, 0))
-            .await?;
+        self.allocation.create_permission_ip(ip).await?;
         Ok(())
     }
 

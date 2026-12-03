@@ -15,9 +15,9 @@ pub enum TurnTransport {
     /// TURN over UDP (default).
     #[default]
     Udp,
-    /// TURN over TCP with two-byte length framing.
+    /// TURN over TCP with RFC 5766 stream framing.
     Tcp,
-    /// TURN over TLS with two-byte length framing.
+    /// TURN over TLS with RFC 5766 stream framing.
     Tls,
 }
 
@@ -43,7 +43,7 @@ impl TurnTransport {
         }
     }
 
-    /// True when the transport uses the RFC 5766 two-byte length framing.
+    /// True when the transport uses RFC 5766 stream framing.
     pub const fn is_stream(self) -> bool {
         matches!(self, Self::Tcp | Self::Tls)
     }

@@ -21,7 +21,14 @@ real NAT, coturn or kernel facilities are runnable separately with
 # Each row independently.
 ./scripts/transport-live-matrix.sh direct
 ./scripts/transport-live-matrix.sh turn
+./scripts/transport-live-matrix.sh turn-tcp
+./scripts/transport-live-matrix.sh turn-tls
+./scripts/transport-live-matrix.sh turn-cross
+./scripts/transport-live-matrix.sh quotas
 sudo ./scripts/transport-live-matrix.sh nat
+sudo ./scripts/transport-live-matrix.sh nat-fullcone
+sudo ./scripts/transport-live-matrix.sh nat-symmetric
+sudo ./scripts/transport-live-matrix.sh nat-ipv6
 ./scripts/transport-live-matrix.sh mesh-failover
 sudo ./scripts/transport-live-matrix.sh kernel
 
@@ -38,11 +45,15 @@ Operator details, prerequisites, cleanup and troubleshooting are in
 Live prerequisites in brief:
 
 - Linux, Rust/Cargo 1.78+ (workspace `Cargo.lock` v4), `sdk` submodule.
-- `turn`: Docker with `coturn/coturn` (pulled on demand) or a local
-  `turnserver`, plus `openssl`, `base64` and `ss`.
-- `nat`: root or passwordless `sudo -n`, `ip`, `nft`, `tc`/netem, and the
-  `turn` prerequisites. Creates client/router/node namespaces and a host-side
-  veth for coturn.
+- `turn`/`turn-tcp`/`turn-tls`/`turn-cross`/`quotas`: Docker with
+  `coturn/coturn` (pulled on demand) or a local `turnserver`, plus `openssl`,
+  `base64` and `ss`. `turn-cross` needs two loopback IPs; `turn-tls` generates
+  a throwaway `0600` CA/server key and validates the server certificate.
+- `nat`/`nat-fullcone`/`nat-symmetric`: root or passwordless `sudo -n`, `ip`,
+  `nft`, `tc`/netem, and the `turn` prerequisites. Creates client/router/node
+  namespaces and a host-side veth for coturn.
+- `nat-ipv6`: the same privileges plus IPv6 and an IPv6-capable Docker/coturn;
+  missing IPv6 is reported as `skip`.
 - `kernel`: root/sudo, the kernel `quic` module (`CONFIG_IP_QUIC=m`, Linux 7.5
   net-next API) and libquic on the loader path or via
   `OZMA_KERNEL_QUIC_LIB`. Missing pieces are reported as `skip`.
@@ -55,18 +66,36 @@ turn/live-session        pass   session echo through two real coturn allocations
 turn/stun                pass   STUN binding against coturn
 turn/live-mesh           pass   mesh tunnel through real coturn
 turn/secret-hygiene      pass   TURN credentials absent from logs
+turn-tcp/live-session    pass   session echo over TURN/TCP
+turn-tcp/live-mesh       pass   mesh tunnel over TURN/TCP
+turn-tcp/typed-auth      pass   wrong password is a typed 401
+turn-tcp/framing         pass   RFC 5766 stream framing round trip
+turn-tls/live-session    pass   session echo over TURN/TLS
+turn-tls/live-mesh       pass   mesh tunnel over TURN/TLS
+turn-tls/typed-auth      pass   wrong password is a typed 401
+turn-tls/wrong-ca        pass   unrelated CA is rejected
+turn-cross/permission    pass   listener on A admits a peer relayed through B
+quotas/allocations       pass   second allocation is a typed 486/508
+quotas/refresh           pass   expired refresh is a typed 437
 nat/direct               pass   direct QUIC through nftables masquerade
 nat/blocked              pass   direct QUIC is dropped by nftables
 nat/turn                 pass   TURN-relayed QUIC with direct UDP blocked
-nat/secret-hygiene       pass   TURN credentials absent from NAT logs
+nat-fullcone/direct      pass   direct QUIC through full-cone-style NAT
+nat-fullcone/turn        pass   TURN fallback after the direct port is dropped
+nat-symmetric/blocked    pass   direct QUIC unavailable behind symmetric NAT
+nat-symmetric/turn       pass   TURN is the only usable path
+nat-ipv6/direct          pass   direct IPv6 QUIC through nftables masquerade
+nat-ipv6/blocked         pass   direct IPv6 QUIC dropped by nftables
+nat-ipv6/turn            pass   TURN-relayed IPv6 QUIC with direct blocked
 mesh-failover            pass   WG drain -> QUIC switch; single active transport
 kernel                   pass   kernel QUIC stream + datagram echo
 ```
 
-A host without the kernel module/libquic ends with `kernel skip` and exit 0.
-The `turn` and `nat` rows were executed on 2026-12-03 with the coturn container
-and a namespace NAT topology; the kernel row skipped because the host had no
-`quic` module. Kernel parity remains gated on a kernel-capable runner.
+A host without the kernel module/libquic ends with `kernel skip` and exit 0;
+a host without IPv6 ends with `nat-ipv6 skip`. The UDP, TCP and TLS TURN rows,
+the cross-server permission row, the quota rows and the IPv4/IPv6 NAT rows were
+executed on 2026-12-03 with coturn containers and namespace topologies. Kernel
+parity remains gated on a kernel-capable runner.
 
 ## Test matrix
 
@@ -77,7 +106,14 @@ and a namespace NAT topology; the kernel row skipped because the host had no
 | Session QUIC over live TURN | Two real coturn allocations carry a pinned QUIC control echo; the TURN password and static secret must stay out of logs | `ozma-transport/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn` | Live |
 | STUN over live TURN | Binding against coturn's STUN listener returns a mapped address | `ozma-transport/tests/live_turn.rs::live_stun_binding_reports_a_mapped_address` | Live |
 | Mesh QUIC over live TURN | Two mesh peers exchange an inner IPv4 packet through real coturn allocations with no direct path | `ozma-mesh/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn` | Live |
+| TURN over TCP | coturn with no UDP listener; session and mesh echo; wrong password is typed; raw STUN Binding verifies RFC 5766 stream framing | `ozma-transport/tests/live_turn.rs`, `ozma-mesh/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn-tcp` | Live |
+| TURN over TLS | coturn `tls-listening-port` with a throwaway CA; session and mesh echo validate the server certificate; an unrelated CA is a typed TLS failure | `ozma-transport/tests/live_turn.rs`, `ozma-mesh/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn-tls` | Live |
+| Cross-server TURN permission | Listener on TURN A authorizes B's relay IP; client allocates on B and reaches A | `ozma-transport/tests/live_turn.rs::live_cross_server_turn_permission_admits_peer_relay_ip`, `scripts/transport-live-matrix.sh turn-cross` | Live |
+| Relay quotas | coturn user/total quota rejects a second allocation with 486/508; close releases it; refresh after max lifetime is 437; no secret leaks | `ozma-transport/tests/live_turn.rs`, `scripts/transport-live-matrix.sh quotas` | Live |
 | NAT direct and TURN fallback | Direct QUIC through nftables masquerade; the direct port is then dropped and the same client connects through coturn | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat` | Live/namespaces |
+| Full-cone-style NAT | Direct QUIC succeeds, then the direct port is dropped and TURN fallback succeeds | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat-fullcone` | Live/namespaces |
+| Symmetric-NAT emulation | Direct QUIC is dropped before the client starts; TURN is the only path | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat-symmetric` | Live/namespaces |
+| IPv6 NAT matrix | Direct, blocked and TURN-relayed IPv6 QUIC through `ip6` masquerade; skip when IPv6/coturn is unavailable | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat-ipv6` | Live/namespaces |
 | Session relay offer | Node binds a relay listener at startup and advertises the candidate only after the allocation; expiry removes it | `ozma-node/tests/quic_session.rs` | In-process |
 | Controller TURN credentials | HMAC-SHA1 format, TTL/expiry, typed missing secret/not configured, read scope, registration response shape, secret absent from responses/logs | `tests/unit/controller/test_turn_credentials.py` | Pure/API |
 | Node TURN credential injection | Registration/prefetch parsing, expired credential rejection, precedence over environment relay for mesh and session config | `ozma-node/src/registration.rs` unit tests | Pure |
@@ -152,7 +188,15 @@ The node allocates its session relay at startup and binds a second QUIC
 listener over it with the direct listener's certificate. Both directions use
 the shared `ozma-turn` `TurnRelaySocket`; TURN permissions are created for the
 relay server's own addresses, so a client relaying through the same server can
-reach the node. Cross-server permission signalling remains future work.
+reach the node.
+
+Cross-server relaying is supported when the controller signals the peer relay
+IP: `TurnRelay::permission_ips` (JSON runtime field, not in the protobuf/SDK
+contract yet) becomes `TurnRelayConfig::permission_ips`, and
+`QuicServer::bind_relay` creates the per-IP permission before accepting. The
+`turn-cross` live row proves two coturn servers with distinct relay IPs. The
+controller must refresh the permission before its five-minute lifetime if the
+session outlives it; see the operator guide.
 
 ### WebTransport divergence (Q4)
 
@@ -180,13 +224,13 @@ or hardware.
 
 | Area | Why | Required evidence |
 |---|---|---|
-| Extended NAT matrix (full cone, symmetric, IPv6) | The live harness covers one masquerading router plus a UDP-blocked direct path; full NAT-type and IPv6 matrices need more topologies | Extend `scripts/transport-live-matrix.sh nat` with full-cone/symmetric and IPv6 namespaces |
-| Cross-server TURN relay | Node permissions are created for its own relay server; a client relayed through a different server cannot be admitted without signalling | Two TURN servers with a permission-signalling design, then live coturn |
-| TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client; the matrix currently uses UDP TURN |
+| Real CPE NAT mapping/filtering | `nat-fullcone` and `nat-symmetric` emulate the usable/blocked outcome, not every vendor's port-allocation and filtering rules | Operator CPE matrix with full-cone, address-restricted and symmetric devices |
+| IPv6 CPE firewalls and PMTUD | `nat-ipv6` uses namespaces with a documentation prefix, not a real IPv6 access network | IPv6 CPE/router with PMTUD and firewall logs |
+| Cross-server TURN in the controller | The live row proves the transport; the controller must learn and signal `permission_ips` and refresh permissions before the 5-minute lifetime | Controller/Connect acceptance with two TURN regions and a session longer than 5 minutes |
 | Kernel QUIC backend on real kernel | The live echo is env-gated and needs the kernel `quic` module + libquic; ordinary hosts skip it | `sudo ./scripts/transport-live-matrix.sh kernel`, or `OZMA_KERNEL_QUIC_TEST=1 cargo test -p ozma-transport --features kernel-quic --test quic_kernel -- --ignored --nocapture` on a kernel-capable host | Live |
 | Hardware WireGuard module absence | In-process managers use userspace boringtun | Boot an SBC/VM without the `wireguard` module and verify mesh routes/DNS |
 | MTU/PMTUD black holes on real links | Loopback does not exercise path MTU discovery | Long-haul/lossy link with 1280/1200 payloads and PMTUD probes |
-| Relay quotas, abuse limits, credential TTL enforcement | Controller/Connect policy | Connect/cloud-controller acceptance suite |
+| Production quota tuning and abuse response | coturn flags are exercised live; account/tenant policy and alerting live in Connect/cloud-controller | Connect/cloud-controller acceptance suite with 486/508 alerts and per-tenant caps |
 | Multi-seat and per-VM soft-node transports | Requires QEMU/KVM harness | `dev/` QEMU stack with per-seat candidate offers |
 | Certificate rotation during a live relayed session | Needs wall-clock TTL expiry | Live soak test longer than the leaf/allocation lifetime |
 | Browser WebTransport candidate migration | Browser API lacks candidate switching | Manual browser matrix; document the chosen relay origin |
@@ -212,9 +256,9 @@ or hardware.
   datagram) is env-gated (`OZMA_KERNEL_QUIC_TEST=1`) and skips when the `quic`
   module or libquic is absent; `scripts/transport-live-matrix.sh kernel` is the
   operator entry point on a kernel-capable host.
-- UDP-blocked fallback to TCP/TLS TURN or TCP-interleaved: partially automated
-  in `ozma-turn`; the NAT row proves UDP TURN fallback when direct INET UDP is
-  blocked, but full TCP/TLS session fallback remains live.
+- UDP-blocked fallback to TCP/TLS TURN: automated live in `turn-tcp` and
+  `turn-tls` (session and mesh echo, typed auth, RFC 5766 stream framing and
+  wrong-CA rejection). TCP-interleaved RTSP remains a separate adapter.
 - Metrics expose candidate type, RTT/loss, relay usage and fallback reason:
   transport metrics exist; dashboard wiring is controller work.
 - Mesh link over QUIC without WireGuard: automated in-process; the live TURN

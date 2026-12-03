@@ -23,6 +23,9 @@ webtransport-insecure = ["webtransport", "wtransport/dangerous-configuration"]
 # server-reflexive candidates and TURN relay candidates/socket through
 # `ozma-turn`.
 turn = ["dep:ozma-turn", "ozma-turn/relay-socket", "dep:if-addrs"]
+# TURN over TLS with private-CA validation. Kept separate so the default
+# native build does not pull in a TLS client stack.
+turn-tls = ["turn", "ozma-turn/tls"]
 
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }

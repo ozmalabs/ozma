@@ -49,6 +49,10 @@ pub enum TurnError {
     #[error("invalid TURN configuration: {0}")]
     Config(String),
 
+    /// TLS trust or handshake failure. The message never contains credentials.
+    #[error("TURN TLS error: {0}")]
+    Tls(String),
+
     /// The selected client-to-server transport is not compiled in.
     #[error("TURN transport {0} is not supported in this build")]
     UnsupportedTransport(&'static str),
@@ -77,6 +81,11 @@ impl TurnError {
     /// True when the credential was rejected.
     pub fn is_authentication_failure(&self) -> bool {
         matches!(self, Self::Unauthorized(_))
+    }
+
+    /// True when TLS trust or the handshake failed.
+    pub fn is_tls_failure(&self) -> bool {
+        matches!(self, Self::Tls(_))
     }
 
     /// Build a typed error from a STUN error response.
@@ -118,6 +127,13 @@ mod tests {
     fn auth_errors_are_identifiable() {
         let error = TurnError::Unauthorized("bad credential".to_string());
         assert!(error.is_authentication_failure());
+        assert!(!error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn tls_errors_are_identifiable() {
+        let error = TurnError::Tls("invalid peer certificate: UnknownIssuer".to_string());
+        assert!(error.is_tls_failure());
         assert!(!error.to_string().contains("secret"));
     }
 }

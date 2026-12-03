@@ -14,10 +14,12 @@
 //!   router drops the node's QUIC UDP port.
 //! - `client-relay` — connect through a real coturn allocation.
 //!
+//! `OZMA_LIVE_NAT_FAMILY=ipv6` binds the direct listener on `[::]` and uses
+//! the advertised IPv6 address; the TURN URL carries the IPv6 server address.
 //! The test is `#[ignore]`d and skips when the role is unset, so a normal
 //! `cargo test` never depends on namespaces or root.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -81,16 +83,34 @@ fn config() -> QuicConfig {
     QuicConfig::default().with_handshake_timeout(Duration::from_secs(10))
 }
 
+fn family() -> &'static str {
+    match std::env::var("OZMA_LIVE_NAT_FAMILY").as_deref() {
+        Ok("ipv6") => "ipv6",
+        _ => "ipv4",
+    }
+}
+
 async fn server_direct() {
     let port: u16 = std::env::var("OZMA_LIVE_NAT_PORT")
         .expect("OZMA_LIVE_NAT_PORT must be set")
         .parse()
         .expect("OZMA_LIVE_NAT_PORT is a port");
-    let server = QuicServer::bind(SocketAddr::from(([0, 0, 0, 0], port)))
-        .expect("bind the direct QUIC server in the node namespace");
+    let bind = if family() == "ipv6" {
+        SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port)
+    } else {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)
+    };
+    let server = QuicServer::bind(bind).expect("bind the direct QUIC server in the node namespace");
     let bound = server.local_addr().expect("direct listener address");
     let address = match bound.ip() {
         std::net::IpAddr::V4(ip) if ip.is_unspecified() => {
+            let advertise: std::net::IpAddr = std::env::var("OZMA_LIVE_NAT_ADVERTISE_IP")
+                .expect("OZMA_LIVE_NAT_ADVERTISE_IP must be set for a wildcard bind")
+                .parse()
+                .expect("OZMA_LIVE_NAT_ADVERTISE_IP is an IP address");
+            SocketAddr::new(advertise, bound.port())
+        }
+        std::net::IpAddr::V6(ip) if ip.is_unspecified() => {
             let advertise: std::net::IpAddr = std::env::var("OZMA_LIVE_NAT_ADVERTISE_IP")
                 .expect("OZMA_LIVE_NAT_ADVERTISE_IP must be set for a wildcard bind")
                 .parse()

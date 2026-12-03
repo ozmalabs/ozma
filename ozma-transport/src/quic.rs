@@ -708,6 +708,15 @@ impl QuicServer {
                 relay.server_authority()
             )));
         }
+        // A peer may allocate on a different TURN server. Its relayed packets
+        // arrive from that server's relay IP, which the controller signals in
+        // `permission_ips`; TURN permissions are per-IP.
+        for ip in &relay.permission_ips {
+            socket
+                .authorize_ip(*ip)
+                .await
+                .map_err(relay_api_error)?;
+        }
         let local = socket.relay_addr();
         let listener = bind_over_socket(
             socket.clone(),
@@ -930,10 +939,22 @@ pub fn relay_config_from_protocol(relay: &ozma_protocol::TurnRelay) -> Result<Tu
     } else {
         Duration::from_secs(relay.ttl_seconds.min(3600))
     };
+    let permission_ips = relay
+        .permission_ips
+        .iter()
+        .map(|value| {
+            value.parse().map_err(|error| {
+                transport_unavailable(format!(
+                    "invalid TURN permission IP '{value}' in the session offer: {error}"
+                ))
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(TurnRelayConfig {
         server,
         credentials,
         turn: ozma_turn::TurnConfig::default().with_lifetime(lifetime),
+        permission_ips,
     })
 }
 
