@@ -371,9 +371,23 @@ Windows runtime behavior has not yet been qualified.
   and `core_audio=partial` on the headless Windows runner. These are successful
   empty-inventory smoke results; they do not qualify physical endpoint behavior,
   hot-plug recovery, or GSMTC behavior. The runs predate the later mute-before-
-  capture change. Its Windows CI run
-  [47014372256](https://github.com/ozmalabs/ozma/actions/runs/47014372256) is
-  queued. No run here qualifies physical audio or driver lifecycle.
+  capture change. Windows run
+  [47014372256](https://github.com/ozmalabs/ozma/actions/runs/47014372256)
+  failed at the Windows node cross-platform check with `E0425`: the VM
+  registry signature referenced Linux-only
+  `ozma_capture::VirtualCaptureProvider` on Windows. Commit `83dc5c9` added a
+  target-gated provider type and non-Linux registry path. Follow-up run
+  [47016980151](https://github.com/ozmalabs/ozma/actions/runs/47016980151) at
+  `83dc5c9` passed the collector smoke job and every Windows agent/node step:
+  agent and node checks, Windows test-target compilation, saved-route resolver,
+  process-mute notification and endpoint-loopback tests, `ozma-audio` and
+  `ozma-agent` tests, and Windows release ZIP build/upload. This head includes
+  the mute-before-capture change from `1a2a6e5`. Its collector found zero render
+  and capture endpoints, no default roles, and `core_audio=partial` on the
+  headless Windows Server 2022 runner. The run verifies hosted compilation,
+  tests, and packaging; it does not prove acoustic output, that muting preserves
+  process-loopback capture, duplicate-free playback, physical hot-plug behavior,
+  or driver lifecycle. No run here qualifies physical audio or driver lifecycle.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
