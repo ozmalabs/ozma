@@ -8,6 +8,11 @@ the node records input in a fake sink. This qualifies the native focus
 cutover at the sink and presentation preparation at the scene commit and
 decoded-picture boundaries.
 
+**Live follow-up:** one authenticated Chromium publisher retained its C3
+`WindowRef`, scroll state, and moving picture across a sequential view-only
+rebind from the native compositor to the Setup browser canvas. See
+[the isolated fixture](../ozma-protocol/examples/browser-scene/README.md#live-window-continuity-c4).
+
 ## Cutover
 
 - Two native sessions on one node can present in parallel. The replacement
@@ -40,8 +45,8 @@ decoded-picture boundaries.
 
 | Requirement | Limiting evidence and recourse |
 |---|---|
-| Same live application and logical window across representations | The [authenticated app-host publisher](../ozma-protocol/examples/browser-scene/README.md#app-host-publication) now projects live browser scene observations into the C3 registry. Two Chromium contexts publish distinct state; one `WindowRef` survives two API bindings. The publisher does not join that instance to the C2 capture or drive the native and browser receivers. The original C4 fixture still generates scene placement separately from synthetic picture pixels. Verify both real endpoints render the same live workload. |
-| Normal Setup/browser handoff | C2 authorizes one control reservation; the fixture operation is called in-process and does not bypass or change Setup admission. Exercise an explicitly reviewed handoff through Setup and use browser-rendered picture and target-observed input as evidence. Existing C2 QEMU results apply to individual Setup sessions. |
+| Production mapping of application identity to media | The live fixture explicitly joins one dedicated X11 display, its browser scene feed, and the two media sessions to the same C3 window via registry bindings. `WindowRef` is not a wire identifier in the node scene hub, capture source, or offers. A production association would need an authoritative and scoped mapping; the node's shared hub cannot separate two publishers that reuse scene resource IDs or revisions. |
+| Prepare-before-cutover and normal Setup control handoff | Setup accepted the preview but returned **HTTP 409** on overlapping admission: `The target has no free session capacity`. The desktop profile advertises `max_sessions: 1`; C2 admission counts the existing native view session. The old scene stayed usable after rejection. The fixture then deliberately ended it and retried the same plan, proving sequential rebind only. Overlap needs a qualified target with separate capacity for preparation or an explicitly reviewed resource-sharing design. The live fixture grants neither receiver input; the earlier in-process focus evidence remains separate. |
 | App and hardware input effect | Held keys and buttons are observed in the recording sink. Confirm the equivalent sequence against the live target and verify permanent USB separately on a wired node. Other input services such as legacy HID and VNC are outside this native-session fixture. |
 | C0 latency budgets | The fixture stops at decoded pixels and scene commit state and reports probe acknowledgement, not a rendered app response. Gather the C0 30-trial distributions for first usable composited frame, handoff gap and input-to-present on the actual endpoints. |
 
@@ -67,3 +72,41 @@ The existing C3 identity and controller native-session/Setup proxy checks
 selected by `-k 'runtime or native_session or setup or rebind or legacy'` in
 `test_app_identity.py` and `test_node_api_token_proxy.py` reported **14 passed,
 394 deselected**.
+
+## Live window evidence
+
+On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
+1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
+observations to `/api/v1/app-host/instances` and scene updates through a
+loopback bearer-authenticating relay to `/api/v1/browser/scene/ws`. Both
+receivers took real `x11` capture at 640×480 with the software H.264 encoder.
+The native scene output included the exact composited PNG color as well as
+decoded motion. The second receiver displayed the flattened capture using
+the admitted C2 WebTransport offer and pinned certificate on a browser canvas.
+The scope permits image and motion continuity; it does not require preserving
+scene overlays as distinct objects, accessibility, or semantic actions.
+
+The run uses a local X11 wheel event, not remote input. After the original
+media session ended, the controller still returned the same logical window
+and graph ID for the new binding. The captured pixels showed the same still
+position and continued motion after retirement of the old binding. These
+are native compositor buffer and browser canvas observations, not physical
+display or input-to-present measurements. Sequential teardown introduces a
+visible-picture availability gap; no C0 latency budget is qualified.
+
+The checked-in launcher completed with these observations: `scroll` **0 →
+120**, `placement` **144 → 24**, `scene_revision` **1 → 12**, and the host
+`video_frame` counter **41 → 72** between the original and rebound registry
+frames. The still's measured top was **144 / 24 / 24 / 24 px** in the
+initial native, scrolled native, rebound browser, and later browser images.
+The motion marker moved to **x=563 → 566 px** between the browser samples.
+Native spawn to matched pixels took **1,982 ms**; browser connect to matched
+canvas pixels took **1,411 ms**; native detach request to matched browser
+canvas took **1,441 ms**. The last interval starts at a process detach
+request, not the original receiver's last rendered frame.
+
+Verification: the native node and `scene_rgba` built with `cargo build
+--locked --offline`; `web/build.sh` built the WebAssembly client from this
+revision. The live launcher completed in an `unshare -Urn` namespace. The
+focused `test_app_host.py` and `test_app_identity.py` run reported **7 passed**,
+including the Chromium host-publisher test.

@@ -33,7 +33,12 @@ def main():
     parser.add_argument("--controller", required=True, help="controller HTTP(S) base URL")
     parser.add_argument("--page", required=True, help="live browser-scene page URL")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument(
+        "--kiosk", action="store_true", help="fill a dedicated display for the live capture fixture",
+    )
     args = parser.parse_args()
+    if args.kiosk and args.headless:
+        parser.error("--kiosk requires a visible browser window")
     token = os.environ.pop("OZMA_APP_HOST_TOKEN", None)
     if not token:
         parser.error("set OZMA_APP_HOST_TOKEN to the configured publisher credential")
@@ -66,7 +71,7 @@ def main():
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=args.headless)
-        context = browser.new_context()
+        context = browser.new_context(no_viewport=args.kiosk)
         page = context.new_page()
         page.add_init_script("""window.ozmaAppObservation = {};
         window.addEventListener('ozma-scene', ({detail}) => {
@@ -74,6 +79,17 @@ def main():
             if (detail.type === 'video_frame') window.ozmaAppObservation.videoFrame = detail.frame;
         });""")
         page.goto(args.page)
+        if args.kiosk:
+            # Playwright opens the context after Chromium's startup window.
+            # Request fullscreen on the actual window that will be captured.
+            devtools = context.new_cdp_session(page)
+            window = devtools.send("Browser.getWindowForTarget")
+            devtools.send("Browser.setWindowBounds", {
+                "windowId": window["windowId"], "bounds": {"windowState": "fullscreen"},
+            })
+            page.wait_for_function(
+                "innerWidth === screen.width && innerHeight === screen.height", timeout=5000,
+            )
         page.locator("#start").click()
         page.wait_for_function("window.ozmaAppObservation.commit && window.ozmaAppObservation.videoFrame")
         instance_url = None

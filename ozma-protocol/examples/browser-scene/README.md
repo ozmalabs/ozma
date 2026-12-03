@@ -115,3 +115,43 @@ on stdout, including the registry-issued `instance_id`. Use that reference with
 the [existing frame and binding APIs](../../../docs/apps-architecture.md#experimental-app-instance-and-presentation-identity-c3).
 The publication path carries observations only; it does not ingest video pixels
 or associate a node capture or session with the instance.
+
+## Live window continuity (C4)
+
+`verify_window.py` joins the three existing paths in a dedicated, view-only
+Linux fixture. Use one fresh 640×480 Xvfb display with a window manager that
+honors Chromium's fullscreen request, and one headed publisher:
+`publish_app.py --kiosk` on a `?desktop-capture&scene-ws=…` page. The capture
+layout aligns stage-relative scene coordinates with X11 capture coordinates.
+The node uses its existing Browser Scene WebSocket for resources/placements
+and its X11 capture for real picture pixels. The verifier opens a native QUIC
+`scene_rgba --scene` receiver and a WebTransport/WebCodecs canvas admitted via
+the normal Setup HTTP plan/accept/consent/start endpoints. It binds each
+receiver to the same published `main` window in Remote Display IR.
+
+`run_window_fixture.sh` starts the controller, node, publisher and
+bearer-authenticating scene relay with disposable credentials inside a
+network namespace. It needs Xvfb, Openbox, FFmpeg, libXtst, `ip`, `curl`,
+`xdpyinfo`, Playwright with Chromium installed, and the controller's Python
+dependencies plus `httpx`, Pillow and `websockets`. Choose an unused X display
+number. Set `PYTHON` to your virtual environment's Python if needed.
+
+```sh
+cargo build --locked -p ozma-node --bin ozma-node -p ozma-client --example scene_rgba
+bash web/build.sh
+DISPLAY=:198 unshare -Urn ozma-protocol/examples/browser-scene/run_window_fixture.sh \
+  "$(mktemp -d)"
+```
+
+The verifier applies one local X11 wheel event, observes scroll and scene
+revision in the registry, and checks decoded pixels before retiring the old
+binding. The node admits one session on this profile: the verifier first
+checks that Setup refuses overlapping admission and leaves the original
+picture available, then closes the original media session and retries the
+same plan. The publisher and logical window remain alive throughout. The
+verifier's JSON output maps both session IDs to their
+bindings and emits rendered-pixel observations alongside saved PNGs. That join
+belongs to the fixture: the node scene hub is shared and its wire records and
+capture sessions do not carry `WindowRef`. The native compositor overlays a
+scene PNG on full-display video that still contains the underlying window; the
+fixture does not demonstrate layer extraction or a general placement transform.

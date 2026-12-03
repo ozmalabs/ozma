@@ -13,6 +13,14 @@
     video { position: sticky; top: 16px; float: right; width: 320px; height: 180px; background: #000; }
     pre { white-space: pre-wrap; background: #1f2937; padding: 1rem; max-height: 220px; overflow: auto; }
     button { padding: .6rem 1rem; }
+    .desktop-capture { margin: 0; }
+    .desktop-capture main { max-width: none; }
+    .desktop-capture main > :not(#stage, #start) { display: none; }
+    .desktop-capture #start { position: fixed; z-index: 1; top: 8px; left: 8px; }
+    .desktop-capture #start:disabled { opacity: 0; }
+    .desktop-capture .stage { height: 100vh; border: 0; }
+    .desktop-capture .content { padding-top: 144px; }
+    .desktop-capture #motion { position: fixed; top: 16px; right: 24px; width: 240px; height: 135px; }
   </style>
 </head>
 <body>
@@ -35,6 +43,11 @@
     downloaded JSONL with <code>node live.mjs --file ozma-scene.jsonl</code>.
     WebCodecs video ingestion is not wired; video events are metadata-only.</p>
 </main>
+<script>
+  if (new URLSearchParams(location.search).has('desktop-capture')) {
+    document.body.classList.add('desktop-capture');
+  }
+</script>
 <script type="module" src="./producer.js"></script>
 </body>
 </html>
