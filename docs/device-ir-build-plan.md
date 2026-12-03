@@ -167,8 +167,8 @@ over Ozma's bounded sysfs service; it requires a validated ROM ID and kernel
 CRC success, and returns milli-Celsius. Other 1-Wire protocols remain
 unsupported. The node mounts named controls from an external
 control-only artifact through a guarded controller API. It initializes one
-persistent runtime at startup, requires logical I²C mappings and exact bus
-allowlists, caps control request bodies at 16 KiB, and skips a second runtime
+persistent runtime at startup, requires explicit logical I²C/SPI mappings and
+exact bus allowlists, caps control request bodies at 16 KiB, and skips a second runtime
 when the same external artifact is selected as a sensor. The standalone runner
 supports the broader set of configured bus adapters. Commit `75e58e0`.
 
@@ -238,9 +238,11 @@ artifacts can also be loaded with `--device-ir-artifact` and explicit
 `--device-ir-i2c-map ID:BUS` bindings, then invoked through guarded
 `POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed
 and checked by the same IR runtime; `ozma-device-run` also accepts
-`--control-params JSON`. The node control service currently exposes logical
-I²C maps; use the standalone runner for SPI/UART mappings and other configured
-bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
+`--control-params JSON`. The node control service now accepts explicit I²C and SPI maps; UART mappings
+and other configured bus operations remain available through the standalone
+runner. SPI mappings are exact artifact logical IDs to allowlisted
+`/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md)
+and [`device-ir-control.md`](device-ir-control.md).
 The datasheet-accepted BME280 definition is also compiled into the embedded
 catalog and can be selected by exact ID with `--device-ir-device-id bme280`; the deprecated
 `--bme280-i2c-address` alias flag accepts only `0x76` or `0x77` and still
@@ -555,9 +557,9 @@ and typed parameter values before sensor construction. See
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
-operator must configure an FD-capable SocketCAN link before execution. The node
-daemon control service currently exposes logical I²C mappings,
-while `ozma-device-run` supports additional configured adapters. The generic
+operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C and SPI
+mappings; UART mappings and other configured adapters remain available through
+`ozma-device-run`. The generic
 ADC fixture emits raw counts until a concrete converter's scale is supplied.
 Renode's BME280 model does not provide nonzero calibration coefficients, so
 its simulator acceptance remains protocol/safe-guard coverage; Si7021 is the

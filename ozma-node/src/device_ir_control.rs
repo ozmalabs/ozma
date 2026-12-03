@@ -193,6 +193,26 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
+    #[derive(Clone)]
+    struct FakeSpi {
+        calls: Arc<std::sync::Mutex<Vec<(std::path::PathBuf, crate::buses::spi::SpiTransferOp)>>>,
+        response: Vec<u8>,
+    }
+
+    impl crate::buses::spi::SpiBackend for FakeSpi {
+        fn transfer(
+            &self,
+            device: &std::path::Path,
+            op: &crate::buses::spi::SpiTransferOp,
+        ) -> Result<Vec<u8>, crate::buses::BusError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((device.to_path_buf(), op.clone()));
+            Ok(self.response.clone())
+        }
+    }
+
     #[tokio::test]
     async fn disabled_service_has_typed_response() {
         let response = DeviceIrControlService::router(None)
@@ -293,5 +313,67 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(empty_body.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn spi_control_artifact_runs_through_guarded_service_and_fake_backend() {
+        use crate::buses::{BusConfig, BusState};
+        use crate::device_ir_runtime::DeviceIrRuntime;
+        use ozma_device_ir::{decode_artifact, DeviceSpec};
+        use std::collections::BTreeMap;
+
+        let spec: DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/spi-control-test.device.json"
+        ))
+        .unwrap();
+        let artifact = decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let fake = FakeSpi {
+            calls: Arc::clone(&calls),
+            response: vec![0x9f, 0x20, 0x20, 0x17],
+        };
+        let config = BusConfig::new()
+            .with_spi_allow(&["/dev/spidev0.0".to_owned()])
+            .unwrap();
+        let bus_state = BusState::with_backends(
+            config,
+            Arc::new(crate::buses::i2c::RealI2cBackend),
+            Arc::new(fake),
+        )
+        .unwrap();
+        let runtime = DeviceIrRuntime::new(
+            &artifact,
+            bus_state,
+            BTreeMap::new(),
+            BTreeMap::from([("flash".to_owned(), "/dev/spidev0.0".to_owned())]),
+        )
+        .unwrap();
+        runtime.initialize().unwrap();
+        let router = DeviceIrControlService::router(Some(DeviceIrControlService::new(
+            &artifact, runtime,
+        )));
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/device-ir/spi-control-test/control/read_id")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["outputs"]["manufacturer_id"], 0x20);
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, std::path::Path::new("/dev/spidev0.0"));
+        assert_eq!(calls[0].1.tx, [0x9f, 0, 0, 0]);
+        assert_eq!(calls[0].1.mode, 3);
+        assert_eq!(calls[0].1.speed_hz, 2_000_000);
     }
 }

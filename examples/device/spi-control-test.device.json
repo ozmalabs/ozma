@@ -1,0 +1,24 @@
+{
+  "ir_version": 1,
+  "id": "spi-control-test",
+  "name": "Generic SPI control-path test fixture",
+  "provenance": {"source": "Ozma Device IR SPI control integration fixture", "revision": "1"},
+  "buses": [
+    {"id": "flash", "kind": "spi", "chip_select": "test-cs", "mode": 3, "max_hz": 2000000}
+  ],
+  "program": {
+    "init": [],
+    "sample": [],
+    "controls": {
+      "read_id": [
+        {"op": "spi_transfer", "bus": "flash", "tx": [159], "rx_length": 3, "into": "response"},
+        {"op": "let", "name": "manufacturer_id", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "response"}, "offset": 0, "width": 1, "endian": "big", "signed": false}},
+        {"op": "emit", "output": "manufacturer_id", "value": {"fn": "var", "name": "manufacturer_id"}}
+      ]
+    }
+  },
+  "outputs": [
+    {"id": "manufacturer_id", "kind": "sensor", "unit": "count", "decimal_places": 0, "range": [0, 255], "provenance": {"source": "integration fixture", "references": [{"locator": "fake SPI transfer response", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 3, "max_total_delay_ms": 0, "max_transfer_bytes": 4, "max_repeat_count": 1, "max_variables": 2}
+}

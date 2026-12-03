@@ -38,9 +38,13 @@ sensor, avoiding duplicate device initialization and conflicting state.
 
 The standalone runner supports the node runtime's configured bus adapters,
 including explicit I²C/SPI/UART mappings and GPIO, ADC, PWM, CAN, and supported
-1-Wire operations. The daemon control-service CLI currently exposes explicit
-logical I²C mappings; use the standalone runner for SPI and UART artifacts that
-need additional logical device or serial-service mappings.
+1-Wire operations. The node control service accepts explicit logical I²C and SPI
+mappings. For SPI, repeat `--device-ir-spi-map ID:/dev/spidevX.Y` for each
+declared SPI binding and include every exact path in `--spi-allow`; incomplete
+or extra mappings are rejected before runtime initialization. See
+[`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md).
+UART mappings that need configured serial services remain standalone-runner
+only.
 
 ## GPIO power compatibility backend
 

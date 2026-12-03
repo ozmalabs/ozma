@@ -10,7 +10,7 @@
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
 use std::fs::File;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -1016,6 +1016,11 @@ pub struct Args {
     /// ADDRESS is an optional exact target override, still checked against --i2c-allow.
     #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
     pub device_ir_i2c_map: Vec<String>,
+
+    /// Bind every logical SPI bus in an external control artifact to an exact
+    /// allowlisted device node (ID:/dev/spidevX.Y).
+    #[arg(long = "device-ir-spi-map", env = "OZMA_DEVICE_IR_SPI_MAP", value_delimiter = ',')]
+    pub device_ir_spi_map: Vec<String>,
 
     /// Bind one logical ADC bus to an explicit allowlisted IIO device/channel
     /// (ID:DEVICE:CHANNEL), e.g. adc:iio:device0:voltage0.
@@ -2344,6 +2349,20 @@ async fn run() -> std::process::ExitCode {
             .as_ref()
             .is_some_and(|external| external.device_id == selected.artifact.device_id)
     });
+    if !args.device_ir_spi_map.is_empty() {
+        let Some(artifact) = external_device_ir.as_ref() else {
+            error!("--device-ir-spi-map requires --device-ir-artifact PATH");
+            return std::process::ExitCode::FAILURE;
+        };
+        if wants_external_device_ir {
+            error!("--device-ir-spi-map is for the external control service and cannot be combined with sensor selection");
+            return std::process::ExitCode::FAILURE;
+        }
+        if artifact.spec.program.controls.is_empty() {
+            error!("--device-ir-spi-map requires an external artifact with declared controls");
+            return std::process::ExitCode::FAILURE;
+        }
+    }
     if !args.device_ir_i2c_map.is_empty()
         && !wants_device_ir_sensor
         && external_device_ir.is_none()
@@ -4799,11 +4818,22 @@ async fn run() -> std::process::ExitCode {
         let i2c_addresses = parsed_maps.iter().filter_map(|(id, (_, address))| {
             address.map(|address| (id.clone(), address))
         }).collect();
+        let spi_maps = match validate_device_ir_spi_maps(
+            artifact,
+            &args.device_ir_spi_map,
+            &bus_state.config().spi,
+        ) {
+            Ok(maps) => maps,
+            Err(error) => {
+                error!(error = %error, "invalid device IR SPI mapping");
+                return None;
+            }
+        };
         match ozma_node::device_ir_runtime::DeviceIrRuntime::new(
             artifact,
             bus_state.clone(),
             i2c_maps,
-            BTreeMap::new(),
+            spi_maps,
         ).map(|runtime| runtime.with_i2c_addresses(i2c_addresses)) {
             Ok(runtime) => match runtime.initialize() {
                 Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
@@ -6407,6 +6437,158 @@ mod device_ir_startup_option_tests {
         .unwrap()
         .is_some());
     }
+}
+
+fn parse_device_ir_spi_map(entries: &[String]) -> Result<BTreeMap<String, String>, String> {
+    let mut maps = BTreeMap::new();
+    let mut paths = BTreeSet::new();
+    for entry in entries {
+        let (id, raw_path) = entry.split_once(':').ok_or_else(|| {
+            format!("invalid --device-ir-spi-map {entry:?}; expected ID:/dev/spidevX.Y")
+        })?;
+        let id = id.trim();
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(format!("invalid SPI logical ID in --device-ir-spi-map {entry:?}"));
+        }
+        let raw_path = raw_path.trim();
+        let path = ozma_node::buses::spi::validate_device_path(std::path::Path::new(raw_path))
+            .map_err(|error| format!("invalid path in --device-ir-spi-map {entry:?}: {error}"))?;
+        let path = path.to_string_lossy().into_owned();
+        if maps.insert(id.to_owned(), path.clone()).is_some() {
+            return Err(format!("duplicate SPI logical ID `{id}` in --device-ir-spi-map"));
+        }
+        if !paths.insert(path.clone()) {
+            return Err(format!("duplicate SPI path `{path}` in --device-ir-spi-map"));
+        }
+    }
+    Ok(maps)
+}
+
+#[cfg(test)]
+mod device_ir_spi_map_tests {
+    use super::*;
+
+    fn spi_artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/spi-control-test.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn spi_map_parser_requires_unique_logical_ids_and_fixed_paths() {
+        let parsed = parse_device_ir_spi_map(&[
+            "flash:/dev/spidev0.0".to_owned(),
+            "secondary:/dev/spidev1.2".to_owned(),
+        ])
+        .unwrap();
+        assert_eq!(parsed["flash"], "/dev/spidev0.0");
+        assert!(parse_device_ir_spi_map(&["flash".to_owned()]).is_err());
+        assert!(parse_device_ir_spi_map(&["flash:/tmp/spidev0.0".to_owned()]).is_err());
+        assert!(parse_device_ir_spi_map(&[
+            "flash:/dev/spidev0.0".to_owned(),
+            "flash:/dev/spidev1.0".to_owned(),
+        ])
+        .unwrap_err()
+        .contains("duplicate SPI logical ID"));
+        assert!(parse_device_ir_spi_map(&[
+            "flash:/dev/spidev0.0".to_owned(),
+            "other:/dev/spidev0.0".to_owned(),
+        ])
+        .unwrap_err()
+        .contains("duplicate SPI path"));
+    }
+
+    #[test]
+    fn spi_map_cli_option_is_repeatable() {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(|| {
+                let args = Args::try_parse_from([
+                    "ozma-node",
+                    "--device-ir-artifact",
+                    "device.json",
+                    "--device-ir-spi-map",
+                    "flash:/dev/spidev0.0",
+                    "--device-ir-spi-map",
+                    "gpio:/dev/spidev1.0",
+                ])
+                .unwrap();
+                assert_eq!(
+                    args.device_ir_spi_map,
+                    ["flash:/dev/spidev0.0", "gpio:/dev/spidev1.0"]
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn spi_map_must_match_artifact_and_exact_allowlist_before_runtime() {
+        let artifact = spi_artifact();
+        let allowlist = ozma_node::buses::spi::SpiConfig::from_entries([
+            "/dev/spidev0.0",
+            "/dev/spidev1.0",
+        ])
+        .unwrap();
+        assert_eq!(
+            validate_device_ir_spi_maps(
+                &artifact,
+                &["flash:/dev/spidev0.0".to_owned()],
+                &allowlist,
+            )
+            .unwrap()["flash"],
+            "/dev/spidev0.0"
+        );
+        let missing = validate_device_ir_spi_maps(&artifact, &[], &allowlist).unwrap_err();
+        assert!(missing.contains("missing: [\"flash\"]"));
+        let extra = validate_device_ir_spi_maps(
+            &artifact,
+            &["flash:/dev/spidev0.0".to_owned(), "other:/dev/spidev1.0".to_owned()],
+            &allowlist,
+        )
+        .unwrap_err();
+        assert!(extra.contains("extra: [\"other\"]"));
+        let denied = validate_device_ir_spi_maps(
+            &artifact,
+            &["flash:/dev/spidev1.0".to_owned()],
+            &ozma_node::buses::spi::SpiConfig::default(),
+        )
+        .unwrap_err();
+        assert!(denied.contains("not allowlisted"));
+    }
+}
+
+fn validate_device_ir_spi_maps(
+    artifact: &ozma_device_ir::CompiledArtifact,
+    entries: &[String],
+    allowlist: &ozma_node::buses::spi::SpiConfig,
+) -> Result<BTreeMap<String, String>, String> {
+    let maps = parse_device_ir_spi_map(entries)?;
+    let expected: BTreeSet<_> = artifact
+        .spec
+        .buses
+        .iter()
+        .filter_map(|binding| matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }).then(|| binding.id.clone()))
+        .collect();
+    let provided: BTreeSet<_> = maps.keys().cloned().collect();
+    if expected != provided {
+        let missing: Vec<_> = expected.difference(&provided).cloned().collect();
+        let extra: Vec<_> = provided.difference(&expected).cloned().collect();
+        return Err(format!("SPI map must match artifact bindings exactly (missing: {missing:?}, extra: {extra:?})"));
+    }
+    for (id, path) in &maps {
+        if !allowlist.allows(std::path::Path::new(path)) {
+            return Err(format!("SPI path `{path}` for logical binding `{id}` is not allowlisted; add --spi-allow {path}"));
+        }
+    }
+    Ok(maps)
 }
 
 fn parse_device_ir_i2c_bindings(
