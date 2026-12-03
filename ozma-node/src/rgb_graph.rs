@@ -954,6 +954,64 @@ mod tests {
         assert_eq!(hid[1][2], 1);
     }
 
+    #[test]
+    fn continuous_spatial_effect_samples_heterogeneous_layouts_not_device_ids() {
+        let device = |id: &str, x, y, z, width, height, depth, leds| RgbCanvasDevice {
+            id: id.into(),
+            name: id.into(),
+            x,
+            y,
+            z,
+            width,
+            height,
+            depth,
+            gamma: 1.0,
+            leds,
+            ..serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap()
+        };
+        let line = device("line", 0.0, 0.0, 0.0, 40.0, 2.0, 2.0, vec![
+            LedPoint { x: 0.0, y: 1.0, z: 1.0, name: None },
+            LedPoint { x: 40.0, y: 1.0, z: 1.0, name: None },
+        ]);
+        let irregular = device("irregular", 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, vec![
+            LedPoint { x: 10.0, y: 20.0, z: 5.0, name: None },
+            LedPoint { x: 70.0, y: 30.0, z: 25.0, name: None },
+        ]);
+        let placed_3d = device("placed-3d", 0.0, 0.0, 35.0, 2.0, 2.0, 2.0, vec![
+            LedPoint { x: 1.0, y: 1.0, z: 1.0, name: None },
+        ]);
+        let layout = RgbCanvasLayout {
+            canvas_w: 100.0, canvas_h: 100.0, canvas_d: 100.0,
+            devices: vec![line.clone(), irregular.clone(), placed_3d.clone()],
+            ..Default::default()
+        };
+        let effect = RgbCanvasEffect { preset: "rainbow_wave".into(), phase: 0.0, ..Default::default() };
+        let frame = sample_canvas_frame(&layout, &effect);
+        assert_ne!(frame["line"][0], frame["line"][1]);
+        assert_ne!(frame["irregular"][0], frame["irregular"][1]);
+        assert_ne!(frame["placed-3d"][0], frame["line"][0]);
+
+        // IDs are output keys only; spatial samples remain exactly the same.
+        let renamed = RgbCanvasLayout { devices: vec![
+            RgbCanvasDevice { id: "a".into(), ..line.clone() },
+            RgbCanvasDevice { id: "b".into(), ..irregular.clone() },
+            RgbCanvasDevice { id: "c".into(), ..placed_3d.clone() },
+        ], ..layout.clone() };
+        let renamed_frame = sample_canvas_frame(&renamed, &effect);
+        assert_eq!(frame["line"], renamed_frame["a"]);
+        assert_eq!(frame["irregular"], renamed_frame["b"]);
+        assert_eq!(frame["placed-3d"], renamed_frame["c"]);
+
+        // Moving the placed device across the canvas changes its sampled color,
+        // while the effect value is unchanged.
+        let moved = RgbCanvasLayout { devices: vec![
+            line, irregular,
+            RgbCanvasDevice { z: 75.0, ..placed_3d },
+        ], ..layout };
+        let moved_frame = sample_canvas_frame(&moved, &effect);
+        assert_ne!(frame["placed-3d"], moved_frame["placed-3d"]);
+    }
+
     #[tokio::test]
     async fn rgb_graph_axum_router_works() {
         let app = rgb_graph_router();
