@@ -4252,6 +4252,44 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "POST", node, "/audio/endpoints/native-channel-configuration", body
         )
 
+    @app.get("/api/v1/audio/endpoints/layout-profiles")
+    async def proxy_audio_endpoint_layout_profiles_get(request: Request) -> Any:
+        _require_scope(request, SCOPE_READ)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        return await _proxy_audio_node("GET", node, "/audio/endpoints/layout-profiles")
+
+    @app.post("/api/v1/audio/endpoints/layout-profiles")
+    async def proxy_audio_endpoint_layout_profile_save_post(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node("POST", node, "/audio/endpoints/layout-profiles", body)
+
+    @app.post("/api/v1/audio/endpoints/layout-profiles/apply")
+    async def proxy_audio_endpoint_layout_profile_apply_post(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node, body = await _audio_proxy_json_body(request)
+        return await _proxy_audio_node(
+            "POST", node, "/audio/endpoints/layout-profiles/apply", body
+        )
+
+    @app.delete("/api/v1/audio/endpoints/layout-profiles")
+    async def proxy_audio_endpoint_layout_profile_delete(request: Request) -> Any:
+        _require_scope(request, SCOPE_WRITE)
+        node_id = request.query_params.get("node_id", "")
+        node = _audio_proxy_registered_node(node_id)
+        from urllib.parse import urlencode
+
+        forwarded = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "node_id"
+        ]
+        path = "/audio/endpoints/layout-profiles"
+        if forwarded:
+            path = f"{path}?{urlencode(forwarded)}"
+        return await _proxy_audio_node("DELETE", node, path)
+
     @app.post("/api/v1/audio/media/command")
     async def proxy_audio_media_command(request: Request) -> Any:
         _require_scope(request, SCOPE_WRITE)

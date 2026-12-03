@@ -182,9 +182,11 @@ pub use router::{
     NULL_SINK_MODULE, PACTL, PAPLAY, PW_PLAY, REMAP_SOURCE_MODULE,
 };
 pub use routing_store::{
-    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map, reject_legacy_mix_buses,
-    validate_channel_map, AudioDeviceMatch, AudioIntentBusFormat, AudioIntentBusSampleFormat,
-    AudioIntentDocument, AudioIntentMixBus, AudioIntentMixBusInput, AudioIntentPlumb,
+    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map,
+    reject_legacy_endpoint_layouts, reject_legacy_mix_buses, validate_channel_map,
+    validate_windows_endpoint_id, AudioDeviceMatch, AudioIntentBusFormat,
+    AudioIntentBusSampleFormat, AudioIntentDocument, AudioIntentEndpointLayout,
+    AudioIntentMixBus, AudioIntentMixBusInput, AudioIntentPlumb,
     AudioIntentPlumbKind, AudioIntentRoute, AudioIntentStore, AudioMatchPreference,
     AUDIO_INTENT_STORE_SCHEMA_VERSION, MAX_AUDIO_INTENT_BUS_INPUTS, MAX_AUDIO_INTENT_ID_BYTES,
     MAX_AUDIO_INTENT_MIX_BUSES, MAX_AUDIO_INTENT_NAME_BYTES, MAX_AUDIO_INTENT_PLUMBS,

@@ -478,6 +478,16 @@ Windows runtime behavior has not yet been qualified.
   custom mask, previews the selected speaker positions, and displays the OS
   readback. Driver acceptance and actual speaker behavior still require Windows
   hardware qualification.
+- Native channel masks can now be saved in the versioned Ozma audio intent
+  document by durable Windows endpoint ID. Saving reads the current active
+  endpoint configuration; it does not change the device. The Audio page
+  displays the Ozma-owned profile separately from route software channel maps
+  and provides an explicit reapply action through `IAudioChannelConfig`, with
+  Windows readback. Older intent PUT clients that omit the additive profile
+  field preserve existing profiles. A profile is durable desired state, not
+  proof that the driver retains its setting across reconnect/update; native
+  persistence, channel order, and acoustic output still require live Windows
+  hardware qualification.
 - The Audio page now offers an explicit, separately labeled experimental
   speaker channel test for one selected active render endpoint. A single
   cancellable worker re-resolves the endpoint and accepts only recognized

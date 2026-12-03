@@ -53,6 +53,29 @@ def keypair():
 
 
 class TestRouterScopeGuard:
+    def test_endpoint_layout_profile_read_requires_read_scope(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(_build_app(tmp_path, auth_enabled=True, keypair=keypair))
+        response = client.get(
+            "/api/v1/audio/endpoints/layout-profiles?node_id=missing-node",
+            headers=_headers(_token(keypair, ["write"])),
+        )
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "insufficient_scope"
+
+    def test_endpoint_layout_profile_write_requires_write_scope(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(_build_app(tmp_path, auth_enabled=True, keypair=keypair))
+        response = client.post(
+            "/api/v1/audio/endpoints/layout-profiles",
+            json={"node_id": "missing-node", "endpoint_id": "windows.wasapi:device"},
+            headers=_headers(_token(keypair, ["read"])),
+        )
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "insufficient_scope"
+
     def test_media_artwork_read_post_accepts_read_scope(self, tmp_path, keypair):
         from fastapi.testclient import TestClient
 
