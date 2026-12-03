@@ -460,6 +460,18 @@ Server and kiosk nodes **never** require consent — there's no one to ask. Work
 
 All control plane actions are recorded in a tamper-evident hashchained audit log (enabled by default). Events include: authentication attempts, remote desktop sessions, agent actions, scenario switches, power operations.
 
+**Chain format and verification.** Daily JSONL files use entry format v2: every persisted field — version, algorithm, timestamp, type, source, severity, data and `prev_hash` — is serialized as canonical JSON and hashed with the full 256-bit SHA-256 (or HMAC-SHA-256 in keyed mode). A per-file sidecar (`audit-YYYYMMDD.head.json`) records the head hash, byte size, entry count, keying mode and keyed boundary. Restarts reload the last hash and append to the same file; only a new daily file starts at the explicit `genesis` anchor. Verification walks the entire file from entry zero, checks every link, and compares the file's size, entry count and head with the sidecar. Prefix and tail truncation, field tampering, and re-chaining that changes the persisted head are rejected. Logger startup fails closed if the existing daily chain does not verify.
+
+**Permissions and durability.** The audit directory is mode `0700`; logs and head state are mode `0600`. Each record is written with one `O_APPEND` write followed by `fsync`, and state updates use write-temp/`fsync`/`os.replace`. One writer per audit directory is supported.
+
+**Keyed mode.** Set `OZMA_AUDIT_HMAC_KEY_FILE` to a regular file containing at least 32 raw key bytes with no group/other access (mode `0600` or stricter). Keyed entries use `alg=hmac-sha256`; the head sidecar is itself HMAC-authenticated and records the index where keying began. A missing or wrong key fails closed, and an entry cannot silently fall back to unkeyed SHA-256 after the keyed boundary. Enabling the key upgrades an existing unkeyed chain at a recorded boundary.
+
+Without that variable the chain remains unkeyed SHA-256 only. In that mode a writer with access to the log and its head state can re-chain it, so verification and `AuditLogger.status()` explicitly report `keyed: false` and an unkeyed warning rather than implying authenticity.
+
+**Legacy files.** Format v1 files (32-hex truncated SHA-256, `severity` and `prev_hash` omitted from the preimage) remain verifiable and are reported as `legacy: true`. Their historical restart points that reset to `genesis` are recognised. Only the fields v1 actually hashed are authenticated; v1 `severity` tampering and tail truncation of a v1 file without a sidecar cannot be detected.
+
+**Residual limitations.** HMAC mode protects in-place modification, algorithm downgrade, truncation relative to the keyed head state, and re-chaining without the key. It cannot detect a writer deleting or replacing the entire log plus head state and substituting a self-consistent legacy file: local files cannot anchor their own history. Ship logs and verification results to an append-only remote/SIEM target when that threat matters. Key rotation is not implemented; changing the key makes existing keyed head states unverifiable until explicitly migrated. Unkeyed chains do not authenticate a publisher and should not be used where file-writer tampering is in scope.
+
 ---
 
 ## Multi-User Authentication
