@@ -143,7 +143,7 @@ parity remains gated on a kernel-capable runner.
 | Direct QUIC failure → TURN | QUIC-only peer loses direct socket; connector re-dials and relays through fake TURN | `ozma-mesh/tests/transport_failover.rs::direct_quic_failure_falls_back_to_turn_relayed_quic` | In-process |
 | Explicit `wg`/`quic` | No silent fallback; typed conflict when failover is requested | `ozma-mesh/tests/transport_failover.rs`, `ozma-mesh/src/transport.rs` | In-process |
 | Single active transport | Guard refuses a second transport and switches atomically after drain | `ozma-mesh/src/transport.rs` unit tests | Pure |
-| WebTransport offer | Browser descriptor selection is unchanged; candidates are not consumed by the browser adapter | `ozma-client-core/src/session.rs` unit tests; see divergence below | In-process |
+| WebTransport offer | Browser flattens offer/descriptor candidates, keeps secure unexpired HTTPS entries, filters TURN allocations, orders host→srflx→relay and falls back to the single descriptor when none are usable; native selection unchanged | `web/session-candidates.test.mjs`; `ozma-client-core/src/session.rs` unit tests | Pure/Node |
 
 ### Failover semantics
 
@@ -203,18 +203,25 @@ session outlives it; see the operator guide.
 The native and browser clients share the candidate schema and the offer, but
 their selection mechanics differ:
 
-- Native QUIC receives UDP `host:port` candidates and can retry a different
-  endpoint per attempt. It uses the same ordering as the mesh connector:
-  direct first, relay second.
-- WebTransport in a browser is constrained by the W3C API: the page is given
-  one `https://` origin and does not get local ICE candidate gathering or
-  endpoint switching. `webtransport_descriptor()` therefore continues to
-  return the node's WebTransport (HTTPS) descriptor unchanged. Session
-  candidates remain informational for browser diagnostics; the browser relies
-  on HTTP/3 connection migration and the relay origin provided by the node.
-- This is a transport-adapter limitation, not a wire change: the offer still
-  carries the same candidates, and a native WebTransport client may apply the
-  ordering itself.
+- Native QUIC receives UDP `host:port` candidates, allocates TURN for relay
+  candidates, and can retry a different endpoint per attempt. It uses the same
+  ordering as the mesh connector: direct first, relay second.
+- A browser WebTransport client can only dial `https://` origins.
+  `web/session-candidates.mjs` flattens the offer and descriptor candidates,
+  keeps secure unexpired QUIC/WebTransport entries with an HTTPS endpoint, and
+  drops TURN allocation candidates (`mode: "relay"`, a `relay` object, or a
+  `turn:` endpoint). Host, server-reflexive and relay origins sort in that
+  order, then by descending priority, with duplicate endpoints removed.
+  `web/main.js` tries each candidate with a cloned single-descriptor offer,
+  reports per-endpoint attempts on failure, and keeps the legacy
+  single-descriptor path when no candidate is usable.
+- A relay candidate that the node publishes as an `https://` origin is usable:
+  the node owns the relay and the page dials the URL like any other WebTransport
+  origin. The W3C API cannot allocate or drive TURN itself, so a TURN allocation
+  candidate is never attempted in the browser.
+- This is a transport-adapter limitation, not a wire change: the offer carries
+  the same candidates for both clients. Mid-session migration remains HTTP/3
+  connection migration; candidate selection happens at connect time.
 
 ## Not covered by pull-request CI (live/hardware only)
 
@@ -233,7 +240,7 @@ or hardware.
 | Production quota tuning and abuse response | coturn flags are exercised live; account/tenant policy and alerting live in Connect/cloud-controller | Connect/cloud-controller acceptance suite with 486/508 alerts and per-tenant caps |
 | Multi-seat and per-VM soft-node transports | Requires QEMU/KVM harness | `dev/` QEMU stack with per-seat candidate offers |
 | Certificate rotation during a live relayed session | Needs wall-clock TTL expiry | Live soak test longer than the leaf/allocation lifetime |
-| Browser WebTransport candidate migration | Browser API lacks candidate switching | Manual browser matrix; document the chosen relay origin |
+| Browser WebTransport TURN/candidate migration | Browser API cannot allocate TURN or switch ICE candidates mid-session; selection is connect-time only | Manual browser matrix with host/server-reflexive candidates and a node-published HTTPS relay origin |
 
 ## Acceptance checklist mapping
 
@@ -242,6 +249,11 @@ or hardware.
   Hello/echo), and with real coturn in `scripts/transport-live-matrix.sh turn`.
 - Offers carry host/srflx/relay candidates with expiry and the client reports a
   typed path failure: automated.
+- Browser WebTransport candidate selection: the pure selector test covers host
+  to server-reflexive to relay ordering, priority, expiry, dedupe, malformed
+  offers and TURN-allocation filtering; connect-time per-endpoint retry is
+  wired in `web/main.js`. Because the W3C API cannot allocate TURN, a real
+  browser matrix for the chosen HTTPS relay origin remains manual.
 - Credentials are short-lived and absent from logs/events: controller issuance,
   registration response shape, TTL expiry, typed missing-secret errors, node
   parsing/injection and environment-precedence are automated in

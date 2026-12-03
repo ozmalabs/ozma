@@ -3,18 +3,21 @@
 //
 // The protocol work (WebTransport, channel framing, video reassembly,
 // WebCodecs decode) happens in `ozma-web` -> `ozma-client-core`/
-// `ozma-transport-web`. This file only does DOM plumbing:
+// `ozma-transport-web`. This file only does DOM plumbing and connect-time
+// candidate selection:
 //
 //   1. create + start a session over the node's JSON API,
 //   2. choose the WebTransport certificate (additive /api/v1/webtransport
 //      endpoint, falling back to /api/v1/transport),
-//   3. connect `OzmaClient`,
+//   3. try the offer's browser-usable candidates in order, then connect
+//      `OzmaClient`,
 //   4. translate DOM events into `send_pointer`/`send_button`/`send_wheel`/
 //      `send_key`, and poll `stats()` for the status panel.
 //
 // Build the wasm package first: ./build.sh (from web/).
 
 import init, { OzmaClient, jsCodeToHid } from './pkg/ozma_web.js';
+import { offerWithCandidate, selectTransportCandidates } from './session-candidates.mjs';
 
 const canvas = document.getElementById('screen');
 const stage = document.getElementById('stage');
@@ -195,11 +198,7 @@ async function connect() {
     const transport = await webtransportInfo(node);
 
     setStatus('connecting WebTransport + WebCodecs…');
-    const connected = await OzmaClient.connect(
-      canvas,
-      JSON.stringify(offer),
-      transport.certificate_der_base64,
-    );
+    const { connected, label } = await connectTransport(offer, transport);
     connected.set_listener((event) => {
       // Ignore late events from a client the page has already detached.
       if (client !== connected) return;
@@ -225,7 +224,7 @@ async function connect() {
     startCaptureButton.disabled = false;
     stopCaptureButton.disabled = true;
     canvas.focus();
-    setStatus(`connected (${transport.endpoint ?? 'offer endpoint'})`, 'good');
+    setStatus(`connected (${label})`, 'good');
     lastSample = null;
     lastCaptureSample = null;
     statsTimer = setInterval(renderStats, 500);
@@ -245,6 +244,64 @@ async function connect() {
     connecting = false;
     if (!client) connectButton.disabled = false;
   }
+}
+
+// Try the offer's browser-usable candidates in order. Each attempt gets a
+// cloned offer with exactly one WebTransport descriptor, so the wasm client
+// dials that endpoint and pins that certificate. An offer with no usable
+// candidate keeps the legacy single-descriptor path.
+async function connectTransport(offer, transport) {
+  const candidates = selectTransportCandidates(offer);
+  if (candidates.length === 0) {
+    const connected = await OzmaClient.connect(
+      canvas,
+      JSON.stringify(offer),
+      transport.certificate_der_base64,
+    );
+    return { connected, label: transport.endpoint ?? 'offer endpoint' };
+  }
+
+  const failures = [];
+  for (const [index, candidate] of candidates.entries()) {
+    setStatus(`trying candidate ${index + 1}/${candidates.length}: ${candidate.label}…`);
+    try {
+      const connected = await OzmaClient.connect(
+        canvas,
+        JSON.stringify(offerWithCandidate(offer, candidate)),
+        transport.certificate_der_base64,
+      );
+      return { connected, label: candidate.label };
+    } catch (error) {
+      const detail = redactSecrets(describeError(error), offer);
+      failures.push(`#${index + 1} ${candidate.label}: ${detail}`);
+      setStatus(`candidate ${index + 1} failed: ${candidate.label}`, 'error');
+    }
+  }
+  throw new Error(`all WebTransport candidates failed — ${failures.join('; ')}`);
+}
+
+// Candidate labels already strip URL credentials, but browser and node errors
+// are quoted too. Keep the session token and URL userinfo out of the status
+// line; TURN allocation data is never selected or stringified.
+function redactSecrets(message, offer) {
+  let text = String(message ?? 'unknown error');
+  if (offer?.token) text = text.split(offer.token).join('<redacted>');
+  // Strip URL userinfo, query and fragment in case an endpoint or browser
+  // error echoed one. Candidate labels already do this for the endpoint names.
+  return text
+    .replace(/(\/\/)[^/@\s]+@/g, '$1')
+    .replace(/https?:\/\/[^\s'")]+/g, (match) => {
+      try {
+        const url = new URL(match);
+        url.username = '';
+        url.password = '';
+        url.search = '';
+        url.hash = '';
+        return url.toString();
+      } catch {
+        return match;
+      }
+    });
 }
 
 async function startCapture() {

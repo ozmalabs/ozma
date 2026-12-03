@@ -9,8 +9,9 @@ It is not a JavaScript reimplementation of the protocol:
 - `ozma-client-core` owns the session driver, channel framing, and video
   reassembly.
 - `ozma-transport-web` owns WebTransport (HTTP/3) and certificate pinning.
-- `web/main.js` only creates the session over the node's JSON API and forwards
-  DOM events. No protocol bytes are handled in JavaScript.
+- `web/main.js` only creates the session over the node's JSON API, selects
+  among the offer's browser-usable WebTransport candidates, and forwards DOM
+  events. No protocol bytes are handled in JavaScript.
 
 For the separate browser **display adapter** that speaks the controller's
 protobuf Display protocol, see [`web/display/`](display/README.md).
@@ -85,9 +86,61 @@ workspace-wide `.cargo/config.toml`, because it would affect native crates.
    the node API URL at `http://127.0.0.1:7382`, and press **Connect**.
 
 The demo creates a session, starts it, reads the WebTransport certificate,
-connects `OzmaClient`, and forwards canvas pointer/wheel/key events. The status
-line and stats panel show session state, decoded frames, drops, decode errors,
-canvas size, bytes received, and the camera/microphone uplink counters.
+selects a browser-usable candidate, connects `OzmaClient`, and forwards canvas
+pointer/wheel/key events. The status line and stats panel show session state,
+decoded frames, drops, decode errors, canvas size, bytes received, and the
+camera/microphone uplink counters.
+
+## Candidate selection
+
+Session offers can list several ways to reach the node: host, server-reflexive
+and relay candidates, both session-wide and on each transport descriptor.
+`web/main.js` passes the offer to `selectTransportCandidates()` in
+[`session-candidates.mjs`](session-candidates.mjs), a pure dependency-free
+module.
+
+- It flattens `offer.candidates` and every `transport.candidates`.
+- It keeps only browser-dialable entries: QUIC/WebTransport mode, a `secure`
+  descriptor, an `https://` endpoint, and not expired. `expires_at` is Unix
+  milliseconds; `0` means no expiry.
+- It drops TURN allocation candidates: `mode: "relay"`, a `relay` object, or a
+  non-HTTPS (for example `turn://`) endpoint.
+- It orders host, then server-reflexive, then relay, and within each class by
+  descending `priority` and endpoint, then removes duplicate endpoints.
+- Each candidate becomes a descriptor with its endpoint, certificate
+  fingerprint, ALPN, channel map, and a human attempt label.
+
+`main.js` tries the list in order. For each attempt it clones the offer with
+exactly one WebTransport descriptor and calls `OzmaClient.connect`; a failed
+attempt is recorded and the next candidate is tried. The status line shows the
+selected label. If every candidate fails, the error lists each endpoint attempt
+with the browser's failure reason; TURN credentials and the session token are
+never included. When no candidate is usable, the page uses the original
+single-descriptor path, so offers without candidates from older nodes still
+connect.
+
+### Browser WebTransport limitation
+
+The W3C WebTransport API gives the page an `https://` origin; it does not expose
+ICE gathering, TURN allocation, or `turn:` URLs. A browser therefore cannot
+allocate a TURN relay or carry QUIC through a TURN allocation the way the
+native client does, so TURN relay candidates are filtered out. A relay
+candidate that the node publishes as an `https://` origin is treated like any
+other WebTransport URL: the node owns the relay and the page just dials it.
+Mid-session path changes are HTTP/3 connection migration only; the page does
+not re-run candidate selection while a session is connected. Native clients
+still use TURN and per-endpoint failover.
+
+Candidates are assumed to share the node's WebTransport certificate; the page
+pins the DER certificate from `/api/v1/webtransport` (or `/api/v1/transport`).
+A node must publish a browser path as an `https://` candidate for the page to
+try it. Current development nodes publish raw QUIC `host:port` candidates, so
+the browser correctly ignores them and uses the offer's WebTransport
+descriptor. Test the selector with:
+
+```sh
+node --test web/session-candidates.test.mjs
+```
 
 ## Camera and microphone uplink
 
@@ -231,6 +284,12 @@ Host tests for the pure input and certificate-pinning helpers:
 cargo test -p ozma-web
 ```
 
+The dependency-free browser candidate selector has its own Node test:
+
+```sh
+node --test web/session-candidates.test.mjs
+```
+
 Wasm type check (the command `build.sh` uses first):
 
 ```sh
@@ -328,3 +387,6 @@ encoder from the live `<video>` dimensions and forwards the real size in
   would avoid it but adds a separate module-loading path.
 - **Scene overlays and HDR** are not presented by this demo; it draws decoded
   H.264 frames only.
+- **Mid-session candidate migration.** Candidate selection runs once per
+  connect. The W3C API cannot re-gather candidates or allocate TURN; a
+  connected session relies on HTTP/3 connection migration.
