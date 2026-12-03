@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Experimental process-loopback → mute-lease → WASAPI render orchestration.
+//! Experimental mute-lease → process-loopback → WASAPI render orchestration.
 //!
 //! This does not create a durable audio route or guarantee duplicate-free
-//! playback. Source sessions are polled and muted every 500 ms, leaving a
-//! creation-to-mute window. Whether muting affects process-loopback capture is
-//! also unqualified and must be checked on Windows hardware.
+//! playback. Acquiring the lease before capture reduces the relay startup
+//! overlap, but source sessions are still discovered and muted asynchronously,
+//! leaving a creation-to-mute window. Whether muting affects process-loopback
+//! capture is also unqualified and must be checked on Windows hardware.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +39,127 @@ const MULTI_SOURCE_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MULTI_SOURCE_QPC_FREQUENCY: u64 = 10_000_000;
 const MULTI_SOURCE_DRIFT_WINDOW_QPC: u64 = MULTI_SOURCE_QPC_FREQUENCY;
 const MULTI_SOURCE_OUTPUT_QUEUE_CAPACITY: usize = 4;
+
+/// Mute the source before process-loopback capture can start. This closes the
+/// relay's own capture-before-mute startup overlap, while leaving the separate
+/// process/session creation race handled by the lease's callback and polling.
+fn start_muted_process_capture<L, C>(
+    acquire_mute: impl FnOnce() -> Result<L, String>,
+    start_capture: impl FnOnce() -> Result<C, String>,
+    prepare_capture: impl FnOnce(&C) -> Result<(), String>,
+    stop_capture: impl FnOnce(C),
+    restore_mute: impl FnOnce(L) -> Result<(), String>,
+) -> Result<(L, C), String> {
+    let mute_lease = acquire_mute()
+        .map_err(|error| format!("source-session mute lease startup failed: {error}"))?;
+    let capture = match start_capture() {
+        Ok(capture) => capture,
+        Err(error) => {
+            let error = format!("process-loopback capture startup failed: {error}");
+            return Err(match restore_mute(mute_lease) {
+                Ok(()) => error,
+                Err(restore_error) => {
+                    format!("{error}; source restore failed: {restore_error}")
+                }
+            });
+        }
+    };
+    if let Err(error) = prepare_capture(&capture) {
+        stop_capture(capture);
+        return Err(match restore_mute(mute_lease) {
+            Ok(()) => error,
+            Err(restore_error) => format!("{error}; source restore failed: {restore_error}"),
+        });
+    }
+    Ok((mute_lease, capture))
+}
+
+#[cfg(test)]
+mod muted_capture_startup_tests {
+    use super::start_muted_process_capture;
+
+    #[test]
+    fn acquires_mute_before_capture_and_restores_when_startup_times_out() {
+        let events = std::cell::RefCell::new(Vec::new());
+        let error = start_muted_process_capture(
+            || {
+                events.borrow_mut().push("mute");
+                Ok::<_, String>(())
+            },
+            || {
+                events.borrow_mut().push("capture");
+                Err::<(), _>(
+                    "process-loopback startup timed out; cancellation requested".to_owned(),
+                )
+            },
+            |_| Ok(()),
+            |_| events.borrow_mut().push("stop capture"),
+            |_| {
+                events.borrow_mut().push("restore");
+                Ok(())
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(*events.borrow(), vec!["mute", "capture", "restore"]);
+        assert!(error.contains(
+            "process-loopback capture startup failed: process-loopback startup timed out"
+        ));
+    }
+
+    #[test]
+    fn prepare_failure_stops_capture_then_restores_source() {
+        let events = std::cell::RefCell::new(Vec::new());
+        let error = start_muted_process_capture(
+            || {
+                events.borrow_mut().push("mute");
+                Ok::<_, String>(())
+            },
+            || {
+                events.borrow_mut().push("capture");
+                Ok::<_, String>(())
+            },
+            |_| {
+                events.borrow_mut().push("prepare");
+                Err("relay cancelled".to_owned())
+            },
+            |_| events.borrow_mut().push("stop capture"),
+            |_| {
+                events.borrow_mut().push("restore");
+                Ok(())
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            *events.borrow(),
+            vec!["mute", "capture", "prepare", "stop capture", "restore"]
+        );
+        assert_eq!(error, "relay cancelled");
+    }
+
+    #[test]
+    fn reports_restore_failure_after_capture_start_failure() {
+        let events = std::cell::RefCell::new(Vec::new());
+        let error = start_muted_process_capture(
+            || {
+                events.borrow_mut().push("mute");
+                Ok::<_, String>(())
+            },
+            || {
+                events.borrow_mut().push("capture");
+                Err::<(), _>("capture unavailable".to_owned())
+            },
+            |_| Ok(()),
+            |_| events.borrow_mut().push("stop capture"),
+            |_| Err("mute state could not be restored".to_owned()),
+        )
+        .unwrap_err();
+
+        assert_eq!(*events.borrow(), vec!["mute", "capture"]);
+        assert!(error.contains("source restore failed: mute state could not be restored"));
+    }
+}
 
 fn create_mix_bus_processor(
     bus: &ozma_audio::AudioIntentMixBus,
@@ -84,9 +206,7 @@ fn create_multi_source_mix_bus_processor(
     }
     let first = &source_formats[0].1;
     for (source_id, format) in source_formats {
-        if format.channels != first.channels
-            || format.channel_mask != first.channel_mask
-        {
+        if format.channels != first.channels || format.channel_mask != first.channel_mask {
             return Err(format!(
                 "source {source_id} capture format does not share the group's channel count and speaker-position mask"
             ));
@@ -2625,42 +2745,38 @@ impl WindowsProcessRelayManager {
                 .map_err(|_| "process relay status lock poisoned".to_owned());
         }
 
-        let capture = match expected_application_id.as_ref() {
-            Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
-                target_process_id,
-                application_id.clone(),
-            ),
-            None => WindowsProcessLoopbackCapture::start(target_process_id),
-        }
-        .map_err(|error| {
-            self.remove_starting_record(&route_id);
-            format!("process-loopback capture startup failed: {error}")
-        })?;
-        if let Some((bus, source_id)) = &mix_bus {
-            if let Err(error) = create_mix_bus_processor(bus, source_id, &capture.format) {
-                capture.stop();
+        let startup = start_muted_process_capture(
+            || match expected_application_id.as_ref() {
+                Some(application_id) => WindowsProcessMuteLease::acquire_verified(
+                    target_process_id,
+                    application_id.clone(),
+                ),
+                None => WindowsProcessMuteLease::acquire(target_process_id),
+            },
+            || match expected_application_id.as_ref() {
+                Some(application_id) => WindowsProcessLoopbackCapture::start_verified(
+                    target_process_id,
+                    application_id.clone(),
+                ),
+                None => WindowsProcessLoopbackCapture::start(target_process_id),
+            },
+            |capture| {
+                if let Some((bus, source_id)) = &mix_bus {
+                    create_mix_bus_processor(bus, source_id, &capture.format)?;
+                }
+                if stop_was_requested(&stop_rx) {
+                    return Err("process relay startup was cancelled".to_owned());
+                }
+                Ok(())
+            },
+            WindowsProcessLoopbackCapture::stop,
+            WindowsProcessMuteLease::restore,
+        );
+        let (mute_lease, capture) = match startup {
+            Ok(startup) => startup,
+            Err(error) => {
                 self.remove_starting_record(&route_id);
                 return Err(error);
-            }
-        }
-        if stop_was_requested(&stop_rx) {
-            capture.stop();
-            self.remove_starting_record(&route_id);
-            return Err("process relay startup was cancelled".to_owned());
-        }
-
-        let mute_result = match expected_application_id.as_ref() {
-            Some(application_id) => {
-                WindowsProcessMuteLease::acquire_verified(target_process_id, application_id.clone())
-            }
-            None => WindowsProcessMuteLease::acquire(target_process_id),
-        };
-        let mute_lease = match mute_result {
-            Ok(lease) => lease,
-            Err(error) => {
-                capture.stop();
-                self.remove_starting_record(&route_id);
-                return Err(format!("source-session mute lease startup failed: {error}"));
             }
         };
         let source_sessions_initial = mute_lease.info.initial_session_count as u64;
@@ -2674,7 +2790,7 @@ impl WindowsProcessRelayManager {
                     bus.id
                 )
             } else {
-                "Capture and mute lease started; initializing renderer.".to_owned()
+                "Source mute lease acquired before capture; initializing renderer.".to_owned()
             });
         }
         if stop_was_requested(&stop_rx) {
