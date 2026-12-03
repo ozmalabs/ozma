@@ -110,5 +110,39 @@
         "dynamic_vlan_row_count": 2
       }
     }
-  ]
+  ],
+  "firewall_observation": {
+    "commands": [
+      "GET /rest/ip/firewall/filter",
+      "GET /rest/ip/firewall/nat",
+      "GET /rest/ip/firewall/mangle"
+    ],
+    "note": "Manual curl GETs, not RouterOSProvider.read_raw. Factory CHR had empty filter, NAT and mangle lists. One guest-only drop rule (comment ozma-nettest) was added over REST, read back, then deleted (HTTP 204); filter list was empty afterwards. Rule .id removed.",
+    "cases": [
+      {
+        "id": "factory-empty",
+        "raw": {"firewall_filter": [], "firewall_nat": [], "firewall_mangle": []}
+      },
+      {
+        "id": "guest-only-drop-rule",
+        "raw": {
+          "firewall_filter": [
+            {
+              "chain": "forward",
+              "action": "drop",
+              "protocol": "tcp",
+              "dst-port": "9",
+              "bytes": "0",
+              "packets": "0",
+              "dynamic": "false",
+              "invalid": "false",
+              "comment": "ozma-nettest"
+            }
+          ],
+          "firewall_nat": [],
+          "firewall_mangle": []
+        }
+      }
+    ]
+  }
 }

@@ -35,6 +35,21 @@ def test_sanitized_chr_rest_observation_imports_without_inference(case_id):
     assert result.status is OperationStatus.EXACT
 
 
+@pytest.mark.parametrize("case_id", ["factory-empty", "guest-only-drop-rule"])
+def test_chr_firewall_observation_is_preserved_but_not_lowered(case_id):
+    fixture = json.loads(CHR_FIXTURE.read_text())
+    case = {item["id"]: item for item in fixture["firewall_observation"]["cases"]}[case_id]
+    raw = dict(chr_cases()[1]["factory-empty"]["raw"], **case["raw"])
+    provider = RouterOSProvider()
+    snapshot = provider.import_snapshot(raw, scope=fixture["scope"])
+
+    additional = snapshot["extensions"][0]["value"]["additional"]
+    assert additional["firewall_filter"] == case["raw"]["firewall_filter"]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    result = provider.evaluate(snapshot, operation="allow-traffic", now=snapshot["evidence"]["observed_at"])
+    assert result.status is OperationStatus.INDETERMINATE
+
+
 def test_chr_rest_values_and_missing_offload_are_not_interpreted():
     scope, all_cases = chr_cases()
     case = all_cases["test-bridge-vlan999"]
