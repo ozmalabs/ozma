@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Attach an Ed25519 signature envelope to a compiled device IR artifact.
+//! Attach an ML-DSA-65 signature envelope to a compiled device IR artifact.
 
-use ozma_device_ir::{decode_artifact, sign_artifact, signing_public_key, MAX_ARTIFACT_BYTES};
+use ozma_device_ir::{
+    decode_artifact, parse_signing_seed, sign_artifact, signing_public_key, MAX_ARTIFACT_BYTES,
+};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "Usage: ozma-device-sign <artifact.json|-> --key-id <ID> \\
     (--signing-key <32-byte-seed-hex> | --signing-key-file <path>) \\
-    [-o|--output <artifact.json|->] [--signed-at <unix-seconds>]\n\n\
+    [-o|--output <artifact.json|->] [--signed-at <unix-seconds>]\n\
+       ozma-device-sign --public-key <seed-file>\n\n\
 Signs the artifact identity fields (version, ABI, device id, spec digest and key\n\
-id) with Ed25519 and writes the signed artifact atomically. The output defaults\n\
+id) with ML-DSA-65 and writes the signed artifact atomically. The output defaults\n\
 to the input path (in place); '-' writes to stdout. The private key is never\n\
 printed. --signing-key-file must not be group/world accessible.";
 
@@ -39,13 +42,24 @@ enum KeyArgument {
 }
 
 fn run() -> Result<(), String> {
-    let options = parse_args()?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--public-key") {
+        args.next();
+        let path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let seed = parse_signing_seed(&read_key_file(Path::new(&path))?)?;
+        let key = signing_public_key(&seed).map_err(|error| error.to_string())?;
+        return writeln!(io::stdout().lock(), "{}", hex(&key)).map_err(|error| error.to_string());
+    }
+    let options = parse_args(args)?;
     let source = read_input(&options.input)?;
     let mut artifact =
         decode_artifact(&source).map_err(|error| format!("invalid device artifact: {error}"))?;
     let seed = match &options.key {
-        KeyArgument::Hex(value) => parse_signing_key(value)?,
-        KeyArgument::File(path) => parse_signing_key(&read_key_file(path)?)?,
+        KeyArgument::Hex(value) => parse_signing_seed(value)?,
+        KeyArgument::File(path) => parse_signing_seed(&read_key_file(path)?)?,
     };
     let signed_at = options.signed_at.or_else(|| {
         SystemTime::now()
@@ -80,8 +94,7 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn parse_args() -> Result<Options, String> {
-    let mut args = std::env::args().skip(1);
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let Some(first) = args.next() else {
         return Err(USAGE.into());
     };
@@ -227,58 +240,6 @@ fn read_bounded(mut reader: impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Accept a 32-byte seed (64 hex characters) or a 64-byte secret key
-/// (128 hex characters, seed followed by the matching public half).
-fn parse_signing_key(encoded: &str) -> Result<[u8; 32], String> {
-    let encoded = encoded.trim();
-    match encoded.len() {
-        64 => decode_hex(encoded)
-            .map(|bytes| {
-                let mut seed = [0u8; 32];
-                seed.copy_from_slice(&bytes[..32]);
-                seed
-            })
-            .ok_or_else(|| "signing key is not valid hex".to_owned()),
-        128 => {
-            let bytes =
-                decode_hex(encoded).ok_or_else(|| "signing key is not valid hex".to_owned())?;
-            let mut seed = [0u8; 32];
-            seed.copy_from_slice(&bytes[..32]);
-            if bytes[32..] != signing_public_key(&seed) {
-                return Err("64-byte signing key public half does not match its seed".into());
-            }
-            Ok(seed)
-        }
-        _ => Err(
-            "signing key must be a 32-byte seed (64 hex chars) or a 64-byte secret key (128 hex chars)"
-                .into(),
-        ),
-    }
-}
-
-fn decode_hex(encoded: &str) -> Option<Vec<u8>> {
-    if encoded.len() != 64 && encoded.len() != 128 {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(encoded.len() / 2);
-    let raw = encoded.as_bytes();
-    for pair in (0..raw.len()).step_by(2) {
-        let high = hex_nibble(raw[pair])?;
-        let low = hex_nibble(raw[pair + 1])?;
-        bytes.push((high << 4) | low);
-    }
-    Some(bytes)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
@@ -312,6 +273,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,15 +284,10 @@ mod tests {
     #[test]
     fn accepts_seed_and_rejects_bad_key_material() {
         let seed = [3u8; 32];
-        let public = signing_public_key(&seed);
-        let mut secret = Vec::from(seed);
-        secret.extend_from_slice(&public);
-        assert_eq!(parse_signing_key(&hex(&secret)).unwrap(), seed);
-        assert_eq!(parse_signing_key(&hex(&seed)).unwrap(), seed);
-        assert!(parse_signing_key("abcd").is_err());
-        assert!(parse_signing_key(&"zz".repeat(64)).is_err());
-        secret[32] ^= 1;
-        assert!(parse_signing_key(&hex(&secret)).is_err());
+        assert_eq!(parse_signing_seed(&hex(&seed)).unwrap(), seed);
+        assert!(parse_signing_seed("abcd").is_err());
+        assert!(parse_signing_seed(&"zz".repeat(32)).is_err());
+        assert!(parse_signing_seed(&"03".repeat(64)).is_err());
     }
 
     #[test]
@@ -366,9 +326,5 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(read_key_file(&path).unwrap(), hex(&[3u8; 32]));
         std::fs::remove_file(path).unwrap();
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }

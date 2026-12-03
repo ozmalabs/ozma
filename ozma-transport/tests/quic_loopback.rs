@@ -2,7 +2,7 @@
 //! End-to-end QUIC loopback: bind, connect, exchange a reliable control
 //! message and an RFC 9221 datagram, then close cleanly.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use ozma_protocol::TransportMode;
@@ -107,6 +107,9 @@ async fn quic_rejects_a_wrong_pinned_certificate() {
     // Generate a different certificate than the one the server presents.
     let other = ozma_transport::quic::SelfSignedCertificate::generate(&["localhost".to_string()])
         .expect("generate other certificate");
+    let server_task = tokio::spawn(async move {
+        let _ = server.accept().await;
+    });
 
     let config =
         ozma_transport::quic::QuicConfig::default().with_handshake_timeout(Duration::from_secs(2));
@@ -121,6 +124,42 @@ async fn quic_rejects_a_wrong_pinned_certificate() {
     .expect_err("a pinned mismatch must fail");
     assert_eq!(error.code, ozma_protocol::codes::TRANSPORT_UNAVAILABLE);
 
-    // Keep the server alive until the client has failed.
-    drop(server);
+    server_task.abort();
+    assert!(
+        error.to_string().contains("invalid peer certificate"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn quic_rejects_a_classical_only_client_with_the_correct_certificate() {
+    let server = QuicServer::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(server.certificate_der().to_vec().into()).unwrap();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    tls.alpn_protocols = vec![ozma_transport::quic::ALPN.as_bytes().to_vec()];
+    let tls = quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap();
+    let mut client = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+    client.set_default_client_config(quinn::ClientConfig::new(Arc::new(tls)));
+    let address = server.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = server.accept().await;
+    });
+    let connection = client.connect(address, "localhost").unwrap();
+    let error = timeout(OP_TIMEOUT, connection)
+        .await
+        .expect("server should reject the handshake without timing out")
+        .expect_err("server must require hybrid key exchange");
+    server_task.abort();
+    let quinn::ConnectionError::ConnectionClosed(close) = error else {
+        panic!("expected a TLS handshake alert, got {error}");
+    };
+    // QUIC CRYPTO_ERROR (0x100) plus TLS handshake_failure (40).
+    assert_eq!(close.error_code, quinn::TransportErrorCode::crypto(40));
 }

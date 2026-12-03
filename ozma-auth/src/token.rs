@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Scoped, signed session tokens.
 //!
-//! A token is `base64url(payload).base64url(hmac_sha256(domain || payload))`.
+//! A token is `st2-hs256.<base64url claims>.<base64url MAC>`. The MAC covers
+//! the domain separator and the exact profile and claims segments, including
+//! the dot between them. The profile identifies both the format and MAC suite.
 //! The payload is a JSON [`TokenClaims`]. Tokens are short-lived, bound to one
 //! session and client, and carry the permissions granted for that session.
 //!
@@ -29,7 +31,8 @@ use ozma_protocol::{ApiError, ClientId, NodeId, PermissionSet, Result, SessionId
 type HmacSha256 = Hmac<Sha256>;
 
 /// Domain separator so these MACs cannot be confused with another protocol.
-const MAC_DOMAIN: &[u8] = b"ozma-session-token-v1";
+const MAC_DOMAIN: &[u8] = b"ozma-session-token\0";
+const TOKEN_PROFILE: &str = "st2-hs256";
 /// Maximum encoded token size accepted from an untrusted caller.
 ///
 /// Session claims are intentionally small; bounding the complete token keeps
@@ -130,10 +133,11 @@ impl TokenIssuer {
         let json = serde_json::to_vec(claims)
             .map_err(|error| ApiError::internal(format!("cannot encode token claims: {error}")))?;
         let payload = URL_SAFE_NO_PAD.encode(json);
-        let signature = self.sign(payload.as_bytes())?;
+        let signed = format!("{TOKEN_PROFILE}.{payload}");
+        let signature = self.sign(signed.as_bytes())?;
 
         Ok(format!(
-            "{payload}.{}",
+            "{signed}.{}",
             URL_SAFE_NO_PAD.encode(signature.as_slice())
         ))
     }
@@ -205,10 +209,16 @@ impl TokenVerifier {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(invalid("Session token exceeds the size limit"));
         }
-        let (payload, signature_b64) = token
-            .split_once('.')
+        let (signed, signature_b64) = token
+            .rsplit_once('.')
             .ok_or_else(|| invalid("Session token is missing its signature segment"))?;
-        if payload.is_empty() || signature_b64.is_empty() || signature_b64.contains('.') {
+        let (profile, payload) = signed
+            .split_once('.')
+            .ok_or_else(|| invalid("Session token is missing its crypto profile"))?;
+        if profile != TOKEN_PROFILE {
+            return Err(invalid("Unsupported session token crypto profile"));
+        }
+        if payload.is_empty() || payload.contains('.') || signature_b64.is_empty() {
             return Err(invalid("Session token has an invalid encoding"));
         }
 
@@ -219,7 +229,7 @@ impl TokenVerifier {
         let mut mac = HmacSha256::new_from_slice(&self.secret)
             .map_err(|_| ApiError::internal("the configured token secret cannot be used"))?;
         mac.update(MAC_DOMAIN);
-        mac.update(payload.as_bytes());
+        mac.update(signed.as_bytes());
         // `verify_slice` is constant-time; no byte-by-byte comparison here.
         mac.verify_slice(&signature)
             .map_err(|_| invalid("Session token signature does not match"))?;
@@ -350,14 +360,15 @@ mod tests {
         let issuer = TokenIssuer::new(SECRET);
         let verifier = TokenVerifier::new(SECRET);
         let token = issuer.issue(&claims()).unwrap();
-        let (payload, signature) = token.split_once('.').unwrap();
+        let (signed, signature) = token.rsplit_once('.').unwrap();
+        let (_, payload) = signed.split_once('.').unwrap();
 
         // Decode, change the client id, and re-encode without re-signing.
         let bytes = URL_SAFE_NO_PAD.decode(payload).unwrap();
         let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         value["client_id"] = serde_json::json!("attacker");
         let forged_payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&value).unwrap());
-        let forged = format!("{forged_payload}.{signature}");
+        let forged = format!("{TOKEN_PROFILE}.{forged_payload}.{signature}");
 
         let error = verifier.verify(&forged, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
@@ -368,10 +379,10 @@ mod tests {
         let issuer = TokenIssuer::new(SECRET);
         let verifier = TokenVerifier::new(SECRET);
         let token = issuer.issue(&claims()).unwrap();
-        let (payload, signature) = token.split_once('.').unwrap();
+        let (signed, signature) = token.rsplit_once('.').unwrap();
         let mut bytes = URL_SAFE_NO_PAD.decode(signature).unwrap();
         bytes[0] ^= 0x01;
-        let forged = format!("{payload}.{}", URL_SAFE_NO_PAD.encode(bytes));
+        let forged = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(bytes));
 
         let error = verifier.verify(&forged, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
@@ -385,6 +396,30 @@ mod tests {
 
         let error = verifier.verify(&token, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
+    }
+
+    #[test]
+    fn rejects_unknown_profile_and_valid_legacy_token() {
+        let token = TokenIssuer::new(SECRET).issue(&claims()).unwrap();
+        let verifier = TokenVerifier::new(SECRET);
+        let unsupported = token.replacen(TOKEN_PROFILE, "st3-hs256", 1);
+        assert_eq!(
+            verifier.verify(&unsupported, 1_100).unwrap_err().code,
+            codes::TOKEN_INVALID
+        );
+
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims()).unwrap());
+        let mut legacy_mac = HmacSha256::new_from_slice(SECRET).unwrap();
+        legacy_mac.update(b"ozma-session-token-v1");
+        legacy_mac.update(payload.as_bytes());
+        let legacy = format!(
+            "{payload}.{}",
+            URL_SAFE_NO_PAD.encode(legacy_mac.finalize().into_bytes())
+        );
+        assert_eq!(
+            verifier.verify(&legacy, 1_100).unwrap_err().code,
+            codes::TOKEN_INVALID
+        );
     }
 
     #[test]

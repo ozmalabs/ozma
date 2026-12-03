@@ -34,9 +34,17 @@ struct Args {
     #[arg(long, value_name = "BUS:ADDR", value_delimiter = ',')]
     i2c_allow: Vec<String>,
 
-    /// Trusted device IR signing key (KEY_ID=64-hex-public-key, repeatable).
+    /// Trusted Device IR ML-DSA-65 key (KEY_ID=hex-public-key, repeatable).
     #[arg(long = "device-ir-trusted-key", value_name = "KEY_ID=HEX")]
     device_ir_trusted_keys: Vec<String>,
+
+    /// Revoke a Device IR signer key id (repeatable).
+    #[arg(long = "device-ir-revoked-key", value_name = "KEY_ID")]
+    device_ir_revoked_keys: Vec<String>,
+
+    /// Revoke a hex-encoded ML-DSA-65 signature (repeatable).
+    #[arg(long = "device-ir-revoked-signature", value_name = "HEX")]
+    device_ir_revoked_signatures: Vec<String>,
 
     /// Reject unsigned device IR artifacts.
     #[arg(long = "device-ir-require-signature")]
@@ -170,16 +178,18 @@ fn run() -> Result<(), String> {
         .clone()
         .or(args.artifact_positional.clone())
         .ok_or_else(|| "missing artifact; pass --artifact PATH or ARTIFACT".to_owned())?;
-    let trust_policy =
-        if args.device_ir_trusted_keys.is_empty() && !args.device_ir_require_signature {
-            DeviceTrustPolicy::from_env()
-                .map_err(|error| format!("invalid device IR trust configuration: {error}"))?
-        } else {
-            DeviceTrustPolicy::from_cli(
-                &args.device_ir_trusted_keys,
-                args.device_ir_require_signature,
-            )?
-        };
+    let mut trust_policy = DeviceTrustPolicy::from_env()
+        .map_err(|error| format!("invalid device IR trust configuration: {error}"))?;
+    for entry in &args.device_ir_trusted_keys {
+        trust_policy.add_trusted_key(entry)?;
+    }
+    for entry in &args.device_ir_revoked_keys {
+        trust_policy.add_revoked_key(entry)?;
+    }
+    for entry in &args.device_ir_revoked_signatures {
+        trust_policy.add_revoked_signature(entry)?;
+    }
+    trust_policy.require_signature |= args.device_ir_require_signature;
     let artifact = load_artifact_file_with_policy(&artifact_path, &trust_policy)?;
 
     let bus_config = BusConfig::from_cli_all(

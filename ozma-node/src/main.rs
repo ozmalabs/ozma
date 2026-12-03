@@ -2740,13 +2740,10 @@ async fn run() -> std::process::ExitCode {
             error!("--device-ir-state-dir requires operator-provisioned --device-ir-hardware");
             return std::process::ExitCode::FAILURE;
         };
-        let assignment_keys = match ozma_node::device_registry::DeviceTrustPolicy::from_cli(
-            &args.device_ir_assignment_keys,
-            true,
+        let assignment_keys = match ozma_node::device_ir_lifecycle::parse_authority_keys(
+            args.device_ir_assignment_keys.iter().map(String::as_str),
         ) {
-            Ok(policy) if !policy.trusted_keys.is_empty() => {
-                policy.trusted_keys.into_iter().collect::<HashMap<_, _>>()
-            }
+            Ok(keys) if !keys.is_empty() => keys,
             Ok(_) => {
                 error!("--device-ir-state-dir requires at least one --device-ir-assignment-key");
                 return std::process::ExitCode::FAILURE;
@@ -2756,8 +2753,8 @@ async fn run() -> std::process::ExitCode {
                 return std::process::ExitCode::FAILURE;
             }
         };
-        let publisher_keys = match ozma_node::device_registry::DeviceTrustPolicy::from_env() {
-            Ok(policy) => policy.trusted_keys.into_iter().collect::<HashMap<_, _>>(),
+        let publisher_keys = match ozma_node::device_ir_lifecycle::publisher_keys_from_env() {
+            Ok(keys) => keys,
             Err(error) => {
                 error!(error = %error, "invalid Device IR publisher trust configuration");
                 return std::process::ExitCode::FAILURE;
@@ -6019,11 +6016,11 @@ async fn run() -> std::process::ExitCode {
             error!("--device-ir-catalog-dir requires OZMA_API_PRINCIPALS_JSON or the configured API bearer token");
             return std::process::ExitCode::FAILURE;
         }
-        let trust = match ozma_node::device_registry::DeviceTrustPolicy::from_env() {
-            Ok(policy) if !policy.trusted_keys.is_empty() => policy,
+        let publisher_keys = match ozma_node::device_ir_lifecycle::publisher_keys_from_env() {
+            Ok(keys) if !keys.is_empty() => keys,
             Ok(_) => {
                 error!(
-                    "--device-ir-catalog-dir requires trusted keys in OZMA_DEVICE_IR_TRUSTED_KEYS"
+                    "--device-ir-catalog-dir requires trusted keys in OZMA_DEVICE_IR_PUBLISHER_KEYS"
                 );
                 return std::process::ExitCode::FAILURE;
             }
@@ -6034,7 +6031,7 @@ async fn run() -> std::process::ExitCode {
         };
         let catalog = match ozma_node::device_ir_catalog::DeviceIrReleaseCatalog::open(
             catalog_dir,
-            trust.trusted_keys.into_iter().collect(),
+            publisher_keys,
         ) {
             Ok(catalog) => catalog,
             Err(error) => {

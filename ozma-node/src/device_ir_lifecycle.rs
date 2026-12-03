@@ -64,6 +64,45 @@ impl SignedAssignment {
     }
 }
 
+/// Parse the Ed25519 authority keys used by v1 release and assignment envelopes.
+pub fn parse_authority_keys<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+) -> Result<HashMap<String, [u8; 32]>, String> {
+    let mut keys = HashMap::new();
+    for entry in entries {
+        let (id, encoded) = entry.split_once('=').ok_or("expected KEY_ID=HEX")?;
+        let id = id.trim();
+        if !ozma_device_ir::is_valid_signer_key_id(id) {
+            return Err("invalid authority key id".to_owned());
+        }
+        let encoded = encoded.trim();
+        if encoded.len() != 64 {
+            return Err(format!("authority key `{id}` must have 64 hex characters"));
+        }
+        let public = decode_hex(&encoded.to_ascii_lowercase())
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| format!("invalid authority key `{id}`"))?;
+        if keys.insert(id.to_owned(), public).is_some() {
+            return Err(format!("duplicate authority key `{id}`"));
+        }
+    }
+    Ok(keys)
+}
+
+pub fn publisher_keys_from_env() -> Result<HashMap<String, [u8; 32]>, String> {
+    let entries = match std::env::var("OZMA_DEVICE_IR_PUBLISHER_KEYS") {
+        Ok(entries) => entries,
+        Err(std::env::VarError::NotPresent) => return Ok(HashMap::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    parse_authority_keys(
+        entries
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty()),
+    )
+}
+
 impl SignedAssignment {
     pub fn sign(payload: AssignmentPayload, key_id: String, key: &IdentityKeyPair) -> Self {
         Self {

@@ -62,6 +62,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use ozma_crypto::tls::hybrid_v1_provider as provider;
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{
     AsyncUdpSocket, Connection, Endpoint, EndpointConfig, IdleTimeout, ServerConfig, TokioRuntime,
@@ -2862,10 +2863,6 @@ fn effective_mtu(connection: &Connection, requested: u16) -> Result<u16> {
         );
     }
     Ok(mtu)
-}
-
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
 }
 
 fn build_server_config(
