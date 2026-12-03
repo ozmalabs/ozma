@@ -8,6 +8,11 @@ Implement persistent, general physical-world descriptions and capability-driven 
 
 - Commits `edbeb46e6` and `6ff15acc1` introduced composable keycap/device geometry and optical diffusion.
 - `b809fb323`, `33827cda6`, and `0098d7d2f` moved geometry into general world objects and introduced hierarchical/cross-system frame edges.
+- `docs/spatial-presentation-ir-gap-analysis.md` inventories the present Display IR/world model boundary and finds no continuous-world-coordinate effect-to-emitter sampling contract.
+- `docs/spatial-overlay-boundary.md` and the `SceneReceiver` replacement test show overlay revisions can replace/clear presentation state, but do not provide a general effect/lifecycle owner.
+- `docs/calibration-observation-model-gap.md` finds the existing calibration wizard lacks explicit uncertainty/provenance semantics.
+- `docs/device-ir-stage5-audit.md` distinguishes the Q3 Max software profile from verified device facts; no primary hardware evidence or physical validation is present.
+- `docs/display-platform/README.md` describes SignalRGB importer preservation of raw JSON/unknown fields and HTML metadata/shader extraction, not execution or verified native config compatibility.
 - `origin/main` currently includes these implementations. The controller has older RGB graph/importer surfaces, which must be assessed for reuse rather than treated as the canonical model.
 - Known code gap: frame transforms are translation plus Euler rotation without scale/parent orientation semantics; diffusion currently needed orientation/beam handling. General world state persistence, confidence/provenance, calibration observations, and cross-device continuous presentation need acceptance-level proof.
 - Main repository working tree has unrelated uncommitted edits; do not touch or clean them.
@@ -60,6 +65,11 @@ Stages 0–1 are prerequisites. Stages 2–5 can proceed independently after int
 
 ## Execution status
 
-- Stage 0: recovered; detailed baseline and toolchain verification in progress.
-- Stage 1: first implementation slice underway in recovery branch; full validation blocked until a Rust toolchain that supports lockfile v4 is available.
-- Stages 2–7: queued after plan review; physical and human-assisted acceptance will remain open where unavailable.
+- Stage 0: recovered and documented in `docs/spatial-environment-baseline.md` (commit `4feb5a59e`).
+- Stage 1: implementation/tests remain unverified; the recovery worktree must be reconciled with the complete spatial history before attempting those changes. Cargo 1.75 cannot read lockfile v4.
+- Stage 2: not implemented; the worker correctly refused to add graph validation without a stable shared baseline.
+- Stage 3: boundary documented in `docs/spatial-overlay-boundary.md` and `docs/spatial-presentation-ir-gap-analysis.md`; overlay revision replacement has a protocol test, but generic continuous spatial effect/lifecycle execution remains absent.
+- Stage 4: gap documented in `docs/calibration-observation-model-gap.md`; no observation model or calibration simulation implemented.
+- Stage 5: evidence audit in `docs/device-ir-stage5-audit.md`; Q3 Max claims remain unverified and physical validation is open.
+- Stage 6: only overlay replacement/clear behavior has a protocol-level acceptance test; volume, door event, continuous desk field, and Breakout scenarios remain unimplemented.
+- Stage 7: importer and evidence boundaries documented; representative captured SignalRGB fixtures and physical/hardware acceptance remain open.
