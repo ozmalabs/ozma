@@ -695,6 +695,20 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
     let vnc_requested = config.vnc_host.is_some() || config.vnc_port.is_some();
     let dbus_requested = config.dbus_requested;
     let looking_glass_requested = config.looking_glass_shm.is_some();
+    let virtual_options_requested = config.virtual_capture_device_number.is_some()
+        || config.virtual_capture_card_label != "Ozma Virtual";
+    if virtual_options_requested
+        && !config
+            .provider_overrides
+            .capture
+            .as_deref()
+            .is_some_and(|provider| provider.trim().eq_ignore_ascii_case("virtual"))
+    {
+        return Err(
+            "--virtual-capture-device-number/--virtual-capture-card-label require --capture-provider virtual"
+                .to_owned(),
+        );
+    }
 
     if let Some(value) = &config.provider_overrides.capture {
         let name = value.trim().to_ascii_lowercase();
@@ -725,6 +739,26 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
                 }
                 validate_vnc_flags(config, true)?;
                 Ok(Some("vnc".to_owned()))
+            }
+            "virtual" => {
+                if config.profile != NodeProfile::Vm {
+                    return Err("--capture-provider virtual requires --profile vm".to_owned());
+                }
+                #[cfg(not(target_os = "linux"))]
+                return Err("--capture-provider virtual requires Linux V4L2 loopback support".to_owned());
+                if config.looking_glass_shm.is_some() || dbus_requested {
+                    return Err(
+                        "--capture-provider virtual conflicts with the D-Bus/Looking Glass display flags; \
+                         select one VM display capture provider"
+                            .to_owned(),
+                    );
+                }
+                validate_vnc_flags(config, true)?;
+                if config.capture_device.is_some() {
+                    return Err("--capture-device is set from the successful virtual provider start; do not configure it manually".to_owned());
+                }
+                validate_virtual_capture_label(&config.virtual_capture_card_label)?;
+                Ok(Some("virtual".to_owned()))
             }
             "dbus" => {
                 if config.profile != NodeProfile::Vm {
@@ -942,7 +976,7 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
             }
             _ if config.profile == NodeProfile::Vm => Err(format!(
                 "unknown capture provider {value:?} for the vm profile; expected qmp, dbus, \
-                 vnc, looking-glass, or fake (dev/test)"
+                 vnc, virtual, looking-glass, or fake (dev/test)"
             )),
             _ if config.profile == NodeProfile::Desktop => Err(format!(
                 "unknown capture provider {value:?} for the desktop profile; expected pipewire, \
@@ -991,6 +1025,11 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
         }
         if looking_glass_requested {
             return Ok(Some("looking-glass".to_owned()));
+        }
+        if config.virtual_capture_device_number.is_some()
+            || config.virtual_capture_card_label != "Ozma Virtual"
+        {
+            return Err("--virtual-capture-device-number/--virtual-capture-card-label require --capture-provider virtual".to_owned());
         }
         if vnc_requested {
             validate_vnc_flags(config, false)?;
@@ -1064,6 +1103,19 @@ fn validate_vnc_flags(config: &NodeConfig, explicit_provider: bool) -> Result<()
             Err("--capture-provider vnc requires --vnc-host and --vnc-port".to_owned())
         }
         _ => Err("--vnc-host and --vnc-port must be provided together for VNC capture".to_owned()),
+    }
+}
+
+fn validate_virtual_capture_label(label: &str) -> Result<(), String> {
+    let valid = !label.is_empty()
+        && label.len() <= 48
+        && label.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, ' ' | '-' | '_')
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err("--virtual-capture-card-label must be 1-48 ASCII letters, digits, spaces, '-' or '_'".to_owned())
     }
 }
 
@@ -1207,6 +1259,10 @@ pub struct NodeConfig {
     pub vnc_height: u32,
     /// VNC output frame rate.
     pub vnc_fps: u32,
+    /// Requested loopback video number for the VM's opt-in virtual capture.
+    pub virtual_capture_device_number: Option<u16>,
+    /// Sysfs card-label prefix for the VM's opt-in virtual capture.
+    pub virtual_capture_card_label: String,
     /// Serve the local capture source as an RFB/VNC endpoint.
     pub vnc_server: bool,
     /// Explicit RFB bind address. `None` keeps the loopback default; supplying
@@ -1450,7 +1506,7 @@ impl NodeConfig {
         let backend = match normalized.as_str() {
             "qmp" => VmConsoleBackend::Qmp,
             "dbus" => VmConsoleBackend::Dbus,
-            "vnc" => VmConsoleBackend::Vnc,
+            "vnc" | "virtual" => VmConsoleBackend::Vnc,
             "looking-glass" | "lookingglass" => VmConsoleBackend::LookingGlass,
             // `fake` (and any hardware/desktop provider) is not a VM console.
             _ => return Ok(None),
@@ -1685,6 +1741,11 @@ impl NodeConfig {
         }
         if self.vnc_fps == 0 {
             return Err("--vnc-fps must be greater than zero".to_owned());
+        }
+        if self.provider_overrides.capture.as_deref().is_some_and(|provider| {
+            provider.trim().eq_ignore_ascii_case("virtual")
+        }) {
+            validate_virtual_capture_label(&self.virtual_capture_card_label)?;
         }
         let vnc_server_configured = self.vnc_bind.is_some()
             || self.vnc_server_port != 0
@@ -2320,6 +2381,8 @@ mod tests {
             vnc_width: ozma_capture::VNC_DEFAULT_WIDTH,
             vnc_height: ozma_capture::VNC_DEFAULT_HEIGHT,
             vnc_fps: ozma_capture::VNC_DEFAULT_FPS,
+            virtual_capture_device_number: None,
+            virtual_capture_card_label: "Ozma Virtual".to_owned(),
             vnc_server: false,
             vnc_bind: None,
             vnc_server_port: 0,
@@ -2689,6 +2752,41 @@ mod tests {
         let error = config.vm_providers().unwrap_err();
         assert!(error.contains("--vnc-host"), "{error}");
         assert!(error.contains("--vnc-port"), "{error}");
+    }
+
+    #[test]
+    fn virtual_capture_is_explicit_vm_only_and_requires_a_complete_vnc_endpoint() {
+        let mut config = vm_config_with_overrides("virtual", "", "");
+        assert!(config.vm_providers().unwrap_err().contains("--vnc-host"));
+        config.vnc_host = Some("127.0.0.1".into());
+        config.vnc_port = Some(5902);
+        assert_eq!(config.vm_providers().unwrap().capture.as_deref(), Some("virtual"));
+
+        config.profile = NodeProfile::Hardware;
+        assert!(config.vm_providers().unwrap_err().contains("--profile vm"));
+
+        let mut missing_host = vm_config_with_overrides("virtual", "", "");
+        missing_host.vnc_port = Some(5902);
+        assert!(missing_host.vm_providers().unwrap_err().contains("--vnc-host"));
+    }
+
+    #[test]
+    fn virtual_capture_rejects_manual_paths_bad_labels_and_unbound_options() {
+        let mut config = vm_config_with_overrides("virtual", "", "");
+        config.vnc_host = Some("127.0.0.1".into());
+        config.vnc_port = Some(5902);
+        config.capture_device = Some("/dev/video12".into());
+        assert!(config.vm_providers().unwrap_err().contains("set from the successful"));
+
+        let mut config = vm_config_with_overrides("virtual", "", "");
+        config.vnc_host = Some("127.0.0.1".into());
+        config.vnc_port = Some(5902);
+        config.virtual_capture_card_label = "bad/path".into();
+        assert!(config.vm_providers().unwrap_err().contains("card-label"));
+
+        let mut config = test_config(NodeProfile::Vm);
+        config.virtual_capture_device_number = Some(22);
+        assert!(config.vm_providers().unwrap_err().contains("require --capture-provider virtual"));
     }
 
     #[test]

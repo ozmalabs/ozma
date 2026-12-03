@@ -829,6 +829,31 @@ pub struct VirtualCaptureProvider {
     factory: Arc<dyn VirtualSourceFactory>,
     privilege_prefix: Vec<String>,
     device_probe: Arc<dyn Fn(&Path) -> bool + Send + Sync>,
+    managed: Arc<std::sync::Mutex<Option<ManagedVirtualCapture>>>,
+    managed_failed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct ManagedVirtualCapture {
+    lifecycle: Option<VirtualCapture>,
+    runtime: Option<Runtime>,
+    path: PathBuf,
+}
+
+impl ManagedVirtualCapture {
+    fn stop(mut self) -> Result<(), ApiError> {
+        match (self.lifecycle.take(), self.runtime.take()) {
+            (Some(lifecycle), Some(runtime)) => stop_lifecycle_blocking(lifecycle, runtime),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Drop for ManagedVirtualCapture {
+    fn drop(&mut self) {
+        if let (Some(lifecycle), Some(runtime)) = (self.lifecycle.take(), self.runtime.take()) {
+            let _ = stop_lifecycle_blocking(lifecycle, runtime);
+        }
+    }
 }
 
 impl fmt::Debug for VirtualCaptureProvider {
@@ -848,6 +873,8 @@ impl Clone for VirtualCaptureProvider {
             factory: Arc::clone(&self.factory),
             privilege_prefix: self.privilege_prefix.clone(),
             device_probe: Arc::clone(&self.device_probe),
+            managed: Arc::clone(&self.managed),
+            managed_failed: Arc::clone(&self.managed_failed),
         }
     }
 }
@@ -887,7 +914,61 @@ impl VirtualCaptureProvider {
             factory: Arc::new(V4l2SourceFactory),
             privilege_prefix: vec!["sudo".to_owned()],
             device_probe,
+            managed: Arc::new(std::sync::Mutex::new(None)),
+            managed_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
+    }
+
+    /// Start and retain one VNC-to-V4L2 lifecycle for the lifetime of this
+    /// provider. This is used by the VM profile before discovery so the
+    /// returned device path is real before it is advertised. Registry opens
+    /// then open V4L2 readers against this running device without starting a
+    /// second ffmpeg process or loopback device.
+    pub fn start_managed(&self) -> Result<PathBuf, ApiError> {
+        let mut managed = self
+            .managed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(active) = managed.as_ref() {
+            return Ok(active.path.clone());
+        }
+        let lifecycle = self.lifecycle(self.config.capture.clone());
+        let (lifecycle, path, runtime) = match start_lifecycle(lifecycle) {
+            Ok(started) => started,
+            Err(error) => {
+                self.managed_failed.store(true, Ordering::SeqCst);
+                return Err(error);
+            }
+        };
+        *managed = Some(ManagedVirtualCapture {
+            lifecycle: Some(lifecycle),
+            runtime: Some(runtime),
+            path: path.clone(),
+        });
+        Ok(path)
+    }
+
+    /// Stop the shared VM lifecycle after capture consumers have shut down.
+    /// Idempotent; returns cleanup failures to the owner for logging.
+    pub fn stop_managed(&self) -> Result<(), ApiError> {
+        let active = self
+            .managed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        let Some(active) = active else {
+            return Ok(());
+        };
+        active.stop()
+    }
+
+    /// The exact `/dev/videoN` path of the active managed lifecycle, if any.
+    pub fn managed_device_path(&self) -> Option<PathBuf> {
+        self.managed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|active| active.path.clone())
     }
 
     /// Replace the factory that opens the underlying V4L2 device.
@@ -932,6 +1013,9 @@ impl VirtualCaptureProvider {
 
     /// Find the labelled v4l2loopback device without starting anything.
     pub fn find_capability(&self) -> Result<Option<CaptureCapability>, ApiError> {
+        if self.managed_failed.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
         let label = self.config.label();
         if label.trim().is_empty() {
             return Ok(None);
@@ -1031,6 +1115,9 @@ impl CaptureProvider for VirtualCaptureProvider {
     }
 
     fn open(&self, capability: &CaptureCapability) -> Result<Box<dyn CaptureSource>, ApiError> {
+        if self.managed_failed.load(Ordering::SeqCst) {
+            return Err(not_found(capability, "managed virtual capture startup failed"));
+        }
         if capability.kind != CaptureKind::V4l2 {
             return Err(ApiError::new(
                 codes::NOT_FOUND,
@@ -1052,6 +1139,10 @@ impl CaptureProvider for VirtualCaptureProvider {
         }
 
         let device_path = PathBuf::from(&capability.id);
+        let managed_path = self.managed_device_path();
+        if managed_path.as_ref() == Some(&device_path) {
+            return self.factory.open(&device_path);
+        }
         let index = device_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -1882,6 +1973,67 @@ mod tests {
                 "/dev/video12".to_owned(),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn managed_provider_uses_one_loopback_lifecycle_for_all_opened_readers() {
+        let directory = tempfile::tempdir().unwrap();
+        let sys_root = directory.path().join("sys");
+        write_sysfs_label(&sys_root, 12, "Ozma Virtual vm1\n");
+
+        let runner = Arc::new(FakeRunner::new());
+        runner.push_ok("v4l2loopback 12345 0");
+        let factory = Arc::new(FakeFactory::default());
+        let provider = VirtualCaptureProvider::with_runner(
+            provider_config(&sys_root),
+            runner.clone(),
+        )
+        .with_factory(factory.clone())
+        .with_device_probe(|_| true)
+        .without_privilege_prefix();
+
+        let path = provider.start_managed().unwrap();
+        assert_eq!(path, PathBuf::from("/dev/video12"));
+        assert_eq!(provider.managed_device_path(), Some(path.clone()));
+        let capability = provider.enumerate().unwrap().remove(0);
+        assert_eq!(capability.id, path.to_string_lossy());
+
+        let first = provider.open(&capability).unwrap();
+        let second = provider.open(&capability).unwrap();
+        assert_eq!(first.id(), "fake0");
+        assert_eq!(second.id(), "fake0");
+        assert_eq!(runner.spawn_commands().len(), 1, "one ffmpeg feed only");
+        assert_eq!(runner.run_commands().len(), 2, "one module and device setup");
+        assert_eq!(factory.calls.lock().unwrap().len(), 2);
+
+        provider.stop_managed().unwrap();
+        assert_eq!(runner.kill_count(), 1);
+        assert_eq!(runner.run_commands().last().unwrap()[0], "v4l2loopback-ctl");
+        assert!(provider.managed_device_path().is_none());
+    }
+
+    #[test]
+    fn managed_provider_start_failure_does_not_report_a_device_and_rolls_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let sys_root = directory.path().join("sys");
+        write_sysfs_label(&sys_root, 12, "Ozma Virtual vm1\n");
+
+        let runner = Arc::new(FakeRunner::new());
+        runner.push_ok("v4l2loopback 12345 0");
+        runner.fail_spawn(std::io::ErrorKind::NotFound, "ffmpeg missing");
+        let provider = VirtualCaptureProvider::with_runner(
+            provider_config(&sys_root),
+            runner.clone(),
+        )
+        .with_device_probe(|_| true)
+        .without_privilege_prefix();
+
+        let error = provider.start_managed().unwrap_err();
+        assert!(error.message.contains("ffmpeg"));
+        assert!(provider.managed_device_path().is_none());
+        assert!(provider.enumerate().unwrap().is_empty());
+        assert_eq!(runner.kill_count(), 0);
+        assert_eq!(runner.run_commands().last().unwrap()[0], "v4l2loopback-ctl");
     }
 
     #[test]

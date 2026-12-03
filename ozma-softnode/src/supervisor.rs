@@ -282,6 +282,9 @@ impl WebRtcChildOptions {
 pub struct VncChildOptions {
     /// Select the discovered VNC endpoint as the capture provider.
     pub capture: bool,
+    /// VM name -> explicit v4l2loopback video number. Presence opts that VM
+    /// into `--capture-provider virtual` rather than the VNC RGB provider.
+    pub virtual_capture_devices: HashMap<String, u16>,
     /// Serve the child's capture source as an RFB endpoint (`--vnc-server`).
     pub server: bool,
     /// `--vnc-bind`. The node defaults to loopback; a non-loopback bind must be
@@ -476,6 +479,27 @@ impl ChildOptions {
     /// Reject option combinations that cannot be represented honestly in a
     /// child argv. This never probes the target binary.
     pub fn validate(&self) -> Result<(), ChildArgvError> {
+        if self.vnc.capture && !self.vnc.virtual_capture_devices.is_empty() {
+            return Err(ChildArgvError::InvalidOption {
+                option: "virtual-capture-device",
+                detail: "--virtual-capture-device cannot be combined with --vnc-capture".to_owned(),
+            });
+        }
+        let mut virtual_numbers = HashSet::new();
+        for (vm, number) in &self.vnc.virtual_capture_devices {
+            if vm.trim().is_empty() {
+                return Err(ChildArgvError::InvalidOption {
+                    option: "virtual-capture-device",
+                    detail: "VM name must not be empty".to_owned(),
+                });
+            }
+            if !virtual_numbers.insert(number) {
+                return Err(ChildArgvError::InvalidOption {
+                    option: "virtual-capture-device",
+                    detail: format!("video{number} is assigned to more than one VM"),
+                });
+            }
+        }
         self.vban_mic.validate()?;
         if !self.hls.requested() && self.hls.has_sub_options() {
             return Err(ChildArgvError::InvalidOption {
@@ -1138,8 +1162,31 @@ pub fn build_child_argv(
         );
     }
 
+    let virtual_capture_device = options.vnc.virtual_capture_devices.get(&vm.name).copied();
+    let virtual_capture_supported = virtual_capture_device.is_some()
+        && support.supports("--virtual-capture-device-number");
+    if virtual_capture_device.is_some() && !virtual_capture_supported {
+        // Reuse the usual unsupported-option policy/warning, but do not emit a
+        // provider name the older node may interpret as a local capture mode.
+        builder.push(
+            "virtual-capture-device",
+            "--virtual-capture-device-number",
+            virtual_capture_device.map(|number| number.to_string()),
+        );
+    }
+    let virtual_capture_eligible = virtual_capture_supported
+        && !vm.has_gpu_passthrough
+        && vm.vnc_port != 0;
+    if virtual_capture_device.is_some() && !virtual_capture_eligible {
+        builder.warn(
+            "virtual-capture-device",
+            "VM has no usable discovered VNC endpoint or uses GPU passthrough; virtual capture stays disabled",
+        );
+    }
     let capture_provider = if looking_glass.is_some() {
         "looking-glass"
+    } else if virtual_capture_eligible {
+        "virtual"
     } else if vnc_capture {
         "vnc"
     } else {
@@ -1147,6 +1194,13 @@ pub fn build_child_argv(
     };
 
     builder.core("--capture-provider", capture_provider);
+    if virtual_capture_eligible {
+        builder.push(
+            "virtual-capture-device",
+            "--virtual-capture-device-number",
+            virtual_capture_device.map(|number| number.to_string()),
+        );
+    }
     builder.core("--input-provider", "qmp");
     if let Some(domain) = vm.libvirt_domain.as_deref() {
         // Pair provider/domain and retain QMP fallback for older child builds.
@@ -1354,7 +1408,7 @@ pub fn build_child_argv(
 
     // VNC capture selection. This is capture, not `vnc_host`/`vnc_port`
     // registration, which `ozma-node` does not implement yet.
-    if capture_provider == "vnc" {
+    if matches!(capture_provider, "vnc" | "virtual") {
         let host = vm.vnc_host.trim();
         builder.push(
             "vnc-host",
@@ -2634,6 +2688,7 @@ mod tests {
             },
             vnc: VncChildOptions {
                 capture: false,
+                virtual_capture_devices: HashMap::new(),
                 server: true,
                 bind: Some("127.0.0.1".to_owned()),
                 server_port: Some(5901),
@@ -3002,9 +3057,9 @@ mod tests {
 
     #[test]
     fn vnc_capture_selects_vnc_only_for_non_passthrough_vms() {
-        let mut vm = vm("vm-a", "/run/ozma/a.qmp");
-        vm.vnc_port = 5901;
-        vm.vnc_host = "192.0.2.10".to_owned();
+        let mut vm_a = vm("vm-a", "/run/ozma/a.qmp");
+        vm_a.vnc_port = 5901;
+        vm_a.vnc_host = "192.0.2.10".to_owned();
 
         let options = ChildOptions {
             vnc: VncChildOptions {
@@ -3014,7 +3069,7 @@ mod tests {
             ..ChildOptions::default()
         };
         let argv = build_child_argv(
-            &vm,
+            &vm_a,
             NodePorts::new(7400, 7500),
             "",
             None,
@@ -3029,7 +3084,7 @@ mod tests {
         assert_eq!(value_after(&argv, "--vnc-host"), Some("192.0.2.10"));
         assert_eq!(value_after(&argv, "--vnc-port"), Some("5901"));
 
-        let mut passthrough = vm.clone();
+        let mut passthrough = vm_a.clone();
         passthrough.has_gpu_passthrough = true;
         let built = build_child_argv(
             &passthrough,
@@ -3047,6 +3102,81 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| warning.option == "gpu-passthrough"));
+    }
+
+    #[test]
+    fn virtual_capture_forwards_exact_vnc_endpoint_and_video_number_to_one_vm() {
+        let mut vm_a = vm("vm-a", "/run/ozma/a.qmp");
+        vm_a.vnc_port = 5901;
+        vm_a.vnc_host = "192.0.2.10".to_owned();
+        let options = ChildOptions {
+            vnc: VncChildOptions {
+                virtual_capture_devices: HashMap::from([("vm-a".to_owned(), 42)]),
+                ..VncChildOptions::default()
+            },
+            ..ChildOptions::default()
+        };
+
+        let argv = build_child_argv(
+            &vm_a,
+            NodePorts::new(7400, 7500),
+            "",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Reject,
+        )
+        .unwrap()
+        .args;
+        assert_eq!(value_after(&argv, "--capture-provider"), Some("virtual"));
+        assert_eq!(value_after(&argv, "--vnc-host"), Some("192.0.2.10"));
+        assert_eq!(value_after(&argv, "--vnc-port"), Some("5901"));
+        assert_eq!(value_after(&argv, "--virtual-capture-device-number"), Some("42"));
+
+        let other = vm("vm-b", "/run/ozma/b.qmp");
+        let argv = build_child_argv(
+            &other,
+            NodePorts::new(7401, 7501),
+            "",
+            None,
+            &options,
+            &NodeFlagSupport::Unknown,
+            UnsupportedPolicy::Reject,
+        )
+        .unwrap()
+        .args;
+        assert_eq!(value_after(&argv, "--capture-provider"), Some("qmp"));
+        assert_eq!(flag_count(&argv, "--virtual-capture-device-number"), 0);
+    }
+
+    #[test]
+    fn old_node_without_virtual_device_flag_never_gets_virtual_provider_value() {
+        let mut vm = vm("vm-a", "/run/ozma/a.qmp");
+        vm.vnc_port = 5901;
+        vm.vnc_host = "192.0.2.10".to_owned();
+        let options = ChildOptions {
+            vnc: VncChildOptions {
+                virtual_capture_devices: HashMap::from([("vm-a".to_owned(), 42)]),
+                ..VncChildOptions::default()
+            },
+            ..ChildOptions::default()
+        };
+        let support = NodeFlagSupport::from_help("--capture-provider <NAME> --qmp-socket <PATH>");
+        let built = build_child_argv(
+            &vm,
+            NodePorts::new(7400, 7500),
+            "",
+            None,
+            &options,
+            &support,
+            UnsupportedPolicy::Warn,
+        )
+        .unwrap();
+        assert_eq!(value_after(&built.args, "--capture-provider"), Some("qmp"));
+        assert!(built.args.contains(&"--virtual-capture-device-number".to_owned()) == false);
+        assert!(built.warnings.iter().any(|warning| {
+            warning.flag == "--virtual-capture-device-number"
+        }));
     }
 
     #[test]

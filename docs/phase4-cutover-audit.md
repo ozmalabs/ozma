@@ -131,13 +131,13 @@ provider, live validation, or packaging step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Status | Evidence / remaining gap |
 |---|---|---|---|
-| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). The opt-in VBAN mic ingress and `mic_vban_port` are implemented; host monitor loopback and direct-QEMU non-silent guest capture are validated, while libvirt XML injection/supervisor capture lifecycle remain unproven (see §19). Outbound VBAN, a `capture_device` v4l2loopback feed, and full demo WebRTC wiring remain open; `/display/ws` and `/input/ws` are implemented behind the node bearer guard; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
+| `soft_node.py` — per-VM node: mDNS/direct registration, UDP HID, QMP/D-Bus/VNC capture, HLS, WebRTC, power, audio, snapshots, USB, codec | `ozma-node --profile vm` + `controller_compat` | **Partial** | Live `--rust` demo at `d2b83e9` passed mDNS discovery, health, node detail, HLS, snapshots, QMP input, paste, switching (24 PASS), and shutdown (`docs/phase4-live-demo-report.md`). The opt-in VBAN mic ingress and `mic_vban_port` are implemented; host monitor loopback and direct-QEMU non-silent guest capture are validated, while libvirt XML injection/supervisor capture lifecycle remain unproven (see §19). New Linux VM opt-in `--capture-provider virtual` manages a single local VNC→ffmpeg→v4l2loopback source and reports `capture_device` only from its successful actual path; controller use requires the same `/dev` namespace. No live device run here due existing nodes and missing `v4l2loopback-ctl`. Outbound VBAN and full demo WebRTC wiring remain open; `/display/ws` and `/input/ws` are implemented behind the node bearer guard; configured VNC authority/serving and the Python WebRTC helper are available as explicit opt-ins with separate live-validation limits. |
 | `virtual_node.py` — multi-VM supervisor, Proxmox/libvirt/QMP discovery, provisioning, agent install, GPU passthrough, ports | `ozma-softnode` / `ozma-virtual-node` | **Partial** | Discovery (`src/discovery/{libvirt,proxmox,qmp_scan}.rs`), port allocation, restart/backoff, `--provision` QMP/display/evdev/audio, guest-agent provisioning, and opt-in child argv forwarding are implemented and tested. `build_child_argv` forwards HLS/codec, display/guest-IP, WebRTC, VNC, USB, Looking Glass, audio, libvirt power/domain, and registration metadata, with `--help` probing and typed unsupported-option warnings. Remaining gaps are live packaged-systemd validation, RTSP/WebTransport host service/firewall setup, and GPU-specific capture validation. |
 | `desktop_node.py` — desktop soft node: HID, audio, screen capture, mDNS | `ozma-node --profile desktop` | **Partial** | PipeWire/X11/portal capture, uinput-first input, audio capture/router, `/status`, `/snapshot`, `/display/info`, `/display/mjpeg`, `/health`, `/api/v1/connection`, metrics are implemented and tested. Gaps: Windows/macOS capture/input and live host validation; audio graph/sweep require a configured router and return typed 503s when unavailable. |
 | `qmp_client.py`, `hid_to_qmp.py` | `ozma-qmp`, `ozma-input` | **Done** | Unit/fake-QMP and Gate 2 live evidence; HID→qcode state machines, shared QMP client, `screendump`, input events. |
 | `evdev_input.py`, `evdev_create.py`, `evdev_service.py` | `ozma-input` `UinputSink` + `ozma-softnode --provision-evdev` | **Partial** | 70 `ozma-input` tests, 1 ignored real-device test; provisioning creates uinput devices and marker/symlink paths. Real `/dev/uinput`/udev validation is opt-in. |
 | `qemu_display.py`, `dbus_display.py` | `ozma-capture` QMP/D-Bus providers | **Done** | Unit/fake plus live two-head QEMU D-Bus evidence in the parity/status docs; shared QMP client prevents a second control connection. |
-| `virtual_capture.py`, `looking_glass.py` | `ozma-capture` v4l2loopback/KVMFR | **Partial** | VirtualCapture lifecycle and KVMFR parser/provider are tested with fake runners/fixtures. No real v4l2loopback run in CI, and the node does not create/feed a v4l2loopback device or register `capture_device` for the controller’s virtual-capture path. |
+| `virtual_capture.py`, `looking_glass.py` | `ozma-capture` v4l2loopback/KVMFR | **Partial** | VirtualCapture lifecycle and KVMFR parser/provider are tested with fake runners/fixtures. The VM profile now has explicit Linux `--capture-provider virtual`: startup owns one VNC/ffmpeg/loopback lifecycle before discovery, registry readers reuse it, shutdown cleans it after consumers, and registration uses only the actual returned `/dev/videoN`. This controller field is a path on the controller host, so it works only with a shared device namespace. No live startup was attempted here because existing device nodes were present and `v4l2loopback-ctl` was absent. |
 | `screen_capture.py` | `ozma-capture` desktop provider | **Done** | PipeWire, X11 (`ffmpeg x11grab`), and portal selection with typed failures; X11 live smoke recorded in status docs. |
 | `libvirt_power.py` | `ozma-power` | **Done (unit/fake)** | `QmpPower`, `LibvirtPower`, `virsh` argv/status/fallbacks, typed errors. No live libvirt run in this audit. |
 | `gst_webrtc*.py`, `webrtc_*.py` | `controller_compat` WebRTC helper | **Partial** | `WebRtcHelper` supervises an external worker; offer/answer/ICE/trickle/bitrate and Opus audio were live-validated. **The worker is still `softnode/gst_webrtc_worker.py`.** The demo does not pass `--webrtc-helper`, so demo nodes return typed 503. Native WebRTC is absent. |
@@ -766,15 +766,15 @@ step; **Gap** = no Rust path.
 
 | Python subsystem | Rust destination | Previous | Now | Still Python-only / remaining |
 |---|---|---|---|---|
-| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | This Nov 25 snapshot added `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, a real RFB server, and bearer-guarded `/display/ws`. Its statement that VBAN mic transport was absent is historical and is superseded by §19: opt-in mic ingress is implemented, with host-monitor live validation and guest capture status documented there. Outbound VBAN, no v4l2loopback `capture_device` feed, no auth/TLS/Tight VNC remain open. |
-| `virtual_node.py` — supervisor | `ozma-softnode` / `ozma-virtual-node` | Partial | **Partial** | `build_child_argv` parity is code- and test-complete (125 tests) with an opt-in `--help` probe. Still: GPU passthrough is discovered but not turned into capture/agent argv; no `--libvirt-domain` power/PCI metadata; no live packaged systemd supervisor run; USB is single-VM. |
+| `soft_node.py` — per-VM node | `ozma-node --profile vm` + `controller_compat` | Partial | **Partial (narrower)** | This Nov 25 snapshot added `seat_id`, `vm_ip`, configured `vnc_host`/`vnc_port`, supervised child `--hls`/display/guest-IP/USB/WebRTC/VNC argv, a real RFB server, and bearer-guarded `/display/ws`. Its statements that VBAN mic transport and the Rust v4l2loopback `capture_device` feed were absent are historical: mic status is in §19 and the new explicit virtual-capture opt-in is in §20. Outbound VBAN and no auth/TLS/Tight VNC remain open. |
+| `virtual_node.py` — supervisor | `ozma-softnode` / `ozma-virtual-node` | Partial | **Partial** | `build_child_argv` includes repeatable per-VM `--virtual-capture-device VM=VIDEO_NUMBER` routing and target-node flag probing. Still: GPU passthrough is discovered but not turned into capture/agent argv; no `--libvirt-domain` power/PCI metadata; no live packaged systemd supervisor run; USB is single-VM. |
 | `desktop_node.py` | `ozma-node --profile desktop` | Partial | **Partial** | Core capture/input/audio/routes plus router-backed `/audio/nodes`, `/audio/sweep`, and `/display/mjpeg` are implemented. Still: portal fd/restore-token persistence, Windows/macOS validation, and no-router/live-host coverage. |
 | `gst_webrtc*.py`, `webrtc_*.py` | `controller_compat` WebRTC helper | Partial | **Partial (relocated)** | The canonical worker now lives at `scripts/webrtc/gst_webrtc_worker.py`; `softnode/gst_webrtc_worker.py` is a compatibility shim. Demo wires `--webrtc` with `--webrtc-fit-capture`; two live peers survived a 720x400→1280x800 modeset. Still Python (no native Rust WebRTC), helper can fit the transient boot head, audio unvalidated, geometry absent from `/api/v1/connection`. |
 | `connect_client.py`, `mesh_interface.py` | `ozma-node --mesh` / `ozma-mesh` | Gap | **Partial** | Opt-in service with real userspace WireGuard backend, honest states, status/peers/events plus explicitly confirmed key rotation, and node-scoped controller proxies; the rotation proxy requires write scope and bounded grace. Still: no TUN interface, routes, nftables, forwarding, mDNS peer browsing, automatic handshake/promotion, or full Connect cloud/CA relay parity. |
 | `virtual_usb.py`, `usb_mass_storage.py`, `virtual_media.py` | `ozma-usb` + node USB routes | Partial | **Partial (deeper)** | New: FunctionFS SCSI bulk loop with overlay-backed writable media and persistence; `/usb/media` start/stop/status + bounded `/usb/hotplug`; UAC2 ALSA/PipeWire bridge with `/usb` state; USB/IP DEVLIST/IMPORT control plane and SUBMIT/RET/UNLINK relay library. Still: no real UDC/kernel mount, no wired USB/IP data session, no `usbip-host`/`vhci_hcd` adapter, no dummy_hcd passthrough, no PD/emulation, no VBAN. |
 | `evdev_input.py`, `evdev_create.py`, `evdev_service.py` | `ozma-input` + `--provision-evdev` | Partial | **Partial** | Unchanged; real `/dev/uinput`/udev validation remains opt-in. |
 | `qmp_client.py`, `hid_to_qmp.py`, `qemu_display.py`, `dbus_display.py`, `screen_capture.py`, `libvirt_power.py` | `ozma-qmp`, `ozma-input`, `ozma-capture`, `ozma-power` | Done / Done (unit) | **Done** | No change; fake/real-provider split unchanged. |
-| `virtual_capture.py`, `looking_glass.py` | `ozma-capture` | Partial | **Partial** | No real v4l2loopback feed and no node `capture_device` registration. |
+| `virtual_capture.py`, `looking_glass.py` | `ozma-capture` | Partial | **Partial** | The earlier audit snapshot had no Rust v4l2loopback feed or node path registration. Section §20 now records the Linux VM opt-in implementation, exact successful-start path contract, local-controller device namespace condition, and remaining lack of a live run here. |
 | VNC registration/serving | `ozma-node --vnc-server` | Gap/Partial | **Partial (server green)** | RFB 3.8 (3.3/3.7/3.8), Raw, loopback default, real geometry, key/pointer into the shared sink; live `asyncvnc`/TigerVNC. Optional security type 2 via `--vnc-password-file`; non-loopback binds require a password or `--vnc-allow-unauthenticated`. Registration liveness retracts a stopped listener. Transport is still plaintext (no TLS); password auth is not encryption. Raw only, one source, one shared input sink. |
 | `meeting_detect.py` | `ozma-meeting-detect` | Partial | **Partial** | Optional binary is installed by `install-rust.sh` when built/present; the supervisor can spawn or attach to it, and the controller exposes its status report. It remains on-demand with no system unit by design because it needs the owning user session's calendar and PipeWire access. |
 | `hyperv_node.py`, `wallpaper.py` | `ozma-node` desktop compatibility for wallpaper; no Hyper-V backend | Gap / Partial | **Partial (wallpaper)** | Wallpaper has Linux X11/Wayland providers plus a scoped node controller proxy. Hyper-V remains absent; Windows/macOS wallpaper parity and live validation remain open. |
@@ -1582,3 +1582,36 @@ unchanged. QEMU and `pw-cat` used the same `/run/user/1000/pulse/native`
 server with `XDG_RUNTIME_DIR=/run/user/1000`. The detailed procedure and
 limitations are recorded in
 [`phase4-vban-mic-ingress-report.md`](phase4-vban-mic-ingress-report.md).
+
+
+## 20. VM-local v4l2loopback capture provider (2026-12-03)
+
+The Linux VM profile now accepts explicit `--capture-provider virtual` with
+`--vnc-host`/`--vnc-port`. `--vnc-width`/`--vnc-height`/`--vnc-fps` configure
+the VNC feeder; optional `--virtual-capture-device-number` pins the loopback
+index and `--virtual-capture-card-label` selects the label prefix. The
+`VirtualCaptureProvider` starts one managed v4l2loopback + ffmpeg lifecycle
+before discovery, keeps it alive for the node's capture consumers, and
+registers V4L2 readers that reuse that active device rather than starting
+duplicate feeders. Shutdown stops capture consumers before the provider
+removes its owned loopback device. The node sets `capture_device` only from the
+concrete `/dev/videoN` path returned by successful startup; missing endpoint,
+tool, module, loopback creation, or ffmpeg startup yields no path and no local
+capture fallback.
+
+The `capture_device` registration field describes a path on the **controller
+host** (`controller/state.py`), so this opt-in is useful only when the
+controller and node share the same `/dev` device namespace. The softnode
+supervisor exposes `--virtual-capture-device VM=VIDEO_NUMBER`, which selects
+only the mapped child and pins a unique number. It forwards that child's
+discovered VNC endpoint and provider flags; GPU passthrough and missing-VNC
+cases stay on their existing paths. A target node that does not advertise
+`--virtual-capture-device-number` receives a warning/rejection and never gets
+the `virtual` provider value. A live packaged supervisor run remains
+unvalidated.
+Live device startup was intentionally not attempted in this environment:
+existing `/dev/video0`, `/dev/video1`, `/dev/video10`, and `/dev/video11` were
+present, the v4l2loopback module was loaded, and `v4l2loopback-ctl` was absent.
+No existing device or module state was changed. Fake-runner tests exercise the
+managed lifecycle, rollback, repeated reader opens, configuration, and exact
+registration path behavior.

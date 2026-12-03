@@ -296,6 +296,13 @@ struct Args {
     #[arg(long)]
     vnc_capture: bool,
 
+    /// Opt in to a local v4l2loopback capture device for one VM (`VM=VIDEO_NUMBER`).
+    /// The node advertises `/dev/videoN`, which the controller can consume only
+    /// when it shares the supervisor's device namespace. VM names and numbers
+    /// must be unique; a complete discovered VNC endpoint is required.
+    #[arg(long, value_name = "VM=VIDEO_NUMBER", conflicts_with = "vnc_capture")]
+    virtual_capture_device: Vec<String>,
+
     /// Serve each selected child's capture source as an RFB 3.8/VNC endpoint
     ///
     /// Security is RFB None (no password, TLS, or authentication). The node
@@ -857,6 +864,9 @@ async fn main() -> anyhow::Result<()> {
         },
         vnc: VncChildOptions {
             capture: args.vnc_capture,
+            virtual_capture_devices: parse_virtual_capture_devices(
+                &args.virtual_capture_device,
+            )?,
             server: args.vnc_server,
             bind: args.vnc_bind,
             server_port: args.vnc_server_port,
@@ -1028,6 +1038,22 @@ async fn main() -> anyhow::Result<()> {
         warn!("Meeting detector bridge did not stop within 5s");
     }
     Ok(())
+}
+
+fn parse_virtual_capture_devices(values: &[String]) -> anyhow::Result<HashMap<String, u16>> {
+    let raw = parse_vm_map(values, "--virtual-capture-device")?;
+    let mut parsed = HashMap::new();
+    let mut seen = HashMap::<u16, String>::new();
+    for (vm, value) in raw {
+        let number = value
+            .parse::<u16>()
+            .with_context(|| format!("--virtual-capture-device has invalid video number {value:?} for VM {vm:?}"))?;
+        if let Some(previous) = seen.insert(number, vm.clone()) {
+            bail!("--virtual-capture-device assigns video{number} to both {previous:?} and {vm:?}");
+        }
+        parsed.insert(vm, number);
+    }
+    Ok(parsed)
 }
 
 #[cfg(test)]
@@ -1415,6 +1441,36 @@ mod tests {
             ..ChildOptions::default()
         };
         child.validate().expect("new flag combination is valid");
+    }
+
+    #[test]
+    fn virtual_capture_device_mapping_is_explicit_and_validated() {
+        let args = Args::try_parse_from([
+            "ozma-virtual-node",
+            "--virtual-capture-device",
+            "vm-a=42",
+            "--virtual-capture-device",
+            "vm-b=43",
+        ])
+        .expect("per-VM virtual capture mappings parse");
+        assert_eq!(
+            parse_virtual_capture_devices(&args.virtual_capture_device).unwrap(),
+            HashMap::from([("vm-a".to_owned(), 42), ("vm-b".to_owned(), 43)])
+        );
+
+        assert!(parse_virtual_capture_devices(&["vm-a=nope".to_owned()]).is_err());
+        assert!(parse_virtual_capture_devices(&[
+            "vm-a=42".to_owned(),
+            "vm-b=42".to_owned(),
+        ])
+        .is_err());
+        assert!(Args::try_parse_from([
+            "ozma-virtual-node",
+            "--vnc-capture",
+            "--virtual-capture-device",
+            "vm-a=42",
+        ])
+        .is_err());
     }
 
     #[test]

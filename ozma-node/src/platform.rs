@@ -14,7 +14,10 @@ use ozma_capture::{
     QMP_DEFAULT_MAX_FPS, VNC_DEFAULT_ID,
 };
 #[cfg(target_os = "linux")]
-use ozma_capture::{DBusDisplayConfig, LookingGlassProviderConfig, DBUS_DEFAULT_ID};
+use ozma_capture::{
+    DBusDisplayConfig, LookingGlassProviderConfig, VirtualCaptureProvider,
+    VirtualCaptureProviderConfig, VirtualCaptureConfig, DBUS_DEFAULT_ID,
+};
 use ozma_input::SinkKind;
 use ozma_media::FrameFormat;
 use ozma_qmp::SharedQmpClient;
@@ -43,11 +46,58 @@ pub fn capture_registry_with_qmp_shared(
     config: &NodeConfig,
     shared: Option<&SharedQmpClient>,
 ) -> CaptureRegistry {
+    capture_registry_with_virtual(config, shared, None)
+}
+
+/// Build a registry while reusing a VM virtual-capture provider whose managed
+/// V4L2 lifecycle is started and stopped by `main`.
+#[cfg(target_os = "linux")]
+pub fn capture_registry_with_virtual(
+    config: &NodeConfig,
+    shared: Option<&SharedQmpClient>,
+    virtual_capture: Option<VirtualCaptureProvider>,
+) -> CaptureRegistry {
     match config.profile {
-        NodeProfile::Vm => vm_capture_registry(config, shared),
+        NodeProfile::Vm => vm_capture_registry(config, shared, virtual_capture),
         NodeProfile::Desktop => desktop_capture_registry(config),
         NodeProfile::Hardware => CaptureRegistry::system_with_pipewire(),
     }
+}
+
+/// Construct the explicitly requested same-host VM V4L2 loopback provider.
+/// Configuration resolution performs no I/O; lifecycle startup is a separate
+/// step owned by `main` so it can set registration from the returned path.
+#[cfg(target_os = "linux")]
+pub fn virtual_capture_provider(
+    config: &NodeConfig,
+) -> Result<Option<VirtualCaptureProvider>, String> {
+    if config.vm_providers()?.capture.as_deref() != Some("virtual") {
+        return Ok(None);
+    }
+    let (host, port) = match (config.vnc_host.as_deref(), config.vnc_port) {
+        (Some(host), Some(port)) => (host, port),
+        _ => return Err("--capture-provider virtual requires --vnc-host and --vnc-port".into()),
+    };
+    let mut capture = VirtualCaptureConfig::new(config.name.clone());
+    capture.vnc_host = host.to_owned();
+    capture.vnc_port = port;
+    capture.width = config.vnc_width;
+    capture.height = config.vnc_height;
+    capture.fps = config.vnc_fps;
+    capture.device_number = config.virtual_capture_device_number;
+    capture.card_label_prefix = config.virtual_capture_card_label.clone();
+    Ok(Some(VirtualCaptureProvider::new(
+        VirtualCaptureProviderConfig::new(capture),
+    )))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn capture_registry_with_virtual(
+    config: &NodeConfig,
+    shared: Option<&SharedQmpClient>,
+    _virtual_capture: Option<()>,
+) -> CaptureRegistry {
+    capture_registry_with_qmp_shared(config, shared)
 }
 
 /// Build the capture registry for a desktop node with a pre-resolved portal
@@ -64,8 +114,20 @@ pub fn capture_registry_with_portal(
     shared: Option<&SharedQmpClient>,
     portal: Option<ozma_capture::PortalStream>,
 ) -> CaptureRegistry {
+    capture_registry_with_portal_and_virtual(config, shared, portal, None)
+}
+
+/// Portal-aware registry builder that also accepts the VM's managed virtual
+/// V4L2 provider.
+#[cfg(target_os = "linux")]
+pub fn capture_registry_with_portal_and_virtual(
+    config: &NodeConfig,
+    shared: Option<&SharedQmpClient>,
+    portal: Option<ozma_capture::PortalStream>,
+    virtual_capture: Option<VirtualCaptureProvider>,
+) -> CaptureRegistry {
     match config.profile {
-        NodeProfile::Vm => vm_capture_registry(config, shared),
+        NodeProfile::Vm => vm_capture_registry(config, shared, virtual_capture),
         NodeProfile::Desktop => desktop_capture_registry_with_portal(config, portal),
         NodeProfile::Hardware => CaptureRegistry::system_with_pipewire(),
     }
@@ -275,7 +337,11 @@ fn fake_capture_registry(config: &NodeConfig) -> CaptureRegistry {
     )
 }
 
-fn vm_capture_registry(config: &NodeConfig, shared: Option<&SharedQmpClient>) -> CaptureRegistry {
+fn vm_capture_registry(
+    config: &NodeConfig,
+    shared: Option<&SharedQmpClient>,
+    virtual_capture: Option<ozma_capture::VirtualCaptureProvider>,
+) -> CaptureRegistry {
     let capture = config
         .vm_providers()
         .ok()
@@ -294,6 +360,11 @@ fn vm_capture_registry(config: &NodeConfig, shared: Option<&SharedQmpClient>) ->
             // `NodeConfig::validate` and the resolver reject a partial
             // endpoint; never invent one here.
             _ => CaptureRegistry::new(),
+        },
+        #[cfg(target_os = "linux")]
+        Some("virtual") => match virtual_capture {
+            Some(provider) => CaptureRegistry::new().with(provider),
+            None => CaptureRegistry::new(),
         },
         Some("qmp") => match &config.qmp_socket {
             Some(socket) => {
@@ -744,6 +815,8 @@ mod tests {
             vnc_width: ozma_capture::VNC_DEFAULT_WIDTH,
             vnc_height: ozma_capture::VNC_DEFAULT_HEIGHT,
             vnc_fps: ozma_capture::VNC_DEFAULT_FPS,
+            virtual_capture_device_number: None,
+            virtual_capture_card_label: "Ozma Virtual".to_owned(),
             vnc_server: false,
             vnc_bind: None,
             vnc_server_port: 0,
@@ -938,6 +1011,33 @@ mod tests {
         // An incomplete endpoint never becomes a registry source.
         vm.vnc_port = None;
         assert_eq!(capture_registry(&vm).provider_count(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn virtual_provider_uses_only_explicit_vnc_and_loopback_configuration() {
+        let mut vm = config("hid,video,audio");
+        vm.profile = crate::config::NodeProfile::Vm;
+        vm.provider_overrides.capture = Some("virtual".into());
+        vm.vnc_host = Some("127.0.0.1".into());
+        vm.vnc_port = Some(5912);
+        vm.vnc_width = 1600;
+        vm.vnc_height = 900;
+        vm.vnc_fps = 24;
+        vm.virtual_capture_device_number = Some(29);
+        vm.virtual_capture_card_label = "Ozma Test Capture".into();
+
+        let provider = virtual_capture_provider(&vm).unwrap().unwrap();
+        let capture = &provider.config().capture;
+        assert_eq!(capture.vm_name, "node");
+        assert_eq!(capture.vnc_host, "127.0.0.1");
+        assert_eq!(capture.vnc_port, 5912);
+        assert_eq!((capture.width, capture.height, capture.fps), (1600, 900, 24));
+        assert_eq!(capture.device_number, Some(29));
+        assert_eq!(capture.card_label_prefix, "Ozma Test Capture");
+
+        vm.vnc_port = None;
+        assert!(virtual_capture_provider(&vm).unwrap_err().contains("--vnc-port"));
     }
 
     #[test]

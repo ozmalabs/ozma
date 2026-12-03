@@ -170,7 +170,10 @@ pub struct Args {
     /// Override the profile's video capture provider.
     ///
     /// Desktop: `pipewire` (default), `x11`, `portal`, or `fake` (dev/test).
-    /// VM: `qmp`, `dbus`, `vnc`, `looking-glass`, or `fake`.
+    /// VM: `qmp`, `dbus`, `vnc`, `virtual`, `looking-glass`, or `fake`.
+    /// `virtual` creates a local `/dev/videoN` loopback device and advertises
+    /// that path; it is useful only when the controller shares this device
+    /// namespace with the node.
     #[arg(long, default_value = "")]
     pub capture_provider: String,
 
@@ -260,6 +263,14 @@ pub struct Args {
     /// VNC output frame rate (must be non-zero).
     #[arg(long, env = "OZMA_VNC_FPS", default_value_t = ozma_capture::VNC_DEFAULT_FPS)]
     pub vnc_fps: u32,
+
+    /// Explicit V4L2 loopback device number for `--capture-provider virtual`.
+    #[arg(long, env = "OZMA_VIRTUAL_CAPTURE_DEVICE_NUMBER")]
+    pub virtual_capture_device_number: Option<u16>,
+
+    /// Card-label prefix used to identify this VM's loopback device.
+    #[arg(long, env = "OZMA_VIRTUAL_CAPTURE_CARD_LABEL", default_value = "Ozma Virtual")]
+    pub virtual_capture_card_label: String,
 
     /// Serve this node's first capture source as an RFB 3.8/VNC endpoint.
     ///
@@ -2497,6 +2508,8 @@ async fn run() -> std::process::ExitCode {
         vnc_width: args.vnc_width,
         vnc_height: args.vnc_height,
         vnc_fps: args.vnc_fps,
+        virtual_capture_device_number: args.virtual_capture_device_number,
+        virtual_capture_card_label: args.virtual_capture_card_label.clone(),
         vnc_server: args.vnc_server,
         vnc_bind: args.vnc_bind.clone(),
         vnc_server_port: args.vnc_server_port,
@@ -2872,8 +2885,17 @@ async fn run() -> std::process::ExitCode {
         );
     }
 
-    // Capture: hardware keeps V4L2/PipeWire; a VM uses only its QMP or VNC
-    // display. A VM without either flag gets an empty registry so it never
+    #[cfg(target_os = "linux")]
+    let mut virtual_capture_provider = match platform::virtual_capture_provider(&config) {
+        Ok(provider) => provider,
+        Err(error) => {
+            error!("Invalid virtual capture configuration: {error}");
+            std::process::exit(2);
+        }
+    };
+
+    // Capture: hardware keeps V4L2/PipeWire; a VM uses only its configured
+    // display provider. A VM without capture flags gets an empty registry so it never
     // advertises host hardware it does not own. QMP display sources share the
     // control client above, so HLS and snapshots serialize their screendumps.
     //
@@ -2964,7 +2986,12 @@ async fn run() -> std::process::ExitCode {
             }
             _ => None,
         };
-        platform::capture_registry_with_portal(&config, shared_qmp.as_ref(), portal_stream)
+        platform::capture_registry_with_portal_and_virtual(
+            &config,
+            shared_qmp.as_ref(),
+            portal_stream,
+            virtual_capture_provider.clone(),
+        )
     };
     #[cfg(not(target_os = "linux"))]
     let capture_registry = platform::capture_registry_with_qmp_shared(&config, shared_qmp.as_ref());
@@ -2972,6 +2999,40 @@ async fn run() -> std::process::ExitCode {
     // slot. A `POST /display/select` swaps it only after every running pipeline
     // restarted from the new `Console_N`; a failed switch leaves the old
     // registry in place.
+    #[cfg(target_os = "linux")]
+    if let Some(provider) = virtual_capture_provider.as_ref() {
+        match provider.start_managed() {
+            Ok(path) => {
+                let exact_path = path.to_string_lossy().into_owned();
+                match started_virtual_capture_registration(Some(path.as_path())) {
+                    Ok(Some(registration_path)) => {
+                        args.capture_device = Some(registration_path.clone());
+                        config.capture_device = Some(registration_path);
+                    }
+                    Ok(None) => unreachable!("a successful start returns a path"),
+                    Err(error) => {
+                        error!(error, "virtual capture returned an invalid device path");
+                        let _ = provider.stop_managed();
+                    }
+                }
+                info!(
+                    device = %exact_path,
+                    vnc_host = ?config.vnc_host,
+                    vnc_port = ?config.vnc_port,
+                    "managed virtual capture is active; advertising the concrete local V4L2 path"
+                );
+            }
+            Err(error) => {
+                args.capture_device = None;
+                config.capture_device = None;
+                warn!(
+                    error = %error,
+                    "virtual capture failed to start; no capture_device path is advertised and no fallback is selected"
+                );
+                virtual_capture_provider = None;
+            }
+        }
+    }
     let registry_slot = Arc::new(RwLock::new(capture_registry.clone()));
     if config.profile == NodeProfile::Vm && !vm_providers.has_capture() {
         warn!(
@@ -5794,6 +5855,19 @@ async fn run() -> std::process::ExitCode {
         shutdown::stop_task(task, name).await;
     }
 
+    // Capture pipelines are stopped above before the shared virtual source is
+    // torn down. This owner is the sole ffmpeg/loopback lifecycle; registry
+    // opens only opened V4L2 readers against it.
+    #[cfg(target_os = "linux")]
+    if let Some(provider) = virtual_capture_provider.as_ref() {
+        let provider = provider.clone();
+        match tokio::task::spawn_blocking(move || provider.stop_managed()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => warn!(error = %error, "virtual capture cleanup failed"),
+            Err(error) => warn!(error = %error, "virtual capture cleanup worker failed"),
+        }
+    }
+
     // Close the shared QMP control socket only after the pipelines stopped
     // using it. This is best-effort and bounded: QEMU may already be gone.
     if let Some(shared) = shared_qmp.as_ref() {
@@ -6138,6 +6212,29 @@ fn capture_source_selection(config: &NodeConfig) -> Option<String> {
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
+}
+
+/// Advertise only a concrete `/dev/videoN` returned by the successfully
+/// started virtual provider. A failed or absent start clears the field.
+fn started_virtual_capture_registration(
+    path: Option<&std::path::Path>,
+) -> Result<Option<String>, String> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let valid = path.is_absolute()
+        && path.parent() == Some(std::path::Path::new("/dev"))
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+            name.strip_prefix("video")
+                .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        });
+    if !valid {
+        return Err(format!(
+            "virtual capture returned `{}` instead of a concrete /dev/videoN path",
+            path.display()
+        ));
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// Default WebRTC signaling socket. `/tmp` is writable without extra
@@ -7294,6 +7391,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn virtual_capture_registration_uses_only_a_started_device_path() {
+        assert_eq!(
+            started_virtual_capture_registration(Some(std::path::Path::new("/dev/video23")))
+                .unwrap()
+                .as_deref(),
+            Some("/dev/video23")
+        );
+        assert_eq!(started_virtual_capture_registration(None).unwrap(), None);
+        assert!(started_virtual_capture_registration(Some(std::path::Path::new("/dev/video")))
+            .is_err());
+        assert!(started_virtual_capture_registration(Some(std::path::Path::new("/dev/video23x")))
+            .is_err());
+        assert!(started_virtual_capture_registration(Some(std::path::Path::new("video23")))
+            .is_err());
+    }
+
+    #[test]
     fn bounded_text_reader_rejects_oversized_and_invalid_input() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model");
@@ -7734,6 +7848,41 @@ mod tests {
     }
 
     #[test]
+    fn virtual_capture_cli_parses_explicit_device_and_label_configuration() {
+        let defaults = parse_args(["ozma-node"]);
+        assert_eq!(defaults.virtual_capture_device_number, None);
+        assert_eq!(defaults.virtual_capture_card_label, "Ozma Virtual");
+
+        let args = parse_args([
+            "ozma-node",
+            "--profile",
+            "vm",
+            "--capture-provider",
+            "virtual",
+            "--vnc-host",
+            "127.0.0.1",
+            "--vnc-port",
+            "5903",
+            "--vnc-width",
+            "1280",
+            "--vnc-height",
+            "720",
+            "--vnc-fps",
+            "25",
+            "--virtual-capture-device-number",
+            "23",
+            "--virtual-capture-card-label",
+            "Ozma Screen",
+        ]);
+        assert_eq!(args.capture_provider, "virtual");
+        assert_eq!(args.vnc_host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(args.vnc_port, Some(5903));
+        assert_eq!((args.vnc_width, args.vnc_height, args.vnc_fps), (1280, 720, 25));
+        assert_eq!(args.virtual_capture_device_number, Some(23));
+        assert_eq!(args.virtual_capture_card_label, "Ozma Screen");
+    }
+
+    #[test]
     fn hls_pixel_format_flags_resolve_and_reject_conflicts() {
         assert_eq!(
             resolve_hls_pixel_format(None, false, false).unwrap(),
@@ -8023,6 +8172,22 @@ mod tests {
         assert!(!txt.contains_key("camera_streams"));
         assert!(!txt.contains_key("frigate_host"));
         assert!(!txt.contains_key("sunshine_port"));
+    }
+
+    #[test]
+    fn virtual_capture_registration_emits_the_provider_returned_path_exactly() {
+        let mut args = parse_args(["ozma-node", "--profile", "vm"]);
+        args.capture_device = started_virtual_capture_registration(Some(
+            std::path::Path::new("/dev/video23"),
+        ))
+        .unwrap();
+        let extras = registration::RegistrationExtras::resolve(None, None, None, None);
+        let txt = build_txt(&args, "192.0.2.10", &extras);
+        assert_eq!(txt["capture_device"], "/dev/video23");
+
+        args.capture_device = started_virtual_capture_registration(None).unwrap();
+        let txt = build_txt(&args, "192.0.2.10", &extras);
+        assert_eq!(txt["capture_device"], "");
     }
 
     #[test]
