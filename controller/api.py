@@ -32,7 +32,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api_models import (
     CameraListResponse,
@@ -62,7 +62,12 @@ from auth import (
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
-from mesh_ca import MeshCaError, MeshCaIssuer
+from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
+from mesh_enrollment import (
+    MeshEnrollmentError,
+    MeshEnrollmentTokenStore,
+    normalise_key_fingerprint,
+)
 from mesh_revocations import (
     DEFAULT_FEED_TTL_SECONDS,
     MeshRevocationError,
@@ -359,12 +364,31 @@ class DirectRegisterRequest(BaseModel):
     # nodes. A malformed or foreign CSR never fails registration.
     mesh_ca_csr: str = ""
     mesh_node_id: str = ""
+    # Operator-provisioned one-time token authorising a mesh CA signature.
+    # Registration is auth-exempt, but without this token the CSR is ignored
+    # and no certificate is issued.
+    mesh_enrollment_token: str = ""
+
+    @field_validator("mesh_node_id")
+    @classmethod
+    def _mesh_node_id_is_dns_safe(cls, value: str) -> str:
+        text = (value or "").strip()
+        if not text:
+            return ""
+        try:
+            return validate_node_id(text)
+        except MeshCaError as error:
+            raise ValueError(str(error)) from error
 
 
 class MeshCaEnrollRequest(BaseModel):
-    """Node PKCS#10 CSR enrollment before (or during) registration."""
+    """Node PKCS#10 CSR enrollment before (or during) registration.
 
-    node_id: str
+    ``node_id`` is accepted for diagnostics only; the signing identity always
+    comes from the one-time enrollment token.
+    """
+
+    node_id: str = ""
     csr: str
 
 
@@ -405,12 +429,20 @@ class MeshCaOverlapRequest(BaseModel):
 
 
 class MeshEnrollmentTokenRequest(BaseModel):
-    """Provision a node bearer token used for mesh enrollment and prefetch."""
+    """Provision one single-use mesh CA enrollment token.
+
+    The token is bound to ``node_id`` and to the CSR public key supplied as
+    ``csr`` (preferred) or as a precomputed SPKI SHA-256
+    ``public_key_fingerprint``. It is returned once, expires, and is consumed
+    by the first successful enrollment.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     node_id: str
-    token: str = ""
+    ttl_seconds: int = 60 * 60
+    csr: str = ""
+    public_key_fingerprint: str = ""
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -546,6 +578,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if _mesh_ca_issuer is not None
         else None
     )
+    # One-time enrollment tokens live beside the CA. Only their SHA-256
+    # digests are persisted; the plaintext is returned once by the admin
+    # provisioning endpoint.
+    _mesh_enrollment_tokens = (
+        MeshEnrollmentTokenStore(_mesh_ca_issuer.directory)
+        if _mesh_ca_issuer is not None
+        else None
+    )
     clipboard_sync = ClipboardSyncQueue()
 
     def _node_bearer_identity(request: Request) -> str:
@@ -607,6 +647,54 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             # Issuance must not fail because the audit ledger is unavailable;
             # the certificate itself is valid. Log only the typed code.
             log.warning("Mesh CA issuance ledger write failed: %s", error.code)
+
+    def _bearer_token(request: Request) -> str:
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("bearer "):
+            return ""
+        return header[7:].strip()
+
+    def _issuance_from_token(token: str, csr_pem: str) -> Any:
+        """Validate a one-time token, consume it, and sign the CSR.
+
+        The token's node id and public-key fingerprint are authoritative; the
+        CSR must match both. Consumption happens after CSR validation but
+        before signing, so a replay cannot produce a second certificate.
+        """
+        if _mesh_ca_issuer is None or _mesh_enrollment_tokens is None:
+            raise MeshEnrollmentError(
+                "mesh_ca_not_configured", "the controller mesh CA is not configured"
+            )
+        grant = _mesh_enrollment_tokens.lookup(token)
+        identity = inspect_csr(csr_pem, grant.node_id)
+        if identity.public_key_fingerprint != grant.key_fingerprint:
+            raise MeshEnrollmentError(
+                "mesh_enrollment_token_key_mismatch",
+                "enrollment token is bound to a different CSR public key",
+            )
+        _mesh_enrollment_tokens.redeem(
+            token,
+            node_id=grant.node_id,
+            key_fingerprint=identity.public_key_fingerprint,
+        )
+        issued = _mesh_ca_issuer.sign_csr(csr_pem, grant.node_id)
+        _record_issued(issued)
+        return issued
+
+    def _enrollment_http_error(error: MeshEnrollmentError) -> HTTPException:
+        if error.code in {
+            "mesh_enrollment_token_node_mismatch",
+            "mesh_enrollment_token_key_mismatch",
+        }:
+            status = 403
+        elif error.code == "mesh_ca_not_configured":
+            status = 404
+        else:
+            status = 401
+        return HTTPException(
+            status_code=status,
+            detail={"code": error.code, "message": str(error)},
+        )
 
 
     def _node_headers(node: Any | None = None) -> dict[str, str]:
@@ -1668,18 +1756,37 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     "TURN credentials not issued for %s: %s", node.id, error.code
                 )
         if _mesh_ca_issuer is not None and req.mesh_ca_csr.strip():
-            mesh_node_id = req.mesh_node_id.strip() or req.id
-            try:
-                issued = _mesh_ca_issuer.sign_csr(req.mesh_ca_csr, mesh_node_id)
-                _record_issued(issued)
-                response.update(issued.to_dict())
-            except MeshCaError as error:
-                # A bad CSR must not fail registration; the node keeps its
-                # existing (self-signed or CA-issued) identity and reports the
-                # explicit trust mode. Never log CSR contents or key material.
+            mesh_node_id = req.mesh_node_id.strip() or req.id.strip()
+            enrollment_token = req.mesh_enrollment_token.strip()
+            if not enrollment_token:
+                # Auth-exempt registration may not mint a certificate on its
+                # own. Only an operator-provisioned one-time token authorises a
+                # signature; plain registration still succeeds without a cert.
                 log.warning(
-                    "Mesh CA certificate not issued for %s: %s", node.id, error.code
+                    "Mesh CA certificate not issued for %s: mesh_enrollment_token_required",
+                    node.id,
                 )
+            else:
+                try:
+                    grant = _mesh_enrollment_tokens.lookup(enrollment_token)
+                    if grant.node_id != mesh_node_id:
+                        raise MeshEnrollmentError(
+                            "mesh_enrollment_token_node_mismatch",
+                            "enrollment token is bound to a different node id",
+                        )
+                    issued = _issuance_from_token(
+                        enrollment_token, req.mesh_ca_csr
+                    )
+                    response.update(issued.to_dict())
+                except (MeshCaError, MeshEnrollmentError) as error:
+                    # A bad token or CSR must not fail registration; the node
+                    # keeps its existing identity and reports the explicit
+                    # trust mode. Never log CSR contents or key material.
+                    log.warning(
+                        "Mesh CA certificate not issued for %s: %s",
+                        node.id,
+                        error.code,
+                    )
         return response
 
     @app.get("/api/v1/mesh/ca")
@@ -1697,16 +1804,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/mesh/ca/enroll")
     async def mesh_ca_enroll(request: Request, req: MeshCaEnrollRequest) -> dict[str, Any]:
-        """Sign a node CSR before the mesh QUIC listener binds.
+        """Sign a node CSR authorised by an operator one-time enrollment token.
 
-        Nodes use this when they have no CA-issued identity yet; the same
-        certificate fields are also returned by direct registration. A CSR
-        whose CN/SAN is not exactly `node_id` is rejected with a typed code.
-        With controller auth enabled the caller must present its node bearer
-        token; registration remains the auth-exempt bootstrap path.
+        The token's bound node id and CSR public-key fingerprint are
+        authoritative; ``req.node_id`` is only checked for an accidental
+        mismatch and is never used for the certificate. The token is consumed
+        before signing, so replayed or concurrent requests cannot mint twice.
         """
-        _require_mesh_node(request)
-        if _mesh_ca_issuer is None:
+        if _mesh_ca_issuer is None or _mesh_enrollment_tokens is None:
             raise HTTPException(
                 status_code=404,
                 detail={
@@ -1714,14 +1819,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     "message": "the controller mesh CA is not configured",
                 },
             )
+        token = _bearer_token(request)
+        if not token:
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "mesh_enrollment_token_required",
+                    "message": "a one-time mesh enrollment token is required",
+                },
+            )
         try:
-            issued = _mesh_ca_issuer.sign_csr(req.csr, req.node_id)
+            grant = _mesh_enrollment_tokens.lookup(token)
+            requested = req.node_id.strip()
+            if requested and requested != grant.node_id:
+                raise MeshEnrollmentError(
+                    "mesh_enrollment_token_node_mismatch",
+                    "enrollment token is bound to a different node id",
+                )
+            issued = _issuance_from_token(token, req.csr)
+        except MeshEnrollmentError as error:
+            raise _enrollment_http_error(error) from error
         except MeshCaError as error:
             raise HTTPException(
                 status_code=400,
                 detail={"code": error.code, "message": str(error)},
             ) from error
-        _record_issued(issued)
         return {"ok": True, **issued.to_dict()}
 
     @app.get("/api/v1/mesh/ca/revocations")
@@ -1896,37 +2018,92 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def mesh_enrollment_token(
         request: Request, req: MeshEnrollmentTokenRequest
     ) -> dict[str, Any]:
-        """Provision/rotate the bearer token a node uses for mesh enrollment.
+        """Provision one single-use, node- and key-bound enrollment token (admin).
 
-        This endpoint is admin-only and works before the node has registered,
-        unlike ``/api/v1/nodes/{id}/token``. The generated token is returned
-        once; the node persists it and sends it on enrollment, revocation-feed
-        and TURN-credential requests. Never log the response.
+        The token is returned exactly once and stored only as a SHA-256 digest
+        in ``mesh-enrollment-tokens.json`` (``0600``). Supply the CSR (or its
+        SPKI SHA-256) so the token cannot be replayed with a different key.
         """
         _require_scope(request, SCOPE_ADMIN)
-        node_id = req.node_id.strip()
-        if not node_id:
+        if _mesh_ca_issuer is None or _mesh_enrollment_tokens is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            node_id = validate_node_id(req.node_id)
+        except MeshCaError as error:
             raise HTTPException(
                 status_code=400,
-                detail={"code": "mesh_node_id_invalid", "message": "node_id is required"},
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        csr_fingerprint = ""
+        if req.csr.strip():
+            try:
+                csr_fingerprint = inspect_csr(req.csr, node_id).public_key_fingerprint
+            except MeshCaError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": error.code, "message": str(error)},
+                ) from error
+        supplied_fingerprint = ""
+        if req.public_key_fingerprint.strip():
+            try:
+                supplied_fingerprint = normalise_key_fingerprint(
+                    req.public_key_fingerprint
+                )
+            except MeshEnrollmentError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": error.code, "message": str(error)},
+                ) from error
+        if (
+            csr_fingerprint
+            and supplied_fingerprint
+            and csr_fingerprint != supplied_fingerprint
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "mesh_enrollment_key_mismatch",
+                    "message": "CSR public key does not match the supplied fingerprint",
+                },
             )
-        supplied = req.token.strip()
-        token = supplied or secrets.token_urlsafe(32)
-        changed = state.set_node_token(node_id, token, source="enrollment")
-        result: dict[str, Any] = {
+        key_fingerprint = csr_fingerprint or supplied_fingerprint
+        if not key_fingerprint:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "mesh_enrollment_key_required",
+                    "message": "supply the node CSR or its public-key fingerprint",
+                },
+            )
+        try:
+            token, grant = _mesh_enrollment_tokens.issue(
+                node_id,
+                key_fingerprint,
+                ttl_seconds=req.ttl_seconds,
+            )
+        except MeshEnrollmentError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        return {
             "ok": True,
-            "node_id": node_id,
-            "changed": changed,
-            "source": "enrollment",
-            **state.token_metadata(node_id),
+            "node_id": grant.node_id,
+            "public_key_fingerprint": grant.key_fingerprint,
+            "expires_at": grant.expires_at.isoformat().replace("+00:00", "Z"),
+            "token": token,
+            "token_returned_once": True,
+            "notice": (
+                "Store this one-time token on the node now; it is not returned "
+                "again and is consumed by the first successful enrollment."
+            ),
         }
-        if not supplied:
-            result["token"] = token
-            result["token_returned_once"] = True
-            result["notice"] = (
-                "Store this token on the node now; it is not returned again."
-            )
-        return result
 
     @app.post("/api/v1/nodes/heartbeat")
     async def node_heartbeat(body: dict) -> dict[str, Any]:

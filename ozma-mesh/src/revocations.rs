@@ -66,6 +66,26 @@ struct WireFeed {
     signature: String,
     #[serde(default)]
     signature_algorithm: String,
+    /// Additional signatures over the same revocation set, each over its own
+    /// canonical payload because ``key_id`` is part of the signed body. During
+    /// a CA rotation overlap the controller includes both current and previous
+    /// CA signatures so nodes trusting either anchor can verify the feed.
+    #[serde(default)]
+    signatures: Vec<WireSignature>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct WireSignature {
+    #[serde(default)]
+    key_id: String,
+    #[serde(default)]
+    content_hash: String,
+    #[serde(default)]
+    signed_payload: String,
+    #[serde(default)]
+    signature: String,
+    #[serde(default)]
+    signature_algorithm: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -107,75 +127,31 @@ impl RevocationFeed {
                 wire.version
             )));
         }
-        if wire.signature_algorithm != REVOCATION_SIGNATURE_ALGORITHM {
-            return Err(MeshError::RevocationFeedInvalid(format!(
-                "unsupported signature algorithm {:?}",
-                wire.signature_algorithm
-            )));
-        }
-        let payload = B64.decode(wire.signed_payload.trim()).map_err(|error| {
-            MeshError::RevocationFeedInvalid(format!("decode signed payload: {error}"))
-        })?;
-        let signature = B64.decode(wire.signature.trim()).map_err(|error| {
-            MeshError::RevocationFeedInvalid(format!("decode feed signature: {error}"))
-        })?;
-        let expected_hash = sha256_hex(&payload);
-        if !expected_hash.eq_ignore_ascii_case(wire.content_hash.trim()) {
-            return Err(MeshError::RevocationFeedInvalid(
-                "content_hash does not match the signed payload".to_owned(),
-            ));
-        }
         let ca_fingerprint = sha256_hex(ca_certificate_der);
-        if !ca_fingerprint.eq_ignore_ascii_case(wire.key_id.trim()) {
-            return Err(MeshError::RevocationFeedInvalid(format!(
-                "feed key_id {} does not match the trusted CA {}",
-                wire.key_id.trim(),
-                ca_fingerprint
-            )));
-        }
-        verify_ecdsa_p256(ca_certificate_der, &payload, &signature)?;
-
-        let body: WireBody = serde_json::from_slice(&payload).map_err(|error| {
-            MeshError::RevocationFeedInvalid(format!("parse signed body: {error}"))
-        })?;
-        if body.version != REVOCATION_FEED_VERSION
-            || body.issued_at != wire.issued_at
-            || body.expires_at != wire.expires_at
-            || !body.key_id.eq_ignore_ascii_case(wire.key_id.trim())
-        {
-            return Err(MeshError::RevocationFeedInvalid(
-                "outer feed fields do not match the signed body".to_owned(),
-            ));
-        }
-        let issued_at = parse_epoch(&body.issued_at)?;
-        let expires_at = parse_epoch(&body.expires_at)?;
-        if expires_at <= issued_at {
-            return Err(MeshError::RevocationFeedInvalid(
-                "feed expires_at must be after issued_at".to_owned(),
-            ));
-        }
-        let mut revoked = Vec::with_capacity(body.revoked.len());
-        for entry in body.revoked {
-            let fingerprint =
-                format_certificate_fingerprint(&parse_certificate_fingerprint(&entry.fingerprint)?);
-            let serial = normalise_serial(&entry.serial)?;
-            revoked.push(RevokedLeaf {
-                fingerprint,
-                serial,
-                reason: entry.reason.chars().take(512).collect(),
-            });
-        }
-        revoked.sort_by(|left, right| {
-            (left.serial.as_str(), left.fingerprint.as_str())
-                .cmp(&(right.serial.as_str(), right.fingerprint.as_str()))
+        // The legacy top-level signature is the primary candidate; the
+        // optional ``signatures`` array carries one entry per CA key during a
+        // rotation overlap. Any candidate that verifies against the trusted CA
+        // and describes the same feed is accepted.
+        let mut candidates = Vec::with_capacity(1 + wire.signatures.len());
+        candidates.push(WireSignature {
+            key_id: wire.key_id.clone(),
+            content_hash: wire.content_hash.clone(),
+            signed_payload: wire.signed_payload.clone(),
+            signature: wire.signature.clone(),
+            signature_algorithm: wire.signature_algorithm.clone(),
         });
-        Ok(Self {
-            issued_at,
-            expires_at,
-            key_id: ca_fingerprint,
-            content_hash: expected_hash,
-            revoked,
-        })
+        candidates.extend(wire.signatures.iter().cloned());
+
+        let mut last_error = None;
+        for candidate in &candidates {
+            match verify_candidate(&wire, candidate, &ca_fingerprint, ca_certificate_der) {
+                Ok(feed) => return Ok(feed),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        Err(last_error.unwrap_or_else(|| {
+            MeshError::RevocationFeedInvalid("feed has no signature".to_owned())
+        }))
     }
 
     /// Reject a feed whose validity window has passed.
@@ -254,6 +230,84 @@ impl RevocationFeed {
                 config.revoked_serials.len(),
             ))
     }
+}
+
+/// Verify one signature candidate against the trusted CA.
+fn verify_candidate(
+    wire: &WireFeed,
+    candidate: &WireSignature,
+    ca_fingerprint: &str,
+    ca_certificate_der: &[u8],
+) -> Result<RevocationFeed> {
+    if candidate.signature_algorithm != REVOCATION_SIGNATURE_ALGORITHM {
+        return Err(MeshError::RevocationFeedInvalid(format!(
+            "unsupported signature algorithm {:?}",
+            candidate.signature_algorithm
+        )));
+    }
+    let payload = B64
+        .decode(candidate.signed_payload.trim())
+        .map_err(|error| {
+            MeshError::RevocationFeedInvalid(format!("decode signed payload: {error}"))
+        })?;
+    let signature = B64.decode(candidate.signature.trim()).map_err(|error| {
+        MeshError::RevocationFeedInvalid(format!("decode feed signature: {error}"))
+    })?;
+    let expected_hash = sha256_hex(&payload);
+    if !expected_hash.eq_ignore_ascii_case(candidate.content_hash.trim()) {
+        return Err(MeshError::RevocationFeedInvalid(
+            "content_hash does not match the signed payload".to_owned(),
+        ));
+    }
+    if !ca_fingerprint.eq_ignore_ascii_case(candidate.key_id.trim()) {
+        return Err(MeshError::RevocationFeedInvalid(format!(
+            "feed key_id {} does not match the trusted CA {}",
+            candidate.key_id.trim(),
+            ca_fingerprint
+        )));
+    }
+    verify_ecdsa_p256(ca_certificate_der, &payload, &signature)?;
+
+    let body: WireBody = serde_json::from_slice(&payload)
+        .map_err(|error| MeshError::RevocationFeedInvalid(format!("parse signed body: {error}")))?;
+    if body.version != REVOCATION_FEED_VERSION
+        || body.issued_at != wire.issued_at
+        || body.expires_at != wire.expires_at
+        || !body.key_id.eq_ignore_ascii_case(candidate.key_id.trim())
+    {
+        return Err(MeshError::RevocationFeedInvalid(
+            "outer feed fields do not match the signed body".to_owned(),
+        ));
+    }
+    let issued_at = parse_epoch(&body.issued_at)?;
+    let expires_at = parse_epoch(&body.expires_at)?;
+    if expires_at <= issued_at {
+        return Err(MeshError::RevocationFeedInvalid(
+            "feed expires_at must be after issued_at".to_owned(),
+        ));
+    }
+    let mut revoked = Vec::with_capacity(body.revoked.len());
+    for entry in body.revoked {
+        let fingerprint =
+            format_certificate_fingerprint(&parse_certificate_fingerprint(&entry.fingerprint)?);
+        let serial = normalise_serial(&entry.serial)?;
+        revoked.push(RevokedLeaf {
+            fingerprint,
+            serial,
+            reason: entry.reason.chars().take(512).collect(),
+        });
+    }
+    revoked.sort_by(|left, right| {
+        (left.serial.as_str(), left.fingerprint.as_str())
+            .cmp(&(right.serial.as_str(), right.fingerprint.as_str()))
+    });
+    Ok(RevocationFeed {
+        issued_at,
+        expires_at,
+        key_id: ca_fingerprint.to_owned(),
+        content_hash: expected_hash,
+        revoked,
+    })
 }
 
 /// Check whether a DER leaf is revoked by fingerprint or serial.
@@ -363,13 +417,13 @@ mod tests {
         (certificate.der().to_vec(), key.serialize_der())
     }
 
-    fn signed_feed(
+    fn signature_entry(
         ca_der: &[u8],
         ca_key_der: &[u8],
         issued_at: &str,
         expires_at: &str,
         revoked: &[RevokedLeaf],
-    ) -> Vec<u8> {
+    ) -> serde_json::Value {
         let key_id = sha256_hex(ca_der);
         let body = serde_json::json!({
             "version": 1,
@@ -388,16 +442,65 @@ mod tests {
         )
         .expect("key pair");
         let signature = key.sign(&rng, &payload).expect("sign");
-        serde_json::to_vec(&serde_json::json!({
-            "version": 1,
-            "issued_at": issued_at,
-            "expires_at": expires_at,
+        serde_json::json!({
             "key_id": key_id,
-            "revoked": revoked,
             "content_hash": sha256_hex(&payload),
             "signed_payload": B64.encode(&payload),
             "signature": B64.encode(signature.as_ref()),
             "signature_algorithm": "ecdsa-p256-sha256",
+        })
+    }
+
+    fn signed_feed(
+        ca_der: &[u8],
+        ca_key_der: &[u8],
+        issued_at: &str,
+        expires_at: &str,
+        revoked: &[RevokedLeaf],
+    ) -> Vec<u8> {
+        let entry = signature_entry(ca_der, ca_key_der, issued_at, expires_at, revoked);
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "issued_at": issued_at,
+            "expires_at": expires_at,
+            "key_id": entry["key_id"],
+            "revoked": revoked,
+            "content_hash": entry["content_hash"],
+            "signed_payload": entry["signed_payload"],
+            "signature": entry["signature"],
+            "signature_algorithm": entry["signature_algorithm"],
+        }))
+        .expect("feed")
+    }
+
+    fn dual_signed_feed(
+        primary_der: &[u8],
+        primary_key_der: &[u8],
+        previous_der: &[u8],
+        previous_key_der: &[u8],
+        issued_at: &str,
+        expires_at: &str,
+        revoked: &[RevokedLeaf],
+    ) -> Vec<u8> {
+        let primary = signature_entry(primary_der, primary_key_der, issued_at, expires_at, revoked);
+        let previous = signature_entry(
+            previous_der,
+            previous_key_der,
+            issued_at,
+            expires_at,
+            revoked,
+        );
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "issued_at": issued_at,
+            "expires_at": expires_at,
+            "key_id": primary["key_id"],
+            "revoked": revoked,
+            "content_hash": primary["content_hash"],
+            "signed_payload": primary["signed_payload"],
+            "signature": primary["signature"],
+            "signature_algorithm": primary["signature_algorithm"],
+            "signatures": [primary, previous],
         }))
         .expect("feed")
     }
@@ -480,6 +583,47 @@ mod tests {
         );
         let error = RevocationFeed::verify(&json, &other).expect_err("wrong CA");
         assert!(matches!(error, MeshError::RevocationFeedInvalid(_)));
+    }
+
+    #[test]
+    fn dual_signed_overlap_feed_verifies_with_old_or_new_ca() {
+        let (new_ca, new_key) = test_ca();
+        let (old_ca, old_key) = test_ca();
+        let leaf = RevokedLeaf {
+            serial: "0b".to_owned(),
+            fingerprint: "CD".repeat(32),
+            reason: "overlap".to_owned(),
+        };
+        let json = dual_signed_feed(
+            &new_ca,
+            &new_key,
+            &old_ca,
+            &old_key,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:05:00Z",
+            std::slice::from_ref(&leaf),
+        );
+
+        let new_feed = RevocationFeed::verify(&json, &new_ca).expect("new CA");
+        let old_feed = RevocationFeed::verify(&json, &old_ca).expect("old CA");
+        assert_eq!(new_feed.revoked, old_feed.revoked);
+        assert_eq!(new_feed.key_id, sha256_hex(&new_ca));
+        assert_eq!(old_feed.key_id, sha256_hex(&old_ca));
+        assert_eq!(new_feed.revoked[0].fingerprint, "cd".repeat(32));
+
+        // Break the new-CA signature: a node trusting the previous CA still
+        // accepts the feed through the remaining valid signature, while a node
+        // trusting only the new CA fails closed.
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        let bad_signature = serde_json::json!(B64.encode(b"not-a-signature"));
+        value["signature"] = bad_signature.clone();
+        value["signatures"][0]["signature"] = bad_signature;
+        let tampered = serde_json::to_vec(&value).unwrap();
+        assert!(RevocationFeed::verify(&tampered, &old_ca).is_ok());
+        assert!(RevocationFeed::verify(&tampered, &new_ca).is_err());
+
+        let (other, _) = test_ca();
+        assert!(RevocationFeed::verify(&json, &other).is_err());
     }
 
     #[test]

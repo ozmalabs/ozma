@@ -370,16 +370,22 @@ Enrollment endpoints:
 | Endpoint | Behaviour |
 |---|---|
 | `GET /api/v1/mesh/ca` | Public CA status: certificate PEM, fingerprint, CA expiry, chain and `previous_ca_not_after` during an overlap; `404 mesh_ca_not_configured` when disabled |
-| `POST /api/v1/mesh/ca/enroll` | Node bearer token required when auth is enabled; `{node_id, csr}` returns `mesh_ca_certificate`, `mesh_ca_chain`, `mesh_ca_expires_at`, `mesh_ca_not_after`, `mesh_ca_fingerprint` and, during overlap, `previous_ca_not_after` |
+| `POST /api/v1/mesh/ca/enroll` | One-time enrollment token required (always, even with controller auth disabled); `{csr}` returns `mesh_ca_certificate`, `mesh_ca_chain`, `mesh_ca_expires_at`, `mesh_ca_not_after`, `mesh_ca_fingerprint` and, during overlap, `previous_ca_not_after`. The signing identity and key binding come from the token; a supplied `node_id` is only checked for mismatch |
 | `GET /api/v1/mesh/ca/revocations` | Node bearer token required when auth is enabled; returns the CA-signed revocation feed |
 | `POST /api/v1/mesh/ca/revoke`, `/unrevoke` | Admin; revoke/unrevoke by `node_id` (latest ledger leaf), `fingerprint`, or `serial` |
 | `POST /api/v1/mesh/ca/rotate` | Admin; rotate the CA with `overlap_seconds` (default 7 days) |
 | `POST /api/v1/mesh/ca/overlap` | Admin; set/clear the previous-CA overlap (`0` clears) |
-| `POST /api/v1/mesh/ca/enrollment-token` | Admin; provision/rotate a node bearer token before first registration |
-| `POST /api/v1/nodes/register` | Auth-exempt bootstrap; accepts optional `mesh_ca_csr` + `mesh_node_id`, refreshes a supplied `api_token`, and may return a one-time `node_enrollment_token` |
+| `POST /api/v1/mesh/ca/enrollment-token` | Admin; create a single-use token bound to `node_id` and the CSR public key (supply `csr` or its SPKI SHA-256), with `ttl_seconds`; the token is returned once and only its SHA-256 digest is persisted |
+| `POST /api/v1/nodes/register` | Auth-exempt bootstrap; plain registration still works but never grants a certificate. A CSR is signed only when the body also carries a valid `mesh_enrollment_token` bound to the same node id and key; may return a node bearer token (not an enrollment grant) |
+
+A mesh node id must be a single lowercase DNS label
+`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`; wildcards, slashes, spaces, dots, empty
+and uppercase ids are rejected before a token is created or a CSR is signed.
+Registration also rejects an unsafe `mesh_node_id` field, while legacy mDNS
+`id` values remain valid for plain registration.
 
 CSR validation requires a valid PKCS#10 signature, a subject CN exactly equal to
-`node_id`, and exactly one DNS SAN equal to `node_id`. A mismatch is
+the token-bound `node_id`, and exactly one DNS SAN equal to it. A mismatch is
 `mesh_ca_node_mismatch`; malformed PEM is `mesh_ca_csr_malformed` / missing is
 `mesh_ca_csr_missing`. The leaf has CN/SAN = node id, server+client auth EKU,
 `0600` key material and the CA chain. The controller records every issued leaf
@@ -415,24 +421,46 @@ trusted CA, reject a feed past `expires_at` (never clearing the current set),
 and merge fingerprints + serials into every handshake. The feed is refreshed
 periodically with bounded exponential backoff; stale feeds are ignored.
 
+During a CA rotation overlap the feed additionally carries
+`signatures: [{key_id, content_hash, signed_payload, signature,
+signature_algorithm}, ...]` with one entry per CA key (current first, previous
+second). Each entry signs its own canonical body because `key_id` is part of the
+body. A node verifies any entry whose `key_id` matches an anchor it trusts, so a
+node that has not yet learned the new CA still accepts the previous-CA
+signature. The Rust verifier accepts either valid entry and fails closed if none
+matches the trusted CA.
+
 **CA rotation overlap.** `POST /api/v1/mesh/ca/rotate` creates a new CA
 key/certificate, archives the previous public certificate and advertises a
 chain of current + previous until the overlap deadline. `mesh_ca_not_after` is
 the current CA expiry and `previous_ca_not_after` is the overlap deadline (the
-previous leaf trust expires with it). Nodes install both anchors, accept leaves
-signed by either until that deadline, and after it retain only the current CA;
-a leaf still signed by the retired CA forces re-enrollment. Existing links keep
-their TLS session throughout.
+previous leaf trust expires with it). Rotation stages the new pair, fsyncs it,
+archives the previous certificate/key and rotation state, then atomically
+installs the staged pair; a crash at any point either leaves the old pair usable
+or is completed from `mesh-ca.next.*` on the next start. The previous private
+key is retained `0600` only for the overlap so revocation feeds can be
+dual-signed, and is deleted when the overlap is cleared or has expired. Nodes
+install both anchors, accept leaves signed by either until that deadline, and
+after it retain only the current CA; a leaf still signed by the retired CA
+forces re-enrollment. Existing links keep their TLS session throughout.
 
-**Enrollment auth.** With controller auth enabled, enrollment, the revocation
-feed and `/api/v1/turn/credentials` require a node bearer token from
-`node_tokens.json` (or `OZMA_NODE_API_TOKEN`). Registration stays exempt, stores
-a supplied `api_token`, and returns a one-time `node_enrollment_token` when it
-minted one. The node sends the token on prefetch/enroll/feed requests and stores
-it `0600` as `mesh-enrollment.token`; a missing or rejected token falls back to
-the persisted identity/self-signed pinning and the environment relay with an
-explicit `mesh_enrollment_token_rejected` warning, never silently
-unauthenticated.
+**Enrollment auth.** Every CSR signature requires an operator-provisioned
+one-time token from `POST /api/v1/mesh/ca/enrollment-token`, bound to one node
+id and one CSR public key (SPKI SHA-256). Tokens expire (default one hour), are
+single use, are returned once, and are persisted only as SHA-256 digests in
+`mesh-enrollment-tokens.json` (`0600`). Enrollment consumes the token only after
+the CSR signature/CN/SAN and key binding validate but before signing, so replay
+or concurrent requests cannot mint twice. With controller auth enabled, the
+revocation feed and `/api/v1/turn/credentials` still require a node bearer token
+from `node_tokens.json` (or `OZMA_NODE_API_TOKEN`); that bearer token
+authenticates those requests but never authorises a certificate. Registration
+stays auth-exempt, stores a supplied `api_token`, and returns a node bearer
+token (`node_enrollment_token`) when it minted one. A CSR sent to registration
+without a valid one-time token is ignored and registration succeeds without a
+certificate. The node stores the bearer token `0600` as `mesh-enrollment.token`;
+a missing or rejected token falls back to the persisted identity/self-signed
+pinning and the environment relay with an explicit
+`mesh_enrollment_token_rejected` warning, never silently unauthenticated.
 
 ### QUIC mesh relay (TURN)
 
