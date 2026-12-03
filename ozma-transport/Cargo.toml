@@ -83,3 +83,6 @@ required-features = ["quic", "turn"]
 name = "quic_kernel"
 required-features = ["kernel-quic"]
 
+[[test]]
+name = "quic_benchmark"
+required-features = ["quic"]

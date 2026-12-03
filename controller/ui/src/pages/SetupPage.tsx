@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiFetch } from '../api/client'
 import { semanticIntentPreview } from '../intent/localSemanticPreview'
+import SetupViewer from './SetupViewer'
 
 type GraphDevice = {
   id: string
@@ -36,17 +37,6 @@ type IntentPreviewProvider = {
   ) => Promise<IntentPreview>
 }
 
-type Feasibility = {
-  source: string
-  destination: string
-  intent: string
-  feasible: Record<string, boolean>
-}
-
-type RouteExplanation = {
-  streams?: Array<{ media_type?: string; pipelines?: unknown[] }>
-}
-
 type PermissionName = 'view' | 'control' | 'audio' | 'mic' | 'clipboard_read' | 'clipboard_write'
 
 type ApertureReceipt = {
@@ -61,6 +51,14 @@ type ApertureReceipt = {
 
 type SessionEnvelope = {
   session?: { id?: string; state?: string; permissions?: string[] }
+  offer?: object
+  browser_certificate?: string
+  setup?: {
+    owns_input?: boolean
+    previous_owns_input?: boolean
+    feedback: { request_id: string; plan_id: string; alternative_id: string }
+    residuals: Array<{ requirement: string; reason: string; recourse: string }>
+  }
   aperture?: ApertureReceipt | null
   quality?: {
     requested?: { max_fps?: number; max_bitrate_kbps?: number }
@@ -69,6 +67,22 @@ type SessionEnvelope = {
     policy_receipt?: { policy_version?: string; input_hash?: string }
   } | null
 }
+
+type SetupPlan = {
+  plan: {
+    plan_id: string
+    scope: string
+    expires_at: string
+    required_grants: string[]
+    requirements: Array<{ id: string; capability: string }>
+    alternatives: Array<{ id: string; route_id: string; target: { resource_id: string } }>
+  }
+  capture_name: string
+  browser: boolean
+  expected_input_owner?: string | null
+}
+
+type Viewer = { offer: object; certificate: string; control: boolean }
 
 type SavedSetup = {
   id: string
@@ -241,7 +255,9 @@ function displayName(device: GraphDevice): string {
 
 function responseError(data: unknown, fallback: string): string {
   if (data && typeof data === 'object') {
-    const value = data as { detail?: unknown; error?: unknown; message?: unknown }
+    const value = data as { detail?: unknown; error?: unknown; message?: unknown; details?: { residuals?: Array<{ reason: string; recourse: string }> } }
+    const residuals = value.details?.residuals
+    if (residuals?.length) return residuals.map(item => `${item.reason} ${item.recourse}`).join(' ')
     for (const candidate of [value.detail, value.error, value.message]) {
       if (typeof candidate === 'string' && candidate.trim()) return candidate
     }
@@ -332,8 +348,6 @@ export default function SetupPage() {
   const [showInboundInstructions, setShowInboundInstructions] = useState(false)
   const [source, setSource] = useState('controller')
   const [destination, setDestination] = useState('')
-  const [feasibility, setFeasibility] = useState<Feasibility | null>(null)
-  const [routeExplanation, setRouteExplanation] = useState<RouteExplanation | null>(null)
   const [detailLevel, setDetailLevel] = useState<'simple' | 'guided' | 'fine' | 'expert'>('simple')
   const [control, setControl] = useState(true)
   const [audio, setAudio] = useState(false)
@@ -348,6 +362,12 @@ export default function SetupPage() {
   const [profileMessage, setProfileMessage] = useState<string | null>(null)
   const [savingProfile, setSavingProfile] = useState(false)
   const [session, setSession] = useState<SessionEnvelope | null>(null)
+  const [sessionTarget, setSessionTarget] = useState('')
+  const [sessionBrowser, setSessionBrowser] = useState(false)
+  const [reviewed, setReviewed] = useState<{ key: string; candidate: SetupPlan } | null>(null)
+  const [viewer, setViewer] = useState<Viewer | null>(null)
+  const [previous, setPrevious] = useState<{ session: SessionEnvelope; viewer: Viewer; id: string } | null>(null)
+  const [replacementPicture, setReplacementPicture] = useState(false)
   const [refreshingSession, setRefreshingSession] = useState(false)
   const [startingSession, setStartingSession] = useState(false)
   const [stoppingSession, setStoppingSession] = useState(false)
@@ -460,15 +480,17 @@ export default function SetupPage() {
     : source === 'controller'
       ? 'this Ozma controller'
       : 'a saved starting computer that is no longer available'
-  const requiredStreams = (intent?.streams ?? []).filter(stream => stream.required !== false)
-  const optionalStreams = (intent?.streams ?? []).filter(stream => stream.required === false)
   const targetDevice = endpointOptions.find(device => device.id === destination)
   const targetNodeId = targetDevice?.type === 'node' && destination.startsWith('node:')
     ? destination.slice('node:'.length)
     : ''
-  const targetReportsVideo = targetDevice?.ports?.some(port =>
-    port.direction === 'source' && ['video', 'screen'].includes(port.media_type ?? ''),
-  ) ?? false
+  const choices = {
+    source, control, audio, microphone: audio && microphone, clipboard,
+    quality: { max_fps: maxFps, max_bitrate_kbps: maxBitrateKbps }, ttl_seconds: sessionLength,
+  }
+  const planChoices = JSON.stringify(choices)
+  const planKey = `${targetNodeId}:${planChoices}`
+  const candidate = reviewed?.key === planKey ? reviewed.candidate : null
   const requestedPermissions: PermissionName[] = [
     'view',
     ...(control ? ['control' as const] : []),
@@ -483,6 +505,47 @@ export default function SetupPage() {
     ? session.session.permissions
     : null
 
+  const sessionState = session?.session?.state?.toLowerCase() ?? ''
+  const sessionTerminal = ['ended', 'rejected', 'timed_out', 'failed'].includes(sessionState)
+  const sessionOpen = Boolean(session?.session?.id) && !sessionTerminal
+  const canStartApprovedSession = sessionState === 'preparing' || (sessionState === 'ready' && !viewer)
+  const sessionId = session?.session?.id
+  const sessionOwnsInput = session?.setup?.owns_input === true
+  const canPrepareReplacement = Boolean(sessionId && sessionOpen && sessionOwnsInput && viewer && !previous && sessionTarget === targetNodeId)
+  const canAccept = Boolean(candidate && !previous && (candidate.expected_input_owner
+    ? canPrepareReplacement && candidate.expected_input_owner === sessionId : !sessionOpen))
+
+  useEffect(() => {
+    if (!sessionTarget || !sessionId || !viewer?.control || !sessionOpen) return
+    const abort = new AbortController()
+    const url = `/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(sessionId)}`
+    let pending = false
+    const poll = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const response = await apiFetch(url, { signal: abort.signal })
+        const data = response.ok ? sessionEnvelope(await response.json()) : null
+        recordFocus(data)
+      } catch {
+        recordFocus(null)
+      } finally {
+        pending = false
+      }
+    }
+    function recordFocus(data: SessionEnvelope | null) {
+      if (abort.signal.aborted) return
+      setSession(current => {
+        if (!current || current.session?.id !== sessionId) return current
+        if (data?.session?.id === sessionId) return data
+        return current.setup ? { ...current, setup: { ...current.setup, owns_input: false, previous_owns_input: false } } : current
+      })
+    }
+    void poll()
+    const interval = window.setInterval(() => void poll(), 1000)
+    return () => { abort.abort(); window.clearInterval(interval) }
+  }, [sessionTarget, sessionId, viewer, sessionOpen])
+
   function chooseGoal(goalId: string) {
     const nextGoal = GOALS.find(item => item.id === goalId)
     setSelectedGoal(goalId)
@@ -490,9 +553,6 @@ export default function SetupPage() {
     setAudio(nextGoal?.defaultAudio ?? false)
     setMicrophone(false)
     setClipboard(false)
-    setFeasibility(null)
-    setRouteExplanation(null)
-    setSession(null)
     setError(null)
   }
 
@@ -504,9 +564,6 @@ export default function SetupPage() {
     setSessionLength(3600)
     setMaxFps(30)
     setMaxBitrateKbps(2000)
-    setFeasibility(null)
-    setRouteExplanation(null)
-    setSession(null)
     setSessionMessage(null)
     setError(null)
     setProfileMessage('Recommended choices restored. Save the setup if you want to keep them.')
@@ -517,21 +574,44 @@ export default function SetupPage() {
       setError('Choose the Ozma devices this setup should connect.')
       return
     }
+    if (!targetNodeId) {
+      setError('Choose a connected node for the native session plan.')
+      return
+    }
     setChecking(true)
+    setReviewed(null)
     setError(null)
-    setFeasibility(null)
-    setRouteExplanation(null)
     try {
-      const params = new URLSearchParams({ source, destination, intent: routingIntent })
-      const response = await apiFetch(`/api/v1/routing/feasibility?${params}`)
-      const data = await response.json().catch(() => ({}))
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/setup-plans`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: planChoices,
+      })
+      const data = await response.json().catch(() => ({})) as SetupPlan
       if (!response.ok) throw new Error(responseError(data, `Ozma could not check this setup (${response.status}).`))
-      setFeasibility(data as Feasibility)
-      const explainResponse = await apiFetch(`/api/v1/routing/explain?${params}`)
-      const explainData = await explainResponse.json().catch(() => ({}))
-      if (explainResponse.ok) setRouteExplanation(explainData as RouteExplanation)
+      setReviewed({ key: planKey, candidate: data })
     } catch (checkError) {
       setError(checkError instanceof Error ? checkError.message : 'Ozma could not check this setup.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function checkReplacement() {
+    if (!canPrepareReplacement || !sessionId) return
+    setChecking(true)
+    setReviewed(null)
+    setError(null)
+    try {
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/setup-plans`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...choices, expected_input_owner: sessionId, source: 'controller',
+          control: true, audio: false, microphone: false, clipboard: false }),
+      })
+      const data = await response.json().catch(() => ({})) as SetupPlan
+      if (!response.ok) throw new Error(responseError(data, 'Could not prepare a replacement plan.'))
+      if (!data.browser || data.expected_input_owner !== sessionId) throw new Error('The target did not return a matching browser replacement plan.')
+      setReviewed({ key: `${sessionTarget}:${planChoices}`, candidate: data })
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not prepare a replacement plan.')
     } finally {
       setChecking(false)
     }
@@ -611,9 +691,6 @@ export default function SetupPage() {
       setMaxFps(profile.quality.max_fps)
       setMaxBitrateKbps(profile.quality.max_bitrate_kbps)
       setDetailLevel(profile.ui_aperture_level)
-      setFeasibility(null)
-      setRouteExplanation(null)
-      setSession(null)
       localStorage.setItem('ozma_last_setup_profile', id)
       setProfileMessage('Setup loaded. Review it and request access separately if you want a session.')
     } catch (loadError) {
@@ -623,57 +700,23 @@ export default function SetupPage() {
   }
 
   async function requestAccess() {
-    if (!targetNodeId) {
-      setError('Choose a connected Ozma node as the computer to configure.')
+    if (!targetNodeId || !candidate || !canAccept) {
+      setError('Check and review the native route before requesting access.')
       return
     }
     setRequesting(true)
     setError(null)
-    setSession(null)
     setSessionMessage(null)
     try {
-      const availabilityResponse = await apiFetch(
-        `/api/v1/nodes/${encodeURIComponent(targetNodeId)}/session-availability`,
-      )
-      const availability = await availabilityResponse.json().catch(() => ({}))
-      if (!availabilityResponse.ok) {
-        throw new Error(responseError(availability, `Could not check the target computer (${availabilityResponse.status}).`))
-      }
-      if (availability.available !== true) {
-        throw new Error(typeof availability.message === 'string'
-          ? availability.message
-          : 'This computer is not ready to accept a remote session yet.')
-      }
-
-      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/sessions`, {
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/setup-plans/${encodeURIComponent(candidate.plan.plan_id)}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tracks: [{ track_id: 'screen0', kind: 'capture' }],
-          quality: { max_fps: maxFps, max_bitrate_kbps: maxBitrateKbps },
-          audio: { enabled: audio, mic: audio && microphone },
-          input: {
-            keyboard: control,
-            pointer: control ? 'absolute' : 'none',
-            gamepad: false,
-            touch: false,
-            pen: false,
-            clipboard,
-            owner_only: true,
-          },
-          privacy: { consent: 'always', indicate: true },
-          transport: 'auto',
-          ttl_seconds: sessionLength,
-        }),
+        body: JSON.stringify({ alternative_id: candidate.plan.alternatives[0].id }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Ozma could not request this access (${response.status}).`))
-      let envelope = sessionEnvelope(data)
-      if (envelope.session?.id) {
-        const inspect = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/sessions/${encodeURIComponent(envelope.session.id)}`)
-        const inspected = await inspect.json().catch(() => ({}))
-        if (inspect.ok) envelope = sessionEnvelope(inspected)
-      }
+      const envelope = sessionEnvelope(data)
+      if (!envelope.session?.id) throw new Error('The node did not return a session ID.')
       const reportedFps = envelope.quality?.requested?.max_fps
       const effectiveFps = envelope.quality?.effective?.max_fps
       const reportedBitrate = envelope.quality?.requested?.max_bitrate_kbps
@@ -697,7 +740,14 @@ export default function SetupPage() {
           ? 'The target computer did not confirm the requested video-quality settings. Ozma ended this request; update the target node before requesting access again.'
           : 'The target computer did not confirm the requested video-quality settings, and Ozma could not confirm that the request ended. If it remains pending, deny it from the target tray, then update the target node before trying again.')
       }
+      if (candidate.expected_input_owner && session && viewer && sessionId) {
+        setPrevious({ session, viewer, id: sessionId })
+        setViewer(null)
+        setReplacementPicture(false)
+      }
       setSession(envelope)
+      setSessionTarget(targetNodeId)
+      setSessionBrowser(candidate.browser)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Ozma could not request this access.')
     } finally {
@@ -707,12 +757,12 @@ export default function SetupPage() {
 
   async function refreshSession() {
     const id = session?.session?.id
-    if (!targetNodeId || !id) return
+    if (!sessionTarget || !id) return
     setRefreshingSession(true)
     setError(null)
     setSessionMessage(null)
     try {
-      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/sessions/${encodeURIComponent(id)}`)
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}`)
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Could not refresh this request (${response.status}).`))
       setSession(sessionEnvelope(data))
@@ -726,21 +776,30 @@ export default function SetupPage() {
 
   async function startSession() {
     const id = session?.session?.id
-    if (!targetNodeId || !id) return
+    if (!sessionTarget || !id) return
     setStartingSession(true)
     setError(null)
     setSessionMessage(null)
     try {
-      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/sessions/${encodeURIComponent(id)}/start`, {
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(responseError(data, `Could not start this session (${response.status}).`))
+      if (!response.ok) {
+        const current = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}`)
+        if (current.ok) setSession(sessionEnvelope(await current.json()))
+        throw new Error(responseError(data, `Could not start this session (${response.status}).`))
+      }
       const updated = sessionEnvelope(data)
       setSession(updated)
       const state = updated.session?.state
+      if (updated.offer && updated.browser_certificate) {
+        setViewer({ offer: updated.offer, certificate: updated.browser_certificate, control: updated.session?.permissions?.includes('control') === true })
+      } else if (sessionBrowser) {
+        void stopSession('The target did not return the approved browser offer and certificate.')
+      }
       setSessionMessage(state
         ? `The target approved the request. Session state: ${friendlyState(state)}. Media and input connection are not confirmed by this status.`
         : 'The target approved the request. Media and input connection are not confirmed by this response.')
@@ -751,21 +810,26 @@ export default function SetupPage() {
     }
   }
 
-  async function stopSession() {
+  async function stopSession(failure?: string) {
     const id = session?.session?.id
-    if (!targetNodeId || !id) return
+    if (!sessionTarget || !id) return
     setStoppingSession(true)
     setError(null)
     setSessionMessage(null)
     try {
-      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/sessions/${encodeURIComponent(id)}/stop`, {
+      let response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}/stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       })
+      if (response.status === 409) {
+        response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}`)
+      }
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Could not end this session (${response.status}).`))
       setSession(sessionEnvelope(data))
+      setViewer(null)
+      if (failure) setError(failure)
       setSessionMessage('The session was ended on the target computer.')
     } catch (stopError) {
       setError(stopError instanceof Error ? stopError.message : 'Could not end the session.')
@@ -774,17 +838,54 @@ export default function SetupPage() {
     }
   }
 
-  const requiredReady = feasibility
-    ? requiredStreams.every(stream => feasibility.feasible?.[stream.media_type] === true)
-    : false
-  const missingRequired = feasibility
-    ? requiredStreams.filter(stream => feasibility.feasible?.[stream.media_type] !== true)
-    : []
-  const explainableAlternatives = new Set((routeExplanation?.streams ?? [])
-    .filter(stream => Array.isArray(stream.pipelines) && stream.pipelines.length > 0)
-    .map(stream => stream.media_type))
-  const sessionState = session?.session?.state?.toLowerCase() ?? ''
-  const canStartApprovedSession = sessionState === 'preparing'
+  async function finishReplacement(retirePrevious: boolean) {
+    if (!previous || !sessionId || (retirePrevious && (!sessionOwnsInput || !replacementPicture))) return
+    const ending = retirePrevious ? previous.id : sessionId
+    const base = `/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions`
+    const url = `${base}/${encodeURIComponent(ending)}`
+    setStoppingSession(true)
+    setError(null)
+    try {
+      // Re-read focus before retiring the original or cancelling a replacement.
+      const current = await apiFetch(`${base}/${encodeURIComponent(sessionId)}`)
+      if (!current.ok) throw new Error('Could not confirm current target focus.')
+      const reported = sessionEnvelope(await current.json())
+      setSession(reported)
+      if (retirePrevious ? reported.setup?.owns_input !== true : reported.setup?.owns_input !== false) {
+        throw new Error('Target focus changed. Review the session status before continuing.')
+      }
+      let response = await apiFetch(`${url}/stop`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      })
+      if (response.status === 409) response = await apiFetch(url)
+      const data = sessionEnvelope(await response.json().catch(() => ({})))
+      if (!response.ok || !['ended', 'rejected', 'timed_out', 'failed'].includes(data.session?.state ?? '')) {
+        throw new Error('The target did not confirm that the session ended.')
+      }
+      if (!retirePrevious) {
+        setSession({ ...previous.session, setup: previous.session.setup && { ...previous.session.setup, owns_input: false } })
+        setViewer(previous.viewer)
+      }
+      setPrevious(null)
+      setReplacementPicture(false)
+      setReviewed(null)
+      setSessionMessage(retirePrevious ? 'Previous session ended.' : 'Replacement closed. Original connection retained; check the target for current input focus.')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not end the session.')
+    } finally {
+      setStoppingSession(false)
+    }
+  }
+
+  function downloadOffer() {
+    if (!session?.offer) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(session.offer)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'ozma-session-offer.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-12">
@@ -943,7 +1044,7 @@ export default function SetupPage() {
           <div className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm text-oz-muted md:max-w-xl">
               <span className="block font-medium text-oz-text">Computer</span>
-              <select value={destination} onChange={event => { setDestination(event.target.value); setFeasibility(null); setRouteExplanation(null); setSession(null) }} className="w-full rounded-lg border border-oz-border bg-oz-bg px-3 py-2.5 text-oz-text focus:outline-none focus:ring-2 focus:ring-oz-primary">
+              <select value={destination} onChange={event => { setDestination(event.target.value) }} className="w-full rounded-lg border border-oz-border bg-oz-bg px-3 py-2.5 text-oz-text focus:outline-none focus:ring-2 focus:ring-oz-primary">
                 <option value="">Choose a computer</option>
                 {endpointOptions.map(device => <option key={device.id} value={device.id}>{displayName(device)}</option>)}
               </select>
@@ -954,7 +1055,7 @@ export default function SetupPage() {
           <button
             type="button"
             onClick={() => void checkSetup()}
-            disabled={loading || checking || !source || (source !== 'controller' && !routeCheckSource) || !destination || endpointOptions.length < 2}
+            disabled={loading || checking || requesting || !targetNodeId || !source}
             className="rounded-lg bg-oz-primary px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {checking ? 'Checking…' : 'Check if Ozma can do this'}
@@ -964,11 +1065,12 @@ export default function SetupPage() {
         {detailLevel === 'expert' && (
           <details className="mt-4 rounded-xl border border-oz-border bg-oz-bg p-4">
             <summary className="cursor-pointer text-sm font-medium text-oz-text">Advanced route check</summary>
-            <p className="mt-2 text-xs leading-relaxed text-oz-muted">Choose a different starting endpoint for availability checks. Access requests still come from the signed-in controller.</p>
+            <p className="mt-2 text-xs leading-relaxed text-oz-muted">The native plan starts at this Ozma controller. A saved profile from another endpoint needs to be updated before it can be used here.</p>
             <label className="mt-3 block max-w-xl space-y-2 text-sm text-oz-muted">
               <span className="block font-medium text-oz-text">Check availability from</span>
-              <select value={source} onChange={event => { setSource(event.target.value); setFeasibility(null); setRouteExplanation(null); setSession(null) }} className="w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2.5 text-oz-text focus:outline-none focus:ring-2 focus:ring-oz-primary">
-                {endpointOptions.map(device => <option key={device.id} value={device.id}>{displayName(device)}</option>)}
+              <select value={source} onChange={event => { setSource(event.target.value) }} className="w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2.5 text-oz-text focus:outline-none focus:ring-2 focus:ring-oz-primary">
+                <option value="controller">This Ozma controller</option>
+                {source !== 'controller' && <option value={source}>{routeCheckSourceLabel}</option>}
               </select>
             </label>
           </details>
@@ -1017,19 +1119,19 @@ export default function SetupPage() {
               <div><p className="font-medium text-oz-text">View the computer</p><p className="mt-1 text-xs text-oz-muted">Required to see the remote screen.</p></div>
               <span className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">Required</span>
             </div>
-            <CapabilityToggle title="Keyboard and mouse" detail="Send input to the remote computer." checked={control} onChange={value => { setControl(value); setFeasibility(null); setRouteExplanation(null); setSession(null) }} />
-            <CapabilityToggle title="Listen to audio" detail="Receive sound from the remote computer." checked={audio} onChange={value => { setAudio(value); if (!value) setMicrophone(false); setSession(null) }} />
+            <CapabilityToggle title="Keyboard and mouse" detail="Send input to the remote computer." checked={control} onChange={value => { setControl(value) }} />
+            <CapabilityToggle title="Listen to audio" detail="Receive sound from the remote computer." checked={audio} onChange={value => { setAudio(value); if (!value) setMicrophone(false) }} />
           </div>
         )}
 
         {(detailLevel === 'fine' || detailLevel === 'expert') && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <CapabilityToggle title="Send microphone audio" detail="Share this device’s microphone with the session." checked={microphone} onChange={value => { setMicrophone(value); setSession(null) }} disabled={!audio} />
-            <CapabilityToggle title="Clipboard" detail="Allow reading and writing clipboard content." checked={clipboard} onChange={value => { setClipboard(value); setSession(null) }} />
+            <CapabilityToggle title="Send microphone audio" detail="Share this device’s microphone with the session." checked={microphone} onChange={value => { setMicrophone(value) }} disabled={!audio} />
+            <CapabilityToggle title="Clipboard" detail="Allow reading and writing clipboard content." checked={clipboard} onChange={value => { setClipboard(value) }} />
             <label className="rounded-xl border border-oz-border bg-oz-bg p-4 text-sm">
               <span className="block font-medium text-oz-text">Motion smoothness</span>
               <span className="mt-1 block text-xs text-oz-muted">Set a frame-rate ceiling for this session. A higher ceiling makes fast movement smoother; the actual rate can be lower.</span>
-              <select value={maxFps} onChange={event => { setMaxFps(Number(event.target.value) as 15 | 24 | 30); setSession(null) }} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
+              <select value={maxFps} onChange={event => { setMaxFps(Number(event.target.value) as 15 | 24 | 30) }} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
                 <option value={15}>Lower motion rate · 15 frames per second</option>
                 <option value={24}>Balanced · 24 frames per second</option>
                 <option value={30}>Smoother motion · 30 frames per second</option>
@@ -1038,7 +1140,7 @@ export default function SetupPage() {
             <label className="rounded-xl border border-oz-border bg-oz-bg p-4 text-sm">
               <span className="block font-medium text-oz-text">Image detail and data use</span>
               <span className="mt-1 block text-xs text-oz-muted">Set the most data this session can use for video. Higher limits can preserve more picture detail; actual use may be lower.</span>
-              <select value={maxBitrateKbps} onChange={event => { setMaxBitrateKbps(Number(event.target.value) as 1000 | 2000 | 4000); setSession(null) }} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
+              <select value={maxBitrateKbps} onChange={event => { setMaxBitrateKbps(Number(event.target.value) as 1000 | 2000 | 4000) }} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
                 <option value={1000}>Use less data · up to 1 Mbps</option>
                 <option value={2000}>Balanced · up to 2 Mbps</option>
                 <option value={4000}>More picture detail · up to 4 Mbps</option>
@@ -1047,7 +1149,7 @@ export default function SetupPage() {
             <label className="rounded-xl border border-oz-border bg-oz-bg p-4 text-sm sm:col-span-2">
               <span className="block font-medium text-oz-text">Session access duration</span>
               <span className="mt-1 block text-xs text-oz-muted">How long this access request remains valid.</span>
-              <select value={sessionLength} onChange={event => { setSessionLength(Number(event.target.value)); setSession(null) }} className="mt-3 w-full max-w-xs rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
+              <select value={sessionLength} onChange={event => { setSessionLength(Number(event.target.value)) }} className="mt-3 w-full max-w-xs rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
                 <option value={900}>15 minutes</option>
                 <option value={3600}>1 hour</option>
                 <option value={14400}>4 hours</option>
@@ -1068,7 +1170,7 @@ export default function SetupPage() {
         {detailLevel === 'expert' && (
           <div className="mt-4 space-y-3 rounded-xl border border-oz-border bg-oz-bg p-4 text-sm">
             <p className="font-medium text-oz-text">What this runtime can apply</p>
-            <p className="text-oz-muted">This session path can request view, keyboard/mouse, audio, microphone, and clipboard access. The node reports what it actually grants and the effective result.</p>
+            <p className="text-oz-muted">This native plan supports picture and optional keyboard/mouse. Audio, microphone, and clipboard requests require another session path. The node reports what it actually grants and the effective result.</p>
             <p className="text-xs text-oz-muted">Selecting a more detailed view reveals controls and explanations; it does not make unsupported settings active.</p>
             <p className="text-xs text-oz-muted">File transfer, USB, power actions, and commands are also unavailable in this session setup.</p>
           </div>
@@ -1082,62 +1184,15 @@ export default function SetupPage() {
             <h2 id="preview-heading" className="mt-1 text-xl font-semibold text-oz-text">{goal.title}</h2>
             <p className="mt-2 max-w-2xl text-sm text-oz-muted">{goal.description}</p>
           </div>
-          {feasibility && (
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${requiredReady ? 'bg-emerald-400/10 text-emerald-300' : 'bg-amber-400/10 text-amber-200'}`}>
-              {requiredReady ? 'Required paths available' : 'Setup needs attention'}
-            </span>
-          )}
         </div>
-
-        <div className="mt-5 space-y-4">
-          <div>
-            <h3 className="mb-2 text-sm font-medium text-oz-text">Needed for this goal</h3>
-            {requiredStreams.length ? (
-              <ul className="flex flex-wrap gap-2">
-                {requiredStreams.map(stream => {
-                  const isAvailable = feasibility?.feasible?.[stream.media_type]
-                  return (
-                    <li key={stream.media_type} className={`rounded-lg border px-3 py-1.5 text-sm ${isAvailable === true ? 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200' : isAvailable === false ? 'border-amber-400/30 bg-amber-400/5 text-amber-100' : 'border-oz-border bg-oz-bg text-oz-muted'}`}>
-                      {MEDIA_LABELS[stream.media_type] ?? stream.media_type}
-                      {isAvailable === true ? ' · available' : isAvailable === false ? ' · not available yet' : ''}
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : <p className="text-sm text-oz-muted">Choose a goal to see what it needs.</p>}
-          </div>
-          {optionalStreams.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-medium text-oz-text">Optional</h3>
-              <ul className="flex flex-wrap gap-2">
-                {optionalStreams.map(stream => (
-                  <li key={stream.media_type} className="rounded-lg border border-oz-border bg-oz-bg px-3 py-1.5 text-sm text-oz-muted">
-                    {MEDIA_LABELS[stream.media_type] ?? stream.media_type}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {feasibility && !requiredReady && (
-            <div className="space-y-3 rounded-lg bg-amber-400/5 p-3 text-sm leading-relaxed text-amber-100">
-              <p>Ozma can’t complete this setup between those computers yet. Missing: {missingRequired.map(stream => MEDIA_LABELS[stream.media_type] ?? stream.media_type).join(', ')}.</p>
-              {missingRequired.some(stream => ['video', 'screen'].includes(stream.media_type)) && (
-                <p>Choose a computer that can share its screen, or enable screen sharing on the target.</p>
-              )}
-              {missingRequired.some(stream => stream.media_type === 'hid') && (
-                <p>Keyboard and mouse control is not available on this route. You can continue in view-only mode if picture is available.</p>
-              )}
-              {selectedGoal === 'control' && explainableAlternatives.has('video') && (
-                <button type="button" onClick={() => chooseGoal('observe')} className="rounded-lg border border-amber-200/40 px-3 py-2 font-medium hover:bg-amber-100/10">Continue view-only</button>
-              )}
-              <p className="text-xs text-amber-100/80">This checks connection availability only. The target still reviews access requests separately.</p>
-            </div>
-          )}
-          {feasibility && requiredReady && (
-            <p className="rounded-lg bg-emerald-400/5 p-3 text-sm leading-relaxed text-emerald-100">
-              Ozma found the required route types. A route check is not authorization: the session still needs the appropriate access grant and any required consent.
-            </p>
-          )}
+        <div className="mt-4 space-y-2 text-sm text-oz-muted" aria-live="polite">
+          {candidate ? <>
+            <p>Selected route: {candidate.browser ? 'Browser WebTransport' : 'Native QUIC (separate Ozma client)'} · {candidate.capture_name}</p>
+            <p>Target: <code>{candidate.plan.alternatives[0].target.resource_id}</code> · Scope: <code>{candidate.plan.scope}</code></p>
+            <p>Required: {candidate.plan.requirements.map(item => item.id).join(', ')} · Permission ceiling: {candidate.plan.required_grants.join(', ')}</p>
+            {candidate.expected_input_owner && <p>Replaces {candidate.expected_input_owner}. Uses flattened video and requires a separate input transfer on the target.</p>}
+            <p>Approve and start before {new Date(candidate.plan.expires_at).toLocaleTimeString()}. The target still decides whether to grant access.</p>
+          </> : <p>Check the target's native route to review a plan for these choices.</p>}
         </div>
       </section>
 
@@ -1151,10 +1206,10 @@ export default function SetupPage() {
           <button
             type="button"
             onClick={() => void requestAccess()}
-            disabled={requesting || !targetNodeId}
+            disabled={requesting || checking || !candidate || !canAccept || session?.setup?.feedback.plan_id === candidate.plan.plan_id}
             className="rounded-lg bg-oz-primary px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {requesting ? 'Checking with computer…' : session ? 'Request again' : 'Request this access'}
+            {requesting ? 'Checking with computer…' : candidate?.expected_input_owner ? 'Accept replacement plan' : 'Accept plan and request access'}
           </button>
         </div>
 
@@ -1168,12 +1223,6 @@ export default function SetupPage() {
         </div>
         <p className="mt-3 text-sm text-oz-muted">Motion preference: up to {maxFps} frames per second. Video data ceiling: up to {maxBitrateKbps / 1000} Mbps.</p>
 
-        <div className={`mt-4 rounded-lg border p-3 text-sm ${targetReportsVideo ? 'border-oz-border bg-oz-bg text-oz-muted' : 'border-amber-400/25 bg-amber-400/5 text-amber-100'}`}>
-          {targetReportsVideo
-            ? 'This computer reports a screen source. Ozma will resolve its default source when the session starts; this unstarted request does not verify that a frame can be captured.'
-            : 'This computer has not reported a screen source. View access is requested, but screen capture is unconfirmed and may be unavailable until the computer provides a source.'}
-        </div>
-
         <div className="mt-5 border-t border-oz-border pt-4" aria-live="polite">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-oz-muted">Node policy evaluation</h3>
           {!session ? (
@@ -1181,7 +1230,7 @@ export default function SetupPage() {
           ) : effectivePermissions ? (
             <>
               <PermissionSummary permissions={effectivePermissions} />
-              {session.aperture?.limiting?.length ? <LimitingSummary receipt={session.aperture} /> : <p className="mt-3 text-sm text-emerald-200">The node reports these permissions as allowed by policy if the session is approved and started. No access is active yet.</p>}
+              {session.aperture?.limiting?.length ? <LimitingSummary receipt={session.aperture} /> : <p className="mt-3 text-sm text-emerald-200">The target policy receipt records the session's permission ceiling. Approval and activation status are shown below.</p>}
             </>
           ) : (
             <p className="mt-2 text-sm text-amber-100">The node did not return an aperture receipt. Effective access is unconfirmed; this request must not be treated as granted.</p>
@@ -1201,14 +1250,37 @@ export default function SetupPage() {
               <div className="flex flex-wrap gap-2">
                 {sessionState === 'pending_consent' && <button type="button" onClick={() => void refreshSession()} disabled={refreshingSession || startingSession || stoppingSession} className="rounded-lg border border-oz-border px-3 py-2 text-xs font-medium text-oz-text hover:border-oz-primary disabled:opacity-50">{refreshingSession ? 'Refreshing…' : 'Refresh approval status'}</button>}
                 {canStartApprovedSession && <button type="button" onClick={() => void startSession()} disabled={startingSession || refreshingSession || stoppingSession} className="rounded-lg bg-oz-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{startingSession ? 'Starting…' : 'Start approved session'}</button>}
-                {['ready', 'streaming', 'degraded'].includes(sessionState) && <>
+                {['ready', 'streaming', 'degraded'].includes(sessionState) && (
                   <button type="button" onClick={() => void refreshSession()} disabled={refreshingSession || startingSession || stoppingSession} className="rounded-lg border border-oz-border px-3 py-2 text-xs font-medium text-oz-text hover:border-oz-primary disabled:opacity-50">{refreshingSession ? 'Refreshing…' : 'Refresh session status'}</button>
-                  <button type="button" onClick={() => void stopSession()} disabled={stoppingSession || startingSession || refreshingSession} className="rounded-lg border border-red-400/40 px-3 py-2 text-xs font-medium text-red-200 hover:border-red-300 disabled:opacity-50">{stoppingSession ? 'Ending…' : 'End session'}</button>
-                </>}
+                )}
+                {sessionOpen && !previous && <button type="button" onClick={() => void stopSession()} disabled={stoppingSession || startingSession || refreshingSession || requesting || checking} className="rounded-lg border border-red-400/40 px-3 py-2 text-xs font-medium text-red-200 hover:border-red-300 disabled:opacity-50">{stoppingSession ? 'Ending…' : 'End session'}</button>}
+                {sessionOpen && !sessionBrowser && session.offer && <button type="button" onClick={downloadOffer} className="rounded-lg border border-oz-border px-3 py-2 text-xs font-medium text-oz-text">Download native offer</button>}
               </div>
               {sessionMessage && <p role="status" className="text-xs text-emerald-200">{sessionMessage}</p>}
             </div>
           )}
+          {canPrepareReplacement && <button type="button" disabled={checking || requesting || stoppingSession} onClick={() => void checkReplacement()} className="mt-3 rounded-lg border border-oz-border px-3 py-2 text-xs">Review replacement plan</button>}
+          {previous && <div className="mt-3 space-y-2 text-sm">
+            <p>Current session: {previous.id}. Replacement: {sessionId}.</p>
+            <p>{sessionOwnsInput ? 'The target reports that the replacement owns input.' : replacementPicture
+              ? 'Check that the replacement shows the intended picture. On the target, open its local access review and explicitly transfer input to the replacement.'
+              : 'The original session remains open while the replacement is approved and prepared.'}</p>
+            <button type="button" disabled={stoppingSession || startingSession || !sessionOwnsInput || !replacementPicture} onClick={() => void finishReplacement(true)} className="mr-2 rounded-lg border border-oz-border px-3 py-2 text-xs disabled:opacity-50">End previous session</button>
+            <button type="button" disabled={stoppingSession || startingSession || sessionOwnsInput} onClick={() => void finishReplacement(false)} className="rounded-lg border border-oz-border px-3 py-2 text-xs disabled:opacity-50">Cancel replacement</button>
+          </div>}
+          <div>
+            {[previous && { id: previous.id, viewer: previous.viewer, original: true },
+              viewer && sessionOpen && sessionId && { id: sessionId, viewer, original: false }].map(entry => entry && (
+              <SetupViewer key={entry.id} {...entry.viewer}
+                control={entry.original ? session?.setup?.previous_owns_input === true : entry.viewer.control && sessionOwnsInput && (!previous || replacementPicture)}
+                label={previous ? entry.original ? 'Previous picture' : 'Replacement picture' : 'Remote picture'}
+                onPicture={previous && !entry.original ? setReplacementPicture : undefined}
+                onFailure={reason => previous ? setError(reason) : void stopSession(reason)} />
+            ))}
+          </div>
+          {session?.setup?.residuals.map(item => <p key={item.requirement} className="mt-2 text-xs text-amber-100">
+            {item.requirement}: {item.reason} {item.recourse}
+          </p>)}
           {session && (
             <div className="mt-4 rounded-lg border border-oz-border bg-oz-bg p-3 text-sm">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-oz-muted">Image quality limits</h3>
@@ -1240,6 +1312,7 @@ export default function SetupPage() {
           <details className="mt-4 rounded-lg border border-oz-border p-3 text-xs text-oz-muted">
             <summary className="cursor-pointer font-medium text-oz-text">Expert session details</summary>
             <p className="mt-2 break-all">Session reference: {session.session.id}</p>
+            {session.setup && <p>Plan: {session.setup.feedback.plan_id} · Selected: {session.setup.feedback.alternative_id}</p>}
           </details>
         )}
       </section>
@@ -1249,7 +1322,6 @@ export default function SetupPage() {
           <summary className="cursor-pointer font-medium text-oz-text">Expert configuration details</summary>
           <div className="mt-3 space-y-2">
             <p>Routing profile: <code className="text-oz-primary">{routingIntent}</code>{intent?.description ? ` — ${intent.description}` : ''}</p>
-            {feasibility && <p>Connection path reference: <code>{feasibility.source}</code> → <code>{feasibility.destination}</code></p>}
             <p>Session access requests are evaluated by the node. Saved setup profiles preserve intent, motion and video-data preferences, and detail level, but do not grant access or start a session. The target reports effective frame-rate and video-data ceilings. Resolution, quality-region, and foveation settings are not sent by this session path.</p>
             {session?.aperture?.policy_version && <p>Permission receipt: <code>{session.aperture.policy_version}</code>{session.aperture.input_hash ? <> · reference <code>{session.aperture.input_hash}</code></> : null}</p>}
             {session?.quality?.policy_receipt?.policy_version && <p>Quality receipt: <code>{session.quality.policy_receipt.policy_version}</code>{session.quality.policy_receipt.input_hash ? <> · reference <code>{session.quality.policy_receipt.input_hash}</code></> : null}</p>}

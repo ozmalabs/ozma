@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ozma_target::{
-    builtin_profiles, detect_hardware, detect_hardware_with_root, find_profile, load_spec_file,
-    plan_build, plan_flash, write_spec_template, BuildOverrides, DeployRole, HardwareSpec,
-    TargetError,
+    builtin_profiles, detect_hardware, detect_hardware_with_root, find_profile,
+    kernel_module_manifest, load_spec_file, plan_build, plan_flash, write_spec_template,
+    BuildOverrides, DeployRole, HardwareSpec, TargetError,
 };
 
 #[derive(Debug, Parser)]
@@ -37,6 +37,12 @@ enum Commands {
         /// Emit detected hardware spec as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Report repository-evidenced kernel module requirements for a target.
+    Modules {
+        /// Built-in target ID (e.g. `nanokvm-riscv64`).
+        #[arg(long)]
+        board: String,
     },
     /// Generate a Cargo build and ozma-node runtime plan.
     Plan(PlanArgs),
@@ -178,6 +184,13 @@ fn run(cli: Cli) -> Result<()> {
                 print_hardware_summary(&spec);
             }
         }
+        Commands::Modules { board } => {
+            let spec = find_profile(&board).ok_or(TargetError::UnknownBoard(board))?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&kernel_module_manifest(&spec))?
+            );
+        }
         Commands::Plan(args) => {
             let spec = resolve_spec_source(
                 args.board.as_deref(),
@@ -309,6 +322,13 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parse_modules_subcommand() {
+        let cli = Cli::try_parse_from(["ozma-target", "modules", "--board", "nanokvm-riscv64"])
+            .expect("parse modules");
+        assert!(matches!(cli.command, Commands::Modules { board } if board == "nanokvm-riscv64"));
     }
 
     #[test]

@@ -361,6 +361,7 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
             .merge(crate::calibration_wizard::calibration_wizard_router())
             .merge(crate::keyboard_firmware::keyboard_firmware_router()),
     };
+    let combined_extra = combined_extra.merge(webtransport_info_router(webtransport_info_backend));
     let app = ozma_api::router::router_with_sinks_and_extra(
         dynamic,
         Some(scene_sink),
@@ -368,15 +369,6 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         api_token.clone(),
         Some(combined_extra),
     );
-    // Additive certificate endpoint for the browser client. It is public cert
-    // material, but it is only mounted on the unauthenticated local/dev surface;
-    // when a bearer token is configured, clients take the same values from the
-    // session offer instead of bypassing the guard here.
-    let app = if api_token.is_none() {
-        app.merge(webtransport_info_router(webtransport_info_backend))
-    } else {
-        app
-    };
     // Controller read-only probes are merged after the bearer layer on purpose:
     // the unmodified controller polls snapshot/info/hints/status/metrics and the
     // audio discovery/sweep stubs without credentials. This router contains no

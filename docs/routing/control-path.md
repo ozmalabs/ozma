@@ -146,6 +146,18 @@ MUST consider control path reachability during pipeline assembly: a pipeline
 that requires switching an externally-controlled device is only feasible if
 the control path to that device is reachable.
 
+### Activation Feedback and Residuals
+
+Record evidence at the level the control path can establish: command issued,
+acknowledgement received, state read back, or effect measured. Attach source
+and freshness as described in [Information Quality](quality.md). An
+acknowledged command can still leave the requested effect unverified. If a
+required outcome is unmet or cannot be verified, report a residual naming
+the requirement, known limit or missing evidence, and available recourse.
+Use the [Aperture policy model](../aperture-policy.md) for capability and
+policy residuals; execution feedback supplies additional evidence about what
+actually happened.
+
 ### 7. Cloud Control Path Risks
 
 When a device is controlled via a cloud service (`via: cloud`), the control

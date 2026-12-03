@@ -1,0 +1,68 @@
+{
+  "format": "ozma-core-fixtures-experimental-1",
+  "now": "2026-01-01T00:00:30Z",
+  "ports": [
+    {"connector":{"resource":{"scope":"fixture:seat","resource_id":"device:compound"},"connector_id":"connector:1"},"port_id":"media:source","direction":"source"},
+    {"connector":{"resource":{"scope":"fixture:seat","resource_id":"device:compound"},"connector_id":"connector:1"},"port_id":"media:sink","direction":"sink"}
+  ],
+  "bindings": [
+    {"window":{"instance":{"app_id":"reference-app","host":{"scope":"fixture:seat","resource_id":"host:app"},"instance_id":"instance:1"},"window_id":"main"},"binding_id":"binding:1","receiver":{"scope":"fixture:seat","resource_id":"display-host:a"},"display_id":"display:a"},
+    {"window":{"instance":{"app_id":"reference-app","host":{"scope":"fixture:seat","resource_id":"host:app"},"instance_id":"instance:2"},"window_id":"main"},"binding_id":"binding:2","receiver":{"scope":"fixture:seat","resource_id":"display-host:a"},"display_id":"display:a"},
+    {"window":{"instance":{"app_id":"reference-app","host":{"scope":"fixture:seat","resource_id":"host:app"},"instance_id":"instance:1"},"window_id":"main"},"binding_id":"binding:3","receiver":{"scope":"fixture:seat","resource_id":"display-host:b"},"display_id":"display:b"}
+  ],
+  "model": {
+    "resource":{"scope":"fixture:seat","resource_id":"device:compound"},
+    "candidates":["model:a","model:b"],
+    "evidence":{"source":"fixture:catalog-match","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:00Z","max_age_seconds":60,"revision":null}
+  },
+  "preview_plan": {
+    "version":"ozma-core-plan-experimental-1",
+    "request_id":"request:preview",
+    "plan_id":"plan:preview",
+    "scope":"fixture:seat",
+    "observation":{"source":"fixture:graph","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:00Z","max_age_seconds":60,"revision":"graph:7"},
+    "valid_from":"2026-01-01T00:00:01Z",
+    "expires_at":"2026-01-01T00:01:00Z",
+    "requirements":[{"id":"picture","capability":"video.view"}],
+    "required_grants":["view"],
+    "alternatives":[
+      {"id":"selected","target":{"scope":"fixture:seat","resource_id":"target:a"},"route_id":"route:a","interaction":null},
+      {"id":"fallback","target":{"scope":"fixture:seat","resource_id":"target:b"},"route_id":"route:b","interaction":null}
+    ]
+  },
+  "control_plan": {
+    "version":"ozma-core-plan-experimental-1",
+    "request_id":"request:control",
+    "plan_id":"plan:control",
+    "scope":"fixture:seat",
+    "observation":{"source":"fixture:graph","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:00Z","max_age_seconds":60,"revision":"graph:7"},
+    "valid_from":"2026-01-01T00:00:01Z",
+    "expires_at":"2026-01-01T00:01:00Z",
+    "requirements":[{"id":"picture","capability":"video.view"},{"id":"keyboard","capability":"input.keyboard"}],
+    "required_grants":["view","control"],
+    "alternatives":[
+      {"id":"selected","target":{"scope":"fixture:seat","resource_id":"target:a"},"route_id":"route:a","interaction":{"resource":{"scope":"fixture:seat","resource_id":"target:a"},"endpoint_id":"keyboard:a"}}
+    ]
+  },
+  "preview_spec":{"client_id":"fixture:client","principal":"fixture:user"},
+  "control_spec":{"client_id":"fixture:client","principal":"fixture:user","input":{"keyboard":true,"gamepad":false,"touch":false,"pen":false,"clipboard":false}},
+  "capabilities": [
+    {"target":{"scope":"fixture:seat","resource_id":"target:a"},"capability":"video.view","finding":{"status":"executable","provider_id":"provider:video"},"evidence":{"source":"fixture:video-probe","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:05Z","max_age_seconds":60,"revision":null}},
+    {"target":{"scope":"fixture:seat","resource_id":"target:a"},"capability":"input.keyboard","finding":{"status":"unsupported","provider_id":"provider:input"},"evidence":{"source":"fixture:input-probe","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:05Z","max_age_seconds":60,"revision":null}}
+  ],
+  "partial_observation":{"source":"fixture:graph","scope":"fixture:seat","status":"partial","observed_at":"2026-01-01T00:00:00Z","max_age_seconds":60,"revision":"graph:7"},
+  "stale_observation":{"source":"fixture:graph","scope":"fixture:seat","status":"complete","observed_at":"2025-12-31T23:59:00Z","max_age_seconds":60,"revision":"graph:7"},
+  "admitted_at": "2026-01-01T00:00:07Z",
+  "feedback": [
+    {"request_id":"request:preview","plan_id":"plan:preview","alternative_id":"selected","session_id":"session:preview","session_state":"ready","policy_receipt":null,"outcomes":[{"requirement":"picture","outcome":{"status":"acknowledged"}}]},
+    {"request_id":"request:preview","plan_id":"plan:preview","alternative_id":"selected","session_id":"session:preview","session_state":"streaming","policy_receipt":null,"outcomes":[{"requirement":"picture","outcome":{"status":"verified","evidence":{"source":"fixture:render-probe","scope":"fixture:seat","status":"complete","observed_at":"2026-01-01T00:00:10Z","max_age_seconds":60,"revision":null}}}]}
+  ],
+  "expected": {
+    "ambiguous_model":{"requirement":"model_identity","reason":"Model match is missing or ambiguous.","recourse":"Obtain an observation that distinguishes the applicable models."},
+    "partial":{"requirement":"plan","reason":"Observation is partial.","recourse":"Refresh and approve a new plan."},
+    "stale":{"requirement":"plan","reason":"Observation is stale.","recourse":"Refresh and approve a new plan."},
+    "missing_control":{"requirement":"control","reason":"Target-local policy has not granted this permission.","recourse":"Request approval at the target or approve a plan with narrower permissions."},
+    "unsupported":{"requirement":"keyboard","reason":"Bound provider does not support the required capability.","recourse":"Verify a supporting provider or approve another plan that meets the requirement."},
+    "acknowledged":{"requirement":"picture","reason":"Command acknowledged without effect evidence.","recourse":"Probe the effect on the selected alternative and admitted session."}
+  }
+}

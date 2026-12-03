@@ -56,7 +56,11 @@ fn read_offer_file(path: &Path) -> Result<Vec<u8>> {
 pub async fn connect(args: &SourceArgs) -> Result<NativeSessionClient> {
     let offer: SessionOffer = serde_json::from_slice(&read_offer_file(&args.offer)?)
         .context("reading session offer JSON")?;
-    let node = NodeApiClient::builder(&args.node).build()?;
+    let mut node = NodeApiClient::builder(&args.node);
+    if let Ok(token) = std::env::var("OZMA_CONTROLLER_TOKEN") {
+        node = node.token(token);
+    }
+    let node = node.build()?;
     let mut config = NativeClientConfig::new();
     if args.scene {
         config.scene_cache_bytes = Some(4 * 1024 * 1024);

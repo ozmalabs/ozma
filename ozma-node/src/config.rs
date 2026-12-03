@@ -2828,7 +2828,7 @@ mod tests {
         let config = vm_config_with_overrides("v4l2", "", "");
         let error = config.vm_providers().unwrap_err();
         assert!(
-            error.contains("expected qmp, dbus, vnc, virtual, looking-glass, or fake"),
+            error.contains("unknown capture provider \"v4l2\" for the vm profile"),
             "{error}"
         );
     }

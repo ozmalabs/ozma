@@ -49,8 +49,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Derive isAuthenticated from whether we have a user object AND a token.
-  const isAuthenticated = user !== null && getToken() !== null;
+  // A controller explicitly configured without auth returns an anonymous profile.
+  const isAuthenticated = user !== null && (user.auth_enabled === false || getToken() !== null);
 
   const logout = useCallback(() => {
     clearToken();
@@ -120,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch('/api/v1/users/me');
         if (res.ok && live) {
           const me: UserInfo = await res.json();
-          if (!me.auth_enabled) setUser(me);
+          if (me.auth_enabled === false) setUser(current => current ?? me);
         }
       } catch {
         // Leave the user unauthenticated; the guarded route shows login.
