@@ -6,6 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as AxumPath, State};
@@ -558,20 +560,55 @@ pub struct DisplayDriverRegistryState {
     pub drivers: Arc<Mutex<BTreeMap<String, DisplayDriverIR>>>,
     pub edges: Arc<Mutex<Vec<DeviceDisplayEdge>>>,
     pub frame_edges: Arc<Mutex<Vec<WorldFrameEdge>>>,
+    frame_edges_path: Option<PathBuf>,
 }
 
 impl Default for DisplayDriverRegistryState {
     fn default() -> Self {
+        Self::with_frame_edges_path(frame_edges_path_from_env())
+    }
+}
+
+impl DisplayDriverRegistryState {
+    fn with_frame_edges_path(path: Option<PathBuf>) -> Self {
         let mut map = BTreeMap::new();
         for drv in builtin_display_driver_catalog() {
             map.insert(drv.id.clone(), drv);
         }
+        let frame_edges = path.as_ref().and_then(|path| {
+            fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        }).unwrap_or_default();
         Self {
             drivers: Arc::new(Mutex::new(map)),
             edges: Arc::new(Mutex::new(Vec::new())),
-            frame_edges: Arc::new(Mutex::new(Vec::new())),
+            frame_edges: Arc::new(Mutex::new(frame_edges)),
+            frame_edges_path: path,
         }
     }
+}
+
+fn frame_edges_path_from_env() -> Option<PathBuf> {
+    std::env::var_os("OZMA_WORLD_FRAME_EDGES_PATH")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("OZMA_NODE_CONFIG_DIR").map(|dir| PathBuf::from(dir).join("world-frame-edges.json")))
+}
+
+fn save_frame_edges(path: &std::path::Path, edges: &[WorldFrameEdge]) -> std::io::Result<()> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    fs::create_dir_all(parent)?;
+    let bytes = serde_json::to_vec_pretty(edges).map_err(std::io::Error::other)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        use std::io::Write;
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(temp); }
+    result
 }
 
 #[derive(Serialize)]
@@ -1037,14 +1074,19 @@ async fn list_world_frame_edges(
 async fn upsert_world_frame_edge(
     State(state): State<DisplayDriverRegistryState>,
     Json(edge): Json<WorldFrameEdge>,
-) -> (StatusCode, Json<WorldFrameEdge>) {
+) -> Result<(StatusCode, Json<WorldFrameEdge>), StatusCode> {
     let mut guard = state.frame_edges.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(existing) = guard.iter_mut().find(|e| e.id == edge.id) {
+    let mut candidate = guard.clone();
+    if let Some(existing) = candidate.iter_mut().find(|e| e.id == edge.id) {
         *existing = edge.clone();
     } else {
-        guard.push(edge.clone());
+        candidate.push(edge.clone());
     }
-    (StatusCode::OK, Json(edge))
+    if let Some(path) = &state.frame_edges_path {
+        save_frame_edges(path, &candidate).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    *guard = candidate;
+    Ok((StatusCode::OK, Json(edge)))
 }
 
 async fn get_world_object3d(
@@ -1301,5 +1343,37 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         // DRGBW header [3, 2] + RGBW [0, 10, 20, 10] -> 0302000a140a
         assert_eq!(parsed["packets_hex"][0], "0302000a140a");
+    }
+
+    #[tokio::test]
+    async fn world_frame_edges_persist_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frames.json");
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(path.clone()));
+        let app = Router::new()
+            .route("/edges", get(list_world_frame_edges).post(upsert_world_frame_edge))
+            .with_state(state);
+        let payload = serde_json::json!({
+            "id":"desk-edge", "parent_frame_id":"room", "parent_type":"room",
+            "child_frame_id":"desk", "child_kind":"desk", "relationship":"inside",
+            "translation_mm":[1.0,2.0,3.0], "rotation_deg":[0.0,0.0,0.0]
+        });
+        let response = app.clone().oneshot(Request::builder().method("POST").uri("/edges")
+            .header("content-type", "application/json").body(Body::from(payload.to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let saved: Vec<WorldFrameEdge> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        let restarted = DisplayDriverRegistryState::with_frame_edges_path(Some(path));
+        assert_eq!(restarted.frame_edges.lock().unwrap().as_slice(), saved.as_slice());
+    }
+
+    #[test]
+    fn frame_edge_save_failure_does_not_replace_candidate_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent_file = dir.path().join("not-a-directory");
+        fs::write(&parent_file, b"x").unwrap();
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(parent_file.join("edges.json")));
+        assert!(save_frame_edges(state.frame_edges_path.as_ref().unwrap(), &[]).is_err());
+        assert!(state.frame_edges.lock().unwrap().is_empty());
     }
 }
