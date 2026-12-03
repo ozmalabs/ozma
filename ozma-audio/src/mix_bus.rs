@@ -163,9 +163,10 @@ impl MultiSourceMixBusPcmBlockProcessor {
             {
                 return Err(format!("source {} format is invalid", format.source_id));
             }
-            if source_formats.first().is_some_and(|first| {
-                first.channels != format.channels
-            }) {
+            if source_formats
+                .first()
+                .is_some_and(|first| first.channels != format.channels)
+            {
                 return Err(
                     "multi-source live bus requires one capture channel count; implicit channel conversion is unavailable"
                         .to_owned(),
@@ -175,18 +176,22 @@ impl MultiSourceMixBusPcmBlockProcessor {
         let first = source_formats.first().ok_or_else(|| {
             "multi-source live bus requires at least one captured source".to_owned()
         })?;
-        let source_rates = source_formats.iter().map(|format| format.sample_rate_hz).collect::<Vec<_>>();
-        let synchronizer = crate::multi_source_sync::MultiSourcePcmSynchronizer::new_with_source_rates(
-            &workspace.source_ids,
-            target_format.sample_rate_hz,
-            &source_rates,
-            first.channels,
-            qpc_frequency,
-            max_frames,
-            queue_frames_per_source,
-            segments_per_source,
-        )
-        .map_err(|error| error.to_string())?;
+        let source_rates = source_formats
+            .iter()
+            .map(|format| format.sample_rate_hz)
+            .collect::<Vec<_>>();
+        let synchronizer =
+            crate::multi_source_sync::MultiSourcePcmSynchronizer::new_with_source_rates(
+                &workspace.source_ids,
+                target_format.sample_rate_hz,
+                &source_rates,
+                first.channels,
+                qpc_frequency,
+                max_frames,
+                queue_frames_per_source,
+                segments_per_source,
+            )
+            .map_err(|error| error.to_string())?;
         // Check rate/channel compatibility before accepting packets. This also
         // prevents render from consuming queued capture if the graph is invalid.
         workspace.validate_synchronizer_format(&synchronizer)?;
@@ -247,6 +252,8 @@ impl MultiSourceMixBusPcmBlockProcessor {
     /// once that source enters the corrected path. `drift_ppm` is supplied by
     /// a source-specific estimator; zero is appropriate until its first
     /// complete observation window.
+    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
+    #[allow(clippy::too_many_arguments)]
     pub fn queue_source_pcm_with_drift_ppm(
         &mut self,
         source_id: &str,
@@ -268,6 +275,8 @@ impl MultiSourceMixBusPcmBlockProcessor {
         )
     }
 
+    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
+    #[allow(clippy::too_many_arguments)]
     fn queue_source_pcm_inner(
         &mut self,
         source_id: &str,

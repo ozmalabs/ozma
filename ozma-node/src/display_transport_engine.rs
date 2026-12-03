@@ -207,9 +207,11 @@ pub fn tick_display_frame(
     Ok(packet_counts)
 }
 
+type CaptureGrid = Vec<Vec<[u8; 3]>>;
+
 #[derive(Clone, Default)]
 pub struct TransportEngineState {
-    pub capture_grid: Arc<Mutex<Option<Vec<Vec<[u8; 3]>>>>>,
+    pub capture_grid: Arc<Mutex<Option<CaptureGrid>>>,
 }
 
 #[derive(Deserialize)]

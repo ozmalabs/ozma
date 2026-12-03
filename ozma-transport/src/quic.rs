@@ -925,7 +925,10 @@ pub(super) fn build_server_config_with_mtu(
     certificate: &SelfSignedCertificate,
     initial_mtu: Option<u16>,
 ) -> Result<ServerConfig> {
-    let mut crypto = rustls::ServerConfig::builder()
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut crypto = rustls::ServerConfig::builder_with_provider(crypto_provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_no_client_auth()
         .with_single_cert(vec![certificate.certificate.clone()], certificate.key())
         .map_err(|error| ApiError::internal(format!("invalid QUIC server certificate: {error}")))?;
@@ -953,7 +956,10 @@ pub(super) fn build_client_config_with_mtu(
     roots
         .add(CertificateDer::from(certificate_der.to_vec()))
         .map_err(|error| ApiError::internal(format!("invalid pinned QUIC certificate: {error}")))?;
-    let mut crypto = rustls::ClientConfig::builder()
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut crypto = rustls::ClientConfig::builder_with_provider(crypto_provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     crypto.alpn_protocols = config.alpn.clone();

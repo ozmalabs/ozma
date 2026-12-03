@@ -101,6 +101,7 @@ pub struct RegistrationExtras {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_vban_port: Option<u16>,
     /// UDP port receiving controller microphone VBAN frames.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mic_vban_port: Option<u16>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,

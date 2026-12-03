@@ -216,6 +216,6 @@ fn production_artifact_executes_against_renode_bme280_model() {
 }
 
 fn parse_hex(line: &str) -> Result<Vec<u8>, String> {
-    if line.len() % 2 != 0 { return Err(format!("odd-length Renode frame: {line}")); }
+    if !line.len().is_multiple_of(2) { return Err(format!("odd-length Renode frame: {line}")); }
     (0..line.len()).step_by(2).map(|offset| u8::from_str_radix(&line[offset..offset + 2], 16).map_err(|error| error.to_string())).collect()
 }

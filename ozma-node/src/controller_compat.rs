@@ -12581,7 +12581,7 @@ async fn audio_graph_snapshot(
     drain_endpoint_notifications: bool,
 ) -> Result<AudioGraph, Response> {
     if control.endpoint_service().is_none() {
-        let router = control.router().map_err(|response| response)?;
+        let router = control.router()?;
         let snapshot = router.graph().await.map_err(audio_graph_error_response)?;
         let backend_id = match control.backend() {
             "pipewire" => "pipewire.pulse",
@@ -13799,6 +13799,7 @@ struct SavedMixBusRelayTarget {
     #[cfg_attr(not(windows), allow(dead_code))]
     bus: ozma_audio::AudioIntentMixBus,
     application_id: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
     source_plumb_id: String,
     process_id: u32,
     stable_endpoint_id: String,
@@ -16553,6 +16554,7 @@ fn webrtc_bitrate_failure(error: WebRtcError) -> Response {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use crate::display_control::ConsoleSourceFactory;
@@ -19652,17 +19654,13 @@ mod tests {
             .expect("authorized input WebSocket connects");
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"key", "keycode":30, "down":true})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"key", "keycode":30, "down":true}).to_string(),
             ))
             .await
             .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1}).to_string(),
             ))
             .await
             .unwrap();
@@ -19701,7 +19699,7 @@ mod tests {
         use futures_util::SinkExt;
         use tokio_tungstenite::tungstenite::Message as ClientMessage;
 
-        for (payload, binary) in vec![
+        for (payload, binary) in [
             ("{bad json".to_owned(), false),
             (
                 r#"{"type":"type","text":"ignored by legacy node"}"#.to_owned(),
@@ -19724,9 +19722,9 @@ mod tests {
             .await
             .unwrap();
             let frame = if binary {
-                ClientMessage::Binary(payload.as_bytes().to_vec().into())
+                ClientMessage::Binary(payload.as_bytes().to_vec())
             } else {
-                ClientMessage::Text(payload.into())
+                ClientMessage::Text(payload)
             };
             let _ = socket.send(frame).await;
             let _ = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
@@ -19754,9 +19752,7 @@ mod tests {
                 .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"click", "x":17, "y":29, "button":0})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"click", "x":17, "y":29, "button":0}).to_string(),
             ))
             .await
             .unwrap();

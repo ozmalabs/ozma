@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+type DeviceIrStartupControl = Option<(String, BTreeMap<String, ozma_device_ir::Value>)>;
+
 use clap::Parser;
 use ozma_audio::{
     AudioIntentStore, AudioRouter, PipeWireAudioRouter, PulseAudioAudioRouter, RoomProfileStore,
@@ -6162,7 +6164,7 @@ fn resolve_sensor_i2c_binding(
 fn legacy_sensor_startup(
     selected: &ResolvedSensorDeviceIr,
     ina226_shunt_ohms: Option<f64>,
-) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+) -> Result<DeviceIrStartupControl, String> {
     match selected.legacy_alias.as_deref() {
         Some("ina226") => {
             let shunt_microohms = expansion_sensors::scale_decimal_parameter(
@@ -6445,7 +6447,7 @@ fn validate_device_ir_startup_options(
     artifact: Option<&ozma_device_ir::CompiledArtifact>,
     control: Option<&str>,
     params_json: Option<&str>,
-) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+) -> Result<DeviceIrStartupControl, String> {
     if control.is_none() && params_json.is_none() {
         return Ok(None);
     }
@@ -6661,7 +6663,8 @@ fn validate_device_ir_spi_maps(
         .spec
         .buses
         .iter()
-        .filter_map(|binding| matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }).then(|| binding.id.clone()))
+        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }))
+        .map(|binding| binding.id.clone())
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
@@ -7535,9 +7538,7 @@ async fn build_power(
             }
         }
         Some(PowerProvider::DeviceIr) => {
-            let Some(artifact) = device_ir_artifact else {
-                return None;
-            };
+            let artifact = device_ir_artifact?;
             match ozma_node::device_ir_power::DeviceIrPower::new(artifact, bus_state) {
                 Ok(power) => Some(shared_power(power)),
                 Err(reason) => {
