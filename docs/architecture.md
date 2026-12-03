@@ -1,43 +1,171 @@
 # System Architecture
 
-## Overview
+## Ozma Fabric
 
-Ozma is a **general connection substrate**: a graph of participants, features,
-and connectivity that can join arbitrary devices and services. KVMA is an
-important use case, not a limit on what the substrate can connect. Users express
-intents—desired outcomes such as “put application X on screen Y”—and the graph
-resolves them against current capabilities, reachability, state, and policy.
-Users choose outcomes, not codecs, transports, or fixed pipelines.
+Ozma connects hardware, applications, and services so that a user can ask for
+an outcome such as “continue this window on the desk display.” Ozma evaluates
+what is available, what is permitted, and which participants can fulfil the
+request. Keyboard, video, mouse, and audio routing (KVMA) is the most mature
+example. A hardware KVMA node is permanently attached to its target; switching
+focus changes signal routing and does not move USB.
 
-Intent interpretation and fulfilment may happen at different graph
-participants. Structured intents can be evaluated by a capable node or
-controller. Free-text intents need an interpreter service, and a service node
-may arbitrate with an external provider. These participants may be remote; the
-graph determines whether they are reachable and eligible. The resulting
-resolution and execution plan are derived from the intent and current graph
-state, and may change as that state changes.
+[Editable architecture diagrams](architecture.drawio). The named domains below
+describe responsibilities. They are not a mandatory software stack, process
+layout, or set of separate networks. The fabric is the logical graph of those
+relationships; implementations can maintain different views of it.
 
-The core protocol is a language-neutral, extensible protobuf contract for
-connection negotiation, feature exchange, intent requests, resolutions, and
-lifecycle events. Features and intent kinds are open and namespaced rather than
-compiled into a closed catalogue. HTTP/JSON and browser interfaces are protocol
-bindings for appropriate use cases; media retains transports suited to its
-timing and bandwidth.
+## Diagram views
 
-A Controller coordinates a graph of Nodes, services, and external providers.
-In the KVMA case, nodes may attach to target PCs via USB, making the node appear
-as ordinary keyboard, mouse, audio, or camera peripherals.
+Each tab looks at the same system through a different aperture. Here
+“aperture” means a point of view; the [Aperture policy](aperture-policy.md)
+is the separate runtime model for admissible capabilities and permissions.
 
-Traditional KVM products are *switches*: hardware in the signal path that physically moves a connection. Ozma is a *router*: the connections are permanent and the signals travel over the network. This distinction matters:
+| Draw.io tab | Question it answers |
+|---|---|
+| **Ozma Fabric** | What are the main responsibilities and how do they relate? |
+| **Presentation continuum** | What can change about how a window is delivered without moving the app? |
+| **Device description and execution** | What is known about a device model, what has been observed on an instance, and what can Ozma execute? |
+| **Intent to active session** | Where are the boundaries between feasibility, admission, and verified operation? |
+| **Network observation and control** | How do observed configuration, flow policy, and authority to change a device fit together? |
 
-- No signal interruption when switching — the display stays connected and the monitor never resyncs.
-- No host software required on the target — the node looks like a standard USB device class.
-- Audio is a first-class signal, not an afterthought — routed with the same precision as keyboard and video.
-- The same platform runs across every use case: KVM, conference room, NVR, home server, digital signage, lecture capture, live production.
+## Architecture domains
+
+| Domain | Responsibility | Implementation and open boundary |
+|---|---|---|
+| **Resource Graph** | Describe devices, services, resources, and the physical and logical relationships that constrain their use. | The controller's [routing graph](routing/implementation.md) models devices, ports, links, and pipelines. The draft also models [physical space](routing/environment.md), [power](routing/power.md), and [thermal behaviour](routing/thermal.md). Which observations can peers publish, who owns them, and when do they expire? |
+| **Application and State** | Identify a definition, each running instance, its logical windows, and its authoritative state. | The [Application Graph](apps-architecture.md) identifies applications and windows. Independent runtime-instance identity and placement are not yet a general contract. “Resource Mesh” and “State Mesh” are views of available and instantiated entities, respectively. |
+| **Presentation** | Bind a logical window or surface to an output and choose its representation and rendering location. | [Remote scenes](remote-scene-integration.md#current-implementation) support video and scene updates; live representation switches driven by measured conditions remain open. |
+| **Interaction** | Route focus, input, and actions to a logical target under an explicit grant. | KVMA and node sessions provide real interaction paths. A general handoff needs a target-owned way to reject stale input after focus moves. |
+| **Intent, Planning, and Authority** | Interpret a request, select a feasible plan, and let the relevant owners admit and activate it. | [Setup](gui-configuration-alpha.md) checks route feasibility and requests session access; the selected route is not carried into session creation. The owning node evaluates session permissions and consent. The draft also models [control dependencies](routing/control-path.md) and [security posture](routing/security.md). |
+| **Device Platform** | Describe complete devices and their capabilities; execute bounded hardware operations where needed. | The [Device Specification](routing/device-database.md) is a draft catalog model. [Device IR](device-ir-build-plan.md) executes on supported host bindings. The portable Core and MCU HAL have [separate acceptance gaps](device-platform-service-coverage.md). |
+| **Connectivity and Network Management** | Connect Ozma participants and describe what the surrounding networks can carry, permit, and enforce. | The [Ozma mesh](phase4-mesh-live-report.md) has live dataplane evidence. [Ozma Network IR](network-ir.md) is proposed for managing networks and devices; it is not the mesh wire protocol. |
+
+### Cross-cutting concerns from the routing specification
+
+These concerns constrain several domains at once. The [routing specification
+index](routing/README.md#specification-documents) covers the detailed drafts
+and links separately to implementation and platform notes.
+
+| Concern | What the architecture needs to preserve |
+|---|---|
+| **Physical infrastructure** | [Space and containment](routing/environment.md) give meaning to a location such as “the lounge,” and model racks, building geometry and RF conditions. [Power](routing/power.md) traces supply and shared budgets, including USB PD and PoE. [Thermal](routing/thermal.md) and [capacity](routing/capacity.md) make node and resource pressure relevant to placement. These relationships are more than transport links. |
+| **Discovery and operational evidence** | [Discovery](routing/discovery.md) combines hardware enumeration, OS mappings, remote discovery, measurements, and catalog enrichment. [Information quality](routing/quality.md) distinguishes measured, reported, commanded, specified, and other facts, with freshness. [Observability](routing/monitoring.md) adds diagnostics, events, journal, metrics, and trends; [hardware inventory](routing/hardware.md) and [AIDA64 compatibility](routing/aida64.md) cover adapters and surfaces for that evidence. |
+| **Live routing and timing** | [Formats](routing/formats.md), [transports](routing/transports.md), and [clocks](routing/clock.md) determine compatibility, timing, and synchronisation across hops. [Route calculation](routing/routing.md) covers re-evaluation and remediation; [pipeline warmth](routing/activation.md) accounts for startup delay and resources held in readiness. Prefer a route that meets the user’s needs over one that is merely cheap once running. |
+| **Control and policy** | A [control path](routing/control-path.md) can be local, proxied, cloud-mediated, or manual; the media path may work even after its control path is lost. [External switches](routing/switches.md) distinguish confirmed, write-only, manual, and event-only changes. [Security](routing/security.md) adds identity, credential lifecycle, scoped policy, and site-to-device posture. Reachability, authority, and confirmed effect are separate. |
+| **Lifecycle and extensibility** | [Versioning](routing/versioning.md) covers firmware compatibility, mesh distribution and update orchestration as well as protocol negotiation. [Plugin contracts](routing/plugins.md) describe providers for discovery, transport, converters, codecs, and switches; [protocol compatibility](routing/compatibility.md) relates those roles to deployed protocols. The provider model should not be confused with a single existing plugin ABI. |
+| **Media and durable audio endpoints** | [Media intents](routing/media.md) separate content selection, receiver selection, playback state, and signal routing. Ozma can control playback without carrying the media. [Audio Plumbs and jams](routing/audio.md#1-persistent-logical-endpoints-plumbs) already distinguish stable endpoint and connection identities from transient platform objects—a useful precedent for presentation and interaction bindings. |
+
+### Spec boundaries to resolve
+
+1. **Identity at the required resolution.** A model is a superposition of device identities: it describes what is shared across the units, variants, or revisions it covers. A PCI vendor/device/subsystem tuple may be enough to select a compatible provider, but cannot distinguish two identical cards. Preserve the specific instance and its observations alongside the applicable model identities. Define which resolution a decision requires and how ambiguity is reported across reconnects and compound-device decomposition.
+2. **Connector and port resolution.** A connector can be one attachment point for inventory, a set of contacts for pinout and electrical compatibility, or several directional graph ports for routing. Keep those identities related: a full-duplex interface can expose a source and a sink without becoming two physical connectors. Mechanical mating, electrical properties, and signal direction are different attributes; direction can be negotiated or depend on the current role. Keep [control dependencies](routing/control-path.md#6-graph-integration) queryable outside the media pipeline; a network change can affect its own management path.
+3. **From proposal to activation and feedback.** The routing draft already defines intent, resolution, and execution as distinct stages. The missing integration is an accepted plan with explicit authority and fresh dependencies, followed by feedback about the effective outcome. Record what was observed, by whom, and when; distinguish a command issued, a device acknowledgement, readback, and a measurement of the actual result. Return a **residual** for an unmet requirement or a gap between the requested and effective outcome, with its limiting constraint and available recourse. If feedback is missing, report the affected outcome as unknown rather than treating it as success or confirmed failure.
+4. **Provider boundaries.** The draft [routing plugin contract](routing/plugins.md) promises a stable Python interface, while the [SDK](README.md#protocol-specifications) defines language-neutral wire contracts and the Rust [component system](component-architecture.md) has a separate host interface. Define which interfaces are stable and how adapters project into the common graph before promising portable plugins.
+5. **Offline scope.** The routing draft expects decisions from partial subgraphs, while the [catalog draft](routing/device-database.md#1-design-principles) puts canonical distribution on Connect. Specify what an offline peer can obtain from local discovery and cached definitions, which decisions require fresh policy or grants, and how it reports a missing dependency. Scope permanent physical attachment to the hardware KVMA case; [Node Definition](routing/node-definition.md#3-target-binding) also allows a virtual binding.
+
+### Device Specification, Device IR, HAL, and Core
+
+The **Device Specification** is the broad, descriptive model in the draft
+[Physical Device Database](routing/device-database.md#2-entry-schema). A
+catalog `DeviceEntry` describes a model or variant: how to recognise it, its
+physical layout, interfaces, capabilities, internal topology, limits, and
+provenance. A keyboard entry can describe key positions, layout, rollover,
+and polling. The entry schema also names `MouseSpec`. At the complex end,
+a dock can describe its hub, Ethernet adapter, audio, and display outputs;
+a PC platform or router can carry its own category-specific blocks. The
+catalog can describe a device even when Ozma has no driver for it.
+
+A catalog entry is the shared description of a set of possible **device
+instances** in the [Resource Graph](routing/graph-primitives.md#device). At
+coarse resolution, a device can be described as a keyboard; at finer
+resolution, by family, model, hardware revision, and ultimately the attached
+unit. A decision can use the coarsest resolution that establishes its
+requirements. Do not silently select a more specific match if the evidence is
+ambiguous. Units matching the same model can have different attachments,
+effective capabilities, and live state. For an enrolled Ozma node, the draft
+[Node Definition](routing/node-definition.md) describes how a particular node
+assembles its platform, gadget, buses, services, network, and target binding.
+
+- **Ozma Core** is the portable node-runtime design. It composes feature
+  modules with a target HAL. The Rust `ozma-node` is the current host runtime;
+  it is not itself the proposed portable firmware reference Core.
+- **Ozma HAL** (Hardware Abstraction Layer) implements target operations such
+  as GPIO, I²C, SPI, or timing and exposes their limits. It maps logical
+  bindings to resources actually assigned on the target. A HAL capability
+  describes what the runtime can do; it does not grant a caller access to it.
+- **Ozma Device IR** describes hardware, binding requirements, and bounded
+  behaviour such as initialisation, sampling, and controls. It can be
+  validated and packaged independently of the physical board. The delivered
+  host path interprets a validated artifact over explicit bus bindings.
+  Native lowering and portable firmware targets are separate, target-specific
+  work; a successful host run does not qualify an MCU board.
+
+The Device Specification informs discovery, planning, and presentation.
+Existing drivers or a bounded Device IR program can provide executable
+behaviour. For example, a standard keyboard can use the existing input path
+without a Device IR artifact. An optional programmable feature should be
+bound and authorised separately from the model match. The open integration
+question is how catalog capabilities map to live graph ports or to verified
+providers, especially for compound devices that use several providers.
+
+See the [Device IR build plan](device-ir-build-plan.md#design-constraints) and
+the [firmware execution plan](device-ir-esphome-execution-plan.md) for the
+runtime, HAL, and artifact boundaries.
+
+### Identity, state, and authority
+
+In the target design, a definition can have several instances, an instance can
+own several windows, a window can have several presentations, and an
+interaction grant can be scoped to one target and endpoint. Moving a
+presentation should preserve the instance and window; changing focus should
+not silently change the presentation or grant another permission. Execution
+placement is a separate decision from presentation placement.
+
+Plans distinguish **observed state** (with source and freshness), **desired
+state** (what was asked for), and **effective state** (what activated). The app
+host owns runtime state; the target owns its local consent and input admission.
+A controller can coordinate either without owning both. A peer-to-peer
+dataplane exists today; creating a new, authorised composition while the
+controller and Connect are unavailable is a separate architecture milestone.
+
+### Presentation continuum
+
+A logical window might be delivered as pixels, encoded video, drawing
+commands, a scene, or a native interface generated from a declarative app
+definition. These are alternative representations that may coexist in one
+presentation, not conversion stages. Encoding, rasterisation, or composition
+may run at different participants without moving the application runtime. A
+fallback must account for what the user actually needs: video can preserve
+appearance and still lose semantic actions or accessibility. See [Ozma Apps](apps-architecture.md)
+and [remote scene integration](remote-scene-integration.md).
+
+## Architecture acceptance milestones
+
+See the [core feature build and integration plan](core-build-integration-plan.md)
+for agent work packages, dependencies, and acceptance evidence.
+
+1. **Plan to execution.** Carry a feasibility result into session admission.
+   Report the selected plan, any revalidation failure, and what actually ran.
+   Show picture and input evidence separately from session lifecycle readiness.
+2. **Identity through handoff.** Keep one app instance and logical window
+   across scene/video and endpoint changes; verify state continuity, separate
+   input admission, and recovery when replacement preparation fails.
+3. **Scoped peer authority.** Repeat an authorised session with previously
+   paired peers and the coordinator offline. Define expiry and behaviour when
+   the target cannot safely arbitrate input.
+4. **Network IR feasibility.** Import one network, explain a permitted flow
+   and an isolation requirement, and show what each of two different target
+   adapters can represent before attempting a change. See the
+   [Network IR acceptance slice](network-ir.md#first-acceptance-slice).
 
 ---
 
-## Three-Layer Model
+## Controller-led KVMA deployment
+
+The diagram below illustrates a controller-led deployment, rather than the
+fabric's logical domains. The detailed component notes that follow include
+legacy Python/UDP paths; see the [cutover audit](phase4-cutover-audit.md) for
+the current Rust runtime and rollout evidence.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
