@@ -16202,15 +16202,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Mobile device enrollment & mTLS lifecycle (/api/v1/mobile/*)
     try:
         from mobile_enrollment import (
+            DEFAULT_MOBILE_STATE_DIR as _DEFAULT_MOBILE_STATE_DIR,
             MobileEnrollmentManager as _MobileEnrollmentManager,
             build_router as _mobile_router,
         )
     except ImportError:
         from .mobile_enrollment import (
+            DEFAULT_MOBILE_STATE_DIR as _DEFAULT_MOBILE_STATE_DIR,
             MobileEnrollmentManager as _MobileEnrollmentManager,
             build_router as _mobile_router,
         )
-    _mobile_enrollment = mobile_enrollment if mobile_enrollment is not None else _MobileEnrollmentManager()
+    _mobile_enrollment = mobile_enrollment if mobile_enrollment is not None else _MobileEnrollmentManager(
+        state_dir=os.environ.get("OZMA_MOBILE_STATE_DIR", "").strip()
+        or str(_DEFAULT_MOBILE_STATE_DIR)
+    )
     app.state.mobile_enrollment = _mobile_enrollment
     app.include_router(_mobile_router(_mobile_enrollment))
 

@@ -348,6 +348,60 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   inbound link that arrives before the peer record is parked and adopted by
   `add_peer`, never silently dropped.
 
+### Mobile enrollment, renewal, and attestation
+
+The mobile API (`/api/v1/mobile/*`) uses a separate P-256 Mobile Client CA.
+Its certificate/key pair and the device/revocation ledger live under
+`OZMA_MOBILE_STATE_DIR` (default `<controller>/mobile_state`):
+`mobile-ca.cert.pem`, `mobile-ca.key.pem`, and
+`mobile-enrollment-state.json`, all `0600` in a `0700` directory. They are
+loaded on startup; a partial, malformed, or mismatched pair/state raises a
+typed `mobile_ca_*`/`mobile_state_*` error instead of regenerating the CA.
+
+| Endpoint | Authentication |
+|---|---|
+| `POST /api/v1/mobile/enroll` | Single-use 10-minute enrollment token plus optional server-verified attestation token |
+| `POST /api/v1/mobile/renew` | Current mTLS client certificate plus a signature from its private key |
+
+**Client certificate source.** The controller reads the client certificate from
+the ASGI TLS extension (`scope["extensions"]["tls"]["client_cert"]`), a raw
+`ssl_object` or `transport.get_extra_info("peercert")`, or middleware-set
+`request.state.mtls_cert_pem`. Proxy headers (`X-Client-Cert`,
+`X-SSL-Client-Cert`) are ignored unless the TCP peer IP matches a CIDR in
+`OZMA_TRUST_CLIENT_CERT_PROXY`; otherwise a supplied header is rejected with
+`untrusted_client_cert_source`.
+
+**Renewal proof of possession.** A renewal request carries `csr_pem` and
+`renew_proof: {signature, timestamp, expires_at}`. The signature is ECDSA
+P-256/SHA-256 made by the current certificate key over the canonical payload:
+
+```
+ozma-mobile-renew-proof-v1
+old_cert_sha256=<hex SHA-256 of the current certificate DER>
+new_spki_sha256=<hex SHA-256 of the CSR SubjectPublicKeyInfo DER>
+user_id=<certificate user id>
+device_id=<certificate device id>
+timestamp=<unix seconds>
+expires_at=<unix seconds>
+```
+
+The controller rejects missing/malformed proofs, signatures from another key,
+reused proofs, proofs older than 300 seconds, proofs expiring in the past, and
+proof lifetimes over 600 seconds. A CSR reusing the current key is
+`renew_key_unchanged`. The replacement is issued first; the old serial is then
+revoked and the ledger persisted. The optional `device_id` body field, when
+present, must match the certificate.
+
+**Attestation.** Enrollment accepts `attestation_token` and never trusts
+client-supplied `key_attestation`, `play_integrity_verdict`, or `verified`
+claims. A configured `AttestationVerifier` validates the token server-side and
+can return `verified`; without one the device is recorded `unverified`
+(`attestation_verifier_not_configured`). When `require_device_integrity` is
+enabled, any verdict other than `verified` is rejected with
+`403 integrity_required`, including when no verifier is configured. The
+Play Integrity / Android Key Attestation / App Attest adapter is the remaining
+external integration.
+
 ### Controller-issued mesh CA (QUIC identity enrollment)
 
 The controller is the mesh CA for controller-managed fleets. It holds the

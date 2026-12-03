@@ -267,6 +267,15 @@ Mobile client certificates are signed by a dedicated **Mobile Client CA** — a 
 - A compromised Mobile Client CA cannot forge node identities
 - Revocation lists and cert stores for each trust domain remain independent
 
+The Mobile Client CA certificate/key pair and the mobile device/revocation
+ledger are persisted in the controller state directory (`OZMA_MOBILE_STATE_DIR`,
+default `<controller>/mobile_state`) as `mobile-ca.cert.pem`,
+`mobile-ca.key.pem`, and `mobile-enrollment-state.json`. The directory is
+`0700`; every file is `0600`. On restart the pair and ledger are loaded, not
+regenerated. A partial, malformed, mismatched, or foreign-CA state file raises a
+typed `mobile_ca_*`/`mobile_state_*` error and stops the feature rather than
+silently resetting the CA (which would invalidate every enrolled device).
+
 ### Hardware-Backed Key Storage
 
 | Platform | Mechanism | Key types supported | Extractable? |
@@ -294,13 +303,18 @@ Enrollment provisions both credentials in a single step:
 
 2. User scans QR in the Ozma app. The app:
    - Generates a WireGuard keypair (X25519) and an mTLS keypair (P-256) in hardware-backed storage
-   - Requests **Android Key Attestation** (or **App Attest** on iOS) on the mTLS keypair — proof that the key was generated on a real device inside hardware-backed storage, verifiable without Google/Apple servers after initial registration
+   - Requests **Android Key Attestation** (or **App Attest** on iOS) on the mTLS keypair — proof that the key was generated on a real device inside hardware-backed storage
    - Sends `POST /api/v1/mobile/enroll` with both public keys, the enrollment token, and the attestation token
 
 3. Controller validates:
    - Enrollment token is valid, unused, and not expired (marks it consumed immediately)
-   - Play Integrity / App Attest verdict (recorded; enforcement is admin-configurable)
-   - Android Key Attestation chain (verifies the mTLS key is hardware-backed)
+   - Attestation token through a server-side verifier, when one is configured
+   - The CSR/public key is P-256 and (for a CSR) the PKCS#10 signature is valid
+
+   Client-supplied `key_attestation`, `play_integrity_verdict`, or `verified`
+   flags are **not** evidence and are ignored. Without a configured verifier the
+   enrollment is recorded as `unverified` with the reason
+   `attestation_verifier_not_configured`.
 
 4. Controller responds with:
    - WireGuard peer config (controller public key, allowed IPs, endpoint)
@@ -314,17 +328,47 @@ Enrollment provisions both credentials in a single step:
 - **Lifetime**: 30 days
 - **Renewal**: background task begins renewal at day 15. Uses `WorkManager` (Android) or `BGTaskScheduler` (iOS) with `RequiresNetworkConnectivity`. Exponential backoff on failure.
 - **Expiry warnings**: in-app notification at 7 days remaining; persistent notification at 3 days; access degraded at expiry
-- **Renewal authentication**: the renewal request (`POST /api/v1/mobile/renew`) is authenticated with the existing mTLS cert — no user interaction required
+- **Renewal authentication**: the renewal request (`POST /api/v1/mobile/renew`) is authenticated by the existing mTLS certificate **and** a proof-of-possession signature from that certificate's private key. The request carries a fresh PKCS#10 CSR and a `renew_proof`:
+
+  ```json
+  {
+    "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----...",
+    "renew_proof": {
+      "signature": "base64 ECDSA P-256/SHA-256",
+      "timestamp": 1700000000,
+      "expires_at": 1700000300
+    }
+  }
+  ```
+
+  The signature covers the domain-separated, newline-delimited payload
+  `ozma-mobile-renew-proof-v1` plus the old certificate SHA-256 fingerprint,
+  the new CSR SPKI SHA-256, the certificate's user/device ids, the timestamp,
+  and the expiry. Proofs older than 5 minutes, expired proofs, proofs with a
+  lifetime over 10 minutes, and reused signatures are rejected. A CSR whose key
+  equals the current certificate key is rejected as a no-op. The old serial is
+  revoked only after the replacement certificate has been issued.
+
 
 ### Attestation
 
 | Mechanism | Platform | What it proves | When checked |
 |---|---|---|---|
-| Android Key Attestation | Android | mTLS private key is hardware-backed, generated on this device | At enrollment (key attestation chain verified server-side) |
-| App Attest | iOS | mTLS key was generated inside this device's Secure Enclave by your genuine app | At enrollment |
-| Play Integrity | Android | Device passes basic Android CDD integrity checks; app is genuine | At enrollment (verdict recorded) |
+| Android Key Attestation | Android | mTLS private key is hardware-backed, generated on this device | At enrollment (server-side verifier) |
+| App Attest | iOS | mTLS key was generated inside this device's Secure Enclave by your genuine app | At enrollment (server-side verifier) |
+| Play Integrity | Android | Device passes basic Android CDD integrity checks; app is genuine | At enrollment (server-side verifier; client verdict JSON ignored) |
 
-Attestation is recorded in the enrollment record and surfaced in the admin UI. Failed or missing attestation logs a security event but does not hard-reject enrollment by default. Admins can enable `require_device_integrity` policy to gate enrollment on passing attestation.
+Attestation is recorded in the enrollment record and surfaced in the admin UI. Failed or missing attestation logs a security event but does not hard-reject enrollment by default. Admins can enable `require_device_integrity` policy to gate enrollment on passing attestation; with the policy on, enrollment fails closed (`403 integrity_required`) until a verifier is configured and accepts the token.
+
+**Verifier integration (external step).** The controller exposes an
+`AttestationVerifier` protocol with a single
+`verify(token, platform, key_backing_tier, user_id, device_id) -> bool` method.
+The production implementation must call Google Play Integrity / the Android Key
+Attestation chain verifier / Apple App Attest and return `True` only after
+validating signatures, nonce binding, package/bundle id, and the requested
+device-integrity verdicts. Until that adapter is installed, tokens are recorded
+as `unverified` and `require_device_integrity` denies enrollment.
+
 
 ### Device Management
 
@@ -335,6 +379,17 @@ DELETE /api/v1/mobile/devices/{id}         — revoke (user: own devices; admin:
 POST   /api/v1/mobile/enroll              — enrollment (QR token required; unauthenticated)
 POST   /api/v1/mobile/renew               — cert renewal (mTLS-authenticated)
 ```
+
+**Client certificate source.** The controller accepts the mTLS client
+certificate only from the verified ASGI TLS extension
+(`scope["extensions"]["tls"]["client_cert"]`), a server-side `ssl_object` /
+`transport.get_extra_info("peercert")`, or middleware-set
+`request.state.mtls_cert_pem`. `X-Client-Cert` / `X-SSL-Client-Cert` headers are
+ignored by default. They are accepted only when the TCP peer address matches an
+explicit CIDR in `OZMA_TRUST_CLIENT_CERT_PROXY` (comma-separated, e.g.
+`10.0.0.0/8,127.0.0.1/32`); a header from any other peer is rejected with
+`401 untrusted_client_cert_source`. Do not enable this behind a proxy that does
+not strip client-supplied versions of those headers.
 
 **Revocation** is immediate on `DELETE`:
 1. WireGuard peer removed — new handshakes fail within seconds
