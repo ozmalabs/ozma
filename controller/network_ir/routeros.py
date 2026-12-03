@@ -17,7 +17,8 @@ from .model import OperationResult, analyze
 # Firewall lists are read as opaque evidence; no policy is lowered from them.
 _FIREWALL_READS = (("firewall_filter", f"{REST_BASE}/ip/firewall/filter"),
                    ("firewall_nat", f"{REST_BASE}/ip/firewall/nat"),
-                   ("firewall_mangle", f"{REST_BASE}/ip/firewall/mangle"))
+                   ("firewall_address_list", f"{REST_BASE}/ip/firewall/address-list"))
+_FIREWALL_KEYS = frozenset(key for key, _ in _FIREWALL_READS)
 
 
 class RouterOSProvider:
@@ -56,8 +57,12 @@ class RouterOSProvider:
         errors = raw.get("_read_errors", {})
         required = ("bridge", "bridge_ports", "bridge_vlans")
         missing = [key for key in required if key not in raw]
+        # Firewall reads are optional for inventory: a failed firewall read is
+        # recorded in evidence but does not downgrade bridge inventory status.
+        required_errors = {k: v for k, v in errors.items() if k not in _FIREWALL_KEYS}
+        optional_errors = {k: v for k, v in errors.items() if k in _FIREWALL_KEYS}
         status = "unavailable" if len(missing) == len(required) else (
-            "partial" if missing or errors else "complete")
+            "partial" if missing or required_errors else "complete")
         bridge_rows = raw.get("bridge")
         bridges = bridge_rows if isinstance(bridge_rows, list) else ([bridge_rows] if isinstance(bridge_rows, dict) else [])
         port_rows = raw.get("bridge_ports")
@@ -92,7 +97,9 @@ class RouterOSProvider:
                 "evidence": {"source": "mikrotik-routeros", "scope": scope,
                              "status": status,
                              "observed_at": datetime.now(timezone.utc).isoformat(),
-                             "max_age_seconds": 60},
+                             "max_age_seconds": 60,
+                             **({"optional_read_errors": optional_errors}
+                                if optional_errors else {})},
                 # VLAN membership is topology, not traffic authorization.
                 # No firewall policy is inferred from bridge VLAN rows.
                 "policy": {"default": "unknown", "rules": []},

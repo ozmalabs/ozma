@@ -217,7 +217,7 @@ async def test_rest_timeout_and_all_errors_are_unavailable(monkeypatch):
     raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
     assert set(raw["_read_errors"]) == {"bridge", "bridge_ports", "bridge_vlans",
                                         "firewall_filter", "firewall_nat",
-                                        "firewall_mangle"}
+                                        "firewall_address_list"}
     snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
     assert snapshot["evidence"]["status"] == "unavailable"
     result = RouterOSProvider().evaluate(snapshot, operation="inventory", now=NOW)
@@ -236,7 +236,7 @@ async def test_rest_empty_body_is_not_reported_as_complete(monkeypatch):
     assert snapshot["evidence"]["status"] != "complete"
 
 @pytest.mark.asyncio
-async def test_firewall_reads_are_opaque_and_failures_make_snapshot_partial(monkeypatch):
+async def test_firewall_reads_are_opaque_and_failures_do_not_downgrade_inventory(monkeypatch):
     import httpx
 
     rule = {"chain": "forward", "action": "drop"}
@@ -244,17 +244,74 @@ async def test_firewall_reads_are_opaque_and_failures_make_snapshot_partial(monk
     def handler(request):
         if request.url.path.endswith("/firewall/filter"):
             return httpx.Response(200, json=[rule])
-        if request.url.path.endswith("/firewall/mangle"):
+        if request.url.path.endswith("/firewall/address-list"):
             return httpx.Response(500, json={"error": 500})
         return httpx.Response(200, json=[])
 
     provider = RouterOSProvider(_rest_client(monkeypatch, handler))
     raw = await provider.read_raw()
     assert raw["firewall_filter"] == [rule]
-    assert raw["_read_errors"] == {"firewall_mangle": "unavailable"}
+    assert raw["_read_errors"] == {"firewall_address_list": "unavailable"}
     snapshot = provider.import_snapshot(raw, scope="router:chr-fixture")
-    assert snapshot["evidence"]["status"] == "partial"
+    assert snapshot["evidence"]["status"] == "complete"
+    assert snapshot["evidence"]["optional_read_errors"] == {"firewall_address_list": "unavailable"}
+    assert snapshot["provider_observations"]["read_errors"] == {"firewall_address_list": "unavailable"}
+    assert snapshot["operation_support"] == {"inventory": "exact"}
     assert snapshot["extensions"][0]["value"]["additional"]["firewall_filter"] == [rule]
     assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    inventory = provider.evaluate(snapshot, operation="inventory", now=snapshot["evidence"]["observed_at"])
+    assert inventory.status is OperationStatus.EXACT
     result = provider.evaluate(snapshot, operation="allow-traffic", now=snapshot["evidence"]["observed_at"])
     assert result.status is OperationStatus.INDETERMINATE
+
+def test_bridge_read_error_still_makes_snapshot_partial_with_firewall_error():
+    raw = {"bridge": [], "bridge_ports": [], "bridge_vlans": [], "firewall_filter": [],
+           "_read_errors": {"bridge_vlans": "unavailable", "firewall_nat": "OSError"}}
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:test")
+    assert snapshot["evidence"]["status"] == "partial"
+    assert snapshot["evidence"]["optional_read_errors"] == {"firewall_nat": "OSError"}
+
+def test_complete_read_has_no_optional_errors_key():
+    raw = {"bridge": [], "bridge_ports": [], "bridge_vlans": []}
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:test")
+    assert "optional_read_errors" not in snapshot["evidence"]
+
+PROVIDER_CASES = ["factory-empty", "rule-and-address-list-present", "after-removal-empty"]
+
+@pytest.mark.parametrize("case_id", PROVIDER_CASES)
+def test_provider_captured_firewall_cases_import_as_opaque_evidence(case_id):
+    fixture = json.loads(CHR_FIXTURE.read_text())
+    section = fixture["provider_firewall_observation"]
+    assert [c["id"] for c in section["cases"]] == PROVIDER_CASES
+    assert "Sanitized transcription" in section["sanitization"]
+    case = {c["id"]: c for c in section["cases"]}[case_id]
+    provider = RouterOSProvider()
+    snapshot = provider.import_snapshot(case["raw"], scope=fixture["scope"])
+
+    assert snapshot["evidence"]["status"] == "complete"
+    additional = snapshot["extensions"][0]["value"]["additional"]
+    for key in ("firewall_filter", "firewall_nat", "firewall_address_list"):
+        assert additional[key] == case["raw"][key]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    assert provider.evaluate(snapshot, operation="inventory",
+                             now=snapshot["evidence"]["observed_at"]).status is OperationStatus.EXACT
+    assert provider.evaluate(snapshot, operation="allow-traffic",
+                             now=snapshot["evidence"]["observed_at"]).status is OperationStatus.INDETERMINATE
+
+def test_provider_captured_cases_preserve_strings_and_contain_no_identifiers():
+    section = json.loads(CHR_FIXTURE.read_text())["provider_firewall_observation"]
+    cases = {c["id"]: c["raw"] for c in section["cases"]}
+    assert cases["factory-empty"] == cases["after-removal-empty"]
+    assert all(cases["factory-empty"][k] == [] for k in cases["factory-empty"])
+    present = cases["rule-and-address-list-present"]
+    assert present["firewall_nat"] == []
+    assert len(present["firewall_filter"]) == 1 and len(present["firewall_address_list"]) == 1
+    rule = present["firewall_filter"][0]
+    assert rule == {"chain": "forward", "action": "drop", "protocol": "tcp", "dst-port": "9",
+                    "bytes": "0", "packets": "0", "dynamic": "false", "invalid": "false",
+                    "comment": "ozma-nettest"}
+    assert present["firewall_address_list"][0] == {
+        "list": "ozma-nettest", "address": "192.0.2.9", "comment": "ozma-nettest",
+        "disabled": "false", "dynamic": "false"}
+    text = json.dumps(section["cases"])
+    assert ".id" not in text and "creation-time" not in text

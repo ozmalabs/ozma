@@ -121,7 +121,11 @@
     "cases": [
       {
         "id": "factory-empty",
-        "raw": {"firewall_filter": [], "firewall_nat": [], "firewall_mangle": []}
+        "raw": {
+          "firewall_filter": [],
+          "firewall_nat": [],
+          "firewall_mangle": []
+        }
       },
       {
         "id": "guest-only-drop-rule",
@@ -141,6 +145,74 @@
           ],
           "firewall_nat": [],
           "firewall_mangle": []
+        }
+      }
+    ]
+  },
+  "provider_firewall_observation": {
+    "source": "RouterOSProvider(MikroTikClient(transport=\"rest\")).read_raw() run live against the disposable CHR, three consecutive reads",
+    "commands": [
+      "GET /rest/interface/bridge",
+      "GET /rest/interface/bridge/port",
+      "GET /rest/interface/bridge/vlan",
+      "GET /rest/ip/firewall/filter",
+      "GET /rest/ip/firewall/nat",
+      "GET /rest/ip/firewall/address-list"
+    ],
+    "sanitization": "Sanitized transcription. Field allow-list only; .id, creation-time and credentials removed. The address 192.0.2.9 is a documentation (TEST-NET-1) value chosen for the test, not a real host. Values are strings as returned by REST.",
+    "limitations": "One CHR guest, one filter rule and one address-list entry (both comment ozma-nettest) added over REST between reads 1 and 2 and deleted before read 3. No forwarding, persistence or policy qualification. Not a physical RouterOS board.",
+    "cases": [
+      {
+        "id": "factory-empty",
+        "raw": {
+          "bridge": [],
+          "bridge_ports": [],
+          "bridge_vlans": [],
+          "firewall_filter": [],
+          "firewall_nat": [],
+          "firewall_address_list": []
+        }
+      },
+      {
+        "id": "rule-and-address-list-present",
+        "raw": {
+          "bridge": [],
+          "bridge_ports": [],
+          "bridge_vlans": [],
+          "firewall_filter": [
+            {
+              "chain": "forward",
+              "action": "drop",
+              "protocol": "tcp",
+              "dst-port": "9",
+              "bytes": "0",
+              "packets": "0",
+              "dynamic": "false",
+              "invalid": "false",
+              "comment": "ozma-nettest"
+            }
+          ],
+          "firewall_nat": [],
+          "firewall_address_list": [
+            {
+              "list": "ozma-nettest",
+              "address": "192.0.2.9",
+              "comment": "ozma-nettest",
+              "disabled": "false",
+              "dynamic": "false"
+            }
+          ]
+        }
+      },
+      {
+        "id": "after-removal-empty",
+        "raw": {
+          "bridge": [],
+          "bridge_ports": [],
+          "bridge_vlans": [],
+          "firewall_filter": [],
+          "firewall_nat": [],
+          "firewall_address_list": []
         }
       }
     ]
