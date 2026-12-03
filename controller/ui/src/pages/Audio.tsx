@@ -2754,6 +2754,24 @@ function WindowsCoreAudioPanel({
               <p className="text-xs text-oz-muted">
                 Observed system output: {observedOutputName ?? observedOutputId ?? 'Unavailable'} · policy status: {graph?.defaults.status.replaceAll('_', ' ') ?? 'unavailable'}
               </p>
+              {intentDocument.default_policy === 'keep_selected_routes'
+                && intentDocument.selected_output_id
+                && graph?.defaults.policy === 'keep_selected_routes'
+                && graph.defaults.selected_output_id === intentDocument.selected_output_id
+                && graph.defaults.status === 'observed_system_change' && (
+                  <p className="text-xs text-amber-200">
+                    Windows changed its system default output. Ozma detected the change and retained your selected endpoint, but cannot enforce this route yet; existing app streams may now use the Windows default. Reconnect or select an available endpoint if needed, and use{' '}
+                    <a
+                      href="ms-settings:sound"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-oz-accent underline underline-offset-2"
+                    >
+                      Windows Sound Settings
+                    </a>{' '}
+                    to restore the system default manually.
+                  </p>
+                )}
               <label className="flex flex-col gap-1 text-xs text-oz-muted sm:max-w-sm">
                 Desired selected output
                 <select
