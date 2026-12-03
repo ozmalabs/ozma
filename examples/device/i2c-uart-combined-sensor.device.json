@@ -1,0 +1,32 @@
+{
+  "ir_version": 1,
+  "id": "generic-i2c-uart-combined-sensor",
+  "name": "Generic I2C sensor with UART input",
+  "provenance": {"source": "Ozma generic mixed-bus Device IR fixture", "revision": "1"},
+  "buses": [
+    {"id": "sensor", "kind": "i2c", "address": 72, "ten_bit": false},
+    {"id": "serial0", "kind": "uart", "interface": "serial", "baud": 115200, "data_bits": 8, "parity": "none", "stop_bits": 1}
+  ],
+  "program": {
+    "init": [],
+    "sample": [
+      {"op": "read", "bus": "sensor", "length": 2, "into": "i2c_bytes"},
+      {"op": "let", "name": "i2c_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "i2c_bytes"}, "offset": 0, "width": 2, "endian": "big", "signed": false}},
+      {"op": "uart_read_frame", "bus": "serial0", "sync_prefix": [66], "frame_length": 3, "max_scan_bytes": 8, "timeout_ms": 200, "into": "frame"},
+      {"op": "let", "name": "uart_raw", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "frame"}, "offset": 1, "width": 2, "endian": "big", "signed": false}},
+      {"op": "emit", "output": "i2c_raw", "value": {"fn": "var", "name": "i2c_raw"}},
+      {"op": "emit", "output": "uart_raw", "value": {"fn": "var", "name": "uart_raw"}}
+    ],
+    "controls": {
+      "configure": {
+        "parameters": {},
+        "steps": [{"op": "write", "bus": "sensor", "data": [1]}]
+      }
+    }
+  },
+  "outputs": [
+    {"id": "i2c_raw", "kind": "analog_input", "unit": "raw", "decimal_places": 0, "provenance": {"source": "operator-selected I2C sensor output", "references": [{"locator": "generic test fixture", "confidence": "inferred"}]}},
+    {"id": "uart_raw", "kind": "analog_input", "unit": "raw", "decimal_places": 0, "provenance": {"source": "operator-selected UART frame field", "references": [{"locator": "generic test fixture", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 8, "max_total_delay_ms": 0, "max_transfer_bytes": 16, "max_repeat_count": 1, "max_variables": 8}
+}

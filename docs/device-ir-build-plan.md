@@ -579,6 +579,16 @@ cover output/history/metrics and pre-sample rejection; no physical hardware
 validation is claimed. See
 [`device-ir-i2c-adc-sensor-acceptance.md`](device-ir-i2c-adc-sensor-acceptance.md).
 
+An external sensor artifact may also combine exactly one I²C bus and one UART
+bus. `--device-ir-i2c-map` and `--device-ir-uart-map ID` must match the two
+artifact IDs; the I²C target must be exactly allowlisted and UART line settings
+must match the existing configured serial service. Both services attach to one
+persistent runner, keeping declared startup controls ahead of the first
+sample. A fake-I²C/fake-serial fixture covers I²C startup and sampling plus a
+bounded UART framed read, outputs, history/metrics, and pre-I/O rejections. No
+physical bus validation is claimed. See
+[`device-ir-i2c-uart-sensor-acceptance.md`](device-ir-i2c-uart-sensor-acceptance.md).
+
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
 operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, UART, and IIO

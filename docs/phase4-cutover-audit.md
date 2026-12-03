@@ -1617,3 +1617,13 @@ present, the v4l2loopback module was loaded, and `v4l2loopback-ctl` was absent.
 No existing device or module state was changed. Fake-runner tests exercise the
 managed lifecycle, rollback, repeated reader opens, configuration, and exact
 registration path behavior.
+
+### Device IR mixed I²C/UART sensor update (2026-12-03)
+
+The generic sensor adapter now supports an external artifact with exactly one
+I²C and one UART binding. Exact logical IDs, I²C target allowlisting, and the
+configured serial line contract are checked before a shared persistent runner
+samples. Declared startup controls still run before sampling; the fixture tests
+the I²C startup write, I²C sample, and bounded UART sync-frame read, including
+history/metrics. No physical I²C or UART validation is claimed. See
+[`device-ir-i2c-uart-sensor-acceptance.md`](device-ir-i2c-uart-sensor-acceptance.md).
