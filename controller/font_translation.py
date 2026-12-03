@@ -15,11 +15,13 @@ Reports serialise to the ``sdk/spec/schemas/display/font-v1.schema.json`` shape.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Scoring weights (kept in sync with ozma-fonts/src/matching.rs)
@@ -37,6 +39,9 @@ SHA256_HEX_LEN = 64
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
 
 _BITMAP_FORMATS = frozenset({"bdf", "pcf", "bitmap", "lvgl_c"})
+
+log = logging.getLogger("ozma.font_translation")
+
 
 _FORMAT_ALIASES = {
     "truetype": "ttf",
@@ -253,7 +258,7 @@ class EmbeddingPermissions:
     restricted: bool = False
 
     @classmethod
-    def from_fs_type(cls, fs_type: int | None) -> "EmbeddingPermissions":
+    def from_fs_type(cls, fs_type: int | None) -> EmbeddingPermissions:
         if fs_type is None:
             return cls()
         restricted = bool(fs_type & 0x0002)
@@ -290,7 +295,7 @@ class Panose:
     values: tuple[int, ...]
 
     @classmethod
-    def parse(cls, value: str | None) -> "Panose | None":
+    def parse(cls, value: str | None) -> Panose | None:
         if value is None:
             return None
         parts = [part for part in re.split(r"[\s\-:,;]+", value.strip()) if part]
@@ -300,7 +305,7 @@ class Panose:
         for part in parts:
             if part.lower().startswith("0x"):
                 try:
-                    number = int(part[2:], 16)
+                    number = int(part, 0)
                 except ValueError:
                     return None
             else:
@@ -412,7 +417,7 @@ class FontMetadata:
         license: str | None = None,
         private: bool = True,
         face_index: int = 0,
-    ) -> "FontMetadata":
+    ) -> FontMetadata:
         if len(data) > MAX_SOURCE_BYTES:
             raise FontError(
                 f"font source is {len(data)} bytes; limit is {MAX_SOURCE_BYTES}"
@@ -446,7 +451,7 @@ class FontMetadata:
         license: str | None = None,
         private: bool = True,
         face_index: int = 0,
-    ) -> "FontMetadata":
+    ) -> FontMetadata:
         path = Path(path)
         try:
             data = path.read_bytes()
@@ -467,7 +472,7 @@ class FontMetadata:
         )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "FontMetadata":
+    def from_dict(cls, data: Mapping[str, Any]) -> FontMetadata:
         known = {field_name for field_name in cls.__dataclass_fields__}
         kwargs = {key: value for key, value in data.items() if key in known}
         if "path" in data:
@@ -503,11 +508,11 @@ class FontMetadata:
 
     # -- provenance and permissions --------------------------------------
 
-    def with_license(self, license: str | None) -> "FontMetadata":
+    def with_license(self, license: str | None) -> FontMetadata:
         self.license = license
         return self
 
-    def with_source(self, source: str) -> "FontMetadata":
+    def with_source(self, source: str) -> FontMetadata:
         self.source = source
         return self
 
@@ -522,7 +527,7 @@ class FontMetadata:
 
     # -- metric helpers ---------------------------------------------------
 
-    def em_ratio(self, value: int | float | None) -> float | None:
+    def em_ratio(self, value: float | None) -> float | None:
         if value is None or self.units_per_em == 0:
             return None
         return float(value) / float(self.units_per_em)
@@ -628,7 +633,7 @@ class FontRef:
     source: str | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "FontRef":
+    def from_dict(cls, data: Mapping[str, Any]) -> FontRef:
         return cls(
             id=data.get("id"),
             family=data.get("family", ""),
@@ -663,7 +668,7 @@ class FontTraits:
     average_advance: float | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any] | None) -> "FontTraits":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> FontTraits:
         if not data:
             return cls()
         known = {field_name for field_name in cls.__dataclass_fields__}
@@ -710,7 +715,7 @@ class TargetFontProfile:
         self.formats = [str(value) for value in self.formats]
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any] | None) -> "TargetFontProfile":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> TargetFontProfile:
         if not data:
             return cls()
         known = {field_name for field_name in cls.__dataclass_fields__}
@@ -764,11 +769,11 @@ class FontIntent:
     fallbacks: list[FontRef] = field(default_factory=list)
 
     @classmethod
-    def new(cls, role: str, classification: str) -> "FontIntent":
+    def new(cls, role: str, classification: str) -> FontIntent:
         return cls(role=role, classification=classification)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "FontIntent":
+    def from_dict(cls, data: Mapping[str, Any]) -> FontIntent:
         return cls(
             id=data.get("id", ""),
             role=data.get("role", ""),
@@ -817,7 +822,7 @@ class TypographyRef:
     features: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "TypographyRef":
+    def from_dict(cls, data: Mapping[str, Any]) -> TypographyRef:
         known = {field_name for field_name in cls.__dataclass_fields__}
         return cls(**{key: value for key, value in data.items() if key in known})
 
@@ -1720,7 +1725,7 @@ def codepoints_from_glyphs(glyphs: Iterable[str | int | tuple[int, int]]) -> set
 def _parse_codepoint(value: str) -> int:
     text = value.strip()
     if text.lower().startswith("u+"):
-        return int(text[2:], 16)
+        return int(f"0x{text[2:]}", 0)
     if text.lower().startswith("0x"):
         return int(text, 16)
     if len(text) == 1 and not text.isdigit():
@@ -1735,8 +1740,9 @@ def _parse_codepoint(value: str) -> int:
 
 def _fonttools() -> tuple[Any, Any]:
     try:
-        from fontTools.ttLib import TTFont
         from io import BytesIO
+
+        from fontTools.ttLib import TTFont
     except ImportError as exc:  # pragma: no cover - dependency missing
         raise FontError(
             "fontTools is required for font metadata extraction "
@@ -1777,7 +1783,7 @@ def _parse_font_guarded(**kwargs: Any) -> FontMetadata:
         return _parse_font(**kwargs)
     except FontError:
         raise
-    except Exception as exc:  # noqa: BLE001 - parser errors vary by version
+    except Exception as exc:
         raise FontError(f"failed to parse font: {exc}") from exc
 
 
@@ -1808,7 +1814,7 @@ def _parse_font(
         license_description = _pick_name(names, (13,))
         license_url = _pick_name(names, (14,))
 
-        os2 = font["OS/2"] if "OS/2" in font else None
+        os2 = font.get("OS/2", None)
         fs_type = int(os2.fsType) if os2 is not None else None
         permissions = EmbeddingPermissions.from_fs_type(fs_type)
         panose_string = _panose_string(os2)
@@ -1912,8 +1918,8 @@ def _parse_font(
     finally:
         try:
             font.close()
-        except Exception:  # pragma: no cover - best effort
-            pass
+        except Exception:  # Cleanup must not mask the parse result.
+            log.debug("could not close parsed font", exc_info=True)
 
 
 def _collect_names(font: Any) -> list[FontNameRecord]:
@@ -1924,7 +1930,8 @@ def _collect_names(font: Any) -> list[FontNameRecord]:
     for record in font["name"].names:
         try:
             value = record.toUnicode()
-        except Exception:  # pragma: no cover - malformed name record
+        except Exception:  # Ignore malformed font name records.
+            log.debug("skipping malformed font name record", exc_info=True)
             continue
         if not value:
             continue
@@ -2020,9 +2027,10 @@ def _slant(font: Any, os2: Any) -> str:
 def _collect_tables(font: Any) -> list[str]:
     try:
         return sorted(str(tag) for tag in font.reader.tables)
-    except Exception:  # pragma: no cover - defensive
+    except Exception:  # Use available keys if the reader is damaged.
+        log.debug("font table directory is unavailable", exc_info=True)
         return sorted(
-            str(tag) for tag in font.keys() if str(tag) != "GlyphOrder"
+            str(tag) for tag in font if str(tag) != "GlyphOrder"
         )
 
 
@@ -2033,7 +2041,7 @@ def _collect_codepoints(font: Any) -> set[int]:
     for table in font["cmap"].tables:
         try:
             unicode_table = table.isUnicode()
-        except Exception:  # pragma: no cover - legacy table
+        except Exception:  # noqa: BLE001  # Fall back for legacy cmap tables.
             unicode_table = int(table.platformID) == 0
         if not unicode_table:
             continue
@@ -2055,7 +2063,8 @@ def _average_advance(font: Any, codepoints: set[int]) -> float | None:
             continue
         try:
             advance = int(font["hmtx"][glyph_name][0])
-        except Exception:  # pragma: no cover - incomplete hmtx
+        except Exception:  # Skip glyphs with incomplete metrics.
+            log.debug("skipping glyph with incomplete horizontal metrics", exc_info=True)
             continue
         total += advance
         count += 1
@@ -2107,7 +2116,8 @@ def _collect_features(font: Any) -> list[str]:
             continue
         try:
             records = font[table_name].table.FeatureList.FeatureRecord
-        except Exception:  # pragma: no cover - malformed layout table
+        except Exception:  # Ignore malformed optional layout tables.
+            log.debug("skipping malformed font layout table", exc_info=True)
             continue
         for record in records:
             features.add(canonical_feature_name(str(record.FeatureTag)))
@@ -2154,7 +2164,8 @@ def _is_monospaced(font: Any, codepoints: set[int]) -> bool:
             continue
         try:
             advances.add(int(font["hmtx"][glyph_name][0]))
-        except Exception:  # pragma: no cover - incomplete hmtx
+        except Exception:  # Incomplete metrics cannot prove monospacing.
+            log.debug("font lacks metrics for a codepoint", exc_info=True)
             continue
         if len(advances) > 1:
             return False
@@ -2166,7 +2177,8 @@ def _os2_metric(os2: Any, name: str) -> int | None:
         return None
     try:
         value = getattr(os2, name, None)
-    except Exception:  # pragma: no cover - older OS/2 versions
+    except Exception:  # Older OS/2 tables may not expose this field.
+        log.debug("OS/2 font attribute is unavailable", exc_info=True)
         return None
     if value is None:
         return None

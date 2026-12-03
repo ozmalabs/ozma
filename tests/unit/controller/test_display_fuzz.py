@@ -21,11 +21,10 @@ import signal
 import struct
 import time
 import zipfile
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
 import pytest
-
 from display_importers.adaptive_cards import (
     MAX_SOURCE_BYTES as ADAPTIVE_MAX_SOURCE_BYTES,
 )
@@ -286,8 +285,8 @@ _IMPORTER_CASES = [
         AdaptiveCardsImporter(),
         "card.json",
         [
-            b'{"type":"AdaptiveCard","version":"1.5","body":['
-            b'{"type":"TextBlock","text":"hi"}]}',
+            (b'{"type":"AdaptiveCard","version":"1.5","body":['
+            b'{"type":"TextBlock","text":"hi"}]}'),
         ],
     ),
 ]
@@ -361,11 +360,10 @@ _ARCHIVE_REJECTED = {
 @pytest.mark.parametrize("case", sorted(_ARCHIVE_REJECTED))
 def test_archive_cases_fail_closed(case: str) -> None:
     data = _ARCHIVE_REJECTED[case]
-    with _bounded():
-        with pytest.raises(ImportError):
-            Aida64Importer().import_source(
-                "panel.rslcd", data, ImportContext(name="panel.rslcd")
-            )
+    with _bounded(), pytest.raises(ImportError):
+        Aida64Importer().import_source(
+            "panel.rslcd", data, ImportContext(name="panel.rslcd")
+        )
 
 
 def test_archive_duplicate_names_stay_bounded() -> None:
@@ -384,11 +382,10 @@ def test_archive_too_many_members_rejected() -> None:
         for index in range(4097):
             archive.writestr(f"m{index}.txt", b"")
     data = buffer.getvalue()
-    with _bounded():
-        with pytest.raises(ImportError, match="limit"):
-            Aida64Importer().import_source(
-                "panel.rslcd", data, ImportContext(name="panel.rslcd")
-            )
+    with _bounded(), pytest.raises(ImportError, match="limit"):
+        Aida64Importer().import_source(
+            "panel.rslcd", data, ImportContext(name="panel.rslcd")
+        )
 
 
 def test_archive_truncated_central_directory_is_bounded() -> None:
@@ -413,11 +410,10 @@ def test_archive_truncated_central_directory_is_bounded() -> None:
     ],
 )
 def test_yaml_unsafe_tags_rejected(payload: bytes) -> None:
-    with _bounded():
-        with pytest.raises(ImportError):
-            HomeAssistantImporter().import_source(
-                "dashboard.yaml", payload, ImportContext(name="dashboard.yaml")
-            )
+    with _bounded(), pytest.raises(ImportError):
+        HomeAssistantImporter().import_source(
+            "dashboard.yaml", payload, ImportContext(name="dashboard.yaml")
+        )
 
 
 def test_yaml_alias_expansion_stays_bounded() -> None:
@@ -435,11 +431,10 @@ def test_yaml_alias_expansion_stays_bounded() -> None:
 
 def test_yaml_deep_nesting_is_bounded() -> None:
     payload = ("views: " + "[" * 2000 + "0" + "]" * 2000 + "\n").encode()
-    with _bounded():
-        with pytest.raises(ImportError):
-            HomeAssistantImporter().import_source(
-                "dashboard.yaml", payload, ImportContext(name="dashboard.yaml")
-            )
+    with _bounded(), pytest.raises(ImportError):
+        HomeAssistantImporter().import_source(
+            "dashboard.yaml", payload, ImportContext(name="dashboard.yaml")
+        )
 
 
 def test_yaml_huge_scalar_is_bounded() -> None:
@@ -516,9 +511,8 @@ def test_magicmirror_source_size_limit_is_enforced_before_parse() -> None:
 def test_font_random_bytes_raise_typed_error(seed: int) -> None:
     rng = _Rng(0xF017 ^ seed)
     data = rng.bytes(1 + rng.below(512))
-    with _bounded():
-        with pytest.raises(FontError):
-            FontMetadata.from_bytes(data)
+    with _bounded(), pytest.raises(FontError):
+        FontMetadata.from_bytes(data)
 
 
 def test_font_malformed_sfnt_headers_raise_typed_error() -> None:
@@ -553,9 +547,8 @@ def test_font_absurd_table_length_raises_typed_error() -> None:
         + struct.pack(">HHHH", 1, 0, 0, 0)
         + struct.pack(">4sIII", b"head", 0, 12, 0xFFFFFFFF)
     )
-    with _bounded():
-        with pytest.raises(FontError):
-            FontMetadata.from_bytes(data)
+    with _bounded(), pytest.raises(FontError):
+        FontMetadata.from_bytes(data)
 
 
 # ---------------------------------------------------------------------------
@@ -584,9 +577,8 @@ def test_shape_random_bytes_are_typed_or_bounded(seed: int) -> None:
 
 def test_shape_entity_references_rejected() -> None:
     payload = '<svg viewBox="0 0 10 10"><!ENTITY x "y"></svg>'
-    with _bounded():
-        with pytest.raises(ShapeExtractError):
-            extract_from_svg(payload)
+    with _bounded(), pytest.raises(ShapeExtractError):
+        extract_from_svg(payload)
 
 
 @pytest.mark.parametrize(
@@ -598,9 +590,8 @@ def test_shape_entity_references_rejected() -> None:
     ],
 )
 def test_shape_unterminated_constructs_are_typed(payload: str) -> None:
-    with _bounded():
-        with pytest.raises(ShapeExtractError):
-            extract_from_svg(payload)
+    with _bounded(), pytest.raises(ShapeExtractError):
+        extract_from_svg(payload)
 
 
 def test_shape_trailing_junk_is_bounded() -> None:
@@ -635,16 +626,14 @@ def test_shape_huge_gradients_are_bounded() -> None:
 
 def test_shape_oversized_input_rejected_before_parse() -> None:
     payload = "<svg viewBox='0 0 10 10'>" + "x" * SHAPE_MAX_TEXT_INPUT + "</svg>"
-    with _bounded():
-        with pytest.raises(ShapeExtractError):
-            extract_from_svg(payload)
+    with _bounded(), pytest.raises(ShapeExtractError):
+        extract_from_svg(payload)
 
 
 def test_shape_css_unbalanced_and_unterminated_are_typed() -> None:
     for payload in (".a{", ".a{color:red}}", ".a{content:'unterminated}", ".a{/*"):
-        with _bounded():
-            with pytest.raises(ShapeExtractError):
-                extract_from_css(payload)
+        with _bounded(), pytest.raises(ShapeExtractError):
+            extract_from_css(payload)
 
 
 # ---------------------------------------------------------------------------
@@ -669,33 +658,29 @@ def test_source_size_limits_are_declared_and_enforced() -> None:
     ]
     for label, importer, name, limit in importers:
         assert limit > 0, label
-        with _bounded():
-            with pytest.raises(ImportError):
-                importer.import_source(
-                    name,
-                    b"x" * (limit + 1),
-                    ImportContext(name=name),
-                )
+        with _bounded(), pytest.raises(ImportError):
+            importer.import_source(
+                name,
+                b"x" * (limit + 1),
+                ImportContext(name=name),
+            )
 
     assert FONT_MAX_SOURCE_BYTES > 0
-    with _bounded():
-        with pytest.raises(FontError):
-            FontMetadata.from_bytes(b"\x00" * (FONT_MAX_SOURCE_BYTES + 1))
+    with _bounded(), pytest.raises(FontError):
+        FontMetadata.from_bytes(b"\x00" * (FONT_MAX_SOURCE_BYTES + 1))
 
     # Limits that already existed must also be enforced before the parse.
     assert ADAPTIVE_MAX_SOURCE_BYTES > 0
-    with _bounded():
-        with pytest.raises(ImportError):
-            AdaptiveCardsImporter().import_source(
-                "card.json",
-                b"{" + b" " * ADAPTIVE_MAX_SOURCE_BYTES + b"}",
-                ImportContext(name="card.json"),
-            )
+    with _bounded(), pytest.raises(ImportError):
+        AdaptiveCardsImporter().import_source(
+            "card.json",
+            b"{" + b" " * ADAPTIVE_MAX_SOURCE_BYTES + b"}",
+            ImportContext(name="card.json"),
+        )
 
     assert SHAPE_MAX_TEXT_INPUT > 0
-    with _bounded():
-        with pytest.raises(ShapeExtractError):
-            extract_from_css("a" * (SHAPE_MAX_TEXT_INPUT + 1))
+    with _bounded(), pytest.raises(ShapeExtractError):
+        extract_from_css("a" * (SHAPE_MAX_TEXT_INPUT + 1))
 
 
 def test_fuzz_bounds_are_sane() -> None:

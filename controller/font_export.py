@@ -21,16 +21,17 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from font_translation import (
-    FontMetadata,
     FontIntent,
+    FontMetadata,
     TargetFontProfile,
-    codepoints_from_glyphs,
     _plan_export_with_font,
+    codepoints_from_glyphs,
 )
 
 
@@ -72,9 +73,10 @@ class RasterGlyph:
 
 def _fonttools() -> tuple[Any, Any, Any, Any]:
     try:
+        from io import BytesIO
+
         from fontTools import subset
         from fontTools.ttLib import TTFont
-        from io import BytesIO
     except ImportError as exc:  # pragma: no cover - dependency missing
         raise FontExportError(
             "fontTools is required for font subsetting "
@@ -335,7 +337,7 @@ def rasterize_glyphs(
         character = chr(codepoint)
         try:
             mask, offset = font.getmask2(character, mode="L", anchor="ls")
-        except Exception:  # pragma: no cover - malformed glyph
+        except Exception:  # noqa: BLE001  # A malformed glyph is omitted from the preview.
             mask, offset = None, (0, 0)
         width, height = (mask.size if mask is not None else (0, 0))
         if mask is not None and width and height:
@@ -349,7 +351,7 @@ def rasterize_glyphs(
         x_offset = int(offset[0])
         top_offset = int(offset[1])
         y_offset = -(top_offset + height)
-        advance = int(round(font.getlength(character)))
+        advance = round(font.getlength(character))
         glyphs.append(
             RasterGlyph(
                 codepoint=codepoint,
@@ -414,9 +416,7 @@ def export_bdf(
     weight_name = _bdf_atom(_weight_name(metadata.weight))
     slant = {"italic": "I", "oblique": "O"}.get(metadata.slant, "R")
     spacing = "M" if metadata.is_monospaced else "P"
-    average_width = int(
-        round((metadata.average_advance_ratio() or 0.5) * 1000)
-    )
+    average_width = round((metadata.average_advance_ratio() or 0.5) * 1000)
     xlfd = (
         f"-ozma-{family}-{style}-{weight_name}-{slant}-Normal--"
         f"{pixel_size}-{pixel_size * 10}-75-75-{spacing}-"
@@ -445,8 +445,8 @@ def export_bdf(
         "STARTFONT 2.1",
         f"FONT {xlfd}",
         f"SIZE {pixel_size} 75 75",
-        "FONTBOUNDINGBOX "
-        f"{max_width} {max_height} 0 -{max(descent, 0)}",
+        ("FONTBOUNDINGBOX "
+        f"{max_width} {max_height} 0 -{max(descent, 0)}"),
         f"STARTPROPERTIES {len(properties)}",
     ]
     lines.extend(f"{name} {value}" for name, value in properties)
@@ -457,7 +457,7 @@ def export_bdf(
         lines.append(f"STARTCHAR uni{glyph.codepoint:04X}")
         lines.append(f"ENCODING {glyph.codepoint}")
         swidth = (
-            int(round(glyph.advance * 1000 / max(pixel_size, 1)))
+            round(glyph.advance * 1000 / max(pixel_size, 1))
             if pixel_size
             else 0
         )
@@ -672,8 +672,8 @@ def export_lvgl_c(
             "",
             f"static const lv_font_fmt_txt_cmap_t {cmap_array}[] = {{",
             "    {",
-            "        .range_start = "
-            f"0x{raster[0].codepoint:04X},",
+            ("        .range_start = "
+            f"0x{raster[0].codepoint:04X},"),
             f"        .range_length = {len(raster)},",
             "        .glyph_id_start = 0,",
             f"        .unicode_list = {unicode_array},",

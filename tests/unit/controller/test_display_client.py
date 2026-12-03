@@ -5,10 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 
-import pytest
-
 import display_client
 import display_protocol as dp
+import pytest
 from display_client import DisplayClient
 from ozma.v1 import action_pb2, data_pb2, scene_pb2
 

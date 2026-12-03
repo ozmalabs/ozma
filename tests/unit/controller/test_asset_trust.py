@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import base64
 import copy
-import json
 import hmac
+import json
 import stat
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,17 +29,17 @@ if str(_CONTROLLER) not in sys.path:
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-import display_keys  # noqa: E402
-from asset_repository import (  # noqa: E402
+import display_keys
+from asset_repository import (
     AssetRepository,
     AssetSignatureError,
 )
-from asset_trust import (  # noqa: E402
+from asset_trust import (
     ENV_VAR,
     HAVE_ED25519,
+    TrustedKey,
     TrustError,
     TrustStore,
-    TrustedKey,
     build_verifier,
     canonical_index_payload,
     canonical_json,
@@ -325,8 +325,8 @@ def test_unknown_revoked_expired_and_not_yet_valid_keys_are_rejected():
         index
     ) is False
 
-    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     assert TrustStore([_ed25519_key(private_key, not_after=past)]).verify_index(
         index
     ) is False

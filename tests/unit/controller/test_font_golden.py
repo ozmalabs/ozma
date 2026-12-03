@@ -21,10 +21,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import font_export as fe
 import font_translation as ft
+import pytest
 
 pytestmark = pytest.mark.unit
 
@@ -112,7 +111,7 @@ def _resolve_font(entry: dict[str, Any]) -> Path | None:
             continue
         matches.append(path)
     if matches:
-        return sorted(set(matches))[0]
+        return min(set(matches))
     return None
 
 
@@ -150,7 +149,7 @@ def _require_font(key: str) -> tuple[Path, dict[str, Any]]:
     return path, entry
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _metadata(
     path: str, face_index: int, license: str | None
 ) -> ft.FontMetadata:

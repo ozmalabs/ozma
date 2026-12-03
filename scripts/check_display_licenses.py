@@ -218,7 +218,7 @@ def _safe_asset_path(raw: str) -> tuple[str | None, str | None]:
     text = (raw or "").replace("\\", "/").strip()
     if not text:
         return None, "empty asset path"
-    if text.startswith("/") or text.startswith("~") or _DRIVE_PATH.match(text):
+    if text.startswith(("/", "~")) or _DRIVE_PATH.match(text):
         return None, f"unsafe asset path {raw!r}"
     parts = PurePosixPath(text).parts
     if any(part in ("", ".", "..") for part in parts):

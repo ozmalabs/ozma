@@ -15,9 +15,9 @@ _CONTROLLER_DIR = str(_REPO_ROOT / "controller")
 if _CONTROLLER_DIR not in sys.path:
     sys.path.insert(0, _CONTROLLER_DIR)
 
-from mobile_enrollment import MobileEnrollmentManager  # noqa: E402
-from ozma_apps import OzmaAppRegistry  # noqa: E402
-from storage_index import StorageIndexManager  # noqa: E402
+from mobile_enrollment import MobileEnrollmentManager
+from ozma_apps import OzmaAppRegistry
+from storage_index import StorageIndexManager
 
 _SCHEMA_ROOT = _REPO_ROOT / "sdk" / "spec" / "schemas"
 _DEVICE_SCHEMA = _SCHEMA_ROOT / "device" / "ir-v1.schema.json"

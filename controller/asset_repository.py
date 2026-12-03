@@ -53,9 +53,9 @@ import zipfile
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Annotated, Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -171,7 +171,7 @@ class AssetUpstreamError(AssetRepositoryError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -316,7 +316,7 @@ def _safe_relative_path(name: str, *, max_depth: int = 16) -> str:
     candidate = name.replace("\\", "/").strip()
     if not candidate:
         raise UnsafeArchiveError("empty path in pack")
-    if candidate.startswith("/") or candidate.startswith("~"):
+    if candidate.startswith(("/", "~")):
         raise UnsafeArchiveError(f"absolute path in pack: {name!r}")
     if re.match(r"^[A-Za-z]:", candidate):
         raise UnsafeArchiveError(f"drive-qualified path in pack: {name!r}")
@@ -1407,8 +1407,8 @@ class AssetSyncPolicy:
         except ValueError:
             return True
         if previous.tzinfo is None:
-            previous = previous.replace(tzinfo=timezone.utc)
-        current = now or datetime.now(timezone.utc)
+            previous = previous.replace(tzinfo=UTC)
+        current = now or datetime.now(UTC)
         return (current - previous).total_seconds() >= self.sync_interval_hours * 3600
 
 
@@ -1422,7 +1422,7 @@ class _TransportResponse:
 def _urllib_transport(url: str, headers: Mapping[str, str] | None = None) -> _TransportResponse:
     request = Request(url, headers=dict(headers or {}))
     try:
-        with urlopen(request, timeout=30) as response:  # noqa: S310 - explicit sync URL
+        with urlopen(request, timeout=30) as response:
             return _TransportResponse(
                 status_code=int(getattr(response, "status", 200)),
                 headers=dict(response.headers.items()),
@@ -1589,9 +1589,12 @@ class AssetRepository:
         found = set(self.cache.load_installed().get("packs", {}).keys())
         if self.packs_dir.is_dir():
             for child in self.packs_dir.iterdir():
-                if child.is_dir() and not child.name.startswith("."):
-                    if (child / "manifest.json").is_file():
-                        found.add(child.name)
+                if (
+                    child.is_dir()
+                    and not child.name.startswith(".")
+                    and (child / "manifest.json").is_file()
+                ):
+                    found.add(child.name)
         return found
 
     def installed_version(self, pack_id: str) -> str | None:
@@ -2387,7 +2390,7 @@ def build_router(manager: AssetRepository, *, enabled: bool = True) -> APIRouter
 
     @router.post("/api/v1/asset-db/sync")
     def sync_assets(
-        payload: dict[str, Any] | None = Body(default=None),
+        payload: Annotated[dict[str, Any] | None, Body()] = None,
         index_url: str | None = Query(default=None),
     ) -> dict[str, Any]:
         body = payload or {}
@@ -2409,7 +2412,7 @@ def build_router(manager: AssetRepository, *, enabled: bool = True) -> APIRouter
     def submit_pack(
         pack_id: str,
         version: str | None = None,
-        payload: dict[str, Any] | None = Body(default=None),
+        payload: Annotated[dict[str, Any] | None, Body()] = None,
     ) -> dict[str, Any]:
         body = payload or {}
         try:
@@ -2431,10 +2434,10 @@ def build_router(manager: AssetRepository, *, enabled: bool = True) -> APIRouter
 
 __all__ = [
     "ASSET_SCHEMA",
+    "DEFAULT_ALLOWED_LICENSES",
     "INDEX_SCHEMA",
     "PACK_TYPES",
     "SYNC_MODES",
-    "DEFAULT_ALLOWED_LICENSES",
     "AssetCache",
     "AssetConflictError",
     "AssetFile",

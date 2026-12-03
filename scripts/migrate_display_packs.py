@@ -145,7 +145,7 @@ def _safe_relative(raw: str) -> str:
     text = str(raw or "").strip()
     if not text:
         raise MigrationError("empty asset path")
-    if text.startswith("/") or text.startswith("~") or _DRIVE_RE.match(text):
+    if text.startswith(("/", "~")) or _DRIVE_RE.match(text):
         raise MigrationError(f"unsafe absolute asset path {raw!r}")
     if "\\" in text:
         raise MigrationError(f"backslashes are not allowed in asset paths: {raw!r}")

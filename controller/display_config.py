@@ -277,7 +277,7 @@ class DisplayConfig:
     @classmethod
     def from_env(
         cls, environ: Mapping[str, str] | None = None
-    ) -> "DisplayConfig":
+    ) -> DisplayConfig:
         """Build a config from ``OZMA_DISPLAY_*`` variables.
 
         Unknown environment variables are ignored so callers can pass the
@@ -290,7 +290,7 @@ class DisplayConfig:
     @classmethod
     def from_mapping(
         cls, values: Mapping[str, Any] | None = None
-    ) -> "DisplayConfig":
+    ) -> DisplayConfig:
         """Build a config from field names or ``OZMA_DISPLAY_*`` keys.
 
         The profile supplies defaults for flags that are not set explicitly;

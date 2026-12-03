@@ -24,19 +24,20 @@ import binascii
 import json
 import os
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 _CONTROLLER = Path(__file__).resolve().parents[1] / "controller"
 if str(_CONTROLLER) not in sys.path:
     sys.path.insert(0, str(_CONTROLLER))
 
-from asset_trust import (  # noqa: E402
+from asset_trust import (
     ED25519,
     ENV_VAR,
+    TrustedKey,
     TrustError,
     TrustStore,
-    TrustedKey,
     canonical_index_payload,
     canonical_manifest_payload,
 )

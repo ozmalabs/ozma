@@ -8,9 +8,6 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from display_import_api import build_router
 from display_import_store import (
     ImportStore,
@@ -18,6 +15,8 @@ from display_import_store import (
     ImportTooLargeError,
 )
 from display_importers.base import ImportError as SourceImportError
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "display_imports"
 HA_SOURCE = FIXTURES / "ha_dashboard.yaml"
