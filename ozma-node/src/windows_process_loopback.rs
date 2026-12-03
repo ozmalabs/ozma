@@ -179,10 +179,20 @@ impl WindowsProcessLoopbackCapture {
                 let _ = worker.join();
                 return Err(error);
             }
-            Err(error) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                cancel.store(true, Ordering::Release);
+                // A synchronous Core Audio call may stall the worker past the
+                // startup deadline. Do not keep the caller (and its already
+                // acquired source mute lease) waiting on an unbounded join.
+                // The worker owns the startup sender, so a later successful
+                // activation sees the closed receiver and stops the client.
+                drop(worker);
+                return Err("process-loopback startup timed out; cancellation requested".to_owned());
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 cancel.store(true, Ordering::Release);
                 let _ = worker.join();
-                return Err(format!("process-loopback startup timed out: {error}"));
+                return Err("process-loopback worker stopped during startup".to_owned());
             }
         };
         Ok(Self {
@@ -463,6 +473,9 @@ fn capture_loop(
     startup: mpsc::SyncSender<Result<ProcessLoopbackFormat, String>>,
 ) -> Result<(), String> {
     let _com = ComGuard::initialize()?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
     let process = ProcessGuard(
         unsafe {
             OpenProcess(
@@ -476,7 +489,13 @@ fn capture_loop(
     if let Some(expected_image_path) = expected_image_path {
         verify_process_image_handle(process.0, expected_image_path)?;
     }
+    if cancel.load(Ordering::Acquire) {
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
     let client = activate_process_loopback(target_pid)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
     let format_ptr = unsafe { client.GetMixFormat() }
         .map_err(|error| format!("could not read process-loopback mix format: {error}"))?;
     if format_ptr.is_null() {
@@ -489,6 +508,10 @@ fn capture_loop(
             return Err(error);
         }
     };
+    if cancel.load(Ordering::Acquire) {
+        unsafe { CoTaskMemFree(Some(format_ptr.cast())) };
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
     let initialization = unsafe {
         client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
@@ -506,11 +529,19 @@ fn capture_loop(
         .map_err(|error| format!("could not initialize process-loopback capture: {error}"))?;
     let capture: IAudioCaptureClient = unsafe { client.GetService() }
         .map_err(|error| format!("could not acquire process-loopback capture client: {error}"))?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
     unsafe { client.Start() }
         .map_err(|error| format!("could not start process-loopback capture: {error}"))?;
-    startup
-        .send(Ok(format.clone()))
-        .map_err(|_| "process-loopback startup receiver closed".to_owned())?;
+    if cancel.load(Ordering::Acquire) {
+        unsafe { client.Stop() }.ok();
+        return Err("process-loopback capture startup was cancelled".to_owned());
+    }
+    if startup.send(Ok(format.clone())).is_err() {
+        unsafe { client.Stop() }.ok();
+        return Err("process-loopback startup receiver closed".to_owned());
+    }
 
     let error_tx = chunks.clone();
     let result = capture_packets(target_pid, process.0, &capture, &format, cancel, chunks);

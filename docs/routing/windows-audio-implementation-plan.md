@@ -806,15 +806,26 @@ The following are not yet implemented or validated:
   source-to-bus rates between 1:2 and 2:1; this path remains unqualified on a
   Windows host. Virtual capture outputs and a no-duplicate guarantee remain
   unsupported.
-  The relay starts process-loopback capture and then acquires a verified
-  process-tree session mute lease, which restores prior mute state at teardown.
-  Capture can begin before the lease is acquired, and session discovery/mute
-  updates are not atomic with playback, so the lease does not guarantee
-  duplicate-free playback or reassign an app's existing stream. The live
+  The relay acquires a verified process-tree session mute lease before starting
+  process-loopback capture; the lease restores prior mute state at teardown.
+  This fixes the software startup order and reduces the relay's own
+  capture-before-mute overlap. Session discovery and mute updates remain
+  asynchronous and are not atomic with playback, so a
+  creation-to-mute window remains; the lease does not guarantee duplicate-free
+  playback or reassign an app's existing stream. The live
   multi-source relay fans in process captures and renders aligned output
   windows through the saved graph, but startup timing, drift, underruns,
-  capture/mute ordering, and source restoration still require live Windows
-  qualification before this can be reported as an applied route.
+  whether muting affects process-loopback capture, and source restoration still
+  require live Windows qualification before this can be reported as an applied
+  route. Live qualification must confirm the runtime behavior of the
+  lease-before-capture order, including session-creation timing and whether
+  muting affects process-loopback capture. Process-loopback startup waits up to
+  12 seconds; on timeout it requests cancellation and detaches the capture
+  worker so relay startup can restore the mute lease. A later return from a
+  stalled native call observes cancellation and stops capture before
+  publishing a successful startup. Core Audio mute and restore calls are
+  synchronous and have no hard deadline, so an OS call that itself stalls can
+  still delay startup cleanup or source restoration.
 - Enforcement of `Follow Windows default` or `Keep my routes` during default
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
