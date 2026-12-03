@@ -44,6 +44,30 @@ def test_import_fixture_evidence_and_raw_preservation(case_id):
         assert snapshot["interfaces"][0]["routeros"]["future-field"] == "opaque"
 
 
+def test_unknown_routeros_variant_is_preserved_but_not_interpreted():
+    raw = {"bridge": [{"name": "bridge1", "vlan-filtering": "future-mode"}],
+           "bridge_ports": [{"interface": "ether2", "hw_configured": "future-state"}],
+           "bridge_vlans": [{"vlan_ids": "all-future", "tagged": ["ether2"]}]}
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:fixture")
+
+    assert snapshot["evidence"]["status"] == "complete"
+    assert snapshot["interfaces"][0]["offload"] == {
+        "configured": "future-state", "operational": None}
+    assert snapshot["interfaces"][0]["routeros"]["hw_configured"] == "future-state"
+    assert snapshot["provider_observations"]["vlan_entries"] == raw["bridge_vlans"]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+
+
+def test_support_is_scoped_to_observed_inventory_operation():
+    snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
+    provider = RouterOSProvider()
+
+    assert snapshot["operation_support"] == {"inventory": "exact"}
+    unsupported = provider.evaluate(snapshot, operation="write-vlan", now=NOW)
+    assert unsupported.status is OperationStatus.INDETERMINATE
+    assert any("policy evidence was not observed" in item.reason for item in unsupported.residuals)
+
+
 def test_vlan_rows_remain_topology_and_unobserved_policy_is_indeterminate():
     snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
     assert snapshot["provider_observations"]["vlan_entries"] == cases()["success"]["raw"]["bridge_vlans"]
