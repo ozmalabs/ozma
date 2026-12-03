@@ -63,6 +63,8 @@ unavailable device blocks only the corresponding live claim.
 
 ### C1 — Identity, plan and feedback contracts
 
+See the [experimental contract and fixture handoff](core-plan-contract-c1.md).
+
 **Owner:** contract agent. Define the minimal identities and references used
 by the fixture: resource and connector/port, app definition and instance,
 logical window, presentation binding, interaction endpoint. Define an

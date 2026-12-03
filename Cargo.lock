@@ -5598,8 +5598,11 @@ dependencies = [
 name = "ozma-session"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "ozma-aperture",
  "ozma-auth",
  "ozma-protocol",
+ "serde",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
