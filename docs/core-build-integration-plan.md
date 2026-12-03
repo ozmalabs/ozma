@@ -167,6 +167,8 @@ on the host and the named board through their own bindings. Missing HAL
 capability, incompatible artifact and denied operation are distinguishable.
 Track real board/programming/recovery separately if hardware is unavailable.
 
+**Evidence:** [C5b host conformance and remaining board gates](core-c5b-portable-conformance.md).
+
 ### C6 — Scoped peer authority and offline operation
 
 **Owner:** mesh/session agent. Use the existing peer dataplane, retained local
