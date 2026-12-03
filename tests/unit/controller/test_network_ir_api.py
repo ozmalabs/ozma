@@ -62,16 +62,20 @@ def test_read_only_inventory_api_redacts_raw_data_and_explains_unknown_flow(tmp_
     assert any("end-to-end flow evidence" in r["reason"] for r in flow.json()["residuals"])
 
 
-def test_inventory_read_scope_required_when_auth_enabled(tmp_path, keypair=None):
+def test_inventory_and_explain_require_read_scope_when_auth_enabled(tmp_path):
     from transport import IdentityKeyPair
     keypair = IdentityKeyPair.generate()
     app, _ = _build_app(tmp_path, auth_enabled=True, keypair=keypair)
     client = TestClient(app)
-    assert client.get("/api/v1/network/inventory").status_code == 401
     read_token = _token(keypair, ["read"])
-    assert client.get("/api/v1/network/inventory", headers={"Authorization": f"Bearer {read_token}"}).status_code == 200
     write_token = _token(keypair, ["write"])
-    assert client.get("/api/v1/network/inventory", headers={"Authorization": f"Bearer {write_token}"}).status_code == 403
+    for url in (
+        "/api/v1/network/inventory",
+        "/api/v1/network/inventory/missing:scope/explain?operation=inventory",
+    ):
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers={"Authorization": f"Bearer {read_token}"}).status_code == 200
+        assert client.get(url, headers={"Authorization": f"Bearer {write_token}"}).status_code == 403
 
 
 def test_stale_or_critical_evidence_is_indeterminate_and_failed_refresh_keeps_good(tmp_path, monkeypatch):
