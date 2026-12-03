@@ -78,7 +78,7 @@ class RouterOSProvider:
         if errors:
             extensions.append({"namespace": "mikrotik.com", "name": "read-errors",
                                "critical": False, "value": dict(errors)})
-        support = {"inventory": "exact"}
+        support = {"inventory": "exact"} if status == "complete" else {}
         return {"version": "network-ir-experimental-1", "scope": scope,
                 "interfaces": interfaces,
                 "evidence": {"source": "mikrotik-routeros", "scope": scope,

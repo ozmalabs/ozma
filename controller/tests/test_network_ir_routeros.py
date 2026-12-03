@@ -41,6 +41,16 @@ def test_vlan_rows_remain_topology_and_unobserved_policy_is_indeterminate():
     assert "policy evidence was not observed" in policy.residuals[0].reason
 
 
+@pytest.mark.parametrize("case_id", ["partial", "unavailable"])
+def test_incomplete_inventory_is_not_declared_supported(case_id):
+    snapshot = RouterOSProvider().import_snapshot(cases()[case_id]["raw"], scope="router:fixture")
+
+    assert snapshot["operation_support"].get("inventory") is None
+    result = RouterOSProvider().evaluate(snapshot, operation="inventory", now=NOW)
+    assert result.status is OperationStatus.INDETERMINATE
+    assert any("partial or stale" in residual.reason for residual in result.residuals)
+
+
 def test_explicit_policy_input_lowers_offline_without_vlan_inference():
     snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
     snapshot["policy"] = {"default": "deny", "rules":[
