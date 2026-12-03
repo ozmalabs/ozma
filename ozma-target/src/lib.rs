@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod detect;
+pub mod module_manifest;
 pub mod plan;
 
 use std::fs;
@@ -15,6 +16,9 @@ pub use catalog::{
     HardwareSpec, TargetError,
 };
 pub use detect::{detect_hardware, detect_hardware_with_env, detect_hardware_with_root};
+pub use module_manifest::{
+    kernel_module_manifest, KernelModuleManifest, ModuleDisposition, ModuleEntry, ModuleScope,
+};
 pub use plan::{
     plan_build, plan_build_with_host, plan_flash, BuildOverrides, BuildPlan, FlashPlan,
 };
