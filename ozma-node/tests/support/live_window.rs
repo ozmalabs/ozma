@@ -1,0 +1,267 @@
+//! Opt-in C4 fixture. Uses the native backend in-process so no network API
+//! can invoke focus transfer. A dedicated Xvfb receives test-only XTEST input.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Mutex;
+
+use super::*;
+use ozma_capture::x11::X11CaptureConfig;
+use ozma_input::{HeldInput, InputSink, SubmitReport};
+use ozma_node::transport::WebTransportRuntime;
+use ozma_protocol::ApiError;
+
+#[derive(Default)]
+struct XvfbKeySink(Mutex<bool>);
+
+impl XvfbKeySink {
+    fn set(&self, down: bool) -> Result<SubmitReport, ApiError> {
+        let mut held = self.0.lock().unwrap();
+        if down == *held {
+            return Ok(SubmitReport::noop());
+        }
+        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../ozma-protocol/examples/browser-scene/fixture_input.py");
+        let status = Command::new("python3")
+            .arg(script)
+            .arg(if down { "down" } else { "up" })
+            .status()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        if !status.success() {
+            return Err(ApiError::internal("test XTEST sink failed"));
+        }
+        *held = down;
+        Ok(SubmitReport {
+            reports_written: 1,
+            state_changed: true,
+        })
+    }
+}
+
+impl InputSink for XvfbKeySink {
+    fn submit_report(&self, event: &InputEvent) -> Result<SubmitReport, ApiError> {
+        match event {
+            InputEvent::Key { code: 4, down, .. } => self.set(*down),
+            InputEvent::ReleaseAll => self.set(false),
+            _ => Err(ApiError::invalid("the Xvfb fixture only handles KeyA")),
+        }
+    }
+
+    fn release_all(&self) -> Result<(), ApiError> {
+        self.set(false).map(|_| ())
+    }
+
+    fn held(&self) -> HeldInput {
+        let mut snapshot = HeldInput::default();
+        if *self.0.lock().unwrap() {
+            snapshot.keys.insert(4);
+        }
+        snapshot
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run through run_window_fixture.sh with C4_LIVE_CONTROL_TEST set"]
+async fn live_window_target_observes_handoff() {
+    let scratch = PathBuf::from(std::env::var_os("C4_LIVE_CONTROL_DIR").unwrap());
+    let token = std::env::var("OZMA_API_TOKEN").unwrap();
+    let display = std::env::var("DISPLAY").unwrap();
+    let hub = Arc::new(BrowserSceneHub::new());
+    let backend = Arc::new(
+        SessionBackend::new(
+            NodeCapabilities::fake("c4-xvfb-fixture"),
+            ConsentPolicy::for_machine(MachineClass::Server),
+        )
+        .with_capture_registry(
+            CaptureRegistry::new().with_x11_display(
+                X11CaptureConfig::new(display)
+                    .with_dimensions(640, 480)
+                    .with_fps(30),
+            ),
+        )
+        .with_scene_producer(hub.clone())
+        .with_input_sink(Arc::new(XvfbKeySink::default())),
+    );
+    let quic = QuicRuntime::bind_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+    let web = WebTransportRuntime::bind(0).unwrap();
+    let address = quic.local_addr();
+    let cert = quic.certificate_der().to_vec();
+    let browser_cert = base64::engine::general_purpose::STANDARD.encode(web.certificate_der());
+    let browser_endpoint = web.endpoint();
+    let browser_fingerprint = web.fingerprint().to_owned();
+    backend.configure_transport(quic.endpoint(), quic.fingerprint());
+    tokio::spawn(ozma_node::transport::run(quic, backend.clone()));
+    tokio::spawn(ozma_node::transport::run_webtransport(web, backend.clone()));
+
+    let api =
+        ozma_api::router::router_with_token_and_scene(backend.clone(), Some(hub), Some(token));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:7382")
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            api.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    std::fs::write(scratch.join("listener.ready"), b"").unwrap();
+
+    timeout(Duration::from_secs(60), async {
+        wait_for_file(&scratch.join("publisher.ready")).await;
+        let create = |id| {
+            let mut request = spec();
+            request.client_id = ClientId::new(id);
+            request.tracks[0].source_id = Some("x11".into());
+            request.input.keyboard = true;
+            request.ttl_seconds = 120;
+            let session = backend.create_session(request).unwrap();
+            assert_eq!(session.state, ozma_protocol::SessionState::PendingConsent);
+            assert!(backend.start_session(&session.id).is_err());
+            session
+        };
+        let original = create("c4-native-scene");
+        let replacement = create("c4-browser-video");
+        // Local consent through the actual node HTTP route, including its
+        // loopback/same-origin check. No additional handoff endpoint is served.
+        let http = reqwest::Client::new();
+        for session in [&original, &replacement] {
+            http.post(format!(
+                "http://127.0.0.1:7382/api/v1/local/consent/{}/approve",
+                session.id
+            ))
+            .header("Origin", "http://127.0.0.1:7382")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+            backend.start_session(&session.id).unwrap();
+        }
+        let (mut old, _) = connect_presentation(address, &cert, &backend, &original, true).await;
+        let mut native_scene = NativeScene::new();
+        native_scene
+            .receiver
+            .receive_resource(&old.recv_resource().await.unwrap())
+            .unwrap();
+        let mut offer = backend.session_offer(&replacement).unwrap();
+        // Legacy native sessions are accepted on the same listener, but only
+        // Setup offers advertise HTTP/3. Supply the real descriptor in this
+        // test harness, retaining the node-issued, session-bound token.
+        let transport = &mut offer.transports[0];
+        transport.endpoint = Some(browser_endpoint);
+        transport.alpn = Some("h3".into());
+        transport.certificate_fingerprint = Some(browser_fingerprint);
+        std::fs::write(scratch.join("offers.json"), serde_json::to_vec(&serde_json::json!({
+            "source_session": original.id, "replacement": offer, "browser_certificate": browser_cert,
+        })).unwrap()).unwrap();
+        wait_for_observer(&mut old, &mut native_scene, &scratch, "overlap").await;
+
+        let key = |down| InputEvent::Key {
+            code: 4,
+            down,
+            modifiers: Default::default(),
+        };
+        probe_input(&mut old, key(true), true).await;
+        eprintln!("source key accepted; waiting for publisher observation");
+        wait_for_observer(&mut old, &mut native_scene, &scratch, "source_held").await;
+        eprintln!("publisher observed held key; transferring focus");
+        assert!(backend.input_sink().held().has_key(4));
+        backend
+            .transfer_native_focus(&original.id, &replacement.id, Video)
+            .unwrap();
+        eprintln!("focus transferred; checking stale source");
+        assert!(backend.input_sink().held().is_empty());
+        probe_input(&mut old, key(true), false).await;
+        std::fs::write(scratch.join("stale_rejected"), b"").unwrap();
+        wait_for_observer(&mut old, &mut native_scene, &scratch, "browser_verified").await;
+        assert!(backend.input_sink().held().is_empty());
+        old.close().await.unwrap();
+    })
+    .await
+    .expect("live app handoff timed out");
+}
+
+async fn wait_for_file(path: &std::path::Path) {
+    while !path.exists() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+struct NativeScene {
+    receiver: SceneReceiver,
+    decoder: H264Decoder,
+    assembler: VideoAssembler,
+}
+
+impl NativeScene {
+    fn new() -> Self {
+        Self {
+            receiver: SceneReceiver::new(
+                ozma_protocol::scene::SceneSnapshot {
+                    revision: 0,
+                    full_display: ozma_protocol::scene::VideoSurface {
+                        id: 1,
+                        channel: ChannelId::VIDEO.raw(),
+                    },
+                },
+                4 * 1024 * 1024,
+            ),
+            decoder: H264Decoder::new().unwrap(),
+            assembler: VideoAssembler::default(),
+        }
+    }
+
+    async fn step(&mut self, old: &mut QuicTransport, output: &std::path::Path) {
+        match old.recv().await {
+            TransportEvent::Payload {
+                channel: ChannelId::CONTROL,
+                payload,
+            } => {
+                if let ControlMessage::SceneCommit { commit } =
+                    serde_json::from_slice(&payload).unwrap()
+                {
+                    self.receiver.receive_commit(commit);
+                }
+            }
+            TransportEvent::Datagram {
+                channel: ChannelId::VIDEO,
+                payload,
+            } => {
+                let Some(frame) = self.assembler.push(&payload).unwrap() else {
+                    return;
+                };
+                let meta = DecodeMeta::new(0, frame.sequence, frame.keyframe);
+                if let Ok(Some(picture)) = self.decoder.decode(&frame.data, meta).await {
+                    let mut rgba = picture.to_rgba();
+                    ozma_client::scene_render::composite_over_video(
+                        &self.receiver,
+                        picture.width,
+                        picture.height,
+                        &mut rgba,
+                    )
+                    .unwrap();
+                    std::fs::write(output.join("native.next.rgba"), rgba).unwrap();
+                    std::fs::rename(output.join("native.next.rgba"), output.join("native.rgba"))
+                        .unwrap();
+                }
+            }
+            TransportEvent::Closed { reason } => panic!("native source closed: {reason:?}"),
+            _ => {}
+        }
+    }
+}
+
+async fn wait_for_observer(
+    old: &mut QuicTransport,
+    scene: &mut NativeScene,
+    scratch: &std::path::Path,
+    phase: &str,
+) {
+    let ready = scratch.join(phase);
+    tokio::select! {
+        _ = wait_for_file(&ready) => {},
+        _ = async { loop { scene.step(old, scratch).await; tokio::task::yield_now().await; } } => unreachable!(),
+    }
+}

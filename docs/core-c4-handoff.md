@@ -12,6 +12,10 @@ decoded-picture boundaries.
 `WindowRef`, scroll state, and moving picture across a sequential view-only
 rebind from the native compositor to the Setup browser canvas. See
 [the isolated fixture](../ozma-protocol/examples/browser-scene/README.md#live-window-continuity-c4).
+With `--max-setup-sessions 2`, the view-only fixture also prepares the Setup
+canvas while the native receiver is still producing usable pictures. A separate
+[target-observed control fixture](../ozma-protocol/examples/browser-scene/README.md#target-observed-control-follow-up)
+exercises the native focus operation against the same live workload.
 
 ## Cutover
 
@@ -46,8 +50,8 @@ rebind from the native compositor to the Setup browser canvas. See
 | Requirement | Limiting evidence and recourse |
 |---|---|
 | Production mapping of application identity to media | The live fixture explicitly joins one dedicated X11 display, its browser scene feed, and the two media sessions to the same C3 window via registry bindings. `WindowRef` is not a wire identifier in the node scene hub, capture source, or offers. A production association would need an authoritative and scoped mapping; the node's shared hub cannot separate two publishers that reuse scene resource IDs or revisions. |
-| Prepare-before-cutover and normal Setup control handoff | Setup accepted the preview but returned **HTTP 409** on overlapping admission: `The target has no free session capacity`. The desktop profile advertises `max_sessions: 1`; C2 admission counts the existing native view session. The old scene stayed usable after rejection. The fixture then deliberately ended it and retried the same plan, proving sequential rebind only. Overlap needs a qualified target with separate capacity for preparation or an explicitly reviewed resource-sharing design. The live fixture grants neither receiver input; the earlier in-process focus evidence remains separate. |
-| App and hardware input effect | Held keys and buttons are observed in the recording sink. Confirm the equivalent sequence against the live target and verify permanent USB separately on a wired node. Other input services such as legacy HID and VNC are outside this native-session fixture. |
+| Normal Setup control handoff | Setup still admits only one control reservation, refuses to attach a second Setup control connection while native focus is held, and is excluded from `transfer_native_focus`. The production local consent routes approve or deny an individual session; there is no local operation associating an approved replacement with an expected source owner and prepared C3 presentation. The legacy-session test calls the existing native operation in-process and supplies the actual browser listener descriptor with the unmodified node-issued token. It does not change those guards or demonstrate a production Setup control handoff. |
+| Production and hardware input effect | The X11 capture provider supplies pixels. The production desktop path selects uinput or another configured sink; no production binding routes input to the fixture's dedicated Xvfb. The opt-in test injects **only KeyA** via an explicit XTEST sink; Chromium itself observes the events. Physical USB and target-observed pointer release remain unverified. Other input services such as legacy HID and VNC are outside this native-session fixture. |
 | C0 latency budgets | The fixture stops at decoded pixels and scene commit state and reports probe acknowledgement, not a rendered app response. Gather the C0 30-trial distributions for first usable composited frame, handoff gap and input-to-present on the actual endpoints. |
 
 ## Executed evidence
@@ -86,7 +90,7 @@ the admitted C2 WebTransport offer and pinned certificate on a browser canvas.
 The scope permits image and motion continuity; it does not require preserving
 scene overlays as distinct objects, accessibility, or semantic actions.
 
-The run uses a local X11 wheel event, not remote input. After the original
+The view-only run uses a local X11 wheel event. After the original
 media session ended, the controller still returned the same logical window
 and graph ID for the new binding. The captured pixels showed the same still
 position and continued motion after retirement of the old binding. These
@@ -110,3 +114,51 @@ Verification: the native node and `scene_rgba` built with `cargo build
 revision. The live launcher completed in an `unshare -Urn` namespace. The
 focused `test_app_host.py` and `test_app_identity.py` run reported **7 passed**,
 including the Chromium host-publisher test.
+
+## Live native focus evidence
+
+The in-process backend uses the normal native QUIC and HTTP/3 listeners,
+browser scene hub, H.264 X11 capture/encode, reference scene compositor and
+WebCodecs canvas. Both sessions must reach `PendingConsent`; start is refused
+before target-local, same-origin HTTP approval. Both receivers are bound in
+the registry to the same running publisher's `WindowRef`. No generalized
+focus API or production injection provider is added.
+
+The replacement browser's pre-transfer KeyA is rejected by the target. The
+original QUIC endpoint holds KeyA and the same running Chromium app changes
+its visible marker. Transfer issues the neutral release, observed as a real
+DOM keyup and a rendered color change. The still-open source then submits
+KeyA again and receives `forbidden`; it causes no additional DOM event. The
+browser's next keydown and keyup change the app and the browser canvas. The
+publisher finishes with **2 non-repeat keydowns and 2 keyups**: exactly the
+source press, transfer release, and replacement press/release.
+
+Three clean isolated runs at 640×480, 30 fps and the backend's 2 Mbps
+default ceiling produced the following software observations:
+
+| Trial | Observed picture gap | Browser keydown → matching canvas | Browser keyup → matching canvas | Post-transfer source actions at target |
+|---|---:|---:|---:|---:|
+| 1 | 0 ms (overlap) | 550.3 ms | 536.7 ms | 0 |
+| 2 | 0 ms (overlap) | 377.3 ms | 371.5 ms | 0 |
+| 3 | 0 ms (overlap) | 494.8 ms | 517.3 ms | 0 |
+
+The overlap value means the browser canvas already had usable pixels and the
+native compositor continued to output fresh pixels before and after focus
+transfer. It is not a sub-frame measurement or physical display timing. The
+latency observer uses one browser clock at the input send call and at the
+first animation-frame callback that reads the corresponding rendered canvas
+color. The samples include the test sink's helper-process overhead. All six
+input samples exceed C0's **150 ms** p95 target; no p95 is reported from three
+trials. C0 still requires 30 successful trials per endpoint/direction and
+accepted-start-to-first-usable-frame measurement; this control run checks
+readiness but does not instrument that interval. The earlier view trials and
+synthetic input acknowledgements cannot fill these gaps.
+
+`cargo test --locked --offline -p ozma-node --test scene_reconnect` passed
+both normal tests; three environment-gated tests were skipped in the normal
+run. The new live test passed all three explicit launcher runs using the
+WebAssembly client rebuilt at the integration base. Run outputs include
+`result.json`, `node.log`, and the browser PNGs. During development, one
+headed run lacked page focus and one render-loop run timed out waiting for
+cutover; the fixture now verifies focus, yields while compositing, and uses
+fresh directories for the recorded trials.

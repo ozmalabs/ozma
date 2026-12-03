@@ -68,13 +68,19 @@ controller=$!
 page=$!
 
 for _ in {1..100}; do curl -fsS http://127.0.0.1:7380/api/v1/apps >/dev/null 2>&1 && break; sleep .1; done
-"$repo/target/debug/ozma-node" --name c4-window --profile desktop --capture-provider x11 \
-    --x11-display "$DISPLAY" --x11-width 640 --x11-height 480 --x11-fps 30 \
-    --input-provider fake-recording --webtransport-port 7443 --max-setup-sessions 2 \
-    --register-url http://127.0.0.1:7380 \
-    --register-host 127.0.0.1 --api-token "$OZMA_API_TOKEN" >node.log 2>&1 &
+if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then
+    export C4_LIVE_CONTROL_DIR="$PWD"
+    "$C4_LIVE_CONTROL_TEST" live_window_target_observes_handoff --ignored --nocapture >node.log 2>&1 &
+else
+    "$repo/target/debug/ozma-node" --name c4-window --profile desktop --capture-provider x11 \
+        --x11-display "$DISPLAY" --x11-width 640 --x11-height 480 --x11-fps 30 \
+        --input-provider fake-recording --webtransport-port 7443 --max-setup-sessions 2 \
+        --register-url http://127.0.0.1:7380 \
+        --register-host 127.0.0.1 --api-token "$OZMA_API_TOKEN" >node.log 2>&1 &
+fi
 node=$!
 for _ in {1..100}; do
+    if [[ -n ${C4_LIVE_CONTROL_TEST:-} && -f listener.ready ]]; then break; fi
     curl -fsS -H "Authorization: Bearer $OZMA_API_TOKEN" http://127.0.0.1:7382/api/v1/sessions/setup \
         >node-binding.json 2>/dev/null && break
     sleep .1
@@ -107,11 +113,20 @@ asyncio.run(main())
 PY
 relay=$!
 
+producer_url='http://127.0.0.1:8080/?desktop-capture&scene-ws=ws://127.0.0.1:8081'
+if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then producer_url+='&focus-probe'; fi
 "$py" "$fixture/publish_app.py" --controller http://127.0.0.1:7380 --kiosk \
-    --page 'http://127.0.0.1:8080/?desktop-capture&scene-ws=ws://127.0.0.1:8081' \
+    --page "$producer_url" \
     >instance.json 2>publisher.log &
 publisher=$!
 for _ in {1..150}; do grep -q 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
 grep -q 'instance_id' instance.json
-"$py" "$fixture/verify_window.py" --instance instance.json \
-    --scene-client "$repo/target/debug/examples/scene_rgba" --web-client "$repo/web/pkg" --output evidence
+if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then
+    touch publisher.ready
+    "$py" "$fixture/verify_window.py" --instance instance.json --live-control \
+        --web-client "${C4_WEB_CLIENT:-$repo/web/pkg}" --output evidence
+    wait "$node"
+else
+    "$py" "$fixture/verify_window.py" --instance instance.json \
+        --scene-client "$repo/target/debug/examples/scene_rgba" --web-client "$repo/web/pkg" --output evidence
+fi
