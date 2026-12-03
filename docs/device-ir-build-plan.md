@@ -239,14 +239,17 @@ artifacts can also be loaded with `--device-ir-artifact` and explicit
 `POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed
 and checked by the same IR runtime; `ozma-device-run` also accepts
 `--control-params JSON`. The node control service accepts explicit I²C, SPI,
-and UART mappings. UART uses `--device-ir-uart-map ID` to bind the artifact's
+UART, and IIO mappings. UART uses `--device-ir-uart-map ID` to bind the artifact's
 sole UART logical ID to the already configured serial service; baud, data
 bits, parity, and stop bits must match before initialization. The runtime
 shares the service with the serial API and retains IR transfer and timeout
-bounds. SPI mappings are exact artifact logical IDs to allowlisted
-`/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md)
-and [`device-ir-uart-control-acceptance.md`](device-ir-uart-control-acceptance.md),
-and [`device-ir-control.md`](device-ir-control.md).
+bounds. ADC bindings use repeatable `--device-ir-iio-map ID:DEVICE:CHANNEL`
+entries and exact `--iio-allow` pairs; they are validated before sysfs access,
+and raw values retain raw units. SPI mappings are exact artifact logical IDs to allowlisted
+`/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md),
+[`device-ir-uart-control-acceptance.md`](device-ir-uart-control-acceptance.md),
+[`device-ir-iio-control-acceptance.md`](device-ir-iio-control-acceptance.md), and
+[`device-ir-control.md`](device-ir-control.md).
 The datasheet-accepted BME280 definition is also compiled into the embedded
 catalog and can be selected by exact ID with `--device-ir-device-id bme280`; the deprecated
 `--bme280-i2c-address` alias flag accepts only `0x76` or `0x77` and still

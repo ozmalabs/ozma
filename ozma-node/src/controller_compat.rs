@@ -26384,6 +26384,11 @@ mod tests {
                 "/device-ir/uart-control-test/control/identify",
                 Some(serde_json::json!({})),
             ),
+            (
+                "POST",
+                "/device-ir/adc-control-test/control/read_raw",
+                Some(serde_json::json!({})),
+            ),
             ("GET", "/api/v1/rpa/screen", None),
             (
                 "POST",
@@ -26492,6 +26497,16 @@ mod tests {
             .oneshot(authorized(
                 "POST",
                 "/device-ir/uart-control-test/control/identify",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let response = app
+            .clone()
+            .oneshot(authorized(
+                "POST",
+                "/device-ir/adc-control-test/control/read_raw",
             ))
             .await
             .unwrap();

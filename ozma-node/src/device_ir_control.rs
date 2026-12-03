@@ -441,4 +441,60 @@ mod tests {
         assert_eq!(body["outputs"]["product_id"], 0x0102);
         assert_eq!(serial.status().bytes_out, 2);
     }
+
+    #[tokio::test]
+    async fn adc_control_artifact_reads_allowlisted_raw_iio_through_route() {
+        use crate::buses::{BusConfig, BusState};
+        use crate::device_ir_runtime::DeviceIrRuntime;
+        use ozma_device_ir::{decode_artifact, DeviceSpec};
+        use std::collections::BTreeMap;
+
+        let spec: DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/adc-control-test.device.json"
+        ))
+        .unwrap();
+        let artifact = decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let device = temp.path().join("iio:device0");
+        std::fs::create_dir(&device).unwrap();
+        std::fs::write(device.join("in_voltage0_raw"), "1234\n").unwrap();
+        std::fs::write(device.join("in_voltage0_input"), "9999\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(temp.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage0".into()])
+            .unwrap();
+        let runtime = DeviceIrRuntime::new(
+            &artifact,
+            BusState::new(config).unwrap(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+        )
+        .unwrap()
+        .with_adc_channels(BTreeMap::from([(
+            "adc".into(),
+            ("iio:device0".into(), "voltage0".into()),
+        )]));
+        runtime.initialize().unwrap();
+        let router = DeviceIrControlService::router(Some(DeviceIrControlService::new(
+            &artifact, runtime,
+        )));
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/device-ir/adc-control-test/control/read_raw")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["outputs"]["raw"], 1234);
+    }
 }

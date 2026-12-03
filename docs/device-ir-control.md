@@ -39,7 +39,7 @@ sensor, avoiding duplicate device initialization and conflicting state.
 The standalone runner supports the node runtime's configured bus adapters,
 including explicit I²C/SPI/UART mappings and GPIO, ADC, PWM, CAN, and supported
 1-Wire operations. The node control service accepts explicit logical I²C, SPI,
-and UART mappings. For SPI, repeat `--device-ir-spi-map ID:/dev/spidevX.Y` for each
+UART, and IIO mappings. For SPI, repeat `--device-ir-spi-map ID:/dev/spidevX.Y` for each
 declared SPI binding and include every exact path in `--spi-allow`; incomplete
 or extra mappings are rejected before runtime initialization. See
 [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md).
@@ -49,6 +49,12 @@ and stop bits must match the existing serial service. Reads, writes, and frame
 scans retain the service and IR bounds. The runtime attaches the same service
 before initialization, without opening another serial device. See
 [`device-ir-uart-control-acceptance.md`](device-ir-uart-control-acceptance.md).
+For ADC controls, repeat `--device-ir-iio-map ID:DEVICE:CHANNEL` for every
+artifact ADC binding, and include each exact pair in `--iio-allow`. Missing,
+extra, duplicate, or disallowed mappings are rejected before runtime
+initialization or sysfs reads. Results retain raw integer units; the adapter
+does not apply converter scaling. See
+[`device-ir-iio-control-acceptance.md`](device-ir-iio-control-acceptance.md).
 
 ## GPIO power compatibility backend
 

@@ -174,6 +174,19 @@ impl DeviceIrRuntime {
         self
     }
 
+    /// Attach explicit operator-selected IIO device/channel mappings for
+    /// logical ADC buses. The underlying BusState checks the exact channel
+    /// allowlist for every sample.
+    pub fn with_adc_channels(self, channels: BTreeMap<String, (String, String)>) -> Self {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.runner.set_adc_channels(channels);
+        drop(state);
+        self
+    }
+
     /// Run the initialization phase once and return its emitted values.
     pub fn initialize(&self) -> Result<DeviceIrValues, DeviceIrRuntimeError> {
         self.execute(|runner| runner.initialize())

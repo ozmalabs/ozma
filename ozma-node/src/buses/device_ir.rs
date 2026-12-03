@@ -87,6 +87,10 @@ impl BusStateIo {
         self
     }
 
+    pub fn set_adc_channels(&mut self, channels: BTreeMap<String, (String, String)>) {
+        self.adc_channels = channels;
+    }
+
     /// Bind logical UART IDs (or interface labels) to operator-configured
     /// serial services. The service owns its validated absolute device path.
     pub fn with_serial_services(mut self, services: BTreeMap<String, SerialService>) -> Self {
@@ -816,6 +820,10 @@ impl DeviceRunner {
     pub fn with_adc_channels(mut self, channels: BTreeMap<String, (String, String)>) -> Self {
         self.io = self.io.with_adc_channels(channels);
         self
+    }
+
+    pub fn set_adc_channels(&mut self, channels: BTreeMap<String, (String, String)>) {
+        self.io.set_adc_channels(channels);
     }
 
     /// Bind logical UART IDs to operator-configured serial services.

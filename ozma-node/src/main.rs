@@ -1024,8 +1024,8 @@ pub struct Args {
 
     /// Bind one logical ADC bus to an explicit allowlisted IIO device/channel
     /// (ID:DEVICE:CHANNEL), e.g. adc:iio:device0:voltage0.
-    #[arg(long = "device-ir-iio-map", env = "OZMA_DEVICE_IR_IIO_MAP")]
-    pub device_ir_iio_map: Option<String>,
+    #[arg(long = "device-ir-iio-map", env = "OZMA_DEVICE_IR_IIO_MAP", value_delimiter = ',')]
+    pub device_ir_iio_map: Vec<String>,
 
     /// Map one logical UART bus to the explicitly configured --serial-device.
     #[arg(long = "device-ir-uart-map", env = "OZMA_DEVICE_IR_UART_MAP")]
@@ -2334,7 +2334,7 @@ async fn run() -> std::process::ExitCode {
         args.expansion_sensor_i2c_bus.is_some()
             || !args.device_ir_i2c_map.is_empty()
             || args.device_ir_uart_map.is_some()
-            || args.device_ir_iio_map.is_some()
+            || !args.device_ir_iio_map.is_empty()
             || args.device_ir_onewire_rom_id.is_some(),
     ) {
         Ok(selected) => selected,
@@ -2373,7 +2373,7 @@ async fn run() -> std::process::ExitCode {
     if wants_device_ir_sensor
         && args.expansion_sensor_i2c_bus.is_none()
         && args.device_ir_onewire_rom_id.is_none()
-        && args.device_ir_iio_map.is_none()
+        && args.device_ir_iio_map.is_empty()
         && args.device_ir_uart_map.is_none()
         && args.device_ir_i2c_map.is_empty()
     {
@@ -2386,7 +2386,7 @@ async fn run() -> std::process::ExitCode {
         && (!wants_device_ir_sensor
             || args.expansion_sensor_i2c_bus.is_some()
             || !args.device_ir_i2c_map.is_empty()
-            || args.device_ir_iio_map.is_some()
+            || !args.device_ir_iio_map.is_empty()
             || args.device_ir_uart_map.is_some()
             || args.onewire.is_none())
     {
@@ -2400,14 +2400,23 @@ async fn run() -> std::process::ExitCode {
         error!("UI scene providers require --profile desktop");
         std::process::exit(2);
     }
-    if args.device_ir_iio_map.is_some()
-        && (!wants_device_ir_sensor
+    let external_iio_control_requested = external_device_ir.as_ref().is_some_and(|artifact| {
+        !wants_device_ir_sensor
+            && !wants_external_device_ir
+            && !artifact.spec.program.controls.is_empty()
+    });
+    if !args.device_ir_iio_map.is_empty()
+        && ((!wants_device_ir_sensor && !external_iio_control_requested)
             || args.expansion_sensor_i2c_bus.is_some()
             || !args.device_ir_i2c_map.is_empty()
             || args.device_ir_onewire_rom_id.is_some()
             || args.device_ir_uart_map.is_some())
     {
-        error!("--device-ir-iio-map requires a selected Device IR artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
+        error!("--device-ir-iio-map requires a selected Device IR sensor or external control artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
+        std::process::exit(2);
+    }
+    if wants_device_ir_sensor && args.device_ir_iio_map.len() > 1 {
+        error!("Device IR sensor mode accepts exactly one --device-ir-iio-map; external control artifacts can bind multiple ADC buses");
         std::process::exit(2);
     }
     let external_uart_control_requested = external_device_ir.as_ref().is_some_and(|artifact| {
@@ -2421,7 +2430,7 @@ async fn run() -> std::process::ExitCode {
         args.serial_device.is_some(),
         args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
-        args.device_ir_iio_map.is_some(),
+        !args.device_ir_iio_map.is_empty(),
     ) {
         error!(error = %error, "invalid Device IR UART sensor binding");
         std::process::exit(2);
@@ -2849,7 +2858,7 @@ async fn run() -> std::process::ExitCode {
         wants_device_ir_sensor,
         args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
-        args.device_ir_iio_map.is_some(),
+        !args.device_ir_iio_map.is_empty(),
         selected_device_ir.as_ref().map(|selected| &selected.artifact),
         args.device_ir_startup_control.as_deref(),
         args.device_ir_startup_params.as_deref(),
@@ -4677,7 +4686,7 @@ async fn run() -> std::process::ExitCode {
                 std::process::exit(2);
             }
         }
-    } else if let Some(mapping) = args.device_ir_iio_map.as_deref() {
+    } else if let Some(mapping) = args.device_ir_iio_map.first().map(String::as_str) {
         #[cfg(target_os = "linux")]
         {
             let result = parse_device_ir_iio_map(mapping).and_then(|(id, device, channel)| {
@@ -4862,12 +4871,28 @@ async fn run() -> std::process::ExitCode {
                 return None;
             }
         };
+        let adc_channels = match validate_device_ir_iio_maps(
+            artifact,
+            &args.device_ir_iio_map,
+            &bus_state.config().iio,
+        ) {
+            Ok(channels) => channels,
+            Err(error) => {
+                error!(error = %error, "invalid device IR IIO mapping");
+                return None;
+            }
+        };
         match ozma_node::device_ir_runtime::DeviceIrRuntime::new(
             artifact,
             bus_state.clone(),
             i2c_maps,
             spi_maps,
-        ).map(|runtime| runtime.with_i2c_addresses(i2c_addresses).with_serial_services(uart_services)) {
+        ).map(|runtime| {
+            runtime
+                .with_i2c_addresses(i2c_addresses)
+                .with_serial_services(uart_services)
+                .with_adc_channels(adc_channels)
+        }) {
             Ok(runtime) => match runtime.initialize() {
                 Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
                 Err(error) => {
@@ -6677,6 +6702,51 @@ fn parse_device_ir_iio_map(entry: &str) -> Result<(String, String, String), Stri
     Ok((id.to_owned(), device, channel))
 }
 
+fn parse_device_ir_iio_maps(
+    entries: &[String],
+) -> Result<BTreeMap<String, (String, String)>, String> {
+    let mut maps = BTreeMap::new();
+    for entry in entries {
+        let (id, device, channel) = parse_device_ir_iio_map(entry)?;
+        if maps.insert(id.clone(), (device, channel)).is_some() {
+            return Err(format!("duplicate Device IR IIO mapping for `{id}`"));
+        }
+    }
+    Ok(maps)
+}
+
+fn validate_device_ir_iio_maps(
+    artifact: &ozma_device_ir::CompiledArtifact,
+    entries: &[String],
+    allowlist: &ozma_node::buses::iio::IioConfig,
+) -> Result<BTreeMap<String, (String, String)>, String> {
+    let maps = parse_device_ir_iio_maps(entries)?;
+    let expected: BTreeSet<_> = artifact
+        .spec
+        .buses
+        .iter()
+        .filter_map(|binding| {
+            matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }).then(|| binding.id.clone())
+        })
+        .collect();
+    let provided: BTreeSet<_> = maps.keys().cloned().collect();
+    if expected != provided {
+        let missing: Vec<_> = expected.difference(&provided).cloned().collect();
+        let extra: Vec<_> = provided.difference(&expected).cloned().collect();
+        return Err(format!(
+            "IIO map must match artifact ADC bindings exactly (missing: {missing:?}, extra: {extra:?})"
+        ));
+    }
+    for (id, (device, channel)) in &maps {
+        if !allowlist.allows(device, channel) {
+            return Err(format!(
+                "IIO channel `{device}:{channel}` for logical binding `{id}` is not allowlisted; add --iio-allow {device}:{channel}"
+            ));
+        }
+    }
+    Ok(maps)
+}
+
 fn parse_device_ir_uart_map(entry: &str) -> Result<String, String> {
     let id = entry.trim();
     if id.is_empty()
@@ -6840,11 +6910,106 @@ mod device_ir_uart_map_tests {
 
 #[cfg(test)]
 mod device_ir_iio_map_tests {
+    use super::*;
+
+    fn parse_cli<I, T>(itr: I) -> Result<Box<Args>, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString>,
+    {
+        let args: Vec<std::ffi::OsString> = itr.into_iter().map(Into::into).collect();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || Args::try_parse_from(args).map(Box::new))
+            .expect("spawn CLI parser thread")
+            .join()
+            .expect("CLI parser thread panicked")
+    }
+
+    fn adc_artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/adc-control-test.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
     #[test]
     fn parses_canonical_iio_binding() {
         assert_eq!(
-            super::parse_device_ir_iio_map("adc:iio:device0:voltage0").unwrap(),
+            parse_device_ir_iio_map("adc:iio:device0:voltage0").unwrap(),
             ("adc".into(), "iio:device0".into(), "voltage0".into())
+        );
+    }
+
+    #[test]
+    fn external_control_iio_maps_must_exactly_match_and_be_allowlisted() {
+        let artifact = adc_artifact();
+        let allowlist = ozma_node::buses::iio::IioConfig::from_entries(["iio:device0:voltage0"])
+            .unwrap();
+        assert_eq!(
+            validate_device_ir_iio_maps(
+                &artifact,
+                &["adc:iio:device0:voltage0".into()],
+                &allowlist,
+            )
+            .unwrap()["adc"],
+            ("iio:device0".into(), "voltage0".into())
+        );
+        assert!(validate_device_ir_iio_maps(&artifact, &[], &allowlist)
+            .unwrap_err()
+            .contains("missing: [\"adc\"]"));
+        assert!(validate_device_ir_iio_maps(
+            &artifact,
+            &[
+                "adc:iio:device0:voltage0".into(),
+                "extra:iio:device0:voltage1".into(),
+            ],
+            &allowlist,
+        )
+        .unwrap_err()
+        .contains("extra: [\"extra\"]"));
+        assert!(parse_device_ir_iio_maps(&[
+            "adc:iio:device0:voltage0".into(),
+            "adc:iio:device1:voltage1".into(),
+        ])
+        .unwrap_err()
+        .contains("duplicate Device IR IIO mapping"));
+
+        let missing_root = tempfile::tempdir().unwrap().path().join("not-created");
+        let denied = ozma_node::buses::iio::IioConfig::from_entries(["iio:device0:voltage1"])
+            .unwrap()
+            .with_root(&missing_root)
+            .unwrap();
+        assert!(!missing_root.exists());
+        let error = validate_device_ir_iio_maps(
+            &artifact,
+            &["adc:iio:device0:voltage0".into()],
+            &denied,
+        )
+        .unwrap_err();
+        assert!(error.contains("not allowlisted"));
+        assert!(!missing_root.exists());
+    }
+
+    #[test]
+    fn iio_map_cli_accepts_repeated_bindings() {
+        let parsed = parse_cli([
+            "ozma-node",
+            "--device-ir-artifact",
+            "adc-controls.json",
+            "--device-ir-iio-map",
+            "adc0:iio:device0:voltage0",
+            "--device-ir-iio-map",
+            "adc1:iio:device1:voltage1",
+        ])
+        .unwrap();
+        assert_eq!(
+            parsed.device_ir_iio_map,
+            [
+                "adc0:iio:device0:voltage0",
+                "adc1:iio:device1:voltage1"
+            ]
         );
     }
 }

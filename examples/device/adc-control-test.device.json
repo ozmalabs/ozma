@@ -1,0 +1,23 @@
+{
+  "ir_version": 1,
+  "id": "adc-control-test",
+  "name": "Generic IIO ADC control-path test fixture",
+  "provenance": {"source": "Ozma Device IR IIO control integration fixture", "revision": "1"},
+  "buses": [
+    {"id": "adc", "kind": "adc", "device": "iio:device0", "channel": "voltage0", "max_samples_per_second": 4}
+  ],
+  "program": {
+    "init": [],
+    "sample": [],
+    "controls": {
+      "read_raw": [
+        {"op": "adc_read", "bus": "adc", "samples": 4, "into": "raw"},
+        {"op": "emit", "output": "raw", "value": {"fn": "var", "name": "raw"}}
+      ]
+    }
+  },
+  "outputs": [
+    {"id": "raw", "kind": "analog_input", "unit": "raw", "decimal_places": 0, "provenance": {"source": "operator-selected IIO channel", "references": [{"locator": "fake sysfs raw attribute", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 3, "max_total_delay_ms": 0, "max_transfer_bytes": 4, "max_repeat_count": 1, "max_variables": 2}
+}
