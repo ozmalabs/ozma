@@ -42,8 +42,49 @@ IPv4-only.
 - Node registration and CLI focused tests passed; Python controller routing
   tests passed 23/23.
 
-The live check proves frames reached the dedicated host monitor. It does not
-prove that QEMU opened the provisioned XML input or that a guest captured
-audio. Guest capture remains unvalidated. VBAN sender authentication beyond
-source-IP filtering, IPv6 ingress, other VBAN formats, and UAC2/ALSA parity
-remain open.
+### Disposable QEMU guest capture (2026-12-03)
+
+A fresh Alpine 3.21 live guest booted from the existing read-only ISO at
+`/home/matt/ozma/ozmanew/demo/cache/alpine-virt-3.21.3-x86_64.iso` under QEMU
+11.1.3 with KVM. All writable guest state, the helper ISO, sockets, and logs
+were under `/dev/shm/ozma-vban-guest-proof`; the original ISO was read-only.
+No libvirt domains were used. The host had five existing system domains; none
+were inspected beyond the name listing, started, modified, or stopped.
+
+The node listener ran with `--vban-mic-receive --vban-mic-receive-port 6992
+--vban-mic-bind 127.0.0.1 --vban-mic-allow-source 127.0.0.1
+--vban-mic-target ozma-vban-mic-guest-proof`. A Python generator sent 3,750
+valid PCM16 VBAN packets over 20 seconds, each carrying 256 stereo frames of
+a 440 Hz tone at amplitude 11,000. QEMU used an HDA duplex device and the
+PulseAudio backend directed to the same source that libvirt provisioning
+names:
+
+```text
+-audiodev pa,id=snd0,
+  in.name=ozma-vban-mic-guest-proof.monitor,
+  out.name=ozma-vban-mic-guest-proof,
+  server=unix:/run/user/1000/pulse/native
+-device intel-hda -device hda-duplex,audiodev=snd0
+```
+
+Inside the guest, a locally compiled ALSA capture helper opened
+`/dev/snd/pcmC0D0c`, enabled capture controls, and read 48,000 stereo frames.
+It exited 0 and reported:
+
+```text
+frames=48000 peak=10998 rms=7537.59 crossings=415 estimated_hz=415.0
+```
+
+The captured signal was clearly non-silent and its peak closely matched the
+injected amplitude. The helper's one-second zero-crossing estimate was
+415.0 Hz for the 440 Hz input, so this run proves guest-side signal capture,
+not precise frequency fidelity. On the host, `pactl list source-outputs`
+showed QEMU's capture stream targeting
+`ozma-vban-mic-guest-proof.monitor`; the node's `pw-cat` sink-input was active
+on `ozma-vban-mic-guest-proof` during the packet send.
+
+This live run exercises the same QEMU Pulse source name as the injected
+libvirt `<input name='ozma-mic-<vm>.monitor'/>`, but it launches QEMU directly.
+It does not validate `ozma-softnode`'s libvirt XML injection or its supervisor
+lifecycle end to end. VBAN sender authentication beyond source-IP filtering,
+IPv6 ingress, other VBAN formats, and UAC2/ALSA bridge parity remain open.

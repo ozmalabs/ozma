@@ -17,6 +17,9 @@ Focused tests cover exact source binding, preserving output children, repeat
 injection, input-name validation, source creation/ownership/cleanup, and rollback
 on provisioning failure. `cargo test -p ozma-softnode` is the validation command.
 
-This report does not claim live microphone capture. A null-sink monitor provides
-a named source, but a physical or virtual microphone must be routed into that
-sink to deliver non-silent samples. No live QEMU/libvirt guest capture was run.
+This original provisioning slice validated the guest input source configuration
+and ownership lifecycle. A later disposable direct-QEMU run delivered VBAN
+frames through the named `.monitor` source and captured a non-silent signal in
+an Alpine guest; it did not exercise libvirt XML injection. See
+[`phase4-vban-mic-ingress-report.md`](phase4-vban-mic-ingress-report.md) for
+the exact method and remaining limit.

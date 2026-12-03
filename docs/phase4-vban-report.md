@@ -39,6 +39,7 @@ cargo check -p ozma-node --bin ozma-node --offline
 ```
 
 These checks cover frame validation, configuration, CLI behavior, registration,
-and compilation. The ignored live monitor proof in the mic ingress report
-validates host sink-monitor delivery only; it does not establish guest capture.
-UAC2/ALSA bridge parity and additional VBAN formats remain open.
+and compilation. The live host monitor and direct-QEMU guest capture evidence
+are recorded in the mic ingress report; that QEMU run does not establish the
+libvirt XML or softnode lifecycle path. UAC2/ALSA bridge parity and additional
+VBAN formats remain open.
