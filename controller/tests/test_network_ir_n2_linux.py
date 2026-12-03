@@ -2,9 +2,11 @@ import json
 from pathlib import Path
 
 from controller.network_ir.linux import import_nftables, import_rtnetlink, lower_nftables, supported_operations
+from controller.network_ir.model import analyze
 
 
 FIXTURES = Path(__file__).parents[1] / "network_ir" / "fixtures" / "n2-linux-cases.json"
+LIVE_FIXTURE = Path(__file__).parents[1] / "network_ir" / "fixtures" / "linux-live-debian12-nat-2026-12-03.json"
 NOW = "2026-01-01T00:00:00Z"
 
 
@@ -61,8 +63,6 @@ def test_nftables_missing_or_mismatched_scope_is_partial_with_residual():
 
 
 def test_opaque_critical_nftables_rules_make_analysis_indeterminate():
-    from controller.network_ir.model import analyze
-
     snapshot = import_nftables(
         {"scope": "host:opaque", "nftables": [{"rule": "unknown"}]},
         scope="host:opaque", observed_at=NOW,
@@ -70,3 +70,19 @@ def test_opaque_critical_nftables_rules_make_analysis_indeterminate():
     result = analyze(snapshot, now=NOW, operation="isolate")
     assert result.status.value == "indeterminate"
     assert any("critical extension" in residual.reason for residual in result.residuals)
+
+
+def test_sanitized_debian12_live_observation_preserves_conservative_results():
+    case = json.loads(LIVE_FIXTURE.read_text())
+    observed_at = "2026-12-03T16:10:00Z"
+    rtnetlink = import_rtnetlink(case["rtnetlink"], scope=case["scope"], observed_at=observed_at)
+    nftables = import_nftables(case["nftables"], scope=case["scope"], observed_at=observed_at)
+
+    assert rtnetlink["evidence"]["status"] == case["expected"]["rtnetlink_status"]
+    assert len(rtnetlink["interfaces"]) == case["expected"]["interface_count"]
+    assert len(rtnetlink["routes"]) == case["expected"]["included_route_count"]
+    assert rtnetlink["policy"]["default"] == case["expected"]["policy_default"]
+    assert nftables["evidence"]["status"] == case["expected"]["nftables_status"]
+    assert lower_nftables(nftables)["status"] == case["expected"]["nftables_lowering"]
+    result = analyze(nftables, now=observed_at, operation="isolate")
+    assert result.status.value == case["expected"]["nftables_policy_analysis"]

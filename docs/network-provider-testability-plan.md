@@ -1,0 +1,66 @@
+# Network provider testability and support expansion plan
+
+**Status:** execution backlog. Provider support is stated per operation and
+evidence level; a fixture import is not live support, and a successful command
+is not verified forwarding. Live MikroTik hardware remains read-only. Writes
+are permitted only on operator-authorized disposable VMs/lab resources.
+
+## Test levels
+
+1. **Schema/fixture:** deterministic sanitized success, empty, partial,
+   unavailable, unknown-field and wrong-scope cases.
+2. **Local integration:** run provider read commands against an isolated guest
+   or namespace. Capture sanitized output and feed the importer. Writes, if
+   needed, are confined to disposable test resources and have before/after,
+   management-path and rollback assertions.
+3. **Named hardware/API read:** read-only inventory with exact model, firmware,
+   API version, resource scope and observation date.
+4. **Operation qualification:** one explicitly authorized write operation at
+   a time, followed by independent readback, traffic verification, recovery and
+   drift check. Never infer one operation from another.
+
+## Current matrix and TODOs
+
+| System / exact target | Inventory/read tests | Policy/lowering tests | Write/recovery tests | Current status / TODO |
+|---|---|---|---|---|
+| **Linux guest — Debian 12, libvirt default NAT, observation 2026-12-03** | One live guest read via `ip -j` and `nft -j`, transcribed and sanitized into a checked-in fixture; importer test covers 2 interfaces and one included route. This is schema/fixture evidence, not a live collector. | nftables data remains opaque; default policy unknown, lowering unsupported, analysis indeterminate. | Namespace/veth and temporary nft table were created inside the disposable guest. SSH cleanup timed out; cleanup is **unverified**. VM was gracefully shut down and overlay preserved, so guest-local test resources may persist in its overlay. | N2-L adapter remains fixture-only. `ozma-network-test-linux2` was observed running at `192.168.122.147` and later shut off on 2026-12-03. Guest cloud-init hostname is stale (`ozma-network-test-linux`) but domain was `ozma-network-test-linux2`. TODO: repair supported guest access/cleanup, verify and remove any guest-local resources, then preserve the VM for later test cycles. |
+| **MikroTik RB5009UG+S+, RouterOS 7.18.2 stable, build 2025-03-11, observed 2026-12-03** | Read-only SSH bridge/port/VLAN inventory. Sanitized transcription test; configured `hw=yes` distinct from operational `H`/inactive state. | **TODO:** authorized read-only firewall/filter/NAT export and named semantics fixture. Do not test mutations on physical device. | **NOT AUTHORIZED on hardware.** | One inventory subset only; no full snapshot, forwarding, policy, or broad RouterOS-version claim. TODO: improve structured API import and add fixture cases for versions/boards. |
+| **RouterOS CHR / virtual appliance** | **TODO:** exact licensed image/source and version not supplied. | TODO | **TODO:** disposable CHR only if image/license and isolated network are approved. | No image fetched; do not assume free redistribution or licensing. |
+| **FreeBSD/pfSense/OPNsense** | **TODO:** capture read-only interface/route/pf or API data from exact release. | TODO: pf rule order/state/NAT semantics and opaque extensions. | TODO: one disposable nested-VM operation only. | Not tested. |
+| **OpenWrt** | **TODO:** UCI/ubus intent plus kernel state on named board/release; distinguish runtime from persistent config. | TODO: firewall4/nftables lowering and unknown chain/order residuals. | TODO: isolated disposable image, UCI rollback and reboot persistence. | Existing compatibility code is not qualification. |
+| **Windows host** | **TODO:** fixed-build NetAdapter/NetTCPIP/NetSecurity export fixture; separate Hyper-V identities. | TODO: active firewall policy ownership and profile semantics. | TODO: disposable Windows VM only, policy readback and recovery. | Not tested. |
+| **UniFi** | **TODO:** named controller/API and gateway/device/firmware fixture; intent vs effective provisioning. | TODO: documented policy semantics, unknown API operations remain unavailable. | TODO: no live write until separately authorized lab. | Not tested. |
+| **D-Link SNMP** | **TODO:** exact model/hardware revision and sanitized IF-MIB/Q-BRIDGE-MIB fixture. | TODO: unknown MIB objects preserved; do not inherit capability across revisions. | TODO: write operations only with model-specific authorization; initially inventory-only. | Not tested. |
+| **Resource Graph** | Current graph remains separate from Network IR observations. | **TODO:** stable resource reference mapping and snapshot-generation/freshness behavior. | Never route recommendation directly to a device write. | N3 API is read-only fixture surface; end-to-end path evidence TODO. |
+
+## Immediate execution order
+
+1. Already captured one sanitized Debian 12 output transcription and added an
+   importer test. TODO: cover empty/error outputs and repeat capture after
+   supported guest access/cleanup is restored; keep raw guest identifiers out
+   of git.
+2. Add a separate Linux live collector behind an explicit read-only interface;
+   test in unprivileged namespace where possible. Do not fold collection into
+   the pure importer.
+3. Add guest-only write tests for exactly one owned nftables operation, with
+   isolated namespace, management-path assertion, independent readback, and
+   cleanup. If the guest cannot demonstrate recovery, keep dry-run only.
+4. Expand RouterOS read-only API fields only after tests distinguish configured
+   from operational values and preserve errors; hardware writes remain disabled.
+5. Create provider fixtures for pfSense/FreeBSD, OpenWrt, Windows, UniFi and
+   D-Link one at a time. Record exact versions or mark unknown applicability.
+6. Only after two provider mappings agree on vocabulary and tests, review SDK
+   extraction and stable schema versioning.
+
+## Safety and evidence rules
+
+- The physical RB5009 is read-only. Never use `ensure_vlan`, `assign_port`,
+  firewall writes, or RouterOS import/update commands against it.
+- VM writes require the VM to be identified and attached only to the approved
+  libvirt NAT or a stricter isolated network. Never bridge to the physical LAN
+  for mutation tests.
+- Before every write test record current test-VM state; after the test verify
+  intended and unintended flows, readback, management access, and cleanup.
+- Any missing version, operation semantics, scope, policy order, or recovery
+  evidence produces `partial`, `unsupported`, or `indeterminate`, not a guessed
+  success. Put untestable rows in the TODO column rather than claiming support.
