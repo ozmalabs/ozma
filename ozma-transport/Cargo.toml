@@ -65,3 +65,6 @@ required-features = ["quic"]
 [[test]]
 name = "quic_relay"
 required-features = ["quic", "turn"]
+[[test]]
+name = "quic_benchmark"
+required-features = ["quic"]
