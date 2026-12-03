@@ -7,7 +7,8 @@ distribution and from node assignment/activation.
 ## Enablement and authorization
 
 Set `--device-ir-catalog-dir PATH` or `OZMA_DEVICE_IR_CATALOG_DIR=PATH` and
-provision publisher public keys with `OZMA_DEVICE_IR_TRUSTED_KEYS`. The node
+provision v1 Ed25519 publisher public keys with `OZMA_DEVICE_IR_PUBLISHER_KEYS`.
+Artifact and embedded-catalog ML-DSA-65 keys use `OZMA_DEVICE_IR_TRUSTED_KEYS`. The node
 fails startup if the directory is unsafe, the trust set is empty, or there is
 no authenticated principal configuration/API bearer. Catalog routes are
 merged into the guarded API router:

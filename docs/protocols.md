@@ -182,21 +182,22 @@ trait covers listener bind/accept, client connect, bidirectional and
 unidirectional streams, RFC 9221 datagrams, close codes, local/remote
 addresses, ALPN and certificate handling:
 
-- `UserspaceQuicBackend` adapts the existing `quinn` + `rustls` + `rcgen` code.
-  ALPN, certificate pinning, channel ids and the
+- `UserspaceQuicBackend` uses Quinn and rustls/AWS-LC. Native session TLS 1.3
+  requires `X25519MLKEM768` on direct and TURN-relayed paths. ALPN,
+  certificate pinning, channel ids and the
   `[channel: u8][length: u32 BE][payload]` framing are unchanged.
 - `KernelQuicBackend` is compiled behind the `kernel-quic` feature. It is an
   honest stub: construction requires a successful probe, and every
   bind/connect returns a typed `NotImplemented` until the mainline-next kernel
   API is pinned. It never falls back to userspace internally.
 
-Selection is process-wide:
+Native session backend selection:
 
 | `OZMA_QUIC_BACKEND` | Behaviour |
 |---|---|
-| `auto` (default) | Kernel only when `kernel-quic` is compiled **and** the probe succeeds; userspace otherwise |
+| `auto` (default) | Userspace, including on kernel-QUIC-capable hosts |
 | `userspace` | Always `quinn` |
-| `kernel` | Kernel only; typed `BackendUnavailable` when the feature or probe is missing, `NotImplemented` while the adapter is a stub |
+| `kernel` | Typed `BackendUnavailable` for native sessions; the backend cannot enforce the required TLS profile |
 
 The probe (`KernelQuicProbe`) is Linux-only and cached for the life of the
 process. It attempts
@@ -209,8 +210,8 @@ remains the shipping default.
 
 `ozma_transport::quic::backend_status()` returns the requested selection, the
 resolved backend (`None` on a typed selection failure), the cached probe result
-and a one-line explanation. The node's diagnostic report exposes the same
-snapshot as the `quic-backend` check. Session listeners can also be bound with
+and a one-line explanation. The node's `quic-backend` check uses
+`session_backend_status()` to reflect the native session policy. Listeners can also be bound with
 an explicit backend (`QuicServer::bind_with_backend` /
 `QuicClient::connect_with_backend`) for tests and CI matrices.
 
@@ -220,6 +221,9 @@ certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
 the same trait; no wire or channel change is needed.
 
 ## Mesh transports (QUIC alternative to WireGuard)
+
+Mesh QUIC requires the same `X25519MLKEM768` group and retains its separate
+mutual certificate trust and revocation rules.
 
 The mesh overlay (`10.200.0.0/16`, routes, DNS and policy) can be carried by
 either WireGuard or a QUIC tunnel. Addressing and routing are identical; only
@@ -852,4 +856,3 @@ implemented by the Rust node. The table above is the implementation contract;
 the older `protocol/specs` documents (which used different values) are retired
 and now live, unedited, in `sdk/spec/prose/protocol/`. The SDK owns the
 protocol specifications; this document is a summary, not the contract.
-

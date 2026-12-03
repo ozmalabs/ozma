@@ -31,7 +31,7 @@ use ozma_protocol::{
 use ozma_transport::TurnRelayConfig;
 use ozma_transport::{
     ChannelId, CloseReason, QuicConfig, QuicServer, SelfSignedCertificate, SessionTransport,
-    TransportEvent, UserspaceQuicBackend,
+    TransportEvent,
 };
 #[cfg(feature = "webtransport")]
 use ozma_transport::{ChannelMap, WebTransportConfig, WebTransportServer};
@@ -94,24 +94,12 @@ impl QuicRuntime {
         let config = QuicConfig::default();
         let certificate = SelfSignedCertificate::generate(&config.certificate_names)
             .context("generating the native QUIC certificate")?;
-        // A relay listener is userspace-quinn only. Use the same backend for
-        // the direct listener so both paths present the identical certificate.
-        let server = if relay.is_some() {
-            QuicServer::bind_with_certificate_and_backend(
-                bind_addr,
-                config.clone(),
-                ozma_transport::ChannelMap::default_session(),
-                certificate.clone(),
-                &UserspaceQuicBackend,
-            )
-        } else {
-            QuicServer::bind_with_certificate(
-                bind_addr,
-                config.clone(),
-                ozma_transport::ChannelMap::default_session(),
-                certificate.clone(),
-            )
-        }
+        let server = QuicServer::bind_with_certificate(
+            bind_addr,
+            config.clone(),
+            ozma_transport::ChannelMap::default_session(),
+            certificate.clone(),
+        )
         .context("binding native QUIC listener")?;
         let local = server.local_addr().context("reading QUIC local address")?;
         let advertised = advertised_address(local);

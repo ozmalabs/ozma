@@ -595,15 +595,7 @@ async def run(config: Config) -> None:
 
     # Cloud backup (M365 + Google Workspace)
     cloud_backup_dir = Path(__file__).parent / "cloud_backup"
-    mesh_key_bytes: bytes | None = None
-    if mesh_ca and mesh_ca.controller_keypair:
-        try:
-            mesh_key_bytes = bytes.fromhex(
-                mesh_ca.controller_keypair.private_key_hex()
-            )
-        except Exception:
-            pass
-    cloud_backup = CloudBackupManager(cloud_backup_dir, mesh_key_bytes)
+    cloud_backup = CloudBackupManager(cloud_backup_dir)
     await cloud_backup.start()
 
     # ITSM — ticket triage, on-call scheduling, agent escalation

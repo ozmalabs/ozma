@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 #
-# Compile and Ed25519-sign every example Device IR artifact for release
+# Compile and ML-DSA-65-sign every example Device IR artifact for release
 # distribution. The private key is supplied only through the environment and is
 # staged in a 0600 temporary file that is removed on exit.
 set -euo pipefail
@@ -72,13 +72,10 @@ if [ -z "${DEVICE_IR_SIGNING_KEY_ID:-}" ]; then
     echo "DEVICE_IR_SIGNING_KEY_ID is required (trust-store key id)" >&2
     exit 2
 fi
-case "${#DEVICE_IR_SIGNING_KEY}" in
-    64|128) ;;
-    *)
-        echo "DEVICE_IR_SIGNING_KEY must be 64 or 128 hex characters" >&2
-        exit 2
-        ;;
-esac
+if [[ ! "$DEVICE_IR_SIGNING_KEY" =~ ^[0-9A-Fa-f]{64}$ ]]; then
+    echo "DEVICE_IR_SIGNING_KEY must be a 32-byte ML-DSA seed (64 hex characters)" >&2
+    exit 2
+fi
 
 shopt -s nullglob
 specs=("$examples_dir"/*.device.json)

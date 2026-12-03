@@ -1,0 +1,56 @@
+# Cryptography inventory and cutover plan
+
+Source baseline: `7876a7915`, with the first cutovers described below. This is a source-level inventory of known Ozma crypto boundaries. Build-feature, private-service, and device-runtime coverage still need verification.
+
+## Replaceable Ozma formats
+
+| Boundary | Implementation and trust | Cutover |
+|---|---|---|
+| Controller password records | `controller/auth.py`, `users.py`: PyNaCl Argon2id, with an earlier PBKDF2 fallback. Stored PHC record contains its own salt and parameters. | **Implemented:** Argon2id v19, 64 MiB, three passes, one lane. Reject old and out-of-policy records; regenerate configured hashes and reset accounts as needed. Measure concurrent authentication memory separately. |
+| Node session tokens | `ozma-auth/src/token.rs`: OS-generated nonce and HMAC-SHA-256 with issuer/verifier shared secret; node/session/client bindings are application checks. | **Implemented:** `st2-hs256` prefix included in the authenticated bytes; reject the old envelope. Future profiles require an explicit verifier policy and key-rotation design. |
+| Controller login and delegated credentials | `controller/auth.py`, `idp.py`, `mobile_enrollment.py`, `sharing.py`: controller Ed25519 JWT signing, enrollment/guest tokens and external OIDC. | Separate signing keys by purpose; pin algorithms and issuer/audience in policy. Verify external JOSE algorithms against issuer metadata. Use OS randomness for opaque tokens. |
+| Legacy control/HID packets | `ozma-crypto/src/{keys,kdf,packet}.rs`, `controller/{session,transport}.py`: X25519, Ed25519, HKDF/HMAC-SHA-256, XChaCha20-Poly1305 and replay state. | Retire custom packet protection on paths already served by authenticated QUIC; inventory the rollback-only callers before removal. |
+| Connect DataChannel | `ozma-client/src/{service_channel_crypto,connect_key_store}.rs`, `ozma-controller-service/src/adapter_handshake.rs`: ephemeral X25519, Ed25519 proofs, transcript-bound HKDF/HMAC and AEAD. | Coordinate client, adapter and private Connect contracts. Prefer a standard authenticated channel; qualify relay end-to-end trust before deleting the current protection. |
+| Connect native QUIC tunnel | `ozma-client/src/connect_tunnel.rs` dials through the mesh QUIC connector. | The client now requires the hybrid group. A private relay that only offers classical exchange cannot connect; update and test the relay in lockstep. |
+| Mesh discovery and private PKI | `ozma-mesh/src/{discovery_auth,mesh_ca,quic_tunnel,revocations}.rs`, `controller/{mesh_ca,mesh_revocations}.py`: cluster Ed25519 advertisements; ECDSA P-256 X.509 and revocation signatures; SHA-256 certificate identifiers. | Version signed payloads, key purpose, trust stores and revocation policy. Test offline admission, stale feed handling, CA overlap expiry and revocation end to end. |
+| Artifacts and software trust | `ozma-device-ir/src/artifact.rs`, `ozma-component/src/{distribution,update_contract}.rs`, `controller/{asset_trust,update_manager}.py`, `scripts/display_keys.py`: signing and verification paths, canonical content digests and publisher keys. | Device IR artifacts and embedded catalogs use ML-DSA-65 with distinct authenticated domains. Component, controller and display release signatures, and firmware verifier qualification remain open. |
+| Local secrets and recordings | `controller/{key_store,camera_recording,cloud_backup,connect,pairing}.py`: Argon2id, HKDF, ChaCha20-Poly1305, AES-GCM and NaCl SecretBox across different stores. | **Implemented for cloud backup:** authenticated v2 AES-256-GCM/HKDF-SHA-256 OAuth credentials and encrypted rclone configuration use separate persistent mode-0600 keys, independent of mesh identity. Restore each key with its corresponding ciphertext. Reprovision legacy credentials and rclone remotes at cutover; there is no fallback reader. Key rotation and the other stores remain open. |
+| Content and audit integrity | `ozma-sync`, `ozma-display-definition`, `ozma-display-ir`, `ozma-firmware-core`, `controller/audit_log.py`: BLAKE3/SHA-256 content IDs, artifact digests and audit chaining. | Put digest IDs in Ozma-owned formats. Retain external IDs such as Git LFS SHA-256. A content digest or unkeyed log chain does not authenticate a publisher. |
+
+## External protocol and platform boundaries
+
+| Boundary | Current policy and migration gate |
+|---|---|
+| Native QUIC/TLS and WebTransport | **Implemented for native userspace sessions and mesh QUIC:** direct and TURN-relayed TLS 1.3 use the shared `ozma-crypto` hybrid-v1 provider and require `X25519MLKEM768`. Automatic session selection uses userspace, and explicit kernel selection is rejected. Existing certificate validation is unchanged. WebTransport, Android and kernel TLS need separate qualification. Mesh transport selection can still choose WireGuard; a WireGuard link does not inherit the QUIC profile. |
+| TURN and STUN | `ozma-turn/src/{crypto,message}.rs`, `controller/turn_credentials.py`: MD5 credential derivation, HMAC-SHA-1 message integrity and separate coturn shared-secret credential issuance. Test RFC 8489 SHA-256 modes against actual servers; changing message integrity does not change coturn's credential issuance scheme. |
+| WireGuard, SSH and Android | `ozma-mesh`, `ozma-auth/src/ssh.rs`, `android/app/src/main/kotlin/labs/ozma/android/crypto`: WireGuard protocol suite, OpenSSH delegation, Keystore P-256 identities and AES-GCM wrapping, with platform-dependent availability. Select or replace whole protocols/providers without redefining their wire algorithms. |
+| Media and integrations | Browser/GStreamer WebRTC and DTLS-SRTP, Moonlight/Sunshine pairing and streaming, external HTTPS/OIDC and cloud-provider OAuth/SigV4. Document actual negotiated algorithms and external mandate by deployment target; keep these out of Ozma application-profile negotiation. |
+
+The main cutover passed direct native QUIC, classical-only and wrong-certificate
+rejection, mesh QUIC with pinned and CA-issued identities, and the five live
+coturn/TLS matrix rows. The TURN/TLS hop retains coturn's TLS profile; the
+end-to-end QUIC inside the relay requires hybrid exchange. Real rclone verified
+that encrypted configuration survives a controller agent restart. These
+checks do not establish on-device performance or browser TLS negotiation.
+
+## Verification and remaining work
+
+The baseline `Cargo.lock` resolves `rustls` 0.23.38, `ring` 0.17.14,
+`rustls-webpki` 0.103.11, `rcgen` 0.13.2/0.14.10, `x509-parser`
+0.16.0/0.18.1, `boringtun` 0.7.1, `ed25519-dalek` 2.1.1,
+`x25519-dalek` 2.0.1, `chacha20poly1305` 0.10.1, `aes-gcm` 0.10.3,
+`hkdf` 0.12.4, `hmac` 0.12.1, `sha2` 0.10.9/0.11.1, and `blake3`
+1.8.7. The legacy TURN path resolves `sha1` 0.10.7 and `md-5` 0.10.6.
+There is no `aws-lc-rs` entry in this lockfile. These are resolution
+facts, not claims about which packages are linked on every target.
+This branch updates `rustls-webpki` to 0.103.17 for upstream certificate
+verification fixes and adds `aws-lc-rs` 1.19.0 to native session builds.
+The native session TLS client and server both advertise exactly one group,
+`X25519MLKEM768`. Successful direct and relayed handshakes between them require
+that group. The separate host TLS probe also read the negotiated group directly.
+
+1. Complete the bill of materials from resolved Cargo features for each release target, Python and JavaScript package graphs, Android/OS crypto providers, container images and SDK/private service peers. Record actual provider versions, trust source, key ownership, storage, rotation and test evidence. A dependency in a lockfile does not prove a runtime path uses it.
+2. Qualify native hybrid TLS on desktop release builds, Android and SBC/RISC-V; measure handshake size, retry/fragmentation and latency. Qualify browser and kernel separately.
+3. Version the remaining Ozma envelopes and publish cross-language vectors for authorization and signed artifacts. Bind version and suite inside the authenticated transcript. Reject unsupported formats without retrying under a weaker profile. Replace long-lived signing keys after verifier and size qualification.
+
+Primary references: [NIST IR 8547 (final, October 2026)](https://csrc.nist.gov/pubs/ir/8547/final), [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final), [RFC 10024](https://www.rfc-editor.org/info/rfc10024) for the TLS hybrid groups, [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489), and [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106). The configured single-lane PyNaCl password profile is an Ozma policy, not the RFC's four-lane recommended configuration.

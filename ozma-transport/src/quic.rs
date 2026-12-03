@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use ozma_crypto::tls::hybrid_v1_provider as session_tls_provider;
 use ozma_protocol::{codes, ApiError, ChannelKind, Result, TransportMode};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{IdleTimeout, ServerConfig, TransportConfig};
@@ -593,7 +594,7 @@ impl QuicServer {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<Self> {
-        let backend = selected_backend()?;
+        let backend = session_backend()?;
         Self::bind_with_backend(addr, config, channels, backend.as_ref())
     }
 
@@ -619,7 +620,7 @@ impl QuicServer {
         channels: ChannelMap,
         certificate: SelfSignedCertificate,
     ) -> Result<Self> {
-        let backend = selected_backend()?;
+        let backend = session_backend()?;
         Self::bind_with_certificate_and_backend(
             addr,
             config,
@@ -680,6 +681,7 @@ impl QuicServer {
         channels: ChannelMap,
         certificate: SelfSignedCertificate,
     ) -> Result<Self> {
+        session_backend()?;
         let socket = TurnRelaySocket::allocate(relay, None)
             .await
             .map_err(relay_api_error)?;
@@ -827,13 +829,7 @@ impl QuicClient {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<QuicTransport> {
-        let certificate_der = certificate_der.as_ref();
-        let backend = select_connect_backend_with(
-            BackendSelection::from_env()?,
-            &KernelQuicProbe::detect(),
-            cfg!(feature = "kernel-quic"),
-            certificate_der,
-        )?;
+        let backend = session_backend()?;
         Self::connect_with_backend(
             addr,
             server_name,
@@ -885,6 +881,7 @@ impl QuicClient {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<QuicTransport> {
+        session_backend()?;
         let socket = TurnRelaySocket::allocate(relay, Some(target))
             .await
             .map_err(relay_api_error)?;
@@ -965,6 +962,41 @@ fn relay_api_error(error: ozma_turn::RelaySocketError) -> ApiError {
     }
 }
 
+fn session_backend() -> std::result::Result<Arc<dyn QuicBackend>, QuicBackendError> {
+    session_backend_for(BackendSelection::from_env()?)
+}
+
+fn session_backend_for(
+    selection: BackendSelection,
+) -> std::result::Result<Arc<dyn QuicBackend>, QuicBackendError> {
+    match selection {
+        BackendSelection::Auto | BackendSelection::Userspace => Ok(Arc::new(UserspaceQuicBackend)),
+        BackendSelection::Kernel => Err(QuicBackendError::BackendUnavailable {
+            backend: QuicBackendKind::Kernel,
+            message: "kernel QUIC cannot enforce the native session hybrid TLS profile".to_owned(),
+        }),
+    }
+}
+
+/// Report the backend used by native sessions, independently of the kernel
+/// probe's low-level backend availability.
+pub fn session_backend_status() -> QuicBackendStatus {
+    let mut status = backend_status();
+    if let Ok(requested) = BackendSelection::from_env() {
+        match session_backend_for(requested) {
+            Ok(backend) => {
+                status.selected = Some(backend.kind());
+                status.detail = "native session TLS 1.3 requires X25519MLKEM768".to_owned();
+            }
+            Err(error) => {
+                status.selected = None;
+                status.detail = error.to_string();
+            }
+        }
+    }
+    status
+}
+
 pub(super) fn build_server_config(
     config: &QuicConfig,
     certificate: &SelfSignedCertificate,
@@ -977,8 +1009,7 @@ pub(super) fn build_server_config_with_mtu(
     certificate: &SelfSignedCertificate,
     initial_mtu: Option<u16>,
 ) -> Result<ServerConfig> {
-    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut crypto = rustls::ServerConfig::builder_with_provider(crypto_provider)
+    let mut crypto = rustls::ServerConfig::builder_with_provider(session_tls_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_no_client_auth()
@@ -1008,8 +1039,7 @@ pub(super) fn build_client_config_with_mtu(
     roots
         .add(CertificateDer::from(certificate_der.to_vec()))
         .map_err(|error| ApiError::internal(format!("invalid pinned QUIC certificate: {error}")))?;
-    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut crypto = rustls::ClientConfig::builder_with_provider(crypto_provider)
+    let mut crypto = rustls::ClientConfig::builder_with_provider(session_tls_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_root_certificates(roots)
@@ -1242,6 +1272,29 @@ fn reason_for_read_error(error: &QuicReadError) -> CloseReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_policy_requires_hybrid_userspace_quic() {
+        let provider = session_tls_provider();
+        assert_eq!(provider.kx_groups.len(), 1);
+        assert_eq!(
+            provider.kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
+        for selection in [BackendSelection::Auto, BackendSelection::Userspace] {
+            assert_eq!(
+                session_backend_for(selection).unwrap().kind(),
+                QuicBackendKind::Userspace
+            );
+        }
+        assert!(matches!(
+            session_backend_for(BackendSelection::Kernel),
+            Err(QuicBackendError::BackendUnavailable {
+                backend: QuicBackendKind::Kernel,
+                ..
+            })
+        ));
+    }
 
     #[test]
     fn self_signed_certificate_is_usable_der() {

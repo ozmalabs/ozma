@@ -95,16 +95,29 @@ class TestCredentialStore:
     def test_persist_and_reload(self, tmp_path):
         from cloud_backup import CredentialStore, CredentialRecord, Provider
         path = tmp_path / "creds.bin"
-        fixed_key = b"test-mesh-key-32-bytes-xxxxxxxxx"
-        store1 = CredentialStore(path, mesh_key_bytes=fixed_key)
+        store1 = CredentialStore(path)
         rec = CredentialRecord(id="src-2", provider=Provider.GOOGLE,
                                 admin_email="admin@example.com")
         store1.store(rec)
 
-        store2 = CredentialStore(path, mesh_key_bytes=fixed_key)
+        store2 = CredentialStore(path)
         reloaded = store2.get("src-2")
         assert reloaded is not None
         assert reloaded.admin_email == "admin@example.com"
+        assert path.with_suffix(".key").stat().st_mode & 0o777 == 0o600
+
+    def test_missing_key_preserves_existing_credentials(self, tmp_path):
+        from cloud_backup import CredentialStore, CredentialRecord, Provider
+
+        path = tmp_path / "creds.bin"
+        CredentialStore(path).store(CredentialRecord(id="src", provider=Provider.M365))
+        ciphertext = path.read_bytes()
+        key_path = path.with_suffix(".key")
+        key_path.unlink()
+        with pytest.raises(ValueError, match="credential key is missing"):
+            CredentialStore(path)
+        assert not key_path.exists()
+        assert path.read_bytes() == ciphertext
 
     def test_file_permissions(self, tmp_path):
         from cloud_backup import CredentialStore, CredentialRecord, Provider
@@ -472,10 +485,9 @@ class TestKeyDerivation:
         k2 = _derive_key(b"key-b")
         assert k1 != k2
 
-    def test_none_input_returns_32_bytes(self):
+    def test_dedicated_key_derives_32_bytes(self):
         from cloud_backup import _derive_key
-        # None → random IKM → random key (non-deterministic but correct length)
-        k = _derive_key(None)
+        k = _derive_key(bytes(range(32)))
         assert len(k) == 32
 
 
@@ -496,9 +508,20 @@ class TestEncryption:
         key1 = _derive_key(b"key1")
         key2 = _derive_key(b"key2")
         encrypted = _encrypt_json({"x": 1}, key1)
-        if not encrypted.startswith(b"PLAIN:"):   # only if cryptography is available
-            with pytest.raises(Exception):
-                _decrypt_json(encrypted, key2)
+        with pytest.raises(ValueError, match="authentication failed"):
+            _decrypt_json(encrypted, key2)
+
+    def test_rejects_plaintext_unknown_profile_and_tampered_ciphertext(self):
+        from cloud_backup import _decrypt_json, _derive_key, _encrypt_json
+
+        key = _derive_key(b"test-key")
+        encrypted = _encrypt_json({"x": 1}, key)
+        for record in (b'PLAIN:{"x":1}', encrypted.replace(b":v2:", b":v3:", 1)):
+            with pytest.raises(ValueError, match="Unsupported"):
+                _decrypt_json(record, key)
+        tampered = encrypted[:-1] + bytes([encrypted[-1] ^ 1])
+        with pytest.raises(ValueError, match="authentication failed"):
+            _decrypt_json(tampered, key)
 
 
 # ── rclone agent ──────────────────────────────────────────────────────────────
@@ -508,7 +531,7 @@ class TestRcloneBackupAgent:
 
     def _make_agent(self, tmp_path):
         from cloud_backup import RcloneBackupAgent
-        return RcloneBackupAgent(tmp_path, mesh_key_bytes=b"test-mesh-key")
+        return RcloneBackupAgent(tmp_path)
 
     @pytest.mark.asyncio
     async def test_check_available_true(self, tmp_path):
@@ -577,6 +600,7 @@ class TestRcloneBackupAgent:
     @pytest.mark.asyncio
     async def test_configure_remote_success(self, tmp_path):
         agent = self._make_agent(tmp_path)
+        agent._conf.write_bytes(b"# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n")
         mock_proc = MagicMock()
         mock_proc.returncode = 0
         mock_proc.communicate = AsyncMock(return_value=(b"", b""))
@@ -593,18 +617,28 @@ class TestRcloneBackupAgent:
         assert "s3" in cmd
 
     @pytest.mark.asyncio
-    async def test_configure_remote_creates_conf_file(self, tmp_path):
+    async def test_configure_remote_initializes_encrypted_file(self, tmp_path):
         agent = self._make_agent(tmp_path)
         mock_proc = MagicMock()
         mock_proc.returncode = 0
+        mock_proc.wait = AsyncMock(return_value=0)
         mock_proc.communicate = AsyncMock(return_value=(b"", b""))
-        with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+
+        async def spawn(*args, **kwargs):
+            if args[1:4] == ("config", "encryption", "set"):
+                Path(args[-1]).write_bytes(b"# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n")
+                assert kwargs["env"]["RCLONE_PASSWORD_COMMAND"] == "printenv RCLONE_CONFIG_PASS"
+            return mock_proc
+
+        with patch("asyncio.create_subprocess_exec", side_effect=spawn):
             await agent.configure_remote("r", "local", {})
-        assert agent._conf.exists()
+        assert b"RCLONE_ENCRYPT_V0:" in agent._conf.read_bytes()
+        assert agent._conf.stat().st_mode & 0o777 == 0o600
 
     @pytest.mark.asyncio
     async def test_configure_remote_failure(self, tmp_path):
         agent = self._make_agent(tmp_path)
+        agent._conf.write_bytes(b"# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n")
         mock_proc = MagicMock()
         mock_proc.returncode = 1
         mock_proc.communicate = AsyncMock(return_value=(b"", b"config error"))
@@ -722,28 +756,22 @@ class TestRcloneBackupAgent:
         assert "--exclude" in cmd
         assert "*.tmp" in cmd
 
-    def test_conf_pass_derived_from_mesh_key(self, tmp_path):
-        from cloud_backup import RcloneBackupAgent
-        agent = RcloneBackupAgent(tmp_path, mesh_key_bytes=b"my-secret-mesh-key")
-        assert agent._conf_pass is not None
-        assert len(agent._conf_pass) == 32
+    def test_conf_password_persists_separately_from_cloud_credentials(self, tmp_path):
+        from cloud_backup import CredentialStore
+        first = self._make_agent(tmp_path)
+        second = self._make_agent(tmp_path)
+        store = CredentialStore(tmp_path / "oauth.json")
+        assert first._conf_pass == second._conf_pass
+        assert len(first._conf_pass) == 64
+        assert (tmp_path / "rclone.key").read_bytes() != store._path.with_suffix(".key").read_bytes()
 
-    def test_conf_pass_none_without_mesh_key(self, tmp_path):
-        from cloud_backup import RcloneBackupAgent
-        agent = RcloneBackupAgent(tmp_path, mesh_key_bytes=None)
-        assert agent._conf_pass is None
-
-    def test_conf_pass_deterministic(self, tmp_path):
-        from cloud_backup import RcloneBackupAgent
-        a1 = RcloneBackupAgent(tmp_path, mesh_key_bytes=b"key")
-        a2 = RcloneBackupAgent(tmp_path, mesh_key_bytes=b"key")
-        assert a1._conf_pass == a2._conf_pass
-
-    def test_conf_pass_different_for_different_keys(self, tmp_path):
-        from cloud_backup import RcloneBackupAgent
-        a1 = RcloneBackupAgent(tmp_path / "a", mesh_key_bytes=b"key-a")
-        a2 = RcloneBackupAgent(tmp_path / "b", mesh_key_bytes=b"key-b")
-        assert a1._conf_pass != a2._conf_pass
+    @pytest.mark.asyncio
+    async def test_refuses_to_add_credentials_to_plaintext_config(self, tmp_path):
+        agent = self._make_agent(tmp_path)
+        agent._conf.write_bytes(b"[legacy]\ntype = local\n")
+        with patch("asyncio.create_subprocess_exec") as spawn:
+            assert not await agent.configure_remote("next", "local", {})
+        spawn.assert_not_called()
 
 
 # ── rclone integration in BackupSource ───────────────────────────────────────

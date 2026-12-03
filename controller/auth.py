@@ -16,28 +16,20 @@ and printed to the console.
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import ipaddress
 import json
 import logging
-import os
+import re
 import secrets
-import struct
 import time
 from dataclasses import dataclass, field
+
+from nacl.exceptions import InvalidkeyError
+from nacl.pwhash import argon2id
 
 from transport import IdentityKeyPair
 
 log = logging.getLogger("ozma.auth")
-
-_HAS_NACL = False
-try:
-    import nacl.pwhash
-    import nacl.utils
-    _HAS_NACL = True
-except ImportError:
-    pass
 
 # Scopes
 SCOPE_READ = "read"
@@ -71,32 +63,33 @@ class AuthContext:
 
 # ── Password hashing ──────────────────────────────────────────────────────
 
+# The PHC record identifies the algorithm, revision, and cost profile. Pin the
+# complete profile so stored records cannot select an unbounded verifier cost.
+_PASSWORD_MEMORY_KIB = 65_536
+_PASSWORD_PASSES = 3
+_PASSWORD_RECORD = re.compile(
+    rf"\$argon2id\$v=19\$m={_PASSWORD_MEMORY_KIB},t={_PASSWORD_PASSES},p=1"
+    r"\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}"
+)
+
+
 def hash_password(password: str) -> str:
     """Hash a password with Argon2id. Returns a string safe for JSON/env storage."""
-    if _HAS_NACL:
-        hashed = nacl.pwhash.argon2id.str(password.encode())
-        return hashed.decode("ascii")
-    # Fallback: PBKDF2-SHA256 (always available)
-    salt = os.urandom(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
-    return f"pbkdf2:sha256:600000${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
+    return argon2id.str(
+        password.encode(),
+        opslimit=_PASSWORD_PASSES,
+        memlimit=_PASSWORD_MEMORY_KIB * 1024,
+    ).decode("ascii")
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     """Verify a password against a stored hash."""
-    if stored_hash.startswith("$argon2") and _HAS_NACL:
-        try:
-            return nacl.pwhash.argon2id.verify(stored_hash.encode(), password.encode())
-        except Exception:
-            return False
-    if stored_hash.startswith("pbkdf2:"):
-        _, algo, rest = stored_hash.split(":", 2)
-        iterations_str, salt_b64, dk_b64 = rest.split("$", 2)
-        salt = base64.b64decode(salt_b64)
-        expected = base64.b64decode(dk_b64)
-        dk = hashlib.pbkdf2_hmac(algo, password.encode(), salt, int(iterations_str))
-        return hmac.compare_digest(dk, expected)
-    return False
+    if not _PASSWORD_RECORD.fullmatch(stored_hash):
+        return False
+    try:
+        return argon2id.verify(stored_hash.encode("ascii"), password.encode())
+    except InvalidkeyError:
+        return False
 
 
 def generate_admin_password() -> str:

@@ -20,7 +20,7 @@ Enable startup distribution with `--device-ir-state-dir PATH` and provide:
 
 - `--device-ir-hardware ID`, provisioned by the operator;
 - one or more `--device-ir-assignment-key KEY_ID=64_HEX` authority keys;
-- `OZMA_DEVICE_IR_TRUSTED_KEYS=KEY_ID=64_HEX` publisher keys;
+- `OZMA_DEVICE_IR_PUBLISHER_KEYS=KEY_ID=64_HEX` v1 Ed25519 publisher keys;
 - `--device-ir-operator-grant device_ir.assign` and
   `--device-ir-operator-grant device_ir.activate`, plus the publisher permission;
 - `--device-ir-allow-binding ID` for every accepted logical binding;
