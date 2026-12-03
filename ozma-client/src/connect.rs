@@ -296,9 +296,49 @@ pub struct ConnectRemoteAccessConfig {
     /// colon-separated hex, or a `sha256:` prefix).
     #[serde(default)]
     pub quic_fingerprint: Option<String>,
+    /// QUIC TLS application protocol. Connect QUIC mesh grants require
+    /// `ozma-mesh/1`; clients reject other values.
+    #[serde(default)]
+    pub quic_alpn: Option<String>,
+    /// Short-lived owner/device/controller authorization for the QUIC tunnel.
+    /// Absent grants preserve legacy WireGuard-only behavior.
+    #[serde(default)]
+    pub quic_grant: Option<ConnectQuicTunnelGrant>,
     /// Relay transport advertisement: `auto`, `wg`, or `quic`.
     #[serde(default)]
     pub transport: Option<String>,
+}
+
+/// Short-lived account/device/controller authorization returned only by the
+/// explicit QUIC grant endpoint. Its expiry and route are validated again by
+/// the tunnel client before activation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectQuicTunnelGrant {
+    pub contract_version: u8,
+    pub grant_id: String,
+    pub audience: String,
+    pub account_id: String,
+    pub controller_id: String,
+    pub device_id: String,
+    pub client_fingerprint: String,
+    pub identity_generation: u64,
+    pub allowed_routes: Vec<String>,
+    pub issued_at: String,
+    pub expires_at: String,
+}
+
+/// Versioned request for `POST /api/v1/devices/{id}/quic-tunnel/grant`.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct ConnectQuicTunnelGrantRequest {
+    pub contract_version: u8,
+}
+
+impl Default for ConnectQuicTunnelGrantRequest {
+    fn default() -> Self {
+        Self {
+            contract_version: 1,
+        }
+    }
 }
 
 /// One-time Connect challenge for binding the locally held QUIC identity to a
@@ -766,6 +806,42 @@ impl ConnectClient {
         .await
     }
 
+    /// Explicitly request a short-lived QUIC tunnel grant for an owned device.
+    /// Ordinary device config reads never request or create a QUIC grant.
+    pub async fn quic_tunnel_grant(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<ConnectRemoteAccessConfig, ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-tunnel/grant"),
+        )?;
+        let config: ConnectRemoteAccessConfig = self
+            .send_json(
+                self.authorized(Method::POST, url, session)
+                    .json(&ConnectQuicTunnelGrantRequest {
+                        contract_version: 1,
+                    }),
+                "Connect QUIC tunnel grant",
+            )
+            .await?;
+        let Some(grant) = config.quic_grant.as_ref() else {
+            return Err(error::connect("Connect returned no QUIC tunnel grant"));
+        };
+        if config.status != ConnectRemoteConfigStatus::Ready
+            || config.device_id != device_id
+            || grant.contract_version != 1
+            || grant.device_id != device_id
+        {
+            return Err(error::connect(
+                "Connect returned an invalid QUIC tunnel grant response",
+            ));
+        }
+        Ok(config)
+    }
+
     /// Request a one-time, 32-byte proof-of-possession challenge for this
     /// owner's device using `POST /api/v1/devices/{id}/quic-identity/challenge`.
     pub async fn quic_identity_challenge(
@@ -1162,6 +1238,8 @@ mod tests {
         .expect("legacy Connect config must parse");
         assert_eq!(config.quic_endpoint, None);
         assert_eq!(config.quic_fingerprint, None);
+        assert_eq!(config.quic_alpn, None);
+        assert_eq!(config.quic_grant, None);
         assert_eq!(config.transport, None);
     }
 
@@ -1177,6 +1255,20 @@ mod tests {
             config_revision: Some("rev-2".to_owned()),
             quic_endpoint: Some("relay.example:51821".to_owned()),
             quic_fingerprint: Some("ab".repeat(32)),
+            quic_alpn: Some("ozma-mesh/1".to_owned()),
+            quic_grant: Some(ConnectQuicTunnelGrant {
+                contract_version: 1,
+                grant_id: "grant-1".to_owned(),
+                audience: "ozma.quic.mesh-tunnel".to_owned(),
+                account_id: Uuid::new_v4().to_string(),
+                controller_id: Uuid::new_v4().to_string(),
+                device_id: Uuid::new_v4().to_string(),
+                client_fingerprint: "cd".repeat(32),
+                identity_generation: 1,
+                allowed_routes: vec!["10.200.0.254/32".to_owned()],
+                issued_at: "2026-12-03T00:00:00Z".to_owned(),
+                expires_at: "2026-12-03T00:05:00Z".to_owned(),
+            }),
             transport: Some("quic".to_owned()),
         };
         let json = serde_json::to_string(&config).expect("serialize Connect config");
@@ -1184,6 +1276,145 @@ mod tests {
             serde_json::from_str(&json).expect("round-trip Connect config");
         assert_eq!(decoded, config);
         assert_eq!(decoded.transport.as_deref(), Some("quic"));
+    }
+}
+
+#[cfg(test)]
+mod quic_tunnel_grant_tests {
+    use std::sync::Arc;
+
+    use axum::{
+        extract::{Path, State},
+        http::HeaderMap,
+        routing::post,
+        Json, Router,
+    };
+    use serde_json::{json, Value};
+    use tokio::sync::Mutex;
+    use uuid::Uuid;
+
+    use super::{ConnectClient, ConnectLoginRequest};
+
+    async fn login() -> Json<Value> {
+        Json(json!({
+            "user": {"id": Uuid::new_v4().to_string(), "email": "test@example.com", "plan": "free"},
+            "access_token": "test-access",
+            "refresh_token": "test-refresh",
+            "expires_in": 900
+        }))
+    }
+
+    async fn issue_grant(
+        Path(device_id): Path<String>,
+        headers: HeaderMap,
+        State(writes): State<Arc<Mutex<Vec<Value>>>>,
+        Json(body): Json<Value>,
+    ) -> Json<Value> {
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        writes.lock().await.push(body);
+        Json(json!({
+            "device_id": device_id,
+            "status": "ready",
+            "assigned_address": "10.200.0.2",
+            "allowed_routes": ["10.200.0.254/32"],
+            "quic_endpoint": "relay.example:7452",
+            "quic_fingerprint": "ab".repeat(32),
+            "quic_alpn": "ozma-mesh/1",
+            "transport": "quic",
+            "quic_grant": {
+                "contract_version": 1,
+                "grant_id": "test-grant",
+                "audience": "ozma.quic.mesh-tunnel",
+                "account_id": Uuid::nil().to_string(),
+                "controller_id": Uuid::new_v4().to_string(),
+                "device_id": device_id,
+                "client_fingerprint": "cd".repeat(32),
+                "identity_generation": 1,
+                "allowed_routes": ["10.200.0.254/32"],
+                "issued_at": "2026-12-03T00:00:00Z",
+                "expires_at": "2026-12-03T00:05:00Z"
+            }
+        }))
+    }
+
+    #[tokio::test]
+    async fn quic_grant_method_posts_versioned_owner_authenticated_request() {
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(login))
+            .route(
+                "/api/v1/devices/:device_id/quic-tunnel/grant",
+                post(issue_grant),
+            )
+            .with_state(writes.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock Connect API");
+        let address = listener.local_addr().expect("mock address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve mock API");
+        });
+        let client = ConnectClient::new(format!("http://{address}")).expect("build Connect client");
+        let session = client
+            .login(&ConnectLoginRequest {
+                email: "test@example.com".to_owned(),
+                password: "disposable-password".to_owned(),
+            })
+            .await
+            .expect("login to mock Connect API");
+        let device_id = Uuid::new_v4().to_string();
+        let config = client
+            .quic_tunnel_grant(&session, &device_id)
+            .await
+            .expect("request explicit QUIC grant");
+        assert_eq!(config.quic_grant.unwrap().device_id, device_id);
+        assert_eq!(
+            writes.lock().await.as_slice(),
+            &[json!({"contract_version": 1})]
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn quic_grant_method_rejects_response_for_another_device() {
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(login))
+            .route(
+                "/api/v1/devices/:device_id/quic-tunnel/grant",
+                post(
+                    |Path(_device_id): Path<String>, headers: HeaderMap| async move {
+                        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+                        Json(json!({
+                            "device_id": Uuid::new_v4().to_string(),
+                            "status": "ready",
+                            "quic_grant": {
+                                "contract_version": 1,
+                                "device_id": Uuid::new_v4().to_string()
+                            }
+                        }))
+                    },
+                ),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock Connect API");
+        let address = listener.local_addr().expect("mock address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve mock API");
+        });
+        let client = ConnectClient::new(format!("http://{address}")).expect("build Connect client");
+        let session = client
+            .login(&ConnectLoginRequest {
+                email: "test@example.com".to_owned(),
+                password: "disposable-password".to_owned(),
+            })
+            .await
+            .expect("login to mock Connect API");
+        assert!(client
+            .quic_tunnel_grant(&session, &Uuid::new_v4().to_string())
+            .await
+            .is_err());
+        server.abort();
     }
 }
 
