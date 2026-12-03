@@ -15,4 +15,5 @@ ozma-protocol = { path = "../ozma-protocol" }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-jsonschema = "0.64"
+# The conformance tests load local SDK schemas without external references.
+jsonschema = { version = "0.64", default-features = false }
