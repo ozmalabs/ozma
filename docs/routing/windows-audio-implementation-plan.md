@@ -220,6 +220,13 @@ Windows runtime behavior has not yet been qualified.
   changes; Ozma does not read or write that per-app preference. Microsoft
   documents the [Volume Mixer Settings URI](https://learn.microsoft.com/windows/apps/develop/launch/launch-settings-app)
   and [per-app output selection](https://support.microsoft.com/en-au/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).
+- The Windows Audio page now states explicitly that Ozma's virtual endpoint
+  provider is unavailable because the Ozma-managed driver is not integrated.
+  This is a build capability statement only: the page does not claim to inspect
+  third-party driver installation, Code Integrity blocking, or package
+  compatibility. Windows endpoint discovery currently cannot reliably
+  distinguish arbitrary virtual endpoints from physical ones, so those states
+  remain unknown until a driver package and its device identity are selected.
 - Intent-store schema v6 adds a bounded durable mix-bus contract. Each bus ID
   must resolve to one `MixBus` Plumb with bidirectional direction; bus configs
   carry output PCM format, master gain/mute, and bounded input refs with gain,
