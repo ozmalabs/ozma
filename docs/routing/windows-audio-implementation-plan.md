@@ -52,10 +52,13 @@ Windows runtime behavior has not yet been qualified.
   behavior. Windows hardware validation remains required before treating drift
   correction as production-qualified. Source packets at different
   nominal rates now convert onto the target bus clock when their ratio is
-  between 1:2 and 2:1. Conversion output capacity is preallocated per source,
-  capped at 16,448 frames per input packet, and included in the existing 8 MiB
+  between 1:2 and 2:1. Output sample positions use the fractional QPC start
+  against the bus frame grid, including retained prior source frames at packet
+  boundaries. Conversion output capacity is preallocated per source, capped at
+  16,448 frames per input packet, and included in the existing 8 MiB
   synchronizer budget. The relay still requires matching channel count and
-  speaker mask; this software path has portable tests but no Windows device
+  speaker mask; portable tests cover irregular packet boundaries and a ramp
+  across three packets. This multi-rate path has no Windows device
   qualification.
 
 - Windows CI run [46997632197](https://github.com/ozmalabs/ozma/actions/runs/46997632197)
@@ -92,7 +95,13 @@ Windows runtime behavior has not yet been qualified.
   hosted software build/test and collector-execution evidence; it does not
   qualify physical endpoint behavior, media-player behavior, driver install,
   hot-plug recovery, or end-to-end routing. Physical hardware, driver, and
-  end-to-end routing exit gates remain open.
+  end-to-end routing exit gates remain open. The endpoint sample-rate conversion
+  validation was also successful in Windows CI runs
+  [47002340175](https://github.com/ozmalabs/ozma/actions/runs/47002340175)
+  and [47002502806](https://github.com/ozmalabs/ozma/actions/runs/47002502806)
+  (`6b93242` and `cb73965`). Those runs validate the existing endpoint
+  conversion build/test path; they predate this nominal multi-source sync
+  change and provide no evidence for its Windows runtime behavior.
 - Hosted Windows MSVC CI run `46929470372` passed the Windows agent/node
   checks, node test-target compilation, the focused session-notification and
   endpoint-loopback helper tests, `ozma-audio` and `ozma-agent` tests, and the
