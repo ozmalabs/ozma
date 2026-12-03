@@ -49,6 +49,25 @@ pub struct KeyboardFirmwareProfile {
 pub fn builtin_keyboard_firmware_catalog() -> Vec<KeyboardFirmwareProfile> {
     vec![
         KeyboardFirmwareProfile {
+            id: "keychron-q3-max".into(),
+            name: "Keychron Q3 Max (TKL Tri-Mode Mesh Node)".into(),
+            firmware: KeyboardFirmwareKind::QmkVia,
+            vid: 0x3434,
+            pid: 0x0930,
+            limits: KeyboardFirmwareLimits {
+                matrix_rows: 6,
+                matrix_cols: 17,
+                max_layers: 4,
+                max_macros: 16,
+                macro_buffer_bytes: 512,
+                per_key_rgb_count: 87,
+                underglow_rgb_count: 0,
+                polling_rate_hz: 1000,
+                hid_packet_bytes: 32,
+                supports_live_layer_events: true,
+            },
+        },
+        KeyboardFirmwareProfile {
             id: "qmk-via-tkl".into(),
             name: "QMK/VIA Standard TKL".into(),
             firmware: KeyboardFirmwareKind::QmkVia,
@@ -194,9 +213,27 @@ pub enum OzmaNativeKeyboardStubMessage {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardMeshNodeDescriptor {
+    pub mesh_node_id: String,
+    pub device_ir_id: String,
+    pub display_driver_ir_id: String,
+    pub profile: KeyboardFirmwareProfile,
+}
+
+pub fn keyboard_as_mesh_node(profile: &KeyboardFirmwareProfile) -> KeyboardMeshNodeDescriptor {
+    KeyboardMeshNodeDescriptor {
+        mesh_node_id: format!("mesh-kb-{}", profile.id),
+        device_ir_id: profile.id.clone(),
+        display_driver_ir_id: format!("{}-rgb", profile.id),
+        profile: profile.clone(),
+    }
+}
+
 #[derive(Serialize)]
 struct CatalogResponse {
     profiles: Vec<KeyboardFirmwareProfile>,
+    mesh_nodes: Vec<KeyboardMeshNodeDescriptor>,
 }
 
 #[derive(Serialize)]
@@ -207,8 +244,11 @@ struct StubSpecResponse {
 }
 
 async fn get_keyboard_catalog() -> Json<CatalogResponse> {
+    let profiles = builtin_keyboard_firmware_catalog();
+    let mesh_nodes = profiles.iter().map(keyboard_as_mesh_node).collect();
     Json(CatalogResponse {
-        profiles: builtin_keyboard_firmware_catalog(),
+        profiles,
+        mesh_nodes,
     })
 }
 
@@ -295,5 +335,12 @@ mod tests {
         let edges = generate_keyboard_pixel_edges("kb-1", "kb-rgb", &[("KeyA".into(), 17)]);
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].target_region, DisplayTargetRegion::Pixel { index: 17 });
+
+        let q3 = catalog.iter().find(|p| p.id == "keychron-q3-max").unwrap();
+        let node = keyboard_as_mesh_node(q3);
+        assert_eq!(node.mesh_node_id, "mesh-kb-keychron-q3-max");
+        assert_eq!(node.display_driver_ir_id, "keychron-q3-max-rgb");
+        assert_eq!(q3.vid, 0x3434);
+        assert_eq!(q3.limits.per_key_rgb_count, 87);
     }
 }

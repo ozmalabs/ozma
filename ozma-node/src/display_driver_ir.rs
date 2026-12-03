@@ -506,6 +506,25 @@ pub fn builtin_display_driver_catalog() -> Vec<DisplayDriverIR> {
           {"op": "pixels_rgb"},
           {"op": "zero_pad_to", "len": 1024}
         ]
+      },
+      {
+        "id": "keychron-q3-max-rgb",
+        "name": "Keychron Q3 Max Per-Key RGB (Mesh Device Driver IR)",
+        "vid": 13364,
+        "pid": 2352,
+        "transport": "hidraw",
+        "color_order": "rgb",
+        "max_leds_per_chunk": 9,
+        "target_refresh_hz": 120.0,
+        "topology": {"kind": "matrix2d", "width": 17, "height": 6, "serpentine": false, "row_major": true},
+        "spatial_embedding": {"kind": "grid2d", "width": 355.0, "height": 135.0, "z": 0.0},
+        "frame_template": [
+          {"op": "const_bytes", "bytes": [0, 255]},
+          {"op": "chunk_index_u8"},
+          {"op": "chunk_led_count_u8"},
+          {"op": "pixels_rgb"},
+          {"op": "zero_pad_to", "len": 32}
+        ]
       }
     ]"#;
     serde_json::from_str(CATALOG_JSON).unwrap_or_default()
