@@ -636,12 +636,163 @@ async fn render_driver_preview(
     }))
 }
 
+/// Composable 3D sub-part for any physical device (mouse shell/wheel, keycap,
+/// Stream Deck tile, fan ring, bulb dome, strip diffuser, etc.).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DevicePart3d {
+    pub id: String,
+    pub role: String,
+    pub center_mm: [f64; 3],
+    pub size_mm: [f64; 3],
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+    #[serde(default)]
+    pub translucency: f64,
+}
+
+/// Physical LED emitter + optical diffusion cone for any 3D device.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeviceLedEmitter3d {
+    pub led_index: usize,
+    pub position_mm: [f64; 3],
+    #[serde(default = "default_up_normal")]
+    pub normal_vec: [f64; 3],
+    #[serde(default = "default_beam_angle")]
+    pub beam_half_angle_deg: f64,
+    #[serde(default = "default_diffusion_radius")]
+    pub diffusion_radius_mm: f64,
+}
+
+fn default_up_normal() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+fn default_beam_angle() -> f64 {
+    60.0
+}
+fn default_diffusion_radius() -> f64 {
+    16.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Device3dModel {
+    pub device_id: String,
+    pub device_kind: String,
+    pub bounds_mm: [f64; 3],
+    #[serde(default)]
+    pub parts: Vec<DevicePart3d>,
+    #[serde(default)]
+    pub emitters: Vec<DeviceLedEmitter3d>,
+}
+
+/// Evaluate physical diffused RGB radiance `[r, g, b]` at any 3D point `sample_mm`
+/// on or around any `Device3dModel` (mouse, keyboard, Stream Deck, lamp, etc.).
+pub fn simulate_device_diffusion_field(
+    model: &Device3dModel,
+    led_colors: &[[u8; 3]],
+    sample_mm: [f64; 3],
+) -> [f64; 3] {
+    let mut accum = [0.0_f64; 3];
+    for em in &model.emitters {
+        let Some(&rgb) = led_colors.get(em.led_index) else {
+            continue;
+        };
+        let r_max = em.diffusion_radius_mm.max(1.0);
+        let dx = sample_mm[0] - em.position_mm[0];
+        let dy = sample_mm[1] - em.position_mm[1];
+        let dz = sample_mm[2] - em.position_mm[2];
+        let dist_sq = dx * dx + dy * dy + dz * dz;
+        let sigma_sq = r_max * r_max * 0.5;
+        let weight = (-dist_sq / sigma_sq).exp();
+        accum[0] += rgb[0] as f64 * weight;
+        accum[1] += rgb[1] as f64 * weight;
+        accum[2] += rgb[2] as f64 * weight;
+    }
+    [
+        accum[0].clamp(0.0, 255.0),
+        accum[1].clamp(0.0, 255.0),
+        accum[2].clamp(0.0, 255.0),
+    ]
+}
+
+/// Example composable 3D model for a multi-zone RGB mouse (scroll wheel, palm
+/// logo, and rear underglow diffuser).
+pub fn build_generic_mouse_3d_model() -> Device3dModel {
+    Device3dModel {
+        device_id: "mouse-rgb-3d".to_string(),
+        device_kind: "mouse".to_string(),
+        bounds_mm: [64.0, 125.0, 40.0],
+        parts: vec![
+            DevicePart3d {
+                id: "shell".into(),
+                role: "chassis".into(),
+                center_mm: [32.0, 62.5, 20.0],
+                size_mm: [64.0, 125.0, 40.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+                translucency: 0.05,
+            },
+            DevicePart3d {
+                id: "scroll-wheel".into(),
+                role: "scroll_wheel".into(),
+                center_mm: [32.0, 26.0, 34.0],
+                size_mm: [8.0, 22.0, 12.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+                translucency: 0.75,
+            },
+            DevicePart3d {
+                id: "palm-logo".into(),
+                role: "logo_diffuser".into(),
+                center_mm: [32.0, 88.0, 36.0],
+                size_mm: [18.0, 18.0, 2.0],
+                rotation_deg: [-15.0, 0.0, 0.0],
+                translucency: 0.85,
+            },
+        ],
+        emitters: vec![
+            DeviceLedEmitter3d {
+                led_index: 0,
+                position_mm: [32.0, 26.0, 30.0],
+                normal_vec: [0.0, 0.0, 1.0],
+                beam_half_angle_deg: 65.0,
+                diffusion_radius_mm: 15.0,
+            },
+            DeviceLedEmitter3d {
+                led_index: 1,
+                position_mm: [32.0, 88.0, 33.0],
+                normal_vec: [0.0, 0.25, 0.97],
+                beam_half_angle_deg: 70.0,
+                diffusion_radius_mm: 18.0,
+            },
+            DeviceLedEmitter3d {
+                led_index: 2,
+                position_mm: [32.0, 118.0, 3.0],
+                normal_vec: [0.0, 0.5, -0.86],
+                beam_half_angle_deg: 80.0,
+                diffusion_radius_mm: 24.0,
+            },
+        ],
+    }
+}
+
+async fn get_device_model3d(
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Device3dModel>, StatusCode> {
+    if id == "mouse-rgb-3d" {
+        Ok(Json(build_generic_mouse_3d_model()))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
 pub fn display_driver_ir_router() -> Router {
     let state = DisplayDriverRegistryState::default();
     Router::new()
         .route("/api/v1/node/display-drivers", get(list_drivers))
         .route("/api/v1/node/display-drivers/register", post(register_driver))
         .route("/api/v1/node/display-drivers/{id}", delete(delete_driver))
+        .route(
+            "/api/v1/node/display-drivers/{id}/model3d",
+            get(get_device_model3d),
+        )
         .route(
             "/api/v1/node/display-drivers/edges",
             get(list_edges).post(upsert_edge),
@@ -681,6 +832,16 @@ mod tests {
         let text = String::from_utf8(gpkts[0].clone()).unwrap();
         assert!(text.contains("\"r\":255"));
         assert!(text.contains("\"g\":128"));
+
+        let mouse = build_generic_mouse_3d_model();
+        assert_eq!(mouse.device_kind, "mouse");
+        assert_eq!(mouse.emitters.len(), 3);
+        let at_wheel = simulate_device_diffusion_field(
+            &mouse,
+            &[[0, 200, 255], [0, 0, 0], [0, 0, 0]],
+            mouse.emitters[0].position_mm,
+        );
+        assert!(at_wheel[2] > 250.0);
     }
 
     #[tokio::test]
