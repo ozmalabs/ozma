@@ -44,6 +44,11 @@ from auth import (
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
 
+if __package__:
+    from .app_host import APP_HOST_PATH, build_app_host_router
+else:
+    from app_host import APP_HOST_PATH, build_app_host_router
+
 
 def _graphql_requested() -> bool:
     """GraphQL is opt-in via OZMA_GRAPHQL=1; default off."""
@@ -422,6 +427,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Authentication ---
 
     _auth = auth_config or AuthConfig(enabled=False)
+    app_host_router = None
     _signing_key = mesh_ca.controller_keypair if mesh_ca else None
     _verify_key = _signing_key.public_key if _signing_key else None
 
@@ -549,6 +555,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
+        path = request.url.path
+        # Publication accepts only the dedicated app-host credential, even when
+        # dashboard auth is disabled or WireGuard normally bypasses it.
+        app_host_ingest = (
+            (request.method == "POST" and path == APP_HOST_PATH)
+            or (request.method in {"PUT", "DELETE"} and path.rpartition("/")[0] == APP_HOST_PATH)
+        )
+        if app_host_ingest:
+            if app_host_router is None:
+                return JSONResponse(status_code=404, content={"detail": "App host publication is disabled"})
+            return await call_next(request)
+
         # Auth disabled — pass everything through (default until dashboard has login flow)
         if not _auth.enabled:
             request.state.auth = AuthContext(
@@ -557,8 +575,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 auth_method="none",
             )
             return await call_next(request)
-
-        path = request.url.path
 
         # Node software inventory is telemetry, like registration/heartbeat.
         # Only the ingest POST is exempt; the GET fleet views stay authenticated.
@@ -15453,6 +15469,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     )
     app.state.app_registry = _app_registry
     app.include_router(_build_ozma_apps_router(_app_registry, controls=controls))
+    app_host_router = build_app_host_router(_app_registry)
+    if app_host_router is not None:
+        app.include_router(app_host_router)
 
     # Display Shaders and Modifiers (/api/v1/display/effects/*)
     try:
