@@ -173,6 +173,8 @@ Track real board/programming/recovery separately if hardware is unavailable.
 
 ### C6 — Scoped peer authority and offline operation
 
+**Incremental evidence:** [isolated mesh admission, handoff and link-cut fixture](core-c6-offline.md).
+
 **Owner:** mesh/session agent. Use the existing peer dataplane, retained local
 identity and endpoint-owned policy. Specify cached discovery/grant scope and
 expiry, which actions require fresh consent, and where the single input
