@@ -94,6 +94,10 @@ pub enum AudioIntentPlumbKind {
 pub struct AudioMatchPreference {
     pub application_id: Option<String>,
     pub executable_path: Option<String>,
+    /// Optional GSMTC application identity used only to associate media
+    /// sessions with this application Plumb. It is never a process matcher.
+    #[serde(default)]
+    pub media_application_id: Option<String>,
     pub device: Option<AudioDeviceMatch>,
 }
 
@@ -513,11 +517,20 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
 
     let mut plumb_ids = std::collections::HashSet::with_capacity(document.plumbs.len());
     let mut plumbs_by_id = std::collections::HashMap::with_capacity(document.plumbs.len());
+    let mut media_identities = std::collections::HashSet::new();
     for plumb in &document.plumbs {
         validate_id("plumb id", &plumb.id)?;
         validate_text("plumb name", &plumb.name, MAX_AUDIO_INTENT_NAME_BYTES)?;
         if !plumb_ids.insert(plumb.id.as_str()) {
             return Err(invalid("plumb id", format!("duplicate ID {}", plumb.id)));
+        }
+        if let Some(media_id) = plumb.matching.media_application_id.as_deref() {
+            if !media_identities.insert(media_id) {
+                return Err(invalid(
+                    "media_application_id",
+                    format!("duplicate association for {media_id}"),
+                ));
+            }
         }
         plumbs_by_id.insert(plumb.id.as_str(), plumb);
         if plumb.kind == AudioIntentPlumbKind::MixBus
@@ -778,6 +791,18 @@ fn validate_matching(
     if let Some(value) = &matching.executable_path {
         validate_text("executable_path", value, MAX_SELECTOR_BYTES)?;
     }
+    if let Some(value) = &matching.media_application_id {
+        validate_text("media_application_id", value, MAX_SELECTOR_BYTES)?;
+        if value.trim().is_empty() {
+            return Err(invalid("media_application_id", "must not be empty"));
+        }
+        if *kind != AudioIntentPlumbKind::Application {
+            return Err(invalid(
+                "media_application_id",
+                "is only valid for an application Plumb",
+            ));
+        }
+    }
     if let Some(device) = &matching.device {
         let fields = [
             device.stable_id.as_deref(),
@@ -824,13 +849,17 @@ fn validate_matching(
             if matching.device.is_none() {
                 return Err(invalid("device matcher", "requires a device selector"));
             }
-            if matching.application_id.is_some() || matching.executable_path.is_some() {
+            if matching.application_id.is_some()
+                || matching.executable_path.is_some()
+                || matching.media_application_id.is_some()
+            {
                 return Err(invalid("device matcher", "cannot contain app selectors"));
             }
         }
         AudioIntentPlumbKind::MixBus => {
             if matching.application_id.is_some()
                 || matching.executable_path.is_some()
+                || matching.media_application_id.is_some()
                 || matching.device.is_some()
             {
                 return Err(invalid("mix bus matcher", "must not contain selectors"));
@@ -911,6 +940,7 @@ mod tests {
             fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
             let loaded = AudioIntentStore::new(path).load().unwrap();
             assert_eq!(loaded.schema_version, AUDIO_INTENT_STORE_SCHEMA_VERSION);
+            assert!(loaded.plumbs[0].matching.media_application_id.is_none());
             assert_eq!(
                 loaded.routes[0].gain_millidb,
                 if version >= 4 { -1200 } else { 0 }
@@ -923,6 +953,62 @@ mod tests {
             assert_eq!(loaded.routes[0].experimental_auto_reconcile, auto_reconcile);
             assert!(loaded.mix_buses.is_empty());
         }
+    }
+
+    #[test]
+    fn media_application_identity_is_a_separate_persistent_matcher() {
+        let mut document = AudioIntentDocument::default();
+        document.plumbs.push(AudioIntentPlumb {
+            id: "app".to_owned(),
+            name: "App".to_owned(),
+            kind: AudioIntentPlumbKind::Application,
+            direction: AudioDirection::Source,
+            matching: AudioMatchPreference {
+                application_id: Some("exe:c:\\app.exe".to_owned()),
+                media_application_id: Some("Vendor.Player_123!App".to_owned()),
+                ..AudioMatchPreference::default()
+            },
+        });
+
+        validate_document(&document).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = AudioIntentStore::new(directory.path().join("intent.json"));
+        store.save(&document).unwrap();
+        let decoded = store.load().unwrap();
+        assert_eq!(
+            decoded.plumbs[0].matching.media_application_id.as_deref(),
+            Some("Vendor.Player_123!App")
+        );
+
+        document.plumbs.push(AudioIntentPlumb {
+            id: "app-two".to_owned(),
+            name: "Second App".to_owned(),
+            kind: AudioIntentPlumbKind::Application,
+            direction: AudioDirection::Source,
+            matching: AudioMatchPreference {
+                application_id: Some("exe:c:\\second.exe".to_owned()),
+                media_application_id: Some("Vendor.Player_123!App".to_owned()),
+                ..AudioMatchPreference::default()
+            },
+        });
+        assert!(validate_document(&document).is_err());
+
+        let mut non_application = AudioIntentDocument::default();
+        non_application.plumbs.push(AudioIntentPlumb {
+            id: "speaker".to_owned(),
+            name: "Speaker".to_owned(),
+            kind: AudioIntentPlumbKind::PhysicalDevice,
+            direction: AudioDirection::Sink,
+            matching: AudioMatchPreference {
+                media_application_id: Some("Vendor.Player_123!App".to_owned()),
+                device: Some(AudioDeviceMatch {
+                    stable_id: Some("device-1".to_owned()),
+                    ..AudioDeviceMatch::default()
+                }),
+                ..AudioMatchPreference::default()
+            },
+        });
+        assert!(validate_document(&non_application).is_err());
     }
 
     fn mix_bus_document() -> AudioIntentDocument {
