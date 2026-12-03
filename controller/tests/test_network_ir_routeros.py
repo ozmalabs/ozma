@@ -7,11 +7,26 @@ from controller.network_ir.model import OperationStatus
 from controller.network_ir.routeros import RouterOSProvider
 
 FIXTURES = Path(__file__).parents[1] / "network_ir" / "fixtures" / "routeros-cases.json"
+LIVE_FIXTURE = Path(__file__).parents[1] / "network_ir" / "fixtures" / "routeros-live-rb5009-2026-12-03.json"
 NOW = "2026-01-01T00:00:00Z"
 
 
 def cases():
     return {item["id"]: item for item in json.loads(FIXTURES.read_text())["cases"]}
+
+
+def test_sanitized_live_rb5009_observation_imports_without_inference():
+    fixture = json.loads(LIVE_FIXTURE.read_text())
+    provider = RouterOSProvider()
+    snapshot = provider.import_snapshot(fixture["raw"], scope=fixture["scope"])
+    assert snapshot["evidence"]["status"] == "complete"
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    assert len(snapshot["interfaces"]) == 8
+    configured = {item["name"]: item["offload"] for item in snapshot["interfaces"]}
+    assert configured["sfp-sfpplus1"] == {"configured": True, "operational": True}
+    assert configured["ether7"] == {"configured": True, "operational": None}
+    result = provider.evaluate(snapshot, operation="inventory", now=snapshot["evidence"]["observed_at"])
+    assert result.status is OperationStatus.EXACT
 
 
 @pytest.mark.parametrize("case_id", ["success", "empty", "partial", "unavailable", "unknown-data"])

@@ -1,6 +1,6 @@
 # Network build N0 baseline and boundaries
 
-**Status: PARTIAL; live qualification BLOCKED.** Source and regression baseline only. No live device access, target identity/version, authorization, or lab change boundary was evidenced in this checkout/session. No device changes were made.
+**Status: PARTIAL; live writes BLOCKED.** Source and regression baseline plus one authorized read-only MikroTik inventory observation. No device changes were made. The read is not forwarding, policy, write, recovery, or end-to-end flow qualification.
 
 ## Scope and evidence
 
@@ -65,5 +65,26 @@ No sanitized provider export, named-version device snapshot, or lab capture was 
 - **Owned lab change boundary: BLOCKED / operator input required.** Identify named owner, isolated lab/VLAN/interface/port/subnet resources, allowed operations, out-of-band recovery path, maintenance window, and explicit authorization. No live writes are in N0 regardless.
 - **Privilege/equipment: BLOCKED / operator input required.** Provide controller service account/capabilities and host service ownership for nftables, dnsmasq, hostapd; confirm lab connectivity and hardware. Provide least-privilege read-only provider credentials via approved secret channel only (not in this document).
 - **Normal UI callers: PARTIAL.** API entry points located; no UI caller found by source search. Provide intended UI repository/path or confirm controller API is the only supported current caller.
+
+## Authorized read-only RouterOS observation (2026-12-03)
+
+The operator authorized use of `MIKROTIK_PASSWORD` from `/home/matt/code/setup/config/local.env`
+for read-only SSH inventory commands. The secret was supplied only through the
+process environment and is not recorded here. The device reported MikroTik
+RB5009UG+S+, RouterOS 7.18.2 stable, build 2025-03-11, arm64. Read-only commands
+queried identity/resources and `/interface bridge`, `/interface bridge port`,
+and `/interface bridge vlan` inventory. No configuration commands were run.
+
+The sanitized transcription and provenance are in
+`controller/network_ir/fixtures/routeros-live-rb5009-2026-12-03.json` and are
+covered by `test_sanitized_live_rb5009_observation_imports_without_inference`.
+The importer produced complete inventory evidence for the queried subset,
+retained configured `hw=yes` separately from operational status, left
+operational offload unknown on inactive ports, and left policy default unknown.
+This is a synthetic transcription of a live read, not the raw device response;
+it does not establish full-snapshot completeness, policy semantics, reachability,
+or forwarding behavior. N0 remains partial until the exact Linux target and
+authorized resource/change boundary are supplied; all live writes remain
+blocked.
 
 N0 is not complete against its named-target exit demand until operator supplies the above facts. No live provider or end-to-end behavior is claimed.
