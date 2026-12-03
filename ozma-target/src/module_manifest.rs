@@ -48,13 +48,19 @@ pub struct KernelModuleManifest {
 
 /// Returns conservative requirements without claiming modules are packaged or loaded.
 pub fn kernel_module_manifest(target: &HardwareSpec) -> KernelModuleManifest {
-    let mut modules = vec![ModuleEntry {
-        name: "uinput".into(),
-        disposition: ModuleDisposition::Required,
-        scope: ModuleScope::ProductionInstaller,
-        provenance: "scripts/system/modules-load/ozma-node.conf.in".into(),
-    }];
+    let mut modules = Vec::new();
     let mut unknown_scopes = vec!["target kernel packaging and runtime load state".into()];
+
+    if target.os == "linux" {
+        modules.push(ModuleEntry {
+            name: "uinput".into(),
+            disposition: ModuleDisposition::Required,
+            scope: ModuleScope::ProductionInstaller,
+            provenance: "scripts/system/modules-load/ozma-node.conf.in (Linux only)".into(),
+        });
+    } else {
+        unknown_scopes.push("kernel modules are not applicable to non-Linux targets".into());
+    }
 
     if target.usb_otg_udc {
         modules.push(ModuleEntry {
@@ -137,5 +143,20 @@ mod tests {
             .modules
             .iter()
             .any(|m| m.name == "libcomposite" || m.name == "USB gadget stack"));
+    }
+
+    #[test]
+    fn non_linux_target_does_not_report_linux_installer_modules() {
+        let mut target = crate::catalog::builtin_profiles()
+            .into_iter()
+            .find(|t| t.id == "macos-arm64")
+            .unwrap();
+        target.os = "macos".into();
+        let manifest = kernel_module_manifest(&target);
+        assert!(manifest.modules.is_empty());
+        assert!(manifest
+            .unknown_scopes
+            .iter()
+            .any(|s| s.contains("non-Linux")));
     }
 }
