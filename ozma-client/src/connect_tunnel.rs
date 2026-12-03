@@ -41,10 +41,9 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::connect::{
-    canonical_device_id, is_canonical_quic_challenge, new_connect_registration_id,
-    ConnectClient, ConnectDeviceEnrollmentRequest, ConnectQuicIdentityChallenge,
-    ConnectQuicIdentityProof, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus,
-    ConnectSession,
+    canonical_device_id, is_canonical_quic_challenge, new_connect_registration_id, ConnectClient,
+    ConnectDeviceEnrollmentRequest, ConnectQuicIdentityChallenge, ConnectQuicIdentityProof,
+    ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
 };
 use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 

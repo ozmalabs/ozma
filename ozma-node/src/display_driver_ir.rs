@@ -575,9 +575,14 @@ impl DisplayDriverRegistryState {
         for drv in builtin_display_driver_catalog() {
             map.insert(drv.id.clone(), drv);
         }
-        let frame_edges = path.as_ref().and_then(|path| {
-            fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        }).unwrap_or_default();
+        let frame_edges = path
+            .as_ref()
+            .and_then(|path| {
+                fs::read(path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            })
+            .unwrap_or_default();
         Self {
             drivers: Arc::new(Mutex::new(map)),
             edges: Arc::new(Mutex::new(Vec::new())),
@@ -590,11 +595,17 @@ impl DisplayDriverRegistryState {
 fn frame_edges_path_from_env() -> Option<PathBuf> {
     std::env::var_os("OZMA_WORLD_FRAME_EDGES_PATH")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("OZMA_NODE_CONFIG_DIR").map(|dir| PathBuf::from(dir).join("world-frame-edges.json")))
+        .or_else(|| {
+            std::env::var_os("OZMA_NODE_CONFIG_DIR")
+                .map(|dir| PathBuf::from(dir).join("world-frame-edges.json"))
+        })
 }
 
 fn save_frame_edges(path: &std::path::Path, edges: &[WorldFrameEdge]) -> std::io::Result<()> {
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
     fs::create_dir_all(parent)?;
     let bytes = serde_json::to_vec_pretty(edges).map_err(std::io::Error::other)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -607,7 +618,9 @@ fn save_frame_edges(path: &std::path::Path, edges: &[WorldFrameEdge]) -> std::io
         fs::rename(&temp, path)?;
         Ok(())
     })();
-    if result.is_err() { let _ = fs::remove_file(temp); }
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
     result
 }
 
@@ -1544,20 +1557,36 @@ mod tests {
         let path = dir.path().join("frames.json");
         let state = DisplayDriverRegistryState::with_frame_edges_path(Some(path.clone()));
         let app = Router::new()
-            .route("/edges", get(list_world_frame_edges).post(upsert_world_frame_edge))
+            .route(
+                "/edges",
+                get(list_world_frame_edges).post(upsert_world_frame_edge),
+            )
             .with_state(state);
         let payload = serde_json::json!({
             "id":"desk-edge", "parent_frame_id":"room", "parent_type":"room",
             "child_frame_id":"desk", "child_kind":"desk", "relationship":"inside",
             "translation_mm":[1.0,2.0,3.0], "rotation_deg":[0.0,0.0,0.0]
         });
-        let response = app.clone().oneshot(Request::builder().method("POST").uri("/edges")
-            .header("content-type", "application/json").body(Body::from(payload.to_string())).unwrap()).await.unwrap();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/edges")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let saved: Vec<WorldFrameEdge> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.len(), 1);
         let restarted = DisplayDriverRegistryState::with_frame_edges_path(Some(path));
-        assert_eq!(restarted.frame_edges.lock().unwrap().as_slice(), saved.as_slice());
+        assert_eq!(
+            restarted.frame_edges.lock().unwrap().as_slice(),
+            saved.as_slice()
+        );
     }
 
     #[test]
@@ -1565,7 +1594,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let parent_file = dir.path().join("not-a-directory");
         fs::write(&parent_file, b"x").unwrap();
-        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(parent_file.join("edges.json")));
+        let state =
+            DisplayDriverRegistryState::with_frame_edges_path(Some(parent_file.join("edges.json")));
         assert!(save_frame_edges(state.frame_edges_path.as_ref().unwrap(), &[]).is_err());
         assert!(state.frame_edges.lock().unwrap().is_empty());
     }

@@ -407,17 +407,14 @@ impl MeshTlsIdentity {
         ];
         let signer = key.choose_scheme(&schemes).ok_or_else(|| {
             MeshError::TransportInvalid(
-                "mesh QUIC identity key has no supported Connect proof signature scheme"
-                    .to_owned(),
+                "mesh QUIC identity key has no supported Connect proof signature scheme".to_owned(),
             )
         })?;
         signer
             .sign(message)
             .map(|signature| (signer.scheme(), signature))
             .map_err(|error| {
-                MeshError::TransportInvalid(format!(
-                    "sign mesh QUIC identity challenge: {error}"
-                ))
+                MeshError::TransportInvalid(format!("sign mesh QUIC identity challenge: {error}"))
             })
     }
 

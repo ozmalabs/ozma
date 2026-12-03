@@ -6178,7 +6178,8 @@ async fn sensors_handler(State(state): State<ConnectionState>) -> Response {
     }
     if let Some(evidence) = sensor.provider_evidence() {
         item["provider"] = evidence.clone();
-        item["sample_current"] = serde_json::json!(latest.as_ref()
+        item["sample_current"] = serde_json::json!(latest
+            .as_ref()
             .and_then(|reading| reading["sample_current"].as_bool())
             .unwrap_or(false));
     }
