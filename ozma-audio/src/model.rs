@@ -566,7 +566,31 @@ pub struct AudioStream {
     pub runtime: AudioRuntime,
 }
 
+/// Whether `value` has the bounded `PackageFamilyName!ApplicationId` shape
+/// returned by Windows for a packaged process. The actual process handle must
+/// still be queried before this selector is used for process operations.
+pub fn is_valid_package_application_user_model_id(value: &str) -> bool {
+    if value.encode_utf16().count() > 2048
+        || value.trim() != value
+        || value.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let Some((package_family, application_id)) = value.split_once('!') else {
+        return false;
+    };
+    !package_family.is_empty() && !application_id.is_empty() && !application_id.contains('!')
+}
+
 impl AudioStream {
+    /// Match only an exact durable application identity or exact Windows
+    /// package AUMID. Process IDs, display names, and partial identities are
+    /// never considered.
+    pub fn matches_application_identity(&self, application_id: &str) -> bool {
+        self.application_id == application_id
+            || self.application_user_model_id.as_deref() == Some(application_id)
+    }
+
     /// Match a media session only by exact operating-system application
     /// identity. A packaged-process AUMID is an additional transient identity;
     /// display names and process IDs are intentionally not considered.
@@ -574,8 +598,7 @@ impl AudioStream {
         let Some(session_id) = session.application_id.as_deref() else {
             return false;
         };
-        session_id == self.application_id
-            || self.application_user_model_id.as_deref() == Some(session_id)
+        self.matches_application_identity(session_id)
     }
 }
 
@@ -809,7 +832,9 @@ mod media_artwork_tests {
 
 #[cfg(test)]
 mod media_stream_identity_tests {
-    use super::{AudioDirection, AudioMediaSession, AudioStream};
+    use super::{
+        is_valid_package_application_user_model_id, AudioDirection, AudioMediaSession, AudioStream,
+    };
 
     fn packaged_stream() -> AudioStream {
         AudioStream {
@@ -828,6 +853,9 @@ mod media_stream_identity_tests {
     #[test]
     fn packaged_media_identity_matches_exact_aumid_only() {
         let stream = packaged_stream();
+        assert!(stream.matches_application_identity("Vendor.Player_123!Player"));
+        assert!(!stream.matches_application_identity("Vendor.Player_123!Play"));
+        assert!(!stream.matches_application_identity("vendor.player_123!Player"));
         let media = AudioMediaSession {
             application_id: Some("Vendor.Player_123!Player".into()),
             ..Default::default()
@@ -839,6 +867,31 @@ mod media_stream_identity_tests {
             ..Default::default()
         };
         assert!(!stream.matches_media_session_identity(&different_package));
+    }
+
+    #[test]
+    fn package_aumid_selector_requires_bounded_exact_shape() {
+        assert!(is_valid_package_application_user_model_id(
+            "Vendor.Player_123!Player"
+        ));
+        assert!(!is_valid_package_application_user_model_id(
+            "Vendor.Player_123"
+        ));
+        assert!(!is_valid_package_application_user_model_id("!Player"));
+        assert!(!is_valid_package_application_user_model_id("Vendor!"));
+        assert!(!is_valid_package_application_user_model_id(
+            "Vendor!!Player"
+        ));
+        assert!(!is_valid_package_application_user_model_id(
+            " Vendor!Player"
+        ));
+        assert!(!is_valid_package_application_user_model_id(
+            "Vendor!Player\n"
+        ));
+        assert!(!is_valid_package_application_user_model_id(&format!(
+            "{}!Player",
+            "a".repeat(2048)
+        )));
     }
 
     #[test]

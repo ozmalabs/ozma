@@ -115,6 +115,7 @@ function speakerPresetForMask(mask: number): string {
 interface WindowsStream {
   id: string
   application_id: string
+  application_user_model_id?: string | null
   process_id?: number | null
   name: string
   direction: string
@@ -2160,7 +2161,14 @@ function WindowsCoreAudioPanel({
     const stream = graph?.streams.find((item) => item.id === selectedIntentStreamId)
     const endpoint = graph?.endpoints.find((item) => item.id === selectedIntentEndpointId)
     if (!stream || !endpoint) return
-    await setIntentRoute(stream.application_id, stream.name, endpoint.id, endpoint.name, endpoint.kind, true)
+    await setIntentRoute(
+      stream.application_user_model_id || stream.application_id,
+      stream.name,
+      endpoint.id,
+      endpoint.name,
+      endpoint.kind,
+      true,
+    )
   }
 
   const addDormantIntentRoute = async () => {
@@ -2992,10 +3000,15 @@ function WindowsCoreAudioPanel({
                 >
                   <option value="">Select an app</option>
                   {intentStreams.map((stream) => (
-                    <option key={stream.id} value={stream.id}>{stream.name} — {stream.application_id}</option>
+                    <option key={stream.id} value={stream.id}>
+                      {stream.name} — {stream.application_user_model_id ?? stream.application_id}
+                    </option>
                   ))}
                 </select>
               </label>
+              <p className="text-xs text-oz-muted">
+                Packaged apps save their exact Windows AUMID as the route identity; other apps use the stable executable identity.
+              </p>
               <label className="flex flex-1 flex-col gap-1 text-xs text-oz-muted">
                 Output endpoint
                 <select

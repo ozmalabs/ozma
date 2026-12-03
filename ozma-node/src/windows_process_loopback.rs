@@ -113,7 +113,7 @@ pub struct WindowsProcessLoopbackCapture {
 
 impl WindowsProcessLoopbackCapture {
     /// Confirm that a route joining an existing capture group still resolves
-    /// to the same verified executable identity and a live process.
+    /// to the same verified executable or packaged-app identity and a live process.
     pub fn verify_running_identity(
         target_pid: u32,
         expected_application_id: &str,
@@ -121,7 +121,6 @@ impl WindowsProcessLoopbackCapture {
         if target_pid == 0 {
             return Err("target PID must be nonzero".to_owned());
         }
-        let expected_path = expected_image_path(expected_application_id)?;
         let process = ProcessGuard(
             unsafe {
                 OpenProcess(
@@ -132,7 +131,7 @@ impl WindowsProcessLoopbackCapture {
             }
             .map_err(|error| format!("target PID {target_pid} is not accessible: {error}"))?,
         );
-        verify_process_image_handle(process.0, &expected_path)
+        verify_process_application_identity_handle(process.0, expected_application_id)
     }
 
     /// Start capture for a currently running process. Queue capacity is fixed
@@ -141,17 +140,20 @@ impl WindowsProcessLoopbackCapture {
         Self::start_inner(target_pid, None)
     }
 
-    /// Start capture only if the process image on the opened process handle
-    /// exactly matches the durable `exe:<full path>` application identity.
+    /// Start capture only if the opened process handle exactly matches the
+    /// durable executable path or packaged-app AUMID selector.
     pub fn start_verified(
         target_pid: u32,
         expected_application_id: String,
     ) -> Result<Self, String> {
-        let expected_path = expected_image_path(&expected_application_id)?;
-        Self::start_inner(target_pid, Some(expected_path))
+        validate_process_application_identity(&expected_application_id)?;
+        Self::start_inner(target_pid, Some(expected_application_id))
     }
 
-    fn start_inner(target_pid: u32, expected_image_path: Option<String>) -> Result<Self, String> {
+    fn start_inner(
+        target_pid: u32,
+        expected_application_identity: Option<String>,
+    ) -> Result<Self, String> {
         if target_pid == 0 {
             return Err("target PID must be nonzero".to_owned());
         }
@@ -165,7 +167,7 @@ impl WindowsProcessLoopbackCapture {
             .spawn(move || {
                 capture_worker(
                     target_pid,
-                    expected_image_path,
+                    expected_application_identity,
                     worker_cancel,
                     chunk_tx,
                     startup_tx,
@@ -448,14 +450,14 @@ fn wait_for_activation(state: &ActivationState) -> Result<IAudioClient, String> 
 
 fn capture_worker(
     target_pid: u32,
-    expected_image_path: Option<String>,
+    expected_application_identity: Option<String>,
     cancel: Arc<AtomicBool>,
     chunks: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
     startup: mpsc::SyncSender<Result<ProcessLoopbackFormat, String>>,
 ) {
     let result = capture_loop(
         target_pid,
-        expected_image_path.as_deref(),
+        expected_application_identity.as_deref(),
         cancel,
         chunks,
         startup.clone(),
@@ -467,7 +469,7 @@ fn capture_worker(
 
 fn capture_loop(
     target_pid: u32,
-    expected_image_path: Option<&str>,
+    expected_application_identity: Option<&str>,
     cancel: Arc<AtomicBool>,
     chunks: mpsc::SyncSender<Result<ProcessLoopbackChunk, String>>,
     startup: mpsc::SyncSender<Result<ProcessLoopbackFormat, String>>,
@@ -486,8 +488,8 @@ fn capture_loop(
         }
         .map_err(|error| format!("target PID {target_pid} is not accessible: {error}"))?,
     );
-    if let Some(expected_image_path) = expected_image_path {
-        verify_process_image_handle(process.0, expected_image_path)?;
+    if let Some(expected_application_identity) = expected_application_identity {
+        verify_process_application_identity_handle(process.0, expected_application_identity)?;
     }
     if cancel.load(Ordering::Acquire) {
         return Err("process-loopback capture startup was cancelled".to_owned());
@@ -649,6 +651,42 @@ pub(crate) fn expected_image_path(application_id: &str) -> Result<String, String
         .ok_or_else(|| "expected an exe:<full Windows image path> application identity".to_owned())
 }
 
+pub(crate) fn validate_process_application_identity(application_id: &str) -> Result<(), String> {
+    if expected_image_path(application_id).is_ok()
+        || ozma_audio::is_valid_package_application_user_model_id(application_id)
+    {
+        Ok(())
+    } else {
+        Err(
+            "expected an exe:<full Windows image path> or exact package AUMID application identity"
+                .to_owned(),
+        )
+    }
+}
+
+pub(crate) fn verify_process_application_identity_handle(
+    process: windows::Win32::Foundation::HANDLE,
+    expected_application_id: &str,
+) -> Result<(), String> {
+    if let Ok(expected_path) = expected_image_path(expected_application_id) {
+        return verify_process_image_handle(process, &expected_path);
+    }
+    if !ozma_audio::is_valid_package_application_user_model_id(expected_application_id) {
+        return Err(
+            "expected an exe:<full Windows image path> or exact package AUMID application identity"
+                .to_owned(),
+        );
+    }
+    let actual = crate::windows_audio::application_user_model_id_for_process(process)
+        .ok_or_else(|| "could not read target process package AUMID".to_owned())?;
+    if actual != expected_application_id {
+        return Err(format!(
+            "target PID package AUMID mismatch (expected {expected_application_id}, found {actual})"
+        ));
+    }
+    ensure_process_running(process)
+}
+
 pub(crate) fn verify_process_image_handle(
     process: windows::Win32::Foundation::HANDLE,
     expected_image_path: &str,
@@ -673,6 +711,10 @@ pub(crate) fn verify_process_image_handle(
             normalize_image_path(&actual)
         ));
     }
+    ensure_process_running(process)
+}
+
+fn ensure_process_running(process: windows::Win32::Foundation::HANDLE) -> Result<(), String> {
     match unsafe { WaitForSingleObject(process, 0) } {
         WAIT_TIMEOUT => {}
         WAIT_OBJECT_0 => return Err("verified target process has exited".to_owned()),
@@ -789,4 +831,23 @@ unsafe fn copy_supported_format(
         block_align,
         wave_format_bytes,
     })
+}
+
+#[cfg(test)]
+mod application_identity_selector_tests {
+    use super::validate_process_application_identity;
+
+    #[test]
+    fn accepts_exact_executable_and_package_selectors() {
+        assert!(validate_process_application_identity("exe:C:\\Apps\\Player.exe").is_ok());
+        assert!(validate_process_application_identity("Vendor.Player_123!Player").is_ok());
+    }
+
+    #[test]
+    fn rejects_incomplete_executable_and_package_selectors() {
+        assert!(validate_process_application_identity("exe:Player.exe").is_err());
+        assert!(validate_process_application_identity("Vendor.Player_123").is_err());
+        assert!(validate_process_application_identity("Vendor.Player_123!Play!").is_err());
+        assert!(validate_process_application_identity("Vendor.Player_123!Player ").is_err());
+    }
 }
