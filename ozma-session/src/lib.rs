@@ -28,6 +28,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod experimental_plan;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};

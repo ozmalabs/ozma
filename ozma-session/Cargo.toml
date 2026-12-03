@@ -8,6 +8,9 @@ license = "AGPL-3.0-only"
 [dependencies]
 ozma-protocol = { path = "../ozma-protocol" }
 ozma-auth = { path = "../ozma-auth" }
+ozma-aperture = { path = "../ozma-aperture" }
+chrono = { workspace = true }
+serde = { workspace = true }
 tokio = { workspace = true }
 serde_json = "1"
 thiserror = "1"
