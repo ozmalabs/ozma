@@ -25,7 +25,7 @@ fn graph_window(id: &str, display: &str, bounds: Rect) -> ApplicationGraphNode {
         window_behavior: None,
         task_switcher: true,
         application_id: None,
-        window_id: None,
+        window_id: Some(id.into()),
         widget_node_ids: Vec::new(),
         category: None,
         interactive: true,
