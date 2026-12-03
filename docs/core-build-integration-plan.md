@@ -223,6 +223,16 @@ website revision for rollback. A deployed site pointing at an unqualified or
 unreleased SDK does not pass. If a route or deployment permission cannot be
 verified, report that domain as blocked rather than marking publication done.
 
+**Preflight (2026-12-03): PARTIAL.** At website revision `b52af6bf`, public
+`ozma.dev/` and `/sdk/` served the SDK portal and `/sdk/ir/` served the IR
+guide. The portal referenced `v0.1.0-dev.6`; `/docs/`, `/install`, and
+`/download` returned `404`. `ozma.sh` had no apex A, AAAA, or CNAME response
+and `www.ozma.sh` returned `NXDOMAIN`. A local Worker preview served the lab
+home at `ozma.sh/` and the product page at `/product/`; confirm the intended
+root mapping and the active Cloudflare bindings before publication. Use a
+tracked-only preview and stage explicit release paths: the website's
+`deploy.sh --dry-run` still runs `git add -A` and may rebuild `papers/`.
+
 ## Handoff and merge rules
 
 Give each execution agent this file, its phase ID, the approved fixtures or lab
