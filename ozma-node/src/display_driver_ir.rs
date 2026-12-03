@@ -1271,7 +1271,7 @@ mod tests {
             .map(|i| edge(&format!("e{i}"), &format!("f{i}"), &format!("f{}", i + 1)))
             .collect();
         assert!(matches!(
-            try_resolve_frame_origin_mm(&deep, "f0"),
+            try_resolve_frame_origin_mm(&deep, &format!("f{}", WORLD_FRAME_MAX_DEPTH + 1)),
             Err(WorldFrameGraphError::DepthExceeded(_))
         ));
     }

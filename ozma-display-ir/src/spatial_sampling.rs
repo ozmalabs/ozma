@@ -46,7 +46,7 @@ mod tests {
     use super::*;
 
     fn scalar_samples(points: &[SpatialPoint3]) -> Vec<f64> {
-        sample_spatial(&|[x, y, z]| x + 10.0 * y + 100.0 * z, points)
+        sample_spatial(&|[x, y, z]: SpatialPoint3| x + 10.0 * y + 100.0 * z, points)
     }
 
     #[test]
@@ -64,13 +64,13 @@ mod tests {
     #[test]
     fn samples_arbitrary_3d_points_and_generic_payloads() {
         let points = [[1.0, 2.0, 3.0], [-1.0, 0.5, 2.0]];
-        let vectors = sample_spatial(&|[x, y, z]| [x, y, z], &points);
+        let vectors = sample_spatial(&|[x, y, z]: SpatialPoint3| [x, y, z], &points);
         assert_eq!(vectors, points);
     }
 
     #[test]
     fn empty_positions_do_not_evaluate() {
-        let values: Vec<u8> = sample_spatial(&|_| panic!("must not evaluate"), &[]);
+        let values: Vec<u8> = sample_spatial(&|_: SpatialPoint3| panic!("must not evaluate"), &[]);
         assert!(values.is_empty());
     }
 }
