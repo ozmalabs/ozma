@@ -102,12 +102,6 @@ pub const MESH_QUIC_CERT_FILE: &str = "quic-identity.cert.der";
 pub const MESH_QUIC_KEY_FILE: &str = "quic-identity.key.der";
 /// Sidecar describing the CA that issued a persisted node identity.
 pub const MESH_QUIC_ISSUER_FILE: &str = "quic-identity.issuer.json";
-/// Pending CSR for controller-issued enrollment (private, `0600`).
-pub const MESH_QUIC_CSR_FILE: &str = "quic-identity.next.csr.pem";
-/// Pending private key paired with [`MESH_QUIC_CSR_FILE`] (private, `0600`).
-pub const MESH_QUIC_NEXT_KEY_FILE: &str = "quic-identity.next.key.der";
-/// Persisted PEM trust chain for a controller-issued identity.
-pub const MESH_QUIC_CA_CERT_FILE: &str = "mesh-ca.cert.pem";
 
 /// Environment variable selecting the mesh QUIC listener port.
 pub const MESH_QUIC_PORT_ENV: &str = "OZMA_MESH_QUIC_PORT";
@@ -130,21 +124,12 @@ pub struct MeshTlsIdentity {
     node_id: Option<String>,
     directory: Option<PathBuf>,
     ca_fingerprint: Option<[u8; 32]>,
-    /// Leaf expiry as Unix epoch seconds, persisted with CA-issued identities.
-    expires_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct IdentityMetadata {
     node_id: String,
     ca_fingerprint: String,
-    /// Leaf expiry, written after the certificate/key pair.
-    #[serde(default)]
-    expires_at: Option<i64>,
-    /// Lowercase hex SHA-256 of the persisted leaf; guards against a partial
-    /// write leaving a certificate and key from different enrollments.
-    #[serde(default)]
-    certificate_fingerprint: Option<String>,
 }
 
 impl Clone for MeshTlsIdentity {
@@ -156,7 +141,6 @@ impl Clone for MeshTlsIdentity {
             node_id: self.node_id.clone(),
             directory: self.directory.clone(),
             ca_fingerprint: self.ca_fingerprint,
-            expires_at: self.expires_at,
         }
     }
 }
@@ -174,7 +158,6 @@ impl fmt::Debug for MeshTlsIdentity {
                     .ca_fingerprint
                     .map(|value| format_certificate_fingerprint(&value)),
             )
-            .field("expires_at", &self.expires_at)
             .field("key", &"<redacted>")
             .finish()
     }
@@ -197,7 +180,6 @@ impl MeshTlsIdentity {
             node_id: None,
             directory: None,
             ca_fingerprint: None,
-            expires_at: None,
         })
     }
 
@@ -256,7 +238,6 @@ impl MeshTlsIdentity {
         let mut identity = Self::from_pkcs8(certificate, key)?;
         identity.node_id = Some(node_id.to_owned());
         identity.ca_fingerprint = Some(ca.fingerprint_bytes());
-        identity.expires_at = unix_now().checked_add(validity.as_secs() as i64);
         Ok(identity)
     }
 
@@ -353,18 +334,9 @@ impl MeshTlsIdentity {
                 let certificate = std::fs::read(&certificate_path)?;
                 let key = std::fs::read(&key_path)?;
                 let mut identity = Self::from_pkcs8(certificate, key)?;
-                if let Some(expected) = &metadata.certificate_fingerprint {
-                    if expected != &identity.fingerprint() {
-                        return Err(MeshError::TransportInvalid(format!(
-                            "mesh QUIC identity in {} does not match its persisted fingerprint",
-                            directory.display()
-                        )));
-                    }
-                }
                 identity.node_id = Some(node_id.to_owned());
                 identity.directory = Some(directory.to_path_buf());
                 identity.ca_fingerprint = Some(ca.fingerprint_bytes());
-                identity.expires_at = metadata.expires_at;
                 return Ok(identity);
             }
             warn!(
@@ -416,40 +388,6 @@ impl MeshTlsIdentity {
         self.certificate.as_ref()
     }
 
-    /// Sign a caller-provided message with this identity's private key.
-    ///
-    /// The key remains inside the identity and is never serialized or exposed
-    /// to callers. Connect uses this only for a short-lived, server-issued
-    /// proof-of-possession challenge.
-    pub fn sign_message(&self, message: &[u8]) -> Result<(SignatureScheme, Vec<u8>)> {
-        let key = rustls::crypto::ring::sign::any_supported_type(&self.key).map_err(|error| {
-            MeshError::TransportInvalid(format!("load mesh QUIC signing key: {error}"))
-        })?;
-        let schemes = [
-            SignatureScheme::ECDSA_NISTP256_SHA256,
-            SignatureScheme::ECDSA_NISTP384_SHA384,
-            SignatureScheme::ECDSA_NISTP521_SHA512,
-            SignatureScheme::ED25519,
-            SignatureScheme::RSA_PSS_SHA256,
-            SignatureScheme::RSA_PSS_SHA384,
-            SignatureScheme::RSA_PSS_SHA512,
-            SignatureScheme::RSA_PKCS1_SHA256,
-            SignatureScheme::RSA_PKCS1_SHA384,
-            SignatureScheme::RSA_PKCS1_SHA512,
-        ];
-        let signer = key.choose_scheme(&schemes).ok_or_else(|| {
-            MeshError::TransportInvalid(
-                "mesh QUIC identity key has no supported Connect proof signature scheme".to_owned(),
-            )
-        })?;
-        signer
-            .sign(message)
-            .map(|signature| (signer.scheme(), signature))
-            .map_err(|error| {
-                MeshError::TransportInvalid(format!("sign mesh QUIC identity challenge: {error}"))
-            })
-    }
-
     /// Lowercase hex SHA-256 of the DER certificate.
     pub fn fingerprint(&self) -> String {
         self.fingerprint_hex()
@@ -469,185 +407,6 @@ impl MeshTlsIdentity {
     pub fn issued_by_ca(&self) -> Option<String> {
         self.ca_fingerprint
             .map(|fingerprint| format_certificate_fingerprint(&fingerprint))
-    }
-
-    /// Leaf expiry as Unix epoch seconds, when known.
-    pub fn expires_at(&self) -> Option<i64> {
-        self.expires_at
-    }
-
-    /// True when the leaf is absent, expired, or expires within `window`.
-    ///
-    /// A self-signed identity has no persisted expiry and never reports
-    /// renewal; it must be replaced by CA enrollment explicitly.
-    pub fn needs_renewal(&self, now: i64, window: Duration) -> bool {
-        self.ca_fingerprint.is_some()
-            && self
-                .expires_at
-                .is_none_or(|expiry| expiry <= now.saturating_add(window.as_secs() as i64))
-    }
-
-    /// Generate a fresh key and PKCS#10 CSR for controller enrollment.
-    ///
-    /// The CSR and its key are written to `0600` *pending* files
-    /// ([`MESH_QUIC_CSR_FILE`], [`MESH_QUIC_NEXT_KEY_FILE`]); the current
-    /// identity is untouched until [`MeshTlsIdentity::commit_issued`] succeeds,
-    /// so a failed enrollment leaves the old certificate usable.
-    pub fn prepare_csr(directory: &Path, node_id: &str) -> Result<String> {
-        let node_id = validate_node_id(node_id)?;
-        std::fs::create_dir_all(directory).map_err(|error| {
-            MeshError::TransportUnavailable(format!(
-                "create mesh QUIC identity directory {}: {error}",
-                directory.display()
-            ))
-        })?;
-        restrict_directory(directory)?;
-
-        let key = rcgen::KeyPair::generate().map_err(|error| {
-            MeshError::TransportInvalid(format!("generate mesh enrollment key: {error}"))
-        })?;
-        let mut params =
-            rcgen::CertificateParams::new(vec![node_id.to_owned()]).map_err(|error| {
-                MeshError::TransportInvalid(format!(
-                    "mesh node id {node_id:?} cannot be a certificate SAN: {error}"
-                ))
-            })?;
-        params.distinguished_name = rcgen::DistinguishedName::new();
-        params
-            .distinguished_name
-            .push(rcgen::DnType::CommonName, node_id.to_owned());
-        params.is_ca = rcgen::IsCa::NoCa;
-        let csr = params.serialize_request(&key).map_err(|error| {
-            MeshError::TransportInvalid(format!("build mesh enrollment CSR: {error}"))
-        })?;
-        let csr_pem = csr
-            .pem()
-            .map_err(|error| MeshError::TransportInvalid(format!("encode CSR PEM: {error}")))?;
-        write_private_file(
-            &directory.join(MESH_QUIC_NEXT_KEY_FILE),
-            &key.serialize_der(),
-        )?;
-        write_private_file(&directory.join(MESH_QUIC_CSR_FILE), csr_pem.as_bytes())?;
-        Ok(csr_pem)
-    }
-
-    /// Validate a controller-issued leaf and CA chain, then persist them
-    /// atomically with the pending enrollment key.
-    ///
-    /// The leaf must chain to the CA, be currently valid, and carry exactly the
-    /// node id as its DNS SAN. A bad response is a typed error and the old
-    /// identity files are never replaced. Returns the new identity and the DER
-    /// CA certificate peers must trust.
-    pub fn commit_issued(
-        directory: &Path,
-        node_id: &str,
-        certificate_pem: &str,
-        chain_pem: &str,
-        expires_at: Option<i64>,
-    ) -> Result<(Self, Vec<u8>)> {
-        let node_id = validate_node_id(node_id)?;
-        let certificate = decode_pem_certificate(certificate_pem)?;
-        let ca_certificate = decode_pem_certificate(chain_pem)?;
-        let key_path = directory.join(MESH_QUIC_NEXT_KEY_FILE);
-        let key = std::fs::read(&key_path).map_err(|error| {
-            MeshError::TransportUnavailable(format!(
-                "read pending mesh enrollment key {}: {error}",
-                key_path.display()
-            ))
-        })?;
-        let expires_at =
-            validate_issued_certificate(&certificate, &ca_certificate, &key, node_id, expires_at)?;
-
-        let mut identity = Self::from_pkcs8(certificate, key)?;
-        identity.node_id = Some(node_id.to_owned());
-        identity.directory = Some(directory.to_path_buf());
-        identity.ca_fingerprint = Some(fingerprint_bytes(&CertificateDer::from(
-            ca_certificate.clone(),
-        )));
-        identity.expires_at = Some(expires_at);
-        persist_issued_pem(&identity, &ca_certificate, directory)?;
-        let _ = std::fs::remove_file(directory.join(MESH_QUIC_CSR_FILE));
-        let _ = std::fs::remove_file(directory.join(MESH_QUIC_NEXT_KEY_FILE));
-        Ok((identity, ca_certificate))
-    }
-
-    /// Load a persisted controller-issued identity and its CA certificate.
-    ///
-    /// Returns `Ok(None)` when no certificate, key or issuer metadata exists;
-    /// a partial or inconsistent set is a typed error rather than a silent
-    /// regeneration.
-    pub fn load_issued(directory: &Path, node_id: &str) -> Result<Option<(Self, Vec<u8>)>> {
-        let certificate_path = directory.join(MESH_QUIC_CERT_FILE);
-        let key_path = directory.join(MESH_QUIC_KEY_FILE);
-        let metadata_path = directory.join(MESH_QUIC_ISSUER_FILE);
-        let ca_path = directory.join(MESH_QUIC_CA_CERT_FILE);
-        if !certificate_path.exists()
-            && !key_path.exists()
-            && !metadata_path.exists()
-            && !ca_path.exists()
-        {
-            return Ok(None);
-        }
-        if !certificate_path.is_file()
-            || !key_path.is_file()
-            || !metadata_path.is_file()
-            || !ca_path.is_file()
-        {
-            return Err(MeshError::TransportInvalid(format!(
-                "mesh QUIC CA identity in {} is incomplete",
-                directory.display()
-            )));
-        }
-        restrict_file(&certificate_path)?;
-        restrict_file(&key_path)?;
-        restrict_file(&metadata_path)?;
-        restrict_file(&ca_path)?;
-        let metadata: IdentityMetadata = serde_json::from_slice(&std::fs::read(&metadata_path)?)
-            .map_err(|error| {
-                MeshError::TransportInvalid(format!(
-                    "parse mesh QUIC identity metadata {}: {error}",
-                    metadata_path.display()
-                ))
-            })?;
-        let node_id = validate_node_id(node_id)?;
-        if metadata.node_id != node_id {
-            return Ok(None);
-        }
-        let ca_pem = String::from_utf8(std::fs::read(&ca_path)?).map_err(|_| {
-            MeshError::TransportInvalid("mesh QUIC CA certificate is not UTF-8 PEM".to_owned())
-        })?;
-        let ca_certificate = decode_pem_certificate(&ca_pem)?;
-        let ca_fingerprint = fingerprint_bytes(&CertificateDer::from(ca_certificate.clone()));
-        if metadata.ca_fingerprint != format_certificate_fingerprint(&ca_fingerprint) {
-            return Err(MeshError::TransportInvalid(format!(
-                "mesh QUIC identity in {} does not match its CA chain",
-                directory.display()
-            )));
-        }
-        let certificate = std::fs::read(&certificate_path)?;
-        let cert_der = CertificateDer::from(certificate.clone());
-        if let Some(expected) = &metadata.certificate_fingerprint {
-            if expected != &format_certificate_fingerprint(&fingerprint_bytes(&cert_der)) {
-                return Err(MeshError::TransportInvalid(format!(
-                    "mesh QUIC identity in {} does not match its persisted fingerprint",
-                    directory.display()
-                )));
-            }
-        }
-        let key = std::fs::read(&key_path)?;
-        let expires_at = validate_issued_certificate(
-            &certificate,
-            &ca_certificate,
-            &key,
-            node_id,
-            metadata.expires_at,
-        )?;
-        let mut identity = Self::from_pkcs8(certificate, key)?;
-        identity.node_id = Some(node_id.to_owned());
-        identity.directory = Some(directory.to_path_buf());
-        identity.ca_fingerprint = Some(ca_fingerprint);
-        identity.expires_at = Some(expires_at);
-        Ok(Some((identity, ca_certificate)))
     }
 
     fn fingerprint_hex(&self) -> String {
@@ -680,8 +439,6 @@ fn persist_issued_identity(
             .clone()
             .ok_or_else(|| MeshError::TransportInvalid("identity has no node id".to_owned()))?,
         ca_fingerprint: ca.fingerprint(),
-        expires_at: identity.expires_at,
-        certificate_fingerprint: Some(identity.fingerprint()),
     };
     let metadata = serde_json::to_vec(&metadata)?;
     write_private_file(
@@ -693,189 +450,7 @@ fn persist_issued_identity(
         identity.key.secret_der(),
     )?;
     write_private_file(&directory.join(MESH_QUIC_ISSUER_FILE), &metadata)?;
-    let ca_pem = encode_pem_certificate(ca.certificate_der(), "CERTIFICATE")?;
-    write_private_file(&directory.join(MESH_QUIC_CA_CERT_FILE), ca_pem.as_bytes())?;
     Ok(())
-}
-
-/// Persist a controller-issued leaf, key, CA chain and metadata.
-///
-/// The certificate/key pair is written first and metadata last; a partial
-/// write is therefore rejected by [`MeshTlsIdentity::load_issued`] instead of
-/// presenting a mismatched key/certificate.
-fn persist_issued_pem(
-    identity: &MeshTlsIdentity,
-    ca_certificate_der: &[u8],
-    directory: &Path,
-) -> Result<()> {
-    let ca_pem = encode_pem_certificate(ca_certificate_der, "CERTIFICATE")?;
-    let metadata = IdentityMetadata {
-        node_id: identity
-            .node_id
-            .clone()
-            .ok_or_else(|| MeshError::TransportInvalid("identity has no node id".to_owned()))?,
-        ca_fingerprint: format_certificate_fingerprint(&fingerprint_bytes(&CertificateDer::from(
-            ca_certificate_der.to_vec(),
-        ))),
-        expires_at: identity.expires_at,
-        certificate_fingerprint: Some(identity.fingerprint()),
-    };
-    let metadata = serde_json::to_vec(&metadata)?;
-    write_private_file(
-        &directory.join(MESH_QUIC_CERT_FILE),
-        identity.certificate_der(),
-    )?;
-    write_private_file(
-        &directory.join(MESH_QUIC_KEY_FILE),
-        identity.key.secret_der(),
-    )?;
-    write_private_file(&directory.join(MESH_QUIC_CA_CERT_FILE), ca_pem.as_bytes())?;
-    write_private_file(&directory.join(MESH_QUIC_ISSUER_FILE), &metadata)?;
-    Ok(())
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
-/// Decode exactly one PEM certificate block into DER.
-fn decode_pem_certificate(pem: &str) -> Result<Vec<u8>> {
-    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-
-    let begin = "-----BEGIN CERTIFICATE-----";
-    let end = "-----END CERTIFICATE-----";
-    let start = pem.find(begin).ok_or_else(|| {
-        MeshError::TransportInvalid("mesh CA certificate PEM has no BEGIN marker".to_owned())
-    })?;
-    let body_start = start + begin.len();
-    let relative_end = pem[body_start..].find(end).ok_or_else(|| {
-        MeshError::TransportInvalid("mesh CA certificate PEM has no END marker".to_owned())
-    })?;
-    let body = &pem[body_start..body_start + relative_end];
-    if pem[body_start + relative_end + end.len()..].contains(begin) {
-        return Err(MeshError::TransportInvalid(
-            "mesh CA certificate PEM contains more than one certificate".to_owned(),
-        ));
-    }
-    let der = B64
-        .decode(body.split_whitespace().collect::<String>())
-        .map_err(|error| {
-            MeshError::TransportInvalid(format!("decode mesh certificate PEM: {error}"))
-        })?;
-    if der.is_empty() {
-        return Err(MeshError::TransportInvalid(
-            "mesh certificate PEM is empty".to_owned(),
-        ));
-    }
-    Ok(der)
-}
-
-fn encode_pem_certificate(der: &[u8], label: &str) -> Result<String> {
-    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-    use std::fmt::Write as _;
-
-    let encoded = B64.encode(der);
-    let mut pem = format!("-----BEGIN {label}-----\n");
-    for chunk in encoded.as_bytes().chunks(64) {
-        pem.push_str(std::str::from_utf8(chunk).unwrap_or_default());
-        pem.push('\n');
-    }
-    let _ = writeln!(pem, "-----END {label}-----");
-    Ok(pem)
-}
-
-/// Validate a controller-issued certificate against the CA, key and node id.
-///
-/// Returns the certificate's real `not_after` epoch. The advertised expiry is
-/// only a hint; the certificate is authoritative.
-fn validate_issued_certificate(
-    certificate_der: &[u8],
-    ca_certificate_der: &[u8],
-    private_key_der: &[u8],
-    node_id: &str,
-    advertised_expiry: Option<i64>,
-) -> Result<i64> {
-    use x509_parser::prelude::FromDer;
-
-    let (_, ca) = x509_parser::certificate::X509Certificate::from_der(ca_certificate_der).map_err(
-        |error| MeshError::TransportInvalid(format!("parse mesh CA certificate: {error}")),
-    )?;
-    if !ca.is_ca() {
-        return Err(MeshError::TransportInvalid(
-            "supplied mesh trust anchor is not a CA certificate".to_owned(),
-        ));
-    }
-    let (_, leaf) =
-        x509_parser::certificate::X509Certificate::from_der(certificate_der).map_err(|error| {
-            MeshError::TransportInvalid(format!("parse issued mesh certificate: {error}"))
-        })?;
-    if &leaf.tbs_certificate.issuer != ca.subject() {
-        return Err(MeshError::TransportInvalid(
-            "issued mesh certificate was not issued by the supplied CA".to_owned(),
-        ));
-    }
-    leaf.verify_signature(Some(ca.public_key()))
-        .map_err(|error| {
-            MeshError::TransportInvalid(format!(
-                "issued mesh certificate signature is invalid: {error}"
-            ))
-        })?;
-    let dns_names = leaf
-        .subject_alternative_name()
-        .map_err(|error| {
-            MeshError::TransportInvalid(format!("parse issued mesh certificate SAN: {error}"))
-        })?
-        .map(|san| {
-            san.value
-                .general_names
-                .iter()
-                .filter_map(|name| match name {
-                    x509_parser::extensions::GeneralName::DNSName(name) => Some(*name),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    if dns_names != [node_id] {
-        return Err(MeshError::TransportInvalid(format!(
-            "issued mesh certificate SAN {dns_names:?} does not match node {node_id:?}"
-        )));
-    }
-    let key = rcgen::KeyPair::try_from(private_key_der).map_err(|error| {
-        MeshError::TransportInvalid(format!("parse pending mesh enrollment key: {error}"))
-    })?;
-    if leaf.public_key().raw != key.public_key_der() {
-        return Err(MeshError::TransportInvalid(
-            "issued mesh certificate does not match the pending private key".to_owned(),
-        ));
-    }
-    let now = unix_now();
-    let not_before = leaf.tbs_certificate.validity.not_before.timestamp();
-    let not_after = leaf.tbs_certificate.validity.not_after.timestamp();
-    if not_before > now.saturating_add(300) {
-        return Err(MeshError::TransportInvalid(
-            "issued mesh certificate is not valid yet".to_owned(),
-        ));
-    }
-    if not_after <= now {
-        return Err(MeshError::TunnelCertificateExpired(
-            "issued mesh certificate is already expired".to_owned(),
-        ));
-    }
-    if let Some(advertised) = advertised_expiry {
-        if advertised.saturating_add(300) < not_after || advertised.saturating_sub(300) > not_after
-        {
-            warn!(
-                advertised,
-                not_after,
-                "issued mesh certificate expiry differs from the response; using the certificate"
-            );
-        }
-    }
-    Ok(not_after)
 }
 
 /// A peer the QUIC listener will accept, identified by its certificate pin.
@@ -966,37 +541,6 @@ struct CaTrust {
     fingerprint: [u8; 32],
     revoked: Arc<HashSet<[u8; 32]>>,
     allow_self_signed: bool,
-}
-
-fn resolve_ca_trust(
-    certificate_der: Vec<u8>,
-    trusted_ca_fingerprint: Option<&str>,
-    revoked: HashSet<[u8; 32]>,
-    allow_self_signed: bool,
-) -> Result<CaTrust> {
-    if certificate_der.is_empty() {
-        return Err(MeshError::TransportInvalid(
-            "mesh CA certificate must not be empty".to_owned(),
-        ));
-    }
-    let certificate = CertificateDer::from(certificate_der);
-    let fingerprint = fingerprint_bytes(&certificate);
-    if let Some(expected) = trusted_ca_fingerprint {
-        let expected = parse_certificate_fingerprint(expected)?;
-        if expected != fingerprint {
-            return Err(MeshError::TransportInvalid(format!(
-                "mesh CA certificate fingerprint {} does not match trusted_ca_fingerprint {}",
-                format_certificate_fingerprint(&fingerprint),
-                format_certificate_fingerprint(&expected)
-            )));
-        }
-    }
-    Ok(CaTrust {
-        certificate,
-        fingerprint,
-        revoked: Arc::new(revoked),
-        allow_self_signed,
-    })
 }
 
 impl fmt::Debug for CaTrust {
@@ -1332,50 +876,6 @@ impl MeshQuicConfig {
         config.signing_ca = Some(ca);
         Ok(config)
     }
-
-    /// Build a CA-trust configuration from a controller-issued identity.
-    ///
-    /// Unlike [`MeshQuicConfig::provision_with_ca`], the node does not hold the
-    /// CA signing key: the leaf/key pair and the CA certificate were issued and
-    /// persisted by controller enrollment. `ca_certificate_der` is installed as
-    /// the peer trust anchor and its SHA-256 is the expected fingerprint.
-    ///
-    /// Returns `Ok(None)` when no controller-issued identity is persisted.
-    pub fn provision_with_issued(node_id: &str, state_directory: &Path) -> Result<Option<Self>> {
-        let Some((identity, ca_certificate)) =
-            MeshTlsIdentity::load_issued(state_directory, node_id)?
-        else {
-            return Ok(None);
-        };
-        let ca = CertificateDer::from(ca_certificate.clone());
-        let mut config = Self::new(
-            identity,
-            mesh_quic_bind_addr_from_env()?,
-            QuicTunnelConfig::default(),
-            MeshRelayConfig::from_env()?,
-        );
-        config.ca_certificate = Some(ca_certificate);
-        config.trusted_ca_fingerprint =
-            Some(format_certificate_fingerprint(&fingerprint_bytes(&ca)));
-        Ok(Some(config))
-    }
-
-    /// Build a configuration for an already validated controller-issued
-    /// identity and CA certificate.
-    pub fn from_issued(
-        identity: MeshTlsIdentity,
-        ca_certificate_der: Vec<u8>,
-        bind_addr: SocketAddr,
-        tunnel: QuicTunnelConfig,
-        relay: Option<MeshRelayConfig>,
-    ) -> Result<Self> {
-        let ca = CertificateDer::from(ca_certificate_der.clone());
-        let mut config = Self::new(identity, bind_addr, tunnel, relay);
-        config.ca_certificate = Some(ca_certificate_der);
-        config.trusted_ca_fingerprint =
-            Some(format_certificate_fingerprint(&fingerprint_bytes(&ca)));
-        Ok(config)
-    }
 }
 
 /// Resolve the mesh QUIC listener address from `OZMA_MESH_QUIC_PORT` and
@@ -1432,7 +932,7 @@ pub struct QuicTunnelListener {
     config: QuicTunnelConfig,
     identity: Arc<Mutex<MeshTlsIdentity>>,
     trust: Arc<Mutex<MeshTrustSet>>,
-    ca: Arc<Mutex<Option<Arc<CaTrust>>>>,
+    ca: Option<Arc<CaTrust>>,
     revoked: Arc<HashSet<[u8; 32]>>,
     closed: AtomicBool,
     relay: Option<Arc<TurnRelaySocket>>,
@@ -1559,7 +1059,7 @@ impl QuicTunnelListener {
             config,
             identity: Arc::new(Mutex::new(identity)),
             trust,
-            ca: Arc::new(Mutex::new(ca)),
+            ca,
             revoked,
             closed: AtomicBool::new(false),
             relay: None,
@@ -1641,7 +1141,7 @@ impl QuicTunnelListener {
             config,
             identity: Arc::new(Mutex::new(identity)),
             trust,
-            ca: Arc::new(Mutex::new(ca)),
+            ca,
             revoked,
             closed: AtomicBool::new(false),
             relay: Some(socket),
@@ -1668,7 +1168,7 @@ impl QuicTunnelListener {
     /// node is a typed error. In CA mode the node id is the trust key, so a
     /// rotated leaf under the same CA replaces the previous pin.
     pub fn trust_peer(&self, peer: TrustedMeshPeer) -> Result<()> {
-        let ca_mode = self.ca_snapshot().is_some();
+        let ca_mode = self.ca.is_some();
         self.trust
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1705,42 +1205,10 @@ impl QuicTunnelListener {
     /// Existing connections keep their original TLS session; only new
     /// handshakes use the rotated identity. The trust table is unchanged.
     pub fn reload_identity(&self, identity: MeshTlsIdentity) -> Result<()> {
-        let ca = self.ca_snapshot();
-        self.reload_identity_with_trust(identity, ca)
-    }
-
-    /// Replace the certificate and the CA trust anchor for new handshakes.
-    ///
-    /// Used when the controller rotates the mesh CA: existing links keep their
-    /// TLS session, while the next inbound handshake verifies against the new
-    /// CA. The old CA is discarded, so a peer still presenting an old-CA leaf is
-    /// rejected; re-enrollment normally precedes this call.
-    pub fn reload_identity_with_ca(
-        &self,
-        identity: MeshTlsIdentity,
-        ca_certificate_der: Vec<u8>,
-        trusted_ca_fingerprint: Option<&str>,
-    ) -> Result<()> {
-        let ca = Arc::new(resolve_ca_trust(
-            ca_certificate_der,
-            trusted_ca_fingerprint,
-            self.revoked.as_ref().clone(),
-            self.ca_snapshot()
-                .map(|ca| ca.allow_self_signed)
-                .unwrap_or(false),
-        )?);
-        self.reload_identity_with_trust(identity, Some(ca))
-    }
-
-    fn reload_identity_with_trust(
-        &self,
-        identity: MeshTlsIdentity,
-        ca: Option<Arc<CaTrust>>,
-    ) -> Result<()> {
         let server = build_server_config(
             &identity,
             Arc::clone(&self.trust),
-            ca.as_deref(),
+            self.ca.as_deref(),
             Arc::clone(&self.revoked),
             &self.config,
             self.relay.is_some(),
@@ -1750,20 +1218,12 @@ impl QuicTunnelListener {
             .identity
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = identity;
-        *self.ca.lock().unwrap_or_else(|error| error.into_inner()) = ca;
         Ok(())
-    }
-
-    fn ca_snapshot(&self) -> Option<Arc<CaTrust>> {
-        self.ca
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
     }
 
     /// Trust mode in effect for this listener.
     pub fn trust_mode(&self) -> MeshQuicTrustMode {
-        match self.ca_snapshot() {
+        match &self.ca {
             Some(ca) => MeshQuicTrustMode::MeshCa {
                 ca_fingerprint: format_certificate_fingerprint(&ca.fingerprint),
                 allow_self_signed: ca.allow_self_signed,
@@ -1833,8 +1293,7 @@ impl QuicTunnelListener {
                 "QUIC mesh peer certificate is revoked".to_owned(),
             ));
         }
-        let ca = self.ca_snapshot();
-        if let Some(ca) = &ca {
+        if let Some(ca) = &self.ca {
             if ca.revoked.contains(&fingerprint) {
                 return Err(MeshError::TunnelCertificateRevoked(
                     "QUIC mesh peer certificate is revoked".to_owned(),
@@ -1842,7 +1301,7 @@ impl QuicTunnelListener {
             }
         }
         let trust = self.trust.lock().unwrap_or_else(|error| error.into_inner());
-        let peer = match &ca {
+        let peer = match &self.ca {
             Some(ca) => trust
                 .members
                 .values()
@@ -1882,7 +1341,7 @@ impl QuicTunnelListener {
 pub struct QuicTunnelConnector {
     identity: Arc<Mutex<MeshTlsIdentity>>,
     config: QuicTunnelConfig,
-    ca: Arc<Mutex<Option<Arc<CaTrust>>>>,
+    ca: Option<Arc<CaTrust>>,
     revoked: Arc<HashSet<[u8; 32]>>,
 }
 
@@ -1904,7 +1363,7 @@ impl QuicTunnelConnector {
         Ok(Self {
             identity: Arc::new(Mutex::new(identity)),
             config,
-            ca: Arc::new(Mutex::new(None)),
+            ca: None,
             revoked: Arc::new(HashSet::new()),
         })
     }
@@ -1915,7 +1374,7 @@ impl QuicTunnelConnector {
         Ok(Self {
             identity: Arc::new(Mutex::new(config.identity.clone())),
             config: config.tunnel.clone(),
-            ca: Arc::new(Mutex::new(config.resolved_ca()?.map(Arc::new))),
+            ca: config.resolved_ca()?.map(Arc::new),
             revoked: config.revoked_set()?,
         })
     }
@@ -1937,36 +1396,9 @@ impl QuicTunnelConnector {
             .unwrap_or_else(|error| error.into_inner()) = identity;
     }
 
-    /// Replace the certificate and CA trust anchor for the next dial.
-    pub fn reload_identity_with_ca(
-        &self,
-        identity: MeshTlsIdentity,
-        ca_certificate_der: Vec<u8>,
-        trusted_ca_fingerprint: Option<&str>,
-    ) -> Result<()> {
-        let ca = resolve_ca_trust(
-            ca_certificate_der,
-            trusted_ca_fingerprint,
-            self.revoked.as_ref().clone(),
-            self.ca_snapshot()
-                .map(|ca| ca.allow_self_signed)
-                .unwrap_or(false),
-        )?;
-        self.set_identity(identity);
-        *self.ca.lock().unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(ca));
-        Ok(())
-    }
-
-    fn ca_snapshot(&self) -> Option<Arc<CaTrust>> {
-        self.ca
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-
     /// Trust mode in effect for outbound handshakes.
     pub fn trust_mode(&self) -> MeshQuicTrustMode {
-        match self.ca_snapshot() {
+        match &self.ca {
             Some(ca) => MeshQuicTrustMode::MeshCa {
                 ca_fingerprint: format_certificate_fingerprint(&ca.fingerprint),
                 allow_self_signed: ca.allow_self_signed,
@@ -2015,12 +1447,11 @@ impl QuicTunnelConnector {
         }
 
         let identity = self.identity();
-        let ca = self.ca_snapshot();
         let client_config = build_client_config(
             &identity,
             Some(fingerprint),
             &peer.id,
-            ca.as_deref(),
+            self.ca.as_deref(),
             Arc::clone(&self.revoked),
             &alpn,
             &self.config,
@@ -2116,12 +1547,11 @@ impl QuicTunnelConnector {
         }
 
         let identity = self.identity();
-        let ca = self.ca_snapshot();
         let client_config = build_client_config(
             &identity,
             Some(fingerprint),
             &peer.id,
-            ca.as_deref(),
+            self.ca.as_deref(),
             Arc::clone(&self.revoked),
             &alpn,
             &self.config,

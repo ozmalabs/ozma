@@ -196,11 +196,9 @@ fn action_parsing_accepts_canonical_names_and_aliases() {
 
     let error = PowerAction::from_str("explode").unwrap_err();
     assert!(matches!(error, PowerError::InvalidState(_)));
-    assert!(
-        error
+    assert!(error
         .to_string()
-            .contains("on, off, reset, pause, resume, force-off, cycle")
-    );
+        .contains("on, off, reset, pause, resume, force-off, cycle"));
 }
 
 struct DummyBackend {

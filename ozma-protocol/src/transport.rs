@@ -365,7 +365,9 @@ mod tests {
         }"#;
         let offer: SessionOffer = serde_json::from_str(json).unwrap();
         assert!(offer.candidates.is_empty());
-        assert!(!serde_json::to_string(&offer).unwrap().contains("candidates"));
+        assert!(!serde_json::to_string(&offer)
+            .unwrap()
+            .contains("candidates"));
     }
 
     #[test]

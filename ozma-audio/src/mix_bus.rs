@@ -252,8 +252,6 @@ impl MultiSourceMixBusPcmBlockProcessor {
     /// once that source enters the corrected path. `drift_ppm` is supplied by
     /// a source-specific estimator; zero is appropriate until its first
     /// complete observation window.
-    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
-    #[allow(clippy::too_many_arguments)]
     pub fn queue_source_pcm_with_drift_ppm(
         &mut self,
         source_id: &str,
@@ -275,8 +273,6 @@ impl MultiSourceMixBusPcmBlockProcessor {
         )
     }
 
-    // Keep the established packet/configuration API stable; parameters map directly to the audio clock model.
-    #[allow(clippy::too_many_arguments)]
     fn queue_source_pcm_inner(
         &mut self,
         source_id: &str,

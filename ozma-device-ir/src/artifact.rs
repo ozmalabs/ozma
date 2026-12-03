@@ -2,7 +2,7 @@
 use crate::{validate, DeviceSpec, ValidationLimits};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 pub const DEVICE_ARTIFACT_VERSION: u32 = 1;
@@ -11,40 +11,10 @@ pub const DEVICE_ARTIFACT_VERSION: u32 = 1;
 pub const DEVICE_RUNTIME_ABI: u32 = 7;
 pub const MAX_ARTIFACT_BYTES: usize = 1_048_576;
 pub const MAX_SIGNER_KEY_ID_BYTES: usize = 128;
-pub const CATALOG_MANIFEST_VERSION: u32 = 1;
 
 /// Domain separation prefix for the Ed25519 signature over a device artifact's
 /// identity fields. The encoding is specified in `docs/device-ir-artifact-signing.md`.
 pub const ARTIFACT_SIGNATURE_DOMAIN: &[u8] = b"ozma.device-ir.artifact-signature.v1";
-
-/// Domain separation prefix for the Ed25519 signature over the embedded device
-/// catalog manifest.
-pub const CATALOG_SIGNATURE_DOMAIN: &[u8] = b"ozma.device-ir.catalog-signature.v1";
-
-/// A pinned Ed25519 public key with optional inclusive Unix-second validity
-/// bounds. Both bounds are authenticated by configuration only; the artifact
-/// signature itself carries no validity metadata.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrustedKey {
-    pub public_key: [u8; 32],
-    pub not_before: Option<u64>,
-    pub not_after: Option<u64>,
-}
-
-impl TrustedKey {
-    pub fn new(public_key: [u8; 32]) -> Self {
-        Self {
-            public_key,
-            not_before: None,
-            not_after: None,
-        }
-    }
-
-    pub fn is_valid_at(&self, now: u64) -> bool {
-        self.not_before.is_none_or(|bound| now >= bound)
-            && self.not_after.is_none_or(|bound| now <= bound)
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct CompiledArtifact {
@@ -69,34 +39,6 @@ pub struct ArtifactSignature {
     pub signature_hex: String,
     /// Signing time as Unix seconds. Authenticated together with the artifact
     /// identity fields when present.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signed_at: Option<u64>,
-}
-
-/// Signed list of embedded artifacts. The manifest is built next to the
-/// compiled artifacts and authenticated independently of their own envelopes.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct CatalogManifest {
-    pub manifest_version: u32,
-    pub artifacts: Vec<CatalogEntry>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signature: Option<CatalogSignature>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct CatalogEntry {
-    pub device_id: String,
-    /// BLAKE3 of the canonical JSON serialization of the artifact spec.
-    pub spec_digest: String,
-}
-
-/// Signature envelope for [`CatalogManifest`]; deliberately separate from
-/// [`ArtifactSignature`] so a catalog signature cannot be replayed as an
-/// artifact signature or vice versa.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct CatalogSignature {
-    pub signer_key_id: String,
-    pub signature_hex: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signed_at: Option<u64>,
 }
@@ -129,42 +71,6 @@ pub enum ArtifactError {
     UnknownSigner(String),
     #[error("trusted device artifact key '{key_id}' is malformed")]
     MalformedTrustedKey { key_id: String },
-    #[error("trusted device artifact key '{key_id}' has invalid validity bounds")]
-    InvalidKeyValidity { key_id: String },
-    #[error("device artifact signer key '{0}' has been revoked")]
-    RevokedSigner(String),
-    #[error("device artifact signature has been revoked")]
-    RevokedSignature,
-    #[error("device artifact signer key '{key_id}' is not valid before {not_before}")]
-    SignerNotYetValid { key_id: String, not_before: u64 },
-    #[error("device artifact signer key '{key_id}' expired at {not_after}")]
-    SignerExpired { key_id: String, not_after: u64 },
-    #[error("revoked device artifact signature encoding is invalid")]
-    MalformedRevokedSignature,
-    #[error("device catalog manifest version {0} is unsupported")]
-    CatalogFormatVersion(u32),
-    #[error("device catalog manifest device id '{0}' is invalid")]
-    InvalidCatalogDeviceId(String),
-    #[error("device catalog manifest entry digest is invalid")]
-    CatalogEntryDigest,
-    #[error("device catalog manifest contains duplicate device id '{0}'")]
-    DuplicateCatalogDevice(String),
-    #[error("device catalog manifest does not list the embedded artifact '{0}'")]
-    CatalogEntryMissing(String),
-    #[error("device catalog manifest lists an unexpected artifact '{0}'")]
-    CatalogEntryUnexpected(String),
-    #[error(
-        "device catalog manifest digest for '{device_id}' does not match the embedded artifact"
-    )]
-    CatalogDigestMismatch { device_id: String },
-    #[error("device catalog manifest is unsigned but a catalog signature is required")]
-    MissingCatalogSignature,
-    #[error("device catalog manifest signature verification failed")]
-    BadCatalogSignature,
-    #[error("device catalog manifest signature encoding is invalid")]
-    MalformedCatalogSignatureEncoding,
-    #[error("device IR trust configuration is invalid: {0}")]
-    TrustConfiguration(String),
 }
 
 pub fn compile(spec: &DeviceSpec) -> Result<Vec<u8>, ArtifactError> {
@@ -279,52 +185,25 @@ pub fn artifact_signing_payload(
 
 impl CompiledArtifact {
     /// Verify the envelope against a trust store. The spec digest is
-    /// revalidated first, then revocation, signer key id, validity bounds and
-    /// finally the signature. Revoked keys are rejected even when they remain
-    /// in `trusted_keys`. `now` is Unix seconds.
+    /// revalidated first, then the signer key id, then the signature.
     pub fn verify_signature(
         &self,
-        trusted_keys: &BTreeMap<String, TrustedKey>,
-        revoked_keys: &BTreeSet<String>,
-        revoked_signatures: &BTreeSet<[u8; 64]>,
-        now: u64,
+        trusted_keys: &BTreeMap<String, [u8; 32]>,
     ) -> Result<(), ArtifactError> {
         validate_artifact(self)?;
         let envelope = self
             .signature
             .as_ref()
             .ok_or(ArtifactError::MissingSignature)?;
-        if revoked_keys.contains(&envelope.signer_key_id) {
-            return Err(ArtifactError::RevokedSigner(envelope.signer_key_id.clone()));
-        }
-        let signature = decode_signature(&envelope.signature_hex)?;
-        if revoked_signatures.contains(&signature.to_bytes()) {
-            return Err(ArtifactError::RevokedSignature);
-        }
-        let trusted = trusted_keys
+        let key_bytes = trusted_keys
             .get(&envelope.signer_key_id)
             .ok_or_else(|| ArtifactError::UnknownSigner(envelope.signer_key_id.clone()))?;
-        if let Some(not_before) = trusted.not_before {
-            if now < not_before {
-                return Err(ArtifactError::SignerNotYetValid {
-                    key_id: envelope.signer_key_id.clone(),
-                    not_before,
-                });
-            }
-        }
-        if let Some(not_after) = trusted.not_after {
-            if now > not_after {
-                return Err(ArtifactError::SignerExpired {
-                    key_id: envelope.signer_key_id.clone(),
-                    not_after,
-                });
-            }
-        }
-        let verifying_key = VerifyingKey::from_bytes(&trusted.public_key).map_err(|_| {
+        let verifying_key = VerifyingKey::from_bytes(key_bytes).map_err(|_| {
             ArtifactError::MalformedTrustedKey {
                 key_id: envelope.signer_key_id.clone(),
             }
         })?;
+        let signature = decode_signature(&envelope.signature_hex)?;
         let payload = artifact_signing_payload(self, &envelope.signer_key_id, envelope.signed_at)?;
         verifying_key
             .verify_strict(&payload, &signature)
@@ -332,11 +211,9 @@ impl CompiledArtifact {
     }
 }
 
-/// Parse one `KEY_ID=64-hex-public-key[@not-before[@not-after]]` entry from CLI
-/// or environment config. Bounds are inclusive Unix seconds; omit either side
-/// for an open-ended rotation overlap.
-pub fn parse_trusted_key(spec: &str) -> Result<(String, TrustedKey), ArtifactError> {
-    let (key_id, rest) =
+/// Parse one `KEY_ID=64-hex-public-key` entry from CLI or environment config.
+pub fn parse_trusted_key(spec: &str) -> Result<(String, [u8; 32]), ArtifactError> {
+    let (key_id, key_hex) =
         spec.split_once('=')
             .ok_or_else(|| ArtifactError::MalformedTrustedKey {
                 key_id: spec.trim().to_owned(),
@@ -347,36 +224,6 @@ pub fn parse_trusted_key(spec: &str) -> Result<(String, TrustedKey), ArtifactErr
             key_id: key_id.to_owned(),
         });
     }
-    let mut fields = rest.trim().split('@');
-    let key_hex = fields.next().unwrap_or_default();
-    let not_before =
-        match fields.next() {
-            Some(value) => Some(parse_unix_seconds(value).ok_or_else(|| {
-                ArtifactError::MalformedTrustedKey {
-                    key_id: key_id.to_owned(),
-                }
-            })?),
-            None => None,
-        };
-    let not_after =
-        match fields.next() {
-            Some(value) => Some(parse_unix_seconds(value).ok_or_else(|| {
-                ArtifactError::MalformedTrustedKey {
-                    key_id: key_id.to_owned(),
-                }
-            })?),
-            None => None,
-        };
-    if fields.next().is_some() {
-        return Err(ArtifactError::MalformedTrustedKey {
-            key_id: key_id.to_owned(),
-        });
-    }
-    if matches!((not_before, not_after), (Some(start), Some(end)) if start > end) {
-        return Err(ArtifactError::InvalidKeyValidity {
-            key_id: key_id.to_owned(),
-        });
-    }
     let key =
         decode_hex::<32>(key_hex.trim()).ok_or_else(|| ArtifactError::MalformedTrustedKey {
             key_id: key_id.to_owned(),
@@ -384,250 +231,7 @@ pub fn parse_trusted_key(spec: &str) -> Result<(String, TrustedKey), ArtifactErr
     VerifyingKey::from_bytes(&key).map_err(|_| ArtifactError::MalformedTrustedKey {
         key_id: key_id.to_owned(),
     })?;
-    Ok((
-        key_id.to_owned(),
-        TrustedKey {
-            public_key: key,
-            not_before,
-            not_after,
-        },
-    ))
-}
-
-/// Parse one revoked key id. Revocation accepts the same id alphabet as a
-/// trusted key so it can be supplied before or after rotation.
-pub fn parse_revoked_key(key_id: &str) -> Result<String, ArtifactError> {
-    let key_id = key_id.trim();
-    if !is_valid_signer_key_id(key_id) {
-        return Err(ArtifactError::MalformedTrustedKey {
-            key_id: key_id.to_owned(),
-        });
-    }
-    Ok(key_id.to_owned())
-}
-
-/// Parse one revoked 64-byte Ed25519 signature from hex.
-pub fn parse_revoked_signature(encoded: &str) -> Result<[u8; 64], ArtifactError> {
-    decode_hex::<64>(encoded.trim()).ok_or(ArtifactError::MalformedRevokedSignature)
-}
-
-/// Parse a decimal Unix-second validity bound.
-fn parse_unix_seconds(value: &str) -> Option<u64> {
-    let value = value.trim();
-    if value.is_empty() {
-        return None;
-    }
-    value.parse().ok()
-}
-
-/// Attach an Ed25519 signature over the catalog manifest identity fields.
-pub fn sign_catalog_manifest(
-    manifest: &mut CatalogManifest,
-    signer_key_id: &str,
-    seed: &[u8; 32],
-    signed_at: Option<u64>,
-) -> Result<(), ArtifactError> {
-    validate_catalog_manifest(manifest)?;
-    let payload = catalog_signing_payload(manifest, signer_key_id, signed_at)?;
-    let signing_key = SigningKey::from_bytes(seed);
-    let signature: Signature = signing_key.sign(&payload);
-    manifest.signature = Some(CatalogSignature {
-        signer_key_id: signer_key_id.to_owned(),
-        signature_hex: encode_hex(&signature.to_bytes()),
-        signed_at,
-    });
-    Ok(())
-}
-
-/// Canonical, domain-separated bytes covered by a catalog signature.
-///
-/// Layout: `domain || 0x00 || manifest_version (u32 BE) ||
-/// entry_count (u32 BE) || for each entry: len(device_id) (u32 BE) ||
-/// device_id || spec_digest (32 raw bytes) || len(key_id) (u32 BE) ||
-/// key_id || signed_at_present (u8) ||
-/// signed_at (u64 BE when present)`.
-pub fn catalog_signing_payload(
-    manifest: &CatalogManifest,
-    signer_key_id: &str,
-    signed_at: Option<u64>,
-) -> Result<Vec<u8>, ArtifactError> {
-    validate_catalog_manifest(manifest)?;
-    if !is_valid_signer_key_id(signer_key_id) {
-        return Err(ArtifactError::InvalidSignerKeyId);
-    }
-    let mut payload = Vec::new();
-    payload.extend_from_slice(CATALOG_SIGNATURE_DOMAIN);
-    payload.push(0);
-    payload.extend_from_slice(&manifest.manifest_version.to_be_bytes());
-    payload.extend_from_slice(&(manifest.artifacts.len() as u32).to_be_bytes());
-    for entry in &manifest.artifacts {
-        let digest =
-            decode_hex::<32>(&entry.spec_digest).ok_or(ArtifactError::CatalogEntryDigest)?;
-        payload.extend_from_slice(&(entry.device_id.len() as u32).to_be_bytes());
-        payload.extend_from_slice(entry.device_id.as_bytes());
-        payload.extend_from_slice(&digest);
-    }
-    payload.extend_from_slice(&(signer_key_id.len() as u32).to_be_bytes());
-    payload.extend_from_slice(signer_key_id.as_bytes());
-    match signed_at {
-        Some(timestamp) => {
-            payload.push(1);
-            payload.extend_from_slice(&timestamp.to_be_bytes());
-        }
-        None => payload.push(0),
-    }
-    Ok(payload)
-}
-
-/// Decode and structurally validate a catalog manifest.
-pub fn decode_catalog_manifest(bytes: &[u8]) -> Result<CatalogManifest, ArtifactError> {
-    if bytes.len() > MAX_ARTIFACT_BYTES {
-        return Err(ArtifactError::TooLarge);
-    }
-    let manifest: CatalogManifest = serde_json::from_slice(bytes)?;
-    validate_catalog_manifest(&manifest)?;
-    Ok(manifest)
-}
-
-impl CatalogManifest {
-    /// Verify the envelope against a trust store. Revocation and validity
-    /// semantics match [`CompiledArtifact::verify_signature`].
-    pub fn verify_signature(
-        &self,
-        trusted_keys: &BTreeMap<String, TrustedKey>,
-        revoked_keys: &BTreeSet<String>,
-        revoked_signatures: &BTreeSet<[u8; 64]>,
-        now: u64,
-    ) -> Result<(), ArtifactError> {
-        validate_catalog_manifest(self)?;
-        let envelope = self
-            .signature
-            .as_ref()
-            .ok_or(ArtifactError::MissingCatalogSignature)?;
-        if revoked_keys.contains(&envelope.signer_key_id) {
-            return Err(ArtifactError::RevokedSigner(envelope.signer_key_id.clone()));
-        }
-        let signature = decode_catalog_signature(&envelope.signature_hex)?;
-        if revoked_signatures.contains(&signature.to_bytes()) {
-            return Err(ArtifactError::RevokedSignature);
-        }
-        let trusted = trusted_keys
-            .get(&envelope.signer_key_id)
-            .ok_or_else(|| ArtifactError::UnknownSigner(envelope.signer_key_id.clone()))?;
-        if let Some(not_before) = trusted.not_before {
-            if now < not_before {
-                return Err(ArtifactError::SignerNotYetValid {
-                    key_id: envelope.signer_key_id.clone(),
-                    not_before,
-                });
-            }
-        }
-        if let Some(not_after) = trusted.not_after {
-            if now > not_after {
-                return Err(ArtifactError::SignerExpired {
-                    key_id: envelope.signer_key_id.clone(),
-                    not_after,
-                });
-            }
-        }
-        let verifying_key = VerifyingKey::from_bytes(&trusted.public_key).map_err(|_| {
-            ArtifactError::MalformedTrustedKey {
-                key_id: envelope.signer_key_id.clone(),
-            }
-        })?;
-        let payload = catalog_signing_payload(self, &envelope.signer_key_id, envelope.signed_at)?;
-        verifying_key
-            .verify_strict(&payload, &signature)
-            .map_err(|_| ArtifactError::BadCatalogSignature)
-    }
-
-    /// Check that this manifest describes exactly the supplied embedded
-    /// artifacts by device id and spec digest.
-    pub fn verify_artifacts(&self, artifacts: &[CompiledArtifact]) -> Result<(), ArtifactError> {
-        validate_catalog_manifest(self)?;
-        if self.artifacts.len() != artifacts.len() {
-            let known: BTreeSet<&str> = self
-                .artifacts
-                .iter()
-                .map(|entry| entry.device_id.as_str())
-                .collect();
-            for artifact in artifacts {
-                if !known.contains(artifact.device_id.as_str()) {
-                    return Err(ArtifactError::CatalogEntryMissing(
-                        artifact.device_id.clone(),
-                    ));
-                }
-            }
-        }
-        let entries: BTreeMap<&str, &str> = self
-            .artifacts
-            .iter()
-            .map(|entry| (entry.device_id.as_str(), entry.spec_digest.as_str()))
-            .collect();
-        for artifact in artifacts {
-            match entries.get(artifact.device_id.as_str()) {
-                Some(digest) if *digest == artifact.spec_digest => {}
-                Some(_) => {
-                    return Err(ArtifactError::CatalogDigestMismatch {
-                        device_id: artifact.device_id.clone(),
-                    })
-                }
-                None => {
-                    return Err(ArtifactError::CatalogEntryMissing(
-                        artifact.device_id.clone(),
-                    ))
-                }
-            }
-        }
-        for entry in &self.artifacts {
-            if !artifacts
-                .iter()
-                .any(|artifact| artifact.device_id == entry.device_id)
-            {
-                return Err(ArtifactError::CatalogEntryUnexpected(
-                    entry.device_id.clone(),
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-fn validate_catalog_manifest(manifest: &CatalogManifest) -> Result<(), ArtifactError> {
-    if manifest.manifest_version != CATALOG_MANIFEST_VERSION {
-        return Err(ArtifactError::CatalogFormatVersion(
-            manifest.manifest_version,
-        ));
-    }
-    let mut seen = BTreeSet::new();
-    for entry in &manifest.artifacts {
-        if !is_valid_signer_key_id(&entry.device_id) {
-            return Err(ArtifactError::InvalidCatalogDeviceId(
-                entry.device_id.clone(),
-            ));
-        }
-        if decode_hex::<32>(&entry.spec_digest).is_none() {
-            return Err(ArtifactError::CatalogEntryDigest);
-        }
-        if !seen.insert(entry.device_id.as_str()) {
-            return Err(ArtifactError::DuplicateCatalogDevice(
-                entry.device_id.clone(),
-            ));
-        }
-    }
-    if let Some(envelope) = &manifest.signature {
-        if !is_valid_signer_key_id(&envelope.signer_key_id) {
-            return Err(ArtifactError::InvalidSignerKeyId);
-        }
-        decode_catalog_signature(&envelope.signature_hex)?;
-    }
-    Ok(())
-}
-
-fn decode_catalog_signature(encoded: &str) -> Result<Signature, ArtifactError> {
-    let bytes =
-        decode_hex::<64>(encoded).ok_or(ArtifactError::MalformedCatalogSignatureEncoding)?;
-    Ok(Signature::from_bytes(&bytes))
+    Ok((key_id.to_owned(), key))
 }
 
 /// Key ids follow the `ozma-component` release-signing convention.
@@ -715,10 +319,8 @@ mod tests {
     use super::*;
 
     const SEED: [u8; 32] = [7u8; 32];
-    const OTHER_SEED: [u8; 32] = [8u8; 32];
     const KEY_ID: &str = "ozma-dev-test-1";
     const SIGNED_AT: u64 = 1_766_000_000;
-    const NOW: u64 = SIGNED_AT + 10;
 
     fn artifact() -> CompiledArtifact {
         let spec: DeviceSpec =
@@ -726,22 +328,12 @@ mod tests {
         decode_artifact(&compile(&spec).unwrap()).unwrap()
     }
 
-    fn signed() -> (CompiledArtifact, BTreeMap<String, TrustedKey>) {
+    fn signed() -> (CompiledArtifact, BTreeMap<String, [u8; 32]>) {
         let mut artifact = artifact();
         sign_artifact(&mut artifact, KEY_ID, &SEED, Some(SIGNED_AT)).unwrap();
         let mut trusted = BTreeMap::new();
-        trusted.insert(
-            KEY_ID.to_owned(),
-            TrustedKey::new(signing_public_key(&SEED)),
-        );
+        trusted.insert(KEY_ID.to_owned(), signing_public_key(&SEED));
         (artifact, trusted)
-    }
-
-    fn verify(
-        artifact: &CompiledArtifact,
-        trusted: &BTreeMap<String, TrustedKey>,
-    ) -> Result<(), ArtifactError> {
-        artifact.verify_signature(trusted, &BTreeSet::new(), &BTreeSet::new(), NOW)
     }
 
     #[test]
@@ -752,7 +344,7 @@ mod tests {
         let decoded = decode_artifact(text.as_bytes()).unwrap();
         assert!(decoded.signature.is_none());
         assert!(matches!(
-            decoded.verify_signature(&BTreeMap::new(), &BTreeSet::new(), &BTreeSet::new(), NOW),
+            decoded.verify_signature(&BTreeMap::new()),
             Err(ArtifactError::MissingSignature)
         ));
     }
@@ -766,7 +358,7 @@ mod tests {
         let envelope = decoded.signature.as_ref().unwrap();
         assert_eq!(envelope.signer_key_id, KEY_ID);
         assert_eq!(envelope.signed_at, Some(SIGNED_AT));
-        verify(&decoded, &trusted).unwrap();
+        decoded.verify_signature(&trusted).unwrap();
     }
 
     #[test]
@@ -806,7 +398,7 @@ mod tests {
         let bytes = serde_json::to_vec(&artifact).unwrap();
         let decoded = decode_artifact(&bytes).unwrap();
         assert!(matches!(
-            verify(&decoded, &trusted),
+            decoded.verify_signature(&trusted),
             Err(ArtifactError::BadSignature)
         ));
     }
@@ -818,7 +410,7 @@ mod tests {
         let bytes = serde_json::to_vec(&artifact).unwrap();
         let decoded = decode_artifact(&bytes).unwrap();
         assert!(matches!(
-            verify(&decoded, &trusted),
+            decoded.verify_signature(&trusted),
             Err(ArtifactError::BadSignature)
         ));
     }
@@ -826,15 +418,12 @@ mod tests {
     #[test]
     fn rewriting_the_key_id_breaks_the_signature() {
         let (mut artifact, mut trusted) = signed();
-        trusted.insert(
-            "other-key".to_owned(),
-            TrustedKey::new(signing_public_key(&SEED)),
-        );
+        trusted.insert("other-key".to_owned(), signing_public_key(&SEED));
         artifact.signature.as_mut().unwrap().signer_key_id = "other-key".to_owned();
         let bytes = serde_json::to_vec(&artifact).unwrap();
         let decoded = decode_artifact(&bytes).unwrap();
         assert!(matches!(
-            verify(&decoded, &trusted),
+            decoded.verify_signature(&trusted),
             Err(ArtifactError::BadSignature)
         ));
     }
@@ -843,12 +432,9 @@ mod tests {
     fn unknown_signer_is_rejected() {
         let (artifact, _) = signed();
         let mut trusted = BTreeMap::new();
-        trusted.insert(
-            "some-other-key".to_owned(),
-            TrustedKey::new(signing_public_key(&[9u8; 32])),
-        );
+        trusted.insert("some-other-key".to_owned(), signing_public_key(&[9u8; 32]));
         assert!(matches!(
-            verify(&artifact, &trusted),
+            artifact.verify_signature(&trusted),
             Err(ArtifactError::UnknownSigner(key)) if key == KEY_ID
         ));
     }
@@ -900,241 +486,5 @@ mod tests {
         assert_ne!(base, other_key);
         assert_ne!(base, other_time);
         assert_ne!(base, other_version);
-    }
-
-    #[test]
-    fn legacy_key_form_has_no_validity_bounds() {
-        let key = encode_hex(&signing_public_key(&SEED));
-        let (key_id, trusted) = parse_trusted_key(&format!("{KEY_ID}={key}")).unwrap();
-        assert_eq!(key_id, KEY_ID);
-        assert_eq!(trusted.public_key, signing_public_key(&SEED));
-        assert_eq!(trusted.not_before, None);
-        assert_eq!(trusted.not_after, None);
-        assert!(trusted.is_valid_at(0));
-        assert!(trusted.is_valid_at(u64::MAX));
-    }
-
-    #[test]
-    fn key_validity_bounds_are_parsed_as_inclusive_unix_seconds() {
-        let key = encode_hex(&signing_public_key(&SEED));
-        let (_, trusted) = parse_trusted_key(&format!("{KEY_ID}={key}@100@200")).unwrap();
-        assert_eq!(trusted.not_before, Some(100));
-        assert_eq!(trusted.not_after, Some(200));
-        assert!(trusted.is_valid_at(100));
-        assert!(trusted.is_valid_at(200));
-        assert!(!trusted.is_valid_at(99));
-        assert!(!trusted.is_valid_at(201));
-
-        let (_, open_ended) = parse_trusted_key(&format!("{KEY_ID}={key}@100")).unwrap();
-        assert_eq!(open_ended.not_before, Some(100));
-        assert_eq!(open_ended.not_after, None);
-
-        for spec in [
-            format!("{KEY_ID}={key}@"),
-            format!("{KEY_ID}={key}@@200"),
-            format!("{KEY_ID}={key}@tomorrow"),
-            format!("{KEY_ID}={key}@100@200@300"),
-        ] {
-            assert!(
-                matches!(
-                    parse_trusted_key(&spec),
-                    Err(ArtifactError::MalformedTrustedKey { .. })
-                ),
-                "accepted malformed validity bounds {spec:?}"
-            );
-        }
-        assert!(matches!(
-            parse_trusted_key(&format!("{KEY_ID}={key}@200@100")),
-            Err(ArtifactError::InvalidKeyValidity { .. })
-        ));
-    }
-
-    #[test]
-    fn rotation_overlap_accepts_both_keys() {
-        let (old_artifact, _) = signed();
-        let mut new_artifact = artifact();
-        sign_artifact(
-            &mut new_artifact,
-            "ozma-dev-test-2",
-            &OTHER_SEED,
-            Some(SIGNED_AT),
-        )
-        .unwrap();
-        let mut trusted = BTreeMap::new();
-        trusted.insert(
-            KEY_ID.to_owned(),
-            TrustedKey {
-                public_key: signing_public_key(&SEED),
-                not_before: None,
-                not_after: Some(NOW + 60),
-            },
-        );
-        trusted.insert(
-            "ozma-dev-test-2".to_owned(),
-            TrustedKey {
-                public_key: signing_public_key(&OTHER_SEED),
-                not_before: Some(NOW - 60),
-                not_after: None,
-            },
-        );
-        verify(&old_artifact, &trusted).unwrap();
-        verify(&new_artifact, &trusted).unwrap();
-    }
-
-    #[test]
-    fn expired_and_not_yet_valid_keys_are_rejected_with_typed_errors() {
-        let (artifact, _) = signed();
-        let mut trusted = BTreeMap::new();
-        trusted.insert(
-            KEY_ID.to_owned(),
-            TrustedKey {
-                public_key: signing_public_key(&SEED),
-                not_before: None,
-                not_after: Some(NOW - 1),
-            },
-        );
-        assert!(matches!(
-            verify(&artifact, &trusted),
-            Err(ArtifactError::SignerExpired { key_id, not_after })
-                if key_id == KEY_ID && not_after == NOW - 1
-        ));
-
-        trusted.insert(
-            KEY_ID.to_owned(),
-            TrustedKey {
-                public_key: signing_public_key(&SEED),
-                not_before: Some(NOW + 1),
-                not_after: None,
-            },
-        );
-        assert!(matches!(
-            verify(&artifact, &trusted),
-            Err(ArtifactError::SignerNotYetValid { key_id, not_before })
-                if key_id == KEY_ID && not_before == NOW + 1
-        ));
-    }
-
-    #[test]
-    fn revoked_key_is_rejected_even_when_still_trusted() {
-        let (artifact, trusted) = signed();
-        let mut revoked_keys = BTreeSet::new();
-        revoked_keys.insert(KEY_ID.to_owned());
-        assert!(matches!(
-            artifact.verify_signature(
-                &trusted,
-                &revoked_keys,
-                &BTreeSet::new(),
-                NOW
-            ),
-            Err(ArtifactError::RevokedSigner(key)) if key == KEY_ID
-        ));
-    }
-
-    #[test]
-    fn revoked_signature_is_rejected_before_key_validity() {
-        let (artifact, trusted) = signed();
-        let bytes =
-            parse_revoked_signature(&artifact.signature.as_ref().unwrap().signature_hex).unwrap();
-        let mut revoked_signatures = BTreeSet::new();
-        revoked_signatures.insert(bytes);
-        assert!(matches!(
-            artifact.verify_signature(&trusted, &BTreeSet::new(), &revoked_signatures, NOW),
-            Err(ArtifactError::RevokedSignature)
-        ));
-        assert!(matches!(
-            parse_revoked_signature("abcd"),
-            Err(ArtifactError::MalformedRevokedSignature)
-        ));
-        assert!(matches!(
-            parse_revoked_key("bad key id"),
-            Err(ArtifactError::MalformedTrustedKey { .. })
-        ));
-    }
-
-    fn catalog_manifest() -> CatalogManifest {
-        let artifact = artifact();
-        CatalogManifest {
-            manifest_version: CATALOG_MANIFEST_VERSION,
-            artifacts: vec![CatalogEntry {
-                device_id: artifact.device_id.clone(),
-                spec_digest: artifact.spec_digest.clone(),
-            }],
-            signature: None,
-        }
-    }
-
-    #[test]
-    fn catalog_manifest_signs_and_verifies_against_embedded_artifacts() {
-        let mut manifest = catalog_manifest();
-        sign_catalog_manifest(&mut manifest, KEY_ID, &SEED, Some(SIGNED_AT)).unwrap();
-        let bytes = serde_json::to_vec(&manifest).unwrap();
-        let decoded = decode_catalog_manifest(&bytes).unwrap();
-        let (_, trusted) = parse_trusted_key(&format!(
-            "{KEY_ID}={}",
-            encode_hex(&signing_public_key(&SEED))
-        ))
-        .unwrap();
-        let mut trusted_keys = BTreeMap::new();
-        trusted_keys.insert(KEY_ID.to_owned(), trusted);
-        decoded
-            .verify_signature(&trusted_keys, &BTreeSet::new(), &BTreeSet::new(), NOW)
-            .unwrap();
-        decoded.verify_artifacts(&[artifact()]).unwrap();
-    }
-
-    #[test]
-    fn catalog_manifest_tamper_and_missing_signature_are_rejected() {
-        let mut manifest = catalog_manifest();
-        sign_catalog_manifest(&mut manifest, KEY_ID, &SEED, Some(SIGNED_AT)).unwrap();
-        let mut trusted_keys = BTreeMap::new();
-        trusted_keys.insert(
-            KEY_ID.to_owned(),
-            TrustedKey::new(signing_public_key(&SEED)),
-        );
-
-        let mut tampered = manifest.clone();
-        tampered.artifacts[0].spec_digest = "0".repeat(64);
-        assert!(matches!(
-            tampered.verify_signature(&trusted_keys, &BTreeSet::new(), &BTreeSet::new(), NOW),
-            Err(ArtifactError::BadCatalogSignature)
-        ));
-
-        let unsigned = CatalogManifest {
-            signature: None,
-            ..manifest
-        };
-        assert!(matches!(
-            unsigned.verify_signature(&trusted_keys, &BTreeSet::new(), &BTreeSet::new(), NOW),
-            Err(ArtifactError::MissingCatalogSignature)
-        ));
-    }
-
-    #[test]
-    fn catalog_manifest_detects_missing_extra_and_digest_mismatches() {
-        let artifact = artifact();
-        let manifest = catalog_manifest();
-        let mut missing = manifest.clone();
-        missing.artifacts.clear();
-        assert!(matches!(
-            missing.verify_artifacts(std::slice::from_ref(&artifact)),
-            Err(ArtifactError::CatalogEntryMissing(id)) if id == artifact.device_id
-        ));
-
-        let mut digest = manifest.clone();
-        digest.artifacts[0].spec_digest = "0".repeat(64);
-        assert!(matches!(
-            digest.verify_artifacts(std::slice::from_ref(&artifact)),
-            Err(ArtifactError::CatalogDigestMismatch { device_id }) if device_id == artifact.device_id
-        ));
-
-        let mut extra = manifest;
-        extra.artifacts.push(CatalogEntry {
-            device_id: "not-embedded".to_owned(),
-            spec_digest: "0".repeat(64),
-        });
-        assert!(matches!(
-            extra.verify_artifacts(&[artifact]),
-            Err(ArtifactError::CatalogEntryUnexpected(id)) if id == "not-embedded"
-        ));
     }
 }

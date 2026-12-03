@@ -13,10 +13,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use rcgen::{
-    BasicConstraints, CertificateParams, CertificateSigningRequestParams, DistinguishedName,
-    DnType, IsCa, KeyPair,
-};
+use rcgen::{BasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa, KeyPair};
 use rustls::pki_types::CertificateDer;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -155,28 +152,6 @@ impl MeshCa {
     /// DER CA certificate bytes (the trust anchor peers install).
     pub fn certificate_der(&self) -> &[u8] {
         self.certificate.as_ref()
-    }
-
-    /// PEM CA certificate (the trust anchor controller/Connect distributes).
-    pub fn certificate_pem(&self) -> String {
-        self.issuer.pem()
-    }
-
-    /// Sign a PKCS#10 CSR and return the leaf certificate as PEM.
-    ///
-    /// This is the local-CA equivalent of the controller's HTTP enrollment; the
-    /// CSR signature and requested SANs are parsed by `rcgen`. A malformed CSR
-    /// is a typed [`MeshError::TransportInvalid`].
-    pub fn sign_csr_pem(&self, csr_pem: &str) -> Result<String> {
-        let request = CertificateSigningRequestParams::from_pem(csr_pem).map_err(|error| {
-            MeshError::TransportInvalid(format!("parse mesh enrollment CSR: {error}"))
-        })?;
-        let certificate = request
-            .signed_by(&self.issuer, &self.key)
-            .map_err(|error| {
-                MeshError::TransportInvalid(format!("sign mesh enrollment CSR: {error}"))
-            })?;
-        Ok(certificate.pem())
     }
 
     /// Lowercase hex SHA-256 of the DER CA certificate.

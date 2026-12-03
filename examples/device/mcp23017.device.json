@@ -1,0 +1,148 @@
+{
+  "ir_version": 1,
+  "id": "mcp23017",
+  "name": "Microchip MCP23017 16-bit I²C GPIO expander",
+  "provenance": {
+    "source": "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-Data-Sheet-DS20001952.pdf",
+    "revision": "DS20001952D, June 2022",
+    "references": [
+      {
+        "locator": "§3.0, p.11: MCP23017 is the I²C member of the MCP23X17 family; 16-bit GPIO ports and configuration registers",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.5, Tables 3-4 and 3-5, pp.16-17: BANK=0 register map; IODIRA/B 0x00/0x01, GPPUA/B 0x0C/0x0D, GPIOA/B 0x12/0x13, OLATA/B 0x14/0x15",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.5.1, p.17: IODIR bit 1 selects input and bit 0 selects output; MCP23017 GPA7/GPB7 must be configured as outputs",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.5.6, pp.20-21: IOCON BANK=0 pairs A/B registers; SEQOP=0 enables sequential address increment",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.5.7, p.21: GPPU bit 1 enables the weak pull-up on the corresponding GPIO pin",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.5.10-3.5.11, p.23: GPIO reads pin state and GPIO writes update OLAT; OLAT writes drive output-configured pins",
+        "confidence": "datasheet"
+      },
+      {
+        "locator": "§3.3.1, p.15: I²C client address uses 0100 A2 A1 A0; A2..A0 low selects 7-bit address 0x20",
+        "confidence": "datasheet"
+      }
+    ]
+  },
+  "buses": [
+    {
+      "id": "i2c",
+      "kind": "i2c",
+      "address": 32,
+      "ten_bit": false
+    }
+  ],
+  "program": {
+    "init": [
+      { "op": "write", "bus": "i2c", "data": [10, 0] },
+      { "op": "write", "bus": "i2c", "data": [20, 0] },
+      { "op": "write", "bus": "i2c", "data": [21, 0] },
+      { "op": "write", "bus": "i2c", "data": [0, 126] },
+      { "op": "write", "bus": "i2c", "data": [1, 127] },
+      { "op": "write", "bus": "i2c", "data": [12, 2] },
+      { "op": "write", "bus": "i2c", "data": [13, 0] },
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [10],
+        "read_length": 1,
+        "into": "iocon"
+      },
+      {
+        "op": "assert",
+        "condition": {
+          "fn": "binary",
+          "op": "equal",
+          "left": {
+            "fn": "bytes_int",
+            "value": { "fn": "var", "name": "iocon" },
+            "offset": 0,
+            "width": 1,
+            "endian": "big",
+            "signed": false
+          },
+          "right": { "fn": "const", "value": 0 }
+        },
+        "code": "mcp23017_iocon_mismatch"
+      }
+    ],
+    "sample": [
+      {
+        "op": "write_read",
+        "bus": "i2c",
+        "write": [18],
+        "read_length": 1,
+        "into": "port_a"
+      },
+      {
+        "op": "emit",
+        "output": "port_a",
+        "value": {
+          "fn": "bytes_int",
+          "value": { "fn": "var", "name": "port_a" },
+          "offset": 0,
+          "width": 1,
+          "endian": "big",
+          "signed": false
+        }
+      }
+    ],
+    "controls": {
+      "gpa0_high": [
+        { "op": "write", "bus": "i2c", "data": [20, 1] },
+        { "op": "emit", "output": "gpa0", "value": { "fn": "bool", "value": true } }
+      ],
+      "gpa0_low": [
+        { "op": "write", "bus": "i2c", "data": [20, 0] },
+        { "op": "emit", "output": "gpa0", "value": { "fn": "bool", "value": false } }
+      ]
+    }
+  },
+  "outputs": [
+    {
+      "id": "port_a",
+      "kind": "sensor",
+      "unit": "raw",
+      "decimal_places": 0,
+      "range": [0, 255],
+      "provenance": {
+        "source": "MCP23017 DS20001952D §3.5.10",
+        "references": [
+          { "locator": "p.22: GPIOA bits reflect logic levels on GPA7..GPA0", "confidence": "datasheet" }
+        ]
+      }
+    },
+    {
+      "id": "gpa0",
+      "kind": "digital_output",
+      "unit": "boolean",
+      "decimal_places": 0,
+      "range": null,
+      "provenance": {
+        "source": "MCP23017 DS20001952D §3.5.11",
+        "references": [
+          { "locator": "p.22: OLATA bit 0 controls GPA0 when IODIRA bit 0 is cleared", "confidence": "datasheet" }
+        ]
+      }
+    }
+  ],
+  "limits": {
+    "max_steps": 16,
+    "max_total_delay_ms": 0,
+    "max_transfer_bytes": 2,
+    "max_repeat_count": 1,
+    "max_variables": 2
+  }
+}

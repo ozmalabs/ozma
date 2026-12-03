@@ -60,8 +60,8 @@ fn run() -> Result<(), String> {
     } else {
         input.clone()
     };
-    let partial = PartialDeviceTreeImport::parse(source, locator)
-        .map_err(|error| error.to_string())?;
+    let partial =
+        PartialDeviceTreeImport::parse(source, locator).map_err(|error| error.to_string())?;
     let json = serde_json::to_vec_pretty(&partial)
         .map_err(|error| format!("could not encode report: {error}"))?;
     match output.as_deref() {

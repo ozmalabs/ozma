@@ -47,9 +47,10 @@ fn preserves_phandle_references_and_round_trips() {
         .iter()
         .find(|node| node.name == "sht31@44")
         .unwrap();
-    assert!(sensor.references.iter().any(|reference| {
-        reference.property == "vdd-supply" && reference.target == "reg_3v3"
-    }));
+    assert!(sensor
+        .references
+        .iter()
+        .any(|reference| { reference.property == "vdd-supply" && reference.target == "reg_3v3" }));
     let json = serde_json::to_string(&imported).unwrap();
     let decoded: PartialDeviceTreeImport = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded, imported);

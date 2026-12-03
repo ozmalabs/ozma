@@ -492,7 +492,10 @@ impl PeripheralMeshState {
         let q = query.trim().to_ascii_lowercase();
         self.clipboard
             .iter()
-            .filter(|c| (!pinned_only || c.pinned) && (q.is_empty() || c.content.to_ascii_lowercase().contains(&q)))
+            .filter(|c| {
+                (!pinned_only || c.pinned)
+                    && (q.is_empty() || c.content.to_ascii_lowercase().contains(&q))
+            })
             .cloned()
             .collect()
     }
@@ -691,7 +694,10 @@ pub fn parity_router() -> Router {
         .route("/api/v1/node/parity/triggers/dispatch", post(api_dispatch))
         .route("/api/v1/node/parity/spatial/cooling", post(api_cooling))
         .route("/api/v1/node/parity/spatial/zones", post(api_spatial_zones))
-        .route("/api/v1/node/parity/spatial/cru_timing", post(api_cru_timing))
+        .route(
+            "/api/v1/node/parity/spatial/cru_timing",
+            post(api_cru_timing),
+        )
         .route("/api/v1/node/parity/spatial/snap", post(api_spatial_snap))
         .route(
             "/api/v1/node/parity/spatial/ambilight",
@@ -731,7 +737,10 @@ pub fn parity_router() -> Router {
             "/api/v1/node/parity/peripheral/clipboard",
             post(api_push_clipboard).get(api_query_clipboard),
         )
-        .route("/api/v1/node/parity/storage/analyze", post(api_storage_analyze))
+        .route(
+            "/api/v1/node/parity/storage/analyze",
+            post(api_storage_analyze),
+        )
         .with_state(state)
 }
 
@@ -807,7 +816,9 @@ async fn api_dispatch(
                     );
                     serde_json::json!({ "kind": action.kind, "duty_pct": duty })
                 }
-                _ => serde_json::json!({ "kind": action.kind, "target": action.target, "dispatched": true }),
+                _ => {
+                    serde_json::json!({ "kind": action.kind, "target": action.target, "dispatched": true })
+                }
             };
             executed_actions.push(outcome);
         }
@@ -1036,7 +1047,12 @@ async fn api_storage_analyze(
     let mut index = StorageIndex::new();
     index
         .scan_dir(Path::new(&req.root_path), &[])
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))))?;
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+        })?;
     Ok(Json(index.build_storage_display_ir_with_viz(
         &req.root_path,
         SystemIndexKind::OzmaNative,
@@ -1047,19 +1063,30 @@ async fn api_storage_analyze(
 async fn api_spatial_zones(
     Json(req): Json<ZonesResolveReq>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    req.layout
-        .validate()
-        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "error": e.to_string() }))))?;
+    req.layout.validate().map_err(|e| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+    })?;
     let zones: Vec<ZoneRect> = req.layout.resolve_zones(req.viewport_w, req.viewport_h);
     let snapped = match (req.snap_x, req.snap_y) {
-        (Some(px), Some(py)) => req.layout.snap_point(px, py, req.viewport_w, req.viewport_h),
+        (Some(px), Some(py)) => req
+            .layout
+            .snap_point(px, py, req.viewport_w, req.viewport_h),
         _ => None,
     };
-    Ok(Json(serde_json::json!({ "zones": zones, "snapped_zone": snapped })))
+    Ok(Json(
+        serde_json::json!({ "zones": zones, "snapped_zone": snapped }),
+    ))
 }
 
 async fn api_cru_timing(Json(req): Json<CruTimingReq>) -> Json<DetailedTimingSpec> {
-    Json(compute_cvt_rb_timing(req.h_active, req.v_active, req.refresh_hz))
+    Json(compute_cvt_rb_timing(
+        req.h_active,
+        req.v_active,
+        req.refresh_hz,
+    ))
 }
 
 #[cfg(test)]
@@ -1210,7 +1237,9 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/node/parity/storage/analyze")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"root_path":".","visualization":"sunburst"}"#))
+                    .body(Body::from(
+                        r#"{"root_path":".","visualization":"sunburst"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1237,7 +1266,9 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/node/parity/spatial/cru_timing")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"h_active":2560,"v_active":1440,"refresh_hz":144.0}"#))
+                    .body(Body::from(
+                        r#"{"h_active":2560,"v_active":1440,"refresh_hz":144.0}"#,
+                    ))
                     .unwrap(),
             )
             .await

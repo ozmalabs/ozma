@@ -1,0 +1,13 @@
+[package]
+name = "ozma-firmware-core"
+version = "0.1.0"
+edition = "2021"
+description = "Reference composition core for Ozma HALs and feature modules."
+license = "AGPL-3.0-only"
+
+[dependencies]
+ozma-device-ir = { path = "../ozma-device-ir" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }

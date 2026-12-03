@@ -17,8 +17,7 @@ use windows::Win32::System::Com::{
     COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-    TH32CS_SNAPPROCESS,
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 
 const MAX_PROCESS_SNAPSHOT: usize = 16_384;
@@ -68,16 +67,17 @@ pub fn discover_active_render_sessions(target_pid: u32) -> Result<ProcessSession
     let process_ids = process_tree(target_pid)?;
     let process_set: HashSet<u32> = process_ids.iter().copied().collect();
     let _com = ComGuard::initialize()?;
-    let enumerator: IMMDeviceEnumerator = unsafe {
-        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
-    }
-    .map_err(|error| format!("could not create Core Audio enumerator: {error}"))?;
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|error| format!("could not create Core Audio enumerator: {error}"))?;
     let devices = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
         .map_err(|error| format!("could not enumerate render endpoints: {error}"))?;
     let endpoint_count = unsafe { devices.GetCount() }
         .map_err(|error| format!("could not read render endpoint count: {error}"))?;
     if endpoint_count > MAX_ENDPOINTS {
-        return Err(format!("render endpoint count {endpoint_count} exceeds safety cap {MAX_ENDPOINTS}"));
+        return Err(format!(
+            "render endpoint count {endpoint_count} exceeds safety cap {MAX_ENDPOINTS}"
+        ));
     }
 
     let mut sessions = Vec::new();
@@ -100,8 +100,9 @@ pub fn discover_active_render_sessions(target_pid: u32) -> Result<ProcessSession
         for index in 0..count {
             let session = unsafe { session_enumerator.GetSession(index) }
                 .map_err(|error| format!("could not read endpoint session {index}: {error}"))?;
-            let session: IAudioSessionControl2 = session.cast()
-                .map_err(|error| format!("session does not expose IAudioSessionControl2: {error}"))?;
+            let session: IAudioSessionControl2 = session.cast().map_err(|error| {
+                format!("session does not expose IAudioSessionControl2: {error}")
+            })?;
             if unsafe { session.GetState() }.ok() != Some(AudioSessionStateActive) {
                 continue;
             }
@@ -111,19 +112,30 @@ pub fn discover_active_render_sessions(target_pid: u32) -> Result<ProcessSession
                 continue;
             }
             if sessions.len() >= MAX_SESSIONS {
-                return Err(format!("matched session count exceeds safety cap {MAX_SESSIONS}"));
+                return Err(format!(
+                    "matched session count exceeds safety cap {MAX_SESSIONS}"
+                ));
             }
-            let session_instance_id = unsafe { session.GetSessionInstanceIdentifier() }
-                .ok()
-                .map(|value| unsafe {
-                    let text = value.to_string().unwrap_or_default();
-                    windows::Win32::System::Com::CoTaskMemFree(Some(value.as_ptr().cast()));
-                    text
-                });
-            sessions.push(ProcessSessionTarget { process_id, endpoint_id: endpoint_id.clone(), session_instance_id });
+            let session_instance_id =
+                unsafe { session.GetSessionInstanceIdentifier() }
+                    .ok()
+                    .map(|value| unsafe {
+                        let text = value.to_string().unwrap_or_default();
+                        windows::Win32::System::Com::CoTaskMemFree(Some(value.as_ptr().cast()));
+                        text
+                    });
+            sessions.push(ProcessSessionTarget {
+                process_id,
+                endpoint_id: endpoint_id.clone(),
+                session_instance_id,
+            });
         }
     }
-    Ok(ProcessSessionTargets { target_pid, process_ids, sessions })
+    Ok(ProcessSessionTargets {
+        target_pid,
+        process_ids,
+        sessions,
+    })
 }
 
 pub(crate) fn process_tree(target_pid: u32) -> Result<Vec<u32>, String> {
@@ -141,7 +153,9 @@ pub(crate) fn process_tree(target_pid: u32) -> Result<Vec<u32>, String> {
         processes.push((entry.th32ProcessID, entry.th32ParentProcessID));
         if processes.len() > MAX_PROCESS_SNAPSHOT {
             unsafe { CloseHandle(snapshot).ok() };
-            return Err(format!("process snapshot exceeds safety cap {MAX_PROCESS_SNAPSHOT}"));
+            return Err(format!(
+                "process snapshot exceeds safety cap {MAX_PROCESS_SNAPSHOT}"
+            ));
         }
         entry = PROCESSENTRY32W::default();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -155,18 +169,27 @@ pub(crate) fn process_tree(target_pid: u32) -> Result<Vec<u32>, String> {
     }
     let parents: std::collections::HashMap<u32, Vec<u32>> = processes.into_iter().fold(
         std::collections::HashMap::new(),
-        |mut map, (pid, parent)| { map.entry(parent).or_default().push(pid); map },
+        |mut map, (pid, parent)| {
+            map.entry(parent).or_default().push(pid);
+            map
+        },
     );
     let mut tree = Vec::new();
     let mut seen = HashSet::new();
     let mut pending = VecDeque::from([target_pid]);
     while let Some(pid) = pending.pop_front() {
-        if !seen.insert(pid) { continue; }
+        if !seen.insert(pid) {
+            continue;
+        }
         tree.push(pid);
         if tree.len() > MAX_TREE_PROCESSES {
-            return Err(format!("process tree exceeds safety cap {MAX_TREE_PROCESSES}"));
+            return Err(format!(
+                "process tree exceeds safety cap {MAX_TREE_PROCESSES}"
+            ));
         }
-        if let Some(children) = parents.get(&pid) { pending.extend(children.iter().copied()); }
+        if let Some(children) = parents.get(&pid) {
+            pending.extend(children.iter().copied());
+        }
     }
     Ok(tree)
 }

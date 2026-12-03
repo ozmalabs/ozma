@@ -12,9 +12,7 @@
 //! [`ozma_protocol::ApiError`] — is owned by `ozma-protocol`; this crate only
 //! adapts it to bytes and connections.
 
-// The kernel QUIC adapter needs raw `setsockopt`/`getsockopt` and libquic FFI.
-// It is the only module allowed to opt out of the crate-wide unsafe ban.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 #[cfg(feature = "turn")]
 pub mod candidate;

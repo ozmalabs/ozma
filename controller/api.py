@@ -42,8 +42,6 @@ from auth import (
     AuthConfig, AuthContext, create_jwt, verify_jwt, verify_password,
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
-from turn_credentials import TurnCredentialError, TurnCredentialIssuer
-from mesh_ca import MeshCaError, MeshCaIssuer
 
 
 def _graphql_requested() -> bool:
@@ -322,19 +320,6 @@ class DirectRegisterRequest(BaseModel):
     # QUIC mesh listener port and certificate pin (legacy bodies omit both).
     mesh_quic_port: str = ""
     mesh_quic_fingerprint: str = ""
-    # Optional PKCS#10 CSR for a controller-issued mesh CA certificate. The
-    # controller signs it only when the CA is enabled and the CSR CN/SAN match
-    # `mesh_node_id` (the mesh overlay id), falling back to `id` for older
-    # nodes. A malformed or foreign CSR never fails registration.
-    mesh_ca_csr: str = ""
-    mesh_node_id: str = ""
-
-
-class MeshCaEnrollRequest(BaseModel):
-    """Node PKCS#10 CSR enrollment before (or during) registration."""
-
-    node_id: str
-    csr: str
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -413,7 +398,7 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
 
     if workflow_host is None:
@@ -456,12 +441,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Bearer token for node HTTP APIs. Per-node registration tokens win; then
     # the controller-wide OZMA_NODE_API_TOKEN. Never log or serialize it.
     _node_api_token = (node_api_token or getattr(state, "node_api_token", "") or "").strip()
-    # Issuer for native TURN credentials; None keeps registration/endpoint typed
-    # "not configured" and never fabricates credentials.
-    _turn_issuer = turn_issuer
-    # Controller X.509 mesh CA. None keeps the node's self-signed pinning mode
-    # and makes both enrollment endpoints report a typed not-configured state.
-    _mesh_ca_issuer = mesh_ca_issuer
     clipboard_sync = ClipboardSyncQueue()
 
     def _node_headers(node: Any | None = None) -> dict[str, str]:
@@ -480,8 +459,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/mobile/renew",
         "/api/v1/nodes/register",
         "/api/v1/nodes/heartbeat",
-        "/api/v1/mesh/ca",
-        "/api/v1/mesh/ca/enroll",
         "/api/v1/connect/status",
         "/health",
         "/docs",
@@ -539,6 +516,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     def _required_scope(method: str, path: str) -> str:
         """Return the scope a route requires, based on method and path."""
+        esphome_prefix = "/api/v1/esphome/devices/"
+        if method == "POST" and path.startswith(esphome_prefix):
+            parts = path[len(esphome_prefix):].split("/")
+            if len(parts) >= 4 and parts[1] == "entities" and parts[-1] == "action":
+                return f"esphome.action:{parts[0]}:{'/'.join(parts[2:-1])}"
         if _path_under(path, "/api/v1/security"):
             return SCOPE_READ if method in _SAFE_METHODS else SCOPE_WRITE
         if path in _ADMIN_SELF_PATHS:
@@ -586,8 +568,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         )
         node_clipboard_sync = path.startswith("/api/v1/clipboard/sync/nodes/")
 
+        # These GETs use a dedicated component_update_token checked by the
+        # distribution router. It is intentionally independent of user JWTs
+        # and the controller→node API token. No other node-component routes
+        # bypass the normal user auth middleware.
+        status_segments = path.split("/")
+        component_node_status = (
+            request.method == "POST"
+            and len(status_segments) == 7
+            and status_segments[:5] == ["", "api", "v1", "node-components", "nodes"]
+            and bool(status_segments[5])
+            and status_segments[6] == "status"
+        )
+        component_node_pull = (
+            request.method == "GET"
+            and path.startswith("/api/v1/node-components/nodes/")
+        ) or component_node_status
+
         # Skip auth for exempt paths, prefixes, and static files
-        if (path in _AUTH_EXEMPT or software_ingest or node_clipboard_sync or path.startswith("/static") or path == "/"
+        if (path in _AUTH_EXEMPT or software_ingest or node_clipboard_sync or component_node_pull or path.startswith("/static") or path == "/"
                 or any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)):
             request.state.auth = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
@@ -1425,67 +1424,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if streams:
             streams.register_node(node)
         log.info("Direct registration: %s @ %s", node.id, node.host)
-        response: dict[str, Any] = {"ok": True, "node": node.to_dict()}
-        if _turn_issuer is not None:
-            try:
-                response["turn_credentials"] = _turn_issuer.issue(req.id)
-            except TurnCredentialError as error:
-                # Never fail registration because relay credentials could not
-                # be issued. The typed code is logged without the secret.
-                log.warning(
-                    "TURN credentials not issued for %s: %s", node.id, error.code
-                )
-        if _mesh_ca_issuer is not None and req.mesh_ca_csr.strip():
-            mesh_node_id = req.mesh_node_id.strip() or req.id
-            try:
-                issued = _mesh_ca_issuer.sign_csr(req.mesh_ca_csr, mesh_node_id)
-                response.update(issued.to_dict())
-            except MeshCaError as error:
-                # A bad CSR must not fail registration; the node keeps its
-                # existing (self-signed or CA-issued) identity and reports the
-                # explicit trust mode. Never log CSR contents or key material.
-                log.warning(
-                    "Mesh CA certificate not issued for %s: %s", node.id, error.code
-                )
-        return response
-
-    @app.get("/api/v1/mesh/ca")
-    async def mesh_ca_status() -> dict[str, Any]:
-        """Public mesh CA certificate and fingerprint for node enrollment."""
-        if _mesh_ca_issuer is None:
-            raise HTTPException(
-                status_code=404,
-                detail={
-                    "code": "mesh_ca_not_configured",
-                    "message": "the controller mesh CA is not configured",
-                },
-            )
-        return {"ok": True, **_mesh_ca_issuer.status().to_dict()}
-
-    @app.post("/api/v1/mesh/ca/enroll")
-    async def mesh_ca_enroll(req: MeshCaEnrollRequest) -> dict[str, Any]:
-        """Sign a node CSR before the mesh QUIC listener binds.
-
-        Nodes use this when they have no CA-issued identity yet; the same
-        certificate fields are also returned by direct registration. A CSR
-        whose CN/SAN is not exactly `node_id` is rejected with a typed code.
-        """
-        if _mesh_ca_issuer is None:
-            raise HTTPException(
-                status_code=404,
-                detail={
-                    "code": "mesh_ca_not_configured",
-                    "message": "the controller mesh CA is not configured",
-                },
-            )
-        try:
-            issued = _mesh_ca_issuer.sign_csr(req.csr, req.node_id)
-        except MeshCaError as error:
-            raise HTTPException(
-                status_code=400,
-                detail={"code": error.code, "message": str(error)},
-            ) from error
-        return {"ok": True, **issued.to_dict()}
+        return {"ok": True, "node": node.to_dict()}
 
     @app.post("/api/v1/nodes/heartbeat")
     async def node_heartbeat(body: dict) -> dict[str, Any]:
@@ -3502,47 +3441,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _require_scope(request, SCOPE_READ)
         return {"iceServers": list(webrtc_ice_servers or [])}
 
-    @app.get("/api/v1/turn/credentials")
-    async def get_turn_credentials(
-        request: Request,
-        node_id: str | None = None,
-        session_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Issue short-lived RFC 8489 TURN credentials.
-
-        The credential is scoped to one node or session. It is returned only
-        here (and in the direct-registration response); the HMAC secret is
-        never returned or logged.
-        """
-        ctx = _require_scope(request, SCOPE_READ)
-        if node_id and session_id:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "code": "turn_subject_invalid",
-                    "message": "supply node_id or session_id, not both",
-                },
-            )
-        if _turn_issuer is None:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "code": "turn_not_configured",
-                    "message": "TURN credential issuance is not configured",
-                },
-            )
-        subject = (
-            node_id or session_id or getattr(ctx, "user_id", "") or ""
-        ).strip()
-        try:
-            return _turn_issuer.issue(subject)
-        except TurnCredentialError as error:
-            status = 400 if error.code.startswith("turn_subject") else 503
-            raise HTTPException(
-                status_code=status,
-                detail={"code": error.code, "message": str(error)},
-            ) from None
-
     # --- Routing graph endpoints (Phase 1: observational) ---
 
     @app.get("/api/v1/graph")
@@ -4375,44 +4273,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await _proxy_audio_node(
             "POST", node, "/audio/endpoints/native-channel-configuration", body
         )
-
-    @app.get("/api/v1/audio/endpoints/layout-profiles")
-    async def proxy_audio_endpoint_layout_profiles_get(request: Request) -> Any:
-        _require_scope(request, SCOPE_READ)
-        node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
-        return await _proxy_audio_node("GET", node, "/audio/endpoints/layout-profiles")
-
-    @app.post("/api/v1/audio/endpoints/layout-profiles")
-    async def proxy_audio_endpoint_layout_profile_save_post(request: Request) -> Any:
-        _require_scope(request, SCOPE_WRITE)
-        node, body = await _audio_proxy_json_body(request)
-        return await _proxy_audio_node("POST", node, "/audio/endpoints/layout-profiles", body)
-
-    @app.post("/api/v1/audio/endpoints/layout-profiles/apply")
-    async def proxy_audio_endpoint_layout_profile_apply_post(request: Request) -> Any:
-        _require_scope(request, SCOPE_WRITE)
-        node, body = await _audio_proxy_json_body(request)
-        return await _proxy_audio_node(
-            "POST", node, "/audio/endpoints/layout-profiles/apply", body
-        )
-
-    @app.delete("/api/v1/audio/endpoints/layout-profiles")
-    async def proxy_audio_endpoint_layout_profile_delete(request: Request) -> Any:
-        _require_scope(request, SCOPE_WRITE)
-        node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
-        from urllib.parse import urlencode
-
-        forwarded = [
-            (key, value)
-            for key, value in request.query_params.multi_items()
-            if key != "node_id"
-        ]
-        path = "/audio/endpoints/layout-profiles"
-        if forwarded:
-            path = f"{path}?{urlencode(forwarded)}"
-        return await _proxy_audio_node("DELETE", node, path)
 
     @app.post("/api/v1/audio/media/command")
     async def proxy_audio_media_command(request: Request) -> Any:
@@ -15338,6 +15198,43 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     software_inventory = SoftwareInventoryManager()
     app.include_router(_software_router(software_inventory))
 
+    # ESPHome Native API bridge. Per-device credentials are persisted in the
+    # private controller state directory; mutating entity routes require an
+    # explicit named, entity-specific scope.
+    from esphome_bridge import (
+        AioEsphomeNativeApiClient as _AioEsphomeNativeApiClient,
+        ReadOnlyBridge as _ReadOnlyEsphomeBridge,
+    )
+    from esphome_bridge_api import build_router as _esphome_bridge_router
+    def _require_esphome_scope(request: Request, scope: str) -> AuthContext:
+        if scope.startswith("esphome.action:"):
+            ctx = getattr(request.state, "auth", None)
+            if not ctx or not ctx.authenticated:
+                raise HTTPException(401, "Authentication required")
+            # Admin and WireGuard base roles do not silently grant remote
+            # device actions; each action must appear as an explicit scope.
+            if scope not in ctx.scopes:
+                raise HTTPException(403, f"Scope '{scope}' required")
+            return ctx
+        return _require_scope(request, scope)
+
+    esphome_bridge = _ReadOnlyEsphomeBridge(
+        lambda address, credential, port: _AioEsphomeNativeApiClient(
+            address, credential, port=port
+        ),
+        action_ledger_path=(
+            Path(os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state"))
+            / "ozma/esphome-action-requests.json"
+        ),
+        enrollment_store_path=(
+            Path(os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state"))
+            / "ozma/esphome-enrollments.json"
+        ),
+    )
+    app.include_router(
+        _esphome_bridge_router(esphome_bridge, require_scope=_require_esphome_scope)
+    )
+
     # Display platform: one runtime, three routers.  The runtime owns the
     # asset repository and import store; routers stay mounted when a feature
     # is off so callers get a typed 503 instead of a misleading 404.
@@ -15556,6 +15453,54 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         graphql_router = _gql_create_router(state, _auth)
         _gql_add_graphiql_route(graphql_router, state, _auth)
         app.include_router(graphql_router, prefix="")
+
+    # Rust node component delivery is distinct from the controller's Python
+    # component manager above. Nodes pull only assigned releases with a
+    # dedicated per-node component_update_token.
+    try:
+        from node_component_distribution import (
+            NodeComponentReleaseStore as _NodeComponentReleaseStore,
+            build_router as _build_node_component_router,
+        )
+    except ImportError:
+        from .node_component_distribution import (
+            NodeComponentReleaseStore as _NodeComponentReleaseStore,
+            build_router as _build_node_component_router,
+        )
+    _node_component_store = _NodeComponentReleaseStore()
+    _component_catalog_signing_key = None
+    _component_catalog_key_path = os.environ.get("OZMA_COMPONENT_CATALOG_SIGNING_KEY", "").strip()
+    if _component_catalog_key_path:
+        try:
+            from transport import IdentityKeyPair as _IdentityKeyPair
+        except ImportError:
+            from .transport import IdentityKeyPair as _IdentityKeyPair
+        _key_bytes = Path(_component_catalog_key_path).expanduser().read_bytes()
+        if len(_key_bytes) != 64:
+            try:
+                _key_bytes = bytes.fromhex(_key_bytes.decode("ascii").strip())
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise RuntimeError("OZMA_COMPONENT_CATALOG_SIGNING_KEY must contain a 64-byte key or 128 hex characters") from exc
+        _component_catalog_signing_key = _IdentityKeyPair.from_private_bytes(_key_bytes)
+    _component_catalog_key_id = os.environ.get("OZMA_COMPONENT_CATALOG_KEY_ID", "controller").strip()
+    app.state.node_component_distribution = _node_component_store
+
+    def _require_node_component_admin(request: Request, scope: str) -> AuthContext:
+        # Publishing native libraries and provisioning node update credentials
+        # must never inherit the controller's development-mode auth bypass.
+        if not _auth.enabled:
+            raise HTTPException(503, "node component administration requires controller authentication")
+        return _require_scope(request, scope)
+
+    app.include_router(
+        _build_node_component_router(
+            _node_component_store,
+            _require_node_component_admin,
+            SCOPE_ADMIN,
+            _component_catalog_signing_key,
+            _component_catalog_key_id,
+        )
+    )
 
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"

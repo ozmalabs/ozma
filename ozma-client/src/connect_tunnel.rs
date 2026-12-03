@@ -41,8 +41,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::connect::{
-    canonical_device_id, is_canonical_quic_challenge, new_connect_registration_id, ConnectClient,
-    ConnectDeviceEnrollmentRequest, ConnectQuicIdentityChallenge, ConnectQuicIdentityProof,
+    new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
     ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
 };
 use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
@@ -661,18 +660,6 @@ impl LinuxConnectTunnel {
         }
     }
 
-    /// Create a proof for a fresh Connect challenge using the device's
-    /// persistent local QUIC identity. This does not activate QUIC or change
-    /// the current tunnel transport.
-    pub fn quic_identity_proof(
-        &self,
-        challenge: &ConnectQuicIdentityChallenge,
-    ) -> Result<ConnectQuicIdentityProof, ApiError> {
-        let device_id = canonical_device_id(&self.device_id)?;
-        let identity = load_quic_identity(&device_id)?;
-        build_quic_identity_proof(&identity, &device_id, challenge)
-    }
-
     /// Check both the live transport link and the configured controller
     /// health endpoint. This performs a new HTTP probe on every call.
     pub async fn status(&self) -> Result<LinuxConnectTunnelStatus, ApiError> {
@@ -1185,8 +1172,7 @@ fn parse_quic_pin(fingerprint: Option<&str>) -> Result<String, ConnectTunnelTran
 }
 
 fn load_quic_identity(device_id: &str) -> Result<MeshTlsIdentity, ApiError> {
-    let device_id = canonical_device_id(device_id)?;
-    let directory = connect_quic_state_directory(&device_id)?;
+    let directory = connect_quic_state_directory(device_id)?;
     MeshTlsIdentity::load_or_create(&directory, &format!("connect-{device_id}")).map_err(
         |error| {
             ApiError::new("client.connect-tunnel", error.to_string())
@@ -1201,34 +1187,9 @@ fn load_quic_identity(device_id: &str) -> Result<MeshTlsIdentity, ApiError> {
     )
 }
 
-fn build_quic_identity_proof(
-    identity: &MeshTlsIdentity,
-    device_id: &str,
-    challenge: &ConnectQuicIdentityChallenge,
-) -> Result<ConnectQuicIdentityProof, ApiError> {
-    if challenge.contract_version != 1 || !is_canonical_quic_challenge(&challenge.challenge) {
-        return Err(tunnel_error(
-            "Connect QUIC identity challenge is malformed.",
-        ));
-    }
-    let device_id = canonical_device_id(device_id)?;
-    let message = format!(
-        "ozmaconnect-quic-identity-v1\n{device_id}\n{}",
-        challenge.challenge
-    );
-    let (_, signature) = identity
-        .sign_message(message.as_bytes())
-        .map_err(|error| quic_error(error, "sign the Connect QUIC identity challenge"))?;
-    Ok(ConnectQuicIdentityProof {
-        contract_version: 1,
-        certificate_der_base64: BASE64.encode(identity.certificate_der()),
-        challenge: challenge.challenge.clone(),
-        signature_base64: BASE64.encode(signature),
-    })
-}
-
 fn connect_quic_state_directory(device_id: &str) -> Result<PathBuf, ApiError> {
-    let device_id = canonical_device_id(device_id)?;
+    Uuid::parse_str(device_id)
+        .map_err(|_| tunnel_error("Connect returned a non-UUID device ID."))?;
     let base = if let Some(path) = std::env::var_os(CONNECT_STATE_DIR_ENV) {
         PathBuf::from(path)
     } else if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
@@ -1428,71 +1389,6 @@ mod tests {
 
     fn identity(name: &str) -> MeshTlsIdentity {
         MeshTlsIdentity::generate(name).expect("generate mesh identity")
-    }
-
-    #[test]
-    fn quic_identity_proof_signs_the_canonical_connect_challenge_and_survives_reload() {
-        use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
-
-        let device_id = Uuid::new_v4().to_string();
-        let directory =
-            std::env::temp_dir().join(format!("ozma-connect-quic-proof-{}", Uuid::new_v4()));
-        let challenge = ConnectQuicIdentityChallenge {
-            contract_version: 1,
-            challenge: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x5a; 32]),
-            expires_at: "2030-01-01T00:00:30Z".to_owned(),
-        };
-        let identity = MeshTlsIdentity::load_or_create(&directory, &format!("connect-{device_id}"))
-            .expect("create persistent identity");
-        let first_proof = build_quic_identity_proof(&identity, &device_id, &challenge)
-            .expect("sign first challenge");
-        let reloaded = MeshTlsIdentity::load_or_create(&directory, &format!("connect-{device_id}"))
-            .expect("reload persistent identity");
-        let second_proof = build_quic_identity_proof(&reloaded, &device_id, &challenge)
-            .expect("sign challenge after reload");
-
-        assert_eq!(identity.fingerprint(), reloaded.fingerprint());
-        assert_eq!(
-            first_proof.certificate_der_base64,
-            second_proof.certificate_der_base64
-        );
-        let certificate = BASE64
-            .decode(&first_proof.certificate_der_base64)
-            .expect("decode certificate");
-        let (_, parsed) =
-            x509_parser::parse_x509_certificate(&certificate).expect("parse client certificate");
-        let signature = BASE64
-            .decode(&first_proof.signature_base64)
-            .expect("decode signature");
-        let message = format!(
-            "ozmaconnect-quic-identity-v1\n{device_id}\n{}",
-            challenge.challenge
-        );
-        let public_key = UnparsedPublicKey::new(
-            &ECDSA_P256_SHA256_ASN1,
-            parsed.public_key().subject_public_key.data.as_ref(),
-        );
-        public_key
-            .verify(message.as_bytes(), &signature)
-            .expect("verify Connect proof");
-        assert!(public_key
-            .verify(
-                b"ozmaconnect-quic-identity-v1\nwrong-device\nchallenge",
-                &signature
-            )
-            .is_err());
-        assert!(format!("{identity:?}").contains("<redacted>"));
-
-        std::fs::remove_dir_all(directory).expect("remove test identity");
-    }
-
-    #[test]
-    fn quic_identity_state_directory_uses_canonical_device_uuid() {
-        let device_id = Uuid::new_v4().to_string();
-        assert_eq!(
-            connect_quic_state_directory(&device_id.to_uppercase()).unwrap(),
-            connect_quic_state_directory(&device_id).unwrap()
-        );
     }
 
     fn relay_config(endpoint: SocketAddr, fingerprint: String) -> ValidatedQuicConfig {

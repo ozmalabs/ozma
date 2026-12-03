@@ -692,7 +692,7 @@ fn process_identity(process_id: u32) -> (Option<String>, Option<String>) {
     (executable_path, application_user_model_id)
 }
 
-pub(crate) fn application_user_model_id_for_process(
+fn application_user_model_id_for_process(
     process: windows::Win32::Foundation::HANDLE,
 ) -> Option<String> {
     let mut length = 0;

@@ -466,6 +466,11 @@ A managed network switch is a compound device with multiple Ethernet ports
 connected by a switching fabric. Network switches MUST report per-port status
 including link speed and PoE state.
 
+The shorthand `direction: source | sink` in the examples below represents
+two [directional graph ports](graph-primitives.md#port) sharing one physical
+connector or interface identity. Read speed, PoE state, and shared capacity
+at the interface scope; do not count them independently for both directions.
+
 ```yaml
 NetworkSwitchDevice:
   type: network_switch

@@ -745,7 +745,9 @@ fn resolve_capture(config: &NodeConfig) -> Result<Option<String>, String> {
                     return Err("--capture-provider virtual requires --profile vm".to_owned());
                 }
                 #[cfg(not(target_os = "linux"))]
-                return Err("--capture-provider virtual requires Linux V4L2 loopback support".to_owned());
+                return Err(
+                    "--capture-provider virtual requires Linux V4L2 loopback support".to_owned(),
+                );
                 if config.looking_glass_shm.is_some() || dbus_requested {
                     return Err(
                         "--capture-provider virtual conflicts with the D-Bus/Looking Glass display flags; \
@@ -1115,7 +1117,10 @@ fn validate_virtual_capture_label(label: &str) -> Result<(), String> {
     if valid {
         Ok(())
     } else {
-        Err("--virtual-capture-card-label must be 1-48 ASCII letters, digits, spaces, '-' or '_'".to_owned())
+        Err(
+            "--virtual-capture-card-label must be 1-48 ASCII letters, digits, spaces, '-' or '_'"
+                .to_owned(),
+        )
     }
 }
 
@@ -1742,9 +1747,12 @@ impl NodeConfig {
         if self.vnc_fps == 0 {
             return Err("--vnc-fps must be greater than zero".to_owned());
         }
-        if self.provider_overrides.capture.as_deref().is_some_and(|provider| {
-            provider.trim().eq_ignore_ascii_case("virtual")
-        }) {
+        if self
+            .provider_overrides
+            .capture
+            .as_deref()
+            .is_some_and(|provider| provider.trim().eq_ignore_ascii_case("virtual"))
+        {
             validate_virtual_capture_label(&self.virtual_capture_card_label)?;
         }
         let vnc_server_configured = self.vnc_bind.is_some()
@@ -2760,14 +2768,20 @@ mod tests {
         assert!(config.vm_providers().unwrap_err().contains("--vnc-host"));
         config.vnc_host = Some("127.0.0.1".into());
         config.vnc_port = Some(5902);
-        assert_eq!(config.vm_providers().unwrap().capture.as_deref(), Some("virtual"));
+        assert_eq!(
+            config.vm_providers().unwrap().capture.as_deref(),
+            Some("virtual")
+        );
 
         config.profile = NodeProfile::Hardware;
         assert!(config.vm_providers().unwrap_err().contains("--profile vm"));
 
         let mut missing_host = vm_config_with_overrides("virtual", "", "");
         missing_host.vnc_port = Some(5902);
-        assert!(missing_host.vm_providers().unwrap_err().contains("--vnc-host"));
+        assert!(missing_host
+            .vm_providers()
+            .unwrap_err()
+            .contains("--vnc-host"));
     }
 
     #[test]
@@ -2776,7 +2790,10 @@ mod tests {
         config.vnc_host = Some("127.0.0.1".into());
         config.vnc_port = Some(5902);
         config.capture_device = Some("/dev/video12".into());
-        assert!(config.vm_providers().unwrap_err().contains("set from the successful"));
+        assert!(config
+            .vm_providers()
+            .unwrap_err()
+            .contains("set from the successful"));
 
         let mut config = vm_config_with_overrides("virtual", "", "");
         config.vnc_host = Some("127.0.0.1".into());
@@ -2786,7 +2803,10 @@ mod tests {
 
         let mut config = test_config(NodeProfile::Vm);
         config.virtual_capture_device_number = Some(22);
-        assert!(config.vm_providers().unwrap_err().contains("require --capture-provider virtual"));
+        assert!(config
+            .vm_providers()
+            .unwrap_err()
+            .contains("require --capture-provider virtual"));
     }
 
     #[test]

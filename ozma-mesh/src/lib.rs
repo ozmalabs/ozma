@@ -120,9 +120,8 @@ pub use quic_tunnel::{
     mesh_quic_bind_addr_from_env, parse_mesh_quic_bind, MeshQuicConfig, MeshQuicTrustConfig,
     MeshQuicTrustMode, MeshTlsIdentity, QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector,
     QuicTunnelListener, TrustedMeshPeer, DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV,
-    MESH_QUIC_CA_CERT_FILE, MESH_QUIC_CERT_FILE, MESH_QUIC_CSR_FILE, MESH_QUIC_ISSUER_FILE,
-    MESH_QUIC_KEY_FILE, MESH_QUIC_NEXT_KEY_FILE, MESH_QUIC_PORT_ENV, QUIC_TUNNEL_HEADER_LEN,
-    QUIC_TUNNEL_VERSION,
+    MESH_QUIC_CERT_FILE, MESH_QUIC_ISSUER_FILE, MESH_QUIC_KEY_FILE, MESH_QUIC_PORT_ENV,
+    QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
 };
 #[cfg(feature = "quic")]
 pub use relay::{

@@ -7,20 +7,19 @@
 
 mod artifact;
 pub mod dbc_import;
-pub mod devicetree_import;
 pub mod ddsl_import;
+pub mod devicetree_import;
 mod execute;
 mod model;
 pub mod svd_import;
+pub mod timed_io;
 mod validate;
 
 pub use artifact::{
-    catalog_signing_payload, compile, decode_artifact, decode_catalog_manifest,
-    is_valid_signer_key_id, parse_revoked_key, parse_revoked_signature, parse_trusted_key,
-    sign_artifact, sign_catalog_manifest, signing_public_key, ArtifactError, ArtifactSignature,
-    CatalogEntry, CatalogManifest, CatalogSignature, CompiledArtifact, TrustedKey,
-    ARTIFACT_SIGNATURE_DOMAIN, CATALOG_MANIFEST_VERSION, CATALOG_SIGNATURE_DOMAIN,
-    DEVICE_ARTIFACT_VERSION, DEVICE_RUNTIME_ABI, MAX_ARTIFACT_BYTES, MAX_SIGNER_KEY_ID_BYTES,
+    compile, decode_artifact, is_valid_signer_key_id, parse_trusted_key, sign_artifact,
+    signing_public_key, ArtifactError, ArtifactSignature, CompiledArtifact,
+    ARTIFACT_SIGNATURE_DOMAIN, DEVICE_ARTIFACT_VERSION, DEVICE_RUNTIME_ABI, MAX_ARTIFACT_BYTES,
+    MAX_SIGNER_KEY_ID_BYTES,
 };
 pub use execute::{
     execute_control, execute_init, execute_sample, BusAction, DeviceInstance, DeviceIo,

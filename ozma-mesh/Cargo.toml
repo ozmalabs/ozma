@@ -9,7 +9,7 @@ license     = "AGPL-3.0-only"
 default = ["quic"]
 # IP-over-QUIC tunnel dataplane (quinn + rustls). The WireGuard path and the
 # transport selection model are always compiled.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:x509-parser", "dep:ozma-turn", "ozma-turn/relay-socket"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:ozma-turn", "ozma-turn/relay-socket"]
 # Linux TUN bridge for a MeshLink (uses the existing bounded packet pump).
 tun = ["quic"]
 
@@ -24,11 +24,9 @@ ozma-turn    = { path = "../ozma-turn", features = ["tcp", "tls"], optional = tr
 rustls       = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "logging"] }
 # Mesh QUIC identity provisioning: self-signed fallback, optional mesh CA,
 # node certificate issuance and rotation.
-rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
+rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "x509-parser"] }
 # Certificate validity windows for CA-issued node identities.
 time         = { version = "0.3", optional = true, default-features = false, features = ["std"] }
-# Controller-issued leaf/CA validation (chain, SAN, validity) before persisting.
-x509-parser  = { version = "0.16", optional = true, default-features = false }
 
 # mDNS advertising / browsing (_ozma._udp.local)
 libmdns      = "0.7"
@@ -89,16 +87,6 @@ path = "tests/quic_relay.rs"
 required-features = ["quic"]
 
 [[test]]
-name = "live_turn"
-path = "tests/live_turn.rs"
-required-features = ["quic"]
-
-[[test]]
 name = "quic_ca"
 path = "tests/quic_ca.rs"
-required-features = ["quic"]
-
-[[test]]
-name = "quic_enrollment"
-path = "tests/quic_enrollment.rs"
 required-features = ["quic"]

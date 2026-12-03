@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -627,10 +627,7 @@ pub trait HardwareCollector: Send {
 pub struct LinuxHardwareCollector {
     prev_net: HashMap<String, (u64, u64, f64)>,
     prev_disk: HashMap<String, (u64, u64, f64)>,
-    rapl_root: PathBuf,
 }
-
-const RAPL_SAMPLE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
 const MAX_SYSFS_TEXT_BYTES: usize = 64 * 1024;
 // Hwmon labels are local filesystem input. Keep a malformed label such as
@@ -650,14 +647,7 @@ impl LinuxHardwareCollector {
         Self {
             prev_net: HashMap::new(),
             prev_disk: HashMap::new(),
-            rapl_root: PathBuf::from("/sys/class/powercap"),
         }
-    }
-
-    #[cfg(test)]
-    fn with_rapl_root(mut self, root: impl Into<PathBuf>) -> Self {
-        self.rapl_root = root.into();
-        self
     }
 
     fn get_timestamp(&self) -> f64 {
@@ -678,14 +668,6 @@ impl LinuxHardwareCollector {
             bail!("File exceeds {} byte limit: {}", MAX_SYSFS_TEXT_BYTES, path);
         }
         String::from_utf8(bytes).with_context(|| format!("File is not valid UTF-8: {}", path))
-    }
-
-    fn read_rapl_counter(&self, path: &Path) -> Option<u64> {
-        self.read_file_to_string(path.to_str()?)
-            .ok()?
-            .trim()
-            .parse::<u64>()
-            .ok()
     }
 
     fn read_file_to_int(&self, path: &str) -> Result<i64> {
@@ -1213,7 +1195,9 @@ impl LinuxHardwareCollector {
     }
 
     fn read_rapl_power(&self) -> Result<(f32, f32, f32, f32)> {
-        if !self.rapl_root.exists() {
+        let rapl_base = "/sys/class/powercap";
+
+        if !Path::new(rapl_base).exists() {
             return Ok((0.0, 0.0, 0.0, 0.0));
         }
 
@@ -1222,8 +1206,9 @@ impl LinuxHardwareCollector {
         let mut uncore = 0.0;
         let mut dram = 0.0;
 
-        let paths = fs::read_dir(&self.rapl_root)?;
-        for entry in paths.flatten() {
+        let paths = fs::read_dir(rapl_base)?;
+        for entry in paths {
+            let entry = entry?;
             let path = entry.path();
 
             if !path.is_dir() {
@@ -1233,38 +1218,37 @@ impl LinuxHardwareCollector {
             let name_path = path.join("name");
             let energy_path = path.join("energy_uj");
 
-            let Ok(name) = self.read_file_to_string(name_path.to_str().unwrap_or("")) else {
-                continue;
-            };
-            let name = name.trim().to_ascii_lowercase();
-            if name.is_empty() {
+            if !name_path.exists() || !energy_path.exists() {
                 continue;
             }
-            let Some(energy_start) = self.read_rapl_counter(&energy_path) else {
-                continue;
-            };
-            let max_energy_range = self.read_rapl_counter(&path.join("max_energy_range_uj"));
 
-            // Keep the existing bounded 100 ms sample interval. Invalid
-            // counters are skipped rather than becoming negative/fabricated power.
-            std::thread::sleep(RAPL_SAMPLE_INTERVAL);
-            let Some(energy_end) = self.read_rapl_counter(&energy_path) else {
-                continue;
-            };
-            let Some(delta_uj) = rapl_energy_delta_uj(energy_start, energy_end, max_energy_range)
-            else {
-                continue;
-            };
-            let Some(power) = rapl_delta_to_watts(delta_uj, RAPL_SAMPLE_INTERVAL) else {
-                continue;
-            };
+            let name = self
+                .read_file_to_string(name_path.to_str().unwrap_or(""))?
+                .trim()
+                .to_string();
 
-            match rapl_domain_index(&name) {
-                Some(0) => pkg += power,
-                Some(1) => core += power,
-                Some(2) => uncore += power,
-                Some(3) => dram += power,
-                _ => {}
+            // Sample energy over 100ms for instantaneous power
+            if let Ok(e1_str) = self.read_file_to_string(energy_path.to_str().unwrap_or("")) {
+                if let Ok(e1) = e1_str.trim().parse::<f64>() {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+
+                    if let Ok(e2_str) = self.read_file_to_string(energy_path.to_str().unwrap_or(""))
+                    {
+                        if let Ok(e2) = e2_str.trim().parse::<f64>() {
+                            let power = ((e2 - e1) / 1e5) as f32; // uj/0.1s → watts
+
+                            if name.contains("package") && !name.contains("core") {
+                                pkg += power;
+                            } else if name.contains("core") {
+                                core += power;
+                            } else if name.contains("uncore") {
+                                uncore += power;
+                            } else if name.contains("dram") {
+                                dram += power;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -2701,45 +2685,6 @@ impl LinuxHardwareCollector {
     }
 }
 
-fn rapl_energy_delta_uj(start: u64, end: u64, max_energy_range: Option<u64>) -> Option<u64> {
-    if end >= start {
-        return Some(end - start);
-    }
-
-    let max = max_energy_range?;
-    if max == 0 || start >= max || end >= max {
-        return None;
-    }
-    max.checked_sub(start)?.checked_add(end)
-}
-
-fn rapl_delta_to_watts(delta_uj: u64, interval: std::time::Duration) -> Option<f32> {
-    let seconds = interval.as_secs_f64();
-    if seconds <= 0.0 {
-        return None;
-    }
-    let watts = (delta_uj as f64 / 1_000_000.0) / seconds;
-    if !watts.is_finite() || watts < 0.0 || watts > f32::MAX as f64 {
-        return None;
-    }
-    Some(watts as f32)
-}
-
-fn rapl_domain_index(name: &str) -> Option<usize> {
-    let name = name.to_ascii_lowercase();
-    if name.contains("uncore") {
-        Some(2)
-    } else if name.contains("package") && !name.contains("core") {
-        Some(0)
-    } else if name.contains("core") {
-        Some(1)
-    } else if name.contains("dram") {
-        Some(3)
-    } else {
-        None
-    }
-}
-
 /// Convert SMART defect counters into a bounded health penalty.
 ///
 /// SMART values come from device-provided JSON and may be arbitrarily large;
@@ -2854,117 +2799,10 @@ impl HardwareInfoCollector {
 mod tests {
     use super::{
         bounded_command_output, counter_rate_mbs, parse_cache_kb, read_bounded_system_text,
-        rapl_delta_to_watts, rapl_domain_index, rapl_energy_delta_uj, sector_count_to_bytes,
-        smart_health_penalty, smartctl_status_allows_json, BatteryInfo, LinuxHardwareCollector,
-        MAX_SYSFS_TEXT_BYTES, RAPL_SAMPLE_INTERVAL,
+        sector_count_to_bytes, smart_health_penalty, smartctl_status_allows_json, BatteryInfo,
+        LinuxHardwareCollector, MAX_SYSFS_TEXT_BYTES,
     };
     use std::fs;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-    fn rapl_fixture_root() -> std::path::PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!("ozma-rapl-test-{}-{nonce}", std::process::id()))
-    }
-
-    #[test]
-    fn rapl_domains_are_named_and_uncore_is_not_misclassified_as_core() {
-        assert_eq!(rapl_domain_index("package-0"), Some(0));
-        assert_eq!(rapl_domain_index("core"), Some(1));
-        assert_eq!(rapl_domain_index("uncore"), Some(2));
-        assert_eq!(rapl_domain_index("dram"), Some(3));
-        assert_eq!(rapl_domain_index("gpu"), None);
-    }
-
-    #[test]
-    fn rapl_missing_or_malformed_domain_files_are_skipped() {
-        let root = rapl_fixture_root();
-        fs::create_dir_all(root.join("missing-name")).unwrap();
-        fs::write(root.join("missing-name/energy_uj"), "10\n").unwrap();
-        fs::create_dir_all(root.join("missing-energy")).unwrap();
-        fs::write(root.join("missing-energy/name"), "package-0\n").unwrap();
-        fs::create_dir_all(root.join("malformed-counter")).unwrap();
-        fs::write(root.join("malformed-counter/name"), "dram\n").unwrap();
-        fs::write(root.join("malformed-counter/energy_uj"), "not-a-counter\n").unwrap();
-
-        let values = LinuxHardwareCollector::new()
-            .with_rapl_root(&root)
-            .read_rapl_power()
-            .unwrap();
-        let _ = fs::remove_dir_all(&root);
-        assert_eq!(values, (0.0, 0.0, 0.0, 0.0));
-        assert!([values.0, values.1, values.2, values.3]
-            .into_iter()
-            .all(|value| value.is_finite() && value >= 0.0));
-    }
-
-    #[test]
-    fn rapl_counter_wrap_uses_max_energy_range_and_stays_nonnegative() {
-        let root = rapl_fixture_root();
-        let domain = root.join("intel-rapl:0");
-        fs::create_dir_all(&domain).unwrap();
-        fs::write(domain.join("name"), "package-0\n").unwrap();
-        fs::write(domain.join("energy_uj"), "95\n").unwrap();
-        fs::write(domain.join("max_energy_range_uj"), "100\n").unwrap();
-
-        let update_path = domain.join("energy_uj");
-        let updater = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(20));
-            fs::write(update_path, "5\n").unwrap();
-        });
-        let values = LinuxHardwareCollector::new()
-            .with_rapl_root(&root)
-            .read_rapl_power()
-            .unwrap();
-        updater.join().unwrap();
-        let _ = fs::remove_dir_all(&root);
-
-        let expected = rapl_delta_to_watts(10, RAPL_SAMPLE_INTERVAL).unwrap();
-        assert!((values.0 - expected).abs() < 0.000001, "{values:?} vs {expected}");
-        assert_eq!((values.1, values.2, values.3), (0.0, 0.0, 0.0));
-        assert!([values.0, values.1, values.2, values.3]
-            .into_iter()
-            .all(|value| value.is_finite() && value >= 0.0));
-    }
-
-    #[test]
-    fn rapl_decreasing_counter_with_malformed_range_is_omitted() {
-        let root = rapl_fixture_root();
-        let domain = root.join("intel-rapl:0");
-        fs::create_dir_all(&domain).unwrap();
-        fs::write(domain.join("name"), "dram\n").unwrap();
-        fs::write(domain.join("energy_uj"), "95\n").unwrap();
-        fs::write(domain.join("max_energy_range_uj"), "invalid\n").unwrap();
-
-        let update_path = domain.join("energy_uj");
-        let updater = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(20));
-            fs::write(update_path, "5\n").unwrap();
-        });
-        let values = LinuxHardwareCollector::new()
-            .with_rapl_root(&root)
-            .read_rapl_power()
-            .unwrap();
-        updater.join().unwrap();
-        let _ = fs::remove_dir_all(&root);
-
-        assert_eq!(values, (0.0, 0.0, 0.0, 0.0));
-        assert!([values.0, values.1, values.2, values.3]
-            .into_iter()
-            .all(|value| value.is_finite() && value >= 0.0));
-    }
-
-    #[test]
-    fn rapl_decrease_without_valid_range_is_skipped() {
-        assert_eq!(rapl_energy_delta_uj(95, 5, None), None);
-        assert_eq!(rapl_energy_delta_uj(95, 5, Some(0)), None);
-        assert_eq!(rapl_energy_delta_uj(95, 5, Some(90)), None);
-        assert_eq!(rapl_energy_delta_uj(95, 5, Some(100)), Some(10));
-        assert_eq!(rapl_energy_delta_uj(5, 95, None), Some(90));
-        assert_eq!(rapl_delta_to_watts(1, Duration::ZERO), None);
-    }
 
     #[test]
     fn sysfs_text_reader_rejects_oversized_files() {

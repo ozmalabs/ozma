@@ -151,6 +151,7 @@ language changes (e.g., Rust migration via PyO3).
 | Document | Description |
 |----------|-------------|
 | [Audio Routing](audio.md) | Mix buses, monitor controller, insert chains, cue sends, spatial audio, metering, PipeWire integration. |
+| [Media Routing](media.md) | Content resolution, playback sessions, receivers, and control without carrying the media. |
 
 ### Security
 
@@ -174,6 +175,17 @@ language changes (e.g., Rust migration via PyO3).
 | Document | Description |
 |----------|-------------|
 | [Appendices](appendices.md) | Worked examples: gaming scenario switch, format negotiation, intent composition. |
+
+### Related architecture and implementation notes
+
+| Document | Description |
+|----------|-------------|
+| [System architecture](../architecture.md) | How routing, device description, control, and the other fabric domains fit together. |
+| [Network IR proposal](../network-ir.md) | Extends existing network-device and segmentation models with portable topology, flow policy, and target adapter semantics. |
+| [Setup intent preview](intent-entry-preview.md) | Current local phrase-to-intent suggestion and its limits. |
+| [Windows audio driver evaluation](windows-audio-driver-evaluation.md) | Driver candidates, qualification and distribution evidence. |
+| [Windows audio implementation plan](windows-audio-implementation-plan.md) | Implementation progress and platform acceptance milestones. |
+| [Windows default audio policy audit](windows-default-policy-audit.md) | Platform API limits and release gate. |
 
 ---
 

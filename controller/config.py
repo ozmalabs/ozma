@@ -80,19 +80,6 @@ class Config:
     # historical iceServers: [] behavior. TURN credentials are client-visible by
     # design; do not log this value.
     webrtc_ice_servers: str = ""
-    # Native QUIC/TURN credential issuance. Comma-separated turn:/turns: URLs,
-    # the coturn `static-auth-secret`, and the credential lifetime. The secret
-    # is never returned by the API or logged.
-    turn_servers: str = ""
-    turn_secret: str = ""
-    turn_ttl_seconds: int = 3600
-    # Controller X.509 mesh CA for QUIC tunnel identities. Disabled by default;
-    # setting OZMA_MESH_CA_DIR enables it, or OZMA_MESH_CA_ENABLED=1 uses the
-    # default controller state directory. The CA private key never leaves the
-    # controller and is written 0600 inside a 0700 directory.
-    mesh_ca_dir: str = ""
-    mesh_ca_validity_days: int = 90
-    mesh_ca_enabled: bool = False
     # Read-only supervisor status document URL, for example
     # http://127.0.0.1:9555/status. Empty disables the controller multi-VM view.
     # The controller never appends routes or probes the supervisor's children.
@@ -171,16 +158,6 @@ class Config:
             node_api_token=os.environ.get("OZMA_NODE_API_TOKEN", ""),
             node_token_store=os.environ.get("OZMA_NODE_TOKEN_STORE", ""),
             webrtc_ice_servers=os.environ.get("OZMA_WEBRTC_ICE_SERVERS", ""),
-            turn_servers=os.environ.get("OZMA_TURN_SERVERS", ""),
-            turn_secret=os.environ.get("OZMA_TURN_SECRET", ""),
-            turn_ttl_seconds=int(os.environ.get("OZMA_TURN_TTL_SECONDS", "3600")),
-            mesh_ca_dir=os.environ.get("OZMA_MESH_CA_DIR", ""),
-            mesh_ca_validity_days=int(os.environ.get("OZMA_MESH_CA_VALIDITY_DAYS", "90")),
-            mesh_ca_enabled=(
-                os.environ.get("OZMA_MESH_CA_ENABLED", "").lower() in ("1", "true", "yes", "on")
-                if os.environ.get("OZMA_MESH_CA_ENABLED") is not None
-                else bool(os.environ.get("OZMA_MESH_CA_DIR", "").strip())
-            ),
             supervisor_status_url=os.environ.get("OZMA_SUPERVISOR_STATUS_URL", ""),
             supervisor_status_token=os.environ.get("OZMA_SUPERVISOR_STATUS_TOKEN", ""),
             keyboard_device=os.environ.get("OZMA_KBD_DEVICE"),

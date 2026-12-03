@@ -8,10 +8,10 @@ use super::gpio::{self, GpioPulseRequest, GpioSetRequest};
 use super::i2c::{I2cRdwrMessageRequest, I2cRdwrRequest};
 use super::pwm::PwmSetRequest;
 use super::spi::SpiTransferRequest;
-use super::{BusState, encode_hex, parse_hex_bytes};
+use super::{encode_hex, parse_hex_bytes, BusState};
 use crate::serial::{SerialParity, SerialService, SerialWriteRequest};
-use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use ozma_device_ir::{
     Bus, BusAction, BusBinding, CompiledArtifact, DeviceInstance, DeviceIo, ExecutionError,
     ExecutionResult, Parity, Value,
@@ -170,6 +170,12 @@ impl BusStateIo {
                         data.len()
                     ));
                 }
+                // Establish the receive baseline before sending the command. A
+                // fast peripheral may answer before the following read action
+                // initializes its cursor; starting at the then-current buffer
+                // end would discard that response.
+                self.uart_cursors
+                    .insert(binding.id.clone(), service.status().buffer.end);
                 service
                     .write(SerialWriteRequest {
                         text: None,
@@ -297,14 +303,19 @@ impl BusStateIo {
                         *cursor = response.next;
                         return Err("serial read returned an inconsistent byte count".into());
                     }
-                    if let Some(index) = bytes.windows(sync_prefix.len()).position(|window| window == sync_prefix) {
+                    if let Some(index) = bytes
+                        .windows(sync_prefix.len())
+                        .position(|window| window == sync_prefix)
+                    {
                         if index > max_scan_bytes {
                             *cursor = start.saturating_add(max_scan_bytes as u64);
                             return Err("UART frame sync prefix not found within scan limit".into());
                         }
                         if bytes.len() >= index.saturating_add(frame_length) {
                             *cursor = start.saturating_add((index + frame_length) as u64);
-                            return Ok(Some(Value::Bytes(bytes[index..index + frame_length].to_vec())));
+                            return Ok(Some(Value::Bytes(
+                                bytes[index..index + frame_length].to_vec(),
+                            )));
                         }
                     } else if bytes.len() >= max_scan_bytes.saturating_add(sync_prefix.len()) {
                         *cursor = start.saturating_add(max_scan_bytes as u64);
@@ -883,7 +894,9 @@ impl DeviceIo for BusStateIo {
             Bus::Adc { .. } => self.adc_transaction(binding, action),
             Bus::Pwm { .. } => self.pwm_transaction(binding, action),
             Bus::OneWire { .. } => self.onewire_transaction(binding, action),
-            Bus::Typec {} => Err("Type-C binding requires the fixed Linux Type-C sysfs adapter".into()),
+            Bus::Typec {} => {
+                Err("Type-C binding requires the fixed Linux Type-C sysfs adapter".into())
+            }
         }
     }
 
@@ -917,7 +930,7 @@ fn read_message(length: usize, ten_bit: bool) -> I2cRdwrMessageRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{BusConfig, BusError, can, gpio, i2c, spi};
+    use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError};
     use std::collections::VecDeque;
     use std::fs;
     use std::path::Path;
@@ -1175,9 +1188,8 @@ mod tests {
     #[test]
     fn uart_frame_scans_noise_with_overlapping_prefix_and_returns_exact_frame() {
         let service = fake_uart_service(&[0x00, 0xaa, 0xaa, 0xaa, 0xab, 1, 2]);
-        let mut io =
-            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
-                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+            .with_serial_services(BTreeMap::from([("uart".into(), service)]));
         io.uart_cursors.insert("uart".into(), 0);
         let frame = io
             .perform(&uart_binding(), uart_frame_action(4, 100))
@@ -1190,9 +1202,8 @@ mod tests {
     fn uart_frame_matches_prefix_split_across_serial_reads() {
         let service = fake_uart_service(&[0, 0xaa, 0xaa]);
         let incoming = service.clone();
-        let mut io =
-            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
-                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+            .with_serial_services(BTreeMap::from([("uart".into(), service)]));
         io.uart_cursors.insert("uart".into(), 0);
         let writer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(10));
@@ -1208,9 +1219,8 @@ mod tests {
     #[test]
     fn uart_frame_scan_overflow_advances_cursor_only_by_scan_budget() {
         let service = fake_uart_service(&[0, 0, 0xaa, 0xaa, 0xab, 1, 2]);
-        let mut io =
-            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
-                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+            .with_serial_services(BTreeMap::from([("uart".into(), service)]));
         io.uart_cursors.insert("uart".into(), 0);
         let error = io
             .perform(&uart_binding(), uart_frame_action(1, 100))
@@ -1222,9 +1232,8 @@ mod tests {
     #[test]
     fn uart_frame_timeout_after_prefix_advances_past_partial_buffer() {
         let service = fake_uart_service(&[0, 0xaa, 0xaa, 0xab, 1]);
-        let mut io =
-            BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
-                .with_serial_services(BTreeMap::from([("uart".into(), service)]));
+        let mut io = BusStateIo::new(state_with_config(BusConfig::default()), BTreeMap::new())
+            .with_serial_services(BTreeMap::from([("uart".into(), service)]));
         io.uart_cursors.insert("uart".into(), 0);
         let error = io
             .perform(&uart_binding(), uart_frame_action(4, 1))
@@ -1385,10 +1394,6 @@ mod tests {
             },
         )
         .unwrap();
-        let error = io
-            .perform(&gpio_binding("gpiochip0", 4), BusAction::GpioRead)
-            .unwrap_err();
-        assert!(error.contains("allowlisted as an input"));
         assert_eq!(
             calls.lock().unwrap().as_slice(),
             [

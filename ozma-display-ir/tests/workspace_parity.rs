@@ -51,7 +51,11 @@ fn magicmirror_regions_and_pages_parity() {
 
     let mut pages = PageGroupSpec {
         id: "mmm-pages".to_owned(),
-        pages: vec!["home".to_owned(), "weather".to_owned(), "calendar".to_owned()],
+        pages: vec![
+            "home".to_owned(),
+            "weather".to_owned(),
+            "calendar".to_owned(),
+        ],
         active_index: 0,
         rotate_interval_sec: 30,
     };

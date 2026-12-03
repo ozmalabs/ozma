@@ -1,0 +1,91 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="fabric" name="Ozma Fabric">
+    <mxGraphModel grid="1" page="0" defaultFontFamily="Inter">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="background" value="" style="fillColor=#050505;strokeColor=none;" vertex="1" parent="1"><mxGeometry width="1100" height="585" as="geometry"/></mxCell>
+        <mxCell id="title" value="&lt;b&gt;Ozma Fabric&lt;/b&gt;&lt;br&gt;Logical domains and their relationships" style="text;html=1;align=left;fontFamily=Inter;fontSize=24;fontColor=#f0fdf6;" vertex="1" parent="1"><mxGeometry x="40" y="25" width="1020" height="72" as="geometry"/></mxCell>
+        <mxCell id="resources-plan" value="informs" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#4ae0a4;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="resources" target="plan"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="plan-app" value="binds" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#4ae0a4;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="plan" target="app"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="app-present" value="presents via" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#5b9aff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="app" target="present"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="interaction-app" value="acts on" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#a78bfa;exitX=1;exitY=0.35;entryX=0;entryY=0.8;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="interaction" target="app"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="plan-interaction" value="requests admission" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#a78bfa;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="plan" target="interaction"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="platform-resources" value="exposes capabilities" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#4ae0a4;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="platform" target="resources"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="net-platform" value="connects participants" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;strokeColor=#5b9aff;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="net" target="platform"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="resources" value="&lt;b&gt;Resource Graph&lt;/b&gt;&lt;br&gt;Devices · services · capabilities" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="130" width="250" height="82" as="geometry"/></mxCell>
+        <mxCell id="plan" value="&lt;b&gt;Intent, Planning, and Authority&lt;/b&gt;&lt;br&gt;Outcome · plan · admission" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0a2018;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="410" y="130" width="280" height="82" as="geometry"/></mxCell>
+        <mxCell id="app" value="&lt;b&gt;Application and State&lt;/b&gt;&lt;br&gt;Definition · instance · window" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="810" y="130" width="250" height="82" as="geometry"/></mxCell>
+        <mxCell id="platform" value="&lt;b&gt;Device Platform&lt;/b&gt;&lt;br&gt;Device Specification&lt;br&gt;Ozma Core · HAL · Device IR" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="300" width="250" height="82" as="geometry"/></mxCell>
+        <mxCell id="interaction" value="&lt;b&gt;Interaction&lt;/b&gt;&lt;br&gt;Endpoint · focus · input grant" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#221838;strokeColor=#a78bfa;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="410" y="300" width="280" height="82" as="geometry"/></mxCell>
+        <mxCell id="present" value="&lt;b&gt;Presentation&lt;/b&gt;&lt;br&gt;Representation · output binding" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="810" y="300" width="250" height="82" as="geometry"/></mxCell>
+        <mxCell id="net" value="&lt;b&gt;Connectivity and Network Management&lt;/b&gt;&lt;br&gt;Ozma mesh · proposed Network IR" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="460" width="355" height="74" as="geometry"/></mxCell>
+        <mxCell id="legend" value="Arrows show selected relationships between domains.&lt;br&gt;Neither the domains nor the arrows prescribe a deployment topology." style="text;html=1;align=left;fontFamily=Inter;fontSize=16;fontColor=#8aaa97;" vertex="1" parent="1"><mxGeometry x="455" y="467" width="605" height="60" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="presentation" name="Presentation continuum">
+    <mxGraphModel grid="1" page="0" defaultFontFamily="Inter">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="background" value="" style="fillColor=#050505;strokeColor=none;" vertex="1" parent="1"><mxGeometry width="1100" height="450" as="geometry"/></mxCell>
+        <mxCell id="title" value="&lt;b&gt;Presentation continuum&lt;/b&gt;&lt;br&gt;One logical window, multiple possible representations" style="text;html=1;align=left;fontFamily=Inter;fontSize=24;fontColor=#f0fdf6;" vertex="1" parent="1"><mxGeometry x="40" y="25" width="1020" height="72" as="geometry"/></mxCell>
+        <mxCell id="choices" value="&lt;b&gt;Representation choices&lt;/b&gt;&lt;br&gt;Pixels · encoded video · drawing commands · scene · generated native UI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=18;" vertex="1" parent="1"><mxGeometry x="40" y="128" width="1020" height="80" as="geometry"/></mxCell>
+        <mxCell id="location" value="&lt;b&gt;Execution placement&lt;/b&gt;&lt;br&gt;Which participant runs the transform?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="249" width="320" height="75" as="geometry"/></mxCell>
+        <mxCell id="output" value="&lt;b&gt;Presentation binding&lt;/b&gt;&lt;br&gt;Where is the window shown?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="390" y="249" width="320" height="75" as="geometry"/></mxCell>
+        <mxCell id="input" value="&lt;b&gt;Interaction grant&lt;/b&gt;&lt;br&gt;Which endpoint can act on it?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#221838;strokeColor=#a78bfa;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="740" y="249" width="320" height="75" as="geometry"/></mxCell>
+        <mxCell id="legend" value="Choices can coexist in one window. They are not conversion stages.&lt;br&gt;Changing representation, placement, or input does not have to move the app runtime." style="text;html=1;align=left;fontFamily=Inter;fontSize=16;fontColor=#8aaa97;" vertex="1" parent="1"><mxGeometry x="40" y="353" width="1020" height="64" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="device" name="Device description and execution">
+    <mxGraphModel grid="1" page="0" defaultFontFamily="Inter">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="bg" style="fillColor=#050505;strokeColor=none;" vertex="1" parent="1"><mxGeometry width="1100" height="440" as="geometry"/></mxCell>
+        <mxCell id="title" value="&lt;b&gt;Device description and execution&lt;/b&gt;&lt;br&gt;A model can be described before Ozma can operate it" style="text;html=1;align=left;fontFamily=Inter;fontSize=24;fontColor=#f0fdf6;" vertex="1" parent="1"><mxGeometry x="40" y="25" width="1020" height="72" as="geometry"/></mxCell>
+        <mxCell id="match" value="model match" style="endArrow=block;strokeColor=#4ae0a4;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="spec" target="device"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ports" value="publishes ports" style="endArrow=block;strokeColor=#5b9aff;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="device" target="graph"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="bind" value="binds operations" style="endArrow=block;strokeColor=#a78bfa;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="ir" target="runtime"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="spec" value="&lt;b&gt;Device Specification&lt;/b&gt;&lt;br&gt;Keyboard · mouse · dock · router" style="rounded=1;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="140" width="250" height="78" as="geometry"/></mxCell>
+        <mxCell id="device" value="&lt;b&gt;Discovered device instance&lt;/b&gt;&lt;br&gt;Identity · attachment · live state" style="rounded=1;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="420" y="140" width="260" height="78" as="geometry"/></mxCell>
+        <mxCell id="graph" value="&lt;b&gt;Resource Graph&lt;/b&gt;&lt;br&gt;Capabilities with provenance" style="rounded=1;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="810" y="140" width="250" height="78" as="geometry"/></mxCell>
+        <mxCell id="ir" value="&lt;b&gt;Optional Device IR&lt;/b&gt;&lt;br&gt;Bounded hardware behaviour" style="rounded=1;html=1;fillColor=#221838;strokeColor=#a78bfa;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="296" width="250" height="78" as="geometry"/></mxCell>
+        <mxCell id="runtime" value="&lt;b&gt;Runtime and target HAL&lt;/b&gt;&lt;br&gt;Explicit hardware bindings" style="rounded=1;html=1;fillColor=#221838;strokeColor=#a78bfa;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="420" y="296" width="260" height="78" as="geometry"/></mxCell>
+        <mxCell id="note" value="Standard drivers can provide behaviour directly. A catalog match does not grant control." style="text;html=1;whiteSpace=wrap;align=left;fontFamily=Inter;fontSize=16;fontColor=#8aaa97;" vertex="1" parent="1"><mxGeometry x="810" y="296" width="250" height="78" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="activation" name="Intent to active session">
+    <mxGraphModel grid="1" page="0" defaultFontFamily="Inter">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="bg" style="fillColor=#050505;strokeColor=none;" vertex="1" parent="1"><mxGeometry width="1100" height="380" as="geometry"/></mxCell>
+        <mxCell id="title" value="&lt;b&gt;Intent to active session&lt;/b&gt;&lt;br&gt;Proposed trace for continuing a window on another endpoint" style="text;html=1;align=left;fontFamily=Inter;fontSize=24;fontColor=#f0fdf6;" vertex="1" parent="1"><mxGeometry x="40" y="25" width="1020" height="72" as="geometry"/></mxCell>
+        <mxCell id="e1" style="endArrow=block;strokeColor=#4ae0a4;" edge="1" parent="1" source="intent" target="plan"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="endArrow=block;strokeColor=#f5a623;dashed=1;" edge="1" parent="1" source="plan" target="admit"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" style="endArrow=block;strokeColor=#5b9aff;" edge="1" parent="1" source="admit" target="verify"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="intent" value="&lt;b&gt;User intent&lt;/b&gt;&lt;br&gt;Window · endpoint · needs" style="rounded=1;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="155" width="220" height="86" as="geometry"/></mxCell>
+        <mxCell id="plan" value="&lt;b&gt;Feasible plan&lt;/b&gt;&lt;br&gt;Path · fallback · expiry" style="rounded=1;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="305" y="155" width="220" height="86" as="geometry"/></mxCell>
+        <mxCell id="admit" value="&lt;b&gt;Target admission&lt;/b&gt;&lt;br&gt;Revalidate · consent" style="rounded=1;html=1;fillColor=#221838;strokeColor=#a78bfa;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="575" y="155" width="220" height="86" as="geometry"/></mxCell>
+        <mxCell id="verify" value="&lt;b&gt;Effective session&lt;/b&gt;&lt;br&gt;Verify picture and input" style="rounded=1;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="840" y="155" width="220" height="86" as="geometry"/></mxCell>
+        <mxCell id="note" value="Dashed link: Setup does not yet carry the checked route into session admission.&lt;br&gt;Session readiness and proof of working picture/input are separate results." style="text;html=1;align=left;fontFamily=Inter;fontSize=16;fontColor=#8aaa97;" vertex="1" parent="1"><mxGeometry x="40" y="282" width="1020" height="60" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="network" name="Network observation and control">
+    <mxGraphModel grid="1" page="0" defaultFontFamily="Inter">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="bg" style="fillColor=#050505;strokeColor=none;" vertex="1" parent="1"><mxGeometry width="1100" height="405" as="geometry"/></mxCell>
+        <mxCell id="title" value="&lt;b&gt;Network observation and control&lt;/b&gt;&lt;br&gt;Proposed Network IR · analysis and configuration use different authority" style="text;html=1;align=left;fontFamily=Inter;fontSize=24;fontColor=#f0fdf6;" vertex="1" parent="1"><mxGeometry x="40" y="25" width="1020" height="72" as="geometry"/></mxCell>
+        <mxCell id="import" value="imports" style="endArrow=block;strokeColor=#5b9aff;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="adapter" target="ir"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="explain" value="explains" style="endArrow=block;strokeColor=#4ae0a4;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="ir" target="planner"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="change" value="authorised change" style="endArrow=block;strokeColor=#a78bfa;dashed=1;exitX=0.35;exitY=1;entryX=0.6;entryY=1;fontFamily=Inter;fontSize=14;fontColor=#f0fdf6;labelBackgroundColor=#050505;" edge="1" parent="1" source="ir" target="adapter"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="514" y="275"/><mxPoint x="190" y="275"/></Array></mxGeometry></mxCell>
+        <mxCell id="adapter" value="&lt;b&gt;Target adapter&lt;/b&gt;&lt;br&gt;Router · switch · gateway" style="rounded=1;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="40" y="140" width="250" height="86" as="geometry"/></mxCell>
+        <mxCell id="ir" value="&lt;b&gt;Network IR&lt;/b&gt;&lt;br&gt;Topology · profiles · flow policy" style="rounded=1;html=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="420" y="140" width="270" height="86" as="geometry"/></mxCell>
+        <mxCell id="planner" value="&lt;b&gt;Resource Graph and planner&lt;/b&gt;&lt;br&gt;Reachability · enforcement limits" style="rounded=1;html=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="810" y="140" width="250" height="86" as="geometry"/></mxCell>
+        <mxCell id="note" value="Separate desired policy, observed configuration, and evidence of effective forwarding.&lt;br&gt;A session request can use reachability evidence; it cannot confer network-admin authority." style="text;html=1;align=left;fontFamily=Inter;fontSize=16;fontColor=#8aaa97;" vertex="1" parent="1"><mxGeometry x="40" y="319" width="1020" height="52" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

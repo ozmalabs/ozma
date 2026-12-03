@@ -343,7 +343,10 @@ fn spirv_hlsl_vulkan_resolution_and_canonical_uniforms() {
         backend: ShaderBackend::Hlsl,
         preset: ShaderPreset::Custom,
         fallback_preset: Some(ShaderPreset::Aurora),
-        source: Some("float4 main(float2 uv : TEXCOORD) : SV_Target { return float4(uv, 0.0, 1.0); }".to_owned()),
+        source: Some(
+            "float4 main(float2 uv : TEXCOORD) : SV_Target { return float4(uv, 0.0, 1.0); }"
+                .to_owned(),
+        ),
         uniforms: vec![],
         modifiers: vec![],
     };
@@ -359,7 +362,10 @@ fn spirv_hlsl_vulkan_resolution_and_canonical_uniforms() {
 
     assert_eq!(canonical_uniform_name("iTime"), Some("time"));
     assert_eq!(canonical_uniform_name("g_Screen"), Some("resolution"));
-    assert_eq!(canonical_uniform_name("g_AudioSpectrum16"), Some("audio_level"));
+    assert_eq!(
+        canonical_uniform_name("g_AudioSpectrum16"),
+        Some("audio_level")
+    );
     assert_eq!(canonical_uniform_name("iMouse"), Some("pointer"));
     assert_eq!(canonical_uniform_name("unknown_var"), None);
 }

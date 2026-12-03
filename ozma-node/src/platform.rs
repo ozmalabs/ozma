@@ -1056,12 +1056,17 @@ mod tests {
         assert_eq!(capture.vm_name, "node");
         assert_eq!(capture.vnc_host, "127.0.0.1");
         assert_eq!(capture.vnc_port, 5912);
-        assert_eq!((capture.width, capture.height, capture.fps), (1600, 900, 24));
+        assert_eq!(
+            (capture.width, capture.height, capture.fps),
+            (1600, 900, 24)
+        );
         assert_eq!(capture.device_number, Some(29));
         assert_eq!(capture.card_label_prefix, "Ozma Test Capture");
 
         vm.vnc_port = None;
-        assert!(virtual_capture_provider(&vm).unwrap_err().contains("--vnc-port"));
+        assert!(virtual_capture_provider(&vm)
+            .unwrap_err()
+            .contains("--vnc-port"));
     }
 
     #[test]

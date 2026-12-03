@@ -33,28 +33,11 @@ Adaptive Cards / Ozma    ─┘                               ├─> controller
 | Font metadata, matching, and export | `ozma-fonts/`, `controller/font_translation.py`, `controller/font_export.py` | Landed; WOFF2 writing needs optional `brotli` |
 | Browser themes and SVG widgets | `web/display/` | Landed: five original themes, gauge/bar/dual/threshold, sparkline/history |
 | Render targets | `renderer/display_ir.js`, `controller/lvgl_export.py`, `controller/display_importers/adaptive_cards.py` | Landed: PNG render plan/SVG, LVGL C/JSON, Adaptive Cards; canvas-backed PNG run needs `@napi-rs/canvas` |
-| Importers | `controller/display_importers/` | Landed: AIDA64 best-effort, Rainmeter, Home Assistant, MagicMirror, Grafana, Adaptive Cards; SignalRGB spatial importer is experimental (see below) |
+| Importers | `controller/display_importers/` | Landed: AIDA64 best-effort, Rainmeter, Home Assistant, MagicMirror, Grafana, Adaptive Cards |
 | Connect client and widget repository | `controller/asset_repository.py`, `controller/community_widget_runtime.py`, free Git widget repo | Local clone discovery/install and supported semantic IR insertion in the display editor; hosted Connect services are private |
 
 Feature status is tracked in the execution plan (§6.1). Treat "partial" as
 usable contracts and foundations, not as a finished end-user workflow.
-
-### SignalRGB import boundary
-
-`controller/display_importers/signalrgb.py` currently recognizes either a
-JSON object marked with `format: "signalrgb"` (or a `signalrgb` key, or a
-`canvas` plus a list-valued `devices` field) or HTML containing SignalRGB-like
-`meta[property]` declarations. The JSON path maps the importer's documented
-canvas/device fields and a small effect summary (`preset`/`name`, color, phase,
-audio level, speed, and `params`) into an Ozma RGB graph. It retains raw source
-and unknown root/device fields; it does not establish that this JSON layout is
-SignalRGB's native on-disk configuration format. The HTML path extracts title,
-meta parameters, and script tags whose type contains `shader`; scripts are
-retained as data and **never executed**. Other JavaScript is opaque. These are
-best-effort importer semantics, not full effect/theme execution or compatibility
-with arbitrary SignalRGB exports. Existing tests use inline representative
-payloads, not files captured from SignalRGB, so native-format compatibility
-remains unverified.
 
 ## Feature flags and rollout profile
 

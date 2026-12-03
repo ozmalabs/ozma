@@ -72,7 +72,7 @@ pub enum BusAction {
 /// platform's configured allowlists and timeouts before touching a device.
 pub trait DeviceIo {
     fn perform(&mut self, binding: &BusBinding, action: BusAction)
-    -> Result<Option<Value>, String>;
+        -> Result<Option<Value>, String>;
     fn delay_ms(&mut self, milliseconds: u32) -> Result<(), String>;
 }
 
@@ -558,12 +558,9 @@ impl<I: DeviceIo> Runtime<'_, I> {
                     into,
                     &p,
                 )?,
-                Step::TypecRead { bus, field, into } => self.capture(
-                    bus,
-                    BusAction::TypecRead { field: *field },
-                    into,
-                    &p,
-                )?,
+                Step::TypecRead { bus, field, into } => {
+                    self.capture(bus, BusAction::TypecRead { field: *field }, into, &p)?
+                }
                 Step::Delay { milliseconds } => self.io.delay_ms(*milliseconds).map_err(io_err)?,
                 Step::Let { name, value } => {
                     self.vars.insert(name.clone(), self.eval(value, &p)?);

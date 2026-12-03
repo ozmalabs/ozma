@@ -52,12 +52,11 @@ use ozma_audio::reconciliation_preview::{
 use ozma_audio::ExperimentalRelayEligibility;
 use ozma_audio::{
     next_eq_sink_name, preflight_audio_routes_with_experimental_relay,
-    reconcile_audio_default_status, reject_legacy_auto_reconcile_opt_in,
-    reject_legacy_endpoint_layouts, validate_profile, validate_windows_endpoint_id,
+    reconcile_audio_default_status, reject_legacy_auto_reconcile_opt_in, validate_profile,
     AudioBackendState, AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy,
     AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind,
     AudioEndpointNotificationStatus, AudioError, AudioGraph, AudioGraphChanges,
-    AudioIntentDocument, AudioIntentEndpointLayout, AudioIntentPreflight, AudioIntentStore, AudioMediaArtwork,
+    AudioIntentDocument, AudioIntentPreflight, AudioIntentStore, AudioMediaArtwork,
     AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
     AudioNativeChannelConfiguration, AudioPlaybackSpec, AudioProfile, AudioRoute, AudioRouteStatus,
     AudioRouter, AudioRuntime, AudioRuntimeStatus, AudioSourceProfile, AudioStream,
@@ -5784,16 +5783,6 @@ pub fn audio_router(state: ConnectionState) -> Router {
             "/audio/endpoints/native-channel-configuration",
             get(audio_native_channel_configuration_get)
                 .post(audio_native_channel_configuration_post),
-        )
-        .route(
-            "/audio/endpoints/layout-profiles",
-            get(audio_endpoint_layout_profiles_get)
-                .post(audio_endpoint_layout_profile_save_post)
-                .delete(audio_endpoint_layout_profile_delete),
-        )
-        .route(
-            "/audio/endpoints/layout-profiles/apply",
-            post(audio_endpoint_layout_profile_apply_post),
         )
         .route(
             "/audio/routing-intent",
@@ -11534,10 +11523,6 @@ async fn audio_intent_put(
     if let Err(error) = ozma_audio::routing_store::reject_legacy_channel_map(&value) {
         return audio_intent_error_response(error);
     }
-    if let Err(error) = reject_legacy_endpoint_layouts(&value) {
-        return audio_intent_error_response(error);
-    }
-    let endpoint_layouts_present = value.get("endpoint_layouts").is_some();
     let mut document: AudioIntentDocument = match serde_json::from_value(value) {
         Ok(document) => document,
         Err(error) => {
@@ -11558,13 +11543,6 @@ async fn audio_intent_put(
     }
     let mutation_lock = audio_intent_mutation_lock(store);
     let _mutation_guard = lock(&mutation_lock);
-    if !endpoint_layouts_present {
-        let existing = match store.load() {
-            Ok(document) => document,
-            Err(error) => return audio_intent_error_response(error),
-        };
-        document.endpoint_layouts = existing.endpoint_layouts;
-    }
     match store.save(&document) {
         Ok(()) => Json(serde_json::json!({
             "ok": true,
@@ -12603,7 +12581,7 @@ async fn audio_graph_snapshot(
     drain_endpoint_notifications: bool,
 ) -> Result<AudioGraph, Response> {
     if control.endpoint_service().is_none() {
-        let router = control.router()?;
+        let router = control.router().map_err(|response| response)?;
         let snapshot = router.graph().await.map_err(audio_graph_error_response)?;
         let backend_id = match control.backend() {
             "pipewire" => "pipewire.pulse",
@@ -13581,7 +13559,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                 .streams
                 .iter()
                 .filter(|stream| {
-                    stream.matches_application_identity(&application_id)
+                    stream.application_id == application_id
                         && stream.direction == ozma_audio::AudioDirection::Source
                         && stream.runtime.status == ozma_audio::AudioRuntimeStatus::Active
                 })
@@ -13787,10 +13765,9 @@ fn validate_saved_mix_bus_relay_intent(
             identity
                 .strip_prefix("exe:")
                 .is_some_and(is_full_windows_executable_path)
-                || ozma_audio::is_valid_package_application_user_model_id(identity)
         })
         .ok_or_else(|| {
-            "the single bus source must use a stable exe:<full path> or exact package AUMID identity".to_owned()
+            "the single bus source must use a stable exe:<full path> identity".to_owned()
         })?;
     let destination = document
         .plumbs
@@ -13821,7 +13798,6 @@ struct SavedMixBusRelayTarget {
     #[cfg_attr(not(windows), allow(dead_code))]
     bus: ozma_audio::AudioIntentMixBus,
     application_id: String,
-    #[cfg_attr(not(windows), allow(dead_code))]
     source_plumb_id: String,
     process_id: u32,
     stable_endpoint_id: String,
@@ -13900,11 +13876,10 @@ fn resolve_saved_multi_source_mix_bus_relay_target(
                 identity
                     .strip_prefix("exe:")
                     .is_some_and(is_full_windows_executable_path)
-                    || ozma_audio::is_valid_package_application_user_model_id(identity)
             })
             .ok_or_else(|| {
                 format!(
-                    "source Plumb `{}` must use a stable exe:<full path> or exact package AUMID identity",
+                    "source Plumb `{}` must use a stable exe:<full path> identity",
                     input.source_id
                 )
             })?;
@@ -13912,14 +13887,14 @@ fn resolve_saved_multi_source_mix_bus_relay_target(
             .streams
             .iter()
             .filter(|stream| {
-                stream.matches_application_identity(&application_id)
+                stream.application_id == application_id
                     && stream.direction == AudioDirection::Source
                     && stream.runtime.status == AudioRuntimeStatus::Active
             })
             .collect::<Vec<_>>();
         if streams.len() != 1 {
             return Err(format!(
-                "stable application identity `{application_id}` must resolve to exactly one active process stream"
+                "stable executable `{application_id}` must resolve to exactly one active process stream"
             ));
         }
         let process_id = streams[0]
@@ -14050,15 +14025,14 @@ fn resolve_saved_mix_bus_relay_target(
         .streams
         .iter()
         .filter(|stream| {
-            stream.matches_application_identity(&application_id)
+            stream.application_id == application_id
                 && stream.direction == AudioDirection::Source
                 && stream.runtime.status == AudioRuntimeStatus::Active
         })
         .collect::<Vec<_>>();
     if streams.len() != 1 {
         return Err(
-            "stable application identity must resolve to exactly one active process stream"
-                .to_owned(),
+            "stable executable must resolve to exactly one active process stream".to_owned(),
         );
     }
     let process_id = streams[0]
@@ -15128,260 +15102,6 @@ async fn audio_native_channel_configuration_get(
             ),
         ),
         Err(error) => audio_endpoint_service_unavailable(&error),
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AudioEndpointLayoutProfileRequest {
-    endpoint_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AudioEndpointLayoutProfileQuery {
-    endpoint_id: String,
-}
-
-/// `GET /audio/endpoints/layout-profiles` reads desired native endpoint masks
-/// from the durable audio intent store. It does not apply them.
-async fn audio_endpoint_layout_profiles_get(State(state): State<ConnectionState>) -> Response {
-    let Some(control) = state.audio.as_ref() else {
-        return audio_intent_store_unsupported();
-    };
-    let Some(store) = control.intent_store() else {
-        return audio_intent_store_unsupported();
-    };
-    match store.load() {
-        Ok(document) => Json(serde_json::json!({
-            "ok": true,
-            "storage_available": true,
-            "profiles": document.endpoint_layouts,
-            "applies_layout": false,
-        }))
-        .into_response(),
-        Err(error) => audio_intent_error_response(error),
-    }
-}
-
-/// `POST /audio/endpoints/layout-profiles` saves the current native mask for
-/// one active endpoint. Saving observes the setting; it does not change it.
-async fn audio_endpoint_layout_profile_save_post(
-    State(state): State<ConnectionState>,
-    payload: Result<Json<AudioEndpointLayoutProfileRequest>, JsonRejection>,
-) -> Response {
-    let Some(control) = state.audio.as_ref() else {
-        return audio_intent_store_unsupported();
-    };
-    let Some(store) = control.intent_store() else {
-        return audio_intent_store_unsupported();
-    };
-    let Json(payload) = match payload {
-        Ok(payload) => payload,
-        Err(error) => return json_rejection(error),
-    };
-    let endpoint_id = payload.endpoint_id.trim();
-    if let Err(error) = validate_windows_endpoint_id("endpoint_id", endpoint_id) {
-        return audio_intent_error_response(error);
-    }
-    let Some(service) = control.endpoint_service() else {
-        return audio_endpoint_service_unsupported();
-    };
-    match service.endpoints().await {
-        Ok(endpoints)
-            if endpoints.iter().any(|endpoint| {
-                endpoint.id == endpoint_id
-                    && endpoint.direction == AudioDirection::Sink
-                    && endpoint.active
-            }) => {}
-        Ok(_) => {
-            return compat_error(
-                StatusCode::NOT_FOUND,
-                "audio-endpoint-stale",
-                "the active Windows render endpoint is no longer present",
-            );
-        }
-        Err(error) => return audio_endpoint_service_unavailable(&error),
-    }
-    let current = match service
-        .native_channel_configuration(endpoint_id.to_owned())
-        .await
-    {
-        Ok(Some(configuration)) => configuration,
-        Ok(None) => {
-            return compat_error_with_remediation(
-                StatusCode::NOT_IMPLEMENTED,
-                "audio-native-channel-config-unsupported",
-                "the endpoint driver does not expose a native IAudioChannelConfig control",
-                Some("Ozma did not change the device. Software channel mapping is separate."),
-            );
-        }
-        Err(error) => return audio_endpoint_service_unavailable(&error),
-    };
-    let mutation_lock = audio_intent_mutation_lock(store);
-    let _mutation_guard = lock(&mutation_lock);
-    let mut document = match store.load() {
-        Ok(document) => document,
-        Err(error) => return audio_intent_error_response(error),
-    };
-    let profile = AudioIntentEndpointLayout {
-        endpoint_id: endpoint_id.to_owned(),
-        channel_mask: current.channel_mask,
-    };
-    if let Some(existing) = document
-        .endpoint_layouts
-        .iter_mut()
-        .find(|existing| existing.endpoint_id == endpoint_id)
-    {
-        *existing = profile.clone();
-    } else {
-        document.endpoint_layouts.push(profile.clone());
-    }
-    match store.save(&document) {
-        Ok(()) => Json(serde_json::json!({
-            "ok": true,
-            "saved": true,
-            "applies_layout": false,
-            "profile": profile,
-            "native_configuration": current,
-        }))
-        .into_response(),
-        Err(error) => audio_intent_error_response(error),
-    }
-}
-
-/// `POST /audio/endpoints/layout-profiles/apply` explicitly applies one saved
-/// profile through the endpoint's native configuration control.
-async fn audio_endpoint_layout_profile_apply_post(
-    State(state): State<ConnectionState>,
-    payload: Result<Json<AudioEndpointLayoutProfileRequest>, JsonRejection>,
-) -> Response {
-    let Some(control) = state.audio.as_ref() else {
-        return audio_intent_store_unsupported();
-    };
-    let Some(store) = control.intent_store() else {
-        return audio_intent_store_unsupported();
-    };
-    let Json(payload) = match payload {
-        Ok(payload) => payload,
-        Err(error) => return json_rejection(error),
-    };
-    let endpoint_id = payload.endpoint_id.trim();
-    if let Err(error) = validate_windows_endpoint_id("endpoint_id", endpoint_id) {
-        return audio_intent_error_response(error);
-    }
-    let document = match store.load() {
-        Ok(document) => document,
-        Err(error) => return audio_intent_error_response(error),
-    };
-    let Some(profile) = document
-        .endpoint_layouts
-        .into_iter()
-        .find(|profile| profile.endpoint_id == endpoint_id)
-    else {
-        return compat_error(
-            StatusCode::NOT_FOUND,
-            "audio-endpoint-layout-profile-not-found",
-            "no saved speaker layout exists for this endpoint",
-        );
-    };
-    let Some(service) = control.endpoint_service() else {
-        return audio_endpoint_service_unsupported();
-    };
-    match service.endpoints().await {
-        Ok(endpoints)
-            if endpoints.iter().any(|endpoint| {
-                endpoint.id == endpoint_id
-                    && endpoint.direction == AudioDirection::Sink
-                    && endpoint.active
-            }) => {}
-        Ok(_) => {
-            return compat_error(
-                StatusCode::NOT_FOUND,
-                "audio-endpoint-stale",
-                "the active Windows render endpoint is no longer present",
-            );
-        }
-        Err(error) => return audio_endpoint_service_unavailable(&error),
-    }
-    match service
-        .set_native_channel_configuration(endpoint_id.to_owned(), profile.channel_mask)
-        .await
-    {
-        Ok(configuration) => Json(serde_json::json!({
-            "ok": true,
-            "applied": true,
-            "source": "ozma.saved_windows_endpoint_layout",
-            "profile": profile,
-            "native_configuration": configuration,
-        }))
-        .into_response(),
-        Err(AudioNativeChannelConfigurationError::InvalidMask) => compat_error(
-            StatusCode::BAD_REQUEST,
-            "audio-channel-mask-invalid",
-            "saved channel mask is not a valid Windows speaker-position mask",
-        ),
-        Err(AudioNativeChannelConfigurationError::StaleEndpoint) => compat_error(
-            StatusCode::NOT_FOUND,
-            "audio-endpoint-stale",
-            "the Core Audio endpoint is no longer available",
-        ),
-        Err(AudioNativeChannelConfigurationError::Unsupported) => compat_error_with_remediation(
-            StatusCode::NOT_IMPLEMENTED,
-            "audio-native-channel-config-unsupported",
-            "the endpoint driver does not expose a writable native channel configuration",
-            Some("The saved profile was retained; this endpoint does not support applying it."),
-        ),
-        Err(AudioNativeChannelConfigurationError::Failed(error)) => {
-            audio_endpoint_service_unavailable(&error)
-        }
-    }
-}
-
-/// `DELETE /audio/endpoints/layout-profiles?endpoint_id=...` removes saved
-/// intent only. It does not change the current Windows endpoint setting.
-async fn audio_endpoint_layout_profile_delete(
-    State(state): State<ConnectionState>,
-    query: Result<Query<AudioEndpointLayoutProfileQuery>, QueryRejection>,
-) -> Response {
-    let Some(control) = state.audio.as_ref() else {
-        return audio_intent_store_unsupported();
-    };
-    let Some(store) = control.intent_store() else {
-        return audio_intent_store_unsupported();
-    };
-    let Query(query) = match query {
-        Ok(query) => query,
-        Err(error) => return compat_error(StatusCode::BAD_REQUEST, "invalid-query", error.body_text()),
-    };
-    let endpoint_id = query.endpoint_id.trim();
-    if let Err(error) = validate_windows_endpoint_id("endpoint_id", endpoint_id) {
-        return audio_intent_error_response(error);
-    }
-    let mutation_lock = audio_intent_mutation_lock(store);
-    let _mutation_guard = lock(&mutation_lock);
-    let mut document = match store.load() {
-        Ok(document) => document,
-        Err(error) => return audio_intent_error_response(error),
-    };
-    let before = document.endpoint_layouts.len();
-    document.endpoint_layouts.retain(|profile| profile.endpoint_id != endpoint_id);
-    if before == document.endpoint_layouts.len() {
-        return compat_error(
-            StatusCode::NOT_FOUND,
-            "audio-endpoint-layout-profile-not-found",
-            "no saved speaker layout exists for this endpoint",
-        );
-    }
-    match store.save(&document) {
-        Ok(()) => Json(serde_json::json!({
-            "ok": true,
-            "deleted": true,
-            "applies_layout": false,
-            "endpoint_id": endpoint_id,
-        }))
-        .into_response(),
-        Err(error) => audio_intent_error_response(error),
     }
 }
 
@@ -16830,7 +16550,6 @@ fn webrtc_bitrate_failure(error: WebRtcError) -> Response {
 }
 
 #[cfg(test)]
-#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use crate::display_control::ConsoleSourceFactory;
@@ -17323,92 +17042,6 @@ mod tests {
             }],
             ..AudioGraph::default()
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn multi_source_mix_bus_resolver_matches_only_exact_package_aumid() {
-        let aumid = "Vendor.Player_123!Player";
-        let mut document = mix_bus_relay_document();
-        document.plumbs[0].matching.application_id = Some(aumid.into());
-        document.plumbs.push(ozma_audio::AudioIntentPlumb {
-            id: "app-two".into(),
-            name: "App two".into(),
-            kind: ozma_audio::AudioIntentPlumbKind::Application,
-            direction: AudioDirection::Source,
-            matching: ozma_audio::AudioMatchPreference {
-                application_id: Some("exe:C:\\Apps\\second.exe".into()),
-                ..Default::default()
-            },
-        });
-        document.mix_buses[0]
-            .inputs
-            .push(ozma_audio::AudioIntentMixBusInput {
-                id: "input-two".into(),
-                source_id: "app-two".into(),
-                gain_millidb: 0,
-                pan_milli: 0,
-                muted: false,
-                solo: false,
-                phase_invert: false,
-                channel_routing: None,
-            });
-        let mut graph = complete_mix_bus_relay_graph();
-        graph.streams[0].application_user_model_id = Some(aumid.into());
-        graph.streams.push(AudioStream {
-            id: "stream-two".into(),
-            application_id: "exe:C:\\Apps\\second.exe".into(),
-            application_user_model_id: None,
-            process_id: Some(43),
-            name: "App two".into(),
-            direction: AudioDirection::Source,
-            endpoint_id: None,
-            capabilities: AudioCapabilities::default(),
-            runtime: AudioRuntime {
-                status: AudioRuntimeStatus::Active,
-                backend: Some("windows.wasapi".into()),
-                backend_object_id: Some("stream-two".into()),
-                detail: None,
-            },
-        });
-
-        let resolved =
-            resolve_saved_multi_source_mix_bus_relay_target(&document, &document.routes[0], &graph)
-                .unwrap();
-        assert_eq!(resolved.sources[0].application_id, aumid);
-        assert_eq!(resolved.sources[0].process_id, 42);
-        assert_eq!(
-            resolved.sources[1].application_id,
-            "exe:C:\\Apps\\second.exe"
-        );
-
-        for selector in ["Vendor.Player_123!Play", "vendor.player_123!Player"] {
-            let mut mismatched = document.clone();
-            mismatched.plumbs[0].matching.application_id = Some(selector.into());
-            let error = resolve_saved_multi_source_mix_bus_relay_target(
-                &mismatched,
-                &mismatched.routes[0],
-                &graph,
-            )
-            .unwrap_err();
-            assert!(
-                error.contains("exactly one active process stream"),
-                "{error}"
-            );
-        }
-
-        let mut missing_aumid = graph.clone();
-        missing_aumid.streams[0].application_user_model_id = None;
-        let error = resolve_saved_multi_source_mix_bus_relay_target(
-            &document,
-            &document.routes[0],
-            &missing_aumid,
-        )
-        .unwrap_err();
-        assert!(
-            error.contains("exactly one active process stream"),
-            "{error}"
-        );
     }
 
     #[cfg(windows)]
@@ -19930,13 +19563,17 @@ mod tests {
             .expect("authorized input WebSocket connects");
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"key", "keycode":30, "down":true}).to_string(),
+                serde_json::json!({"type":"key", "keycode":30, "down":true})
+                    .to_string()
+                    .into(),
             ))
             .await
             .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1}).to_string(),
+                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1})
+                    .to_string()
+                    .into(),
             ))
             .await
             .unwrap();
@@ -19975,7 +19612,7 @@ mod tests {
         use futures_util::SinkExt;
         use tokio_tungstenite::tungstenite::Message as ClientMessage;
 
-        for (payload, binary) in [
+        for (payload, binary) in vec![
             ("{bad json".to_owned(), false),
             (
                 r#"{"type":"type","text":"ignored by legacy node"}"#.to_owned(),
@@ -19998,9 +19635,9 @@ mod tests {
             .await
             .unwrap();
             let frame = if binary {
-                ClientMessage::Binary(payload.as_bytes().to_vec())
+                ClientMessage::Binary(payload.as_bytes().to_vec().into())
             } else {
-                ClientMessage::Text(payload)
+                ClientMessage::Text(payload.into())
             };
             let _ = socket.send(frame).await;
             let _ = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
@@ -20028,7 +19665,9 @@ mod tests {
                 .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"click", "x":17, "y":29, "button":0}).to_string(),
+                serde_json::json!({"type":"click", "x":17, "y":29, "button":0})
+                    .to_string()
+                    .into(),
             ))
             .await
             .unwrap();
@@ -22706,24 +22345,6 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(uri)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap())
-    }
-
-    async fn put_json(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("PUT")
                     .uri(uri)
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
@@ -25594,213 +25215,6 @@ mod tests {
         let audio =
             AudioControl::configured(router, None, "pipewire").with_intent_store(Some(store));
         state.with_audio(Some(audio))
-    }
-
-    struct LayoutProfileTestEndpointService {
-        mask: Arc<std::sync::atomic::AtomicU32>,
-    }
-
-    #[async_trait::async_trait]
-    impl AudioEndpointService for LayoutProfileTestEndpointService {
-        async fn endpoints(&self) -> Result<Vec<AudioEndpoint>, String> {
-            Ok(vec![AudioEndpoint {
-                id: "windows.wasapi:device-1".to_owned(),
-                name: "Test speakers".to_owned(),
-                kind: AudioEndpointKind::Physical,
-                direction: AudioDirection::Sink,
-                active: true,
-                default_roles: Vec::new(),
-                native_channel_configuration: Some(self.configuration()),
-                shared_mode_mix_format: None,
-                meter: None,
-                capabilities: AudioCapabilities::default(),
-                runtime: AudioRuntime::default(),
-            }])
-        }
-
-        fn take_notifications(&self) -> AudioEndpointNotificationStatus {
-            AudioEndpointNotificationStatus::default()
-        }
-
-        async fn streams(&self) -> Result<Vec<AudioStream>, String> {
-            Ok(Vec::new())
-        }
-
-        async fn stream_controls(
-            &self,
-            _stream_id: String,
-        ) -> Result<AudioStreamControlState, AudioStreamControlError> {
-            Err(AudioStreamControlError::Unsupported)
-        }
-
-        async fn set_stream_controls(
-            &self,
-            _stream_id: String,
-            _volume: Option<f32>,
-            _muted: Option<bool>,
-        ) -> Result<AudioStreamControlState, AudioStreamControlError> {
-            Err(AudioStreamControlError::Unsupported)
-        }
-
-        async fn endpoint_controls(
-            &self,
-            _endpoint_id: String,
-        ) -> Result<AudioStreamControlState, AudioEndpointControlError> {
-            Err(AudioEndpointControlError::Unsupported)
-        }
-
-        async fn set_endpoint_controls(
-            &self,
-            _endpoint_id: String,
-            _volume: Option<f32>,
-            _muted: Option<bool>,
-        ) -> Result<AudioStreamControlState, AudioEndpointControlError> {
-            Err(AudioEndpointControlError::Unsupported)
-        }
-
-        async fn native_channel_configuration(
-            &self,
-            _endpoint_id: String,
-        ) -> Result<Option<AudioNativeChannelConfiguration>, String> {
-            Ok(Some(self.configuration()))
-        }
-
-        async fn set_native_channel_configuration(
-            &self,
-            _endpoint_id: String,
-            channel_mask: u32,
-        ) -> Result<AudioNativeChannelConfiguration, AudioNativeChannelConfigurationError> {
-            if channel_mask == 0 || channel_mask & !0x0003_ffff != 0 {
-                return Err(AudioNativeChannelConfigurationError::InvalidMask);
-            }
-            self.mask.store(channel_mask, Ordering::SeqCst);
-            Ok(self.configuration())
-        }
-
-        async fn start_channel_test(
-            &self,
-            _endpoint_id: String,
-        ) -> Result<Value, AudioChannelTestError> {
-            Err(AudioChannelTestError::Unsupported("test stub".to_owned()))
-        }
-
-        async fn channel_test_status(&self) -> Result<Option<Value>, AudioChannelTestError> {
-            Ok(None)
-        }
-
-        async fn cancel_channel_test(
-            &self,
-            _test_id: String,
-        ) -> Result<Value, AudioChannelTestError> {
-            Err(AudioChannelTestError::NotFound)
-        }
-    }
-
-    impl LayoutProfileTestEndpointService {
-        fn configuration(&self) -> AudioNativeChannelConfiguration {
-            AudioNativeChannelConfiguration {
-                channel_mask: self.mask.load(Ordering::SeqCst),
-                ..AudioNativeChannelConfiguration::default()
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn endpoint_layout_profile_api_rejects_malformed_ids_and_requires_saved_profile() {
-        let directory = profile_directory("endpoint-layout-api-invalid");
-        std::fs::create_dir_all(&directory).unwrap();
-        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        store.save(&AudioIntentDocument::default()).unwrap();
-        let app = audio_router(audio_state_with_intent_store(store));
-
-        let (status, body) = post_json(
-            &app,
-            "/audio/endpoints/layout-profiles",
-            serde_json::json!({"endpoint_id": "runtime-17"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(body["code"], "audio.invalid_spec");
-
-        let (status, body) = post_json(
-            &app,
-            "/audio/endpoints/layout-profiles/apply",
-            serde_json::json!({"endpoint_id": "windows.wasapi:missing"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-        assert_eq!(body["code"], "audio-endpoint-layout-profile-not-found");
-    }
-
-    #[tokio::test]
-    async fn endpoint_layout_profile_api_saves_current_and_explicitly_reapplies_it() {
-        let directory = profile_directory("endpoint-layout-api-save-apply");
-        std::fs::create_dir_all(&directory).unwrap();
-        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        store.save(&AudioIntentDocument::default()).unwrap();
-        let mask = Arc::new(std::sync::atomic::AtomicU32::new(0x63f));
-        let service = Arc::new(LayoutProfileTestEndpointService { mask: mask.clone() });
-        let (state, _) = input_state(SINK_FAKE_RECORDING);
-        let audio = AudioControl::configured(Arc::new(FakeAudioRouter::new()), None, "pipewire")
-            .with_intent_store(Some(store.clone()))
-            .with_endpoint_service(service);
-        let app = audio_router(state.with_audio(Some(audio)));
-
-        let (status, body) = post_json(
-            &app,
-            "/audio/endpoints/layout-profiles",
-            serde_json::json!({"endpoint_id": "windows.wasapi:device-1"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["profile"]["channel_mask"], 0x63f);
-        assert_eq!(body["applies_layout"], false);
-        assert_eq!(store.load().unwrap().endpoint_layouts.len(), 1);
-
-        mask.store(0x3, Ordering::SeqCst);
-        let (status, body) = post_json(
-            &app,
-            "/audio/endpoints/layout-profiles/apply",
-            serde_json::json!({"endpoint_id": "windows.wasapi:device-1"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["applied"], true);
-        assert_eq!(body["native_configuration"]["channel_mask"], 0x63f);
-        assert_eq!(mask.load(Ordering::SeqCst), 0x63f);
-    }
-
-    #[tokio::test]
-    async fn old_intent_put_preserves_saved_endpoint_layout_profiles() {
-        let directory = profile_directory("endpoint-layout-api-legacy-put");
-        std::fs::create_dir_all(&directory).unwrap();
-        let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        let mut current = AudioIntentDocument::default();
-        current.endpoint_layouts.push(ozma_audio::AudioIntentEndpointLayout {
-            endpoint_id: "windows.wasapi:device-1".to_owned(),
-            channel_mask: 0x3f,
-        });
-        store.save(&current).unwrap();
-        let app = audio_router(audio_state_with_intent_store(store.clone()));
-
-        let (status, body) = put_json(
-            &app,
-            "/audio/routing-intent",
-            serde_json::json!({
-                "schema_version": 6,
-                "plumbs": [],
-                "routes": [],
-                "mix_buses": [],
-                "default_policy": "follow_system",
-                "selected_output_id": null
-            }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["document"]["schema_version"], AUDIO_INTENT_STORE_SCHEMA_VERSION);
-        assert_eq!(body["document"]["endpoint_layouts"][0]["endpoint_id"], "windows.wasapi:device-1");
-        assert_eq!(body["document"]["endpoint_layouts"][0]["channel_mask"], 0x3f);
-        assert_eq!(store.load().unwrap().endpoint_layouts, current.endpoint_layouts);
     }
 
     #[tokio::test]
