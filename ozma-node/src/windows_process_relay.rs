@@ -129,7 +129,7 @@ fn create_multi_source_mix_bus_processor(
         || Some(target.output_format.sample_format) != to_bus_format(output_format).ok()
     {
         return Err(
-            "saved mix-bus output must match its source group's sample rate, channel count, and PCM encoding; source-to-bus conversion is unavailable"
+            "saved mix-bus output must match the first source group's sample rate, channel count, and PCM encoding; other source rates convert to the bus only within the bounded 1:2..2:1 ratio"
                 .to_owned(),
         );
     }
