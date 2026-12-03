@@ -3422,10 +3422,50 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Routing graph endpoints (Phase 1: observational) ---
 
     @app.get("/api/v1/graph")
-    async def get_graph(request: Request) -> dict[str, Any]:
+    async def get_graph(
+        request: Request, include_peripherals: bool = False, sensor_node: str | None = None,
+    ) -> dict[str, Any]:
         """Return the current routing graph (devices, ports, links)."""
         _require_scope(request, SCOPE_READ)
-        return state.routing_graph.to_dict()
+        snapshot = state.routing_graph.to_dict()
+        if not include_peripherals and sensor_node is None:
+            return snapshot
+
+        from routing.device_projection import load_device_catalog, project_local_usb, project_node_sensor
+        from routing.graph import RoutingGraph
+
+        projection = RoutingGraph()
+        residuals = []
+        if sensor_node is not None:
+            # Enforce ownership before forwarding the node's bearer token.
+            try:
+                node, _ = _session_node(request, sensor_node, SCOPE_READ)
+                status, payload = await _proxy_node_response(sensor_node, "/sensors")
+                if state.nodes.get(sensor_node) is not node:
+                    status, payload = 503, None
+            except HTTPException as error:
+                status, payload = error.status_code, None
+            residuals.extend(project_node_sensor(projection, f"node:{sensor_node}", status, payload))
+        if include_peripherals:
+            catalog = []
+            try:
+                catalog = load_device_catalog(os.environ.get("OZMA_DEVICE_CATALOG"))
+            except (OSError, ValueError) as error:
+                log.warning("Device catalog unavailable: %s", error)
+                residuals.append({
+                    "requirement": "model_identity",
+                    "reason": "Device catalog could not be loaded.",
+                    "recourse": "Check OZMA_DEVICE_CATALOG on the controller.",
+                })
+            residuals.extend(await asyncio.to_thread(project_local_usb, projection, catalog))
+
+        projected = projection.to_dict()
+        for key in ("devices", "links"):
+            snapshot[key].extend(projected[key])
+        for key, count in projected["stats"].items():
+            snapshot["stats"][key] += count
+        snapshot["device_residuals"] = residuals
+        return snapshot
 
     @app.get("/api/v1/graph/devices")
     async def list_graph_devices(request: Request) -> dict[str, Any]:

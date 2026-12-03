@@ -13,6 +13,7 @@ import json
 import logging
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -153,6 +154,138 @@ def _client(app):
     from fastapi.testclient import TestClient
 
     return TestClient(app)
+
+
+def test_c5a_graph_projects_usb_instances_and_only_authorized_provider_evidence(fake_node, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import evdev
+    from evdev import ecodes as codes
+    from routing import device_projection
+
+    usb_root, input_root = tmp_path / "usb", tmp_path / "inputs"
+    usb_root.mkdir()
+    input_root.mkdir()
+    catalog_path = Path(__file__).resolve().parents[2] / "fixtures/core-plan/c5a-device-catalog.json"
+    monkeypatch.setenv("OZMA_DEVICE_CATALOG", str(catalog_path))
+    for path, vid, pid, device_class in (
+        ("1-3", "1234", "0003", "09"),
+        ("1-3.1", "3434", "0930", "00"),
+        ("1-3.2", "3434", "0930", "00"),
+        ("1-3.3", "1234", "0002", "00"),
+        ("1-3.4", "3434", "0930", "00"),
+    ):
+        device = usb_root / path
+        device.mkdir()
+        for attr, value in (("idVendor", vid), ("idProduct", pid), ("bDeviceClass", device_class)):
+            (device / attr).write_text(value)
+    for index in range(1, 5):
+        event = input_root / f"event{index}"
+        event.mkdir()
+        interface = usb_root / f"1-3.{index}/1-3.{index}:1.0/input0"
+        interface.mkdir(parents=True)
+        (event / "device").symlink_to(interface)
+
+    class FixtureEvdev:
+        def __init__(self, path):
+            self.path = path
+            if path.endswith("event4"):
+                raise PermissionError(path)
+
+        def capabilities(self):
+            if self.path.endswith("event3"):
+                return {codes.EV_KEY: [codes.BTN_LEFT], codes.EV_REL: [codes.REL_X]}
+            return {codes.EV_KEY: [codes.KEY_A]}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(evdev, "InputDevice", FixtureEvdev)
+    real_project = device_projection.project_local_usb
+    monkeypatch.setattr(device_projection, "project_local_usb", lambda graph, catalog: real_project(
+        graph, catalog, usb_root=usb_root, input_root=input_root,
+    ))
+    payload = {"sensors": [{
+        "id": "sht31-44", "type": "sht31", "timestamp": time.time(), "sample_current": True,
+        "values": {"temperature": 25.0, "relative_humidity": 50.0},
+        "provider": {
+            "id": "device_ir", "artifact_id": "sht31", "artifact_version": 1,
+            "spec_digest": "a" * 64, "provenance": {"source": "fixture"},
+            "bindings": [{"id": "i2c", "kind": "i2c", "bus": 1, "address": 68, "ten_bit": False}],
+        },
+    }]}
+    fake_node.responder = lambda method, record: (200, payload, "application/json")
+    app, state = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+    client = _client(app)
+    route = f"/api/v1/graph?include_peripherals=true&sensor_node={NODE_ID}"
+    response = client.get(route)
+    assert response.status_code == 200
+    graph = response.json()
+    devices = {device["id"]: device for device in graph["devices"]}
+    dock = devices["usb:1-3"]
+    assert dock["type"] == "usb_hub"
+    assert dock["properties"]["catalog_models"][0]["id"] == "fixture-dock"
+    assert dock["properties"]["internal_topology"] == "unknown"
+    assert not dock["properties"]["capabilities"]
+    for port_number in range(1, 5):
+        port_id = f"usb-port:{port_number}"
+        port = next(port for port in dock["ports"] if port["id"] == port_id)
+        assert port["properties"]["directional_port"]["connector"] == {
+            "resource": {"scope": "controller", "resource_id": dock["id"]}, "connector_id": port_id,
+        }
+        assert port["state"]["connected_to"] == [{"device_id": f"usb:1-3.{port_number}", "port_id": "usb-upstream"}]
+    for index in (1, 2):
+        keyboard = devices[f"usb:1-3.{index}"]["properties"]
+        assert keyboard["model_observation"]["candidates"] == ["fixture-keyboard"]
+        capability, = keyboard["capabilities"]
+        assert capability["observation"]["capability"] == "input.keyboard.read"
+        assert capability["observation"]["target"] == {"scope": "controller", "resource_id": f"usb:1-3.{index}"}
+        assert capability["binding"]["path"].endswith(f"event{index}")
+        assert any(item["requirement"] == "catalog_functionality" for item in keyboard["residuals"])
+    mouse = devices["usb:1-3.3"]["properties"]
+    assert mouse["model_observation"]["candidates"] == ["fixture-mouse-revision-a", "fixture-mouse-revision-b"]
+    assert [item["observation"]["capability"] for item in mouse["capabilities"]] == ["input.mouse.read"]
+    assert any(item["requirement"] == "model_identity" for item in mouse["residuals"])
+    denied = devices["usb:1-3.4"]["properties"]
+    assert not denied["capabilities"]
+    assert any("Permission denied" in item["reason"] for item in denied["residuals"])
+    sensor = next(device for device in devices.values() if device["type"] == "sensor")
+    assert sensor["properties"]["provider"]["provenance"] == {"source": "fixture"}
+    assert {c["observation"]["capability"] for c in sensor["properties"]["capabilities"]} == {
+        "sensor.read.temperature", "sensor.read.relative_humidity",
+    }
+    assert sensor["properties"]["capabilities"][0]["binding"]["buses"] == payload["sensors"][0]["provider"]["bindings"]
+    assert fake_node.requests[-1]["path"] == "/sensors"
+    assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+    assert "device_residuals" not in client.get("/api/v1/graph").json()
+    assert not list(state.routing_graph.devices())
+
+    for status, reason in ((503, "unavailable"), (501, "unsupported"), (401, "denied")):
+        fake_node.responder = lambda method, record: (status, {}, "application/json")
+        graph = client.get(f"/api/v1/graph?sensor_node={NODE_ID}").json()
+        assert not graph["devices"]
+        assert reason in graph["device_residuals"][0]["reason"]
+
+    fake_node.responder = lambda method, record: (200, payload, "application/json")
+    for timestamp, current in ((None, True), (time.time() - 60, True), (time.time() + 60, True), (time.time(), False)):
+        payload["sensors"][0].update(timestamp=timestamp, sample_current=current)
+        graph = client.get(f"/api/v1/graph?sensor_node={NODE_ID}").json()
+        properties = graph["devices"][0]["properties"]
+        assert properties["capabilities"] == []
+        assert "No fresh successful sample" in properties["residuals"][0]["reason"]
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda token, key: {"sub": "reader", "scopes": ["read"]})
+    app, state = _build_app(fake_node.server_port, tmp_path, auth_enabled=True, mesh_ca=mesh_ca)
+    state.nodes[NODE_ID].owner_id = "other-user"
+    request_count = len(fake_node.requests)
+    denied_response = _client(app).get(
+        f"/api/v1/graph?sensor_node={NODE_ID}", headers={"Authorization": "Bearer read-token"},
+    )
+    assert denied_response.status_code == 200
+    assert not denied_response.json()["devices"]
+    assert "denied" in denied_response.json()["device_residuals"][0]["reason"]
+    assert len(fake_node.requests) == request_count
 
 
 def test_agent_control_and_schema_scopes(tmp_path, monkeypatch):
