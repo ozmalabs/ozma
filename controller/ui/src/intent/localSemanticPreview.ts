@@ -1,4 +1,4 @@
-import * as ort from 'onnxruntime-web'
+import * as ort from 'onnxruntime-web/wasm'
 
 type Device = { id: string; name?: string }
 type Intent = { name: string; description?: string }
@@ -34,7 +34,10 @@ function localAsset(name: string): string {
 function getSession(): Promise<ort.InferenceSession> {
   if (!sessionPromise) {
     // Model and WASM binaries are shipped with this UI. Never use an external model/CDN.
-    ort.env.wasm.wasmPaths = `${APP_BASE}vendor/onnxruntime-web/`
+    ort.env.wasm.wasmPaths = {
+      mjs: `${APP_BASE}vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs`,
+      wasm: `${APP_BASE}vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm`,
+    }
     ort.env.wasm.numThreads = 1
     sessionPromise = ort.InferenceSession.create(localAsset('onnx/model_int8.onnx'), {
       executionProviders: ['wasm'],

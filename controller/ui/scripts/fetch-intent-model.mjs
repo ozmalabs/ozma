@@ -38,12 +38,14 @@ const ortDist = join(root, 'node_modules/onnxruntime-web/dist')
 const runtimeDir = join(root, 'public/vendor/onnxruntime-web')
 await rm(runtimeDir, { recursive: true, force: true })
 await mkdir(runtimeDir, { recursive: true })
-for (const filename of [
-  'ort-wasm-simd-threaded.jsep.mjs',
-  'ort-wasm-simd-threaded.jsep.wasm',
+for (const [filename, hash] of [
+  ['ort-wasm-simd-threaded.mjs', '30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8'],
+  ['ort-wasm-simd-threaded.wasm', '71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4'],
 ]) {
   const bytes = await readFile(join(ortDist, filename))
+  const actual = createHash('sha256').update(bytes).digest('hex')
+  if (actual !== hash) throw new Error(`SHA-256 mismatch for onnxruntime-web/${filename}: ${actual}`)
   await writeFile(join(runtimeDir, filename), bytes)
   console.log(`onnxruntime-web/${filename}: ${bytes.byteLength} bytes`)
 }
-await writeFile(join(output, 'PROVENANCE.md'), `# Local intent model provenance\n\n- Model: Xenova/all-MiniLM-L6-v2\n- Immutable revision: ${revision}\n- Source model: sentence-transformers/all-MiniLM-L6-v2\n- Model license: Apache-2.0; included as LICENSE (Sentence Transformers v3.4.1)\n- Runtime: onnxruntime-web 1.22.0, installed from the exact package version in package-lock.json.\n- Quantization: upstream ONNX int8 artifact; no local quantization/conversion.\n- Fetch/build: run \`npm ci\` then \`npm run fetch:intent-model\`; this script verifies SHA-256 before writing assets.\n- Inference is configured for local WASM only. Prompts are not sent to a service.\n\nThe model artifact is ${assets.find(([path]) => path.startsWith('onnx/'))[1] ? 'pinned and checksum-verified' : 'not pinned'}. Browser startup, latency, memory, and output-quality calibration have not been measured on target hardware.\n`)
+await writeFile(join(output, 'PROVENANCE.md'), `# Local intent model provenance\n\n- Model: Xenova/all-MiniLM-L6-v2\n- Immutable revision: ${revision}\n- Source model: sentence-transformers/all-MiniLM-L6-v2\n- Model license: Apache-2.0; included as LICENSE (Sentence Transformers v3.4.1)\n- Runtime: onnxruntime-web 1.22.0, using the default SIMD-threaded WASM-only artifacts (not the larger JSEP/WebGPU/WebNN build). Both runtime files are SHA-256 checked against the package contents.\n- Quantization: upstream ONNX int8 artifact; no local quantization/conversion.\n- Fetch/build: run \`npm ci\` then \`npm run fetch:intent-model\`; this script verifies SHA-256 before writing assets.\n- Inference is configured for local WASM only. Prompts are not sent to a service.\n\nThe model artifact is ${assets.find(([path]) => path.startsWith('onnx/'))[1] ? 'pinned and checksum-verified' : 'not pinned'}. A 2026-12-03 browser smoke on a Ryzen 9 5900X Linux workstation measured 1.14 s cold preview, 5.6 ms warm median, 24 concurrent calls in 157 ms, and an approximate 248 MB renderer/browser-process-tree PSS increase. This is one high-end workstation measurement using a hand-authored phrase smoke set, not a supported-device benchmark or calibrated quality study.\n`)

@@ -48,19 +48,34 @@ Current checked-in artifact sizes:
 | --- | ---: |
 | `model_int8.onnx` | 22,972,370 bytes |
 | `vocab.txt` | 231,508 bytes |
-| ONNX Runtime WASM SIMD threaded JSEP | 21,872,216 bytes |
-| ONNX Runtime JSEP loader | 44,677 bytes |
+| ONNX Runtime WASM SIMD threaded (WASM only) | 11,210,254 bytes |
+| ONNX Runtime loader | 20,856 bytes |
 
 Model SHA-256:
 `afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1`.
+The WASM runtime SHA-256 is
+`71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4`; its
+loader SHA-256 is
+`30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8`.
 Model, tokenizer vocabulary, and license provenance are recorded alongside
 the assets under `controller/ui/public/models/intent/all-MiniLM-L6-v2/`.
 The upstream model is Apache-2.0 licensed. The runtime package is
 `onnxruntime-web` 1.22.0.
 
-The production build currently emits a 465.36 kB Setup page chunk (127.54 kB
-gzip) and a 21,872.22 kB JSEP WASM asset (5,137.01 kB gzip). This build output
-is a packaging measurement, not a browser latency or target-device benchmark.
-First-load time, per-preview latency, memory use, output quality, and threshold
-calibration still need measurement on the supported alpha hardware and
-representative phrases.
+The WASM-only SIMD-threaded runtime is used because the preview selects only
+the WASM execution provider; this avoids packaging the larger JSEP build. The
+production build emits an approximately 11.2 MB WASM runtime rather than the
+21.9 MB JSEP runtime.
+
+**Developer workstation smoke (2026-12-03):** On a Linux system with an AMD
+Ryzen 9 5900X, headless Chromium measured about 1.14 seconds for model startup
+and the first preview, 5.6 ms warm median, and 8.1 ms warm p95. A hand-authored
+set of eight obvious intent phrases and four unsupported phrases produced the
+expected result for all 12; 24 concurrent preview calls completed in 157 ms.
+The Chromium renderer/browser process-tree PSS increased by about 248 MB from
+a blank page to the loaded model preview. This is an approximate, browser-wide
+measurement on a high-end workstation, not an attribution to model weights or
+a supported-device result.
+
+Target alpha hardware, first-load time, memory, a representative phrase set,
+output quality, and confidence-threshold calibration still need validation.
