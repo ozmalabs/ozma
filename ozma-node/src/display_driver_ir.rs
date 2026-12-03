@@ -1256,7 +1256,7 @@ mod tests {
             child_kind: WorldFrameKind::Object,
             relationship: WorldRelationship::On,
             slot: None,
-            translation_mm: [0.0; 3],
+            translation_mm: [1.0, 0.0, 0.0],
             rotation_deg: [0.0; 3],
         };
         assert!(matches!(
@@ -1270,10 +1270,14 @@ mod tests {
         let deep: Vec<_> = (0..=WORLD_FRAME_MAX_DEPTH)
             .map(|i| edge(&format!("e{i}"), &format!("f{i}"), &format!("f{}", i + 1)))
             .collect();
-        assert!(matches!(
-            try_resolve_frame_origin_mm(&deep, "f0"),
-            Err(WorldFrameGraphError::DepthExceeded(_))
-        ));
+        assert_eq!(
+            try_resolve_frame_origin_mm(&deep, &format!("f{WORLD_FRAME_MAX_DEPTH}")),
+            Ok([WORLD_FRAME_MAX_DEPTH as f64, 0.0, 0.0])
+        );
+        assert_eq!(
+            try_resolve_frame_origin_mm(&deep, &format!("f{}", WORLD_FRAME_MAX_DEPTH + 1)),
+            Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH))
+        );
     }
 
     #[test]

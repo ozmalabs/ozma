@@ -1145,7 +1145,6 @@ mod tests {
             serde_json::to_value(&missing).unwrap(),
             json!({
                 "vnc": {"state": "not-configured"},
-                "mic_vban_port": null,
                 "unsupported_controller_fields": [
                     "vnc_host",
                     "vnc_port",
@@ -1173,7 +1172,6 @@ mod tests {
                 "seat_id": "rig-1-seat-0",
                 "vm_ip": "10.0.0.42",
                 "vnc": {"state": "configured", "host": "127.0.0.1", "port": 5901},
-                "mic_vban_port": null,
                 "unsupported_controller_fields": [
                     "audio_vban_port",
                     "mic_vban_port",
