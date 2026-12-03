@@ -1,0 +1,13 @@
+{
+  "format": "ozma-network-ir-linux-fixtures-experimental-1",
+  "cases": [
+    {"id":"rtnetlink-complete","provider":"linux-rtnetlink","scope":"host:fixture","raw":{"links":[{"ifindex":2,"ifname":"br0","flags":["UP"],"master":null,"linkinfo":{"kind":"bridge","data":{"vlan_filtering":true}}},{"ifindex":3,"ifname":"eth0","master":2,"linkinfo":{"kind":"vlan","data":{"id":20,"protocol":"802.1Q"}}}],"addresses":[{"ifindex":3,"family":"inet","local":"192.0.2.2","prefixlen":24}],"routes":[{"dst":"default","gateway":"192.0.2.1","dev":"eth0","table":254,"metric":100}],"unknown_message":{"kind":901,"payload":[1,2]}},"expected":{"status":"complete","interfaces":2,"route_count":1,"unknown_preserved":true}},
+    {"id":"rtnetlink-empty","provider":"linux-rtnetlink","scope":"host:empty","raw":{"links":[],"addresses":[],"routes":[]},"expected":{"status":"complete","interfaces":0,"route_count":0}},
+    {"id":"rtnetlink-partial","provider":"linux-rtnetlink","scope":"host:partial","raw":{"links":[{"ifindex":5,"ifname":"wan0","operstate":"UNKNOWN","vendor_extension":{"x":1}}],"addresses":[]},"expected":{"status":"partial","interfaces":1,"missing":"routes observation unavailable","unknown_preserved":true}},
+    {"id":"rtnetlink-unavailable","provider":"linux-rtnetlink","scope":"host:down","raw":null,"expected":{"status":"unavailable","interfaces":0,"residual":"rtnetlink observation unavailable"}},
+    {"id":"nftables-scoped-import","provider":"linux-nftables","scope":"host:fixture","raw":{"nftables":[{"metainfo":{"json_schema_version":1}},{"table":{"family":"inet","name":"filter","comment":"owned:fixture"}},{"chain":{"family":"inet","table":"filter","name":"input","hook":"input","prio":0,"policy":"drop"}},{"rule":{"family":"inet","table":"filter","chain":"input","expr":[{"match":{"op":"==","left":{"meta":{"key":"l4proto"}},"right":"tcp"}},{"counter":null},{"accept":null}],"comment":"fixture-only"}}],"opaque_provider_data":{"future":true}},"expected":{"status":"complete","raw_preserved":true,"lowering":"unsupported","apply":"unsupported"}},
+    {"id":"nftables-empty","provider":"linux-nftables","scope":"host:empty","raw":{"nftables":[]},"expected":{"status":"complete","raw_preserved":true,"rules":0}},
+    {"id":"nftables-partial","provider":"linux-nftables","scope":"host:partial","raw":{"nftables":[],"error":"permission denied"},"expected":{"status":"partial","raw_preserved":true,"error_preserved":true}},
+    {"id":"nftables-unavailable","provider":"linux-nftables","scope":"host:down","raw":null,"expected":{"status":"unavailable","lowering":"unsupported"}}
+  ]
+}
