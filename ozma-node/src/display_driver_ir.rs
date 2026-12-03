@@ -240,6 +240,9 @@ pub struct DisplayDriverIR {
     pub color_order: DriverColorOrder,
     #[serde(default = "default_max_chunk")]
     pub max_leds_per_chunk: usize,
+    /// Optional per-device refresh rate in Hz (nominal default is 60 Hz; no hard cap).
+    #[serde(default)]
+    pub target_refresh_hz: Option<f64>,
     #[serde(default)]
     pub topology: DisplayTopology,
     #[serde(default)]

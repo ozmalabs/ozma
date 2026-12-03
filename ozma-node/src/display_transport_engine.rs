@@ -20,6 +20,20 @@ use crate::rgb_graph::{
     sample_canvas_frame, RgbCanvasEffect, RgbCanvasLayout,
 };
 
+pub const NOMINAL_REFRESH_HZ: f64 = 60.0;
+
+/// Resolve the effective refresh rate in Hz for a driver/surface.
+/// `NOMINAL_REFRESH_HZ` (60.0) is only a nominal default; any positive rate
+/// (e.g., 1 Hz, 120 Hz, 240 Hz, 1000 Hz) is allowed with no hard upper limit.
+pub fn resolve_refresh_hz(driver: &DisplayDriverIR, override_hz: Option<f64>) -> f64 {
+    let candidate = override_hz.or(driver.target_refresh_hz).unwrap_or(NOMINAL_REFRESH_HZ);
+    if candidate.is_finite() && candidate > 0.0 {
+        candidate
+    } else {
+        NOMINAL_REFRESH_HZ
+    }
+}
+
 pub trait TransportSink: Send + Sync {
     fn send_packet(
         &self,
@@ -310,5 +324,11 @@ mod tests {
 
         let openrgb_seq = build_openrgb_frame_sequence("Ozma", 0, &[[1, 2, 3]]);
         assert_eq!(openrgb_seq.len(), 2);
+
+        let mut custom_drv = drivers.get("wled-drgb").unwrap().clone();
+        assert_eq!(resolve_refresh_hz(&custom_drv, None), NOMINAL_REFRESH_HZ);
+        custom_drv.target_refresh_hz = Some(1000.0);
+        assert_eq!(resolve_refresh_hz(&custom_drv, None), 1000.0);
+        assert_eq!(resolve_refresh_hz(&custom_drv, Some(240.0)), 240.0);
     }
 }
