@@ -830,7 +830,18 @@ The following are not yet implemented or validated:
   require live Windows qualification before this can be reported as an applied
   route. Live qualification must confirm the runtime behavior of the
   lease-before-capture order, including session-creation timing and whether
-  muting affects process-loopback capture. Process-loopback startup waits up to
+  muting affects process-loopback capture. Microsoft's
+  [`AUDCLNT_STREAMOPTIONS_POST_VOLUME_LOOPBACK` documentation](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/ne-audioclient-audclnt_streamoptions)
+  describes a loopback tap after volume/mute processing when requested; the
+  default loopback tap is before that processing. Microsoft's
+  [endpoint loopback driver property](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/ksproperty-audioloopback)
+  separately describes tap points before or after endpoint volume/mute for
+  endpoint loopback. The
+  [Application Loopback sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
+  describes capture scoped to a process tree and not tied to one physical
+  endpoint. These documents do not specify whether muting a source render
+  session preserves this process-loopback capture, so only a live host test can
+  answer that for the supported Windows path. Process-loopback startup waits up to
   12 seconds; on timeout it requests cancellation and detaches the capture
   worker so relay startup can restore the mute lease. A later return from a
   stalled native call observes cancellation and stops capture before
