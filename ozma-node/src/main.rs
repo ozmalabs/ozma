@@ -1033,6 +1033,35 @@ pub struct Args {
     #[arg(long = "device-ir-uart-map", env = "OZMA_DEVICE_IR_UART_MAP")]
     pub device_ir_uart_map: Option<String>,
 
+    /// Trusted Device IR signing key (KEY_ID=64-hex-public-key), optionally
+    /// bounded by @not-before[@not-after] Unix seconds. Repeatable; entries in
+    /// OZMA_DEVICE_IR_TRUSTED_KEYS are also applied.
+    #[arg(
+        long = "device-ir-trusted-key",
+        value_name = "KEY_ID=HEX[@NOT_BEFORE[@NOT_AFTER]]"
+    )]
+    pub device_ir_trusted_keys: Vec<String>,
+
+    /// Revoke a Device IR signer key id even if it is still trusted. Repeatable;
+    /// OZMA_DEVICE_IR_REVOKED_KEYS is also applied.
+    #[arg(long = "device-ir-revoked-key", value_name = "KEY_ID")]
+    pub device_ir_revoked_keys: Vec<String>,
+
+    /// Revoke one 128-hex Device IR signature (emergency). Repeatable;
+    /// OZMA_DEVICE_IR_REVOKED_SIGNATURES is also applied.
+    #[arg(long = "device-ir-revoked-signature", value_name = "HEX")]
+    pub device_ir_revoked_signatures: Vec<String>,
+
+    /// Reject unsigned external Device IR artifacts (also
+    /// OZMA_DEVICE_IR_REQUIRE_SIGNATURE).
+    #[arg(long = "device-ir-require-signature")]
+    pub device_ir_require_signature: bool,
+
+    /// Require the embedded catalog manifest signature (also
+    /// OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE).
+    #[arg(long = "device-ir-require-catalog-signature")]
+    pub device_ir_require_catalog_signature: bool,
+
     /// Deprecated SHT31 alias: 7-bit address override (must be 0x44 or 0x45).
     #[arg(
         long,
@@ -2289,35 +2318,78 @@ async fn run() -> std::process::ExitCode {
         )
         .init();
 
-    let embedded_devices = match ozma_node::device_registry::embedded_catalog() {
-        Ok(devices) => devices,
+    use ozma_node::device_registry::DeviceTrustPolicy;
+    let mut device_ir_trust = match DeviceTrustPolicy::from_env() {
+        Ok(policy) => policy,
         Err(error) => {
-            error!(error = %error, "embedded device IR catalog is invalid");
+            error!(error = %error, "invalid Device IR trust configuration");
             return std::process::ExitCode::FAILURE;
         }
     };
-    info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
-    let external_device_ir = match args.device_ir_artifact.as_deref() {
-        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
-            Ok(artifact) => {
-                info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
-                Some(artifact)
-            }
+    for entry in &args.device_ir_trusted_keys {
+        if let Err(error) = device_ir_trust.add_trusted_key(entry) {
+            error!(error = %error, "invalid --device-ir-trusted-key");
+            return std::process::ExitCode::FAILURE;
+        }
+    }
+    for entry in &args.device_ir_revoked_keys {
+        if let Err(error) = device_ir_trust.add_revoked_key(entry) {
+            error!(error = %error, "invalid --device-ir-revoked-key");
+            return std::process::ExitCode::FAILURE;
+        }
+    }
+    for entry in &args.device_ir_revoked_signatures {
+        if let Err(error) = device_ir_trust.add_revoked_signature(entry) {
+            error!(error = %error, "invalid --device-ir-revoked-signature");
+            return std::process::ExitCode::FAILURE;
+        }
+    }
+    if args.device_ir_require_signature {
+        device_ir_trust.require_signature = true;
+    }
+    if args.device_ir_require_catalog_signature {
+        device_ir_trust.require_catalog_signature = true;
+    }
+    let embedded_devices =
+        match ozma_node::device_registry::embedded_catalog_with_policy(&device_ir_trust) {
+            Ok(devices) => devices,
             Err(error) => {
-                error!(error = %error, "external device IR artifact rejected");
+                error!(error = %error, "embedded device IR catalog is invalid");
                 return std::process::ExitCode::FAILURE;
             }
-        },
+        };
+    info!(device_definitions = embedded_devices.len(), "embedded device IR catalog verified");
+    let external_device_ir = match args.device_ir_artifact.as_deref() {
+        Some(path) => {
+            match ozma_node::device_registry::load_artifact_file_with_policy(
+                path,
+                &device_ir_trust,
+            ) {
+                Ok(artifact) => {
+                    info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
+                    Some(artifact)
+                }
+                Err(error) => {
+                    error!(error = %error, "external device IR artifact rejected");
+                    return std::process::ExitCode::FAILURE;
+                }
+            }
+        }
         None => None,
     };
     let power_device_ir_artifact = match args.power_device_ir_artifact.as_deref() {
-        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
-            Ok(artifact) => Some(artifact),
-            Err(error) => {
-                error!(error = %error, "power Device IR artifact rejected");
-                return std::process::ExitCode::FAILURE;
+        Some(path) => {
+            match ozma_node::device_registry::load_artifact_file_with_policy(
+                path,
+                &device_ir_trust,
+            ) {
+                Ok(artifact) => Some(artifact),
+                Err(error) => {
+                    error!(error = %error, "power Device IR artifact rejected");
+                    return std::process::ExitCode::FAILURE;
+                }
             }
-        },
+        }
         None => None,
     };
     if let Err(error) = validate_power_device_ir_options(

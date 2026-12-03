@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! End-to-end file loading for signed and unsigned device IR artifacts.
 
-use ozma_device_ir::{compile, decode_artifact, sign_artifact, signing_public_key};
+use ozma_device_ir::{compile, decode_artifact, sign_artifact, signing_public_key, TrustedKey};
 use ozma_node::device_registry::{
     load_artifact_file_with_policy, verify_artifact_trust, ArtifactTrust, DeviceTrustPolicy,
 };
@@ -37,10 +37,14 @@ fn write_artifact(path: &Path, signed: bool) -> Vec<u8> {
 
 fn trusted_policy(require_signature: bool) -> DeviceTrustPolicy {
     let mut trusted_keys = BTreeMap::new();
-    trusted_keys.insert(KEY_ID.to_owned(), signing_public_key(&SEED));
+    trusted_keys.insert(
+        KEY_ID.to_owned(),
+        TrustedKey::new(signing_public_key(&SEED)),
+    );
     DeviceTrustPolicy {
         trusted_keys,
         require_signature,
+        ..DeviceTrustPolicy::default()
     }
 }
 

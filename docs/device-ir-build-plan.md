@@ -270,9 +270,13 @@ loader verifies digest first, then key pinning and signature. Unsigned
 artifacts remain development-only: they are rejected when
 `--device-ir-require-signature` / `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` is set, and
 accepted with a warning otherwise. Trusted keys come from repeatable
-`--device-ir-trusted-key KEY_ID=HEX` (`ozma-device-run`) or
-`OZMA_DEVICE_IR_TRUSTED_KEYS`. The embedded build-time catalog remains trusted
-as a build input. See [`docs/device-ir-artifact-signing.md`](device-ir-artifact-signing.md).
+`--device-ir-trusted-key KEY_ID=HEX[@not-before[@not-after]]`
+(`ozma-device-run`) or `OZMA_DEVICE_IR_TRUSTED_KEYS`, with revoked key ids and
+signatures rejected first. The embedded catalog now carries a build-time
+device-id/digest manifest signed with an optional
+`OZMA_DEVICE_IR_CATALOG_SIGNING_KEY`; `OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE`
+makes that signature mandatory. See
+[`docs/device-ir-artifact-signing.md`](device-ir-artifact-signing.md).
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
