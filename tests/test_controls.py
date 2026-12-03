@@ -337,6 +337,26 @@ class TestControlManager(unittest.TestCase):
             "session_id": "ephemeral-session", "action": "play"
         })
 
+    def test_media_control_surface_uses_explicit_session_binding(self):
+        surface = ControlSurface("media-buttons")
+        surface.controls["play"] = Control(
+            name="play",
+            surface_id="media-buttons",
+            binding=ControlBinding(
+                action="media.play",
+                target="node1",
+                session="app:player.test",
+            ),
+        )
+        self.mgr.register_surface(surface)
+        with patch.object(
+            self.mgr,
+            "_proxy_media_command",
+            new=AsyncMock(return_value={"ok": True}),
+        ) as proxy:
+            self._run(self.mgr.on_control_changed("media-buttons", "play", True))
+        proxy.assert_awaited_once_with("node1", "app:player.test", "play")
+
     def test_media_widget_command_reports_unsupported_session(self):
         node = self.state.nodes["node1"]
         node.host = "127.0.0.1"

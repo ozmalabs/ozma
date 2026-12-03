@@ -204,11 +204,12 @@ surfaces:
   #     # 258: { action: scenario.next, value: 1 }    # Right pedal
 
   # ── Windows media transport controls ─────────────────────────────────────
-  # Prefer value: "app:<application_id>" from /audio/media/sessions. Ozma
+  # Set session: "app:<application_id>" from /audio/media/sessions. Ozma
   # resolves it against a fresh inventory and chooses the current matching
   # session when available. A literal session_id also works, but is transient
   # and may need refreshing after the app/session restarts. Use a registered
-  # node ID instead of @active to pin a node.
+  # node ID instead of @active to pin a node. The legacy value selector is
+  # still accepted for existing configurations.
   # media_transport:
   #   type: evdev
   #   device: "Media Buttons"
@@ -216,23 +217,23 @@ surfaces:
   #     256:
   #       action: media.play
   #       target: "@active"
-  #       value: "app:<application_id>"
+  #       session: "app:<application_id>"
   #     257:
   #       action: media.pause
   #       target: "@active"
-  #       value: "app:<application_id>"
+  #       session: "app:<application_id>"
   #     258:
   #       action: media.toggle_play_pause
   #       target: "@active"
-  #       value: "app:<application_id>"
+  #       session: "app:<application_id>"
   #     259:
   #       action: media.previous
   #       target: "@active"
-  #       value: "app:<application_id>"
+  #       session: "app:<application_id>"
   #     260:
   #       action: media.next
   #       target: "@active"
-  #       value: "app:<application_id>"
+  #       session: "app:<application_id>"
 
   # ── Windows media seek from a continuous MIDI control ───────────────────
   # `session` selects the media session independently of the incoming control
