@@ -65,14 +65,12 @@ fn read_addr(name: &str) -> SocketAddr {
 
 async fn wait_for(transport: &mut ozma_transport::QuicTransport, channel: ChannelId) -> Bytes {
     tokio::time::timeout(STEP_TIMEOUT, async {
-        loop {
-            match transport.recv().await {
-                TransportEvent::Payload {
-                    channel: got,
-                    payload,
-                } if got == channel => return payload,
-                other => panic!("unexpected transport event: {other:?}"),
-            }
+        match transport.recv().await {
+            TransportEvent::Payload {
+                channel: got,
+                payload,
+            } if got == channel => payload,
+            other => panic!("unexpected transport event: {other:?}"),
         }
     })
     .await

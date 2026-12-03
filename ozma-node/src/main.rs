@@ -2459,10 +2459,15 @@ async fn run() -> std::process::ExitCode {
                         &args.device_ir_i2c_map,
                         &args.i2c_allow,
                         &uart_id,
-                        args.serial_baud,
-                        args.serial_data_bits,
-                        &args.serial_parity,
-                        args.serial_stop_bits,
+                        serial::SerialLineSettings {
+                            baud_rate: args.serial_baud,
+                            data_bits: args.serial_data_bits,
+                            parity: args
+                                .serial_parity
+                                .parse()
+                                .map_err(|error| format!("invalid --serial-parity: {error}"))?,
+                            stop_bits: args.serial_stop_bits,
+                        },
                     )
                     .map(|()| uart_id)
                 })
@@ -6504,10 +6509,7 @@ fn validate_i2c_uart_sensor_bus_config(
     i2c_map_entries: &[String],
     i2c_allow_entries: &[String],
     uart_binding_id: &str,
-    serial_baud: u32,
-    serial_data_bits: u8,
-    serial_parity: &str,
-    serial_stop_bits: u8,
+    serial_settings: serial::SerialLineSettings,
 ) -> Result<(), String> {
     let i2c_binding = artifact
         .spec
@@ -6551,19 +6553,16 @@ fn validate_i2c_uart_sensor_bus_config(
             } => (*baud, *data_bits, *parity, *stop_bits),
             _ => return Err(format!("UART map ID `{uart_binding_id}` is not a UART binding")),
         };
-    let parity = serial_parity
-        .parse::<serial::SerialParity>()
-        .map_err(|error| format!("invalid --serial-parity: {error}"))?;
     let parity_matches = matches!(
-        (expected_parity, parity),
+        (expected_parity, serial_settings.parity),
         (ozma_device_ir::Parity::None, serial::SerialParity::None)
             | (ozma_device_ir::Parity::Even, serial::SerialParity::Even)
             | (ozma_device_ir::Parity::Odd, serial::SerialParity::Odd)
     );
-    if serial_baud != expected_baud
-        || serial_data_bits != expected_data_bits
+    if serial_settings.baud_rate != expected_baud
+        || serial_settings.data_bits != expected_data_bits
         || !parity_matches
-        || serial_stop_bits != expected_stop_bits
+        || serial_settings.stop_bits != expected_stop_bits
     {
         return Err(format!(
             "UART binding `{uart_binding_id}` line settings do not match the configured --serial-device settings"
@@ -7477,6 +7476,12 @@ mod device_ir_uart_map_tests {
         assert_eq!(parsed.device_ir_i2c_map, ["sensor:1:0x49"]);
         assert_eq!(parsed.device_ir_uart_map.as_deref(), Some("serial0"));
         let artifact = mixed_i2c_uart_artifact();
+        let serial_settings = |baud_rate| serial::SerialLineSettings {
+            baud_rate,
+            data_bits: 8,
+            parity: serial::SerialParity::None,
+            stop_bits: 1,
+        };
         assert_eq!(
             validate_i2c_uart_sensor_options(
                 &artifact,
@@ -7495,10 +7500,7 @@ mod device_ir_uart_map_tests {
             &parsed.device_ir_i2c_map,
             &["1:0x49".into()],
             "serial0",
-            115_200,
-            8,
-            "none",
-            1,
+            serial_settings(115_200),
         )
         .is_ok());
         assert!(validate_i2c_uart_sensor_bus_config(
@@ -7506,10 +7508,7 @@ mod device_ir_uart_map_tests {
             &parsed.device_ir_i2c_map,
             &["1:0x48".into()],
             "serial0",
-            115_200,
-            8,
-            "none",
-            1,
+            serial_settings(115_200),
         )
         .unwrap_err()
         .contains("--i2c-allow 1:0x49"));
@@ -7518,10 +7517,7 @@ mod device_ir_uart_map_tests {
             &parsed.device_ir_i2c_map,
             &["1:0x49".into()],
             "serial0",
-            9_600,
-            8,
-            "none",
-            1,
+            serial_settings(9_600),
         )
         .unwrap_err()
         .contains("line settings do not match"));
