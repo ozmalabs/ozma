@@ -69,6 +69,7 @@ struct SessionRecord {
     /// Absolute expiry derived from `created_at + ttl_seconds`.
     expires_at: u64,
     setup: Option<SetupAdmission>,
+    control_transferred: bool,
 }
 
 /// The exact plan admitted by a node. The grant is still derived by the node.
@@ -282,6 +283,7 @@ impl SessionManager {
             session,
             expires_at: now.saturating_add(ttl_seconds),
             setup,
+            control_transferred: false,
         };
 
         if needs_consent {
@@ -666,6 +668,13 @@ impl SessionManager {
             .is_some_and(|record| record.setup.is_some())
     }
 
+    pub fn control_transferred(&self, id: &SessionId) -> bool {
+        self.state()
+            .sessions
+            .get(id)
+            .is_some_and(|record| record.control_transferred)
+    }
+
     /// Claim input ownership. Requires the session's `control` permission and
     /// refuses to steal control from another connected client.
     pub fn claim_control(&self, session_id: &SessionId, client_id: &ClientId) -> Result<Session> {
@@ -688,6 +697,12 @@ impl SessionManager {
                 "The session grant does not include the control permission",
             )
             .with_details(json!({ "session_id": session_id, "client_id": client_id })));
+        }
+        if record.control_transferred {
+            return Err(ApiError::new(
+                codes::FORBIDDEN,
+                "This session transferred its control authority",
+            ));
         }
 
         if !matches!(
@@ -859,12 +874,118 @@ impl SessionManager {
         client_id: &ClientId,
         _event: &InputEvent,
     ) -> Result<()> {
+        self.apply_input(session_id, client_id, || Ok(()))
+    }
+
+    /// Authorize and submit synchronously under the same lifecycle lock.
+    pub fn apply_input(
+        &self,
+        session_id: &SessionId,
+        client_id: &ClientId,
+        submit: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let inner = self.state();
         let record = inner
             .sessions
             .get(session_id)
             .ok_or_else(|| not_found(session_id))?;
+        self.check_input_authority(record, client_id)?;
+        match controller(&record.session) {
+            Some(participant) if participant.client_id == *client_id => submit(),
+            Some(participant) => Err(ApiError::new(
+                codes::FORBIDDEN,
+                "Only the session controller may inject input",
+            )
+            .with_details(json!({
+                "session_id": session_id,
+                "controller": participant.client_id,
+                "client_id": client_id,
+            }))),
+            None => Err(ApiError::new(
+                codes::FORBIDDEN,
+                "No client currently controls this session",
+            )
+            .with_details(json!({ "session_id": session_id, "client_id": client_id }))),
+        }
+    }
 
+    /// Move an existing role to a connected participant with its own control
+    /// grant. Retire the old session's input authority, including on reconnect.
+    /// The target serializes sink access and supplies the release step.
+    pub fn transfer_control(
+        &self,
+        from: &SessionId,
+        from_client: &ClientId,
+        to: &SessionId,
+        to_client: &ClientId,
+        release: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if from == to {
+            return Err(ApiError::invalid("A handoff requires distinct sessions"));
+        }
+        let mut inner = self.state();
+        let previous = inner.sessions.get(from).ok_or_else(|| not_found(from))?;
+        let next = inner.sessions.get(to).ok_or_else(|| not_found(to))?;
+        self.check_input_authority(previous, from_client)?;
+        self.check_input_authority(next, to_client)?;
+        if self.now() >= reservation_deadline(previous) || self.now() >= reservation_deadline(next)
+        {
+            return Err(ApiError::new(
+                codes::SESSION_NOT_READY,
+                "A handoff session has expired",
+            ));
+        }
+        let previous_index = previous
+            .session
+            .participants
+            .iter()
+            .position(|participant| {
+                participant.connected
+                    && participant.role == ParticipantRole::Controller
+                    && participant.client_id == *from_client
+            })
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::FORBIDDEN,
+                    "The previous participant no longer controls input",
+                )
+            })?;
+        let next_index = next
+            .session
+            .participants
+            .iter()
+            .position(|participant| participant.connected && participant.client_id == *to_client)
+            .filter(|_| controller(&next.session).is_none())
+            .ok_or_else(|| {
+                ApiError::new(codes::CONFLICT, "The replacement is not a connected viewer")
+            })?;
+
+        release()?;
+        let now = self.now();
+        for (id, index, role) in [
+            (from, previous_index, ParticipantRole::Viewer),
+            (to, next_index, ParticipantRole::Controller),
+        ] {
+            let session = &mut inner
+                .sessions
+                .get_mut(id)
+                .expect("checked under lock")
+                .session;
+            session.participants[index].role = role;
+            session.participants[index].last_seen = now;
+            session.updated_at = now;
+        }
+        inner
+            .sessions
+            .get_mut(from)
+            .expect("checked under lock")
+            .control_transferred = true;
+        self.emit_input_release(from, EndReason::Superseded);
+        Ok(())
+    }
+
+    fn check_input_authority(&self, record: &SessionRecord, client_id: &ClientId) -> Result<()> {
+        let session_id = &record.session.id;
         ensure_open(&record.session)?;
 
         if !matches!(
@@ -883,7 +1004,7 @@ impl SessionManager {
             .retryable());
         }
 
-        if !record.session.permissions.contains(Permission::Control) {
+        if record.control_transferred || !record.session.permissions.contains(Permission::Control) {
             return Err(ApiError::new(
                 codes::FORBIDDEN,
                 "The session grant does not include the control permission",
@@ -891,23 +1012,7 @@ impl SessionManager {
             .with_details(json!({ "session_id": session_id, "client_id": client_id })));
         }
 
-        match controller(&record.session) {
-            Some(participant) if participant.client_id == *client_id => Ok(()),
-            Some(participant) => Err(ApiError::new(
-                codes::FORBIDDEN,
-                "Only the session controller may inject input",
-            )
-            .with_details(json!({
-                "session_id": session_id,
-                "controller": participant.client_id,
-                "client_id": client_id,
-            }))),
-            None => Err(ApiError::new(
-                codes::FORBIDDEN,
-                "No client currently controls this session",
-            )
-            .with_details(json!({ "session_id": session_id, "client_id": client_id }))),
-        }
+        Ok(())
     }
 
     /// Number of registered sessions, including terminal ones retained for
