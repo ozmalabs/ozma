@@ -218,7 +218,7 @@ async fn scene_reconnect_gets_fresh_resource_and_same_placement() {
     .expect("scene reconnect timed out");
 }
 
-async fn wait_for_video(client: &mut QuicTransport) {
+async fn wait_for_video(client: &mut dyn SessionTransport) {
     loop {
         match client.recv().await {
             TransportEvent::Datagram {

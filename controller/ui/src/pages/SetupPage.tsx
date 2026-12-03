@@ -53,7 +53,9 @@ type SessionEnvelope = {
   session?: { id?: string; state?: string; permissions?: string[] }
   offer?: object
   browser_certificate?: string
-    setup?: {
+  setup?: {
+    owns_input?: boolean
+    previous_owns_input?: boolean
     feedback: { request_id: string; plan_id: string; alternative_id: string }
     residuals: Array<{ requirement: string; reason: string; recourse: string }>
   }
@@ -77,7 +79,10 @@ type SetupPlan = {
   }
   capture_name: string
   browser: boolean
+  expected_input_owner?: string | null
 }
+
+type Viewer = { offer: object; certificate: string; control: boolean }
 
 type SavedSetup = {
   id: string
@@ -360,7 +365,9 @@ export default function SetupPage() {
   const [sessionTarget, setSessionTarget] = useState('')
   const [sessionBrowser, setSessionBrowser] = useState(false)
   const [reviewed, setReviewed] = useState<{ key: string; candidate: SetupPlan } | null>(null)
-  const [viewer, setViewer] = useState<{ offer: object; certificate: string; control: boolean } | null>(null)
+  const [viewer, setViewer] = useState<Viewer | null>(null)
+  const [previous, setPrevious] = useState<{ session: SessionEnvelope; viewer: Viewer; id: string } | null>(null)
+  const [replacementPicture, setReplacementPicture] = useState(false)
   const [refreshingSession, setRefreshingSession] = useState(false)
   const [startingSession, setStartingSession] = useState(false)
   const [stoppingSession, setStoppingSession] = useState(false)
@@ -477,10 +484,11 @@ export default function SetupPage() {
   const targetNodeId = targetDevice?.type === 'node' && destination.startsWith('node:')
     ? destination.slice('node:'.length)
     : ''
-  const planChoices = JSON.stringify({
+  const choices = {
     source, control, audio, microphone: audio && microphone, clipboard,
     quality: { max_fps: maxFps, max_bitrate_kbps: maxBitrateKbps }, ttl_seconds: sessionLength,
-  })
+  }
+  const planChoices = JSON.stringify(choices)
   const planKey = `${targetNodeId}:${planChoices}`
   const candidate = reviewed?.key === planKey ? reviewed.candidate : null
   const requestedPermissions: PermissionName[] = [
@@ -501,6 +509,42 @@ export default function SetupPage() {
   const sessionTerminal = ['ended', 'rejected', 'timed_out', 'failed'].includes(sessionState)
   const sessionOpen = Boolean(session?.session?.id) && !sessionTerminal
   const canStartApprovedSession = sessionState === 'preparing' || (sessionState === 'ready' && !viewer)
+  const sessionId = session?.session?.id
+  const sessionOwnsInput = session?.setup?.owns_input === true
+  const canPrepareReplacement = Boolean(sessionId && sessionOpen && sessionOwnsInput && viewer && !previous && sessionTarget === targetNodeId)
+  const canAccept = Boolean(candidate && !previous && (candidate.expected_input_owner
+    ? canPrepareReplacement && candidate.expected_input_owner === sessionId : !sessionOpen))
+
+  useEffect(() => {
+    if (!sessionTarget || !sessionId || !viewer?.control || !sessionOpen) return
+    const abort = new AbortController()
+    const url = `/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(sessionId)}`
+    let pending = false
+    const poll = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const response = await apiFetch(url, { signal: abort.signal })
+        const data = response.ok ? sessionEnvelope(await response.json()) : null
+        recordFocus(data)
+      } catch {
+        recordFocus(null)
+      } finally {
+        pending = false
+      }
+    }
+    function recordFocus(data: SessionEnvelope | null) {
+      if (abort.signal.aborted) return
+      setSession(current => {
+        if (!current || current.session?.id !== sessionId) return current
+        if (data?.session?.id === sessionId) return data
+        return current.setup ? { ...current, setup: { ...current.setup, owns_input: false, previous_owns_input: false } } : current
+      })
+    }
+    void poll()
+    const interval = window.setInterval(() => void poll(), 1000)
+    return () => { abort.abort(); window.clearInterval(interval) }
+  }, [sessionTarget, sessionId, viewer, sessionOpen])
 
   function chooseGoal(goalId: string) {
     const nextGoal = GOALS.find(item => item.id === goalId)
@@ -546,6 +590,28 @@ export default function SetupPage() {
       setReviewed({ key: planKey, candidate: data })
     } catch (checkError) {
       setError(checkError instanceof Error ? checkError.message : 'Ozma could not check this setup.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function checkReplacement() {
+    if (!canPrepareReplacement || !sessionId) return
+    setChecking(true)
+    setReviewed(null)
+    setError(null)
+    try {
+      const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/setup-plans`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...choices, expected_input_owner: sessionId, source: 'controller',
+          control: true, audio: false, microphone: false, clipboard: false }),
+      })
+      const data = await response.json().catch(() => ({})) as SetupPlan
+      if (!response.ok) throw new Error(responseError(data, 'Could not prepare a replacement plan.'))
+      if (!data.browser || data.expected_input_owner !== sessionId) throw new Error('The target did not return a matching browser replacement plan.')
+      setReviewed({ key: `${sessionTarget}:${planChoices}`, candidate: data })
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not prepare a replacement plan.')
     } finally {
       setChecking(false)
     }
@@ -634,13 +700,12 @@ export default function SetupPage() {
   }
 
   async function requestAccess() {
-    if (!targetNodeId || !candidate || sessionOpen) {
+    if (!targetNodeId || !candidate || !canAccept) {
       setError('Check and review the native route before requesting access.')
       return
     }
     setRequesting(true)
     setError(null)
-    setSession(null)
     setSessionMessage(null)
     try {
       const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/setup-plans/${encodeURIComponent(candidate.plan.plan_id)}/accept`, {
@@ -651,6 +716,7 @@ export default function SetupPage() {
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Ozma could not request this access (${response.status}).`))
       const envelope = sessionEnvelope(data)
+      if (!envelope.session?.id) throw new Error('The node did not return a session ID.')
       const reportedFps = envelope.quality?.requested?.max_fps
       const effectiveFps = envelope.quality?.effective?.max_fps
       const reportedBitrate = envelope.quality?.requested?.max_bitrate_kbps
@@ -673,6 +739,11 @@ export default function SetupPage() {
         throw new Error(requestEnded
           ? 'The target computer did not confirm the requested video-quality settings. Ozma ended this request; update the target node before requesting access again.'
           : 'The target computer did not confirm the requested video-quality settings, and Ozma could not confirm that the request ended. If it remains pending, deny it from the target tray, then update the target node before trying again.')
+      }
+      if (candidate.expected_input_owner && session && viewer && sessionId) {
+        setPrevious({ session, viewer, id: sessionId })
+        setViewer(null)
+        setReplacementPicture(false)
       }
       setSession(envelope)
       setSessionTarget(targetNodeId)
@@ -762,6 +833,45 @@ export default function SetupPage() {
       setSessionMessage('The session was ended on the target computer.')
     } catch (stopError) {
       setError(stopError instanceof Error ? stopError.message : 'Could not end the session.')
+    } finally {
+      setStoppingSession(false)
+    }
+  }
+
+  async function finishReplacement(retirePrevious: boolean) {
+    if (!previous || !sessionId || (retirePrevious && (!sessionOwnsInput || !replacementPicture))) return
+    const ending = retirePrevious ? previous.id : sessionId
+    const base = `/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions`
+    const url = `${base}/${encodeURIComponent(ending)}`
+    setStoppingSession(true)
+    setError(null)
+    try {
+      // Re-read focus before retiring the original or cancelling a replacement.
+      const current = await apiFetch(`${base}/${encodeURIComponent(sessionId)}`)
+      if (!current.ok) throw new Error('Could not confirm current target focus.')
+      const reported = sessionEnvelope(await current.json())
+      setSession(reported)
+      if (retirePrevious ? reported.setup?.owns_input !== true : reported.setup?.owns_input !== false) {
+        throw new Error('Target focus changed. Review the session status before continuing.')
+      }
+      let response = await apiFetch(`${url}/stop`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      })
+      if (response.status === 409) response = await apiFetch(url)
+      const data = sessionEnvelope(await response.json().catch(() => ({})))
+      if (!response.ok || !['ended', 'rejected', 'timed_out', 'failed'].includes(data.session?.state ?? '')) {
+        throw new Error('The target did not confirm that the session ended.')
+      }
+      if (!retirePrevious) {
+        setSession({ ...previous.session, setup: previous.session.setup && { ...previous.session.setup, owns_input: false } })
+        setViewer(previous.viewer)
+      }
+      setPrevious(null)
+      setReplacementPicture(false)
+      setReviewed(null)
+      setSessionMessage(retirePrevious ? 'Previous session ended.' : 'Replacement closed. Original connection retained; check the target for current input focus.')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not end the session.')
     } finally {
       setStoppingSession(false)
     }
@@ -1075,11 +1185,12 @@ export default function SetupPage() {
             <p className="mt-2 max-w-2xl text-sm text-oz-muted">{goal.description}</p>
           </div>
         </div>
-        <div className="mt-4 space-y-2 text-sm text-oz-muted">
+        <div className="mt-4 space-y-2 text-sm text-oz-muted" aria-live="polite">
           {candidate ? <>
             <p>Selected route: {candidate.browser ? 'Browser WebTransport' : 'Native QUIC (separate Ozma client)'} · {candidate.capture_name}</p>
             <p>Target: <code>{candidate.plan.alternatives[0].target.resource_id}</code> · Scope: <code>{candidate.plan.scope}</code></p>
             <p>Required: {candidate.plan.requirements.map(item => item.id).join(', ')} · Permission ceiling: {candidate.plan.required_grants.join(', ')}</p>
+            {candidate.expected_input_owner && <p>Replaces {candidate.expected_input_owner}. Uses flattened video and requires a separate input transfer on the target.</p>}
             <p>Approve and start before {new Date(candidate.plan.expires_at).toLocaleTimeString()}. The target still decides whether to grant access.</p>
           </> : <p>Check the target's native route to review a plan for these choices.</p>}
         </div>
@@ -1095,10 +1206,10 @@ export default function SetupPage() {
           <button
             type="button"
             onClick={() => void requestAccess()}
-            disabled={requesting || !candidate || sessionOpen || session?.setup?.feedback.plan_id === candidate.plan.plan_id}
+            disabled={requesting || checking || !candidate || !canAccept || session?.setup?.feedback.plan_id === candidate.plan.plan_id}
             className="rounded-lg bg-oz-primary px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {requesting ? 'Checking with computer…' : 'Accept plan and request access'}
+            {requesting ? 'Checking with computer…' : candidate?.expected_input_owner ? 'Accept replacement plan' : 'Accept plan and request access'}
           </button>
         </div>
 
@@ -1142,13 +1253,31 @@ export default function SetupPage() {
                 {['ready', 'streaming', 'degraded'].includes(sessionState) && (
                   <button type="button" onClick={() => void refreshSession()} disabled={refreshingSession || startingSession || stoppingSession} className="rounded-lg border border-oz-border px-3 py-2 text-xs font-medium text-oz-text hover:border-oz-primary disabled:opacity-50">{refreshingSession ? 'Refreshing…' : 'Refresh session status'}</button>
                 )}
-                {sessionOpen && <button type="button" onClick={() => void stopSession()} disabled={stoppingSession || startingSession || refreshingSession} className="rounded-lg border border-red-400/40 px-3 py-2 text-xs font-medium text-red-200 hover:border-red-300 disabled:opacity-50">{stoppingSession ? 'Ending…' : 'End session'}</button>}
+                {sessionOpen && !previous && <button type="button" onClick={() => void stopSession()} disabled={stoppingSession || startingSession || refreshingSession || requesting || checking} className="rounded-lg border border-red-400/40 px-3 py-2 text-xs font-medium text-red-200 hover:border-red-300 disabled:opacity-50">{stoppingSession ? 'Ending…' : 'End session'}</button>}
                 {sessionOpen && !sessionBrowser && session.offer && <button type="button" onClick={downloadOffer} className="rounded-lg border border-oz-border px-3 py-2 text-xs font-medium text-oz-text">Download native offer</button>}
               </div>
               {sessionMessage && <p role="status" className="text-xs text-emerald-200">{sessionMessage}</p>}
             </div>
           )}
-          {viewer && sessionOpen && <SetupViewer {...viewer} onFailure={reason => void stopSession(reason)} />}
+          {canPrepareReplacement && <button type="button" disabled={checking || requesting || stoppingSession} onClick={() => void checkReplacement()} className="mt-3 rounded-lg border border-oz-border px-3 py-2 text-xs">Review replacement plan</button>}
+          {previous && <div className="mt-3 space-y-2 text-sm">
+            <p>Current session: {previous.id}. Replacement: {sessionId}.</p>
+            <p>{sessionOwnsInput ? 'The target reports that the replacement owns input.' : replacementPicture
+              ? 'Check that the replacement shows the intended picture. On the target, open its local access review and explicitly transfer input to the replacement.'
+              : 'The original session remains open while the replacement is approved and prepared.'}</p>
+            <button type="button" disabled={stoppingSession || startingSession || !sessionOwnsInput || !replacementPicture} onClick={() => void finishReplacement(true)} className="mr-2 rounded-lg border border-oz-border px-3 py-2 text-xs disabled:opacity-50">End previous session</button>
+            <button type="button" disabled={stoppingSession || startingSession || sessionOwnsInput} onClick={() => void finishReplacement(false)} className="rounded-lg border border-oz-border px-3 py-2 text-xs disabled:opacity-50">Cancel replacement</button>
+          </div>}
+          <div>
+            {[previous && { id: previous.id, viewer: previous.viewer, original: true },
+              viewer && sessionOpen && sessionId && { id: sessionId, viewer, original: false }].map(entry => entry && (
+              <SetupViewer key={entry.id} {...entry.viewer}
+                control={entry.original ? session?.setup?.previous_owns_input === true : entry.viewer.control && sessionOwnsInput && (!previous || replacementPicture)}
+                label={previous ? entry.original ? 'Previous picture' : 'Replacement picture' : 'Remote picture'}
+                onPicture={previous && !entry.original ? setReplacementPicture : undefined}
+                onFailure={reason => previous ? setError(reason) : void stopSession(reason)} />
+            ))}
+          </div>
           {session?.setup?.residuals.map(item => <p key={item.requirement} className="mt-2 text-xs text-amber-100">
             {item.requirement}: {item.reason} {item.recourse}
           </p>)}

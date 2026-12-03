@@ -1254,7 +1254,25 @@ impl NodeBackend for SessionBackend {
                 recourse: "Review target status before approving another plan.".into(),
             });
         }
-        Some(serde_json::json!({"feedback": feedback, "residuals": residuals}))
+        let focus = self.native_focus.lock().expect("native focus lock");
+        let owns_input = session.state.is_active()
+            && !focus.release_failed
+            && focus.owner.as_ref() == Some(&session.id);
+        let previous_owns_input = !focus.release_failed
+            && admission
+                .expected_input_owner
+                .as_ref()
+                .is_some_and(|owner| focus.owner.as_ref() == Some(owner));
+        let handoff_available = previous_owns_input
+            && focus
+                .connections
+                .get(&session.id)
+                .is_some_and(|connection| connection.sent_video);
+        Some(serde_json::json!({
+            "feedback": feedback, "residuals": residuals, "owns_input": owns_input,
+            "previous_owns_input": previous_owns_input,
+            "expected_input_owner": admission.expected_input_owner, "handoff_available": handoff_available,
+        }))
     }
 
     fn permission_aperture(

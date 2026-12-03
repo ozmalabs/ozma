@@ -17,15 +17,21 @@ type BrowserModule = {
   jsCodeToHid(code: string): number | null | undefined
 }
 
-export default function SetupViewer({ offer, certificate, control, onFailure }: {
+export default function SetupViewer({ offer, certificate, control, label = 'Remote picture', onPicture, onFailure }: {
   offer: object
   certificate: string
   control: boolean
+  label?: string
+  onPicture?(ready: boolean): void
   onFailure(reason: string): void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const failure = useRef(onFailure)
   failure.current = onFailure
+  const inputEnabled = useRef(control)
+  inputEnabled.current = control
+  const picture = useRef(onPicture)
+  picture.current = onPicture
   const [status, setStatus] = useState('Connecting to the selected target…')
 
   useEffect(() => {
@@ -39,6 +45,7 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
     function fail(reason: string) {
       if (signal.aborted) return
       setStatus(reason)
+      picture.current?.(false)
       listeners.abort()
       window.clearTimeout(deadline)
       window.clearInterval(statsTimer)
@@ -49,6 +56,7 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
     function closed(reason: string) {
       if (signal.aborted) return
       setStatus(reason)
+      picture.current?.(false)
       listeners.abort()
       window.clearTimeout(deadline)
       window.clearInterval(statsTimer)
@@ -67,18 +75,22 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
         }
         const connected = client
         connected.set_listener(event => {
+          // The target can revoke focus between a status refresh and a key
+          // event. That rejection does not invalidate the picture connection.
+          if (event.type === 'error' && event.detail === 'The connection does not own target input') return
           if (event.type === 'error') fail(event.detail || 'The target connection failed.')
           if (event.type === 'closed') closed(event.detail || 'The target connection ended. Refresh session status to see the reason.')
         })
         statsTimer = window.setInterval(() => {
           if (connected.stats().videoFrames > 0) {
+            picture.current?.(true)
             setStatus('Picture drawn on this canvas. Target input effects are unverified.')
             window.clearTimeout(deadline)
             window.clearInterval(statsTimer)
           }
         }, 200)
-        if (!control) return
         const send = (action: () => void) => {
+          if (!inputEnabled.current) return
           try { action() } catch { fail('Could not send input to the selected target.') }
         }
         const release = () => send(() => connected.release_all())
@@ -90,6 +102,7 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
             position(event.clientY - bounds.top, bounds.height, canvas.height))
         }
         const key = (event: KeyboardEvent) => {
+          if (!inputEnabled.current) return
           const usage = module.jsCodeToHid(event.code)
           if (usage == null) return
           event.preventDefault()
@@ -101,6 +114,7 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
         canvas.addEventListener('keyup', key, { signal })
         canvas.addEventListener('pointermove', event => send(() => pointer(event)), { signal })
         canvas.addEventListener('pointerdown', event => {
+          if (!inputEnabled.current) return
           event.preventDefault()
           canvas.focus()
           canvas.setPointerCapture(event.pointerId)
@@ -110,8 +124,9 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
         canvas.addEventListener('pointercancel', release, { signal })
         canvas.addEventListener('blur', release, { signal })
         window.addEventListener('blur', release, { signal })
-        canvas.addEventListener('contextmenu', event => event.preventDefault(), { signal })
+        canvas.addEventListener('contextmenu', event => { if (inputEnabled.current) event.preventDefault() }, { signal })
         canvas.addEventListener('wheel', event => {
+          if (!inputEnabled.current) return
           event.preventDefault()
           const scale = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1
           send(() => connected.send_wheel(Math.round(event.deltaX * scale), Math.round(event.deltaY * scale)))
@@ -126,15 +141,15 @@ export default function SetupViewer({ offer, certificate, control, onFailure }: 
       listeners.abort()
       window.clearTimeout(deadline)
       window.clearInterval(statsTimer)
-      if (control) {
+      if (inputEnabled.current) {
         try { client?.release_all() } catch { /* Node releases on disconnect. */ }
       }
       client?.close()
     }
-  }, [offer, certificate, control])
+  }, [offer, certificate])
 
   return <div className="mt-4 space-y-2">
     <p role="status" className="text-sm text-oz-muted">{status}</p>
-    <canvas ref={canvasRef} tabIndex={control ? 0 : undefined} aria-label="Remote picture" className="w-full bg-black" />
+    <canvas ref={canvasRef} tabIndex={control ? 0 : undefined} aria-label={label} className="w-full bg-black" />
   </div>
 }

@@ -783,7 +783,33 @@ const LOCAL_CONSENT_HTML: &str = r##"<!doctype html>
           card.append(title, requester, intro, permissions, expiry, actions);
           root.append(card);
         }
-        if (!data.sessions.length) root.textContent = 'No access requests are waiting.';
+         for (const handoff of data.handoffs) {
+           const card = document.createElement('section');
+           const title = document.createElement('h2');
+           title.textContent = 'Transfer keyboard and mouse';
+           const detail = document.createElement('p');
+           detail.textContent = `Ozma account: ${handoff.principal}. Current: ${handoff.expected_input_owner}. Replacement: ${handoff.id}. Confirm with the operator that the replacement shows the intended picture before transferring input.`;
+           const transfer = document.createElement('button');
+           transfer.textContent = 'Transfer input to replacement';
+           transfer.onclick = async () => {
+             transfer.disabled = true;
+             try {
+               const result = await fetch(`/api/v1/local/consent/${encodeURIComponent(handoff.id)}/handoff`, {
+                 method: 'POST', headers: {'Content-Type': 'application/json'},
+                 body: JSON.stringify({expected_input_owner: handoff.expected_input_owner}),
+               });
+               if (!result.ok) throw new Error('The target did not transfer input. Check the current owner and replacement.');
+               notice.textContent = 'Input transferred. Refresh Setup to see the target’s focus state.';
+               await refresh();
+             } catch (error) {
+               notice.textContent = error.message;
+               transfer.disabled = false;
+             }
+           };
+           card.append(title, detail, transfer);
+           root.append(card);
+         }
+         if (!data.sessions.length && !data.handoffs.length) root.textContent = 'No access requests or prepared handoffs are waiting.';
       } catch (error) {
         root.textContent = error instanceof Error ? error.message : 'Could not load requests.';
       }
@@ -813,6 +839,14 @@ async fn local_consent_page(request: Request) -> Result<Response, ApiFailure> {
 #[derive(Serialize)]
 struct PendingConsentList {
     sessions: Vec<PendingConsentMetadata>,
+    handoffs: Vec<LocalHandoffMetadata>,
+}
+
+#[derive(Serialize)]
+struct LocalHandoffMetadata {
+    id: SessionId,
+    principal: String,
+    expected_input_owner: SessionId,
 }
 
 #[derive(Serialize)]
@@ -828,8 +862,23 @@ async fn local_pending_consent(
     request: Request,
 ) -> Result<Json<PendingConsentList>, ApiFailure> {
     ensure_local_request(&request)?;
-    let sessions = backend
-        .list_sessions()
+    let records = backend.list_sessions();
+    let handoffs = records
+        .iter()
+        .filter(|session| session.state.is_active())
+        .filter_map(|session| {
+            let setup = backend.setup_feedback(session)?;
+            if setup["handoff_available"] != true {
+                return None;
+            }
+            Some(LocalHandoffMetadata {
+                id: session.id.clone(),
+                principal: session.spec.principal.clone(),
+                expected_input_owner: SessionId::new(setup["expected_input_owner"].as_str()?),
+            })
+        })
+        .collect();
+    let sessions = records
         .into_iter()
         .filter(|session| session.state == ozma_protocol::SessionState::PendingConsent)
         .filter_map(|session| {
@@ -845,7 +894,7 @@ async fn local_pending_consent(
             })
         })
         .collect();
-    Ok(Json(PendingConsentList { sessions }))
+    Ok(Json(PendingConsentList { sessions, handoffs }))
 }
 
 async fn local_approve_session(

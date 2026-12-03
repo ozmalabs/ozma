@@ -127,6 +127,33 @@ impl SetupApi {
             .unwrap()
             .status()
     }
+
+    async fn handoff_list(&self) -> Value {
+        self.client
+            .get(format!("{}/api/v1/local/consent/pending", self.origin))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    async fn focus_status(&self, session: &Session) -> Value {
+        self.client
+            .get(format!("{}/api/v1/sessions/{}", self.origin, session.id))
+            .bearer_auth("fixture-token")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
 }
 
 async fn admitted(response: Response) -> Session {
@@ -261,12 +288,21 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
         assert!(!api.start(&replacement).await.status().is_success());
         api.approve(&replacement).await;
         let start = api.start(&replacement).await;
+        assert_eq!(api.handoff_list().await["handoffs"], json!([]));
         assert_eq!(
             api.handoff(&original.id, &replacement.id, &api.origin)
                 .await,
             StatusCode::CONFLICT
         );
         let mut new = connect(start, fingerprint).await;
+        assert_eq!(
+            api.handoff_list().await["handoffs"][0]["id"],
+            json!(replacement.id)
+        );
+        assert_eq!(
+            api.focus_status(&replacement).await["setup"]["owns_input"],
+            false
+        );
         assert_eq!(
             backend
                 .manager()
@@ -294,6 +330,15 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
             StatusCode::NO_CONTENT
         );
         assert!(input.held().is_empty());
+        assert_eq!(api.handoff_list().await["handoffs"], json!([]));
+        assert_eq!(
+            api.focus_status(&original).await["setup"]["owns_input"],
+            false
+        );
+        assert_eq!(
+            api.focus_status(&replacement).await["setup"]["owns_input"],
+            true
+        );
         probe_input(&mut old, button, false).await;
         probe_input(&mut new, key.clone(), true).await;
         assert!(input.events().ends_with(&[InputEvent::ReleaseAll, key]));
@@ -301,7 +346,9 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
             api.admit('3', Some(&replacement.id)).await.status(),
             StatusCode::CONFLICT
         );
-        decode_picture(&mut old).await;
+        // Both connections have already decoded a picture. Here only require
+        // that the original still carries video after giving up focus.
+        wait_for_video(&mut old).await;
         old.close().await.unwrap();
         while !backend
             .get_session(&original.id)
