@@ -388,6 +388,39 @@ impl MeshTlsIdentity {
         self.certificate.as_ref()
     }
 
+    /// Sign a caller-provided message without exposing this identity's key.
+    pub fn sign_message(&self, message: &[u8]) -> Result<(SignatureScheme, Vec<u8>)> {
+        let key = rustls::crypto::ring::sign::any_supported_type(&self.key).map_err(|error| {
+            MeshError::TransportInvalid(format!("load mesh QUIC signing key: {error}"))
+        })?;
+        let schemes = [
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::ECDSA_NISTP521_SHA512,
+            SignatureScheme::ED25519,
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::RSA_PKCS1_SHA256,
+            SignatureScheme::RSA_PKCS1_SHA384,
+            SignatureScheme::RSA_PKCS1_SHA512,
+        ];
+        let signer = key.choose_scheme(&schemes).ok_or_else(|| {
+            MeshError::TransportInvalid(
+                "mesh QUIC identity key has no supported Connect proof signature scheme"
+                    .to_owned(),
+            )
+        })?;
+        signer
+            .sign(message)
+            .map(|signature| (signer.scheme(), signature))
+            .map_err(|error| {
+                MeshError::TransportInvalid(format!(
+                    "sign mesh QUIC identity challenge: {error}"
+                ))
+            })
+    }
+
     /// Lowercase hex SHA-256 of the DER certificate.
     pub fn fingerprint(&self) -> String {
         self.fingerprint_hex()

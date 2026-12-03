@@ -41,8 +41,10 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::connect::{
-    new_connect_registration_id, ConnectClient, ConnectDeviceEnrollmentRequest,
-    ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectSession,
+    canonical_device_id, is_canonical_quic_challenge, new_connect_registration_id,
+    ConnectClient, ConnectDeviceEnrollmentRequest, ConnectQuicIdentityChallenge,
+    ConnectQuicIdentityProof, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus,
+    ConnectSession,
 };
 use crate::connect_key_store::{ConnectDeviceKeyStore, ConnectServiceProofKey};
 
@@ -817,6 +819,32 @@ pub async fn register_connect_quic_identity(
     client
         .register_quic_identity(session, &device_id, &proof)
         .await
+}
+
+fn build_quic_identity_proof(
+    identity: &MeshTlsIdentity,
+    device_id: &str,
+    challenge: &ConnectQuicIdentityChallenge,
+) -> Result<ConnectQuicIdentityProof, ApiError> {
+    if challenge.contract_version != 1 || !is_canonical_quic_challenge(&challenge.challenge) {
+        return Err(tunnel_error(
+            "Connect QUIC identity challenge is malformed.",
+        ));
+    }
+    let device_id = canonical_device_id(device_id)?;
+    let message = format!(
+        "ozmaconnect-quic-identity-v1\n{device_id}\n{}",
+        challenge.challenge
+    );
+    let (_, signature) = identity
+        .sign_message(message.as_bytes())
+        .map_err(|error| quic_error(error, "sign the Connect QUIC identity challenge"))?;
+    Ok(ConnectQuicIdentityProof {
+        contract_version: 1,
+        certificate_der_base64: BASE64.encode(identity.certificate_der()),
+        challenge: challenge.challenge.clone(),
+        signature_base64: BASE64.encode(signature),
+    })
 }
 
 impl Drop for LinuxConnectTunnel {

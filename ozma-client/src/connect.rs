@@ -10,6 +10,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD};
 use base64::Engine;
 use ozma_protocol::ApiError;
 use reqwest::{Client, Method, RequestBuilder, Response};
@@ -300,6 +301,46 @@ pub struct ConnectRemoteAccessConfig {
     pub transport: Option<String>,
 }
 
+/// One-time Connect challenge for binding the locally held QUIC identity to a
+/// device. The challenge is canonical base64url without padding and contains
+/// exactly 32 random bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectQuicIdentityChallenge {
+    pub contract_version: u8,
+    pub challenge: String,
+    pub expires_at: String,
+}
+
+/// Client proof submitted to Connect after signing a server challenge with
+/// the existing persistent local QUIC identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ConnectQuicIdentityProof {
+    pub contract_version: u8,
+    pub certificate_der_base64: String,
+    pub challenge: String,
+    pub signature_base64: String,
+}
+
+/// Result of owner-authorized QUIC identity registration or rotation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectQuicIdentityRegistration {
+    pub contract_version: u8,
+    pub device_id: String,
+    pub fingerprint: String,
+    pub generation: u64,
+    pub registered_at: String,
+}
+
+/// Owner-scoped QUIC identity state returned by Connect.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ConnectQuicIdentityStatus {
+    pub contract_version: u8,
+    pub device_id: String,
+    pub fingerprint: Option<String>,
+    pub generation: u64,
+    pub registered_at: Option<String>,
+}
+
 /// Response returned by `POST /api/v1/devices`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ConnectDeviceEnrollmentResponse {
@@ -489,6 +530,24 @@ const MAX_CONNECT_SIGNAL_SDP_BYTES: usize = 32 * 1024;
 const MAX_CONNECT_SIGNAL_CANDIDATE_BYTES: usize = 2 * 1024;
 const MAX_CONNECT_SIGNAL_EVENTS: u8 = 64;
 const MAX_CONNECT_SIGNAL_WAIT_SECONDS: u8 = 15;
+
+pub(crate) fn canonical_device_id(value: &str) -> Result<String, ApiError> {
+    Uuid::parse_str(value)
+        .map(|id| id.to_string())
+        .map_err(|_| error::connect("Connect device ID must be a UUID"))
+}
+
+pub(crate) fn is_canonical_quic_challenge(value: &str) -> bool {
+    URL_SAFE_NO_PAD
+        .decode(value)
+        .is_ok_and(|bytes| bytes.len() == 32 && URL_SAFE_NO_PAD.encode(bytes) == value)
+}
+
+fn is_canonical_base64(value: &str, min_decoded_len: usize, max_decoded_len: usize) -> bool {
+    BASE64.decode(value).is_ok_and(|bytes| {
+        (min_decoded_len..=max_decoded_len).contains(&bytes.len()) && BASE64.encode(bytes) == value
+    })
+}
 
 /// Fixed audience for a ticket presented to the controller-side service adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -707,6 +766,125 @@ impl ConnectClient {
         .await
     }
 
+    /// Request a one-time, 32-byte proof-of-possession challenge for this
+    /// owner's device using `POST /api/v1/devices/{id}/quic-identity/challenge`.
+    pub async fn quic_identity_challenge(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<ConnectQuicIdentityChallenge, ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity/challenge"),
+        )?;
+        let challenge: ConnectQuicIdentityChallenge = self
+            .send_json(
+                self.authorized(Method::POST, url, session)
+                    .json(&json!({"contract_version": 1})),
+                "Connect QUIC identity challenge",
+            )
+            .await?;
+        if challenge.contract_version != 1 || !is_canonical_quic_challenge(&challenge.challenge) {
+            return Err(error::connect(
+                "Connect returned an invalid QUIC identity challenge",
+            ));
+        }
+        Ok(challenge)
+    }
+
+    /// Register or rotate the persistent QUIC client identity after signing a
+    /// fresh server challenge. The private key is never sent to Connect.
+    pub async fn register_quic_identity(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+        proof: &ConnectQuicIdentityProof,
+    ) -> Result<ConnectQuicIdentityRegistration, ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        if proof.contract_version != 1
+            || !is_canonical_quic_challenge(&proof.challenge)
+            || !is_canonical_base64(&proof.certificate_der_base64, 1, 16 * 1024)
+            || !is_canonical_base64(&proof.signature_base64, 1, 4096)
+        {
+            return Err(error::connect("Connect QUIC identity proof is malformed"));
+        }
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity"),
+        )?;
+        let registered: ConnectQuicIdentityRegistration = self
+            .send_json(
+                self.authorized(Method::POST, url, session).json(proof),
+                "Connect QUIC identity registration",
+            )
+            .await?;
+        if registered.contract_version != 1
+            || registered.device_id != device_id
+            || registered.generation == 0
+            || registered.fingerprint.len() != 64
+            || !registered
+                .fingerprint
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        {
+            return Err(error::connect(
+                "Connect returned an invalid QUIC identity registration",
+            ));
+        }
+        Ok(registered)
+    }
+
+    /// Read the current owner-scoped QUIC identity state for a device.
+    pub async fn quic_identity_status(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<ConnectQuicIdentityStatus, ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity"),
+        )?;
+        let state: ConnectQuicIdentityStatus = self
+            .send_json(
+                self.authorized(Method::GET, url, session),
+                "Connect QUIC identity status",
+            )
+            .await?;
+        if state.contract_version != 1
+            || state.device_id != device_id
+            || state
+                .fingerprint
+                .as_deref()
+                .is_some_and(|fingerprint| !is_valid_quic_fingerprint(fingerprint))
+            || state.fingerprint.is_some() != state.registered_at.is_some()
+        {
+            return Err(error::connect(
+                "Connect returned invalid QUIC identity state",
+            ));
+        }
+        Ok(state)
+    }
+
+    /// Revoke the device's QUIC identity without revoking the device itself.
+    pub async fn revoke_quic_identity(
+        &self,
+        session: &ConnectSession,
+        device_id: &str,
+    ) -> Result<(), ApiError> {
+        let device_id = canonical_device_id(device_id)?;
+        let url = http::join_url(
+            &self.base_url,
+            &format!("/api/v1/devices/{device_id}/quic-identity"),
+        )?;
+        self.send_empty(
+            self.authorized(Method::DELETE, url, session),
+            "Connect QUIC identity revocation",
+        )
+        .await
+    }
+
     /// Request a short-lived authorization offer for the fixed v1 controller
     /// UI API service. This endpoint does not establish a channel or prove that
     /// a gateway consumed the returned ticket.
@@ -878,6 +1056,13 @@ impl ConnectClient {
         }
         Ok(())
     }
+}
+
+fn is_valid_quic_fingerprint(fingerprint: &str) -> bool {
+    fingerprint.len() == 64
+        && fingerprint
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn validate_client_signal(payload: &ConnectServiceSignalPayload) -> Result<(), ApiError> {
@@ -1064,6 +1249,64 @@ mod service_signal_tests {
         }))
     }
 
+    async fn quic_identity_challenge(
+        Path(device_id): Path<String>,
+        State(writes): State<Arc<Mutex<Vec<Value>>>>,
+        headers: HeaderMap,
+        Json(payload): Json<Value>,
+    ) -> Json<Value> {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        assert_eq!(payload["contract_version"], 1);
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x31; 32]);
+        writes.lock().await.push(json!({"challenge": true}));
+        Json(json!({
+            "contract_version": 1,
+            "challenge": challenge,
+            "expires_at": "2026-12-03T00:00:30Z"
+        }))
+    }
+
+    async fn register_quic_identity(
+        Path(device_id): Path<String>,
+        State(writes): State<Arc<Mutex<Vec<Value>>>>,
+        headers: HeaderMap,
+        Json(payload): Json<Value>,
+    ) -> Json<Value> {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        assert_eq!(payload["contract_version"], 1);
+        writes.lock().await.push(payload);
+        Json(json!({
+            "contract_version": 1,
+            "device_id": device_id,
+            "fingerprint": "ab".repeat(32),
+            "generation": 1,
+            "registered_at": "2026-12-03T00:00:01Z"
+        }))
+    }
+
+    async fn read_quic_identity(Path(device_id): Path<String>, headers: HeaderMap) -> Json<Value> {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        Json(json!({
+            "contract_version": 1,
+            "device_id": device_id,
+            "fingerprint": "ab".repeat(32),
+            "generation": 1,
+            "registered_at": "2026-12-03T00:00:01Z"
+        }))
+    }
+
+    async fn revoke_quic_identity(
+        Path(device_id): Path<String>,
+        headers: HeaderMap,
+    ) -> axum::http::StatusCode {
+        assert!(Uuid::parse_str(&device_id).is_ok());
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer test-access");
+        axum::http::StatusCode::NO_CONTENT
+    }
+
     #[test]
     fn connect_offer_request_exposes_the_same_nonce_for_channel_binding() {
         let nonce = [0xab; 32];
@@ -1144,6 +1387,79 @@ mod service_signal_tests {
             )
             .await
             .is_err());
+        server.abort();
+    }
+
+    #[test]
+    fn quic_identity_challenges_require_canonical_base64url_32_byte_values() {
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7; 32]);
+        assert!(super::is_canonical_quic_challenge(&challenge));
+        assert!(!super::is_canonical_quic_challenge(&format!(
+            "{challenge}="
+        )));
+        assert!(!super::is_canonical_quic_challenge("not-base64"));
+    }
+
+    #[tokio::test]
+    async fn client_quic_identity_methods_use_owner_bearer_and_versioned_contract() {
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(login))
+            .route(
+                "/api/v1/devices/:device_id/quic-identity/challenge",
+                post(quic_identity_challenge),
+            )
+            .route(
+                "/api/v1/devices/:device_id/quic-identity",
+                post(register_quic_identity)
+                    .get(read_quic_identity)
+                    .delete(revoke_quic_identity),
+            )
+            .with_state(writes.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock Connect API");
+        let address = listener.local_addr().expect("mock address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve mock API");
+        });
+        let client = ConnectClient::new(format!("http://{address}")).expect("build Connect client");
+        let session = client
+            .login(&ConnectLoginRequest {
+                email: "test@example.com".to_owned(),
+                password: "disposable-password".to_owned(),
+            })
+            .await
+            .expect("login to mock Connect API");
+        let device_id = Uuid::new_v4().to_string();
+        let challenge = client
+            .quic_identity_challenge(&session, &device_id)
+            .await
+            .expect("fetch one-time identity challenge");
+        let proof = ConnectQuicIdentityProof {
+            contract_version: 1,
+            certificate_der_base64: base64::engine::general_purpose::STANDARD.encode([0x30]),
+            challenge: challenge.challenge,
+            signature_base64: base64::engine::general_purpose::STANDARD.encode([0x77]),
+        };
+        let result = client
+            .register_quic_identity(&session, &device_id, &proof)
+            .await
+            .expect("register signed identity");
+        assert_eq!(result.device_id, device_id);
+        assert_eq!(result.generation, 1);
+        let state = client
+            .quic_identity_status(&session, &device_id)
+            .await
+            .expect("read registered identity");
+        let fingerprint = "ab".repeat(32);
+        assert_eq!(state.fingerprint.as_deref(), Some(fingerprint.as_str()));
+        assert_eq!(state.generation, 1);
+        client
+            .revoke_quic_identity(&session, &device_id)
+            .await
+            .expect("revoke registered identity");
+        assert_eq!(writes.lock().await.len(), 2);
         server.abort();
     }
 }

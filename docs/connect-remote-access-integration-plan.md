@@ -427,10 +427,11 @@ no-admin alpha requirement. Private Connect does not yet advertise QUIC config
 or manage the corresponding certificate lifecycle, and there is no external
 QUIC flow acceptance. Keep this transport behind that separate routed-IP gate.
 
-The public SDK now exposes a Linux `connect-account quic-identity` command
-that registers the device's persistent QUIC client certificate using a fresh
-proof-of-possession challenge. It runs without TUN creation or host route
-changes and is not tunnel authorization. The private Connect service has the
+The public SDK now exposes Linux `connect-account quic-identity`,
+`quic-identity-status`, and `revoke-quic-identity` commands. Registration uses
+a fresh proof-of-possession challenge; status and revoke operate on the
+owner-scoped identity lifecycle. These commands run without TUN creation or
+host route changes and do not grant tunnel authorization. The private Connect service has the
 matching identity challenge/registration lifecycle in migration
 `0014_quic_identity_lifecycle`, but production remains at migration 0013.
 Deploying that migration would allow identity enrollment only; no Connect
