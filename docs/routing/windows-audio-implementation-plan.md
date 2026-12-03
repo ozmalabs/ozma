@@ -395,6 +395,21 @@ Windows runtime behavior has not yet been qualified.
   tests, and packaging; it does not prove acoustic output, that muting preserves
   process-loopback capture, duplicate-free playback, physical hot-plug behavior,
   or driver lifecycle. No run here qualifies physical audio or driver lifecycle.
+- Windows run
+  [47020512000](https://github.com/ozmalabs/ozma/actions/runs/47020512000)
+  completed successfully at `abea85a` (`fix(audio): resolve Windows routes from
+  executable identity`). The collector smoke job passed; the Windows agent job
+  passed `Check ozma-agent`, the Windows `ozma-node` cross-platform check and
+  test-target compilation, saved-route resolver, process-mute notification
+  coalescing and endpoint-loopback format/bounds tests, `ozma-audio` and
+  `ozma-agent` tests, and Windows release ZIP build and artifact upload. The
+  report is a read-only inventory from Windows Server 2022: zero render and
+  capture endpoints, no defaults (Core Audio reports partial), and zero audio
+  drivers. It does not qualify physical routing, hot-plug recovery, or driver
+  installation/lifecycle. Current `main` is later commit `186206b`, a UI/WASM
+  asset-only change; run `47021786489` was still in progress when this evidence
+  was recorded, so `47020512000` is not presented as coverage of that later
+  commit.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
